@@ -52,9 +52,10 @@ class MacKeychain:
         # macOS resolves both Keychain preferences and its default through HOME.
         # The preferences parent must exist before security can persist the selection.
         (home / "Library/Preferences").mkdir(parents=True)
-        folder = home / "Library/Keychains"
-        folder.mkdir(parents=True)
-        self.path = folder / "login.keychain-db"
+        # Use an explicit fixture outside Library/Keychains, where Apple applies
+        # special login-keychain path migration. The target HOME still owns its
+        # preferences and explicitly selects this keychain as its default.
+        self.path = home / "restore-proof.keychain-db"
         self.created = False
         password = secrets.token_hex(32)
         try:
@@ -81,7 +82,18 @@ class MacKeychain:
                                     capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             fail("disposable macOS Keychain command did not finish")
-        expect(result.returncode == 0, "disposable macOS Keychain " + str(args[0]))
+        if result.returncode:
+            # Only fixed categories, never raw security stderr or password arguments.
+            reasons = {
+                "user name or passphrase": "passphrase rejected",
+                "User interaction is not allowed": "interaction unavailable",
+                "specified keychain could not be found": "keychain missing",
+                "specified keychain is not a valid keychain": "keychain invalid",
+            }
+            reason = next((label for phrase, label in reasons.items()
+                           if phrase in result.stderr), "unclassified system error")
+            fail(f"disposable macOS Keychain {args[0]} exited {result.returncode}: {reason}")
+        expect(True, "disposable macOS Keychain " + str(args[0]))
         return result
 
     def close(self):

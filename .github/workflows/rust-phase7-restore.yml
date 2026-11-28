@@ -38,6 +38,22 @@ jobs:
       - name: Keep pinned migration and backfill bytes exact
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
+      - name: Check the simulated macOS machine's Keychain before building
+        if: runner.os == 'macOS'
+        shell: python
+        run: |
+          import os, shutil, sys
+          from pathlib import Path
+          sys.path.insert(0, 'rust-spike/backup/tools')
+          from phase7_restore_new_machine import MacKeychain, machine_env
+          home = Path(os.environ['RUNNER_TEMP']) / 'restore-keychain-check-home'
+          keychain = None
+          try:
+              keychain = MacKeychain(machine_env(home))
+          finally:
+              if keychain:
+                  keychain.close()
+              shutil.rmtree(home, ignore_errors=True)
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
