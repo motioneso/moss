@@ -22,7 +22,12 @@ def main():
     fence = REPO / 'rust-spike/backup/src/fence.rs'
     apply = REPO / 'rust-spike/update-switch/src/main.rs'
     consumers = REPO / 'rust-spike/portability/src/update_fence.rs'
+    download = REPO / 'rust-spike/update-switch/src/download.rs'
     controls = [
+        ('no-artifact-digest', download, [
+            ('total == artifact.size && format!("{:x}", hash.finalize()) == artifact.digest',
+             'total == artifact.size'),
+        ], 'damaged signed artifact refused before shutdown at the intended gate'),
         ('no-writer-fence', fence, [
             ('    portability::update_fence::check(instance)?;\n', ''),
         ], 'a write attempted after snapshot is refused with a clear error'),

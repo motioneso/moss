@@ -42,7 +42,8 @@ It generates a throwaway feed signing key and local HTTPS certificate, installs 
 and a real account, applies N+1, checks existing sessions and fresh sign-in, data and file hashes,
 and retains the stopped originals. An already-running native writer finishes before capture;
 its file survives the switch. The source-removal controls must fail the same runner:
-a late write is accepted without its fence, a pre-existing writer is not drained when either
-side of its shared guard is removed, and a new consumer appears before activation is recorded.
+a damaged artifact passes its hash gate without the digest check, a late write is accepted without
+its fence, a pre-existing writer is not drained when either side of its shared guard is removed,
+and a new consumer appears before activation is recorded.
 Generated keys, credentials, recovery words and data are deleted, never uploaded as artifacts.
 Do not run this full journey on the memory-limited build box.
