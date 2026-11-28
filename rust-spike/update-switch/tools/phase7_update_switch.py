@@ -138,6 +138,7 @@ class Runner:
             for file in [openssl / 'openssl.exe', *openssl.glob('*.dll')]:
                 shutil.copy2(file, old / 'openssl' / file.name)
             (old / 'openssl/openssl.cnf').write_text('# Default provider only\n')
+        self.install_signed_initial(old)
         (self.programs / 'current').write_text('7.0.0')
         command([self.bin / 'examples' / ('instance-fixture' + EXE), old, self.instance, self.args.port])
         # Set up the real headless key-file route before the first server start.
@@ -289,6 +290,27 @@ class Runner:
             return json.loads(done.stdout).get('supervisor_pid') is not None
         except ValueError:
             return False
+
+    def install_signed_initial(self, old):
+        target_os = {'Linux': 'linux', 'Darwin': 'macos', 'Windows': 'windows'}[platform.system()]
+        arch = {'AMD64': 'x86_64', 'arm64': 'aarch64'}.get(platform.machine(), platform.machine())
+        (old / 'build.json').write_text(json.dumps(dict(version='7.0.0', os=target_os, arch=arch)))
+        package = self.root / '7.0.0.tar'
+        with tarfile.open(package, 'w') as archive:
+            for file in sorted(old.rglob('*')):
+                if file.is_file():
+                    archive.add(file, arcname=file.relative_to(old), recursive=False)
+        source = self.root / 'initial-release.json'
+        source.write_text(json.dumps([dict(os=target_os, arch=arch, version='7.0.0', url='https://127.0.0.1/7.0.0.tar', file=str(package), schemaMin=0, schemaMax=9998)]))
+        signed = self.root / 'initial-signed'
+        command([self.tool('moss-app-update'), 'release', source, signed, '1'])
+        command([self.tool('moss-app-update'), 'check', signed, 'generated-ci', signed / 'public-key.txt', self.root / 'initial-seen.json', '0', package])
+        # Install the package whose signature and digest were just checked, before any data exists.
+        shutil.rmtree(old)
+        old.mkdir()
+        with tarfile.open(package) as archive:
+            archive.extractall(old, filter='data')
+        expect(True, 'N installed from a verified signed test build')
 
     def make_feed(self, old, schema):
         self.feed_root = self.root / 'feed'
