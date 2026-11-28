@@ -193,6 +193,7 @@ fn apply(plan: Apply) -> Result<()> {
     drop(portability::windows_private::create_directory(&work)?);
     #[cfg(not(windows))]
     moss_backup::create_private_dir(&work)?;
+    journal::sync_parent(&work)?;
     let journal_path = work.join("journal.jsonl");
     let mut journal = journal::Journal::create(&journal_path)?;
     journal.record("preflight", json!({"instance":instance,"oldProgram":old}))?;
@@ -262,6 +263,11 @@ fn apply(plan: Apply) -> Result<()> {
         b"Staged update\n",
     )?;
     journal.record("restored", json!({}))?;
+    // Restored Windows credentials retain the fixed loopback port. Release it before
+    // starting the staged supervisor; the original stays stopped and fenced thereafter.
+    moss_launcher::database::stop_database(&old, &instance)
+        .map_err(|_| anyhow::anyhow!("Cannot stop old database"))?;
+    journal.record("old-database-stopped", json!({}))?;
     journal.record("migrate-intent", json!({}))?;
     moss_launcher::database::ensure_database(&next, &staged, false)
         .map_err(|_| anyhow::anyhow!("New migrations failed; original cluster retained"))?;
@@ -278,8 +284,6 @@ fn apply(plan: Apply) -> Result<()> {
     journal.record("checked", json!({}))?;
     moss_launcher::database::stop_database(&next, &staged)
         .map_err(|_| anyhow::anyhow!("Cannot stop staged database"))?;
-    moss_launcher::database::stop_database(&old, &instance)
-        .map_err(|_| anyhow::anyhow!("Cannot stop old database"))?;
     let retained_parent = work.join("retained");
     moss_backup::create_private_dir(&retained_parent)?;
     let retained = retained_parent.join(instance.file_name().unwrap());

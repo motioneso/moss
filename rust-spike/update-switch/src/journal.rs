@@ -1,4 +1,4 @@
-//! Append-only boundary records. Interrupted updates remain fenced for part 9 recovery.
+//! Append-only boundary records. Updates stay fenced until durable activation.
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::{

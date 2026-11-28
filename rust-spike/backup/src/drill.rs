@@ -97,7 +97,7 @@ pub fn verify(
     result
 }
 
-/// Restore a verified snapshot to a new instance for an update. The cluster is stopped on
+/// Restore and verify a snapshot in a new instance for an update. The cluster is stopped on
 /// return. No app or workers are started; the caller must migrate and check before activation.
 pub fn restore_for_update(
     instance: &Path,
