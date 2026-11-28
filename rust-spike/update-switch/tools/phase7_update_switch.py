@@ -138,6 +138,7 @@ class Runner:
             for file in [openssl / 'openssl.exe', *openssl.glob('*.dll')]:
                 shutil.copy2(file, old / 'openssl' / file.name)
             (old / 'openssl/openssl.cnf').write_text('# Default provider only\n')
+        self.make_feed(old, 0)
         self.install_signed_initial(old)
         (self.programs / 'current').write_text('7.0.0')
         command([self.bin / 'examples' / ('instance-fixture' + EXE), old, self.instance, self.args.port])
@@ -179,7 +180,6 @@ class Runner:
         self.marker = secrets.token_hex(16)
         planted = json.loads(command([self.tool('backup-fixture'), 'plant', '--instance', self.instance, '--canary', 'https://127.0.0.1:1/never', '--marker', self.marker]))
         schema = int(command([self.tool('update-probe'), 'schema', self.instance]))
-        self.make_feed(old, schema)
         plan = self.root / 'apply.json'
         pause = self.root / 'snapshot.pause'
         plan.write_text(json.dumps(dict(programs=str(self.programs), instance=str(self.instance), feed=self.feed_url,
@@ -294,17 +294,20 @@ class Runner:
     def install_signed_initial(self, old):
         target_os = {'Linux': 'linux', 'Darwin': 'macos', 'Windows': 'windows'}[platform.system()]
         arch = {'AMD64': 'x86_64', 'arm64': 'aarch64'}.get(platform.machine(), platform.machine())
-        (old / 'build.json').write_text(json.dumps(dict(version='7.0.0', os=target_os, arch=arch)))
         package = self.root / '7.0.0.tar'
-        with tarfile.open(package, 'w') as archive:
-            for file in sorted(old.rglob('*')):
-                if file.is_file():
-                    archive.add(file, arcname=file.relative_to(old), recursive=False)
         source = self.root / 'initial-release.json'
-        source.write_text(json.dumps([dict(os=target_os, arch=arch, version='7.0.0', url='https://127.0.0.1/7.0.0.tar', file=str(package), schemaMin=0, schemaMax=9998)]))
-        signed = self.root / 'initial-signed'
+        source.write_text(json.dumps([dict(os=target_os, arch=arch, version='7.0.0', url=self.feed_url + '/7.0.0.tar', file=str(self.feed_root / '7.0.0.tar'), schemaMin=0, schemaMax=9998)]))
+        signed = self.feed_root / 'initial'
         command([self.tool('moss-app-update'), 'release', source, signed, '1'])
-        command([self.tool('moss-app-update'), 'check', signed, 'generated-ci', signed / 'public-key.txt', self.root / 'initial-seen.json', '0', package])
+        downloaded = self.root / 'initial-download'
+        downloaded.mkdir()
+        context = ssl.create_default_context(cafile=str(self.root / 'feed-ca.crt'))
+        for name in ['index.json', 'index.json.sig', '7.0.0.tar']:
+            url = self.feed_url + ('/' if name.endswith('.tar') else '/initial/') + name
+            destination = package if name.endswith('.tar') else downloaded / name
+            with urllib.request.urlopen(url, context=context, timeout=120) as response, destination.open('wb') as output:
+                shutil.copyfileobj(response, output)
+        command([self.tool('moss-app-update'), 'check', downloaded, 'generated-ci', signed / 'public-key.txt', self.root / 'initial-seen.json', '0', package])
         # Install the package whose signature and digest were just checked, before any data exists.
         shutil.rmtree(old)
         old.mkdir()
