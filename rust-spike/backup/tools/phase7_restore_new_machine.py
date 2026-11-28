@@ -46,11 +46,15 @@ def build():
 
 class MacKeychain:
     """A real, unlocked Keychain for this disposable machine, never the runner login store."""
-    def __init__(self, scratch):
-        self.env = dict(os.environ)
-        self.path = scratch / "restore-proof.keychain-db"
-        self.previous = shlex.split(self.security("default-keychain", "-d", "user").stdout)[0]
-        self.search = shlex.split(self.security("list-keychains", "-d", "user").stdout)
+    def __init__(self, env):
+        self.env = dict(env)
+        home = Path(env["HOME"])
+        # macOS resolves both Keychain preferences and its default through HOME.
+        # The preferences parent must exist before security can persist the selection.
+        (home / "Library/Preferences").mkdir(parents=True)
+        folder = home / "Library/Keychains"
+        folder.mkdir(parents=True)
+        self.path = folder / "login.keychain-db"
         self.created = False
         password = secrets.token_hex(32)
         try:
@@ -58,8 +62,14 @@ class MacKeychain:
             self.created = True
             self.security("set-keychain-settings", "-lut", "21600", self.path)
             self.security("unlock-keychain", "-p", password, self.path)
-            self.security("list-keychains", "-d", "user", "-s", self.path, *self.search)
+            self.security("list-keychains", "-d", "user", "-s", self.path)
             self.security("default-keychain", "-d", "user", "-s", self.path)
+            selected = shlex.split(self.security("default-keychain", "-d", "user").stdout)
+            search = shlex.split(self.security("list-keychains", "-d", "user").stdout)
+            expect([Path(p).resolve() for p in selected] == [self.path.resolve()],
+                   "target HOME selects its disposable default Keychain")
+            expect([Path(p).resolve() for p in search] == [self.path.resolve()],
+                   "target HOME searches its disposable Keychain")
         except BaseException:
             self.close()
             raise
@@ -76,12 +86,8 @@ class MacKeychain:
 
     def close(self):
         if self.created:
-            try:
-                self.security("default-keychain", "-d", "user", "-s", self.previous)
-                self.security("list-keychains", "-d", "user", "-s", *self.search)
-            finally:
-                self.security("delete-keychain", self.path)
-                self.created = False
+            self.security("delete-keychain", self.path)
+            self.created = False
 
 
 def machine_env(home):
@@ -281,7 +287,7 @@ def main():
     keychain = None
     try:
         if sys.platform == "darwin":
-            keychain = MacKeychain(runner.scratch)
+            keychain = MacKeychain(runner.target_env)
         runner.main()
     finally:
         try:
