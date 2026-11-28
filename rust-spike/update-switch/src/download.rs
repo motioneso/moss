@@ -1,0 +1,134 @@
+use anyhow::{ensure, Context, Result};
+use moss_app_update::{Artifact, Client, MAX_INDEX};
+use reqwest::blocking::Client as Http;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+    time::Duration,
+};
+
+pub fn http(ca: Option<&Path>) -> Result<Http> {
+    let mut builder = Http::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(600));
+    if let Some(path) = ca {
+        builder = builder.add_root_certificate(reqwest::Certificate::from_pem(&fs::read(path)?)?);
+    }
+    Ok(builder.build()?)
+}
+fn bytes(http: &Http, url: &str, limit: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    http.get(url)
+        .send()?
+        .error_for_status()?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= limit, "Update response too large");
+    Ok(bytes)
+}
+pub fn fetch(
+    http: &Http,
+    feed: &str,
+    client: &Client,
+    state: &Path,
+    out: &Path,
+) -> Result<Artifact> {
+    let feed = feed.trim_end_matches('/');
+    let index = bytes(http, &format!("{feed}/index.json"), MAX_INDEX)?;
+    let signature = String::from_utf8(bytes(http, &format!("{feed}/index.json.sig"), 1024)?)?;
+    let (artifact, next) = client.check(
+        &index,
+        &signature,
+        &moss_app_update::load_seen(state)?,
+        chrono::Utc::now(),
+    )?;
+    ensure!(
+        artifact.size <= 4 * 1024 * 1024 * 1024,
+        "Update artifact exceeds the package limit"
+    );
+    // Save anti-rollback state before any shutdown or execution of downloaded code.
+    moss_app_update::save_seen(state, &next)?;
+    let mut response = http
+        .get(&artifact.url)
+        .send()?
+        .error_for_status()?
+        .take(artifact.size + 1);
+    let mut file = moss_backup::create_private_file(out)?;
+    let mut hash = Sha256::new();
+    let mut total = 0u64;
+    let mut buffer = [0u8; 65536];
+    loop {
+        let count = response.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        ensure!(total <= artifact.size, "Update artifact size mismatch");
+        hash.update(&buffer[..count]);
+        file.write_all(&buffer[..count])?;
+    }
+    ensure!(
+        total == artifact.size && format!("{:x}", hash.finalize()) == artifact.digest,
+        "Update artifact hash mismatch"
+    );
+    file.sync_all()?;
+    Ok(artifact)
+}
+pub fn unpack(path: &Path, out: &Path, artifact: &Artifact) -> Result<()> {
+    ensure!(!out.exists(), "Update version already exists");
+    moss_backup::create_private_dir(out)?;
+    let mut total = 0u64;
+    for entry in tar::Archive::new(fs::File::open(path)?).entries()? {
+        let mut entry = entry?;
+        let name = entry
+            .path()?
+            .to_str()
+            .context("Invalid package path")?
+            .to_owned();
+        let destination =
+            moss_backup::safe_join(out, name.trim_end_matches('/')).map_err(anyhow::Error::msg)?;
+        let kind = entry.header().entry_type();
+        ensure!(
+            kind.is_file() || kind.is_dir(),
+            "Update package contains a link or special file"
+        );
+        total = total
+            .checked_add(entry.size())
+            .context("Package too large")?;
+        ensure!(
+            total <= 8 * 1024 * 1024 * 1024,
+            "Expanded update exceeds the package limit"
+        );
+        if kind.is_dir() {
+            moss_backup::create_private_dir(&destination)?;
+        } else {
+            moss_backup::create_private_dir(destination.parent().unwrap())?;
+            let mut file = moss_backup::create_private_file(&destination)?;
+            std::io::copy(&mut entry, &mut file)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(fs::Permissions::from_mode(entry.header().mode()? & 0o777))?;
+            }
+            file.sync_all()?;
+        }
+    }
+    let build: serde_json::Value = serde_json::from_slice(&fs::read(out.join("build.json"))?)?;
+    ensure!(
+        build["version"] == artifact.version
+            && build["os"] == artifact.os
+            && build["arch"] == artifact.arch,
+        "Package target differs from signed metadata"
+    );
+    for name in ["moss-db", "moss-server"] {
+        ensure!(
+            out.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+                .is_file(),
+            "Missing program in update"
+        );
+    }
+    Ok(())
+}

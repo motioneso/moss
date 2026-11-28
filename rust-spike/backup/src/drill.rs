@@ -91,10 +91,30 @@ pub fn verify(
         "drill-{id}-{}",
         hex::encode(rand::random::<[u8; 4]>())
     ));
-    let result = drill(&instance, bundle, &entry, &folder, pause);
+    let result = drill(&instance, bundle, &entry, &folder, pause, false);
     let _ = std::fs::remove_dir_all(&folder);
     ledger::set_verified(&instance, id, result.is_ok())?;
     result
+}
+
+/// Restore a verified snapshot to a new instance for an update. The cluster is stopped on
+/// return. No app or workers are started; the caller must migrate and check before activation.
+pub fn restore_for_update(
+    instance: &Path,
+    bundle: &Bundle,
+    id: &str,
+    folder: &Path,
+) -> Result<Report, String> {
+    if folder.exists() {
+        return Err("update destination already exists".into());
+    }
+    #[cfg(windows)]
+    drop(portability::windows_private::create_directory(folder).map_err(|e| e.to_string())?);
+    let entry = ledger::find(instance, id)?;
+    let report = drill(instance, bundle, &entry, folder, None, true)?;
+    ledger::set_verified(instance, id, true)?;
+    ledger::set_pinned(instance, id, true)?;
+    Ok(report)
 }
 
 fn drill(
@@ -103,6 +123,7 @@ fn drill(
     entry: &ledger::Entry,
     folder: &Path,
     pause: Option<&Path>,
+    keep: bool,
 ) -> Result<Report, String> {
     let path = ledger::archive_path(instance, &entry.id);
     let open = || std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()));
@@ -123,10 +144,36 @@ fn drill(
     let mut reader = ArchiveReader::new(input, &header, &key);
 
     crate::create_private_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let files_root = folder.join("files");
+    let files_root = if keep {
+        folder.to_path_buf()
+    } else {
+        folder.join("files")
+    };
     crate::create_private_dir(&files_root).map_err(|e| format!("{}: {e}", files_root.display()))?;
-    let layout =
-        Layout::create(&folder.join("cluster")).map_err(|e| format!("scratch cluster: {e}"))?;
+    if keep {
+        use std::io::Write;
+        let mut out = crate::create_private_file(&folder.join(custody::BUNDLE_FILE))
+            .map_err(|e| e.to_string())?;
+        out.write_all(&serde_json::to_vec(header.key_bundle()).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
+        let choice = instance.join("key-file-choice.json");
+        if choice.exists() {
+            let mut out = crate::create_private_file(&folder.join("key-file-choice.json"))
+                .map_err(|e| e.to_string())?;
+            out.write_all(&std::fs::read(choice).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            out.sync_all().map_err(|e| e.to_string())?;
+        }
+        // Staged consumers must refuse startup even if invoked directly.
+        std::fs::write(
+            folder.join(portability::update_fence::FILE),
+            b"staged update",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let layout = Layout::create(&folder.join(if keep { "database" } else { "cluster" }))
+        .map_err(|e| format!("scratch cluster: {e}"))?;
     let lock = cluster::lock(&layout)?;
     cluster::initialize(&layout, bundle)?;
     let listen = if cfg!(unix) {

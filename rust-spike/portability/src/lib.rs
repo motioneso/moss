@@ -7,6 +7,7 @@ pub mod js;
 pub mod migrations;
 pub mod password;
 pub mod secrets;
+pub mod update_fence;
 #[cfg(windows)]
 pub mod windows_child;
 #[cfg(windows)]

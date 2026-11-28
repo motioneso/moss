@@ -455,6 +455,18 @@ fn supply_or_stop() {
 }
 
 fn main() {
+    // Includes lifecycle and package children, before any worker or writer can start.
+    let raw: Vec<_> = std::env::args_os().collect();
+    if let Some(folder) = raw
+        .windows(2)
+        .find(|w| w[0] == "--instance")
+        .map(|w| Path::new(&w[1]))
+    {
+        if let Err(error) = portability::update_fence::check(folder) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
     if std::env::args().nth(1).as_deref() == Some("lifecycle-module") {
         supply_or_stop();
         if module_lifecycle_service::run(std::env::args().skip(2).collect()).is_err() {
@@ -648,6 +660,18 @@ fn main() {
         };
         let private = private.layer(Extension(modules.clone()));
         let app = web::router(network, private, args.web);
+        let fence_folder = args.instance.clone();
+        let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let folder = fence_folder.clone();
+            async move {
+                if folder.as_deref().is_some_and(|p| portability::update_fence::check(p).is_err()) {
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error": "app_update_in_progress", "message": portability::update_fence::ERROR
+                    }))).into_response();
+                }
+                next.run(request).await
+            }
+        }));
         Ok::<_, String>((listening, acceptor, app, running, modules, loader))
     });
     let (listening, acceptor, app, running, modules, loader) = match prepared {

@@ -10,3 +10,19 @@ pub mod recovery;
 pub mod store;
 #[cfg(windows)]
 mod windows_replace;
+
+/// Atomically replace a sibling state file, including on Windows where std rename cannot
+/// replace an existing destination. The caller flushes the source before calling.
+pub fn replace_private_file(
+    source: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        windows_replace::rename_sibling(source, target)
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(source, target)
+    }
+}

@@ -166,6 +166,7 @@ fn windows_arg(path: &Path) -> String {
 
 pub fn start(install: &Path, folder: &Path) -> Result<(), String> {
     let folder = canonical(folder)?;
+    portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
     match std::fs::remove_file(folder.join(STOPPED)) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -377,6 +378,7 @@ pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
     if folder.join(STOPPED).exists() {
         return Ok(());
     }
+    portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
     private_write(
         &folder.join("service.pid"),
         std::process::id().to_string().as_bytes(),

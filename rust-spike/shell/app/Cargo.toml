@@ -9,6 +9,7 @@ description = "The Moss server: serves the UI shell to browsers, phones and the 
 live-proof = ["moss-agents/live-proof"]
 
 [dependencies]
+portability = { path = "../../portability" }
 base64 = "0.22"
 chrono = "0.4"
 vault = { path = "../../vault" }

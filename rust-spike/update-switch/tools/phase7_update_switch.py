@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""phase7_update_switch: two signed native packages, real HTTPS auth and private clusters.
+
+Uses only fresh fixture folders. No desktop or real update/signing service is involved.
+"""
+import argparse
+import functools
+import http.cookiejar
+import http.server
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+import urllib.request
+
+REPO = Path(__file__).resolve().parents[3]
+EXE = '.exe' if os.name == 'nt' else ''
+
+
+def expect(value, label):
+    if not value:
+        raise AssertionError(label)
+    print('PASS:', label, flush=True)
+
+
+def command(argv, **kwargs):
+    done = subprocess.run(list(map(str, argv)), capture_output=True, text=True, timeout=1200, **kwargs)
+    # Commands here can hold generated credentials. Never forward arbitrary output on failure.
+    if done.returncode:
+        raise AssertionError(f'{Path(argv[0]).name} failed with exit {done.returncode}')
+    return done.stdout
+
+
+def build():
+    env = dict(os.environ, CARGO_BUILD_JOBS='1', CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0', CARGO_INCREMENTAL='0')
+    for manifest, packages in [('rust-spike/Cargo.toml', ['-p', 'bundled-db', '-p', 'moss-backup', '-p', 'keystore', '--bins']),
+                                ('rust-spike/shell/Cargo.toml', ['-p', 'moss-launcher', '-p', 'moss-server', '--bins', '--examples']),
+                                ('rust-spike/app-update/Cargo.toml', ['--bin', 'moss-app-update']),
+                                ('rust-spike/update-switch/Cargo.toml', ['--bins'])]:
+        argv = ['cargo', '+1.95.0', 'build', '--locked', '--manifest-path', str(REPO / manifest), *packages]
+        print('COMMAND:', subprocess.list2cmdline(argv), flush=True)
+        done = subprocess.run(argv, env=env)
+        print('EXIT:', done.returncode, flush=True)
+        done.check_returncode()
+
+
+def wait_until(check, label, process=None, seconds=240):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if check():
+            return
+        if process is not None and process.poll() is not None:
+            raise AssertionError(label + f' (process exited {process.returncode})')
+        time.sleep(.05)
+    raise AssertionError(label + ' (deadline)')
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class Runner:
+    def __init__(self, args):
+        self.args = args
+        self.root = args.scratch.resolve()
+        assert not self.root.exists(), 'Use a new task-owned scratch folder'
+        self.root.mkdir(parents=True)
+        if os.name != 'nt':
+            self.root.chmod(0o700)
+        self.bin = args.bin.resolve()
+        self.instance = self.root / 'instance'
+        self.programs = self.root / 'programs'
+        self.children = []
+        self.server = None
+        self.feed = None
+        self.log_handles = []
+
+    def tool(self, name):
+        return self.bin / (name + EXE)
+
+    def spawn(self, argv):
+        log = open(self.root / f'child-{len(self.children)}.log', 'wb')
+        self.log_handles.append(log)
+        child = subprocess.Popen(list(map(str, argv)), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        self.children.append(child)
+        return child
+
+    def auth(self, path, body=None, opener=None):
+        opener = opener or self.opener
+        request = urllib.request.Request(self.origin + path, data=json.dumps(body).encode() if body is not None else None,
+                                         headers={'Origin': self.origin, 'Content-Type': 'application/json'})
+        with opener.open(request, timeout=60) as response:
+            expect(response.status == 200, path + ' succeeded')
+            return json.load(response)
+
+    def records(self):
+        return [json.loads(line) for line in self.journal.read_text().splitlines()]
+
+    def main(self):
+        old = self.programs / 'versions/7.0.0'
+        old.mkdir(parents=True)
+        for name in ('moss-launcher', 'moss-server', 'moss-db'):
+            shutil.copy2(self.tool(name), old / (name + EXE))
+        shutil.copy2(self.tool('moss-launcher'), self.programs / ('moss-launcher' + EXE))
+        shutil.copytree(self.args.postgres, old / 'postgres')
+        (old / 'web').mkdir()
+        (old / 'web/index.html').write_text('<!doctype html><title>Update server proof</title>')
+        source = (REPO / 'rust-spike/bundled-db/src/migrate.rs').read_text()
+        folders = re.findall(r'"([^"]+)"', re.search(r'pub const FOLDERS:.*?= \[(.*?)\];', source, re.S)[1])
+        folders += [re.search(r'const BOOTSTRAP: &str = "([^"]+)";', source)[1]]
+        # Package schema reservations are part of the installed migration contract too.
+        for folder in folders:
+            target = old / 'schema' / folder
+            target.mkdir(parents=True)
+            for file in (REPO / folder).iterdir():
+                if file.is_file() and file.suffix in ('.sql', '.mjs'):
+                    shutil.copy2(file, target / file.name)
+        for name in ('modules',):
+            for file in (REPO / name).glob('*/sql/*.sql'):
+                target = old / 'schema' / file.relative_to(REPO)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(file, target)
+        if os.name == 'nt':
+            openssl = Path(r'C:\Program Files\Git\mingw64\bin')
+            if not (openssl / 'openssl.exe').exists():
+                openssl = Path(r'C:\Program Files\Git\usr\bin')
+            (old / 'openssl').mkdir()
+            for file in [openssl / 'openssl.exe', *openssl.glob('*.dll')]:
+                shutil.copy2(file, old / 'openssl' / file.name)
+            (old / 'openssl/openssl.cnf').write_text('# Default provider only\n')
+        (self.programs / 'current').write_text('7.0.0')
+        command([self.bin / 'examples' / ('instance-fixture' + EXE), old, self.instance, self.args.port])
+        # Set up the real headless key-file route before the first server start.
+        self.database = self.spawn([old / ('moss-db' + EXE), 'up', '--root', self.instance / 'database', '--pg', old / 'postgres', '--repo', old / 'schema'])
+        wait_until(lambda: self.db_ready(), 'N database ready', self.database)
+        key = self.root / 'keys/master.key'
+        key.parent.mkdir()
+        command([self.tool('key-custody'), 'setup-headless', '--root', self.instance, '--key-file', key, '--mode', 'missing'], input='SAVED\n')
+        config = json.loads((self.instance / 'network.json').read_text())
+        config['credentials'] = str(self.instance / 'key-bundle.json')
+        (self.instance / 'network.json').write_text(json.dumps(config))
+        if os.name != 'nt':
+            (self.instance / 'network.json').chmod(0o600)
+        command([old / ('moss-db' + EXE), 'stop', '--root', self.instance / 'database'])
+        self.database.wait(timeout=60)
+        self.server = self.spawn([self.programs / ('moss-launcher' + EXE), 'service-run', self.instance])
+        wait_until(lambda: (self.instance / 'running.json').exists(), 'N HTTPS ready', self.server)
+        self.origin = f'https://127.0.0.1:{self.args.port}'
+        context = ssl._create_unverified_context()  # Generated local server only; feed trust below is verified.
+        self.cookies = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), urllib.request.HTTPCookieProcessor(self.cookies))
+        self.password = secrets.token_urlsafe(32)
+        account = {'name': 'Update proof', 'email': 'update-proof@example.test', 'password': self.password}
+        self.auth('/api/auth/sign-up/email', account)
+        before = self.auth('/api/me')
+        command([self.tool('backup-fixture'), 'plant', '--instance', self.instance, '--canary', 'https://127.0.0.1:1/never', '--marker', secrets.token_hex(16)])
+        schema = int(command([self.tool('update-probe'), 'schema', self.instance]))
+        self.make_feed(old, schema)
+        plan = self.root / 'apply.json'
+        pause = self.root / 'snapshot.pause'
+        plan.write_text(json.dumps(dict(programs=str(self.programs), instance=str(self.instance), feed=self.feed_url,
+                                        keyId='generated-ci', publicKey=str(self.root / 'trust.txt'), feedCa=str(self.root / 'feed.crt'), pauseAfterSnapshot=str(pause))))
+        self.preflight_controls(plan, schema)
+        updater = self.spawn([self.tool('moss-update'), 'apply', plan])
+        wait_until(pause.exists, 'update reaches snapshot', updater, 600)
+        self.journal = next(self.root.glob('update-*/journal.jsonl'))
+        late = subprocess.run([self.tool('backup-fixture'), 'write', '--instance', self.instance, '--name', 'late', '--hold-ms', '0'], capture_output=True, text=True, timeout=15)
+        expect(late.returncode != 0 and 'app_update_in_progress' in late.stdout, 'a write attempted after snapshot is refused with a clear error')
+        expect(not (self.instance / 'vault/notes/late.txt').exists(), 'refused late write created no file')
+        command([self.tool('update-probe'), 'refused', self.instance])
+        # A direct old worker launch must refuse, as must a queued service start.
+        direct = subprocess.run([old / ('moss-server' + EXE), 'lifecycle-module', '--instance', self.instance], capture_output=True, timeout=15)
+        expect(direct.returncode != 0 and b'app_update_in_progress' in direct.stderr, 'old worker restart refuses the update fence')
+        expect((self.programs / 'current').read_text().strip() == '7.0.0', 'N stays selected before activation')
+        pause.unlink()
+        # Observe the first real new consumer, before sending sign-in (which itself writes).
+        wait_until(lambda: (self.instance / 'running.json').exists(), 'new consumer starts', updater, 600)
+        expect(any(r['step'] == 'activated' for r in self.records()), 'activation is durable before the first new consumer starts')
+        expect(updater.wait(timeout=120) == 0, 'apply completed')
+        expect((self.programs / 'current').read_text().strip() == '7.1.0', 'N+1 program selected')
+        expect(self.auth('/api/me') == before, 'existing signed-in account survives')
+        fresh = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.auth('/api/auth/sign-in/email', {'email': account['email'], 'password': self.password}, fresh)
+        expect(self.auth('/api/me', opener=fresh) == before, 'fresh sign-in survives')
+        command([self.tool('update-probe'), 'verify', self.instance])
+        expect(True, 'planted database row, attachment and harmless N+1 migration survive')
+        retained = next(self.root.glob('update-*/retained/instance'))
+        expect(old.is_dir() and (retained / 'database/db/PG_VERSION').is_file(), 'old program folder and cluster remain')
+        expect((retained / 'update-fenced').exists() and not (retained / 'running.json').exists(), 'old cluster remains stopped and fenced')
+        expect(not (retained / 'database/db/postmaster.pid').exists(), 'old Postgres is stopped')
+        steps = [r['step'] for r in self.records()]
+        expect(steps.index('activated') < steps.index('consumers-started'), 'journal records activation before consumer completion')
+        print('phase7_update_switch PASS', flush=True)
+
+    def preflight_controls(self, plan, schema):
+        original_pid = json.loads((self.instance / 'running.json').read_text())['pid']
+        source = self.root / 'release.json'
+        original = json.loads(source.read_text())
+        saved = {name: (self.feed_root / name).read_bytes() for name in ['index.json', 'index.json.sig']}
+        trust = (self.root / 'trust.txt').read_bytes()
+        for field, value, label in [('os', 'windows' if original[0]['os'] != 'windows' else 'linux', 'wrong OS'),
+                                    ('arch', 'aarch64' if original[0]['arch'] != 'aarch64' else 'x86_64', 'wrong architecture'),
+                                    ('schemaMin', schema + 1, 'incompatible schema')]:
+            inputs = [dict(original[0])]
+            inputs[0][field] = value
+            source.write_text(json.dumps(inputs))
+            output = self.root / ('refused-' + field)
+            command([self.tool('moss-app-update'), 'release', source, output, '1'])
+            for name in ['index.json', 'index.json.sig']:
+                shutil.copy2(output / name, self.feed_root / name)
+            shutil.copy2(output / 'public-key.txt', self.root / 'trust.txt')
+            done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=60)
+            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists(), label + ' refused before shutdown')
+            expect(json.loads((self.instance / 'running.json').read_text())['pid'] == original_pid, 'refused preflight kept N running')
+            self.auth('/api/me')
+        for name, data in saved.items():
+            (self.feed_root / name).write_bytes(data)
+        (self.root / 'trust.txt').write_bytes(trust)
+        source.write_text(json.dumps(original))
+        package = self.feed_root / '7.1.0.tar'
+        with package.open('r+b') as file:
+            byte = file.read(1)
+            file.seek(0)
+            file.write(bytes([byte[0] ^ 1]))
+        try:
+            done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=180)
+            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists(), 'damaged signed artifact refused before shutdown')
+            self.auth('/api/me')
+        finally:
+            with package.open('r+b') as file:
+                file.write(byte)
+        # Failed preflights each have their own journal. Select the later snapshot journal only.
+        for folder in self.root.glob('update-*'):
+            shutil.rmtree(folder)
+
+    def db_ready(self):
+        if not hasattr(self, 'database'):
+            return False
+        done = subprocess.run([self.tool('moss-db'), 'status', '--root', self.instance / 'database'], capture_output=True, timeout=10)
+        try:
+            return json.loads(done.stdout).get('supervisor_pid') is not None
+        except ValueError:
+            return False
+
+    def make_feed(self, old, schema):
+        self.feed_root = self.root / 'feed'
+        self.feed_root.mkdir()
+        candidate = self.root / 'candidate'
+        shutil.copytree(old, candidate)
+        migration = candidate / 'schema/packages/settings/sql/9998_phase7_update_proof.sql'
+        migration.write_text('CREATE TABLE app.phase7_update_proof (value integer);\nINSERT INTO app.phase7_update_proof VALUES (1);\n')
+        target_os = {'Linux': 'linux', 'Darwin': 'macos', 'Windows': 'windows'}[platform.system()]
+        arch = {'AMD64': 'x86_64', 'arm64': 'aarch64'}.get(platform.machine(), platform.machine())
+        for folder, version in [(old, '7.0.0'), (candidate, '7.1.0')]:
+            (folder / 'build.json').write_text(json.dumps(dict(version=version, os=target_os, arch=arch)))
+            with tarfile.open(self.feed_root / (version + '.tar'), 'w') as archive:
+                for file in sorted(folder.rglob('*')):
+                    if file.is_file():
+                        archive.add(file, arcname=file.relative_to(folder), recursive=False)
+        openssl = [str(old / 'openssl/openssl.exe')] if os.name == 'nt' else ['openssl']
+        command([*openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', self.root / 'feed.key', '-out', self.root / 'feed.crt', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'])
+        self.feed = http.server.ThreadingHTTPServer(('127.0.0.1', self.args.feed_port), functools.partial(Quiet, directory=str(self.feed_root)))
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(self.root / 'feed.crt', self.root / 'feed.key')
+        self.feed.socket = context.wrap_socket(self.feed.socket, server_side=True)
+        threading.Thread(target=self.feed.serve_forever, daemon=True).start()
+        self.feed_url = f'https://127.0.0.1:{self.args.feed_port}'
+        inputs = [dict(os=target_os, arch=arch, version='7.1.0', url=self.feed_url + '/7.1.0.tar', file=str(self.feed_root / '7.1.0.tar'), schemaMin=schema, schemaMax=9998)]
+        source = self.root / 'release.json'
+        source.write_text(json.dumps(inputs))
+        output = self.root / 'signed'
+        command([self.tool('moss-app-update'), 'release', source, output, '1'])
+        for name in ['index.json', 'index.json.sig']:
+            shutil.copy2(output / name, self.feed_root / name)
+        shutil.copy2(output / 'public-key.txt', self.root / 'trust.txt')
+        # Trust is installed outside the downloaded feed, never read from it by apply.
+        shutil.rmtree(candidate)
+
+    def close(self):
+        # Stop any copy that reached a listening state, then every database supervisor.
+        for folder in [self.instance, *self.root.glob('update-*/staged/instance'), *self.root.glob('update-*/retained/instance')]:
+            running = folder / 'running.json'
+            if running.exists():
+                try:
+                    (folder / 'service-stopped').write_text('fixture cleanup')
+                    (folder / 'stop-request').write_text(str(json.loads(running.read_text())['pid']))
+                    wait_until(lambda: not running.exists(), 'cleanup stops HTTPS', seconds=30)
+                except (OSError, ValueError, AssertionError):
+                    pass
+            if (folder / 'database').exists():
+                subprocess.run([self.tool('moss-db'), 'stop', '--root', folder / 'database'], capture_output=True, timeout=120)
+        for child in self.children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=60)
+        if self.feed:
+            self.feed.shutdown()
+            self.feed.server_close()
+        for handle in self.log_handles:
+            handle.close()
+        # Generated keys, words, password hashes and data are never proof artifacts.
+        shutil.rmtree(self.root)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--scratch', type=Path, required=True)
+    parser.add_argument('--postgres', type=Path, default=os.environ.get('PHASE7_BACKUP_POSTGRES'))
+    parser.add_argument('--bin', type=Path, default=Path(os.environ.get('CARGO_TARGET_DIR', '')) / 'debug')
+    parser.add_argument('--port', type=int, default=5196)
+    parser.add_argument('--feed-port', type=int, default=5197)
+    parser.add_argument('--no-build', action='store_true')
+    args = parser.parse_args()
+    assert os.environ.get('RUSTUP_HOME'), 'Set RUSTUP_HOME explicitly'
+    assert args.postgres and args.postgres.is_dir(), 'Supply pinned --postgres bundle'
+    assert os.environ.get('GITHUB_ACTIONS') == 'true', 'This full journey runs on disposable CI, never the memory-limited box'
+    if not args.no_build:
+        build()
+    runner = Runner(args)
+    try:
+        runner.main()
+    except Exception as error:
+        print('phase7_update_switch FAIL:', str(error), flush=True)
+        raise SystemExit(1) from None
+    finally:
+        runner.close()
+
+
+if __name__ == '__main__':
+    main()

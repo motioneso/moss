@@ -3,8 +3,8 @@
 
 pub mod archive;
 pub mod capture;
-pub mod drill;
 pub mod docker;
+pub mod drill;
 pub mod fence;
 pub mod ledger;
 pub mod retention;
@@ -18,7 +18,14 @@ pub const ARCHIVE_SUFFIX: &str = ".mossbak";
 /// Top-level instance entries a backup never copies as files. The database travels as a
 /// dump, the key bundle travels in the archive header, the key-file choice names a path on
 /// this computer only, and the rest are this computer's runtime state.
-const NOT_COPIED: [&str; 6] = [
+const NOT_COPIED: [&str; 13] = [
+    portability::update_fence::FILE,
+    "service-stopped",
+    "service.lock",
+    "service.pid",
+    "running.json",
+    "stop-request",
+    "database.log",
     bundled_db_folder(),
     BACKUPS_FOLDER,
     keystore::custody::BUNDLE_FILE,

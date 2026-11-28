@@ -1,0 +1,30 @@
+[package]
+name = "moss-update"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[profile.dev]
+debug = 0
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+bundled-db = { path = "../bundled-db" }
+keystore = { path = "../keystore" }
+moss-backup = { path = "../backup" }
+moss-app-update = { path = "../app-update" }
+moss-launcher = { path = "../shell/launcher" }
+moss-network = { path = "../network" }
+postgres = "0.19"
+portability = { path = "../portability" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

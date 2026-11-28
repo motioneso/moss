@@ -84,6 +84,7 @@ describe("app-map integrity and truthfulness", () => {
   const rustErrorCodes = new Set(
     [
       "../../rust-spike/network/src/web.rs",
+      "../../rust-spike/shell/app/src/main.rs",
       "../../rust-spike/shell/connect/src/reach.rs",
       "../../rust-spike/shell/connect/src/main.rs",
       "../../rust-spike/backup/src/bin/moss-docker-export.rs"

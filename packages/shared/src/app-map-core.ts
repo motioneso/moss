@@ -637,6 +637,14 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     remediationRef: "rust-sign-in-wait",
     description: "Rust Moss reached its sign-in attempt or concurrent password-check limit."
   },
+  {
+    code: "app_update_in_progress",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-update-wait",
+    description:
+      "Moss is updating this server. Writes and consumer starts are refused until activation is recorded."
+  },
   ...DESKTOP_APP_ERRORS,
   {
     code: "core.page.page_load_failed",
@@ -877,6 +885,12 @@ export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
     id: "core.ai.ask_user",
     description: "Ask the user to approve the action before trying it again.",
     path: "/",
+    scope: "user"
+  },
+  {
+    id: "rust-update-wait",
+    description:
+      "Wait for this server's update to finish. If it stops, keep both copies and ask the server owner to inspect the update journal before starting it again.",
     scope: "user"
   },
   {
