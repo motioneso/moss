@@ -182,7 +182,7 @@ class Runner:
         plan = self.root / 'apply.json'
         pause = self.root / 'snapshot.pause'
         plan.write_text(json.dumps(dict(programs=str(self.programs), instance=str(self.instance), feed=self.feed_url,
-                                        keyId='generated-ci', publicKey=str(self.root / 'trust.txt'), feedCa=str(self.root / 'feed.crt'), pauseAfterSnapshot=str(pause))))
+                                        keyId='generated-ci', publicKey=str(self.root / 'trust.txt'), feedCa=str(self.root / 'feed-ca.crt'), pauseAfterSnapshot=str(pause))))
         self.preflight_controls(plan, schema)
         held, release = self.root / 'writer-held', self.root / 'writer-release'
         draining = self.spawn([self.tool('update-probe'), 'hold-consumer', self.instance, held, release])
@@ -237,9 +237,14 @@ class Runner:
         original = json.loads(source.read_text())
         saved = {name: (self.feed_root / name).read_bytes() for name in ['index.json', 'index.json.sig']}
         trust = (self.root / 'trust.txt').read_bytes()
+        def rejected(stage, label):
+            before = set(self.root.glob('update-*/journal.jsonl'))
+            done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=180)
+            created = set(self.root.glob('update-*/journal.jsonl')) - before
+            steps = [json.loads(line)['step'] for file in created for line in file.read_text().split('\n')[:-1]]
+            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists() and steps and steps[-1] == stage, label + ' refused before shutdown at the intended gate')
         (self.feed_root / 'index.json.sig').write_text('invalid-signature')
-        done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=60)
-        expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists(), 'bad feed signature refused before shutdown')
+        rejected('feed-received', 'bad feed signature')
         expect(json.loads((self.instance / 'running.json').read_text())['pid'] == original_pid, 'bad signature kept N running')
         self.auth('/api/me')
         (self.feed_root / 'index.json.sig').write_bytes(saved['index.json.sig'])
@@ -254,8 +259,7 @@ class Runner:
             for name in ['index.json', 'index.json.sig']:
                 shutil.copy2(output / name, self.feed_root / name)
             shutil.copy2(output / 'public-key.txt', self.root / 'trust.txt')
-            done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=60)
-            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists(), label + ' refused before shutdown')
+            rejected('feed-received', label)
             expect(json.loads((self.instance / 'running.json').read_text())['pid'] == original_pid, 'refused preflight kept N running')
             self.auth('/api/me')
         for name, data in saved.items():
@@ -268,8 +272,7 @@ class Runner:
             file.seek(0)
             file.write(bytes([byte[0] ^ 1]))
         try:
-            done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=180)
-            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists(), 'damaged signed artifact refused before shutdown')
+            rejected('download-intent', 'damaged signed artifact')
             self.auth('/api/me')
         finally:
             with package.open('r+b') as file:
@@ -303,7 +306,13 @@ class Runner:
                     if file.is_file():
                         archive.add(file, arcname=file.relative_to(folder), recursive=False)
         openssl = [str(old / 'openssl/openssl.exe')] if os.name == 'nt' else ['openssl']
-        command([*openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', self.root / 'feed.key', '-out', self.root / 'feed.crt', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'])
+        # The trust root signs a distinct server leaf. Rustls correctly refuses a CA
+        # certificate presented as an HTTPS endpoint, even when it is installed as a root.
+        command([*openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', self.root / 'feed-ca.key', '-out', self.root / 'feed-ca.crt', '-days', '1', '-subj', '/CN=Update proof CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'])
+        command([*openssl, 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', self.root / 'feed.key', '-out', self.root / 'feed.csr', '-subj', '/CN=localhost'])
+        extensions = self.root / 'feed.ext'
+        extensions.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n')
+        command([*openssl, 'x509', '-req', '-in', self.root / 'feed.csr', '-CA', self.root / 'feed-ca.crt', '-CAkey', self.root / 'feed-ca.key', '-CAcreateserial', '-out', self.root / 'feed.crt', '-days', '1', '-extfile', extensions])
         self.feed = http.server.ThreadingHTTPServer(('127.0.0.1', self.args.feed_port), functools.partial(Quiet, directory=str(self.feed_root)))
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(self.root / 'feed.crt', self.root / 'feed.key')
@@ -366,6 +375,10 @@ def main():
         runner.main()
     except Exception as error:
         print('phase7_update_switch FAIL:', str(error), flush=True)
+        # Fixed boundary names only. Never forward subprocess logs or journal data.
+        for file in sorted(runner.root.glob('update-*/journal.jsonl')):
+            steps = [json.loads(line)['step'] for line in file.read_text().split('\n')[:-1]]
+            print('UPDATE BOUNDARIES:', ', '.join(step for step in steps if re.fullmatch('[a-z-]+', step)), flush=True)
         raise SystemExit(1) from None
     finally:
         runner.close()

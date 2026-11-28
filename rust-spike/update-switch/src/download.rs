@@ -38,8 +38,10 @@ pub fn fetch(
     journal: &mut crate::journal::Journal,
 ) -> Result<Artifact> {
     let feed = feed.trim_end_matches('/');
+    journal.record("feed-request-intent", serde_json::json!({}))?;
     let index = bytes(http, &format!("{feed}/index.json"), MAX_INDEX)?;
     let signature = String::from_utf8(bytes(http, &format!("{feed}/index.json.sig"), 1024)?)?;
+    journal.record("feed-received", serde_json::json!({}))?;
     let (artifact, next) = client.check(
         &index,
         &signature,
@@ -52,7 +54,12 @@ pub fn fetch(
     );
     journal.record("download-intent", serde_json::json!({"artifact":artifact}))?;
     // Save anti-rollback state before any shutdown or execution of downloaded code.
-    moss_app_update::save_seen(state, &next)?;
+    // Use the same sibling replacement as the version selector. std::fs::rename
+    // cannot replace an existing state file on Windows. The program lock serializes us.
+    let pending = state.with_extension("next");
+    crate::journal::write_new(&pending, &serde_json::to_vec(&next)?)?;
+    keystore::replace_private_file(&pending, state)?;
+    crate::journal::sync_parent(state)?;
     let mut response = http
         .get(&artifact.url)
         .send()?
