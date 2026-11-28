@@ -31,8 +31,15 @@ fn run() -> Result<()> {
             use sha2::{Digest, Sha256};
             ensure!(
                 row.get::<_, i64>(1) == bytes.len() as i64
-                    && row.get::<_, String>(2) == format!("{:x}", Sha256::digest(&bytes)),
+                    && row.get::<_, String>(2) == format!("{:x}", Sha256::digest(&bytes))
+                    && row.get::<_, String>(2) == *args.get(2).context("expected attachment")?,
                 "attachment mismatch"
+            );
+            ensure!(
+                db.query_one("SELECT value FROM backup_proof.markers", &[])?
+                    .get::<_, String>(0)
+                    == *args.get(3).context("expected marker")?,
+                "planted row changed"
             );
             ensure!(
                 db.query_one(

@@ -163,7 +163,8 @@ class Runner:
         account = {'name': 'Update proof', 'email': 'update-proof@example.test', 'password': self.password}
         self.auth('/api/auth/sign-up/email', account)
         before = self.auth('/api/me')
-        command([self.tool('backup-fixture'), 'plant', '--instance', self.instance, '--canary', 'https://127.0.0.1:1/never', '--marker', secrets.token_hex(16)])
+        self.marker = secrets.token_hex(16)
+        planted = json.loads(command([self.tool('backup-fixture'), 'plant', '--instance', self.instance, '--canary', 'https://127.0.0.1:1/never', '--marker', self.marker]))
         schema = int(command([self.tool('update-probe'), 'schema', self.instance]))
         self.make_feed(old, schema)
         plan = self.root / 'apply.json'
@@ -181,6 +182,8 @@ class Runner:
         # A direct old worker launch must refuse, as must a queued service start.
         direct = subprocess.run([old / ('moss-server' + EXE), 'lifecycle-module', '--instance', self.instance], capture_output=True, timeout=15)
         expect(direct.returncode != 0 and b'app_update_in_progress' in direct.stderr, 'old worker restart refuses the update fence')
+        direct_network = subprocess.run([old / ('moss-server' + EXE), '--network', self.instance / 'network.json', '--web', old / 'web'], capture_output=True, timeout=15)
+        expect(direct_network.returncode != 0 and b'app_update_in_progress' in direct_network.stderr, 'direct network startup refuses the update fence')
         expect((self.programs / 'current').read_text().strip() == '7.0.0', 'N stays selected before activation')
         pause.unlink()
         # Observe the first real new consumer, before sending sign-in (which itself writes).
@@ -192,7 +195,7 @@ class Runner:
         fresh = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.auth('/api/auth/sign-in/email', {'email': account['email'], 'password': self.password}, fresh)
         expect(self.auth('/api/me', opener=fresh) == before, 'fresh sign-in survives')
-        command([self.tool('update-probe'), 'verify', self.instance])
+        command([self.tool('update-probe'), 'verify', self.instance, planted['sha256'], self.marker])
         expect(True, 'planted database row, attachment and harmless N+1 migration survive')
         retained = next(self.root.glob('update-*/retained/instance'))
         expect(old.is_dir() and (retained / 'database/db/PG_VERSION').is_file(), 'old program folder and cluster remain')
@@ -208,6 +211,12 @@ class Runner:
         original = json.loads(source.read_text())
         saved = {name: (self.feed_root / name).read_bytes() for name in ['index.json', 'index.json.sig']}
         trust = (self.root / 'trust.txt').read_bytes()
+        (self.feed_root / 'index.json.sig').write_text('invalid-signature')
+        done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=60)
+        expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists(), 'bad feed signature refused before shutdown')
+        expect(json.loads((self.instance / 'running.json').read_text())['pid'] == original_pid, 'bad signature kept N running')
+        self.auth('/api/me')
+        (self.feed_root / 'index.json.sig').write_bytes(saved['index.json.sig'])
         for field, value, label in [('os', 'windows' if original[0]['os'] != 'windows' else 'linux', 'wrong OS'),
                                     ('arch', 'aarch64' if original[0]['arch'] != 'aarch64' else 'x86_64', 'wrong architecture'),
                                     ('schemaMin', schema + 1, 'incompatible schema')]:

@@ -539,6 +539,7 @@ fn main() {
             .clone()
             .or_else(|| args.network.parent().map(Path::to_path_buf))
             .ok_or("The network file needs a folder")?;
+        portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
         let firewall = firewall::Firewall::new(
             &folder,
             std::env::current_exe().map_err(|_| "Cannot find the server program")?,
@@ -660,11 +661,11 @@ fn main() {
         };
         let private = private.layer(Extension(modules.clone()));
         let app = web::router(network, private, args.web);
-        let fence_folder = args.instance.clone();
+        let fence_folder = folder.clone();
         let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
             let folder = fence_folder.clone();
             async move {
-                if folder.as_deref().is_some_and(|p| portability::update_fence::check(p).is_err()) {
+                if portability::update_fence::check(&folder).is_err() {
                     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                         "error": "app_update_in_progress", "message": portability::update_fence::ERROR
                     }))).into_response();
