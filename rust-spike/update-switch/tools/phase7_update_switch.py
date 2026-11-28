@@ -104,7 +104,7 @@ class Runner:
             return json.load(response)
 
     def records(self):
-        return [json.loads(line) for line in self.journal.read_text().splitlines()]
+        return [json.loads(line) for line in self.journal.read_text().split('\n')[:-1]]
 
     def main(self):
         old = self.programs / 'versions/7.0.0'
@@ -172,7 +172,18 @@ class Runner:
         plan.write_text(json.dumps(dict(programs=str(self.programs), instance=str(self.instance), feed=self.feed_url,
                                         keyId='generated-ci', publicKey=str(self.root / 'trust.txt'), feedCa=str(self.root / 'feed.crt'), pauseAfterSnapshot=str(pause))))
         self.preflight_controls(plan, schema)
+        held, release = self.root / 'writer-held', self.root / 'writer-release'
+        draining = self.spawn([self.tool('update-probe'), 'hold-consumer', self.instance, held, release])
+        wait_until(held.exists, 'existing native writer entered', draining)
         updater = self.spawn([self.tool('moss-update'), 'apply', plan])
+        wait_until(lambda: self.server.poll() is not None, 'old service stops', updater)
+        self.journal = next(self.root.glob('update-*/journal.jsonl'))
+        until = time.monotonic() + 5
+        while time.monotonic() < until and updater.poll() is None and not any(r['step'] == 'consumers-stopped' for r in self.records()):
+            time.sleep(.05)
+        expect(updater.poll() is None and not any(r['step'] == 'consumers-stopped' for r in self.records()) and not pause.exists(), 'snapshot waits for the existing native writer to drain')
+        release.write_text('finish')
+        expect(draining.wait(timeout=30) == 0, 'existing writer finishes before snapshot')
         wait_until(pause.exists, 'update reaches snapshot', updater, 600)
         self.journal = next(self.root.glob('update-*/journal.jsonl'))
         late = subprocess.run([self.tool('backup-fixture'), 'write', '--instance', self.instance, '--name', 'late', '--hold-ms', '0'], capture_output=True, text=True, timeout=15)
@@ -182,6 +193,8 @@ class Runner:
         # A direct old worker launch must refuse, as must a queued service start.
         direct = subprocess.run([old / ('moss-server' + EXE), 'lifecycle-module', '--instance', self.instance], capture_output=True, timeout=15)
         expect(direct.returncode != 0 and b'app_update_in_progress' in direct.stderr, 'old worker restart refuses the update fence')
+        package_child = subprocess.run([old / ('moss-server' + EXE), 'apply-module-package', self.instance, '00000000-0000-0000-0000-000000000001'], stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        expect(package_child.returncode != 0 and b'app_update_in_progress' in package_child.stderr, 'positional package child refuses before reading input')
         direct_network = subprocess.run([old / ('moss-server' + EXE), '--network', self.instance / 'network.json', '--web', old / 'web'], capture_output=True, timeout=15)
         expect(direct_network.returncode != 0 and b'app_update_in_progress' in direct_network.stderr, 'direct network startup refuses the update fence')
         expect((self.programs / 'current').read_text().strip() == '7.0.0', 'N stays selected before activation')
@@ -197,6 +210,7 @@ class Runner:
         expect(self.auth('/api/me', opener=fresh) == before, 'fresh sign-in survives')
         command([self.tool('update-probe'), 'verify', self.instance, planted['sha256'], self.marker])
         expect(True, 'planted database row, attachment and harmless N+1 migration survive')
+        expect((self.instance / 'vault/notes/drained.txt').read_bytes() == b'writer drained before snapshot', 'write completed during drain survives the switch')
         retained = next(self.root.glob('update-*/retained/instance'))
         expect(old.is_dir() and (retained / 'database/db/PG_VERSION').is_file(), 'old program folder and cluster remain')
         expect((retained / 'update-fenced').exists() and not (retained / 'running.json').exists(), 'old cluster remains stopped and fenced')

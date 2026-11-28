@@ -96,7 +96,7 @@ jobs:
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
       - name: Provision declared Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal
-      - name: phase7_update_switch and both guard removals
+      - name: phase7_update_switch and guard removals
         if: runner.os != 'Windows'
         shell: bash
         run: |

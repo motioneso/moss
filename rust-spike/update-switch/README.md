@@ -9,8 +9,12 @@ Only regular files and directories are accepted. A signed `build.json` identifie
 OS and architecture. There are no screens or real signing keys in this part.
 
 Apply journals each intent and completed boundary under a new `update-*` sibling of the instance.
-It refuses another apply while the program lock is held. The persistent `update-fenced` marker
-refuses server/worker starts and backup-protocol writers. Existing consumers stop before capture;
+It refuses another apply while the program lock is held.
+Both selected and candidate servers must answer the internal `update-fence-protocol` capability
+command. Earlier binaries without this protocol are refused before shutdown: a parent stop alone
+cannot prove their detached installer children have drained. The persistent `update-fenced` marker
+refuses server/worker starts and backup-protocol writers. Server and one-shot installer/lifecycle
+children hold a shared consumer guard for their full lifetime. The updater drains it exclusively after stopping the server and before capture;
 old runtime database logins are disabled and existing database sessions terminated. The backup
 engine captures, restores and verifies the snapshot; the snapshot is pinned in its ledger.
 The new version's `moss-db` migrates and checks the restored cluster, without an app or worker.
@@ -36,7 +40,9 @@ python rust-spike/update-switch/tools/negative_controls.py -- --scratch "$RUNNER
 The runner builds N and N+1 native packages from this source; N+1 adds a harmless schema migration.
 It generates a throwaway feed signing key and local HTTPS certificate, installs N with planted data
 and a real account, applies N+1, checks existing sessions and fresh sign-in, data and file hashes,
-and retains the stopped originals. The two source-removal controls must fail the same runner:
-a late write is accepted without its fence, and a new consumer appears before activation is recorded.
+and retains the stopped originals. An already-running native writer finishes before capture;
+its file survives the switch. The source-removal controls must fail the same runner:
+a late write is accepted without its fence, a pre-existing writer is not drained when either
+side of its shared guard is removed, and a new consumer appears before activation is recorded.
 Generated keys, credentials, recovery words and data are deleted, never uploaded as artifacts.
 Do not run this full journey on the memory-limited build box.

@@ -455,18 +455,29 @@ fn supply_or_stop() {
 }
 
 fn main() {
-    // Includes lifecycle and package children, before any worker or writer can start.
+    if std::env::args().nth(1).as_deref() == Some("update-fence-protocol") {
+        println!("{}", portability::update_fence::PROTOCOL);
+        return;
+    }
+    // Includes lifecycle/installer children and the legacy positional package form.
+    // Keep the shared guard through all of main, including child result-file writes.
     let raw: Vec<_> = std::env::args_os().collect();
-    if let Some(folder) = raw
+    let folder = raw
         .windows(2)
         .find(|w| w[0] == "--instance")
         .map(|w| Path::new(&w[1]))
-    {
-        if let Err(error) = portability::update_fence::check(folder) {
+        .or_else(|| {
+            (raw.get(1).is_some_and(|a| a == "apply-module-package"))
+                .then(|| raw.get(2).map(Path::new))
+                .flatten()
+        });
+    let _consumer = folder
+        .map(portability::update_fence::consumer)
+        .transpose()
+        .unwrap_or_else(|error| {
             eprintln!("{error}");
             std::process::exit(1);
-        }
-    }
+        });
     if std::env::args().nth(1).as_deref() == Some("lifecycle-module") {
         supply_or_stop();
         if module_lifecycle_service::run(std::env::args().skip(2).collect()).is_err() {
@@ -522,6 +533,18 @@ fn main() {
             eprintln!("moss-server: {e}");
             std::process::exit(2);
         }
+    };
+    // --network and the default network file identify their instance by the parent folder.
+    let _network_consumer = if args.instance.is_none() {
+        Some(
+            portability::update_fence::consumer(args.network.parent().unwrap_or(Path::new(".")))
+                .unwrap_or_else(|error| {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }),
+        )
+    } else {
+        None
     };
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));

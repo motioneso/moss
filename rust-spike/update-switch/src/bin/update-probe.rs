@@ -9,6 +9,22 @@ use std::path::Path;
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let instance = Path::new(args.get(1).context("instance")?);
+    if args[0] == "hold-consumer" {
+        let _guard = portability::update_fence::consumer(instance)?;
+        std::fs::write(args.get(2).context("ready marker")?, b"ready")?;
+        let release = Path::new(args.get(3).context("release marker")?);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        while !release.exists() {
+            ensure!(std::time::Instant::now() < until, "writer was not released");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::fs::create_dir_all(instance.join("vault/notes"))?;
+        std::fs::write(
+            instance.join("vault/notes/drained.txt"),
+            b"writer drained before snapshot",
+        )?;
+        return Ok(());
+    }
     let layout = Layout::open(&instance.join("database"))?;
     let state = cluster::read_state(&layout).map_err(anyhow::Error::msg)?;
     let endpoint = Endpoint::from_json(&state["endpoint"], &layout.run).context("not running")?;

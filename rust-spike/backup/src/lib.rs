@@ -18,8 +18,9 @@ pub const ARCHIVE_SUFFIX: &str = ".mossbak";
 /// Top-level instance entries a backup never copies as files. The database travels as a
 /// dump, the key bundle travels in the archive header, the key-file choice names a path on
 /// this computer only, and the rest are this computer's runtime state.
-const NOT_COPIED: [&str; 13] = [
+const NOT_COPIED: [&str; 14] = [
     portability::update_fence::FILE,
+    portability::update_fence::CONSUMERS,
     "service-stopped",
     "service.lock",
     "service.pid",

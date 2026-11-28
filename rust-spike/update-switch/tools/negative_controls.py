@@ -21,10 +21,18 @@ def main():
         args = args[1:]
     fence = REPO / 'rust-spike/backup/src/fence.rs'
     apply = REPO / 'rust-spike/update-switch/src/main.rs'
+    consumers = REPO / 'rust-spike/portability/src/update_fence.rs'
     controls = [
         ('no-writer-fence', fence, [
             ('    portability::update_fence::check(instance)?;\n', ''),
         ], 'a write attempted after snapshot is refused with a clear error'),
+        ('no-consumer-drain', apply, [
+            ('lock(&instance.join(portability::update_fence::CONSUMERS))',
+             'std::fs::File::open(instance.join(portability::update_fence::CONSUMERS))'),
+        ], 'snapshot waits for the existing native writer to drain'),
+        ('no-consumer-guard', consumers, [
+            ('    if !crate::file_lock::try_shared(&file)? {\n        return Err(io::Error::other(ERROR));\n    }\n', ''),
+        ], 'snapshot waits for the existing native writer to drain'),
         ('activation-after-consumers', apply, [
             ('    journal::require_activation(journal_path)?;', ''),
             ('    record_activation(&mut journal, &instance, &next, &retained)?;\n', ''),

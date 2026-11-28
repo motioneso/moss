@@ -56,7 +56,7 @@ fn lock(path: &Path) -> Result<fs::File> {
     );
     Ok(file)
 }
-fn stop_consumers(instance: &Path) -> Result<fs::File> {
+fn stop_consumers(instance: &Path) -> Result<(fs::File, fs::File)> {
     journal::write_new(
         &instance.join(portability::update_fence::FILE),
         b"Update in progress\n",
@@ -78,7 +78,9 @@ fn stop_consumers(instance: &Path) -> Result<fs::File> {
     loop {
         if !instance.join(moss_network::instance::RUNNING_FILE).exists() {
             if let Ok(file) = lock(&instance.join("service.lock")) {
-                return Ok(file);
+                if let Ok(consumers) = lock(&instance.join(portability::update_fence::CONSUMERS)) {
+                    return Ok((file, consumers));
+                }
             }
         }
         ensure!(
@@ -87,6 +89,19 @@ fn stop_consumers(instance: &Path) -> Result<fs::File> {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+/// Legacy programs cannot prove detached children drained, so refuse before shutdown.
+fn require_fence_protocol(install: &Path) -> Result<()> {
+    let output = moss_launcher::runtime::command(install, "moss-server")
+        .arg("update-fence-protocol")
+        .stdin(Stdio::null())
+        .output()?;
+    ensure!(
+        output.status.success()
+            && output.stdout == format!("{}\n", portability::update_fence::PROTOCOL).as_bytes(),
+        "This version does not support the update writer fence"
+    );
+    Ok(())
 }
 fn fence_database(instance: &Path) -> Result<()> {
     let mut client = db(instance)?;
@@ -173,6 +188,7 @@ fn apply(plan: Apply) -> Result<()> {
     let instance = result(moss_backup::resolve_instance(&plan.instance))?;
     let _update = lock(&programs.join("update.lock"))?;
     let old = result(moss_launcher::current(&programs))?;
+    require_fence_protocol(&old)?;
     result(portability::update_fence::check(&instance).map_err(|e| e.to_string()))?;
     let schema: i64 = db(&instance)?.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
     let client = Client {
@@ -220,9 +236,11 @@ fn apply(plan: Apply) -> Result<()> {
     let next = programs.join("versions").join(&artifact.version);
     journal.record("unpack-intent", json!({"newProgram":next}))?;
     download::unpack(&work.join("build.tar"), &next, &artifact)?;
+    require_fence_protocol(&next)?;
     journal.record("verified", json!({"newProgram":next,"artifact":artifact}))?;
     journal.record("fence-intent", json!({}))?;
-    let service_lock = stop_consumers(&instance)?;
+    journal.record("drain-intent", json!({}))?;
+    let consumer_locks = stop_consumers(&instance)?;
     journal.record("consumers-stopped", json!({}))?;
     // A stopped service has stopped its database too. Start only the old DB for capture.
     moss_launcher::database::ensure_database(&old, &instance, false)
@@ -299,7 +317,7 @@ fn apply(plan: Apply) -> Result<()> {
         json!({"retained":retained,"staged":staged,"newProgram":next}),
     )?;
     // Windows directory handles must be closed before renaming either stopped cluster.
-    drop(service_lock);
+    drop(consumer_locks);
     journal::rename(&instance, &retained)?;
     journal.record("old-cluster-retained", json!({}))?;
     journal::rename(&staged, &instance)?;
