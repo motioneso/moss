@@ -57,7 +57,7 @@ fn main() {
     let _cleanup = Cleanup(&install, &folder);
     moss_launcher::database::ensure_database(&install, &folder, true).unwrap();
     let output = moss_launcher::runtime::command(&install, "moss-db")
-        .args(["credentials", "--root"])
+        .args(["credentials", "--module-host", "--root"])
         .arg(folder.join("database"))
         .stderr(Stdio::null())
         .output()

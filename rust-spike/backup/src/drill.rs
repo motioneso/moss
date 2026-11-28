@@ -165,20 +165,6 @@ fn drill(
     };
     crate::create_private_dir(&files_root).map_err(|e| format!("{}: {e}", files_root.display()))?;
     if keep {
-        use std::io::Write;
-        let mut out = crate::create_private_file(&folder.join(custody::BUNDLE_FILE))
-            .map_err(|e| e.to_string())?;
-        out.write_all(&serde_json::to_vec(header.key_bundle()).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        out.sync_all().map_err(|e| e.to_string())?;
-        let choice = instance.join("key-file-choice.json");
-        if choice.exists() {
-            let mut out = crate::create_private_file(&folder.join("key-file-choice.json"))
-                .map_err(|e| e.to_string())?;
-            out.write_all(&std::fs::read(choice).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-            out.sync_all().map_err(|e| e.to_string())?;
-        }
         // Staged consumers must refuse startup even if invoked directly.
         std::fs::write(
             folder.join(portability::update_fence::FILE),
@@ -338,6 +324,18 @@ fn drill(
         });
         crate::test_pause(marker, &body.to_string())?;
     }
+    if keep {
+        progress("restore-custody-intent")?;
+        // Initialize and restore with the same throwaway credentials as an ordinary drill.
+        // In particular, Windows initdb reads the throwaway superuser's secret file.
+        write_update_custody(instance, folder, header.key_bundle())?;
+        let original = secrets::existing(&scratch.layout, SUPERUSER)?;
+        secrets::set_superuser_password(&mut client, &original)?;
+        std::fs::remove_file(scratch.layout.secrets.join(SUPERUSER))
+            .map_err(|e| format!("remove throwaway restore credential: {e}"))?;
+        // Prove the staged cluster now accepts the saved credential before handing it back.
+        drop(endpoint.connect(SUPERUSER, &original, APP_DATABASE)?);
+    }
     progress("restore-stop-intent")?;
     drop(client);
     if let Some(mut running) = scratch.running.take() {
@@ -349,6 +347,24 @@ fn drill(
         files: restored.len(),
         dump_bytes,
     })
+}
+
+fn write_update_custody(instance: &Path, folder: &Path, bundle: &Value) -> Result<(), String> {
+    use std::io::Write;
+    let mut out = crate::create_private_file(&folder.join(custody::BUNDLE_FILE))
+        .map_err(|e| e.to_string())?;
+    out.write_all(&serde_json::to_vec(bundle).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    out.sync_all().map_err(|e| e.to_string())?;
+    let choice = instance.join("key-file-choice.json");
+    if choice.exists() {
+        let mut out = crate::create_private_file(&folder.join("key-file-choice.json"))
+            .map_err(|e| e.to_string())?;
+        out.write_all(&std::fs::read(choice).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The archive's key bundle must open with this instance's master key and hold every
