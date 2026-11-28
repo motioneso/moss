@@ -35,6 +35,7 @@ pub fn fetch(
     client: &Client,
     state: &Path,
     out: &Path,
+    journal: &mut crate::journal::Journal,
 ) -> Result<Artifact> {
     let feed = feed.trim_end_matches('/');
     let index = bytes(http, &format!("{feed}/index.json"), MAX_INDEX)?;
@@ -49,6 +50,7 @@ pub fn fetch(
         artifact.size <= 4 * 1024 * 1024 * 1024,
         "Update artifact exceeds the package limit"
     );
+    journal.record("download-intent", serde_json::json!({"artifact":artifact}))?;
     // Save anti-rollback state before any shutdown or execution of downloaded code.
     moss_app_update::save_seen(state, &next)?;
     let mut response = http
@@ -75,6 +77,7 @@ pub fn fetch(
         "Update artifact hash mismatch"
     );
     file.sync_all()?;
+    journal.record("downloaded", serde_json::json!({}))?;
     Ok(artifact)
 }
 pub fn unpack(path: &Path, out: &Path, artifact: &Artifact) -> Result<()> {

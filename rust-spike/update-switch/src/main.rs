@@ -204,6 +204,7 @@ fn apply(plan: Apply) -> Result<()> {
         &client,
         &programs.join("update-seen.json"),
         &work.join("build.tar"),
+        &mut journal,
     )?;
     ensure!(
         !artifact.version.is_empty()
@@ -217,6 +218,7 @@ fn apply(plan: Apply) -> Result<()> {
         "Invalid update version"
     );
     let next = programs.join("versions").join(&artifact.version);
+    journal.record("unpack-intent", json!({"newProgram":next}))?;
     download::unpack(&work.join("build.tar"), &next, &artifact)?;
     journal.record("verified", json!({"newProgram":next,"artifact":artifact}))?;
     journal.record("fence-intent", json!({}))?;
@@ -228,6 +230,7 @@ fn apply(plan: Apply) -> Result<()> {
     fence_database(&instance)?;
     journal.record("writers-fenced", json!({}))?;
     let bundle = result(cluster::Bundle::new(&old.join("postgres")))?;
+    journal.record("snapshot-intent", json!({}))?;
     let snapshot = result(moss_backup::capture::backup(&instance, &bundle, None))?;
     result(moss_backup::ledger::set_pinned(
         &instance,
@@ -265,6 +268,7 @@ fn apply(plan: Apply) -> Result<()> {
     journal.record("restored", json!({}))?;
     // Restored Windows credentials retain the fixed loopback port. Release it before
     // starting the staged supervisor; the original stays stopped and fenced thereafter.
+    journal.record("old-database-stop-intent", json!({}))?;
     moss_launcher::database::stop_database(&old, &instance)
         .map_err(|_| anyhow::anyhow!("Cannot stop old database"))?;
     journal.record("old-database-stopped", json!({}))?;
@@ -272,6 +276,7 @@ fn apply(plan: Apply) -> Result<()> {
     moss_launcher::database::ensure_database(&next, &staged, false)
         .map_err(|_| anyhow::anyhow!("New migrations failed; original cluster retained"))?;
     journal.record("migrated", json!({}))?;
+    journal.record("check-intent", json!({}))?;
     checked(
         &next,
         "moss-db",
@@ -282,8 +287,10 @@ fn apply(plan: Apply) -> Result<()> {
         ],
     )?;
     journal.record("checked", json!({}))?;
+    journal.record("staged-database-stop-intent", json!({}))?;
     moss_launcher::database::stop_database(&next, &staged)
         .map_err(|_| anyhow::anyhow!("Cannot stop staged database"))?;
+    journal.record("staged-database-stopped", json!({}))?;
     let retained_parent = work.join("retained");
     moss_backup::create_private_dir(&retained_parent)?;
     let retained = retained_parent.join(instance.file_name().unwrap());
@@ -294,7 +301,9 @@ fn apply(plan: Apply) -> Result<()> {
     // Windows directory handles must be closed before renaming either stopped cluster.
     drop(service_lock);
     journal::rename(&instance, &retained)?;
+    journal.record("old-cluster-retained", json!({}))?;
     journal::rename(&staged, &instance)?;
+    journal.record("cluster-selected", json!({}))?;
     // Both paths remain fenced until all selection changes and activation are durable.
     let selector = programs.join("current.next");
     journal::write_new(&selector, artifact.version.as_bytes())?;
@@ -304,6 +313,7 @@ fn apply(plan: Apply) -> Result<()> {
     }
     #[cfg(not(windows))]
     journal::rename(&selector, &programs.join("current"))?;
+    journal.record("program-selected", json!({}))?;
     record_activation(&mut journal, &instance, &next, &retained)?;
     start_consumers(&programs, &instance, &journal_path)?;
     journal.record("consumers-started", json!({}))?;
