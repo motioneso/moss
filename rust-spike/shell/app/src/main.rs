@@ -253,6 +253,13 @@ fn parse_args() -> Result<Args, String> {
             _ => return Err(format!("unknown option {flag}")),
         }
     }
+    // A bare relative network filename has an empty parent. Anchor it before
+    // identifying its instance, so both the consumer guard and startup check agree.
+    if args.network.is_relative() {
+        args.network = std::env::current_dir()
+            .map_err(|_| "Cannot find the network file's current folder")?
+            .join(&args.network);
+    }
     if !args.web.join("index.html").is_file() {
         return Err(format!(
             "no web build at {} (run rust-spike/shell/build.sh)",

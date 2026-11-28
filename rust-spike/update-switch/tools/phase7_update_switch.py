@@ -88,10 +88,10 @@ class Runner:
     def tool(self, name):
         return self.bin / (name + EXE)
 
-    def spawn(self, argv):
+    def spawn(self, argv, **kwargs):
         log = open(self.root / f'child-{len(self.children)}.log', 'wb')
         self.log_handles.append(log)
-        child = subprocess.Popen(list(map(str, argv)), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        child = subprocess.Popen(list(map(str, argv)), stdin=subprocess.DEVNULL, stdout=log, stderr=log, **kwargs)
         self.children.append(child)
         return child
 
@@ -151,6 +151,18 @@ class Runner:
         (self.instance / 'network.json').write_text(json.dumps(config))
         if os.name != 'nt':
             (self.instance / 'network.json').chmod(0o600)
+        # Exercise the supported bare filename form before the update fence exists.
+        relative = self.spawn([old / ('moss-server' + EXE), '--network', 'network.json', '--web', old / 'web'], cwd=self.instance)
+        def relative_ready():
+            try:
+                with urllib.request.urlopen(f'https://127.0.0.1:{self.args.port}/', context=ssl._create_unverified_context(), timeout=2) as response:
+                    return response.status == 200
+            except OSError:
+                return False
+        wait_until(relative_ready, 'relative network path starts an unfenced server', relative)
+        expect(True, 'relative network path starts an unfenced server')
+        relative.terminate()
+        relative.wait(timeout=30)
         command([old / ('moss-db' + EXE), 'stop', '--root', self.instance / 'database'])
         self.database.wait(timeout=60)
         self.server = self.spawn([self.programs / ('moss-launcher' + EXE), 'service-run', self.instance])
