@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import ssl
 import subprocess
@@ -42,6 +43,45 @@ def build():
     command([sys.executable, REPO / "rust-spike/shell/assets/build-assets.py", web])
     command([sys.executable, REPO / "rust-spike/module-ui/build-assets.py", web / "module-shared"])
     shutil.copy2(REPO / "rust-spike/shell/assets/index.html", web / "index.html")
+
+class MacKeychain:
+    """A real, unlocked Keychain for this disposable machine, never the runner login store."""
+    def __init__(self, scratch):
+        self.env = dict(os.environ)
+        self.path = scratch / "restore-proof.keychain-db"
+        self.previous = shlex.split(self.security("default-keychain", "-d", "user").stdout)[0]
+        self.search = shlex.split(self.security("list-keychains", "-d", "user").stdout)
+        self.created = False
+        password = secrets.token_hex(32)
+        try:
+            self.security("create-keychain", "-p", password, self.path)
+            self.created = True
+            self.security("set-keychain-settings", "-lut", "21600", self.path)
+            self.security("unlock-keychain", "-p", password, self.path)
+            self.security("list-keychains", "-d", "user", "-s", self.path, *self.search)
+            self.security("default-keychain", "-d", "user", "-s", self.path)
+        except BaseException:
+            self.close()
+            raise
+
+    def security(self, *args):
+        # The generated fixture password must not enter command echo or exception output.
+        try:
+            result = subprocess.run(["security", *map(str, args)], env=self.env,
+                                    capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            fail("disposable macOS Keychain command did not finish")
+        expect(result.returncode == 0, "disposable macOS Keychain " + str(args[0]))
+        return result
+
+    def close(self):
+        if self.created:
+            try:
+                self.security("default-keychain", "-d", "user", "-s", self.previous)
+                self.security("list-keychains", "-d", "user", "-s", *self.search)
+            finally:
+                self.security("delete-keychain", self.path)
+                self.created = False
 
 
 def machine_env(home):
@@ -238,11 +278,20 @@ def main():
     if not args.no_build:
         build()
     runner = RestoreRunner(args)
+    keychain = None
     try:
+        if sys.platform == "darwin":
+            keychain = MacKeychain(runner.scratch)
         runner.main()
     finally:
-        runner.close()
-        shutil.rmtree(runner.scratch, ignore_errors=True)
+        try:
+            runner.close()
+        finally:
+            try:
+                if keychain:
+                    keychain.close()
+            finally:
+                shutil.rmtree(runner.scratch, ignore_errors=True)
 
 
 if __name__ == "__main__":

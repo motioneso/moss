@@ -96,10 +96,13 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as f:
               f.write(f"PHASE7_BACKUP_POSTGRES={root / 'postgres relocated'}\n")
       - name: Select task-owned Rust paths
-        shell: bash
+        shell: python
         run: |
-          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/phase7-backup/target" >> "$GITHUB_ENV"
-          echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+          import os
+          from pathlib import Path
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f"CARGO_TARGET_DIR={Path(os.environ['RUNNER_TEMP']) / 'phase7-backup/target'}\n")
+              f.write(f"RUSTUP_HOME={Path.home() / '.rustup'}\n")
       - name: Provision declared Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
       - name: Archive, ledger and retention unit tests

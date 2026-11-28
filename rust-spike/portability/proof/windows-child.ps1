@@ -99,11 +99,14 @@ exit $LASTEXITCODE
         }
         # Removing the account does not remove its loaded or on-disk profile. Every invocation
         # creates a new SID; reclaim only the profile belonging to this invocation's account.
-        for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        # The User Profile Service can unload the hive asynchronously after process exit.
+        # Keep the cleanup assertion, but allow the service a bounded minute to finish.
+        $profileDeadline = [DateTime]::UtcNow.AddSeconds(60)
+        do {
             $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($user.SID.Value)'"
             if (-not $profile -or -not $profile.Loaded) { break }
             Start-Sleep -Milliseconds 250
-        }
+        } while ([DateTime]::UtcNow -lt $profileDeadline)
         if ($profile) {
             if ($profile.Loaded) { throw 'Proof account profile remained loaded after process exit' }
             $profile | Remove-CimInstance
