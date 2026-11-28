@@ -11,8 +11,8 @@ pub mod store;
 #[cfg(windows)]
 mod windows_replace;
 
-/// Atomically replace a sibling state file, including on Windows where std rename cannot
-/// replace an existing destination. The caller flushes the source before calling.
+/// Replace a sibling state file using the same primitive as private key custody.
+/// The caller flushes the source before calling.
 pub fn replace_private_file(
     source: &std::path::Path,
     target: &std::path::Path,

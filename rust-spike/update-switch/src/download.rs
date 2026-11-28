@@ -54,12 +54,7 @@ pub fn fetch(
     );
     journal.record("download-intent", serde_json::json!({"artifact":artifact}))?;
     // Save anti-rollback state before any shutdown or execution of downloaded code.
-    // Use the same sibling replacement as the version selector. std::fs::rename
-    // cannot replace an existing state file on Windows. The program lock serializes us.
-    let pending = state.with_extension("next");
-    crate::journal::write_new(&pending, &serde_json::to_vec(&next)?)?;
-    keystore::replace_private_file(&pending, state)?;
-    crate::journal::sync_parent(state)?;
+    moss_app_update::save_seen(state, &next)?;
     let mut response = http
         .get(&artifact.url)
         .send()?
