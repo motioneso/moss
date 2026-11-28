@@ -268,6 +268,7 @@ fn apply(plan: Apply) -> Result<()> {
         &bundle,
         &snapshot.id,
         &staged,
+        &mut |step| journal.record(step, json!({})).map_err(|_| "Cannot record restore boundary".into()),
     ))?;
     // These records belong to the retired process, never to the staged instance.
     for name in [

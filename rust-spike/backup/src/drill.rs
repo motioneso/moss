@@ -91,7 +91,15 @@ pub fn verify(
         "drill-{id}-{}",
         hex::encode(rand::random::<[u8; 4]>())
     ));
-    let result = drill(&instance, bundle, &entry, &folder, pause, false);
+    let result = drill(
+        &instance,
+        bundle,
+        &entry,
+        &folder,
+        pause,
+        false,
+        &mut |_| Ok(()),
+    );
     let _ = std::fs::remove_dir_all(&folder);
     ledger::set_verified(&instance, id, result.is_ok())?;
     result
@@ -104,6 +112,7 @@ pub fn restore_for_update(
     bundle: &Bundle,
     id: &str,
     folder: &Path,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<Report, String> {
     if folder.exists() {
         return Err("update destination already exists".into());
@@ -111,7 +120,8 @@ pub fn restore_for_update(
     #[cfg(windows)]
     drop(portability::windows_private::create_directory(folder).map_err(|e| e.to_string())?);
     let entry = ledger::find(instance, id)?;
-    let report = drill(instance, bundle, &entry, folder, None, true)?;
+    let report = drill(instance, bundle, &entry, folder, None, true, progress)?;
+    progress("restore-verify-intent")?;
     ledger::set_verified(instance, id, true)?;
     ledger::set_pinned(instance, id, true)?;
     Ok(report)
@@ -124,7 +134,9 @@ fn drill(
     folder: &Path,
     pause: Option<&Path>,
     keep: bool,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<Report, String> {
+    progress("restore-archive-intent")?;
     let path = ledger::archive_path(instance, &entry.id);
     let open = || std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()));
     let (size, sha256) =
@@ -137,12 +149,14 @@ fn drill(
     if header.backup_id != entry.id {
         return Err("the archive names a different backup".into());
     }
+    progress("restore-credentials-intent")?;
     let master =
         keystore::database_secrets::instance_master(instance).map_err(|e| e.to_string())?;
     let key = archive::open_data_key(&header, &master)?;
     check_credentials(header.key_bundle(), &master)?;
     let mut reader = ArchiveReader::new(input, &header, &key);
 
+    progress("restore-files-prepare-intent")?;
     crate::create_private_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let files_root = if keep {
         folder.to_path_buf()
@@ -172,15 +186,18 @@ fn drill(
         )
         .map_err(|e| e.to_string())?;
     }
+    progress("restore-layout-intent")?;
     let layout = Layout::create(&folder.join(if keep { "database" } else { "cluster" }))
         .map_err(|e| format!("scratch cluster: {e}"))?;
     let lock = cluster::lock(&layout)?;
+    progress("restore-initialize-intent")?;
     cluster::initialize(&layout, bundle)?;
     let listen = if cfg!(unix) {
         Listen::SocketOnly
     } else {
         Listen::Loopback(None)
     };
+    progress("restore-start-intent")?;
     let running = cluster::start(&layout, bundle, &listen, Duration::from_secs(60))?;
     let mut scratch = Scratch {
         layout,
@@ -190,6 +207,7 @@ fn drill(
     let endpoint = scratch.running.as_ref().unwrap().endpoint.clone();
     let password = secrets::existing(&scratch.layout, SUPERUSER)?;
 
+    progress("restore-roles-intent")?;
     let read_error = |e: io::Error| e.to_string();
     let (kind, _) = reader.next_entry().map_err(read_error)?;
     if kind != archive::ENTRY_ROLES {
@@ -211,6 +229,7 @@ fn drill(
     if kind != archive::ENTRY_DUMP {
         return Err("the archive has no database dump".into());
     }
+    progress("restore-database-intent")?;
     let (dump_bytes, dump_sha256) = {
         let mut content = HashingReader {
             inner: reader.content(),
@@ -229,6 +248,7 @@ fn drill(
         (content.bytes, hex::encode(content.hash.finalize()))
     };
 
+    progress("restore-files-intent")?;
     let mut restored = BTreeMap::new();
     let manifest = loop {
         let (kind, name) = reader.next_entry().map_err(read_error)?;
@@ -295,6 +315,7 @@ fn drill(
         return Err("the restored files do not match the manifest".into());
     }
 
+    progress("restore-check-intent")?;
     let mut client = endpoint.connect(SUPERUSER, &password, APP_DATABASE)?;
     let (_, counts) = crate::capture::row_counts(&mut client)?;
     if counts != database["rowCounts"] {
@@ -317,6 +338,7 @@ fn drill(
         });
         crate::test_pause(marker, &body.to_string())?;
     }
+    progress("restore-stop-intent")?;
     drop(client);
     if let Some(mut running) = scratch.running.take() {
         cluster::stop(&scratch.layout, &mut running, Duration::from_secs(30))?;
