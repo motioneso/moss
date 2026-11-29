@@ -98,8 +98,10 @@ def provision(folder, port, services=SERVICES, run=command, identity=None):
     atomic(definition, xml(receipt), 0o644)
     run(['firewall-cmd', '--reload'])
     # Install never assigns the service to a zone, and runtime never reloads it.
-    live = run(['firewall-cmd', '--service=' + receipt['service'], '--get-ports'])
-    if live != f'{port}/tcp':
+    live = run(['firewall-cmd', '--info-service=' + receipt['service']])
+    live_ports = [line.split(':', 1)[1].strip() for line in live.splitlines()
+                  if line.strip().startswith('ports:')]
+    if live_ports != [f'{port}/tcp']:
         raise RuntimeError('Installed firewall service was not loaded')
     return receipt
 

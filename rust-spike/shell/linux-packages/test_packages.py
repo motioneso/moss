@@ -142,7 +142,9 @@ class FirewallInstaller(unittest.TestCase):
         if '--get-default-zone' in args:
             return 'public'
         if '--get-ports' in args:
-            return '5199/tcp'
+            raise RuntimeError('--get-ports requires the permanent service configuration API')
+        if any(a.startswith('--info-service=') for a in args):
+            return self.firewall.service_name(self.folder) + '\n  ports: 5199/tcp\n  protocols:\n'
         if '--list-services' in args:
             return self.firewall.service_name(self.folder)
         return ''
@@ -159,6 +161,17 @@ class FirewallInstaller(unittest.TestCase):
         self.calls.clear()
         self.assertEqual(receipt, self.provision())
         self.assertFalse(any('--get-default-zone' in call for call in self.calls))
+
+    def test_install_refuses_a_missing_or_different_live_port(self):
+        for ports in ('', '5200/tcp', '5199/tcp 5200/tcp'):
+            with self.subTest(ports=ports):
+                def wrong_port(args):
+                    if any(a.startswith('--info-service=') for a in args):
+                        return self.firewall.service_name(self.folder) + '\n  ports: ' + ports + '\n'
+                    return self.fake_command(args)
+
+                with self.assertRaisesRegex(RuntimeError, 'not loaded'):
+                    self.firewall.provision(self.folder, 5199, self.services, wrong_port)
 
     def test_foreign_definition_is_not_overwritten(self):
         definition = self.services / (self.firewall.service_name(self.folder) + '.xml')
