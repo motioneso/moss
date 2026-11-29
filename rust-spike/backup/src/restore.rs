@@ -215,6 +215,8 @@ pub fn restore(
         out.write_all(wrapped.to_string().as_bytes())
             .and_then(|_| out.sync_all())
             .map_err(|_| Failure::Restore)?;
+        // Close staging files before publishing the directory on Windows.
+        drop(out);
         fs::remove_dir_all(stage.join("database/secrets")).map_err(|_| Failure::Restore)?;
         crate::create_private_dir(&stage.join("database/secrets")).map_err(|_| Failure::Restore)?;
         event("key-saving");
@@ -233,7 +235,14 @@ pub fn restore(
         if destination.exists() {
             return Err(Failure::Destination);
         }
-        fs::rename(&stage, destination).map_err(|_| Failure::Restore)?;
+        fs::rename(&stage, destination).map_err(|error| {
+            event(match error.raw_os_error() {
+                Some(5) => "publish-access-denied",
+                Some(32) => "publish-sharing-violation",
+                _ => "publish-failed",
+            });
+            Failure::Restore
+        })?;
         #[cfg(unix)]
         if let Ok(folder) = File::open(parent) {
             let _ = folder.sync_all();
