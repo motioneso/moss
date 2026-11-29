@@ -80,21 +80,24 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
 export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
   {
     id: "rust-update-rolled-back",
+    runtime: "rust",
     description:
       "Your previous version is running. Check the update source and available disk space before trying again.",
-    scope: "user"
+    scope: "system"
   },
   {
     id: "rust-update-recovery",
+    runtime: "rust",
     description:
       "Keep the update journal, both program versions and both clusters. Ask the server owner to choose recovery; do not restore an older copy over newer changes.",
-    scope: "user"
+    scope: "system"
   },
   {
     id: "rust-update-verify",
+    runtime: "rust",
     description:
       "Keep using your current version. Ask the owner to check the trusted update feed and try a compatible verified build.",
-    scope: "user"
+    scope: "system"
   },
   {
     id: "rust-update-generation",

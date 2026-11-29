@@ -43,7 +43,7 @@ fn db(instance: &Path) -> Result<postgres::Client> {
     let password = result(secrets::existing(&layout, SUPERUSER))?;
     result(endpoint.connect(SUPERUSER, &password, APP_DATABASE))
 }
-fn lock(path: &Path) -> Result<fs::File> {
+fn try_lock(path: &Path) -> Result<Option<fs::File>> {
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -52,11 +52,14 @@ fn lock(path: &Path) -> Result<fs::File> {
         options.mode(0o600);
     }
     let file = options.open(path)?;
-    ensure!(
-        portability::file_lock::try_exclusive(&file)?,
-        "Another update or consumer is active"
-    );
-    Ok(file)
+    if portability::file_lock::try_exclusive(&file)? {
+        Ok(Some(file))
+    } else {
+        Ok(None)
+    }
+}
+fn lock(path: &Path) -> Result<fs::File> {
+    try_lock(path)?.context("Another update or consumer is active")
 }
 fn fence_instance(instance: &Path) -> Result<()> {
     journal::write_new(

@@ -146,6 +146,8 @@ class Rollback(Runner):
             updater = self.spawn([self.tool('moss-update'), 'apply', self.plan])
             self.updater = updater
             expect(updater.wait(timeout=900) == 1, 'deliberately failing signed migration is refused')
+            expect('app_update_failed_rolled_back' in Path(self.log_handles[-1].name).read_text(),
+                   'failed migration reports that the previous version is running')
             self.journal = next(self.root.glob('update-*/journal.jsonl'))
             steps = [r['step'] for r in self.records()]
             expect('migrate-intent' in steps and 'migrated' not in steps and 'rolled-back' in steps,
@@ -190,6 +192,28 @@ class Rollback(Runner):
         except urllib.error.HTTPError as error:
             status = error.code
         expect(status == 401, 'acknowledged session revocation survives the crash')
+
+    def recovery_stop(self):
+        self.reset()
+        self.begin('consumers-started')
+        command([self.tool('backup-fixture'), 'write', '--instance', self.instance, '--name', 'accepted', '--hold-ms', '0'])
+        self.kill_updater()
+        self.crash_live()
+        server = self.programs / 'versions/7.1.0' / ('moss-server' + EXE)
+        kept = self.root / ('server-kept' + EXE)
+        server.rename(kept)
+        try:
+            launcher = self.spawn([self.programs / ('moss-launcher' + EXE), 'service-run', self.instance])
+            expect(launcher.wait(timeout=600) == 1, 'unstartable activated version reports recovery needed')
+            expect((self.programs / 'current').read_text() == '7.1.0'
+                   and (self.programs / 'update-pending.json').exists()
+                   and len(list(self.root.glob('update-*/retained/*/instance/database/db/PG_VERSION'))) == 1
+                   and (self.instance / 'vault/notes/accepted.txt').exists(),
+                   'recovery stop keeps both clusters and the acknowledged write on N+1')
+        finally:
+            kept.rename(server)
+        self.restart('7.1.0')
+        command([self.tool('update-probe'), 'verify-accepted', self.instance])
 
     def outbound(self):
         self.reset()
@@ -281,6 +305,8 @@ class Rollback(Runner):
             self.resume_case()
         if self.args.case in ['all', 'accepted-write']:
             self.accepted_write()
+        if self.args.case in ['all', 'recovery']:
+            self.recovery_stop()
         if self.args.case in ['all', 'outbound']:
             self.outbound()
         print('phase7_update_rollback PASS', flush=True)
@@ -295,7 +321,7 @@ def main():
     parser.add_argument('--peer-port', type=int, default=5198)
     parser.add_argument('--feed-port', type=int, default=5197)
     parser.add_argument('--action-port', type=int, default=5199)
-    parser.add_argument('--case', choices=['all', 'migration', 'kills', 'resume', 'accepted-write', 'outbound'], default='all')
+    parser.add_argument('--case', choices=['all', 'migration', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound'], default='all')
     parser.add_argument('--resume-deadline', type=int, default=900)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

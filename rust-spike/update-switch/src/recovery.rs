@@ -82,7 +82,7 @@ fn release(members: &[generation::Generation]) -> Result<()> {
 }
 fn start(programs: &Path, members: &[generation::Generation]) -> Result<()> {
     for member in members.iter().filter(|m| m.resume) {
-        if let Ok(guard) = lock(&member.instance.join("service.lock")) {
+        if let Some(guard) = try_lock(&member.instance.join("service.lock"))? {
             journal::remove(&member.instance.join(moss_network::instance::RUNNING_FILE))?;
             drop(guard);
             launch_consumers(programs, &member.instance)?;
