@@ -190,11 +190,17 @@ class RestoreRunner(Runner):
             records = [json.loads(line) for line in status.stdout.splitlines() if line.startswith("{")]
             pid = records[-1].get("supervisor_pid") if records else None
             if isinstance(pid, int) and pid > 0:
-                sample = subprocess.run(["sample", str(pid), "2"], env=self.target_env,
+                sample_path = self.scratch / "macos-handoff.sample"
+                sample = subprocess.run(["sample", str(pid), "2", "-file", str(sample_path)], env=self.target_env,
                                         text=True, capture_output=True, timeout=10)
+                text = ""
+                if sample_path.exists():
+                    with sample_path.open(errors="replace") as report:
+                        text = report.read(128 * 1024)
+                    sample_path.unlink()
                 frames = ("SecItemCopyMatching", "SecKeychainFindGenericPassword", "SecKeychainItemCopyContent")
                 print("macOS database Keychain stack frames: " + json.dumps([
-                    frame for frame in frames if frame in sample.stdout + sample.stderr
+                    frame for frame in frames if frame in text
                 ]), flush=True)
                 print("macOS database sample exit: " + str(sample.returncode), flush=True)
             agent = subprocess.run(["pgrep", "-x", "SecurityAgent"], env=self.target_env,
