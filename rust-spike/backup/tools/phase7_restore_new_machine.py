@@ -142,8 +142,10 @@ class RestoreRunner(Runner):
         self.ports = []
         self.target_env = machine_env(self.scratch / "target-home")
         self.data = self.scratch / "target-data"
-        self.install = self.scratch / "install"
-        self.install.mkdir()
+        self.programs = self.scratch / "install"
+        self.install = self.programs / "versions/restore-fixture"
+        self.install.mkdir(parents=True)
+        (self.programs / "current").write_text("restore-fixture\n")
         self.target_processes = []
         self.open_logs = []
 
@@ -242,6 +244,12 @@ class RestoreRunner(Runner):
         planted = self.json("backup-fixture", "plant", "--instance", self.instance, "--canary", "http://127.0.0.1:1/never", "--marker", marker)
         # Force multiple authenticated chunks and place the damaged byte at the end.
         (self.instance / "vault/late-chunk.bin").write_bytes(secrets.token_bytes(2 * 1024 * 1024))
+        # Old archives carry the source computer's binding. Restore must replace it,
+        # register the destination and launch through the installed generation guard.
+        (self.instance / "program-generation.json").write_text(json.dumps({
+            "programs": str(self.scratch / "old-programs"), "version": "old-version",
+            "instance": str(self.instance),
+        }))
         good = self.backup()
         archive = self.instance / "backups" / (good["id"] + ".mossbak")
         bad_settings = self.instance / "modules.json"
@@ -310,6 +318,15 @@ class RestoreRunner(Runner):
             fail("real first-run Restore browser journey")
         roots = [p for p in (self.data / "servers").iterdir() if p.name.startswith("restored-")]
         expect(len(roots) == 1, "target publishes exactly one completed root")
+        binding = json.loads((roots[0] / "program-generation.json").read_text())
+        # JSON bindings use canonical, ordinary drive paths on Windows.
+        expect(Path(binding["programs"]).resolve() == self.programs.resolve()
+               and binding["version"] == "restore-fixture"
+               and Path(binding["instance"]).resolve() == roots[0].resolve(),
+               "restored server has its destination program generation and identity")
+        inventory = [json.loads(p.read_text()) for p in (self.programs / "instances").glob("*.json")]
+        expect(any(Path(p).resolve() == roots[0].resolve() for p in inventory),
+               "restored server joins the destination update inventory")
         if os.name == "nt":
             checked = self.run("backup-fixture", "private-root", "--instance", roots[0], ok=None)
             expect(checked.returncode == 0, "restored Windows root has a protected user-only DACL")

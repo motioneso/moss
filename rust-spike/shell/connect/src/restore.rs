@@ -59,13 +59,23 @@ impl Flow {
             Ok(bundle) => bundle,
             Err(_) => return self.problem(Failure::Restore),
         };
+        let mut registration = None;
         match moss_backup::restore::restore(
             path,
             words,
             &self.destination,
             &bundle,
             keystore::platform::restore_store(&self.install).as_mut(),
-            |stage, _| self.prepare(stage),
+            |stage, _| {
+                self.prepare(stage)?;
+                registration = portability::installed_instances::prepare_restore(
+                    &self.install,
+                    stage,
+                    &self.destination,
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            },
             event,
         ) {
             Ok(report) => json!({"screen": "restore-done", "destination": self.destination,

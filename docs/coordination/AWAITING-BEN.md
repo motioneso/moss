@@ -75,6 +75,16 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
+### JS-441: updating every local instance — resolved 2026-11-28
+
+Ben chose option 1: update every server properly. When the shared program version changes,
+every other server on the computer using it gets its own encrypted snapshot, staged copy,
+migration and check before switching, the same as the first. Running servers resume after durable
+activation; stopped servers stay stopped. The runner and guard-removal controls cover this ruling.
+This is part 8; rollback, power-loss recovery, screens and installers remain out of scope.
+
+Implementation and native Linux, macOS and Windows proof are tracked on JS-441 / PR #4517.
+
 ### JS-439: macOS custody repair — resolved 2026-11-28
 
 Ben chose option 1: repair macOS key custody inside JS-439 (PR #4516). Give the database

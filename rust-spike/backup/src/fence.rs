@@ -37,7 +37,9 @@ pub fn exclusive(instance: &Path) -> io::Result<Fence> {
 
 /// Waits while a backup is capturing. Writers hold this across a file write and its row.
 pub fn writer(instance: &Path) -> io::Result<Fence> {
+    portability::update_fence::check(instance)?;
     let file = open(instance)?;
     portability::file_lock::shared(&file)?;
+    portability::update_fence::check(instance)?;
     Ok(Fence { _file: file })
 }

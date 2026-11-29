@@ -253,6 +253,13 @@ fn parse_args() -> Result<Args, String> {
             _ => return Err(format!("unknown option {flag}")),
         }
     }
+    // A bare relative network filename has an empty parent. Anchor it before
+    // identifying its instance, so both the consumer guard and startup check agree.
+    if args.network.is_relative() {
+        args.network = std::env::current_dir()
+            .map_err(|_| "Cannot find the network file's current folder")?
+            .join(&args.network);
+    }
     if !args.web.join("index.html").is_file() {
         return Err(format!(
             "no web build at {} (run rust-spike/shell/build.sh)",
@@ -454,7 +461,41 @@ fn supply_or_stop() {
     }
 }
 
+/// Server and detached child starts check their installed generation before dispatch.
+fn installed_consumer(folder: &Path) -> std::io::Result<std::fs::File> {
+    let guard = portability::update_fence::consumer(folder)?;
+    let executable = std::env::current_exe()?;
+    let install = executable
+        .parent()
+        .ok_or_else(|| std::io::Error::other("Missing server folder"))?;
+    portability::installed_instances::check(install, folder, false)?;
+    Ok(guard)
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("update-fence-protocol") {
+        println!("{}", portability::update_fence::PROTOCOL);
+        return;
+    }
+    // Includes lifecycle/installer children and the legacy positional package form.
+    // Keep the shared guard through all of main, including child result-file writes.
+    let raw: Vec<_> = std::env::args_os().collect();
+    let folder = raw
+        .windows(2)
+        .find(|w| w[0] == "--instance")
+        .map(|w| Path::new(&w[1]))
+        .or_else(|| {
+            (raw.get(1).is_some_and(|a| a == "apply-module-package"))
+                .then(|| raw.get(2).map(Path::new))
+                .flatten()
+        });
+    let _consumer = folder
+        .map(installed_consumer)
+        .transpose()
+        .unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1);
+        });
     if std::env::args().nth(1).as_deref() == Some("lifecycle-module") {
         supply_or_stop();
         if module_lifecycle_service::run(std::env::args().skip(2).collect()).is_err() {
@@ -511,6 +552,19 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // --network and the default network file identify their instance by the parent folder.
+    let _network_consumer = if args.instance.is_none() {
+        Some(
+            installed_consumer(args.network.parent().unwrap_or(Path::new("."))).unwrap_or_else(
+                |error| {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                },
+            ),
+        )
+    } else {
+        None
+    };
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // An instance made by the app carries its module settings, so no flag is needed.
@@ -527,6 +581,7 @@ fn main() {
             .clone()
             .or_else(|| args.network.parent().map(Path::to_path_buf))
             .ok_or("The network file needs a folder")?;
+        portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
         let firewall = firewall::Firewall::new(
             &folder,
             std::env::current_exe().map_err(|_| "Cannot find the server program")?,
@@ -648,6 +703,18 @@ fn main() {
         };
         let private = private.layer(Extension(modules.clone()));
         let app = web::router(network, private, args.web);
+        let fence_folder = folder.clone();
+        let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let folder = fence_folder.clone();
+            async move {
+                if portability::update_fence::check(&folder).is_err() {
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error": "app_update_in_progress", "message": portability::update_fence::ERROR
+                    }))).into_response();
+                }
+                next.run(request).await
+            }
+        }));
         Ok::<_, String>((listening, acceptor, app, running, modules, loader))
     });
     let (listening, acceptor, app, running, modules, loader) = match prepared {

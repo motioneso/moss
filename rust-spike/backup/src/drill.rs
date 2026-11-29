@@ -5,17 +5,17 @@
 //! files and credentials the manifest promises. Checking the archive's hash alone proves
 //! nothing about whether it restores.
 //!
-//! Nothing in the drill can act on the restored data. Every restored role is `NOLOGIN`, the
-//! throwaway cluster has a fresh superuser password that exists only in the throwaway folder,
-//! and on Unix it listens only on a socket in that folder. No worker can sign in, so no job
-//! runs and nothing calls out.
+//! Verification restores roles as `NOLOGIN` and uses a fresh superuser credential; on Unix
+//! the drill listens on a local socket. An update restore follows the same verification
+//! path, then installs the saved custody and superuser credential before stopping the staged
+//! cluster. Its caller must migrate, check and record activation before starting consumers.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bundled_db::cluster::{self, Bundle, Listen, Running};
+use bundled_db::cluster::{self, Bundle, Endpoint, Listen, Running};
 use bundled_db::dump::{self, Target};
 use bundled_db::layout::Layout;
 use bundled_db::{secrets, APP_DATABASE, SUPERUSER};
@@ -91,10 +91,40 @@ pub fn verify(
         "drill-{id}-{}",
         hex::encode(rand::random::<[u8; 4]>())
     ));
-    let result = drill(&instance, bundle, &entry, &folder, pause);
+    let result = drill(
+        &instance,
+        bundle,
+        &entry,
+        &folder,
+        pause,
+        false,
+        &mut |_| Ok(()),
+    );
     let _ = std::fs::remove_dir_all(&folder);
     ledger::set_verified(&instance, id, result.is_ok())?;
     result
+}
+
+/// Restore and verify a snapshot in a new instance for an update. The cluster is stopped on
+/// return. No app or workers are started; the caller must migrate and check before activation.
+pub fn restore_for_update(
+    instance: &Path,
+    bundle: &Bundle,
+    id: &str,
+    folder: &Path,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<Report, String> {
+    if folder.exists() {
+        return Err("update destination already exists".into());
+    }
+    #[cfg(windows)]
+    drop(portability::windows_private::create_directory(folder).map_err(|e| e.to_string())?);
+    let entry = ledger::find(instance, id)?;
+    let report = drill(instance, bundle, &entry, folder, None, true, progress)?;
+    progress("restore-verify-intent")?;
+    ledger::set_verified(instance, id, true)?;
+    ledger::set_pinned(instance, id, true)?;
+    Ok(report)
 }
 
 fn drill(
@@ -103,7 +133,10 @@ fn drill(
     entry: &ledger::Entry,
     folder: &Path,
     pause: Option<&Path>,
+    keep: bool,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<Report, String> {
+    progress("restore-archive-intent")?;
     let path = ledger::archive_path(instance, &entry.id);
     let open = || std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()));
     let (size, sha256) =
@@ -116,20 +149,48 @@ fn drill(
     if header.backup_id != entry.id {
         return Err("the archive names a different backup".into());
     }
+    progress("restore-credentials-intent")?;
     let master =
         keystore::database_secrets::instance_master(instance).map_err(|e| e.to_string())?;
     let key = archive::open_data_key(&header, &master)?;
     check_credentials(header.key_bundle(), &master)?;
     let mut reader = ArchiveReader::new(input, &header, &key);
 
+    progress("restore-files-prepare-intent")?;
+    crate::create_private_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    if keep {
+        // Staged consumers must refuse startup even if invoked directly.
+        std::fs::write(
+            folder.join(portability::update_fence::FILE),
+            b"staged update",
+        )
+        .map_err(|e| e.to_string())?;
+    }
     materialize(
         &mut reader,
         bundle,
         &entry.id,
-        &folder.join("cluster"),
-        &folder.join("files"),
+        &folder.join(if keep { "database" } else { "cluster" }),
+        &if keep {
+            folder.to_path_buf()
+        } else {
+            folder.join("files")
+        },
         pause,
-        |_| Ok(()),
+        progress,
+        |client, layout, endpoint| {
+            if keep {
+                // Initialize and restore with throwaway credentials. Windows initdb also
+                // reads the throwaway superuser's secret file.
+                write_update_custody(instance, folder, header.key_bundle())?;
+                let original = secrets::existing(layout, SUPERUSER)?;
+                secrets::set_superuser_password(client, &original)?;
+                std::fs::remove_file(layout.secrets.join(SUPERUSER))
+                    .map_err(|e| format!("remove throwaway restore credential: {e}"))?;
+                drop(endpoint.connect(SUPERUSER, &original, APP_DATABASE)?);
+            }
+            Ok(())
+        },
     )
 }
 
@@ -142,19 +203,23 @@ pub(crate) fn materialize<R: Read>(
     cluster_root: &Path,
     files_root: &Path,
     pause: Option<&Path>,
-    finish: impl FnOnce(&mut postgres::Client) -> Result<(), String>,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
+    finish: impl FnOnce(&mut postgres::Client, &Layout, &Endpoint) -> Result<(), String>,
 ) -> Result<Report, String> {
     let folder = cluster_root.parent().ok_or("missing staging parent")?;
     crate::create_private_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     crate::create_private_dir(files_root).map_err(|e| format!("{}: {e}", files_root.display()))?;
+    progress("restore-layout-intent")?;
     let layout = Layout::create(cluster_root).map_err(|e| format!("scratch cluster: {e}"))?;
     let lock = cluster::lock(&layout)?;
+    progress("restore-initialize-intent")?;
     cluster::initialize(&layout, bundle)?;
     let listen = if cfg!(unix) {
         Listen::SocketOnly
     } else {
         Listen::Loopback(None)
     };
+    progress("restore-start-intent")?;
     let running = cluster::start(&layout, bundle, &listen, Duration::from_secs(60))?;
     let mut scratch = Scratch {
         layout,
@@ -164,6 +229,7 @@ pub(crate) fn materialize<R: Read>(
     let endpoint = scratch.running.as_ref().unwrap().endpoint.clone();
     let password = secrets::existing(&scratch.layout, SUPERUSER)?;
 
+    progress("restore-roles-intent")?;
     let read_error = |e: io::Error| e.to_string();
     let (kind, _) = reader.next_entry().map_err(read_error)?;
     if kind != archive::ENTRY_ROLES {
@@ -185,6 +251,7 @@ pub(crate) fn materialize<R: Read>(
     if kind != archive::ENTRY_DUMP {
         return Err("the archive has no database dump".into());
     }
+    progress("restore-database-intent")?;
     let (dump_bytes, dump_sha256) = {
         let mut content = HashingReader {
             inner: reader.content(),
@@ -203,6 +270,7 @@ pub(crate) fn materialize<R: Read>(
         (content.bytes, hex::encode(content.hash.finalize()))
     };
 
+    progress("restore-files-intent")?;
     let mut restored = BTreeMap::new();
     let manifest = loop {
         let (kind, name) = reader.next_entry().map_err(read_error)?;
@@ -269,6 +337,7 @@ pub(crate) fn materialize<R: Read>(
         return Err("the restored files do not match the manifest".into());
     }
 
+    progress("restore-check-intent")?;
     let mut client = endpoint.connect(SUPERUSER, &password, APP_DATABASE)?;
     let (_, counts) = crate::capture::row_counts(&mut client)?;
     if counts != database["rowCounts"] {
@@ -291,7 +360,9 @@ pub(crate) fn materialize<R: Read>(
         });
         crate::test_pause(marker, &body.to_string())?;
     }
-    finish(&mut client)?;
+    progress("restore-custody-intent")?;
+    finish(&mut client, &scratch.layout, &endpoint)?;
+    progress("restore-stop-intent")?;
     drop(client);
     if let Some(mut running) = scratch.running.take() {
         cluster::stop(&scratch.layout, &mut running, Duration::from_secs(30))?;
@@ -302,6 +373,24 @@ pub(crate) fn materialize<R: Read>(
         files: restored.len(),
         dump_bytes,
     })
+}
+
+fn write_update_custody(instance: &Path, folder: &Path, bundle: &Value) -> Result<(), String> {
+    use std::io::Write;
+    let mut out = crate::create_private_file(&folder.join(custody::BUNDLE_FILE))
+        .map_err(|e| e.to_string())?;
+    out.write_all(&serde_json::to_vec(bundle).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    out.sync_all().map_err(|e| e.to_string())?;
+    let choice = instance.join("key-file-choice.json");
+    if choice.exists() {
+        let mut out = crate::create_private_file(&folder.join("key-file-choice.json"))
+            .map_err(|e| e.to_string())?;
+        out.write_all(&std::fs::read(choice).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The archive's key bundle must open with this instance's master key and hold every

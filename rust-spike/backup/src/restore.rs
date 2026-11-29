@@ -168,7 +168,8 @@ pub fn restore(
             &stage.join("database"),
             &stage,
             None,
-            |client| {
+            &mut |_| Ok(()),
+            |client, _, _| {
                 // Only canonical runtime roles regain login. Archive-supplied extra roles stay NOLOGIN.
                 for role in bundled_db::RUNTIME_ROLES
                     .into_iter()
@@ -191,6 +192,12 @@ pub fn restore(
         .map_err(|_| Failure::Restore)?;
         event("data-checked");
         rebind_database(&stage, destination, &mut credentials).map_err(|_| Failure::Restore)?;
+        // An archive may name the old computer's program and instance. Only the caller
+        // can bind this explicitly restored generation to its destination installation.
+        let binding = stage.join(portability::installed_instances::BINDING);
+        if binding.is_file() {
+            fs::remove_file(binding).map_err(|_| Failure::Restore)?;
+        }
         prepare(&stage, &mut credentials).map_err(|_| Failure::Restore)?;
         event("machine-prepared");
         // Neither local runtime state nor a headless key-file choice may arrive from another machine.

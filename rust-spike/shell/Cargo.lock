@@ -3822,6 +3822,7 @@ dependencies = [
  "tower-http",
  "uuid",
  "vault",
+ "portability",
 ]
 
 [[package]]
