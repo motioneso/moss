@@ -137,23 +137,28 @@ class Rollback(Runner):
     def migration_failure(self):
         self.reset()
         package = self.feed_root / '7.1.0.tar'
-        good = self.root / 'good.tar'
-        package.rename(good)
+        failing = self.feed_root / 'failing-7.1.0.tar'
+        source = self.root / 'release.json'
+        original_source = source.read_bytes()
         signed = {n: (self.feed_root / n).read_bytes() for n in ['index.json', 'index.json.sig']}
         trust = (self.root / 'trust.txt').read_bytes()
         candidate = self.root / 'failing-build'
         try:
             candidate.mkdir()
-            with tarfile.open(good) as archive:
+            with tarfile.open(package) as archive:
                 archive.extractall(candidate, filter='data')
             migration = candidate / 'schema/packages/settings/sql/9998_phase7_update_proof.sql'
             migration.write_text('SELECT 1 / 0; -- deliberately failing N+1 migration\n')
-            with tarfile.open(package, 'w') as archive:
+            # Keep published archives in place: Windows can refuse renaming an open file.
+            with tarfile.open(failing, 'w') as archive:
                 for file in sorted(candidate.rglob('*')):
                     if file.is_file():
                         archive.add(file, arcname=file.relative_to(candidate), recursive=False)
             output = self.root / 'failed-signed'
-            command([self.tool('moss-app-update'), 'release', self.root / 'release.json', output, '1'])
+            inputs = json.loads(original_source)
+            inputs[0].update(file=str(failing), url=self.feed_url + '/failing-7.1.0.tar')
+            source.write_text(json.dumps(inputs))
+            command([self.tool('moss-app-update'), 'release', source, output, '1'])
             for name in ['index.json', 'index.json.sig']:
                 shutil.copy2(output / name, self.feed_root / name)
             shutil.copy2(output / 'public-key.txt', self.root / 'trust.txt')
@@ -169,8 +174,7 @@ class Rollback(Runner):
             self.restart('7.0.0')
             expect(not (self.instance / 'update-fenced').exists(), 'rolled back N accepts work again')
         finally:
-            package.unlink(missing_ok=True)
-            good.rename(package)
+            source.write_bytes(original_source)
             for name, value in signed.items():
                 (self.feed_root / name).write_bytes(value)
             (self.root / 'trust.txt').write_bytes(trust)
