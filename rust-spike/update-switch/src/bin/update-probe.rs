@@ -66,7 +66,10 @@ fn run() -> Result<()> {
                 .open(instance.join(name))?;
             let until = std::time::Instant::now() + std::time::Duration::from_secs(210);
             while !portability::file_lock::try_exclusive(&file)? {
-                ensure!(std::time::Instant::now() < until, "fixture still has consumers");
+                ensure!(
+                    std::time::Instant::now() < until,
+                    "fixture still has consumers"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             guards.push(file);
