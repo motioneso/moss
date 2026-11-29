@@ -91,7 +91,7 @@ class Account:
                 pass
         return found
 
-    def app_window(self, entry):
+    def app_window(self, entry, screenshot=None):
         process = subprocess.Popen(self.args(entry), stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, start_new_session=True)
         try:
@@ -104,6 +104,12 @@ class Account:
             wait_for(window, 'real packaged Moss window is visible under Xvfb', seconds=60)
             wait_for(lambda: self.processes({'WebKitWebProces'}),
                      'native WebKit web process started for the packaged window', seconds=60)
+            if screenshot is not None:
+                # Capture only the initial chooser, before the synthetic instance exists.
+                # The isolated X server contains no real desktop or account data.
+                window_id = self.run(['xdotool', 'search', '--onlyvisible', '--name', '^Moss$'],
+                                     capture_output=True, text=True).stdout.splitlines()[0]
+                run(['env', 'DISPLAY=:98', 'import', '-window', window_id, screenshot])
         finally:
             for pid in self.processes({'moss-app'}):
                 try:
@@ -201,7 +207,7 @@ def main():
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_for(lambda: Path('/tmp/.X11-unix/X98').exists(), 'isolated Xvfb desktop started', seconds=20)
-        user.app_window(['/usr/bin/moss'])
+        user.app_window(['/usr/bin/moss'], a.evidence / 'installed-window.png')
         user.fixture(a.fixture.resolve())
         user.provision_package()
         receipt = user.folder / 'firewalld-service.json'

@@ -67,7 +67,8 @@ then proves program removal, process shutdown and fresh sign-in with the same da
 reinstall. Fedora runs real firewalld provisioning/removal and checks token retention. Ubuntu
 also exercises the AppImage's extraction-mode window and native service lifecycle with distro
 dependencies still installed. It does not substitute extraction for a graphical launch claim.
-Only bounded `result.json` evidence is uploaded, never the fixture's private instance files.
+CI uploads bounded `result.json` evidence and a screenshot of the initial packaged window,
+before creating the synthetic instance. It never uploads the fixture's private instance files.
 
 Coordinator direction on 2026-11-29 permits this scripted proof while desktop VMs are unavailable.
 The separate desktop software-tool install and graphical authorization remain **Not proven**,

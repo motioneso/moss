@@ -127,7 +127,7 @@ jobs:
         if: matrix.distro == 'ubuntu'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool dbus-x11 gnome-keyring
+          sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 gnome-keyring
       - name: phase7_linux_packages apt lifecycle and AppImage extraction-mode lifecycle
         if: matrix.distro == 'ubuntu'
         run: |
@@ -148,7 +148,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: phase7-linux-package-lifecycle-${{ matrix.distro }}
-          path: /var/tmp/moss-package-gate/evidence/result.json
+          path: |
+            /var/tmp/moss-package-gate/evidence/result.json
+            /var/tmp/moss-package-gate/evidence/installed-window.png
           if-no-files-found: warn
       - name: Remove disposable Fedora machine
         if: always() && matrix.distro == 'fedora'
