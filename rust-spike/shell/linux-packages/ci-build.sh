@@ -11,11 +11,25 @@ export PATH="$HOME/.cargo/bin:$PATH"
 repo=$(pwd)
 work="$RUNNER_TEMP/linux-packages"
 mkdir -p "$work/out"
-python3 rust-spike/bundled-db/tools/build-pg-bundle.py --scratch "$work/pg-build" --out "$work/postgres"
+# PostgreSQL appends /postgresql to share and extension-library directories only
+# when the full prefix contains neither "postgres" nor "pgsql" (Makefile.global).
+# Keep the Phase 1 layout required by stage-install.py, and fail before compiling
+# the app if a runner path changes that selection.
+pg_bundle="$work/pg"
+case "$pg_bundle" in
+  *postgres*|*pgsql*)
+    echo "The package build needs a neutral PostgreSQL build prefix" >&2
+    exit 1
+    ;;
+esac
+python3 rust-spike/bundled-db/tools/build-pg-bundle.py --scratch "$work/pg-build" --out "$pg_bundle"
+for required in share/postgresql/extension/vector.control lib/postgresql/vector.so lib/postgresql/moss_nodump.so; do
+  test -f "$pg_bundle/$required"
+done
 rust-spike/shell/build.sh "$work/dist"
 cargo +1.95.0 build --locked --release --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --example instance-fixture
 cp "$CARGO_TARGET_DIR/release/examples/instance-fixture" "$work/out/instance-fixture"
-python3 rust-spike/shell/tools/stage-install.py --dist "$work/dist" --postgres "$work/postgres" --out "$work/staged"
+python3 rust-spike/shell/tools/stage-install.py --dist "$work/dist" --postgres "$pg_bundle" --out "$work/staged"
 if [ "${MOSS_PACKAGE_DISTRO:?}" = fedora ]; then
   python3 rust-spike/shell/linux-packages/build.py --staged "$work/staged" --version 7.0.0 --format rpm --out "$work/out"
   rpm -qp --scripts "$work/out/"*.rpm
