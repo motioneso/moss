@@ -10,7 +10,7 @@ pub use activation::{activate, reconciliation};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bundled_db::cluster::Bundle;
 use keystore::custody::{self, OsKeyStore};

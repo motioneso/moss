@@ -3,6 +3,7 @@ use crate::archive::{
     ArchiveWriter, ENTRY_DUMP, ENTRY_END, ENTRY_FILE, ENTRY_MANIFEST, ENTRY_ROLES,
 };
 use keystore::{custody::MasterKey, recovery::RecoveryKey};
+use std::path::PathBuf;
 
 fn plan() -> Plan {
     Plan {

@@ -466,7 +466,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
         |_, _| Ok(()),
     )
     .map_err(|e| e.to_string())?;
-    let outcome = (|| {
+    let outcome: Result<(), String> = (|| {
         let master = cleanup
             .store
             .load_master(&service)
@@ -548,7 +548,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
             Listen::Loopback(None)
         };
         let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
-        let checks = (|| {
+        let checks: Result<(), String> = (|| {
             let mut db = connect(&destination)?;
             let locale: String = db
                 .query_one(
