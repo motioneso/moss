@@ -37,6 +37,8 @@ jobs:
   repository_contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
