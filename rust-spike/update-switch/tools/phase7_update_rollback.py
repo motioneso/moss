@@ -60,6 +60,10 @@ class Rollback(Runner):
     def stop_live(self):
         expect(self.stop_fixture(), 'fixture servers and databases stop')
         for child in self.children:
+            # Do not kill a login action while its database-stop child is still finishing:
+            # that would release service.lock before the child has finished writing files.
+            if child.poll() is None and child.args[1:2] == ['service-run']:
+                child.wait(timeout=210)
             if child.poll() is None:
                 child.kill()
             child.wait(timeout=30)
