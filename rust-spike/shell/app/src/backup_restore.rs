@@ -326,7 +326,9 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
         },
     );
     if prepared.is_err() {
-        let _ = fs::remove_dir_all(&work);
+        // Keep the checkpoint journal after removing an incomplete staged copy.
+        let _ = boundary("prepare-failed");
+        let _ = fs::remove_dir_all(&destination);
         return Err(FAILED.into());
     }
     let network = private_read(&instance.join("network.json"))?;

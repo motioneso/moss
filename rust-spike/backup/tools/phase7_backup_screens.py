@@ -25,7 +25,7 @@ class BackupScreensRunner(RestoreRunner):
     def diagnose_restore(self, source):
         # Print only fixed checkpoints and presence bits, never file bodies or exception text.
         steps = {'archive-checked', 'staging-created', 'data-checked', 'switching', 'done',
-                 'restoring', 'staged-checked', 'source-fenced', 'source-stopped',
+                 'restoring', 'prepare-failed', 'staged-checked', 'source-fenced', 'source-stopped',
                  'switch-intent', 'activated', 'restore-archive-intent',
                  'restore-credentials-intent', 'restore-files-prepare-intent',
                  'restore-layout-intent', 'restore-initialize-intent', 'restore-start-intent',
@@ -33,6 +33,7 @@ class BackupScreensRunner(RestoreRunner):
                  'restore-check-intent', 'restore-custody-intent', 'restore-stop-intent',
                  'restore-verify-intent'}
         print(f'diagnostic: original server exited={source.poll() is not None}', flush=True)
+        print(f'diagnostic: inherited service invocation={"INVOCATION_ID" in os.environ}', flush=True)
         for name in ['running.json', 'update-fenced', 'service-stopped', 'stop-request']:
             print(f'diagnostic: source {name} exists={(self.instance / name).exists()}', flush=True)
         records = [self.instance / 'backup-restore.json']
