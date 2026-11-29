@@ -1,5 +1,5 @@
 //! Append-only boundary records. Updates stay fenced until durable activation.
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},
@@ -20,8 +20,53 @@ impl Journal {
         bytes.push(b'\n');
         self.0.write_all(&bytes)?;
         self.0.sync_all()?;
+        // A barrier only: CI kills the process externally at the durable boundary.
+        if std::env::var("MOSS_UPDATE_PAUSE_STEP").as_deref() == Ok(step) {
+            if let Some(marker) = std::env::var_os("MOSS_UPDATE_PAUSE_FILE") {
+                moss_backup::test_pause(Path::new(&marker), step).map_err(anyhow::Error::msg)?;
+            }
+        }
         Ok(())
     }
+    pub fn resume(path: &Path) -> Result<(Self, Vec<Value>)> {
+        let bytes = fs::read(path)?;
+        // A power loss can leave an incomplete final append. No action was authorized by it.
+        let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let records = bytes[..end]
+            .split(|b| *b == b'\n')
+            .filter(|b| !b.is_empty())
+            .map(serde_json::from_slice)
+            .collect::<Result<Vec<Value>, _>>()?;
+        let file = fs::OpenOptions::new().write(true).append(true).open(path)?;
+        file.set_len(end as u64)?;
+        file.sync_all()?;
+        Ok((Self(file), records))
+    }
+}
+
+pub fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => sync_parent(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn select(programs: &Path, install: &Path) -> Result<()> {
+    let selector = programs.join("current.next");
+    remove(&selector)?;
+    write_new(
+        &selector,
+        install
+            .file_name()
+            .context("Missing version")?
+            .as_encoded_bytes(),
+    )?;
+    #[cfg(windows)]
+    keystore::replace_private_file(&selector, &programs.join("current"))?;
+    #[cfg(not(windows))]
+    rename(&selector, &programs.join("current"))?;
+    sync_parent(&programs.join("current"))
 }
 pub fn sync_parent(path: &Path) -> Result<()> {
     #[cfg(unix)]

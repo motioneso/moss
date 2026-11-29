@@ -11,6 +11,31 @@ fn run() -> Result<(), String> {
         .parent()
         .ok_or("Missing launcher folder")?
         .to_owned();
+    // Recover before resolving the instance folder: a crash can leave it between renames.
+    if (action == "service-run"
+        || action == "service-start"
+        || action == "moss-app"
+        || action == "moss-server")
+        && root.join("update-pending.json").exists()
+    {
+        let pending: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(root.join("update-pending.json"))
+                .map_err(|_| "app_update_recovery_needed")?,
+        )
+        .map_err(|_| "app_update_recovery_needed")?;
+        let updater = pending["updater"]
+            .as_str()
+            .ok_or("app_update_recovery_needed")?;
+        let status = std::process::Command::new(updater)
+            .arg("recover")
+            .arg(&root)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .map_err(|_| "app_update_recovery_needed")?;
+        if !status.success() {
+            return Err("app_update_recovery_needed: Keep both clusters and ask the owner to recover this server.".into());
+        }
+    }
     let install = if root.join("current").is_file() {
         moss_launcher::current(&root)?
     } else {
