@@ -5,10 +5,10 @@
 //! files and credentials the manifest promises. Checking the archive's hash alone proves
 //! nothing about whether it restores.
 //!
-//! Nothing in the drill can act on the restored data. Every restored role is `NOLOGIN`, the
-//! throwaway cluster has a fresh superuser password that exists only in the throwaway folder,
-//! and on Unix it listens only on a socket in that folder. No worker can sign in, so no job
-//! runs and nothing calls out.
+//! Verification restores roles as `NOLOGIN` and uses a fresh superuser credential; on Unix
+//! the drill listens on a local socket. An update restore follows the same verification
+//! path, then installs the saved custody and superuser credential before stopping the staged
+//! cluster. Its caller must migrate, check and record activation before starting consumers.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};
