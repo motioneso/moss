@@ -4,6 +4,20 @@
 
 use crate::custody::{CustodyError, MasterKey, OsKeyStore};
 
+/// Restore grants only the current app and these installed Moss programs access on macOS.
+/// Paths come from the trusted install, never from the archive or an environment override.
+pub fn restore_store(install: &std::path::Path) -> Box<dyn OsKeyStore + Send> {
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(macos::KeychainStore::for_restore(install))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = install;
+        platform_store()
+    }
+}
+
 pub fn service_name(instance: &str) -> String {
     format!("moss-instance-{instance}")
 }
@@ -15,7 +29,7 @@ pub fn platform_store() -> Box<dyn OsKeyStore + Send> {
 
 #[cfg(target_os = "macos")]
 pub fn platform_store() -> Box<dyn OsKeyStore + Send> {
-    Box::new(macos::KeychainStore)
+    Box::new(macos::KeychainStore::default())
 }
 
 #[cfg(target_os = "windows")]
@@ -268,55 +282,8 @@ mod linux {
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
-    use super::*;
-    use security_framework::passwords::{
-        delete_generic_password, get_generic_password, set_generic_password,
-    };
-
-    pub struct KeychainStore;
-
-    fn map(error: security_framework::base::Error) -> CustodyError {
-        let code = error.code();
-        // errSecInteractionNotAllowed and errSecAuthFailed mean the Keychain is locked.
-        if code == -25308 || code == -25293 {
-            CustodyError::Locked
-        } else if code == -25300 {
-            CustodyError::NoMaster
-        } else {
-            CustodyError::Unavailable(format!("Keychain error {code}"))
-        }
-    }
-
-    impl OsKeyStore for KeychainStore {
-        fn probe(&self) -> Result<(), CustodyError> {
-            // A locked Keychain refuses a lookup with an interaction error.
-            match get_generic_password("moss-master-key-probe", "probe") {
-                Ok(_) => Ok(()),
-                Err(error) if error.code() == -25300 => Ok(()),
-                Err(error) => Err(map(error)),
-            }
-        }
-        fn store_master(&mut self, service: &str, master: &MasterKey) -> Result<(), CustodyError> {
-            set_generic_password(service, service, master.bytes()).map_err(map)
-        }
-        fn load_master(&self, service: &str) -> Result<MasterKey, CustodyError> {
-            let bytes = get_generic_password(service, service).map_err(map)?;
-            let bytes: [u8; 32] = bytes
-                .try_into()
-                .map_err(|_| CustodyError::Damaged("master key has the wrong size".into()))?;
-            Ok(MasterKey::from_bytes(bytes))
-        }
-        fn delete_master(&mut self, service: &str) -> Result<(), CustodyError> {
-            match delete_generic_password(service, service) {
-                Ok(()) => Ok(()),
-                // Deleting an item that is already gone is success.
-                Err(error) if error.code() == -25300 => Ok(()),
-                Err(error) => Err(map(error)),
-            }
-        }
-    }
-}
+#[path = "macos.rs"]
+mod macos;
 
 #[cfg(target_os = "windows")]
 mod windows {

@@ -96,6 +96,8 @@ jobs:
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
       - name: Provision declared Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Restored generation registration regression
+        run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p portability --test installed_restore -- --test-threads=1
       - name: phase7_update_switch and guard removals
         if: runner.os != 'Windows'
         shell: bash

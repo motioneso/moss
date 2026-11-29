@@ -15,7 +15,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bundled_db::cluster::{self, Bundle, Listen, Running};
+use bundled_db::cluster::{self, Bundle, Endpoint, Listen, Running};
 use bundled_db::dump::{self, Target};
 use bundled_db::layout::Layout;
 use bundled_db::{secrets, APP_DATABASE, SUPERUSER};
@@ -158,12 +158,6 @@ fn drill(
 
     progress("restore-files-prepare-intent")?;
     crate::create_private_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let files_root = if keep {
-        folder.to_path_buf()
-    } else {
-        folder.join("files")
-    };
-    crate::create_private_dir(&files_root).map_err(|e| format!("{}: {e}", files_root.display()))?;
     if keep {
         // Staged consumers must refuse startup even if invoked directly.
         std::fs::write(
@@ -172,9 +166,51 @@ fn drill(
         )
         .map_err(|e| e.to_string())?;
     }
+    materialize(
+        &mut reader,
+        bundle,
+        &entry.id,
+        &folder.join(if keep { "database" } else { "cluster" }),
+        &if keep {
+            folder.to_path_buf()
+        } else {
+            folder.join("files")
+        },
+        pause,
+        progress,
+        |client, layout, endpoint| {
+            if keep {
+                // Initialize and restore with throwaway credentials. Windows initdb also
+                // reads the throwaway superuser's secret file.
+                write_update_custody(instance, folder, header.key_bundle())?;
+                let original = secrets::existing(layout, SUPERUSER)?;
+                secrets::set_superuser_password(client, &original)?;
+                std::fs::remove_file(layout.secrets.join(SUPERUSER))
+                    .map_err(|e| format!("remove throwaway restore credential: {e}"))?;
+                drop(endpoint.connect(SUPERUSER, &original, APP_DATABASE)?);
+            }
+            Ok(())
+        },
+    )
+}
+
+/// Shared database/file restore and manifest checks. Roles stay unable to log in until
+/// the caller's final check succeeds. The cluster is always stopped before returning.
+pub(crate) fn materialize<R: Read>(
+    reader: &mut ArchiveReader<R>,
+    bundle: &Bundle,
+    backup_id: &str,
+    cluster_root: &Path,
+    files_root: &Path,
+    pause: Option<&Path>,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
+    finish: impl FnOnce(&mut postgres::Client, &Layout, &Endpoint) -> Result<(), String>,
+) -> Result<Report, String> {
+    let folder = cluster_root.parent().ok_or("missing staging parent")?;
+    crate::create_private_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    crate::create_private_dir(files_root).map_err(|e| format!("{}: {e}", files_root.display()))?;
     progress("restore-layout-intent")?;
-    let layout = Layout::create(&folder.join(if keep { "database" } else { "cluster" }))
-        .map_err(|e| format!("scratch cluster: {e}"))?;
+    let layout = Layout::create(cluster_root).map_err(|e| format!("scratch cluster: {e}"))?;
     let lock = cluster::lock(&layout)?;
     progress("restore-initialize-intent")?;
     cluster::initialize(&layout, bundle)?;
@@ -240,7 +276,7 @@ fn drill(
         let (kind, name) = reader.next_entry().map_err(read_error)?;
         match kind {
             archive::ENTRY_FILE => {
-                let target = crate::safe_join(&files_root, &name)?;
+                let target = crate::safe_join(files_root, &name)?;
                 if restored.contains_key(&name) {
                     return Err(format!("the archive holds {name} twice"));
                 }
@@ -271,7 +307,7 @@ fn drill(
         return Err("the archive continues after its manifest".into());
     }
 
-    if manifest["backupId"] != entry.id.as_str() {
+    if manifest["backupId"] != backup_id {
         return Err("the manifest names a different backup".into());
     }
     if manifest["rolesSha256"] != hex::encode(Sha256::digest(&roles_text)).as_str() {
@@ -324,18 +360,8 @@ fn drill(
         });
         crate::test_pause(marker, &body.to_string())?;
     }
-    if keep {
-        progress("restore-custody-intent")?;
-        // Initialize and restore with the same throwaway credentials as an ordinary drill.
-        // In particular, Windows initdb reads the throwaway superuser's secret file.
-        write_update_custody(instance, folder, header.key_bundle())?;
-        let original = secrets::existing(&scratch.layout, SUPERUSER)?;
-        secrets::set_superuser_password(&mut client, &original)?;
-        std::fs::remove_file(scratch.layout.secrets.join(SUPERUSER))
-            .map_err(|e| format!("remove throwaway restore credential: {e}"))?;
-        // Prove the staged cluster now accepts the saved credential before handing it back.
-        drop(endpoint.connect(SUPERUSER, &original, APP_DATABASE)?);
-    }
+    progress("restore-custody-intent")?;
+    finish(&mut client, &scratch.layout, &endpoint)?;
     progress("restore-stop-intent")?;
     drop(client);
     if let Some(mut running) = scratch.running.take() {
@@ -369,7 +395,7 @@ fn write_update_custody(instance: &Path, folder: &Path, bundle: &Value) -> Resul
 
 /// The archive's key bundle must open with this instance's master key and hold every
 /// database credential.
-fn check_credentials(bundle: &Value, master: &custody::MasterKey) -> Result<(), String> {
+pub(crate) fn check_credentials(bundle: &Value, master: &custody::MasterKey) -> Result<(), String> {
     let payload = custody::unwrap_with_master(bundle, master).map_err(|e| e.to_string())?;
     let value: Value =
         serde_json::from_slice(&payload).map_err(|_| "the wrapped credentials are damaged")?;

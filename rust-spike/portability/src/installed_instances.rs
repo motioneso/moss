@@ -91,6 +91,36 @@ pub fn register(install: &Path, instance: &Path) -> io::Result<()> {
     if fs::read_to_string(root.join("current"))?.trim() != version {
         return Err(refused());
     }
+    if instance.join(BINDING).exists() {
+        check(install, &instance, false)?;
+    }
+    write_registration(&root, &version, &instance, &instance)
+}
+/// Bind an explicitly restored generation before publication. The caller holds the returned
+/// inventory freeze until the restore publishes, so an update cannot miss this new server.
+pub fn prepare_restore(
+    install: &Path,
+    staged: &Path,
+    destination: &Path,
+) -> io::Result<Option<fs::File>> {
+    let Some((root, version)) = installation(install)? else {
+        return Ok(None);
+    };
+    let freeze = freeze(&root)?;
+    if destination.exists() || fs::read_to_string(root.join("current"))?.trim() != version {
+        return Err(refused());
+    }
+    let parent = canonical(destination.parent().ok_or_else(refused)?)?;
+    let instance = parent.join(destination.file_name().ok_or_else(refused)?);
+    write_registration(&root, &version, &instance, staged)?;
+    Ok(Some(freeze))
+}
+fn write_registration(
+    root: &Path,
+    version: &str,
+    instance: &Path,
+    folder: &Path,
+) -> io::Result<()> {
     let dir = root.join("instances");
     #[cfg(unix)]
     {
@@ -105,15 +135,12 @@ pub fn register(install: &Path, instance: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(&dir)?.is_dir() {
         return Err(refused());
     }
-    if instance.join(BINDING).exists() {
-        check(install, &instance, false)?;
-    } else {
-        write(
-            &instance.join(BINDING),
-            &json!({"programs":root,"version":version,"instance":instance}),
-        )?;
-    }
-    write(&entry(&root, &instance), &json!(instance))
+    write(
+        &folder.join(BINDING),
+        &json!({"programs":root,"version":version,"instance":instance}),
+    )?;
+    // A failed restore leaves a nonexistent inventory entry; cohort() ignores it.
+    write(&entry(root, instance), &json!(instance))
 }
 /// Every installed start checks the recorded generation before starting or migrating a DB.
 /// Only the updater may use a fenced, staged directory with the original instance identity.

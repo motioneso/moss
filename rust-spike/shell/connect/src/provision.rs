@@ -26,7 +26,6 @@ use std::process::Stdio;
 pub const DATABASE_FOLDER: &str = "database";
 /// The server's module settings, written at setup. The module installer completes it.
 pub const MODULES_FILE: &str = "modules.json";
-const FIRST_PORT: u16 = 7420;
 
 /// Why a setup step failed, in words a person can act on.
 #[derive(Debug, PartialEq, Eq)]
@@ -196,7 +195,7 @@ fn owner_only_acl(_path: &Path) -> Result<(), Failure> {
 
 fn prepare(store: &Store, install: &Path, folder: &Path) -> Result<(), Failure> {
     // Keep the listener alive until network.json commits the port to this instance.
-    let (port, _reservation) = free_port(store).ok_or_else(|| {
+    let (port, _reservation) = moss_app::ports::reserve(&store.servers_dir()).ok_or_else(|| {
         eprintln!("moss-app setup: no free port");
         Failure::Other
     })?;
@@ -238,24 +237,6 @@ fn prepare(store: &Store, install: &Path, folder: &Path) -> Result<(), Failure> 
         eprintln!("moss-app setup: network file: {e}");
         Failure::Other
     })
-}
-
-/// The first port at or above `FIRST_PORT` that no instance uses and nothing is listening on.
-fn free_port(store: &Store) -> Option<(u16, std::net::TcpListener)> {
-    let taken: Vec<u16> = std::fs::read_dir(store.servers_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| Config::read(&e.path().join(NETWORK_FILE)).ok())
-        .map(|c| c.listen.port())
-        .collect();
-    (FIRST_PORT..FIRST_PORT + 400)
-        .filter(|port| !taken.contains(port))
-        .find_map(|port| {
-            std::net::TcpListener::bind(("0.0.0.0", port))
-                .ok()
-                .map(|listener| (port, listener))
-        })
 }
 
 #[cfg(test)]
