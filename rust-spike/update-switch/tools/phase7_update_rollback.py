@@ -39,8 +39,14 @@ class Rollback(Runner):
         self.plan.write_text(json.dumps(plan))
         self.stop_live()
         self.baseline = self.root / 'baseline'
-        shutil.copytree(self.instance, self.baseline)
+        self.copy_fixture(self.instance, self.baseline)
         self.saved_cookies = copy.deepcopy(list(self.cookies))
+
+    def copy_fixture(self, source, target):
+        if os.name == 'nt':
+            command([self.tool('update-probe'), 'copy-fixture', source, target])
+        else:
+            shutil.copytree(source, target)
 
     def stop_live(self):
         expect(self.stop_fixture(), 'fixture servers and databases stop')
@@ -56,7 +62,7 @@ class Rollback(Runner):
     def reset(self):
         self.stop_live()
         shutil.rmtree(self.instance)
-        shutil.copytree(self.baseline, self.instance)
+        self.copy_fixture(self.baseline, self.instance)
         (self.instance / 'service-stopped').unlink(missing_ok=True)
         for folder in self.root.glob('update-*'):
             shutil.rmtree(folder)
@@ -277,7 +283,7 @@ class Rollback(Runner):
             expect(True, 'a second kill during ' + step + ' is restartable')
 
     def close(self):
-        self.stop_live()
+        # The parent retries cleanup, including partially copied or stopped fixture trees.
         super().close()
 
     def kill_cases(self):

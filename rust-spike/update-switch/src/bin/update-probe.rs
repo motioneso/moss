@@ -6,9 +6,37 @@ use bundled_db::{
     secrets, APP_DATABASE, SUPERUSER,
 };
 use std::path::Path;
+#[cfg(windows)]
+fn copy_fixture(source: &Path, target: &Path) -> Result<()> {
+    // Python copytree does not preserve the DACLs required when Layout opens the copy.
+    // These are stopped, generated fixture trees, never live database snapshots.
+    drop(portability::windows_private::create_directory(target)?);
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = target.join(entry.file_name());
+        if kind.is_dir() {
+            copy_fixture(&entry.path(), &target)?;
+        } else {
+            ensure!(kind.is_file(), "fixture contains a special entry");
+            let mut source = std::fs::File::open(entry.path())?;
+            let mut target = portability::windows_private::create_file(&target)?;
+            std::io::copy(&mut source, &mut target)?;
+        }
+    }
+    Ok(())
+}
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let instance = Path::new(args.get(1).context("instance")?);
+    #[cfg(windows)]
+    if args[0] == "copy-fixture" {
+        let target = Path::new(args.get(2).context("fixture target")?);
+        copy_fixture(instance, target)?;
+        Layout::open(&target.join("database"))?;
+        println!("copied fixture database layout opened");
+        return Ok(());
+    }
     if args[0] == "hold-consumer" {
         let _guard = portability::update_fence::consumer(instance)?;
         std::fs::write(args.get(2).context("ready marker")?, b"ready")?;
