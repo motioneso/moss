@@ -25,7 +25,10 @@ function restoreScreen(s) {
   });
   const definition = el("dl", { class: "restore-facts" });
   for (const [label, value] of [
-    ["From", facts.machine ? `Moss on ${facts.machine}` : "Choose a backup file"],
+    [
+      "From",
+      facts.machine ? `Moss on ${facts.machine}` : facts.file ? "—" : "Choose a backup file"
+    ],
     ["Made", facts.made ? new Date(facts.made * 1000).toLocaleString() : "—"],
     ["Version", facts.version || "—"],
     ["Accounts", facts.accounts ?? "—"],

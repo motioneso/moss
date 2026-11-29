@@ -65,7 +65,7 @@ impl Flow {
             &self.destination,
             &bundle,
             keystore::platform::restore_store(&self.install).as_mut(),
-            |stage, credentials| self.prepare(stage, credentials),
+            |stage, _| self.prepare(stage),
             event,
         ) {
             Ok(report) => json!({"screen": "restore-done", "destination": self.destination,
@@ -74,24 +74,23 @@ impl Flow {
             Err(error) => self.problem(error),
         }
     }
-    fn prepare(&self, stage: &Path, credentials: &mut Value) -> Result<(), String> {
+    fn prepare(&self, stage: &Path) -> Result<(), String> {
         let old = Config::read(&stage.join("network.json"))?;
-        let old_root = old.credentials.parent().ok_or("missing old root")?;
         // Rebase instance-owned module paths. External linked folders keep their identity.
         let module_path = stage.join("modules.json");
         if module_path.is_file() {
             let mut settings: Value =
                 serde_json::from_slice(&std::fs::read(&module_path).map_err(|e| e.to_string())?)
                     .map_err(|_| "invalid module settings")?;
-            rebase(&mut settings, old_root, &self.destination);
+            rebase_module_paths(&mut settings, &old.credentials, &self.destination)?;
             private_write(&module_path, settings.to_string().as_bytes())?;
         }
-        rebase(credentials, old_root, &self.destination);
+        // Credentials contain URLs and secrets, not paths. The backup engine has already
+        // rebound the database URLs; never interpret arbitrary credential strings as paths.
         // A restored computer starts private. It never inherits an old machine's listener,
         // TLS identity, firewall approval, background service, or sharing opt-in.
-        let listener =
-            std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "no local port")?;
-        let port = listener.local_addr().map_err(|_| "no local port")?.port();
+        let (port, _reservation) =
+            crate::ports::reserve(self.destination.parent().unwrap()).ok_or("no local port")?;
         let origins = vec![
             format!("https://localhost:{port}"),
             format!("https://127.0.0.1:{port}"),
@@ -103,7 +102,7 @@ impl Flow {
         let command = moss_launcher::runtime::command(&self.install, "openssl");
         moss_network::tls::local_certificate_with_command(&tls, &origins, command)?;
         Config {
-            listen: ([127, 0, 0, 1], port).into(),
+            listen: ([0, 0, 0, 0], port).into(),
             origins,
             sharing: false,
             certificate: self.destination.join("tls/certificate.pem"),
@@ -113,23 +112,97 @@ impl Flow {
         .write(&stage.join("network.json"))
     }
 }
-fn rebase(value: &mut Value, old: &Path, new: &Path) {
-    match value {
-        Value::String(text) => {
-            if let Ok(suffix) = Path::new(text).strip_prefix(old) {
-                *text = new.join(suffix).to_string_lossy().into_owned();
-            }
+/// Only these module settings are filesystem paths. Parse the source's separators rather
+/// than using the destination OS's Path parser on a path from another computer.
+fn rebase_module_paths(value: &mut Value, credentials: &Path, new: &Path) -> Result<(), String> {
+    let source = credentials
+        .to_str()
+        .ok_or("invalid source path")?
+        .replace('\\', "/");
+    let (root, _) = source.rsplit_once('/').ok_or("missing source root")?;
+    if root.is_empty() || !(root.starts_with('/') || source.as_bytes().get(1..3) == Some(b":/")) {
+        return Err("missing absolute source root".into());
+    }
+    let prefix = format!("{root}/");
+    for field in ["data", "notes_base"] {
+        let Some(text) = value[field].as_str() else {
+            continue;
+        };
+        let normalized = text.replace('\\', "/");
+        let suffix = if normalized == root {
+            ""
+        } else if let Some(suffix) = normalized.strip_prefix(&prefix) {
+            suffix
+        } else {
+            continue; // External linked folders retain their original identity.
+        };
+        if suffix
+            .split('/')
+            .any(|part| part == ".." || part.contains(':'))
+        {
+            return Err("invalid instance-owned module path".into());
         }
-        Value::Array(values) => {
-            for value in values {
-                rebase(value, old, new);
-            }
+        value[field] = json!(new.join(suffix));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_and_unix_paths_only_rebase_known_module_path_fields() {
+        for (credential_path, data, notes) in [
+            (
+                r"C:\Users\fixture\Moss\servers\old\key-bundle.json",
+                r"C:\Users\fixture\Moss\servers\old\modules",
+                r"C:\Users\fixture\Moss\servers\old\notes",
+            ),
+            (
+                "/fixture/Moss/servers/old/key-bundle.json",
+                "/fixture/Moss/servers/old/modules",
+                "/fixture/Moss/servers/old/notes",
+            ),
+        ] {
+            let destination = Path::new("new-machine").join("restored");
+            let marker = uuid::Uuid::new_v4().to_string();
+            let mut settings = json!({"data": data, "notes_base": notes,
+                "connector_key": marker, "other": {"path": data}});
+            rebase_module_paths(&mut settings, Path::new(credential_path), &destination).unwrap();
+            assert_eq!(settings["data"], json!(destination.join("modules")));
+            assert_eq!(settings["notes_base"], json!(destination.join("notes")));
+            assert_eq!(settings["connector_key"], marker);
+            assert_eq!(settings["other"]["path"], data);
         }
-        Value::Object(values) => {
-            for value in values.values_mut() {
-                rebase(value, old, new);
-            }
+    }
+
+    #[test]
+    fn missing_source_root_refuses_without_changing_settings() {
+        for path in [
+            "key-bundle.json",
+            "relative/key-bundle.json",
+            "/key-bundle.json",
+        ] {
+            let mut settings = json!({"data":"modules", "notes_base":"notes"});
+            let before = settings.clone();
+            assert!(
+                rebase_module_paths(&mut settings, Path::new(path), Path::new("target")).is_err()
+            );
+            assert_eq!(settings, before);
         }
-        _ => (),
+    }
+
+    #[test]
+    fn external_paths_and_sibling_prefixes_are_retained() {
+        let mut settings = json!({"data":"/old-neighbor/modules", "notes_base":"/external/notes"});
+        let before = settings.clone();
+        rebase_module_paths(
+            &mut settings,
+            Path::new("/old/key-bundle.json"),
+            Path::new("target"),
+        )
+        .unwrap();
+        assert_eq!(settings, before);
     }
 }

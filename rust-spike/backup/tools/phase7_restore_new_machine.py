@@ -310,6 +310,9 @@ class RestoreRunner(Runner):
             fail("real first-run Restore browser journey")
         roots = [p for p in (self.data / "servers").iterdir() if p.name.startswith("restored-")]
         expect(len(roots) == 1, "target publishes exactly one completed root")
+        if os.name == "nt":
+            checked = self.run("backup-fixture", "private-root", "--instance", roots[0], ok=None)
+            expect(checked.returncode == 0, "restored Windows root has a protected user-only DACL")
         if sys.platform == "darwin":
             service = "moss-instance-" + roots[0].name
             probe = self.install / "keychain-access-probe"

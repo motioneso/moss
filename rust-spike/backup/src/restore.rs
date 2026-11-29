@@ -10,6 +10,8 @@ use keystore::custody::{self, MasterKey, OsKeyStore};
 use serde_json::{json, Value};
 
 use crate::archive::{self, ArchiveReader, Header};
+#[cfg(windows)]
+use portability::windows_private::directory::PrivateDirectory;
 
 #[derive(Debug)]
 pub enum Failure {
@@ -137,6 +139,9 @@ pub fn restore(
         hex::encode(rand::random::<[u8; 12]>())
     ));
     // Exclusive creation under a private parent: archive paths cannot traverse a pre-existing link.
+    #[cfg(windows)]
+    let mut stage_pin = Some(PrivateDirectory::create(&stage).map_err(|_| Failure::Restore)?);
+    #[cfg(not(windows))]
     fs::create_dir(&stage).map_err(|_| Failure::Restore)?;
     let result = (|| {
         #[cfg(unix)]
@@ -240,6 +245,8 @@ pub fn restore(
         if destination.exists() {
             return Err(Failure::Destination);
         }
+        #[cfg(windows)]
+        drop(stage_pin.take());
         fs::rename(&stage, destination).map_err(|error| {
             event(match error.raw_os_error() {
                 Some(5) => "publish-access-denied",
@@ -255,12 +262,14 @@ pub fn restore(
         event("activated");
         Ok(report)
     })();
+    #[cfg(windows)]
+    drop(stage_pin);
     if result.is_err() {
         // Never keep a failed partial restore. The destination has not been published.
-        fs::remove_dir_all(&stage).map_err(|_| Failure::Restore)?;
-        os_store
-            .delete_master(&service)
-            .map_err(Failure::KeyStore)?;
+        let removed = fs::remove_dir_all(&stage).map_err(|_| Failure::Restore);
+        let forgotten = os_store.delete_master(&service).map_err(Failure::KeyStore);
+        removed?;
+        forgotten?;
     }
     result
 }

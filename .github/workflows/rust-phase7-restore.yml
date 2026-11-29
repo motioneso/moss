@@ -128,6 +128,8 @@ jobs:
       - name: Build the real desktop, server and restore runner
         shell: bash
         run: python -c "import sys; sys.path.insert(0,'rust-spike/backup/tools'); from phase7_restore_new_machine import build; build()"
+      - name: Cross-platform module path regression and its failing legacy control
+        run: python rust-spike/backup/tools/restore_path_regression.py
       - name: phase7_restore_new_machine on Linux with a private keyring
         if: runner.os == 'Linux'
         shell: bash

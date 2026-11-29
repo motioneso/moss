@@ -725,10 +725,12 @@ impl App {
                         .map(str::to_owned)
                         .collect();
                     self.show(json!({"screen":"restoring"}));
+                    let turn = self.turn;
                     let proxy = self.proxy.clone();
                     self.runtime.spawn_blocking(move || {
                         let state = flow.run(&words, |_| ());
-                        let _ = proxy.send_event(UserEvent::Show(state));
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
                     });
                 }
             }

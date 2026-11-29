@@ -471,6 +471,13 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let result = match command.as_str() {
+        #[cfg(windows)]
+        "private-root" => (|| -> Result<Value, String> {
+            let instance = PathBuf::from(required(rest, "--instance")?);
+            portability::windows_private::directory::PrivateDirectory::open(&instance)
+                .map_err(|_| "restored root does not have the private-object DACL")?;
+            Ok(json!({"privateRoot":true}))
+        })(),
         "plant" => plant(rest),
         "restored" => restored(rest),
         "write" => writer(rest),

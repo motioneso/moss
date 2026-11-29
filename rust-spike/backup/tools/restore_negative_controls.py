@@ -14,8 +14,8 @@ CONTROLS = {
         "damaged archive is checked before any staging write",
     ),
     "keep-partial-stage": (
-        "        fs::remove_dir_all(&stage).map_err(|_| Failure::Restore)?;",
-        "        // negative control: keep the failed stage",
+        "        let removed = fs::remove_dir_all(&stage).map_err(|_| Failure::Restore);",
+        "        let removed: Result<(), Failure> = Ok(()); // keep failed stage",
         "failed restore removes its partial staging root",
     ),
     "plaintext-master": (
@@ -37,6 +37,19 @@ def main():
     failed = []
     macos_source = HERE.parent.parent / "keystore/src/macos.rs"
     macos_original = macos_source.read_text()
+    flow_source = HERE.parent.parent / "shell/connect/src/restore.rs"
+    flow_original = flow_source.read_text()
+    CONTROLS["loopback-shared-listener"] = (
+        "listen: ([0, 0, 0, 0], port).into(),",
+        "listen: ([127, 0, 0, 1], port).into(),",
+        "restored network retains a shared interface for later opt-in",
+    )
+    if sys.platform == "win32":
+        CONTROLS["inherited-stage-acl"] = (
+            "Some(PrivateDirectory::create(&stage).map_err(|_| Failure::Restore)?)",
+            "{ fs::create_dir(&stage).map_err(|_| Failure::Restore)?; None::<PrivateDirectory> }",
+            "restored Windows root has a protected user-only DACL",
+        )
     if sys.platform == "darwin":
         CONTROLS["unrelated-keychain-program"] = (
             '["moss-db", "moss-server"]',
@@ -47,8 +60,10 @@ def main():
         for name, (before, after, assertion) in CONTROLS.items():
             if only and name != only:
                 continue
-            source = macos_source if name == "unrelated-keychain-program" else SOURCE
-            pristine = macos_original if source == macos_source else original
+            source, pristine = {
+                "unrelated-keychain-program": (macos_source, macos_original),
+                "loopback-shared-listener": (flow_source, flow_original),
+            }.get(name, (SOURCE, original))
             if pristine.count(before) != 1:
                 raise AssertionError(f"control patch no longer matches: {name}")
             source.write_text(pristine.replace(before, after))
@@ -68,6 +83,7 @@ def main():
     finally:
         SOURCE.write_text(original)
         macos_source.write_text(macos_original)
+        flow_source.write_text(flow_original)
         build()
     if failed:
         raise AssertionError(f"negative controls did not prove their assertion: {failed}")

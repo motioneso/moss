@@ -82,6 +82,17 @@ try {
   await shot("done");
   const roots = (await listing()).filter((name) => name.startsWith("restored-"));
   assert.equal(roots.length, 1, "only one complete instance was published");
+  const network = JSON.parse(
+    await readFile(path.join(config.data, "servers", roots[0], "network.json"), "utf8")
+  );
+  assert.equal(
+    network.listen.split(":")[0],
+    "0.0.0.0",
+    "restored network retains a shared interface for later opt-in"
+  );
+  const savedPort = Number(network.listen.split(":").at(-1));
+  assert.ok(savedPort >= 7420 && savedPort < 7820, "Restore reserves a persistent desktop port");
+  assert.equal(network.sharing, false, "restored sharing starts off");
   const opened = page.waitForResponse(
     (response) =>
       response.url() === `${config.origin}/action` &&
