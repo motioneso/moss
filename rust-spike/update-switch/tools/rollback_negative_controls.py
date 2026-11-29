@@ -23,10 +23,11 @@ def main():
     ]
     failed = []
     for name, path, old, new, case, expected in controls:
-        original = path.read_text()
+        original = path.read_bytes()
+        old, new = old.encode(), new.encode()
         try:
             assert original.count(old) == 1, 'Guard removal must match exactly once: ' + name
-            path.write_text(original.replace(old, new))
+            path.write_bytes(original.replace(old, new))
             build()
             argv = [sys.executable, str(Path(__file__).with_name('phase7_update_rollback.py')),
                     '--no-build', '--case', case, '--resume-deadline', '30', *args]
@@ -37,7 +38,7 @@ def main():
             if done.returncode != 1 or 'phase7_update_rollback FAIL: ' + expected not in done.stdout:
                 failed.append(name)
         finally:
-            path.write_text(original)
+            path.write_bytes(original)
     build()
     if failed:
         raise SystemExit('Guard removals did not fail at their assertion: ' + ', '.join(failed))
