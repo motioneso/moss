@@ -403,7 +403,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                         &bundle,
                         repo,
                         cleanup.store.as_mut(),
-                        |_| Ok(())
+                        |_, _| Ok(())
                     ),
                     Err(Error::Placement)
                 ),
@@ -421,7 +421,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                         &bundle,
                         repo,
                         cleanup.store.as_mut(),
-                        |_| Ok(())
+                        |_, _| Ok(())
                     ),
                     Err(Error::Credentials)
                 ),
@@ -450,7 +450,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
         &bundle,
         repo,
         cleanup.store.as_mut(),
-        |_| Ok(()),
+        |_, _| Ok(()),
     )
     .map_err(|e| e.to_string())?;
     let outcome = (|| {

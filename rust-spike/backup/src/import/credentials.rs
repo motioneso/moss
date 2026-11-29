@@ -135,7 +135,7 @@ impl Audit {
                     self.walk(value, depth + 1)?;
                 }
             }
-            Value::String(text) if text.starts_with(['{', '[']) => {
+            Value::String(text) if text.trim_start().starts_with(['{', '[']) => {
                 if let Ok(value) = serde_json::from_str::<Value>(text) {
                     self.walk(&value, depth + 1)?;
                 }

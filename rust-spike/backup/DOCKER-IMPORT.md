@@ -12,8 +12,8 @@ and its native configuration/startup adapter. There is no import route or screen
    an isolated bundled database, compares source row/file digests, authenticates discovered
    credential envelopes, validates migration history, migrates offline and remaps only the
    explicitly classified path columns. The `prepare` adapter writes native installation
-   identity/settings without starting processes. It must keep unavailable modules, imported
-   schedules and watchers disabled. Files enter only private `vault/` or `preserved/` roots.
+   identity/settings and adapts the mutable credential payload without starting processes. It
+   must keep unavailable modules, imported schedules and watchers disabled. Files enter only private `vault/` or `preserved/` roots.
 3. Show `reconciliation` and the inactive-item dispositions. Merely leaving this flow does not
    remove the existing consumer fence. Original Docker data and the encrypted archive remain
    available; the importer never deletes them.

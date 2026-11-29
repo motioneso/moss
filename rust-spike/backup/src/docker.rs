@@ -455,7 +455,7 @@ pub fn export(
                     "versionSource":if version.is_some() { "app-environment" } else { "image-reference" }})
             })
             .collect();
-        let manifest = json!({"kind":"moss-docker-move","version":1,"backupId":backup_id,"createdAt":created_at,"mossVersion":versions,"schemaVersion":catalog["schemaVersion"],"accountsCount":catalog["accountsCount"],"modules":catalog["modules"],"catalog":catalog,"database":{"name":database,"dump":dump,"roles":roles},"files":files,"mounts":mounts,"sourceFence":receipt,"credentialsNotCarried":plan["credentialsNotCarried"],"credentialPortability":{"providerAcceptance":"not checked","osBoundSessions":"preserved but inactive; sign-in may be required"},"sourceInventory":inventory.iter().map(|i|json!({"id":id(i),"mounts":i["Mounts"]})).collect::<Vec<_>>()});
+        let manifest = json!({"kind":"moss-docker-move","version":1,"backupId":backup_id,"createdAt":created_at,"mossVersion":versions,"schemaVersion":catalog["schemaVersion"],"accountsCount":catalog["accountsCount"],"sourceIdentity":{"project":project,"databaseContainer":db_id},"modules":catalog["modules"],"catalog":catalog,"database":{"name":database,"dump":dump,"roles":roles},"files":files,"mounts":mounts,"sourceFence":receipt,"credentialsNotCarried":plan["credentialsNotCarried"],"credentialPortability":{"providerAcceptance":"not checked","osBoundSessions":"preserved but inactive; sign-in may be required"},"sourceInventory":inventory.iter().map(|i|json!({"id":id(i),"mounts":i["Mounts"]})).collect::<Vec<_>>()});
         writer
             .begin_entry(archive::ENTRY_MANIFEST, "manifest.json")
             .and_then(|_| writer.segment(manifest.to_string().as_bytes()))

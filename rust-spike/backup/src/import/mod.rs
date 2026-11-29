@@ -261,9 +261,9 @@ pub fn preflight(
         .cloned()
         .collect();
     let report = json!({"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
-        "sourceInstallation":scan.manifest["sourceFence"]["project"],"destination":destination,
+        "sourceInstallation":scan.manifest["sourceIdentity"],"destination":destination,
         "archiveBytes":fs::metadata(path).map_err(|_|Error::Damaged)?.len(),"payloadBytes":scan.bytes,
-        "requiredFreeBytes":scan.bytes * 2 + scan.manifest["catalog"]["databaseBytes"].as_u64().ok_or(Error::Damaged)? * 3,"accounts":scan.manifest["accountsCount"],"accountInventory":scan.manifest["catalog"]["accounts"],"modulesNotPorted":inactive,
+        "requiredFreeBytes":(scan.bytes * 4).max(scan.bytes * 2 + scan.manifest["catalog"]["databaseBytes"].as_u64().ok_or(Error::Damaged)? * 3),"accounts":scan.manifest["accountsCount"],"accountInventory":scan.manifest["catalog"]["accounts"],"modulesNotPorted":inactive,
         "filenameCollisions":scan.collisions,"unportableFilenames":scan.incompatible_names,
         "unportableCredentials":scan.manifest["credentialsNotCarried"],"credentialPortability":scan.manifest["credentialPortability"],
         "mounts":scan.manifest["mounts"],"placements":scan.mapped,"sourceManifestDigest":scan.digest(),
@@ -284,7 +284,7 @@ pub(super) fn digest(value: &Value) -> String {
 
 /// Restore offline into an unpublished generation, then publish it still fenced. `prepare`
 /// binds native machine settings and installed identity, without starting any application.
-/// It receives only the private filesystem, never the recovery words or plaintext keys.
+/// It receives the private filesystem and native credential payload, never the recovery words.
 pub fn stage(
     path: &Path,
     words: &[String],
@@ -294,7 +294,7 @@ pub fn stage(
     bundle: &Bundle,
     repo: &Path,
     store: &mut dyn OsKeyStore,
-    prepare: impl FnOnce(&Path) -> Result<(), String>,
+    prepare: impl FnOnce(&Path, &mut Value) -> Result<(), String>,
 ) -> Result<Value, Error> {
     absent(destination)?;
     let current = preflight(path, words, destination, plan)?;
@@ -364,7 +364,7 @@ pub fn stage(
             repo,
             &mut payload,
         )?;
-        prepare(&stage).map_err(|_| Error::Database)?;
+        prepare(&stage, &mut payload).map_err(|_| Error::Database)?;
         if !stage.join(portability::update_fence::FILE).is_file() {
             return Err(Error::Reconciliation);
         }
