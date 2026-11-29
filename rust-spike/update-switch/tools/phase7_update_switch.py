@@ -284,7 +284,13 @@ class Runner:
             done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=180)
             created = set(self.root.glob('update-*/journal.jsonl')) - before
             steps = [json.loads(line)['step'] for file in created for line in file.read_text().split('\n')[:-1]]
-            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists() and steps and steps[-1] == stage, label + ' refused before shutdown at the intended gate')
+            refused = done.returncode != 0 and not (self.instance / 'update-fenced').exists() and steps and steps[-1] == stage
+            if not refused:
+                codes = [code for code in ['app_update_verify_failed', 'app_update_failed_rolled_back', 'app_update_recovery_needed']
+                         if code.encode() in done.stderr]
+                print('PREFLIGHT STATE:', json.dumps(dict(exit=done.returncode, steps=steps, codes=codes,
+                      pending=(self.programs / 'update-pending.json').exists(), fenced=(self.instance / 'update-fenced').exists())), flush=True)
+            expect(refused, label + ' refused before shutdown at the intended gate')
         (self.feed_root / 'index.json.sig').write_text('invalid-signature')
         rejected('feed-received', 'bad feed signature')
         expect(json.loads((self.instance / 'running.json').read_text())['pid'] == original_pid, 'bad signature kept N running')

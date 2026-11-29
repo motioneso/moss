@@ -17,6 +17,7 @@ import sys
 import tarfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 
@@ -39,7 +40,7 @@ class Rollback(Runner):
         self.stop_live()
         self.baseline = self.root / 'baseline'
         shutil.copytree(self.instance, self.baseline)
-        self.saved_cookies = copy.deepcopy(self.cookies)
+        self.saved_cookies = copy.deepcopy(list(self.cookies))
 
     def stop_live(self):
         expect(self.stop_fixture(), 'fixture servers and databases stop')
@@ -174,7 +175,7 @@ class Rollback(Runner):
         self.begin('consumers-started')
         expect((self.programs / 'current').read_text() == '7.1.0', 'N+1 is active before the accepted write')
         # A real authenticated server write, acknowledged by HTTP, revokes the original session.
-        revoked = copy.deepcopy(self.cookies)
+        revoked = copy.deepcopy(list(self.cookies))
         expect(self.auth('/api/auth/sign-out', {}) == {'success': True}, 'N+1 acknowledges session revocation')
         # Also accept a consistent file/database write through the native writer fence protocol.
         command([self.tool('backup-fixture'), 'write', '--instance', self.instance, '--name', 'accepted', '--hold-ms', '0'])
@@ -378,6 +379,10 @@ def main():
         # Fixed assertion labels only; arbitrary exceptions may contain fixture credentials.
         label = str(error) if type(error) is AssertionError else type(error).__name__
         print('phase7_update_rollback FAIL:', label, flush=True)
+        for frame in traceback.extract_tb(error.__traceback__):
+            name = Path(frame.filename).name
+            if name in {'phase7_update_rollback.py', 'phase7_update_switch.py', 'shared_instances.py'}:
+                print(f'AT: {name}:{frame.lineno} in {frame.name}', flush=True)
         raise SystemExit(1) from None
     finally:
         if runner is not None:

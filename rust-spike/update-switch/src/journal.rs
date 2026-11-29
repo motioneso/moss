@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},
-    io::Write,
+    io::{Seek, SeekFrom, Write},
     path::Path,
 };
 
@@ -41,9 +41,12 @@ impl Journal {
             .filter(|b| !b.is_empty())
             .map(serde_json::from_slice)
             .collect::<Result<Vec<Value>, _>>()?;
-        let file = fs::OpenOptions::new().write(true).append(true).open(path)?;
+        // Windows append-only access cannot truncate a torn tail. The update lock keeps this
+        // cursor exclusive; open for ordinary writes and seek past the complete records.
+        let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
         file.set_len(end as u64)?;
         file.sync_all()?;
+        file.seek(SeekFrom::End(0))?;
         Ok((Self(file), records))
     }
 }

@@ -103,7 +103,8 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/phase7-update/target" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
           echo "CARGO_HOME=$RUNNER_TEMP/phase7-update/cargo-home" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: rust_cache
         with:
           path: |
             ${{ runner.temp }}/phase7-update/cargo-home
@@ -137,6 +138,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./rust-spike/update-switch/tools/phase7-update-windows.ps1 -Repo (Get-Location).Path -Postgres $env:PHASE7_BACKUP_POSTGRES
+      - name: Keep Rust compilation progress after proof failures
+        if: always() && !cancelled() && steps.rust_cache.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/phase7-update/cargo-home
+            ${{ runner.temp }}/phase7-update/target
+          key: ${{ steps.rust_cache.outputs.cache-primary-key }}
 
   update_contracts:
     runs-on: ubuntu-24.04
