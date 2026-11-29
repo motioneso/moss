@@ -361,7 +361,7 @@ fn apply(plan: Apply) -> Result<()> {
             Ok(())
         }
         Err(_) => {
-            let code = recovery::recover_locked(&programs, &journal_path, true)
+            let code = recovery::recover_locked(&programs, &journal_path)
                 .unwrap_or(recovery::Outcome::RecoveryNeeded)
                 .code();
             anyhow::bail!(code)

@@ -80,14 +80,12 @@ fn release(members: &[generation::Generation]) -> Result<()> {
     }
     Ok(())
 }
-fn start(programs: &Path, members: &[generation::Generation], launch: bool) -> Result<()> {
-    if launch {
-        for member in members.iter().filter(|m| m.resume) {
-            if let Ok(guard) = lock(&member.instance.join("service.lock")) {
-                journal::remove(&member.instance.join(moss_network::instance::RUNNING_FILE))?;
-                drop(guard);
-                launch_consumers(programs, &member.instance)?;
-            }
+fn start(programs: &Path, members: &[generation::Generation]) -> Result<()> {
+    for member in members.iter().filter(|m| m.resume) {
+        if let Ok(guard) = lock(&member.instance.join("service.lock")) {
+            journal::remove(&member.instance.join(moss_network::instance::RUNNING_FILE))?;
+            drop(guard);
+            launch_consumers(programs, &member.instance)?;
         }
     }
     Ok(())
@@ -109,15 +107,20 @@ pub fn recover(programs: &Path) -> Result<()> {
     let _inventory = portability::installed_instances::freeze(&programs)?;
     let pending: Value = serde_json::from_slice(&fs::read(programs.join(POINTER))?)?;
     let journal = path(&pending["journal"])?;
-    match recover_locked(&programs, &journal, true) {
+    match recover_locked(&programs, &journal) {
         Ok(Outcome::RecoveryNeeded) | Err(_) => anyhow::bail!("app_update_recovery_needed"),
         Ok(outcome) => {
-            println!("{}", json!({"ok":true,"outcome":outcome.code()}));
+            let status = if matches!(outcome, Outcome::Activated) {
+                "activated"
+            } else {
+                outcome.code()
+            };
+            println!("{}", json!({"ok":true,"outcome":status}));
             Ok(())
         }
     }
 }
-pub fn recover_locked(programs: &Path, journal_path: &Path, launch: bool) -> Result<Outcome> {
+pub fn recover_locked(programs: &Path, journal_path: &Path) -> Result<Outcome> {
     let (mut journal, records) = journal::Journal::resume(journal_path)?;
     let first = data(&records, "preflight")?;
     let old = path(&first["oldProgram"])?;
@@ -178,7 +181,7 @@ pub fn recover_locked(programs: &Path, journal_path: &Path, launch: bool) -> Res
         }
         journal.record("activation-resumed", json!({}))?;
         release(&members)?;
-        start(programs, &members, launch)?;
+        start(programs, &members)?;
         clear(programs)?;
         return Ok(Outcome::Activated);
     }
@@ -241,7 +244,7 @@ pub fn recover_locked(programs: &Path, journal_path: &Path, launch: bool) -> Res
         journal.record("rolled-back", json!({}))?;
     }
     release(&members)?;
-    start(programs, &members, launch)?;
+    start(programs, &members)?;
     clear(programs)?;
     Ok(Outcome::RolledBack)
 }

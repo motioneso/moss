@@ -52,8 +52,8 @@ exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $launcher
     $steps = @(
         @{ name = 'runner'; args = @((Join-Path $tools 'phase7_update_switch.py'), '--postgres', $Postgres, '--scratch', (Join-Path $work 'proof')); expect = 'phase7_update_switch PASS' },
-        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' },
         @{ name = 'rollback'; args = @((Join-Path $tools 'phase7_update_rollback.py'), '--no-build', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback')); expect = 'phase7_update_rollback PASS' },
+        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' },
         @{ name = 'rollback-controls'; args = @((Join-Path $tools 'rollback_negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback-negative')); expect = 'update rollback negative controls PASS' }
     )
     foreach ($step in $steps) {
