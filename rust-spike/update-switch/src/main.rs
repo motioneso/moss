@@ -207,7 +207,6 @@ impl Drop for DatabaseCleanup<'_> {
     }
 }
 fn apply(plan: Apply) -> Result<()> {
-    bundled_db::procs::protect_from_crash_dumps()?;
     let programs = plan.programs.canonicalize()?;
     let instance = result(moss_backup::resolve_instance(&plan.instance))?;
     let _update = lock(&programs.join("update.lock"))?;
@@ -374,6 +373,7 @@ fn apply(plan: Apply) -> Result<()> {
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let done = (|| -> Result<()> {
+        bundled_db::procs::protect_from_crash_dumps()?;
         ensure!(
             args.len() == 2,
             "Use moss-update apply PLAN_JSON or recover PROGRAMS"
