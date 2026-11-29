@@ -172,6 +172,37 @@ class RestoreRunner(Runner):
         for folder in folders:
             shutil.copytree(self.repo / folder, self.install / "schema" / folder)
 
+    def diagnose_macos_handoff(self, root):
+        if sys.platform != "darwin":
+            return
+        # Inspect only the disposable Keychain's ACL, without decrypting item data (-d).
+        # Raw ACLs and process samples stay captured; report only fixed executable/frame names.
+        try:
+            acl = subprocess.run(["security", "dump-keychain", "-a",
+                                  str(Path(self.target_env["HOME"]) / "restore-proof.keychain-db")],
+                                 env=self.target_env, text=True, capture_output=True, timeout=10)
+            executables = ("restore-dev", "moss-db", "moss-server", "backup-fixture", "key-custody")
+            print("macOS fixture Keychain ACL executable names: " + json.dumps([
+                name for name in executables if name in acl.stdout
+            ]), flush=True)
+            status = subprocess.run([self.tool("moss-db"), "status", "--root", str(root / "database")],
+                                    env=self.target_env, text=True, capture_output=True, timeout=10)
+            records = [json.loads(line) for line in status.stdout.splitlines() if line.startswith("{")]
+            pid = records[-1].get("supervisor_pid") if records else None
+            if isinstance(pid, int) and pid > 0:
+                sample = subprocess.run(["sample", str(pid), "2"], env=self.target_env,
+                                        text=True, capture_output=True, timeout=10)
+                frames = ("SecItemCopyMatching", "SecKeychainFindGenericPassword", "SecKeychainItemCopyContent")
+                print("macOS database Keychain stack frames: " + json.dumps([
+                    frame for frame in frames if frame in sample.stdout + sample.stderr
+                ]), flush=True)
+                print("macOS database sample exit: " + str(sample.returncode), flush=True)
+            agent = subprocess.run(["pgrep", "-x", "SecurityAgent"], env=self.target_env,
+                                   capture_output=True, timeout=10)
+            print("macOS SecurityAgent present: " + str(agent.returncode == 0), flush=True)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            print("macOS handoff diagnostic unavailable", flush=True)
+
     def main(self):
         os.environ.update(machine_env(self.scratch / "source-home"))
         os.environ["HOSTNAME"] = "Restore source"
@@ -243,6 +274,7 @@ class RestoreRunner(Runner):
                                                           if line in milestones]), flush=True)
             print("failed target listing: " + json.dumps(sorted(p.name for p in (self.data / "servers").iterdir())), flush=True)
             for root in self.data.glob("servers/restored-*"):
+                self.diagnose_macos_handoff(root)
                 files = ("database.log", "server.log", "running.json")
                 print("handoff startup files: " + json.dumps({name: (root / name).exists() for name in files}), flush=True)
                 # Classify known failures without exposing database/server log values.
@@ -256,6 +288,8 @@ class RestoreRunner(Runner):
                     "authentication-error": "password authentication failed",
                     "address-in-use": "address already in use",
                     "windows-address-in-use": "os error 10048",
+                    "unprotected-dacl": "expected a protected, non-null private dacl",
+                    "unexpected-dacl-entries": "expected only the user and system access entries",
                 }
                 for name in files[:2]:
                     if (root / name).exists():
