@@ -57,6 +57,34 @@ fn role_name(line: &str) -> Result<String, Error> {
     }
 }
 
+// pg_dumpall records GRANTED BY, but the source grantor is deliberately no longer a
+// superuser here. Preserve membership options while issuing the grant as the native admin.
+// Find the clause outside quoted identifiers: a legal role name may contain these words.
+fn native_membership(line: &str) -> Result<String, Error> {
+    let bytes = line.as_bytes();
+    let mut quoted = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'"' {
+            if quoted && bytes.get(index + 1) == Some(&b'"') {
+                index += 2;
+                continue;
+            }
+            quoted = !quoted;
+        } else if !quoted && bytes[index..].starts_with(b" GRANTED BY ") {
+            let grantor = &line[index + " GRANTED BY ".len()..];
+            role_name(&format!("CREATE ROLE {grantor}"))?;
+            return Ok(format!(
+                "{} GRANTED BY {};",
+                &line[..index],
+                quote_ident(SUPERUSER)
+            ));
+        }
+        index += 1;
+    }
+    Ok(line.to_owned())
+}
+
 fn roles(client: &mut postgres::Client, text: &[u8]) -> Result<(), Error> {
     let sql = std::str::from_utf8(text).map_err(|_| Error::Database("role restore"))?;
     let mut count = 0;
@@ -80,8 +108,8 @@ fn roles(client: &mut postgres::Client, text: &[u8]) -> Result<(), Error> {
     // executes operator-authorized source SQL inside this isolated, unpublished cluster.
     for line in sql.lines().filter(|line| line.starts_with("GRANT ")) {
         client
-            .batch_execute(line)
-            .map_err(|_| Error::Database("role restore"))?;
+            .batch_execute(&native_membership(line)?)
+            .map_err(|_| Error::Database("membership restore"))?;
     }
     Ok(())
 }
@@ -344,4 +372,21 @@ pub(super) fn restore(
     report["files"] = json!(hashes.len());
     report["fileHashes"] = json!(hashes);
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::native_membership;
+
+    #[test]
+    fn native_grantor_preserves_membership_options_and_quoted_names() {
+        assert_eq!(native_membership("GRANT jarvis_auth_runtime TO jarvis_migration_owner WITH INHERIT FALSE GRANTED BY postgres;").unwrap(),
+            "GRANT jarvis_auth_runtime TO jarvis_migration_owner WITH INHERIT FALSE GRANTED BY \"moss_admin\";");
+        assert_eq!(native_membership("GRANT \"réader GRANTED BY old\" TO \"a\"\"b\" WITH ADMIN TRUE, INHERIT FALSE, SET TRUE GRANTED BY \"old GRANTED BY admin\";").unwrap(),
+            "GRANT \"réader GRANTED BY old\" TO \"a\"\"b\" WITH ADMIN TRUE, INHERIT FALSE, SET TRUE GRANTED BY \"moss_admin\";");
+        assert_eq!(
+            native_membership("GRANT reader TO member;").unwrap(),
+            "GRANT reader TO member;"
+        );
+    }
 }

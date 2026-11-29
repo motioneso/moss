@@ -375,7 +375,7 @@ pub fn stage(
         let reconciliation = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":hex::encode(rand::random::<[u8;16]>()),
             "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
             "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"preserved inactive; no Node consumer or automatic retry",
-                "roles":"ownership and memberships restored; source login passwords and elevated flags replaced","modules":"unported modules preserved inactive; only qualified native packages may be enabled",
+                "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported modules preserved inactive; only qualified native packages may be enabled",
                 "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
             "requiresInactiveAcknowledgement":true,"workersStarted":false});
         write_json(&stage.join(REPORT), &reconciliation)?;

@@ -13,6 +13,8 @@ and its native configuration/startup adapter. There is no import route or screen
    credential envelopes, validates migration history, migrates offline and remaps only the
    explicitly classified path columns. The destination uses its native ICU database template;
    the source owner and database grants are reapplied, and the locale change is in the report.
+   Role memberships retain their options but name the native admin as grantor; source roles
+   remain without their former login and elevated flags.
    Source object collations must restore successfully. The `prepare` adapter writes native installation
    identity/settings and adapts the mutable credential payload without starting processes. It
    must keep unavailable modules, imported schedules and watchers disabled. Files enter only private `vault/` or `preserved/` roots.
