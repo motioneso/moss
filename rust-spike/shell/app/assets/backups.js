@@ -55,6 +55,8 @@ function button(text, action, kind = "quiet") {
 function operation(value) {
   if (!value) return;
   if (value.code) {
+    byId("progress").hidden = true;
+    byId("done").hidden = true;
     say(value.message, value.code);
     return;
   }

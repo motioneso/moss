@@ -416,6 +416,8 @@ try {
       (await listing()).operation.code === "app_restore_failed",
       "failed restore returns to original authenticated server"
     );
+    assert.ok(await page.locator("#progress").isHidden(), "failed restore ends progress display");
+    assert.ok(await page.locator("#back-up").isEnabled(), "failed restore allows another backup");
     assert.ok(
       (await readFile(path.join(config.instance, "vault/after-backup.txt"), "utf8")) ===
         "generated after-backup fixture",

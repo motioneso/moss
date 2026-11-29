@@ -296,7 +296,8 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
                 };
                 if !instance.join(moss_backup::settings::FILE).exists() {
                     // Installing after today's scheduled hour must not race the first visit.
-                    settings.last_day = Some(day);
+                    // Before that hour, today's first scheduled backup is still ahead.
+                    settings.last_day = settings.hour.filter(|h| now.hour() >= *h).map(|_| day);
                     let _ = settings.save(&instance);
                     return last_attempt;
                 }
