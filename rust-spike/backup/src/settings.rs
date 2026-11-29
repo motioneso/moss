@@ -104,13 +104,28 @@ pub fn choose_folder(instance: &Path, parent: &Path) -> Result<PathBuf, String> 
 /// retained; a failed copy never changes the saved folder. Caller holds the operation lock.
 pub fn relocate(instance: &Path, parent: &Path, saved: &mut Settings) -> Result<(), String> {
     let destination = choose_folder(instance, parent)?;
-    let source = crate::backups_dir(instance)?;
-    if destination == source {
+    let source = crate::backups_dir(instance);
+    if source.as_ref().is_ok_and(|source| destination == *source) {
         return Ok(());
     }
     if destination.exists() {
         return Err("backup folder already exists".into());
     }
+    let source = match source {
+        Ok(source) => source,
+        Err(_) => {
+            // An explicit Change folder can recover from a disconnected old drive.
+            // Leave that drive's archives untouched and start in the chosen empty folder.
+            crate::create_private_dir(&destination).map_err(|_| "backup folder unavailable")?;
+            saved.folder = Some(destination.clone());
+            saved.problem = None;
+            if let Err(error) = saved.save(instance) {
+                let _ = std::fs::remove_dir(&destination);
+                return Err(error);
+            }
+            return Ok(());
+        }
+    };
     let staging =
         destination.with_extension(format!("copy-{}", hex::encode(rand::random::<[u8; 8]>())));
     crate::create_private_dir(&staging).map_err(|_| "backup folder unavailable")?;
@@ -155,6 +170,30 @@ mod tests {
         assert!(crate::backups_dir(root.path()).is_err());
         assert!(crate::ledger::list(root.path()).is_err());
         assert!(!root.path().join(crate::BACKUPS_FOLDER).exists());
+    }
+
+    #[test]
+    fn missing_selected_folder_is_not_recreated_as_an_empty_store() {
+        let root = tempfile::tempdir().unwrap();
+        let drive = tempfile::tempdir().unwrap();
+        crate::ledger::list(root.path()).unwrap();
+        let mut saved = Settings::default();
+        relocate(root.path(), drive.path(), &mut saved).unwrap();
+        let selected = crate::backups_dir(root.path()).unwrap();
+        fs::write(selected.join("fixture.mossbak"), b"encrypted fixture bytes").unwrap();
+        let offline = drive.path().join("offline");
+        fs::rename(&selected, &offline).unwrap();
+        assert!(crate::ledger::list(root.path()).is_err());
+        assert!(!selected.exists());
+        let replacement = tempfile::tempdir().unwrap();
+        relocate(root.path(), replacement.path(), &mut saved).unwrap();
+        assert!(crate::ledger::list(root.path()).unwrap().is_empty());
+        assert_ne!(crate::backups_dir(root.path()).unwrap(), selected);
+        assert!(!selected.exists());
+        assert_eq!(
+            fs::read(offline.join("fixture.mossbak")).unwrap(),
+            b"encrypted fixture bytes"
+        );
     }
 
     #[test]

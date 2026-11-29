@@ -50,7 +50,16 @@ pub fn database_root(instance: &Path) -> PathBuf {
 }
 
 pub fn backups_dir(instance: &Path) -> Result<PathBuf, String> {
-    settings::read(instance).map(|s| s.folder.unwrap_or_else(|| instance.join(BACKUPS_FOLDER)))
+    let default = instance.join(BACKUPS_FOLDER);
+    let folder = settings::read(instance)?
+        .folder
+        .unwrap_or_else(|| default.clone());
+    // A selected drive must remain present. Creating its missing path could put new
+    // archives on the computer's disk after that drive is disconnected.
+    if folder != default && !std::fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) {
+        return Err("backup folder unavailable".into());
+    }
+    Ok(folder)
 }
 
 /// A file a backup copies: its path inside the instance with `/` separators, and on disk.

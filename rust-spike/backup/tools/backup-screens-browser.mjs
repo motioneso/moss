@@ -1,7 +1,7 @@
 // Real M5 screen journey. Uses generated records and archive bytes, never intercepted replies.
 /* global document, innerWidth */
 import { chromium } from "@playwright/test";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -447,6 +447,35 @@ try {
   await page.locator("#back-up:not([disabled])").waitFor();
   assert.ok((await listing()).settings.hour === 23, "daily schedule persists");
   await shotAll("settings");
+  checkpoint = "unreachable folder";
+  current = await listing();
+  const unavailable = current.settings.folder;
+  const retained = unavailable + "-offline";
+  await rename(unavailable, retained);
+  await page.reload();
+  await page.locator('[data-code="app_backup_unavailable"]').waitFor();
+  await phone.reload();
+  await phone.locator('[data-code="app_backup_unavailable"]').waitFor();
+  for (const item of contexts) {
+    await item.page.screenshot({
+      path: path.join(config.proof, `unreachable-folder-${item.name}.png`),
+      fullPage: true
+    });
+  }
+  await assert.rejects(stat(unavailable), { code: "ENOENT" });
+  const replacement = config.folder + "-replacement";
+  await mkdir(replacement);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await page.locator("#folder-input").fill(replacement);
+  await page.locator("#folder-form").getByRole("button", { name: "Change", exact: true }).click();
+  await page.locator("#back-up:not([disabled])").waitFor();
+  current = await listing();
+  assert.equal(await realpath(path.dirname(current.settings.folder)), await realpath(replacement));
+  assert.ok(current.settings.hour === 23, "replacement folder preserves the saved schedule");
+  assert.ok(current.backups.length === 0, "explicit replacement starts an empty backup store");
+  assert.ok((await stat(path.join(retained, good + ".mossbak"))).isFile());
+  await assert.rejects(stat(unavailable), { code: "ENOENT" });
+  await shotAll("replacement-folder");
   console.log(
     "ok: desktop and phone empty, capture, verify, pin, damaged archive, restore and settings"
   );

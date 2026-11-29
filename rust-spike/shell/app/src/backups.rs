@@ -228,10 +228,11 @@ async fn settings(
         }
         let mut saved = moss_backup::settings::read(&instance)
             .map_err(|_| failure("app_backup_unavailable"))?;
-        saved.hour = pick.hour;
         if let Some(parent) = pick.folder {
             moss_backup::settings::relocate(&instance, &parent, &mut saved)
                 .map_err(|_| failure("app_backup_unavailable"))?;
+        } else {
+            saved.hour = pick.hour;
         }
         saved
             .save(&instance)

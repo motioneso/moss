@@ -30,7 +30,8 @@ export const BACKUP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     runtime: "rust",
     class: "prerequisite",
     remediationRef: "rust-backups-retry",
-    description: "The backups folder is not reachable. Retry or change the folder."
+    description:
+      "The backups folder is not reachable. Retry or choose a new folder. An unavailable selected folder is never recreated as an empty backup store; an explicit replacement leaves the old archives untouched and starts an empty store in the chosen folder."
   },
   {
     code: "app_backup_busy",
