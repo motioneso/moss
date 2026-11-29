@@ -144,15 +144,9 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          dbus-run-session -- bash -e -c '
-            export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
-            export HOME="$RUNNER_TEMP/backup-screens-keyring-home"
-            mkdir -p "$HOME/.local/share/keyrings"
-            printf login > "$HOME/.local/share/keyrings/default"
-            printf "fixture-password\n" | gnome-keyring-daemon --unlock --components=secrets
-            python rust-spike/backup/tools/phase7_backup_screens.py --no-build --scratch "$RUNNER_TEMP/backup-screens-proof" --proof "$RUNNER_TEMP/backup-screenshots"
-            python rust-spike/backup/tools/backup_screen_negative_controls.py --scratch "$RUNNER_TEMP/backup-screens-negative" --proof "$RUNNER_TEMP/backup-screens-negative-images"
-          '
+          python rust-spike/backup/tools/phase7_backup_screens.py --no-build --scratch "$RUNNER_TEMP/backup-screens-proof" --proof "$RUNNER_TEMP/backup-screenshots"
+          python rust-spike/backup/tools/phase7_backup_screens.py --no-build --probe locked --scratch "$RUNNER_TEMP/backup-screens-locked" --proof "$RUNNER_TEMP/backup-screenshots/locked"
+          python rust-spike/backup/tools/backup_screen_negative_controls.py --scratch "$RUNNER_TEMP/backup-screens-negative" --proof "$RUNNER_TEMP/backup-screens-negative-images"
       - name: phase7_backup_screens on macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -167,5 +161,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: backup-screen-proof-${{ runner.os }}
-          path: ${{ runner.temp }}/backup-screenshots/*.png
+          path: ${{ runner.temp }}/backup-screenshots/**/*.png
           if-no-files-found: ignore

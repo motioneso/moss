@@ -431,6 +431,9 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
     // Activation is durable before a single new writer or outbound worker starts.
     let _selected_operation = lock(&instance.join("backup-operation.lock"))?;
     record(&instance, "switching", entry.created_at)?;
+    // Removing the fence permits new writers. From this point on, keep the selected
+    // generation even if service startup or the final status write fails.
+    rollback.armed = false;
     fs::remove_file(instance.join(portability::update_fence::FILE)).map_err(|_| FAILED)?;
     let log = fs::File::create(instance.join("server.log")).map_err(|_| FAILED)?;
     let mut command = moss_launcher::runtime::command(&install, "moss-launcher");
@@ -456,7 +459,6 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
     loop {
         if moss_network::instance::Running::read(&instance).is_ok() {
             record(&instance, "done", entry.created_at)?;
-            rollback.armed = false;
             return Ok(());
         }
         if child.try_wait().map_err(|_| FAILED)?.is_some() || Instant::now() >= until {

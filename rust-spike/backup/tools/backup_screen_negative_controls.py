@@ -99,6 +99,30 @@ def main():
                 raise AssertionError('drained-source fault did not return to the original server')
         finally:
             SOURCE_RESTORE.write_text(restore_original)
+        ready = '            record(&instance, "done", entry.created_at)?;'
+        protection = '''    // Removing the fence permits new writers. From this point on, keep the selected
+    // generation even if service startup or the final status write fails.
+    rollback.armed = false;'''
+        if restore_original.count(ready) != 1 or restore_original.count(protection) != 1:
+            raise AssertionError('activation fault no longer matches')
+        for protected in (False, True):
+            fault = restore_original.replace(ready, '            return Err(FAILED.into()); // fixture failure after server readiness')
+            if not protected:
+                fault = fault.replace(protection, '    // negative control: permit rollback after activation')
+            SOURCE_RESTORE.write_text(fault)
+            try:
+                build_server()
+                result = subprocess.run([sys.executable, str(HERE / 'phase7_backup_screens.py'),
+                                         '--no-build', '--probe', 'activation', *sys.argv[1:]],
+                                        text=True, capture_output=True, timeout=2400)
+                print(f'activation fault, protection {protected}: exact runner exit {result.returncode}', flush=True)
+                if protected:
+                    if result.returncode != 0 or 'phase7_backup_screens probe PASS' not in result.stdout:
+                        raise AssertionError('activation fault did not keep the selected generation')
+                elif result.returncode != 1 or 'FAIL: phase7_backup_screens checkpoint: activated restore stays selected' not in result.stdout:
+                    raise AssertionError('unprotected activation fault did not reproduce rollback')
+            finally:
+                SOURCE_RESTORE.write_text(restore_original)
     finally:
         SOURCE.write_text(original)
         build_server()

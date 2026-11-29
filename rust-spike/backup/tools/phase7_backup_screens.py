@@ -19,6 +19,7 @@ import urllib.request
 
 from phase7_backup_engine import REPO, EXE, expect, fail
 from phase7_restore_new_machine import RestoreRunner, MacKeychain, build, wait_http
+from backup_screen_keyring import LinuxKeyring, in_private_session, run_private_session
 
 
 class BackupScreensRunner(RestoreRunner):
@@ -65,6 +66,14 @@ class BackupScreensRunner(RestoreRunner):
         self.stage_install()
         self.json('backup-fixture', 'register', '--instance', self.instance, '--install', self.install)
         self.start_database()
+        if os.name == 'nt':
+            # The real installer saves the database port before preparing its key bundle.
+            # Preserve that same restart contract in this directly-started fixture.
+            state = self.json('moss-db', 'status', '--root', self.instance / 'database')
+            database_port = state['endpoint']['port']
+            expect(isinstance(database_port, int) and 0 < database_port < 65536,
+                   'Windows fixture has a fixed database port before enrollment')
+            (self.instance / 'database.port').write_text(str(database_port))
         self.set_up_custody()
         self.json('backup-fixture', 'enroll', '--instance', self.instance, '--install', self.install)
         if self.args.probe == 'metadata':
@@ -125,6 +134,11 @@ class BackupScreensRunner(RestoreRunner):
                       '--marker', marker, '--sha256', planted['sha256'])
             expect((self.instance / 'vault/after-backup.txt').exists(),
                    'failed restore retains the original newer file')
+        elif self.args.probe == 'activation':
+            self.json('backup-fixture', 'restored', '--instance', self.instance,
+                      '--marker', marker, '--sha256', planted['sha256'])
+            expect(not (self.instance / 'vault/after-backup.txt').exists(),
+                   'a failure after activation never selects the previous data')
         if self.args.probe:
             print('phase7_backup_screens probe PASS', flush=True)
             return
@@ -153,7 +167,7 @@ def main():
     parser.add_argument('--scratch', default=str(target.parent / 'backup-screens-proof'))
     parser.add_argument('--proof', default=str(target.parent / 'backup-screenshots'))
     parser.add_argument('--no-build', action='store_true')
-    parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'worker', 'rollback'])
+    parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'worker', 'rollback', 'activation'])
     args = parser.parse_args()
     if not args.postgres:
         fail('--postgres must name the pinned database bundle')
@@ -164,6 +178,8 @@ def main():
     try:
         if sys.platform == 'darwin':
             keychain = MacKeychain(runner.target_env)
+        elif sys.platform.startswith('linux'):
+            keychain = LinuxKeyring()
         runner.main()
     finally:
         try:
@@ -177,6 +193,8 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.platform.startswith('linux') and not in_private_session():
+        sys.exit(run_private_session())
     try:
         main()
     except AssertionError as error:

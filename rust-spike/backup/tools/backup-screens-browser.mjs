@@ -12,18 +12,11 @@ for await (const chunk of process.stdin) input += chunk;
 const config = JSON.parse(input);
 let checkpoint = "start";
 const browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
-let locked = false;
 const complete = Symbol("probe complete");
 function command(program, args, options = {}) {
   const result = spawnSync(program, args, { encoding: "utf8", timeout: 30_000, ...options });
   assert.ok(result.status === 0, "disposable key store command succeeds");
   return result.stdout;
-}
-function unlock() {
-  command("gnome-keyring-daemon", ["--unlock", "--components=secrets"], {
-    input: "fixture-password\n"
-  });
-  locked = false;
 }
 try {
   await mkdir(config.proof, { recursive: true });
@@ -295,7 +288,7 @@ try {
       );
     }
   }
-  if (config.linux) {
+  if (config.linux && config.probe === "locked") {
     checkpoint = "locked store";
     const alias = command("gdbus", [
       "call",
@@ -320,7 +313,6 @@ try {
       "org.freedesktop.Secret.Service.Lock",
       `[objectpath '${collection}']`
     ]);
-    locked = true;
     await action(page.getByRole("button", { name: "Back up now", exact: true }), 422);
     const lockedResponse = await context.request.post(config.origin + "/api/backups", {
       data: { action: "backup" },
@@ -353,16 +345,7 @@ try {
       path: path.join(config.proof, "scheduled-locked-desktop.png"),
       fullPage: true
     });
-    unlock();
-    const scheduleOff = await context.request.put(config.origin + "/api/backups/settings", {
-      data: { hour: null },
-      headers: { origin: config.origin }
-    });
-    assert.ok(
-      scheduleOff.status() === 200,
-      "turn off the due fixture schedule through the real route"
-    );
-    if (config.probe === "locked") throw complete;
+    throw complete;
   }
   checkpoint = "wrong recovery input";
   await open(phone);
@@ -402,6 +385,16 @@ try {
     path: path.join(config.proof, "restore-progress-desktop.png"),
     fullPage: true
   });
+  if (config.probe === "activation") {
+    checkpoint = "activated restore stays selected";
+    await page.locator('[data-code="app_restore_failed"]').waitFor({ timeout: 600_000 });
+    assert.ok((await listing()).operation.code === "app_restore_failed");
+    await assert.rejects(stat(path.join(config.instance, "vault/after-backup.txt")), {
+      code: "ENOENT"
+    });
+    await shotAll("activation-failed");
+    throw complete;
+  }
   if (config.probe === "rollback" || config.probe === "worker") {
     checkpoint =
       config.probe === "worker"
@@ -477,11 +470,7 @@ try {
   console.log(
     "ok: desktop and phone empty, capture, verify, pin, damaged archive, restore and settings"
   );
-  console.log(
-    config.linux
-      ? "ok: real locked Secret Service refused backup"
-      : "not proven: locked store UI on this platform"
-  );
+  console.log("not proven in this journey: locked store UI (separate Linux probe)");
   console.log(
     config.remote
       ? "ok: signed-in admin over real non-loopback socket cannot read recovery phrase"
@@ -496,6 +485,5 @@ try {
     process.exitCode = 1;
   }
 } finally {
-  if (locked) unlock();
   await browser.close();
 }
