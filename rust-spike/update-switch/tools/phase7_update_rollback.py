@@ -72,12 +72,19 @@ class Rollback(Runner):
         wait_until(lambda: (self.instance / 'running.json').exists(), 'N restarted', self.server)
         expect(self.auth('/api/me') == self.before, 'original account and session are intact')
 
+    def at_barrier(self, step):
+        try:
+            marker = json.loads(self.pause.read_text())
+            return marker.get('step') == step and isinstance(marker.get('pid'), int)
+        except (OSError, ValueError):
+            return False
+
     def begin(self, step):
         self.pause = self.root / 'boundary.pause'
         self.pause.unlink(missing_ok=True)
         env = dict(os.environ, MOSS_UPDATE_PAUSE_STEP=step, MOSS_UPDATE_PAUSE_FILE=str(self.pause))
         self.updater = self.spawn([self.tool('moss-update'), 'apply', self.plan], env=env)
-        wait_until(self.pause.exists, 'update reached ' + step, self.updater, 900)
+        wait_until(lambda: self.at_barrier(step), 'update reached ' + step, self.updater, 900)
         journals = list(self.root.glob('update-*/journal.jsonl'))
         expect(len(journals) == 1, 'one journal drives recovery')
         self.journal = journals[0]
@@ -261,7 +268,7 @@ class Rollback(Runner):
             self.kill_updater()
             env = dict(os.environ, MOSS_UPDATE_PAUSE_STEP=step, MOSS_UPDATE_PAUSE_FILE=str(self.pause))
             launcher = self.spawn([self.programs / ('moss-launcher' + EXE), 'service-run', self.instance], env=env)
-            wait_until(self.pause.exists, 'replay reached ' + step, launcher, 900)
+            wait_until(lambda: self.at_barrier(step), 'replay reached ' + step, launcher, 900)
             os.kill(json.loads(self.pause.read_text())['pid'], signal.SIGTERM if os.name == 'nt' else signal.SIGKILL)
             self.pause.unlink(missing_ok=True)
             launcher.wait(timeout=30)
@@ -309,7 +316,34 @@ class Rollback(Runner):
             self.recovery_stop()
         if self.args.case in ['all', 'outbound']:
             self.outbound()
-        print('phase7_update_rollback PASS', flush=True)
+
+
+class CohortRollback(Rollback):
+    def setup_peers(self, old):
+        Runner.setup_peers(self, old)
+
+    def run(self):
+        self.old, self.plan, _, self.before, _, self.planted, _ = self.setup()
+        plan = json.loads(self.plan.read_text())
+        del plan['pauseAfterSnapshot']
+        self.plan.write_text(json.dumps(plan))
+        # The first server has changed folders; the other running and stopped servers have
+        # not. All their old login roles are fenced and all candidates already migrated.
+        self.begin('cluster-selected')
+        self.kill_updater()
+        self.restart('7.0.0')
+        for member in self.peers.members:
+            folder = member['folder']
+            if folder.name == 'stopped':
+                expect((folder / 'service-stopped').exists() and not (folder / 'running.json').exists()
+                       and not (folder / 'database/db/postmaster.pid').exists(),
+                       'cohort rollback keeps an owner-stopped server stopped')
+                (folder / 'service-stopped').unlink()
+                child = self.spawn([self.programs / ('moss-launcher' + EXE), 'service-run', folder])
+                wait_until(lambda: (folder / 'running.json').exists(), 'stopped original starts on demand', child)
+            expect(self.peers.auth(member, '/api/me') == member['before'], 'cohort rollback preserves each session')
+            command([self.tool('update-probe'), 'verify-old', folder, member['planted']['sha256'], member['marker']])
+            expect(True, 'partial cohort switch restores every original cluster with data intact')
 
 
 def main():
@@ -321,7 +355,7 @@ def main():
     parser.add_argument('--peer-port', type=int, default=5198)
     parser.add_argument('--feed-port', type=int, default=5197)
     parser.add_argument('--action-port', type=int, default=5199)
-    parser.add_argument('--case', choices=['all', 'migration', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound'], default='all')
+    parser.add_argument('--case', choices=['all', 'migration', 'kills', 'resume', 'accepted-write', 'recovery', 'outbound', 'cohort'], default='all')
     parser.add_argument('--resume-deadline', type=int, default=900)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
@@ -332,8 +366,14 @@ def main():
         build()
     runner = None
     try:
-        runner = Rollback(args)
+        runner = CohortRollback(args) if args.case == 'cohort' else Rollback(args)
         runner.run()
+        if args.case == 'all':
+            runner.close()
+            runner = None
+            runner = CohortRollback(args)
+            runner.run()
+        print('phase7_update_rollback PASS', flush=True)
     except Exception as error:
         # Fixed assertion labels only; arbitrary exceptions may contain fixture credentials.
         label = str(error) if type(error) is AssertionError else type(error).__name__

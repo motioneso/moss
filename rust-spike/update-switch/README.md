@@ -86,7 +86,8 @@ python rust-spike/update-switch/tools/rollback_negative_controls.py -- --scratch
 The runner reuses the part-8 signed N/N+1 packages and local HTTPS feed, then signs a deliberately
 failing migration. It discovers every apply journal boundary from a successful update, externally
 kills the updater at each one, and restarts through the real stable launcher. It also kills replay
-at its own recovery boundaries and tests an incomplete activation append. The healthy fixture
+at its own recovery boundaries and tests an incomplete activation append. A partial shared-program
+switch restores every member, preserving both running sessions and an owner-stopped server. The healthy fixture
 must become runnable with planted data and sign-in intact; a recovery stop does not pass these
 pre-activation cases.
 
