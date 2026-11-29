@@ -31,9 +31,22 @@ fn write(path: &Path, value: &Value) -> io::Result<()> {
     fs::File::open(path.parent().ok_or_else(refused)?)?.sync_all()?;
     Ok(())
 }
+/// Inventory identity is canonical; Windows database roots need ordinary drive paths.
+fn canonical(path: &Path) -> io::Result<PathBuf> {
+    let real = path.canonicalize()?;
+    #[cfg(windows)]
+    if matches!(real.components().next(), Some(std::path::Component::Prefix(p))
+        if matches!(p.kind(), std::path::Prefix::VerbatimDisk(_)))
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let ordinary: Vec<u16> = real.as_os_str().encode_wide().skip(4).collect();
+        return Ok(PathBuf::from(std::ffi::OsString::from_wide(&ordinary)));
+    }
+    Ok(real)
+}
 /// Development payloads have no installed-version contract.
 pub fn installation(install: &Path) -> io::Result<Option<(PathBuf, String)>> {
-    let install = install.canonicalize()?;
+    let install = canonical(install)?;
     let Some(versions) = install
         .parent()
         .filter(|p| p.file_name().is_some_and(|n| n == "versions"))
@@ -74,7 +87,7 @@ pub fn register(install: &Path, instance: &Path) -> io::Result<()> {
         return Ok(());
     };
     let _freeze = freeze(&root)?;
-    let instance = instance.canonicalize()?;
+    let instance = canonical(instance)?;
     if fs::read_to_string(root.join("current"))?.trim() != version {
         return Err(refused());
     }
@@ -122,7 +135,7 @@ pub fn check(install: &Path, folder: &Path, updating: bool) -> io::Result<()> {
         }
     } else {
         crate::update_fence::check(folder)?;
-        if folder.canonicalize()? != instance
+        if canonical(folder)? != instance
             || fs::read_to_string(root.join("current"))?.trim() != version
         {
             return Err(refused());
@@ -133,7 +146,7 @@ pub fn check(install: &Path, folder: &Path, updating: bool) -> io::Result<()> {
 /// Caller holds freeze through activation. Missing entries are deleted folders, never adopted data.
 pub fn cohort(install: &Path, target: &Path) -> io::Result<Vec<PathBuf>> {
     let (root, _) = installation(install)?.ok_or_else(refused)?;
-    let target = target.canonicalize()?;
+    let target = canonical(target)?;
     let mut members = Vec::new();
     for item in fs::read_dir(root.join("instances"))? {
         let item = item?;
@@ -141,7 +154,7 @@ pub fn cohort(install: &Path, target: &Path) -> io::Result<Vec<PathBuf>> {
             return Err(refused());
         }
         let path = PathBuf::from(json_file(&item.path())?.as_str().ok_or_else(refused)?);
-        match path.canonicalize() {
+        match canonical(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),
             Ok(real) if real != path || item.path() != entry(&root, &path) => return Err(refused()),
