@@ -265,32 +265,55 @@ async fn restore(
 }
 /// The schedule follows the server computer's local clock, including daylight saving changes.
 pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
-    tokio::task::spawn_blocking(move || {
-        use chrono::{Datelike, Timelike};
-        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-            let now = chrono::Local::now();
-            let day = now.num_days_from_ce() as u64;
-            if let Ok(mut settings) = moss_backup::settings::read(&admin.instance) {
-                if settings.hour.is_some_and(|h| now.hour() >= h) && settings.last_day != Some(day)
+    crate::backup_restore::recover_status(&admin.instance);
+    tokio::spawn(async move {
+        let mut last_attempt = None;
+        loop {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            let instance = admin.instance.clone();
+            last_attempt = tokio::task::spawn_blocking(move || {
+                use chrono::{Datelike, Timelike};
+                let now = chrono::Local::now();
+                let day = now.num_days_from_ce() as u64;
+                let attempt = (day, now.hour());
+                let Ok(_lock) = operation_lock(&instance) else {
+                    return last_attempt;
+                };
+                if portability::update_fence::check(&instance).is_err() {
+                    return last_attempt;
+                }
+                let Ok(mut settings) = moss_backup::settings::read(&instance) else {
+                    return last_attempt;
+                };
+                if !instance.join(moss_backup::settings::FILE).exists() {
+                    // Installing after today's scheduled hour must not race the first visit.
+                    settings.last_day = Some(day);
+                    let _ = settings.save(&instance);
+                    return last_attempt;
+                }
+                if !settings.hour.is_some_and(|h| now.hour() >= h)
+                    || settings.last_day == Some(day)
+                    || last_attempt == Some(attempt)
                 {
-                    if let Ok(_lock) = operation_lock(&admin.instance) {
-                        if let Ok(install) = installation() {
-                            if let Ok(bundle) =
-                                bundled_db::cluster::Bundle::new(&install.join("postgres"))
-                            {
-                                if moss_backup::capture::backup(&admin.instance, &bundle, None)
-                                    .is_ok()
-                                {
-                                    settings.last_day = Some(day);
-                                    let _ = settings.save(&admin.instance);
-                                    let _ = moss_backup::ledger::prune(&admin.instance);
-                                }
-                            }
+                    return last_attempt;
+                }
+                if let Ok(install) = installation() {
+                    if let Ok(bundle) = bundled_db::cluster::Bundle::new(&install.join("postgres"))
+                    {
+                        if moss_backup::capture::backup(&instance, &bundle, None).is_ok() {
+                            settings.last_day = Some(day);
+                            let _ = settings.save(&instance);
+                            let _ = moss_backup::ledger::prune(&instance);
                         }
                     }
                 }
-            }
-            std::thread::sleep(std::time::Duration::from_secs(30));
+                Some(attempt)
+            })
+            .await
+            .unwrap_or(last_attempt);
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         }
     });
 }

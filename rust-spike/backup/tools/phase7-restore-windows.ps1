@@ -1,13 +1,13 @@
-param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Postgres)
+param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Postgres, [switch]$BackupScreens)
 
 # GitHub's Windows runner is elevated and the database refuses an administrator. Only this
 # disposable wrapper is elevated; the runner and the negative controls run as a standard user.
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') { throw 'Disposable Windows CI only' }
-$work = Join-Path $env:RUNNER_TEMP 'restore-standard-user'
+$work = Join-Path $env:RUNNER_TEMP $(if ($BackupScreens) { 'backup-screens-standard-user' } else { 'restore-standard-user' })
 New-Item -ItemType Directory $work | Out-Null
-$account = 'moss-restore-proof'
+$account = if ($BackupScreens) { 'moss-backup-proof' } else { 'moss-restore-proof' }
 
 # Random logon password for the disposable account only. Never printed or written to disk.
 
@@ -53,6 +53,11 @@ exit $LASTEXITCODE
         @{ name = 'runner'; args = @((Join-Path $tools 'phase7_restore_new_machine.py'), '--postgres', $Postgres, '--no-build', '--scratch', (Join-Path $work 'proof'), '--proof', (Join-Path $env:RUNNER_TEMP 'restore-screenshots')); expect = 'phase7_restore_new_machine PASS' },
         @{ name = 'controls'; args = @((Join-Path $tools 'restore_negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'restore negative controls PASS' }
     )
+    if ($BackupScreens) {
+        $steps = @(
+            @{ name = 'screens'; args = @((Join-Path $tools 'phase7_backup_screens.py'), '--postgres', $Postgres, '--no-build', '--scratch', (Join-Path $work 'proof'), '--proof', (Join-Path $env:RUNNER_TEMP 'backup-screenshots')); expect = 'phase7_backup_screens PASS' }
+        )
+    }
     foreach ($step in $steps) {
         $out = Join-Path $work "$($step.name).out"
         $err = Join-Path $work "$($step.name).err"

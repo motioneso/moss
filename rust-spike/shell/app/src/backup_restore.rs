@@ -28,6 +28,16 @@ pub fn status(instance: &Path) -> Option<Value> {
         json!({"step":v["step"],"createdAt":v["createdAt"]})
     })
 }
+pub fn recover_status(instance: &Path) {
+    if status(instance).is_some_and(|v| v["step"] != "done" && !v["code"].is_string()) {
+        if let Ok(_lock) = crate::backups::operation_lock(instance) {
+            let _ = private_write(
+                &instance.join(STATUS),
+                json!({"code":FAILED}).to_string().as_bytes(),
+            );
+        }
+    }
+}
 pub fn start(instance: &Path, id: &str, words: &str) -> Result<Value, &'static str> {
     if !moss_backup::valid_id(id) {
         return Err("app_backup_damaged");
@@ -141,6 +151,12 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
         .parent()
         .ok_or(FAILED)?
         .to_path_buf();
+    let _inventory = portability::installed_instances::installation(&install)
+        .map_err(|_| FAILED)?
+        .map(|(root, _)| portability::installed_instances::freeze(&root))
+        .transpose()
+        .map_err(|_| FAILED)?;
+    portability::installed_instances::check(&install, &instance, false).map_err(|_| FAILED)?;
     let id = input["id"]
         .as_str()
         .filter(|s| moss_backup::valid_id(s))

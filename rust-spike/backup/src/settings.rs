@@ -134,3 +134,71 @@ pub fn relocate(instance: &Path, parent: &Path, saved: &mut Settings) -> Result<
     }
     copy
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn damaged_saved_choice_never_falls_back_to_default_archives() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(FILE), b"{").unwrap();
+        assert!(crate::backups_dir(root.path()).is_err());
+        assert!(crate::ledger::list(root.path()).is_err());
+        assert!(!root.path().join(crate::BACKUPS_FOLDER).exists());
+    }
+
+    #[test]
+    fn relocation_keeps_original_archives_and_selects_complete_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let source = root.path().join(crate::BACKUPS_FOLDER);
+        crate::ledger::list(root.path()).unwrap();
+        fs::write(source.join("fixture.mossbak"), b"encrypted fixture bytes").unwrap();
+        let mut saved = Settings {
+            hour: None,
+            ..Settings::default()
+        };
+        relocate(root.path(), parent.path(), &mut saved).unwrap();
+        let selected = crate::backups_dir(root.path()).unwrap();
+        assert_ne!(selected, source);
+        assert_eq!(
+            fs::read(selected.join("fixture.mossbak")).unwrap(),
+            b"encrypted fixture bytes"
+        );
+        assert_eq!(
+            fs::read(source.join("fixture.mossbak")).unwrap(),
+            b"encrypted fixture bytes"
+        );
+        assert_eq!(read(root.path()).unwrap().hour, None);
+        assert!(relocate(root.path(), parent.path(), &mut saved).is_ok());
+    }
+
+    #[test]
+    fn failed_copy_keeps_saved_folder_and_does_not_publish_partial_archives() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        crate::ledger::list(root.path()).unwrap();
+        fs::create_dir(root.path().join(crate::BACKUPS_FOLDER).join("unexpected")).unwrap();
+        let mut saved = Settings::default();
+        let destination = choose_folder(root.path(), parent.path()).unwrap();
+        assert!(relocate(root.path(), parent.path(), &mut saved).is_err());
+        assert!(!destination.exists());
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
+        assert!(!root.path().join(FILE).exists());
+        assert_eq!(
+            crate::backups_dir(root.path()).unwrap(),
+            root.path().join(crate::BACKUPS_FOLDER)
+        );
+    }
+
+    #[test]
+    fn rejects_instance_and_ancestor_as_destination() {
+        let root = tempfile::tempdir().unwrap();
+        let child = root.path().join("instance");
+        fs::create_dir(&child).unwrap();
+        assert!(choose_folder(&child, root.path()).is_err());
+        assert!(choose_folder(&child, &child).is_err());
+    }
+}

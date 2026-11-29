@@ -479,6 +479,34 @@ fn main() -> ExitCode {
                 .map_err(|_| "restored root does not have the private-object DACL")?;
             Ok(json!({"privateRoot":true}))
         })(),
+        "register" => (|| -> Result<Value, String> {
+            let instance = PathBuf::from(required(rest, "--instance")?);
+            let install = PathBuf::from(required(rest, "--install")?);
+            portability::installed_instances::register(&install, &instance)
+                .map_err(|_| "fixture registration failed")?;
+            Ok(json!({"registered":true}))
+        })(),
+        "enroll" => (|| -> Result<Value, String> {
+            let instance = PathBuf::from(required(rest, "--instance")?);
+            let install = PathBuf::from(required(rest, "--install")?);
+            let master = keystore::database_secrets::instance_master(&instance)
+                .map_err(|_| "fixture master unavailable")?;
+            let name = instance
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or("fixture name missing")?;
+            let service = keystore::platform::service_name(name);
+            let mut store = keystore::platform::restore_store(&install);
+            store
+                .store_master(&service, &master)
+                .map_err(|_| "fixture OS enrollment failed")?;
+            store
+                .load_master(&service)
+                .map_err(|_| "fixture OS read failed")?;
+            custody::clear_key_file_choice(&instance)
+                .map_err(|_| "fixture choice cleanup failed")?;
+            Ok(json!({"enrolled":true}))
+        })(),
         "plant" => plant(rest),
         "restored" => restored(rest),
         "write" => writer(rest),

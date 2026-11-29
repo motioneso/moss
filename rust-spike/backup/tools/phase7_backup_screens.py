@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""phase7_backup_screens: M5 on a disposable installed server and real OS custody.
+
+Generated recovery input travels to Playwright over stdin. Only sanitized screenshots
+and fixed assertions leave scratch. No intercepted HTTP responses or shared databases.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import ssl
+import subprocess
+import sys
+import urllib.request
+
+from phase7_backup_engine import REPO, EXE, expect, fail
+from phase7_restore_new_machine import RestoreRunner, MacKeychain, build, wait_http
+
+
+class BackupScreensRunner(RestoreRunner):
+    def main(self):
+        # Enrollment, server, restore worker and inspection all select the same disposable OS
+        # account store. A different HOME on macOS would select a different default Keychain.
+        os.environ.update(self.target_env)
+        os.environ['HOSTNAME'] = 'Backup screen fixture'
+        os.environ['COMPUTERNAME'] = 'Backup screen fixture'
+        self.stage_install()
+        self.json('backup-fixture', 'register', '--instance', self.instance, '--install', self.install)
+        self.start_database()
+        self.set_up_custody()
+        self.json('backup-fixture', 'enroll', '--instance', self.instance, '--install', self.install)
+        port = self.port()
+        origin = f'https://127.0.0.1:{port}'
+        self.run('moss-network', 'local-certificate', self.instance / 'tls', origin)
+        network = {'listen': f'127.0.0.1:{port}', 'origins': [origin], 'sharing': False,
+                   'certificate': str(self.instance / 'tls/certificate.pem'),
+                   'private_key': str(self.instance / 'tls/key.pem'),
+                   'credentials': str(self.instance / 'key-bundle.json')}
+        config_file = self.instance / 'network.json'
+        config_file.write_text(json.dumps(network))
+        if os.name != 'nt':
+            config_file.chmod(0o600)
+        source = self.server([self.install / ('moss-server' + EXE), 'serve', '--instance', self.instance,
+                              '--web', self.install / 'web'], dict(os.environ), self.scratch / 'server.log')
+        wait_http(origin + '/sign-in', source)
+        email = f'backup-{secrets.token_hex(8)}@example.test'
+        password = secrets.token_hex(24)
+        request = urllib.request.Request(origin + '/api/auth/sign-up/email',
+            data=json.dumps({'name': 'Backup fixture owner', 'email': email, 'password': password}).encode(),
+            headers={'content-type': 'application/json', 'origin': origin})
+        with urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=60) as response:
+            expect(response.status == 200, 'owner created through real setup route')
+        marker = 'backup-screen-item-' + secrets.token_hex(16)
+        planted = self.json('backup-fixture', 'plant', '--instance', self.instance,
+                            '--canary', 'http://127.0.0.1:1/never', '--marker', marker)
+        # Multiple chunks ensure that corrupting the last byte tests the full archive.
+        (self.instance / 'vault/late-chunk.bin').write_bytes(secrets.token_bytes(2 * 1024 * 1024))
+        folder = self.scratch / 'selected-backups'
+        folder.mkdir()
+        config = {'origin': origin, 'instance': str(self.instance), 'folder': str(folder),
+                  'proof': str(Path(self.args.proof).resolve()), 'email': email, 'password': password,
+                  'words': self.words, 'marker': marker, 'content': planted['content'],
+                  'linux': sys.platform.startswith('linux')}
+        result = subprocess.run(['node', str(REPO / 'rust-spike/backup/tools/backup-screens-browser.mjs')],
+                                input=json.dumps(config), text=True, capture_output=True, timeout=2400)
+        # Browser failure output is a fixed checkpoint, never a selector, typed value or response.
+        print(result.stdout, end='', flush=True)
+        expect(result.returncode == 0, 'real desktop and phone backup screen journey')
+        self.json('backup-fixture', 'restored', '--instance', self.instance,
+                  '--marker', marker, '--sha256', planted['sha256'])
+        expect(not (self.instance / 'vault/after-backup.txt').exists(),
+               'restore removes a real file written after the selected backup')
+        expect(any(self.instance.parent.glob('restore-*/previous')),
+               'restore retains the former instance')
+        expect(True, 'restored database record and attachment match their original bytes')
+        print('phase7_backup_screens PASS', flush=True)
+
+    def close(self):
+        # The same-instance restore launches a detached server, outside target_processes.
+        self.stop_restored_server(self.instance)
+        super().close()
+        self.run('backup-fixture', 'forget', '--instance', self.instance, ok=None)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    target = Path(os.environ.get('CARGO_TARGET_DIR', str(REPO / 'rust-spike/target')))
+    parser.add_argument('--bin', default=str(target / 'debug'))
+    parser.add_argument('--postgres', default=os.environ.get('PHASE7_BACKUP_POSTGRES'))
+    parser.add_argument('--repo', default=str(REPO))
+    parser.add_argument('--scratch', default=str(target.parent / 'backup-screens-proof'))
+    parser.add_argument('--proof', default=str(target.parent / 'backup-screenshots'))
+    parser.add_argument('--no-build', action='store_true')
+    args = parser.parse_args()
+    if not args.postgres:
+        fail('--postgres must name the pinned database bundle')
+    if not args.no_build:
+        build()
+    runner = BackupScreensRunner(args)
+    keychain = None
+    try:
+        if sys.platform == 'darwin':
+            keychain = MacKeychain(runner.target_env)
+        runner.main()
+    finally:
+        try:
+            runner.close()
+        finally:
+            try:
+                if keychain:
+                    keychain.close()
+            finally:
+                shutil.rmtree(runner.scratch)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except AssertionError as error:
+        print(f'phase7_backup_screens FAIL: {error}', flush=True)
+        sys.exit(1)
