@@ -332,6 +332,10 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
         store: private_store(),
         service: service.clone(),
     };
+    expect(
+        cleanup.store.probe().is_ok(),
+        "native key store is available before import",
+    )?;
     let facts =
         import::preflight(&archive, &words, &destination, &plan).map_err(|e| e.to_string())?;
     expect(

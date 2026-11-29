@@ -172,8 +172,11 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/rust-spike/backup/tools/ci-devports" "$RUNNER_TEMP/js444-bin/devports"
           export PATH="$RUNNER_TEMP/js444-bin:$PATH"
           dbus-run-session -- bash -eu -c '
-            eval "$(gnome-keyring-daemon --start --components=secrets)"
-            printf "" | gnome-keyring-daemon --unlock
+            export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+            export HOME="$RUNNER_TEMP/import-keyring-home"
+            mkdir -p "$HOME/.local/share/keyrings"
+            printf login > "$HOME/.local/share/keyrings/default"
+            python3 -c "import secrets; print(secrets.token_urlsafe(32))" | gnome-keyring-daemon --unlock --components=secrets
             python3 rust-spike/backup/tools/phase7_docker_import.py --no-build --live-source --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-live-proof"
             python3 rust-spike/backup/tools/docker_import_negative_controls.py --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-controls"
             python3 rust-spike/backup/tools/phase7_docker_import.py --no-build --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-restored-proof"
