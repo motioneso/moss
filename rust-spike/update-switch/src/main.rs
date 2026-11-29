@@ -208,28 +208,13 @@ fn apply(plan: Apply) -> Result<()> {
         folders: Vec::new(),
     };
     let mut schemas = Vec::new();
-    let mut resume = Vec::new();
-    for member in &members {
-        result(portability::update_fence::check(member).map_err(|e| e.to_string()))?;
-        resume.push(
+    let resume: Vec<_> = members
+        .iter()
+        .map(|member| {
             moss_network::instance::Running::read(member).is_ok()
-                && !member.join(moss_launcher::service::STOPPED).exists(),
-        );
-        if !moss_launcher::database::supervisor_running(&old, &member.join("database")) {
-            cleanup.folders.push(member.clone());
-        }
-        moss_launcher::database::ensure_database(&old, member, false)
-            .map_err(|_| anyhow::anyhow!("Cannot inspect an installed database"))?;
-        let schema: i64 = db(member)?.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
-        schemas.push(u64::try_from(schema)?);
-    }
-    let client = Client {
-        key_id: plan.key_id,
-        public_key: fs::read_to_string(&plan.public_key)?.trim().into(),
-        os: std::env::consts::OS.into(),
-        arch: std::env::consts::ARCH.into(),
-        schema: schemas[0],
-    };
+                && !member.join(moss_launcher::service::STOPPED).exists()
+        })
+        .collect();
     let work = instance
         .parent()
         .context("Missing instance parent")?
@@ -248,6 +233,28 @@ fn apply(plan: Apply) -> Result<()> {
         "preflight",
         json!({"instance":instance,"oldProgram":old,"instances":members,"resume":resume}),
     )?;
+    for member in &members {
+        result(portability::update_fence::check(member).map_err(|e| e.to_string()))?;
+        if !moss_launcher::database::supervisor_running(&old, &member.join("database")) {
+            cleanup.folders.push(member.clone());
+        }
+        journal.record("schema-inspect-intent", json!({"instance":member}))?;
+        moss_launcher::database::ensure_database(&old, member, false)
+            .map_err(|_| anyhow::anyhow!("Cannot inspect an installed database"))?;
+        let schema: i64 = db(member)?.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
+        schemas.push(u64::try_from(schema)?);
+        journal.record(
+            "schema-inspected",
+            json!({"instance":member,"schema":schema}),
+        )?;
+    }
+    let client = Client {
+        key_id: plan.key_id,
+        public_key: fs::read_to_string(&plan.public_key)?.trim().into(),
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        schema: schemas[0],
+    };
     let http = download::http(plan.feed_ca.as_deref())?;
     let artifact = download::fetch(
         &http,
