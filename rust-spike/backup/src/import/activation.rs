@@ -119,6 +119,10 @@ pub fn activate(
                 .and_then(|_| file.sync_all())
                 .map_err(|_| Error::Activation)?;
         }
+        #[cfg(unix)]
+        File::open(destination)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| Error::Activation)?;
         return Err(Error::Activation);
     }
     let mut active = state;

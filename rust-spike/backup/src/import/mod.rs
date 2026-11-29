@@ -399,6 +399,11 @@ pub fn stage(
         {
             return Err(Error::KeyStore);
         }
+        // Persist the fence/report/state directory entries before publishing the generation.
+        #[cfg(unix)]
+        File::open(&stage)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| Error::Database)?;
         absent(destination)?;
         #[cfg(windows)]
         drop(pin.take());

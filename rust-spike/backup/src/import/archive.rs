@@ -73,6 +73,12 @@ pub(super) struct Scan {
     pub incompatible_names: Vec<String>,
 }
 
+fn relative_name(name: &str) -> bool {
+    !name.split('/').any(|part| {
+        part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':', '\0'])
+    })
+}
+
 fn portable_component(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     !name.ends_with(['.', ' '])
@@ -158,12 +164,7 @@ impl Scan {
             if kind == archive::ENTRY_FILE {
                 // This is a source name, never an extraction path. Keep trailing dots/spaces
                 // readable on Windows so preflight can report them and accept a deliberate rename.
-                if name.split('/').any(|part| {
-                    part.is_empty()
-                        || part == "."
-                        || part == ".."
-                        || part.contains(['\\', ':', '\0'])
-                }) {
+                if !relative_name(&name) {
                     return Err(Error::Damaged);
                 }
             }
@@ -247,7 +248,9 @@ impl Scan {
         let mut mapped = BTreeMap::new();
         for original in files.keys() {
             let target = plan.place(original, &manifest)?;
-            crate::safe_join(Path::new("."), &target).map_err(|_| Error::Placement)?;
+            if !relative_name(&target) {
+                return Err(Error::Placement);
+            }
             // Never let captured mounts supply executable/config/key/database state directly.
             if !target.starts_with("vault/") && !target.starts_with("preserved/") {
                 return Err(Error::Placement);
