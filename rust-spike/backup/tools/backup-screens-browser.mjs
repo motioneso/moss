@@ -122,7 +122,13 @@ try {
     throw complete;
   }
   checkpoint = "empty screen";
-  await open(page);
+  // Enter through the shipped settings link before any direct screen reloads.
+  for (const item of contexts) {
+    await item.page.goto(config.origin + "/settings/sharing");
+    await item.page.getByRole("link", { name: "Backups", exact: true }).click();
+    await item.page.waitForURL(config.origin + "/settings/backups");
+    await item.page.locator("#schedule:not([disabled])").waitFor();
+  }
   await page.getByText("No backups yet", { exact: true }).waitFor();
   await page.locator("#schedule").selectOption("off");
   await page.locator("#back-up:not([disabled])").waitFor();
