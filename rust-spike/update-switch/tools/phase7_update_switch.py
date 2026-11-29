@@ -69,6 +69,19 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def feed_certificate(root, openssl):
+    # Relocated Windows OpenSSL needs an explicit config, as in the real launcher.
+    config = root / 'feed-openssl.cnf'
+    config.write_text('# Default provider only\n')
+    env = dict(os.environ, OPENSSL_CONF=str(config))
+    # Use a distinct server leaf: Rustls refuses a CA certificate as an endpoint.
+    command([*openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', root / 'feed-ca.key', '-out', root / 'feed-ca.crt', '-days', '1', '-subj', '/CN=Update proof CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'], env=env)
+    command([*openssl, 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', root / 'feed.key', '-out', root / 'feed.csr', '-subj', '/CN=localhost'], env=env)
+    extensions = root / 'feed.ext'
+    extensions.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n')
+    command([*openssl, 'x509', '-req', '-in', root / 'feed.csr', '-CA', root / 'feed-ca.crt', '-CAkey', root / 'feed-ca.key', '-CAcreateserial', '-out', root / 'feed.crt', '-days', '1', '-extfile', extensions], env=env)
+
+
 class Runner:
     def __init__(self, args):
         self.args = args
@@ -331,13 +344,7 @@ class Runner:
                     if file.is_file():
                         archive.add(file, arcname=file.relative_to(folder), recursive=False)
         openssl = [str(old / 'openssl/openssl.exe')] if os.name == 'nt' else ['openssl']
-        # The trust root signs a distinct server leaf. Rustls correctly refuses a CA
-        # certificate presented as an HTTPS endpoint, even when it is installed as a root.
-        command([*openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', self.root / 'feed-ca.key', '-out', self.root / 'feed-ca.crt', '-days', '1', '-subj', '/CN=Update proof CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'])
-        command([*openssl, 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', self.root / 'feed.key', '-out', self.root / 'feed.csr', '-subj', '/CN=localhost'])
-        extensions = self.root / 'feed.ext'
-        extensions.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n')
-        command([*openssl, 'x509', '-req', '-in', self.root / 'feed.csr', '-CA', self.root / 'feed-ca.crt', '-CAkey', self.root / 'feed-ca.key', '-CAcreateserial', '-out', self.root / 'feed.crt', '-days', '1', '-extfile', extensions])
+        feed_certificate(self.root, openssl)
         self.feed = http.server.ThreadingHTTPServer(('127.0.0.1', self.args.feed_port), functools.partial(Quiet, directory=str(self.feed_root)))
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(self.root / 'feed.crt', self.root / 'feed.key')
