@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 
@@ -80,6 +81,27 @@ class PackageInputs(unittest.TestCase):
         bootstrap.seed(programs, source)
         self.assertEqual((programs / 'current').read_text(), '7.1.0\n')
         self.assertTrue((programs / 'versions/7.0.0/moss-server').is_file())
+
+    @unittest.skipUnless(sys.platform == 'linux' and os.getuid() != 0, 'ordinary Linux owner')
+    def test_changed_later_version_leaves_every_version_and_selector_intact(self):
+        bootstrap = load('bootstrap')
+        package = self.root / 'package'
+        self.builder.layout(package, self.staged, '7.0.0')
+        programs = self.root / 'programs'
+        bootstrap.seed(programs, package / 'usr/lib/moss-launcher')
+        old = programs / 'versions/7.0.0'
+        later = programs / 'versions/7.1.0'
+        shutil.copytree(old, later)
+        (later / 'moss-server').write_bytes(b'changed synthetic later version')
+        (programs / 'current').write_text('7.1.0\n')
+        before = {str(p.relative_to(programs)): p.read_bytes()
+                  for p in programs.rglob('*') if p.is_file()}
+        with mock.patch.object(bootstrap, 'programs', return_value=programs):
+            with self.assertRaisesRegex(ValueError, 'Install file changed'):
+                bootstrap.remove_programs()
+        after = {str(p.relative_to(programs)): p.read_bytes()
+                 for p in programs.rglob('*') if p.is_file()}
+        self.assertEqual(before, after, 'preflight must precede removal of any version')
 
 
 @unittest.skipUnless(sys.platform == 'linux', 'Linux firewalld installer')

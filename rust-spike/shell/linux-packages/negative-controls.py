@@ -34,6 +34,33 @@ def main():
             if result.returncode != 1 or 'ValueError not raised' not in result.stderr:
                 raise AssertionError('Expected the ownership assertion to fail: ' + name)
             print(f'PASS negative {name}: same ownership test exited 1 with guard removed')
+    # Remove only the multi-version preflight. The normal removal still refuses the
+    # changed later file, but must now fail the assertion that the earlier files survive.
+    source = (HERE / 'bootstrap.py').read_text()
+    guard = ('    for version in versions:\n'
+             '        uninstaller.uninstall(version, validate_only=True)\n')
+    if source.count(guard) != 1:
+        raise AssertionError('Negative control anchor changed: version-preflight')
+    with tempfile.TemporaryDirectory(prefix='moss-package-preflight-') as temporary:
+        root = Path(temporary)
+        package = root / 'rust-spike/shell/linux-packages'
+        package.mkdir(parents=True)
+        for name in ('test_packages.py', 'build.py', 'firewalld_install.py'):
+            shutil.copy2(HERE / name, package / name)
+        (package / 'bootstrap.py').write_text(source.replace(guard, ''))
+        tools = package.parent / 'tools'
+        tools.mkdir()
+        for name in ('install-version.py', 'uninstall.py'):
+            shutil.copy2(HERE.parent / 'tools' / name, tools / name)
+        icon = root / 'apps/web/public/icons/icon.svg'
+        icon.parent.mkdir(parents=True)
+        shutil.copy2(HERE.parents[2] / 'apps/web/public/icons/icon.svg', icon)
+        result = subprocess.run([sys.executable, '-m', 'unittest',
+                                 'test_packages.PackageInputs.test_changed_later_version_leaves_every_version_and_selector_intact'],
+                                cwd=package, capture_output=True, text=True)
+        if result.returncode != 1 or 'preflight must precede removal of any version' not in result.stderr:
+            raise AssertionError('Expected the version preflight assertion to fail')
+        print('PASS negative version-preflight: same preservation test exited 1 with guard removed')
 
 
 if __name__ == '__main__':
