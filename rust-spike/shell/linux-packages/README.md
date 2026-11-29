@@ -71,7 +71,8 @@ Only bounded `result.json` evidence is uploaded, never the fixture's private ins
 
 Coordinator direction on 2026-11-29 permits this scripted proof while desktop VMs are unavailable.
 The separate desktop software-tool install and graphical authorization remain **Not proven**,
-blocked by D5 test-machine availability. No VM tools may be installed on the held build box.
+blocked by D5 desktop VMs not being set up yet. QEMU was approved on 2026-11-25; the
+Coordinator will arrange those machines. This task must not set them up.
 
 For the named graphical gate, use a fresh standard-user desktop VM, separately for each distro.
 The runner refuses an existing Moss data/program directory. It never installs/removes through

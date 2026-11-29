@@ -183,7 +183,7 @@ def main():
     a.evidence.mkdir(parents=True)
     result = {'distro': distro, 'version': version, 'complete': False, 'events': [],
               'package_sha256': hashlib.sha256(a.package.read_bytes()).hexdigest(),
-              'not_proven': ['Desktop software-tool installation and graphical authorization: D5 test-machine choice',
+              'not_proven': ['Desktop software-tool installation and graphical authorization: D5 VMs not set up yet',
                              'AppImage standalone dependencies, no-chmod and FUSE-free graphical launch',
                              'Real package signing']}
     def checkpoint(event):
