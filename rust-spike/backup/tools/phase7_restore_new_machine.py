@@ -81,7 +81,8 @@ class MacKeychain:
             result = subprocess.run(["security", *map(str, args)], env=self.env,
                                     capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired):
-            fail("disposable macOS Keychain command did not finish")
+            # Exception context includes subprocess arguments, including the fixture password.
+            raise AssertionError("disposable macOS Keychain command did not finish") from None
         if result.returncode:
             # Only fixed categories, never raw security stderr or password arguments.
             reasons = {
