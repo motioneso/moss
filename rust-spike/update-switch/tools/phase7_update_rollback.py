@@ -48,6 +48,15 @@ class Rollback(Runner):
         else:
             shutil.copytree(source, target)
 
+    @staticmethod
+    def remove_fixture(folder):
+        # Python 3.12 raises if a runtime cleanup removes an enumerated child first.
+        # Match 3.13's missing-child behavior, but keep every other error visible.
+        def missing_child(_operation, name, error):
+            if not isinstance(error, FileNotFoundError) or Path(name) == folder:
+                raise error
+        shutil.rmtree(folder, onexc=missing_child)
+
     def stop_live(self):
         expect(self.stop_fixture(), 'fixture servers and databases stop')
         for child in self.children:
@@ -61,16 +70,16 @@ class Rollback(Runner):
 
     def reset(self):
         self.stop_live()
-        shutil.rmtree(self.instance)
+        self.remove_fixture(self.instance)
         self.copy_fixture(self.baseline, self.instance)
         (self.instance / 'service-stopped').unlink(missing_ok=True)
         for folder in self.root.glob('update-*'):
-            shutil.rmtree(folder)
+            self.remove_fixture(folder)
         for name in ['current.next', 'update-pending.json', 'update-seen.json']:
             (self.programs / name).unlink(missing_ok=True)
         next_program = self.programs / 'versions/7.1.0'
         if next_program.exists():
-            shutil.rmtree(next_program)
+            self.remove_fixture(next_program)
         (self.programs / 'current').write_text('7.0.0')
         self.cookies.clear()
         for cookie in copy.deepcopy(self.saved_cookies):
@@ -393,6 +402,8 @@ def main():
         # Fixed assertion labels only; arbitrary exceptions may contain fixture credentials.
         label = str(error) if type(error) is AssertionError else type(error).__name__
         print('phase7_update_rollback FAIL:', label, flush=True)
+        if isinstance(error, OSError):
+            print(f'OS ERROR: errno={error.errno}; winerror={getattr(error, "winerror", None)}', flush=True)
         for frame in traceback.extract_tb(error.__traceback__):
             name = Path(frame.filename).name
             if name in {'phase7_update_rollback.py', 'phase7_update_switch.py', 'shared_instances.py'}:
