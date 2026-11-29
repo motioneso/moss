@@ -72,10 +72,7 @@ impl Generation {
         ] {
             let _ = fs::remove_file(self.staged.join(name));
         }
-        journal::write_new(
-            &self.staged.join(portability::update_fence::FILE),
-            b"Update in progress\n",
-        )?;
+        // The restore engine already created the staged writer fence; keep it through activation.
         journal::write_new(
             &self.staged.join(moss_launcher::service::STOPPED),
             b"Staged update\n",
