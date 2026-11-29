@@ -31,3 +31,72 @@ jobs:
           python-version: "3.12"
       - name: Package input, selector and installer policy checks (not GUI proof)
         run: python -m unittest discover -s rust-spike/shell/linux-packages -p test_packages.py -v
+      - name: Installer ownership guard-removal controls
+        if: runner.os == 'Linux'
+        run: python rust-spike/shell/linux-packages/negative-controls.py
+  repository_contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Workflow concurrency and app-map integrity
+        run: pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts tests/unit/app-map-integrity.test.ts
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: rustfmt
+      - name: Format only the changed Rust source
+        run: rustfmt +1.95.0 --check --edition 2021 rust-spike/shell/connect/src/provision.rs
+  native_artifacts:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu
+            image: ubuntu:24.04
+          - distro: fedora
+            image: fedora:45
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ matrix.image }}
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../package-target
+      MOSS_PACKAGE_DISTRO: ${{ matrix.distro }}
+    steps:
+      - name: Install Ubuntu build and packaging dependencies in disposable container
+        if: matrix.distro == 'ubuntu'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential clang cmake bison flex libicu-dev zlib1g-dev libzstd-dev libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libssl-dev pkg-config python3 curl ca-certificates git xz-utils squashfs-tools perl
+      - name: Install Fedora build and packaging dependencies in disposable container
+        if: matrix.distro == 'fedora'
+        run: dnf install -y gcc gcc-c++ clang cmake bison flex libicu-devel zlib-devel libzstd-devel webkit2gtk4.1-devel gtk3-devel libxdo-devel openssl-devel pkgconf-pkg-config python3 curl ca-certificates git xz rpm-build perl make diffutils tar findutils file which
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Record explicit rustup home
+        shell: bash
+        run: echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+      - name: Native distro artifact build (not graphical VM proof)
+        shell: bash
+        run: bash rust-spike/shell/linux-packages/ci-build.sh
+      - name: Retain unsigned packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-linux-${{ matrix.distro }}
+          path: ${{ runner.temp }}/linux-packages/out/*
+          if-no-files-found: error

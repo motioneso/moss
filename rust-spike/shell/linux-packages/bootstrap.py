@@ -104,7 +104,10 @@ def remove_programs():
     uninstaller = module('moss_program_uninstall', HERE / 'uninstall.py')
     if any(uninstaller.running_from(p, root.resolve()) for p in Path('/proc').iterdir() if p.name.isdecimal()):
         raise RuntimeError('Quit the Moss window before removing the package; your data is retained')
-    for version in sorted((root / 'versions').iterdir()):
+    versions = sorted((root / 'versions').iterdir())
+    for version in versions:
+        uninstaller.uninstall(version, validate_only=True)
+    for version in versions:
         uninstaller.uninstall(version)
     for name in ('moss-launcher', 'current', 'package.lock'):
         (root / name).unlink(missing_ok=True)
