@@ -75,6 +75,21 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
+### JS-439: macOS custody repair scope — 2026-11-28
+
+PR #4516 restores the new root on macOS, then the database blocks inside a Keychain read.
+Run 46215209679, job 141197668927, sampled `SecItemCopyMatching` and
+`SecKeychainItemCopyContent`; among the checked Moss programs the key's access list names
+`restore-dev` but not `moss-db`. SecurityAgent is present. The server never starts.
+The install rules require the key to remain bound to the intended app or service; signing is
+outside this task. No access restriction has been relaxed. An unauthenticated key-output helper
+would not satisfy that requirement.
+
+Decision: repair shared macOS custody within JS-439, or make that repair a prerequisite task
+and leave JS-439 unready. Recommend keeping the repair in JS-439 so the complete restore path
+can be proved together, with caller binding retained. Windows lifecycle locks are green;
+Windows Restore verification is still running. Evidence is on PR #4516 and its proof artifact.
+
 No open Outlook calendar decision. Ben approved the
 [calendar-first design](../superpowers/specs/2026-10-21-outlook-browser-calendar-sync.md)
 on 2026-10-21. Implementation and isolated-dev verification are authorized;
