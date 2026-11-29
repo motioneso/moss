@@ -261,7 +261,7 @@ pub fn preflight(
         .cloned()
         .collect();
     let report = json!({"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
-        "sourceInstallation":scan.manifest["sourceIdentity"],"destination":destination,
+        "sourceInstallation":scan.manifest["sourceIdentity"],"sourceDatabaseLocale":scan.manifest["catalog"]["databaseLocale"],"destination":destination,
         "archiveBytes":fs::metadata(path).map_err(|_|Error::Damaged)?.len(),"payloadBytes":scan.bytes,
         "requiredFreeBytes":(scan.bytes * 4).max(scan.bytes * 2 + scan.manifest["catalog"]["databaseBytes"].as_u64().ok_or(Error::Damaged)? * 3),"accounts":scan.manifest["accountsCount"],"accountInventory":scan.manifest["catalog"]["accounts"],"modulesNotPorted":inactive,
         "filenameCollisions":scan.collisions,"unportableFilenames":scan.incompatible_names,

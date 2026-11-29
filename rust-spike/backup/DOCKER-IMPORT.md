@@ -11,7 +11,9 @@ and its native configuration/startup adapter. There is no import route or screen
 2. After authorization, call `stage` with the same inspection. It reopens the archive, restores
    an isolated bundled database, compares source row/file digests, authenticates discovered
    credential envelopes, validates migration history, migrates offline and remaps only the
-   explicitly classified path columns. The `prepare` adapter writes native installation
+   explicitly classified path columns. The destination uses its native ICU database template;
+   the source owner and database grants are reapplied, and the locale change is in the report.
+   Source object collations must restore successfully. The `prepare` adapter writes native installation
    identity/settings and adapts the mutable credential payload without starting processes. It
    must keep unavailable modules, imported schedules and watchers disabled. Files enter only private `vault/` or `preserved/` roots.
 3. Show `reconciliation` and the inactive-item dispositions. Merely leaving this flow does not

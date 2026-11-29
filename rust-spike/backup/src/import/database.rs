@@ -188,6 +188,51 @@ pub(super) fn restore(
         .connect(SUPERUSER, &password, "postgres")
         .map_err(|_| Error::Database)?;
     roles(&mut admin, &role_sql)?;
+    let owner = scan.manifest["catalog"]["databaseOwner"]
+        .as_str()
+        .ok_or(Error::Damaged)?;
+    // Docker's libc locale names are not portable to Windows. Use the bundled cluster's
+    // native ICU template, preserving logical owners and ACLs rather than CREATE DATABASE SQL.
+    admin
+        .batch_execute(&format!(
+            "CREATE DATABASE {} WITH TEMPLATE template0 OWNER {}",
+            quote_ident(APP_DATABASE),
+            quote_ident(owner)
+        ))
+        .map_err(|_| Error::Database)?;
+    admin
+        .batch_execute(&format!(
+            "REVOKE ALL PRIVILEGES ON DATABASE {} FROM PUBLIC, {}",
+            quote_ident(APP_DATABASE),
+            quote_ident(owner)
+        ))
+        .map_err(|_| Error::Database)?;
+    for acl in scan.manifest["catalog"]["databaseAcl"]
+        .as_array()
+        .ok_or(Error::Damaged)?
+    {
+        let privilege = acl["privilege"]
+            .as_str()
+            .filter(|v| ["CONNECT", "CREATE", "TEMPORARY"].contains(v))
+            .ok_or(Error::Damaged)?;
+        let role = acl["role"].as_str().ok_or(Error::Damaged)?;
+        let grantee = if acl["public"].as_bool().ok_or(Error::Damaged)? {
+            "PUBLIC".to_owned()
+        } else {
+            quote_ident(role)
+        };
+        let option = if acl["grantable"].as_bool().ok_or(Error::Damaged)? {
+            " WITH GRANT OPTION"
+        } else {
+            ""
+        };
+        admin
+            .batch_execute(&format!(
+                "GRANT {privilege} ON DATABASE {} TO {grantee}{option}",
+                quote_ident(APP_DATABASE)
+            ))
+            .map_err(|_| Error::Database)?;
+    }
     if reader.next_entry().map_err(|_| Error::Damaged)?.0 != archive::ENTRY_DUMP {
         return Err(Error::Damaged);
     }
@@ -198,7 +243,8 @@ pub(super) fn restore(
         role: SUPERUSER,
         password: &password,
     };
-    dump::restore(&target, "postgres", &mut reader.content()).map_err(|_| Error::Database)?;
+    dump::restore_into(&target, APP_DATABASE, &mut reader.content())
+        .map_err(|_| Error::Database)?;
     // pg_restore may stop reading before the entry terminator.
     io::copy(&mut reader.content(), &mut io::sink()).map_err(|_| Error::Damaged)?;
     let mut audit = Audit::new(&opened.credentials)?;
@@ -250,19 +296,6 @@ pub(super) fn restore(
             return Err(Error::Reconciliation);
         }
     }
-    let db = manifest["database"]["name"]
-        .as_str()
-        .filter(|name| !["postgres", "template0", "template1"].contains(name))
-        .ok_or(Error::Damaged)?;
-    if db != APP_DATABASE {
-        admin
-            .batch_execute(&format!(
-                "ALTER DATABASE {} RENAME TO {}",
-                quote_ident(db),
-                quote_ident(APP_DATABASE)
-            ))
-            .map_err(|_| Error::Database)?;
-    }
     let mut client = endpoint
         .connect(SUPERUSER, &password, APP_DATABASE)
         .map_err(|_| Error::Database)?;
@@ -293,6 +326,7 @@ pub(super) fn restore(
     )
     .map_err(|_| Error::Database)?;
     cluster.running.take();
+    report["databaseLocale"] = json!({"source":manifest["catalog"]["databaseLocale"], "destination":"bundled native ICU und template", "note":"database defaults use the native template; source object collations must restore successfully"});
     report["files"] = json!(hashes.len());
     report["fileHashes"] = json!(hashes);
     Ok(report)

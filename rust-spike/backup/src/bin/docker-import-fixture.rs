@@ -550,6 +550,17 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
         let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
         let checks = (|| {
             let mut db = connect(&destination)?;
+            let locale: String = db
+                .query_one(
+                    "SELECT datlocprovider::text FROM pg_database WHERE datname=current_database()",
+                    &[],
+                )
+                .map_err(|_| "native database locale")?
+                .get(0);
+            expect(
+                locale == "i",
+                "Docker data restores into the native ICU database template",
+            )?;
             let accounts: i64 = db
                 .query_one("SELECT count(*) FROM app.users", &[])
                 .map_err(|_| "account read")?
