@@ -50,6 +50,7 @@ Windows with each platform's key store. Linux checks the live Docker source; mac
 exercise the source-verification callback with a generated receipt. The worker fixture is a
 real process with a database side-effect canary, not the full installed Moss server. The screen,
 owner sign-in, real provider refreshes, routing cutover and first-sign-in notices are not proven
-by this backend fixture. Negative controls remove credential audit, collision reporting, owner
-acknowledgement and the consumer fence, and plant a plaintext master; each must fail its own
-runner assertion before the restored production implementation passes again.
+by this backend fixture. Negative controls remove row/file reconciliation, credential audit,
+collision reporting, owner acknowledgement, the consumer fence and role-password cleanup, and
+plant a plaintext master; each must fail its own runner assertion before the restored
+production implementation passes again.

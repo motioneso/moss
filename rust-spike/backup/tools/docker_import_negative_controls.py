@@ -9,6 +9,15 @@ from phase7_docker_import import build
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CONTROLS = [
+    ("row-reconciliation", ROOT / "src/import/database.rs",
+     'if Value::Object(tables.clone()) != manifest["catalog"]["rowDigests"] {',
+     'if false {', "source row hashes must match before publication"),
+    ("activation-file-reconciliation", ROOT / "src/import/activation.rs",
+     "check_files(destination, report)?;", "// control: omit activation file reconciliation",
+     "file hashes are rechecked before worker activation"),
+    ("plaintext-role-password", ROOT / "src/import/mod.rs",
+     "fs::remove_file(entry.map_err(|_| Error::Database)?.path())\n                .map_err(|_| Error::Database)?;",
+     "let _ = entry;", "imported root contains no plaintext master or active credential value"),
     ("credential-authentication", ROOT / "src/import/database.rs", "    audit.finish()?;", "    // control: omit credential authentication",
      "every credential envelope must authenticate before publication"),
     ("case-collision-report", ROOT / "src/import/archive.rs", "let (collisions, incompatible_names) = names(&mapped);",

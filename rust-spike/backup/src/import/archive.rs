@@ -156,7 +156,16 @@ impl Scan {
                 return Err(Error::Damaged);
             }
             if kind == archive::ENTRY_FILE {
-                crate::safe_join(Path::new("."), &name).map_err(|_| Error::Damaged)?;
+                // This is a source name, never an extraction path. Keep trailing dots/spaces
+                // readable on Windows so preflight can report them and accept a deliberate rename.
+                if name.split('/').any(|part| {
+                    part.is_empty()
+                        || part == "."
+                        || part == ".."
+                        || part.contains(['\\', ':', '\0'])
+                }) {
+                    return Err(Error::Damaged);
+                }
             }
             let remaining = plan.capacity_bytes.saturating_sub(bytes);
             let limit = if kind == archive::ENTRY_ROLES {

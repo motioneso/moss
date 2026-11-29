@@ -121,10 +121,17 @@ fn rejects_nonempty_destination_wrong_key_and_late_damage() {
 #[test]
 fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
     let root = tempfile::tempdir().unwrap();
-    let (archive, words) = fixture(root.path(), &["source-vault/CON.txt", "source-vault/é.md"]);
+    let (archive, words) = fixture(
+        root.path(),
+        &[
+            "source-vault/CON.txt",
+            "source-vault/é.md",
+            "source-vault/trailing. ",
+        ],
+    );
     let dest = root.path().join("new");
     let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
-    assert_eq!(report["unportableFilenames"].as_array().unwrap().len(), 2);
+    assert_eq!(report["unportableFilenames"].as_array().unwrap().len(), 3);
     let mut small = plan();
     small.capacity_bytes = 1;
     assert!(matches!(

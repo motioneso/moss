@@ -176,6 +176,15 @@ fn mutate(source: &Path, output: &Path, mode: &str) -> Result<(), String> {
             if mode == "newer" {
                 manifest["schemaVersion"] = json!("999999999");
             }
+            if mode == "rows" {
+                let first = manifest["catalog"]["rowDigests"]
+                    .as_object_mut()
+                    .ok_or("row inventory")?
+                    .values_mut()
+                    .next()
+                    .ok_or("row inventory empty")?;
+                first["sha256"] = json!("0".repeat(64));
+            }
             writer
                 .begin_entry(kind, &name)
                 .and_then(|_| writer.segment(manifest.to_string().as_bytes()))
@@ -372,7 +381,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
         ) && !destination.exists(),
         "damaged archive is refused before any staging writes",
     )?;
-    for mode in ["collision", "newer", "credentials"] {
+    for mode in ["collision", "newer", "credentials", "rows"] {
         let path = scratch.join(format!("{mode}.mossbak"));
         mutate(source, &path, mode)?;
         let check = import::preflight(&path, &words, &destination, &plan);
@@ -423,9 +432,13 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                         cleanup.store.as_mut(),
                         |_, _| Ok(())
                     ),
-                    Err(Error::Credentials)
+                    Err(error) if error == if mode == "rows" { Error::Reconciliation } else { Error::Credentials }
                 ),
-                "every credential envelope must authenticate before publication",
+                if mode == "rows" {
+                    "source row hashes must match before publication"
+                } else {
+                    "every credential envelope must authenticate before publication"
+                },
             )?;
         }
         expect(
@@ -478,6 +491,24 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
             "imported root contains no plaintext master or active credential value",
         )?;
         let digest = imported["approvalDigest"].as_str().ok_or("digest")?;
+        let attachment =
+            destination.join("vault/private/14da8cd7-d1ef-4d4a-a7a0-595ace14f001/attachment.bin");
+        let original = fs::read(&attachment).map_err(|_| "attachment bytes")?;
+        fs::write(&attachment, b"changed after reconciliation")
+            .map_err(|_| "attachment mutation")?;
+        let tampered_start = destination.join("tampered-start");
+        let tampered = import::activate(
+            &destination,
+            digest,
+            true,
+            |_| Ok(()),
+            |_| fs::write(&tampered_start, b"started").map_err(|_| "write".into()),
+        );
+        fs::write(&attachment, original).map_err(|_| "restore attachment bytes")?;
+        expect(
+            matches!(tampered, Err(Error::Reconciliation)) && !tampered_start.exists(),
+            "file hashes are rechecked before worker activation",
+        )?;
         let unauthorized = destination.join("unauthorized-start");
         let refused = import::activate(
             &destination,
