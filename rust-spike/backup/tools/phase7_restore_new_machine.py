@@ -356,6 +356,30 @@ class RestoreRunner(Runner):
         print("completed target listing: " + json.dumps(listing), flush=True)
         print("phase7_restore_new_machine PASS", flush=True)
 
+    def stop_restored_server(self, root):
+        record = root / "running.json"
+        if not record.exists():
+            return
+        pid = int(json.loads(record.read_text())["pid"])
+        expect(pid > 0, "restored server shutdown names a process")
+        request = root / "stop-request"
+        request.write_text(str(pid))
+        if os.name != "nt":
+            request.chmod(0o600)
+        deadline = time.monotonic() + 60
+        while record.exists():
+            if time.monotonic() >= deadline:
+                fail("restored server shutdown did not finish before cleanup")
+            time.sleep(0.1)
+        if os.name == "nt":
+            # The server removes running.json before the process releases its executable.
+            # Wait only for this fixture's recorded PID, never every Moss process.
+            done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                f"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; "
+                "if ($p) { $p | Wait-Process -Timeout 60 -ErrorAction Stop }; exit 0"],
+                capture_output=True, timeout=70)
+            expect(done.returncode == 0, "restored Windows server exits before removing its executable")
+
     def close(self):
         for child in reversed(self.target_processes):
             if child.poll() is None:
@@ -366,7 +390,7 @@ class RestoreRunner(Runner):
                     child.kill()
                     child.wait(timeout=60)
         for root in self.data.glob("servers/restored-*"):
-            subprocess.run([self.tool("moss-server"), "stop", "--instance", str(root)], env=self.target_env, capture_output=True, timeout=60)
+            self.stop_restored_server(root)
             subprocess.run([self.tool("moss-db"), "stop", "--root", str(root / "database")], env=self.target_env, capture_output=True, timeout=60)
             subprocess.run([self.tool("backup-fixture"), "forget", "--instance", str(root)], env=self.target_env, capture_output=True, timeout=60)
         self.stop_children()
@@ -405,7 +429,7 @@ def main():
                 if keychain:
                     keychain.close()
             finally:
-                shutil.rmtree(runner.scratch, ignore_errors=True)
+                shutil.rmtree(runner.scratch)
 
 
 if __name__ == "__main__":
