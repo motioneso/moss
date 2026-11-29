@@ -82,14 +82,29 @@ fn release(members: &[generation::Generation]) -> Result<()> {
 }
 fn start(programs: &Path, members: &[generation::Generation]) -> Result<()> {
     for member in members.iter().filter(|m| m.resume) {
-        if let Some(guard) = try_lock(&member.instance.join("service.lock"))? {
-            journal::remove(&member.instance.join(moss_network::instance::RUNNING_FILE))?;
-            drop(guard);
-            launch_consumers(programs, &member.instance)?;
+        let until = Instant::now() + Duration::from_secs(210);
+        loop {
+            if let Some(guard) = try_lock(&member.instance.join("service.lock"))? {
+                journal::remove(&member.instance.join(moss_network::instance::RUNNING_FILE))?;
+                drop(guard);
+                launch_consumers(programs, &member.instance)?;
+                break;
+            }
+            if moss_network::instance::Running::read(&member.instance)
+                .is_ok_and(|r| i32::try_from(r.pid).is_ok_and(bundled_db::procs::alive))
+            {
+                break;
+            }
+            ensure!(
+                Instant::now() < until,
+                "Consumer recovery did not become ready"
+            );
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
     Ok(())
 }
+
 pub fn recover(programs: &Path) -> Result<()> {
     let programs = programs.canonicalize()?;
     // During apply, startup still goes through the persistent instance fences. Do not deadlock
