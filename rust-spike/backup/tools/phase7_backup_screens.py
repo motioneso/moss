@@ -74,6 +74,7 @@ class BackupScreensRunner(RestoreRunner):
         marker = 'backup-screen-item-' + secrets.token_hex(16)
         planted = self.json('backup-fixture', 'plant', '--instance', self.instance,
                             '--canary', 'http://127.0.0.1:1/never', '--marker', marker)
+        member = self.json('backup-fixture', 'member', '--instance', self.instance)
         # Multiple chunks ensure that corrupting the last byte tests the full archive.
         (self.instance / 'vault/late-chunk.bin').write_bytes(secrets.token_bytes(2 * 1024 * 1024))
         folder = self.scratch / 'selected-backups'
@@ -81,6 +82,7 @@ class BackupScreensRunner(RestoreRunner):
         config = {'origin': origin, 'instance': str(self.instance), 'folder': str(folder),
                   'proof': str(Path(self.args.proof).resolve()), 'email': email, 'password': password,
                   'words': self.words, 'marker': marker, 'content': planted['content'],
+                  'member': member,
                   'linux': sys.platform.startswith('linux'), 'remote': remote, 'probe': self.args.probe}
         result = subprocess.run(['node', str(REPO / 'rust-spike/backup/tools/backup-screens-browser.mjs')],
                                 input=json.dumps(config), text=True, capture_output=True, timeout=2400)

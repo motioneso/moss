@@ -24,6 +24,9 @@ const ROLES: [&str; 5] = [
     "jarvis_auth_runtime",
 ];
 
+#[path = "backup-fixture/member.rs"]
+mod member;
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -508,6 +511,7 @@ fn main() -> ExitCode {
             Ok(json!({"enrolled":true}))
         })(),
         "plant" => plant(rest),
+        "member" => member::seed(rest),
         "restored" => restored(rest),
         "write" => writer(rest),
         "hostile-worker" => hostile_worker(rest),

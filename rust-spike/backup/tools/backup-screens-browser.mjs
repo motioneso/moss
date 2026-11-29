@@ -133,19 +133,11 @@ try {
   await page.locator("#schedule").selectOption("off");
   await page.locator("#back-up:not([disabled])").waitFor();
   await shotAll("empty");
-  checkpoint = "access controls";
-  // A second signed-in account has no administrator capability.
+  checkpoint = "member approval";
+  // Installed signup closes after owner setup. Approve a real generated pending fixture,
+  // then sign it in through the production route before checking its lack of admin power.
   const ordinary = await browser.newContext({ ignoreHTTPSErrors: true });
-  const signup = await ordinary.request.post(config.origin + "/api/auth/sign-up/email", {
-    data: {
-      name: "Backup fixture member",
-      email: "member-" + Date.now() + "@example.test",
-      password: config.password
-    },
-    headers: { origin: config.origin }
-  });
-  assert.ok(signup.status() === 200, "second real account created");
-  const member = (await signup.json()).user;
+  const member = config.member;
   const approved = await context.request.post(
     config.origin + `/api/admin/users/${member.id}/approve`,
     {
@@ -153,8 +145,15 @@ try {
     }
   );
   assert.ok(approved.status() === 200, "owner approves the real pending account");
+  checkpoint = "member sign-in";
+  const signedIn = await ordinary.request.post(config.origin + "/api/auth/sign-in/email", {
+    data: { email: member.email, password: config.password },
+    headers: { origin: config.origin }
+  });
+  assert.ok(signedIn.status() === 200, "member signs in through the real route");
   const memberSession = await ordinary.request.get(config.origin + "/api/me");
   assert.ok(memberSession.status() === 200, "ordinary account has an active authenticated session");
+  checkpoint = "access controls";
   for (const route of ["/settings/backups", "/api/backups"]) {
     const response = await ordinary.request.get(config.origin + route, { maxRedirects: 0 });
     assert.ok(response.status() === 403, "signed-in member cannot read backups");
