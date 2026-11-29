@@ -66,16 +66,17 @@ fn failure(code: &str) -> Response {
     )
         .into_response()
 }
-fn key_ready(instance: &Path) -> Result<(), Response> {
+fn key_status(instance: &Path) -> Result<(), &'static str> {
     use keystore::custody::CustodyError;
     keystore::database_secrets::instance_master(instance)
         .map(|_| ())
-        .map_err(|error| {
-            failure(match error {
-                CustodyError::Locked => "app_keystore_locked",
-                _ => "app_keystore_unavailable",
-            })
+        .map_err(|error| match error {
+            CustodyError::Locked => "app_keystore_locked",
+            _ => "app_keystore_unavailable",
         })
+}
+fn key_ready(instance: &Path) -> Result<(), Response> {
+    key_status(instance).map_err(failure)
 }
 fn installation() -> Result<PathBuf, Response> {
     std::env::current_exe()
@@ -147,6 +148,12 @@ async fn action(
                 moss_backup::capture::backup(&instance, &bundle()?, None)
                     .map_err(|_| failure("app_backup_unavailable"))?;
                 moss_backup::ledger::prune(&instance)
+                    .map_err(|_| failure("app_backup_unavailable"))?;
+                let mut saved = moss_backup::settings::read(&instance)
+                    .map_err(|_| failure("app_backup_unavailable"))?;
+                saved.problem = None;
+                saved
+                    .save(&instance)
                     .map_err(|_| failure("app_backup_unavailable"))?;
             }
             "verify" => {
@@ -299,16 +306,19 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
                 {
                     return last_attempt;
                 }
-                if let Ok(install) = installation() {
-                    if let Ok(bundle) = bundled_db::cluster::Bundle::new(&install.join("postgres"))
-                    {
-                        if moss_backup::capture::backup(&instance, &bundle, None).is_ok() {
-                            settings.last_day = Some(day);
-                            let _ = settings.save(&instance);
-                            let _ = moss_backup::ledger::prune(&instance);
-                        }
-                    }
+                let captured = key_status(&instance).and_then(|()| {
+                    let install = installation().map_err(|_| "app_backup_unavailable")?;
+                    let bundle = bundled_db::cluster::Bundle::new(&install.join("postgres"))
+                        .map_err(|_| "app_backup_unavailable")?;
+                    moss_backup::capture::backup(&instance, &bundle, None)
+                        .map_err(|_| "app_backup_unavailable")?;
+                    moss_backup::ledger::prune(&instance).map_err(|_| "app_backup_unavailable")
+                });
+                settings.problem = captured.err();
+                if settings.problem.is_none() {
+                    settings.last_day = Some(day);
                 }
+                let _ = settings.save(&instance);
                 Some(attempt)
             })
             .await

@@ -333,6 +333,7 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
     }
     let mut settings = moss_backup::settings::read(&instance)?;
     settings.folder = Some(moss_backup::backups_dir(&instance)?);
+    settings.problem = None;
     settings.save(&destination)?;
     for name in [
         portability::installed_instances::BINDING,

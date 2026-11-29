@@ -8,6 +8,7 @@ pub struct Settings {
     pub folder: Option<PathBuf>,
     pub hour: Option<u32>,
     pub last_day: Option<u64>,
+    pub problem: Option<&'static str>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -15,13 +16,14 @@ impl Default for Settings {
             folder: None,
             hour: Some(3),
             last_day: None,
+            problem: None,
         }
     }
 }
 impl Settings {
     pub fn json(&self, instance: &Path) -> Value {
         json!({"folder":self.folder.clone().unwrap_or_else(|| instance.join(crate::BACKUPS_FOLDER)),
-            "hour":self.hour, "keep":"7 daily, 4 weekly", "lastDay":self.last_day})
+            "hour":self.hour, "keep":"7 daily, 4 weekly", "lastDay":self.last_day,"problem":self.problem})
     }
     pub fn save(&self, instance: &Path) -> Result<(), String> {
         let path = instance.join(FILE);
@@ -68,6 +70,12 @@ pub fn read(instance: &Path) -> Result<Settings, String> {
         folder: Some(folder),
         hour,
         last_day: value["lastDay"].as_u64(),
+        problem: match value["problem"].as_str() {
+            Some("app_keystore_locked") => Some("app_keystore_locked"),
+            Some("app_keystore_unavailable") => Some("app_keystore_unavailable"),
+            Some("app_backup_unavailable") => Some("app_backup_unavailable"),
+            _ => None,
+        },
     })
 }
 /// Only an existing real directory outside the instance may be selected. The operator owns it;

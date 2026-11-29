@@ -14,6 +14,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
 import urllib.request
 
 from phase7_backup_engine import REPO, EXE, expect, fail
@@ -25,6 +26,11 @@ class BackupScreensRunner(RestoreRunner):
         # Enrollment, server, restore worker and inspection all select the same disposable OS
         # account store. A different HOME on macOS would select a different default Keychain.
         os.environ.update(self.target_env)
+        if sys.platform.startswith('linux'):
+            # Use a real local zone whose current hour is noon, so the daily scheduler's
+            # due path can be exercised without changing the system clock or mocking it.
+            os.environ['TZ'] = f'Etc/GMT{time.gmtime().tm_hour - 12:+d}'
+            time.tzset()
         os.environ['HOSTNAME'] = 'Backup screen fixture'
         os.environ['COMPUTERNAME'] = 'Backup screen fixture'
         self.stage_install()

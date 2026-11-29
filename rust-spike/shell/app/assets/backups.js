@@ -85,6 +85,7 @@ function operation(value) {
   }
 }
 function paint(result) {
+  say("");
   settings = result.settings;
   byId("folder").textContent = settings.folder;
   byId("schedule").value = settings.hour === null ? "off" : String(settings.hour);
@@ -141,13 +142,21 @@ function paint(result) {
   }
   setBusy(false);
   operation(result.operation);
+  if (!busy && !result.operation?.code && settings.problem) {
+    const message =
+      settings.problem === "app_keystore_locked"
+        ? "Your key store is locked."
+        : settings.problem === "app_keystore_unavailable"
+          ? "No key store found."
+          : "The backups folder is not reachable.";
+    say(message, settings.problem);
+  }
 }
 async function load() {
   setBusy(true);
   say("Reading backups…");
   try {
     paint(await call("/api/backups"));
-    if (!busy && byId("done").hidden) say("");
   } catch (error) {
     setBusy(false);
     say(error.message, error.code || "app_backup_unavailable");
@@ -159,7 +168,6 @@ async function act(action, id) {
   say(action === "backup" ? "Backing up…" : "Reading backups…");
   try {
     paint(await call("/api/backups", "POST", { action, id }));
-    say("");
   } catch (error) {
     try {
       paint(await call("/api/backups"));
@@ -199,7 +207,6 @@ async function save(folder) {
         hour: byId("schedule").value === "off" ? null : Number(byId("schedule").value)
       })
     );
-    say("");
   } catch (error) {
     setBusy(false);
     say(error.message, error.code || "app_backup_unavailable");

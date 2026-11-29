@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
@@ -37,6 +38,7 @@ try {
     contexts.push({ name, context, page });
   }
   const { page, context } = contexts[0];
+  const phone = contexts[1].page;
   async function signIn(page) {
     await page.goto(config.origin + "/sign-in");
     await page.getByLabel("Email", { exact: true }).fill(config.email);
@@ -85,13 +87,13 @@ try {
     }
     return result;
   }
-  async function action(button, status) {
-    const response = page.waitForResponse(
+  async function action(button, status, actor = page) {
+    const response = actor.waitForResponse(
       (r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST"
     );
     await button.click();
     assert.ok((await response).status() === status, "backup action returns expected status");
-    await page.locator("#back-up:not([disabled])").waitFor();
+    await actor.locator("#back-up:not([disabled])").waitFor();
   }
   checkpoint = "access controls";
   const anonymous = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -174,8 +176,10 @@ try {
   let current = await listing();
   assert.ok(current.backups.length === 1, "Back up now creates a real archive");
   const good = current.backups[0].id;
-  const row = () => page.locator(`[data-backup="${good}"]`);
-  await action(row().getByRole("button", { name: "Verify", exact: true }), 200);
+  const row = (actor = page) => actor.locator(`[data-backup="${good}"]`);
+  await open(phone);
+  await action(row(phone).getByRole("button", { name: "Verify", exact: true }), 200, phone);
+  await open(page);
   await row().getByText("Verified", { exact: true }).waitFor();
   await action(row().getByRole("button", { name: "Pin", exact: true }), 200);
   assert.ok(
@@ -183,13 +187,15 @@ try {
     "Pin persists in real ledger"
   );
   await shotAll("verified-pinned");
-  await action(row().getByRole("button", { name: "Unpin", exact: true }), 200);
+  await action(row(phone).getByRole("button", { name: "Unpin", exact: true }), 200, phone);
+  await open(page);
   assert.ok(
     !(await listing()).backups.find((b) => b.id === good).pinned,
     "Unpin persists in real ledger"
   );
   checkpoint = "failed verify";
-  await action(page.getByRole("button", { name: "Back up now", exact: true }), 200);
+  await action(phone.getByRole("button", { name: "Back up now", exact: true }), 200, phone);
+  await open(page);
   current = await listing();
   const damaged = current.backups.find((b) => b.id !== good).id;
   const archive = path.join(current.settings.folder, damaged + ".mossbak");
@@ -206,6 +212,14 @@ try {
     "failed verify persists"
   );
   await shotAll("failed-verify");
+  await action(
+    phone
+      .locator(`[data-backup="${damaged}"]`)
+      .getByRole("button", { name: "Verify", exact: true }),
+    422,
+    phone
+  );
+  await phone.locator('[data-code="app_backup_verify_failed"]').waitFor();
   checkpoint = "remote admin recovery boundary";
   if (config.remote) {
     const enabled = await context.request.put(config.origin + "/api/network", {
@@ -316,36 +330,67 @@ try {
     await page.locator('[data-code="app_keystore_locked"]').waitFor();
     // Preserve the error on each viewport by exercising the real operation there too.
     await page.screenshot({ path: path.join(config.proof, "locked-desktop.png"), fullPage: true });
-    const phone = contexts[1].page;
     await phone.getByRole("button", { name: "Back up now", exact: true }).click();
     await phone.locator('[data-code="app_keystore_locked"]').waitFor();
     await phone.screenshot({ path: path.join(config.proof, "locked-phone.png"), fullPage: true });
+    // Make the real saved schedule due; the background scheduler, not an HTTP fake,
+    // must persist its failure. All records belong to this disposable instance.
+    const settingsFile = path.join(config.instance, "backup-settings.json");
+    const saved = JSON.parse(await readFile(settingsFile, "utf8"));
+    await writeFile(settingsFile, JSON.stringify({ ...saved, hour: 3, lastDay: 0, problem: null }));
+    const deadline = Date.now() + 90_000;
+    while ((await listing()).settings.problem !== "app_keystore_locked") {
+      assert.ok(Date.now() < deadline, "due scheduler persists locked-store failure");
+      await delay(1000);
+    }
+    await open(page);
+    await page.locator('[data-code="app_keystore_locked"]').waitFor();
+    await page.screenshot({
+      path: path.join(config.proof, "scheduled-locked-desktop.png"),
+      fullPage: true
+    });
     unlock();
+    const scheduleOff = await context.request.put(config.origin + "/api/backups/settings", {
+      data: { hour: null },
+      headers: { origin: config.origin }
+    });
+    assert.ok(
+      scheduleOff.status() === 200,
+      "turn off the due fixture schedule through the real route"
+    );
     if (config.probe === "locked") throw complete;
   }
   checkpoint = "wrong recovery input";
-  await open(page);
-  await row().getByRole("button", { name: "Restore", exact: true }).click();
-  await page.screenshot({
-    path: path.join(config.proof, "restore-confirm-desktop.png"),
+  await open(phone);
+  await row(phone).getByRole("button", { name: "Restore", exact: true }).click();
+  await phone.screenshot({
+    path: path.join(config.proof, "restore-confirm-phone.png"),
     fullPage: true
   });
-  await page
+  await phone
     .getByRole("textbox", { name: "Recovery key words" })
     .fill([...config.words].reverse().join(" "));
-  await page.locator("#restore-form").getByRole("button", { name: "Restore", exact: true }).click();
-  await page.locator('[data-code="app_backup_wrong_key"]').waitFor();
+  await phone
+    .locator("#restore-form")
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await phone.locator('[data-code="app_backup_wrong_key"]').waitFor();
   assert.ok(
-    (await page.locator("#words").inputValue()) === "",
+    (await phone.locator("#words").inputValue()) === "",
     "failed restore clears recovery input"
   );
-  await shotAll("wrong-key");
+  await phone.screenshot({ path: path.join(config.proof, "wrong-key-phone.png"), fullPage: true });
+  await open(page);
   checkpoint = "restore cutover";
   await writeFile(
     path.join(config.instance, "vault/after-backup.txt"),
     "generated after-backup fixture"
   );
   await row().getByRole("button", { name: "Restore", exact: true }).click();
+  await page.screenshot({
+    path: path.join(config.proof, "restore-confirm-desktop.png"),
+    fullPage: true
+  });
   await page.getByRole("textbox", { name: "Recovery key words" }).fill(config.words.join(" "));
   await page.locator("#restore-form").getByRole("button", { name: "Restore", exact: true }).click();
   await page.getByRole("heading", { name: "Restoring", exact: true }).waitFor();
