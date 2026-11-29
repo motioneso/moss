@@ -23,6 +23,7 @@ def main():
     apply = REPO / 'rust-spike/update-switch/src/main.rs'
     consumers = REPO / 'rust-spike/portability/src/update_fence.rs'
     download = REPO / 'rust-spike/update-switch/src/download.rs'
+    inventory = REPO / 'rust-spike/portability/src/installed_instances.rs'
     controls = [
         ('no-artifact-digest', download, [
             ('total == artifact.size && format!("{:x}", hash.finalize()) == artifact.digest',
@@ -38,13 +39,21 @@ def main():
         ('no-consumer-guard', consumers, [
             ('    if !crate::file_lock::try_shared(&file)? {\n        return Err(io::Error::other(ERROR));\n    }\n', ''),
         ], 'snapshot waits for the existing native writer to drain'),
+        ('no-other-instances', apply, [
+            ('portability::installed_instances::cohort(&old, &instance)?', 'vec![instance.clone()]'),
+        ], 'every other server stays fenced during the snapshot'),
+        ('no-generation-guard', inventory, [
+            ('    let binding = json_file(&folder.join(BINDING))',
+             '    if !updating { return Ok(()); }\n    let binding = json_file(&folder.join(BINDING))'),
+        ], 'old program refuses a different instance generation before startup'),
         ('activation-after-consumers', apply, [
             ('    journal::require_activation(journal_path)?;', ''),
-            ('    record_activation(&mut journal, &instance, &next, &retained)?;\n', ''),
-            ('    start_consumers(&programs, &instance, &journal_path)?;',
-             '    start_consumers(&programs, &instance, &journal_path)?;\n'
+            ('    record_activation(&mut journal, &members, &next)?;\n', ''),
+            ('    journal.record("consumers-started", json!({}))?;',
              '    std::thread::sleep(Duration::from_secs(3));\n'
-             '    record_activation(&mut journal, &instance, &next, &retained)?;'),
+             '    record_activation(&mut journal, &members, &next)?;\n'
+             '    journal.record("consumers-started", json!({}))?;'),
+            ('            journal::require_activation(&journal_path)?;', ''),
         ], 'activation is durable before the first new consumer starts'),
     ]
     failures = []

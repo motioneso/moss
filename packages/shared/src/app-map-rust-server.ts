@@ -37,6 +37,14 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
     description: "Rust Moss reached its sign-in attempt or concurrent password-check limit."
   },
   {
+    code: "app_update_generation_mismatch",
+    runtime: "rust",
+    class: "permission",
+    remediationRef: "rust-update-generation",
+    description:
+      "This server has not been staged and checked for the selected Moss program version."
+  },
+  {
     code: "app_update_in_progress",
     runtime: "rust",
     class: "transient",
@@ -47,6 +55,12 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-update-generation",
+    description:
+      "Keep this server's data. Ask the owner to update every server using this copy of Moss before starting it again.",
+    scope: "user"
+  },
   {
     id: "rust-update-wait",
     description:

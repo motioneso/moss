@@ -48,9 +48,14 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
 /// Activation is a durable boundary, never inferred from a changed selector.
 pub fn require_activation(path: &Path) -> Result<()> {
     let text = fs::read_to_string(path)?;
-    let last: Value = serde_json::from_str(text.lines().last().unwrap_or(""))?;
+    let activated = text
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<Result<Vec<_>, _>>()?
+        .iter()
+        .any(|r| r["step"] == "activated");
     ensure!(
-        last["step"] == "activated",
+        activated,
         "Activation must be recorded before consumers start"
     );
     Ok(())

@@ -26,7 +26,15 @@ and original cluster stay under `versions/` and `update-*/retained/`, stopped, f
 Folder selection uses a fenced interval followed by durable activation; it is not a transactional
 rename of two directories. On failure, keep all copies and the journal. Automatic rollback,
 restart/power-loss recovery and journal replay belong to part 9; this command does not implement them.
-The program-folder lock currently serializes updates across instances sharing that program root.
+Ben's ruling (2026-11-28): a shared program update prepares **every** local server using it.
+Installed first-run setup registers its canonical folder in the program inventory and records its
+generation. Apply freezes registration and checks the signed build against every member's schema
+before fencing the whole cohort. Each server gets a pinned snapshot, verified restore, staged
+migration and check before any member is selected. Running servers resume only after the common
+activation record; stopped servers keep their stopped marker. Direct app startup and launcher
+startup refuse a missing or mismatched generation before database migration. Older programs without
+the cohort protocol are refused. Deleted inventory folders are ignored; unregistered existing data
+is never silently adopted. The program-folder lock serializes updates sharing that root.
 
 ## Native proof
 
@@ -40,10 +48,12 @@ python rust-spike/update-switch/tools/negative_controls.py -- --scratch "$RUNNER
 The runner builds N and N+1 native packages from this source; N+1 adds a harmless schema migration.
 It generates a throwaway feed signing key and local HTTPS certificate, installs N with planted data
 and a real account, applies N+1, checks existing sessions and fresh sign-in, data and file hashes,
-and retains the stopped originals. An already-running native writer finishes before capture;
+and retains the stopped originals. A second running server and a stopped server each have their own
+account and planted data; both must be staged and checked before the shared selector changes. An already-running native writer finishes before capture;
 its file survives the switch. The source-removal controls must fail the same runner:
 a damaged artifact passes its hash gate without the digest check, a late write is accepted without
 its fence, a pre-existing writer is not drained when either side of its shared guard is removed,
-and a new consumer appears before activation is recorded.
+a different generation is accepted without its startup guard, another server stays unfenced when
+the cohort is dropped, and a new consumer appears before activation is recorded.
 Generated keys, credentials, recovery words and data are deleted, never uploaded as artifacts.
 Do not run this full journey on the memory-limited build box.

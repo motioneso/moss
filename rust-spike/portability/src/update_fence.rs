@@ -1,7 +1,7 @@
 //! Durable refusal while an instance is being replaced. Only the updater clears this marker.
 use std::{fs, io, path::Path};
 
-pub const PROTOCOL: &str = "moss-update-fence-v1";
+pub const PROTOCOL: &str = "moss-update-fence-v2-cohort";
 pub const CONSUMERS: &str = "update-consumers.lock";
 pub const FILE: &str = "update-fenced";
 pub const ERROR: &str =

@@ -12,3 +12,5 @@ pub mod update_fence;
 pub mod windows_child;
 #[cfg(windows)]
 pub mod windows_private;
+
+pub mod installed_instances;

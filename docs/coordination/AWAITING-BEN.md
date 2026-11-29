@@ -75,23 +75,15 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
-### JS-441: updating another local instance — 2026-11-28
+### JS-441: updating every local instance — resolved 2026-11-28
 
-The stable launcher uses one shared program version, but apply stages only its target instance.
-Updating one instance therefore makes another use the new migrations on its only cluster at its
-next start. The launcher and direct app start both reach this path. The update install rule
-requires staging before migrations; the current native runner covers only one instance.
+Ben chose option 1: update every server properly. When the shared program version changes,
+every other server on the computer using it gets its own encrypted snapshot, staged copy,
+migration and check before switching, the same as the first. Running servers resume after durable
+activation; stopped servers stay stopped. The runner and guard-removal controls cover this ruling.
+This is part 8; rollback, power-loss recovery, screens and installers remain out of scope.
 
-A version stamp checked before database startup can refuse that unsafe start without enumerating
-instances. The remaining choice is whether this part also lets the other instance catch up to an
-already-downloaded, freshly verified build through its own staged update, or leaves it stopped
-safely until later work adds catch-up. Recommend staged catch-up now, preserving the shared
-launcher contract. Independent per-instance program selection and updating all instances together
-would change that contract more broadly.
-
-Blocked: final implementation and review of JS-441 / PR #4517. No rollback, recovery replay,
-screens or installers are proposed. Linux and macOS native journeys passed on the existing head;
-Windows is still running. Those single-instance results do not prove this case.
+Implementation and native Linux, macOS and Windows proof are tracked on JS-441 / PR #4517.
 
 No open Outlook calendar decision. Ben approved the
 [calendar-first design](../superpowers/specs/2026-10-21-outlook-browser-calendar-sync.md)

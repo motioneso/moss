@@ -48,7 +48,24 @@ pub fn supervisor_running(install: &Path, root: &Path) -> bool {
 /// Makes sure the instance's private database is up and migrated. Does nothing for an instance
 /// without a database folder, unless `create` says this is the first start.
 pub fn ensure_database(install: &Path, folder: &Path, create: bool) -> Result<(), Failure> {
+    ensure_database_inner(install, folder, create, false)
+}
+/// Updater-only database start; consumers remain fenced through the entire cohort switch.
+pub fn ensure_database_for_update(install: &Path, folder: &Path) -> Result<(), Failure> {
+    ensure_database_inner(install, folder, false, true)
+}
+fn ensure_database_inner(
+    install: &Path,
+    folder: &Path,
+    create: bool,
+    updating: bool,
+) -> Result<(), Failure> {
     let root = database_root(folder);
+    if create && !root.exists() {
+        portability::installed_instances::register(install, folder).map_err(|_| Failure::Other)?;
+    }
+    portability::installed_instances::check(install, folder, updating)
+        .map_err(|_| Failure::Other)?;
     if !create && !root.is_dir() {
         return Ok(());
     }

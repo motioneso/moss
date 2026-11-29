@@ -22,6 +22,8 @@ import threading
 import time
 import urllib.request
 
+from shared_instances import Peers
+
 REPO = Path(__file__).resolve().parents[3]
 EXE = '.exe' if os.name == 'nt' else ''
 
@@ -154,40 +156,7 @@ class Runner:
         self.make_feed(old, 0)
         self.install_signed_initial(old)
         (self.programs / 'current').write_text('7.0.0')
-        command([self.bin / 'examples' / ('instance-fixture' + EXE), old, self.instance, self.args.port])
-        # Set up the real headless key-file route before the first server start.
-        database_command = [old / ('moss-db' + EXE), 'up', '--root', self.instance / 'database', '--pg', old / 'postgres', '--repo', old / 'schema']
-        if os.name == 'nt':
-            # The real launcher saved this port in every database credential URL.
-            fixed_port = int((self.instance / 'database.port').read_text().strip())
-            database_command += ['--port-range', f'{fixed_port}-{fixed_port}']
-        self.database = self.spawn(database_command)
-        wait_until(lambda: self.db_ready(), 'N database ready', self.database)
-        if os.name == 'nt':
-            status = json.loads(command([self.tool('moss-db'), 'status', '--root', self.instance / 'database']))
-            expect(status['endpoint']['port'] == fixed_port, 'Windows database reuses its saved credential port')
-        key = self.root / 'keys/master.key'
-        key.parent.mkdir()
-        command([self.tool('key-custody'), 'setup-headless', '--root', self.instance, '--key-file', key, '--mode', 'missing'], input='SAVED\n')
-        config = json.loads((self.instance / 'network.json').read_text())
-        config['credentials'] = str(self.instance / 'key-bundle.json')
-        (self.instance / 'network.json').write_text(json.dumps(config))
-        if os.name != 'nt':
-            (self.instance / 'network.json').chmod(0o600)
-        # Exercise the supported bare filename form before the update fence exists.
-        relative = self.spawn([old / ('moss-server' + EXE), '--network', 'network.json', '--web', old / 'web'], cwd=self.instance)
-        def relative_ready():
-            try:
-                with urllib.request.urlopen(f'https://127.0.0.1:{self.args.port}/', context=ssl._create_unverified_context(), timeout=2) as response:
-                    return response.status == 200
-            except OSError:
-                return False
-        wait_until(relative_ready, 'relative network path starts an unfenced server', relative)
-        expect(True, 'relative network path starts an unfenced server')
-        relative.terminate()
-        relative.wait(timeout=30)
-        command([old / ('moss-db' + EXE), 'stop', '--root', self.instance / 'database'])
-        self.database.wait(timeout=60)
+        self.boot_instance(old, self.instance, self.args.port, relative_test=True)
         self.server = self.spawn([self.programs / ('moss-launcher' + EXE), 'service-run', self.instance])
         wait_until(lambda: (self.instance / 'running.json').exists(), 'N HTTPS ready', self.server)
         self.origin = f'https://127.0.0.1:{self.args.port}'
@@ -200,6 +169,8 @@ class Runner:
         before = self.auth('/api/me')
         self.marker = secrets.token_hex(16)
         planted = json.loads(command([self.tool('backup-fixture'), 'plant', '--instance', self.instance, '--canary', 'https://127.0.0.1:1/never', '--marker', self.marker]))
+        self.peers = Peers(self, command, expect, wait_until)
+        self.peers.setup(old)
         schema = int(command([self.tool('update-probe'), 'schema', self.instance]))
         plan = self.root / 'apply.json'
         pause = self.root / 'snapshot.pause'
@@ -232,11 +203,14 @@ class Runner:
         direct_network = subprocess.run([old / ('moss-server' + EXE), '--network', self.instance / 'network.json', '--web', old / 'web'], capture_output=True, timeout=15)
         expect(direct_network.returncode != 0 and b'app_update_in_progress' in direct_network.stderr, 'direct network startup refuses the update fence')
         expect((self.programs / 'current').read_text().strip() == '7.0.0', 'N stays selected before activation')
+        self.peers.fenced(old)
         pause.unlink()
         # Observe the first real new consumer, before sending sign-in (which itself writes).
         wait_until(lambda: (self.instance / 'running.json').exists(), 'new consumer starts', updater, 600)
         expect(any(r['step'] == 'activated' for r in self.records()), 'activation is durable before the first new consumer starts')
+        self.peers.observe_activation(updater)
         expect(updater.wait(timeout=120) == 0, 'apply completed')
+        self.peers.verify(old)
         expect((self.programs / 'current').read_text().strip() == '7.1.0', 'N+1 program selected')
         expect(self.auth('/api/me') == before, 'existing signed-in account survives')
         fresh = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -245,13 +219,50 @@ class Runner:
         command([self.tool('update-probe'), 'verify', self.instance, planted['sha256'], self.marker])
         expect(True, 'planted database row, attachment and harmless N+1 migration survive')
         expect((self.instance / 'vault/notes/drained.txt').read_bytes() == b'writer drained before snapshot', 'write completed during drain survives the switch')
-        retained = next(self.root.glob('update-*/retained/instance'))
+        retained = next(self.root.glob('update-*/retained/*/instance'))
         expect(old.is_dir() and (retained / 'database/db/PG_VERSION').is_file(), 'old program folder and cluster remain')
         expect((retained / 'update-fenced').exists() and not (retained / 'running.json').exists(), 'old cluster remains stopped and fenced')
         expect(not (retained / 'database/db/postmaster.pid').exists(), 'old Postgres is stopped')
         steps = [r['step'] for r in self.records()]
         expect(steps.index('activated') < steps.index('consumers-started'), 'journal records activation before consumer completion')
         print('phase7_update_switch PASS', flush=True)
+
+    def boot_instance(self, old, folder, port, relative_test=False):
+        command([self.bin / 'examples' / ('instance-fixture' + EXE), old, folder, port])
+        # Set up the real headless key-file route before the first server start.
+        database_command = [old / ('moss-db' + EXE), 'up', '--root', folder / 'database', '--pg', old / 'postgres', '--repo', old / 'schema']
+        if os.name == 'nt':
+            # The real launcher saved this port in every database credential URL.
+            fixed_port = int((folder / 'database.port').read_text().strip())
+            database_command += ['--port-range', f'{fixed_port}-{fixed_port}']
+        database = self.spawn(database_command)
+        wait_until(lambda: self.db_ready(folder), 'N database ready', database)
+        if os.name == 'nt':
+            status = json.loads(command([self.tool('moss-db'), 'status', '--root', folder / 'database']))
+            expect(status['endpoint']['port'] == fixed_port, 'Windows database reuses its saved credential port')
+        key = self.root / 'keys' / (folder.name + '.key')
+        key.parent.mkdir(exist_ok=True)
+        command([self.tool('key-custody'), 'setup-headless', '--root', folder, '--key-file', key, '--mode', 'missing'], input='SAVED\n')
+        config = json.loads((folder / 'network.json').read_text())
+        config['credentials'] = str(folder / 'key-bundle.json')
+        (folder / 'network.json').write_text(json.dumps(config))
+        if os.name != 'nt':
+            (folder / 'network.json').chmod(0o600)
+        if relative_test:
+            # Exercise the supported bare filename form before the update fence exists.
+            relative = self.spawn([old / ('moss-server' + EXE), '--network', 'network.json', '--web', old / 'web'], cwd=folder)
+            def relative_ready():
+                try:
+                    with urllib.request.urlopen(f'https://127.0.0.1:{port}/', context=ssl._create_unverified_context(), timeout=2) as response:
+                        return response.status == 200
+                except OSError:
+                    return False
+            wait_until(relative_ready, 'relative network path starts an unfenced server', relative)
+            expect(True, 'relative network path starts an unfenced server')
+            relative.terminate()
+            relative.wait(timeout=30)
+        command([old / ('moss-db' + EXE), 'stop', '--root', folder / 'database'])
+        database.wait(timeout=60)
 
     def preflight_controls(self, plan, schema):
         original_pid = json.loads((self.instance / 'running.json').read_text())['pid']
@@ -303,12 +314,11 @@ class Runner:
         for folder in self.root.glob('update-*'):
             shutil.rmtree(folder)
 
-    def db_ready(self):
-        if not hasattr(self, 'database'):
-            return False
-        done = subprocess.run([self.tool('moss-db'), 'status', '--root', self.instance / 'database'], capture_output=True, timeout=10)
+    def db_ready(self, folder):
+        done = subprocess.run([self.tool('moss-db'), 'status', '--root', folder / 'database'], capture_output=True, timeout=10)
         try:
-            return json.loads(done.stdout).get('supervisor_pid') is not None
+            status = json.loads(done.stdout)
+            return status.get('supervisor_pid') is not None and status.get('endpoint') is not None
         except ValueError:
             return False
 
@@ -372,7 +382,7 @@ class Runner:
 
     def close(self):
         # Stop any copy that reached a listening state, then every database supervisor.
-        for folder in [self.instance, *self.root.glob('update-*/staged/instance'), *self.root.glob('update-*/retained/instance')]:
+        for folder in [self.instance, self.root / 'peer', self.root / 'stopped', *self.root.glob('update-*/staged/*/*'), *self.root.glob('update-*/retained/*/*')]:
             running = folder / 'running.json'
             if running.exists():
                 try:
@@ -402,6 +412,7 @@ def main():
     parser.add_argument('--postgres', type=Path, default=os.environ.get('PHASE7_BACKUP_POSTGRES'))
     parser.add_argument('--bin', type=Path, default=Path(os.environ.get('CARGO_TARGET_DIR', '')) / 'debug')
     parser.add_argument('--port', type=int, default=5196)
+    parser.add_argument('--peer-port', type=int, default=5198)
     parser.add_argument('--feed-port', type=int, default=5197)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
