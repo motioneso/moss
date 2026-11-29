@@ -419,21 +419,30 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                 "case-only collision cannot overwrite either original",
             )?;
         } else {
+            let result = import::stage(
+                &path,
+                &words,
+                &destination,
+                &plan,
+                &check,
+                &bundle,
+                repo,
+                cleanup.store.as_mut(),
+                |_, _| Ok(()),
+            );
+            let expected = if mode == "rows" {
+                Error::Reconciliation
+            } else {
+                Error::Credentials
+            };
+            if let Err(error) = &result {
+                if error != &expected {
+                    // Only enum/static checkpoint names: never print a database error or row.
+                    eprintln!("unexpected {mode} import refusal: {error:?}");
+                }
+            }
             expect(
-                matches!(
-                    import::stage(
-                        &path,
-                        &words,
-                        &destination,
-                        &plan,
-                        &check,
-                        &bundle,
-                        repo,
-                        cleanup.store.as_mut(),
-                        |_, _| Ok(())
-                    ),
-                    Err(error) if error == if mode == "rows" { Error::Reconciliation } else { Error::Credentials }
-                ),
+                matches!(result, Err(error) if error == expected),
                 if mode == "rows" {
                     "source row hashes must match before publication"
                 } else {

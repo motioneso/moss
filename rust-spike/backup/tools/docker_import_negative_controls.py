@@ -16,7 +16,7 @@ CONTROLS = [
      "check_files(destination, report)?;", "// control: omit activation file reconciliation",
      "file hashes are rechecked before worker activation"),
     ("plaintext-role-password", ROOT / "src/import/mod.rs",
-     "fs::remove_file(entry.map_err(|_| Error::Database)?.path())\n                .map_err(|_| Error::Database)?;",
+     "fs::remove_file(entry.map_err(|_| Error::Database(\"filesystem\"))?.path())\n                .map_err(|_| Error::Database(\"filesystem\"))?;",
      "let _ = entry;", "imported root contains no plaintext master or active credential value"),
     ("credential-authentication", ROOT / "src/import/database.rs", "    audit.finish()?;", "    // control: omit credential authentication",
      "every credential envelope must authenticate before publication"),

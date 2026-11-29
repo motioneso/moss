@@ -31,7 +31,7 @@ pub enum Error {
     Capacity,
     Placement,
     Credentials,
-    Database,
+    Database(&'static str),
     Reconciliation,
     Approval,
     Activation,
@@ -56,7 +56,7 @@ impl Error {
             Self::Capacity => "There is not enough verified capacity for the archive, backup, restored data and temporary work.",
             Self::Placement => "Resolve filename collisions and select a portable placement for every captured folder before importing.",
             Self::Credentials => "A saved credential or family key cannot be opened with the preserved keys. Import has stopped; no replacement key was generated.",
-            Self::Database => "The isolated database restore or offline conversion failed. The source archive remains available.",
+            Self::Database(_) => "The isolated database restore or offline conversion failed. The source archive remains available.",
             Self::Reconciliation => "The imported data does not match its manifest. The destination remains inactive.",
             Self::Approval => "Review the current reconciliation, acknowledge preserved inactive items and approve before starting this Moss.",
             Self::Activation => "Activation did not finish. Keep both installations stopped and reconcile the recorded attempt before starting again.",
@@ -273,10 +273,10 @@ pub fn preflight(
 }
 
 pub(super) fn write_json(path: &Path, value: &Value) -> Result<(), Error> {
-    let mut out = crate::create_private_file(path).map_err(|_| Error::Database)?;
+    let mut out = crate::create_private_file(path).map_err(|_| Error::Database("filesystem"))?;
     out.write_all(value.to_string().as_bytes())
         .and_then(|_| out.sync_all())
-        .map_err(|_| Error::Database)
+        .map_err(|_| Error::Database("filesystem"))
 }
 pub(super) fn digest(value: &Value) -> String {
     hex::encode(Sha256::digest(value.to_string().as_bytes()))
@@ -352,7 +352,7 @@ pub fn stage(
         fence
             .write_all(b"Docker import awaits reconciliation approval")
             .and_then(|_| fence.sync_all())
-            .map_err(|_| Error::Database)?;
+            .map_err(|_| Error::Database("filesystem"))?;
         drop(fence);
         let data = database::restore(
             &mut opened,
@@ -364,7 +364,7 @@ pub fn stage(
             repo,
             &mut payload,
         )?;
-        prepare(&stage, &mut payload).map_err(|_| Error::Database)?;
+        prepare(&stage, &mut payload).map_err(|_| Error::Database("filesystem"))?;
         if !stage.join(portability::update_fence::FILE).is_file() {
             return Err(Error::Reconciliation);
         }
@@ -385,9 +385,9 @@ pub fn stage(
         )?;
         // Replace temporary bootstrap role files only after the final bundle is persisted.
         let secrets = stage.join("database/secrets");
-        for entry in fs::read_dir(&secrets).map_err(|_| Error::Database)? {
-            fs::remove_file(entry.map_err(|_| Error::Database)?.path())
-                .map_err(|_| Error::Database)?;
+        for entry in fs::read_dir(&secrets).map_err(|_| Error::Database("filesystem"))? {
+            fs::remove_file(entry.map_err(|_| Error::Database("filesystem"))?.path())
+                .map_err(|_| Error::Database("filesystem"))?;
         }
         stored = true;
         store
@@ -403,7 +403,7 @@ pub fn stage(
         #[cfg(unix)]
         File::open(&stage)
             .and_then(|f| f.sync_all())
-            .map_err(|_| Error::Database)?;
+            .map_err(|_| Error::Database("filesystem"))?;
         absent(destination)?;
         #[cfg(windows)]
         drop(pin.take());
@@ -411,7 +411,7 @@ pub fn stage(
         #[cfg(unix)]
         File::open(parent)
             .and_then(|f| f.sync_all())
-            .map_err(|_| Error::Database)?;
+            .map_err(|_| Error::Database("filesystem"))?;
         Ok(
             json!({"reconciliation":reconciliation,"approvalDigest":digest(&reconciliation),"destination":destination}),
         )
@@ -422,7 +422,7 @@ pub fn stage(
         // An uncertain stop can retain postmaster.pid. Keep that generation fenced for
         // manual reconciliation rather than deleting storage beneath an uncertain process.
         if stage.exists() && !stage.join("database/db/postmaster.pid").exists() {
-            fs::remove_dir_all(&stage).map_err(|_| Error::Database)?;
+            fs::remove_dir_all(&stage).map_err(|_| Error::Database("filesystem"))?;
         }
         if stored && !destination.exists() {
             store.delete_master(&service).map_err(|_| Error::KeyStore)?;
