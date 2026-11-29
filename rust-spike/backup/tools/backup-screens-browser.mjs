@@ -137,6 +137,16 @@ try {
     headers: { origin: config.origin }
   });
   assert.ok(signup.status() === 200, "second real account created");
+  const member = (await signup.json()).user;
+  const approved = await context.request.post(
+    config.origin + `/api/admin/users/${member.id}/approve`,
+    {
+      headers: { origin: config.origin }
+    }
+  );
+  assert.ok(approved.status() === 200, "owner approves the real pending account");
+  const memberSession = await ordinary.request.get(config.origin + "/api/me");
+  assert.ok(memberSession.status() === 200, "ordinary account has an active authenticated session");
   for (const route of ["/settings/backups", "/api/backups"]) {
     const response = await ordinary.request.get(config.origin + route, { maxRedirects: 0 });
     assert.ok(response.status() === 403, "signed-in member cannot read backups");

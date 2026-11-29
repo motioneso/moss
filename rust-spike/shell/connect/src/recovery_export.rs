@@ -46,7 +46,11 @@ pub fn save(words: &str) {
         return;
     };
     // Never overwrite an existing document. This is an explicit owner-held plaintext copy.
-    if let Ok(mut file) = moss_backup::create_private_file(&path) {
+    #[cfg(windows)]
+    let created = portability::windows_private::create_file(&path);
+    #[cfg(not(windows))]
+    let created = moss_backup::create_private_file(&path);
+    if let Ok(mut file) = created {
         let written = file
             .write_all(words.as_bytes())
             .and_then(|_| file.write_all(b"\n"))

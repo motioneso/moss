@@ -119,6 +119,10 @@ pub fn authorize() -> Result<(), CustodyError> {
         return Err(denied());
     }
     let original = user.clone();
+    let identity = String::from_utf16(&user[..count as usize]).map_err(|_| denied())?;
+    let (domain, account) = identity.split_once('\\').ok_or_else(denied)?;
+    let domain = wide(domain);
+    let account = wide(account);
     let mut password = vec![0u16; 257];
     let mut save = 0;
     // Generic credentials, always show UI, never persist, and retain the prefilled OS identity.
@@ -146,8 +150,8 @@ pub fn authorize() -> Result<(), CustodyError> {
         && identity_matches
         && unsafe {
             LogonUserW(
-                user.as_ptr(),
-                ptr::null(),
+                account.as_ptr(),
+                domain.as_ptr(),
                 password.as_ptr(),
                 2,
                 0,
