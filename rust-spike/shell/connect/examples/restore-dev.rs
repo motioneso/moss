@@ -81,9 +81,22 @@ async fn action(
         "restore-open" => {
             let destination = app.flow.lock().unwrap().destination.clone();
             let install = app.install.clone();
+            let trace = app.trace.clone();
             let result = tokio::task::spawn_blocking(move || {
+                let mark = |event: &str| {
+                    use std::io::Write;
+                    if let Ok(mut file) = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&trace)
+                    {
+                        let _ = writeln!(file, "{event}");
+                    }
+                };
+                mark("handoff-database-starting");
                 moss_launcher::database::ensure_database(&install, &destination, false)
-                    .map_err(|_| ())?;
+                    .map_err(|_| mark("handoff-database-failed"))?;
+                mark("handoff-database-ready");
                 if let Ok(port) = std::env::var("MOSS_RESTORE_SERVER_PORT")
                     .unwrap_or_default()
                     .parse::<u16>()
@@ -101,7 +114,7 @@ async fn action(
                         .map_err(|_| ())?;
                 }
                 let log = std::fs::File::create(destination.join("server.log")).map_err(|_| ())?;
-                std::process::Command::new(
+                let mut child = std::process::Command::new(
                     install.join(format!("moss-server{}", std::env::consts::EXE_SUFFIX)),
                 )
                 .args(["serve", "--instance"])
@@ -113,12 +126,19 @@ async fn action(
                 .stderr(log)
                 .spawn()
                 .map_err(|_| ())?;
+                mark("handoff-server-started");
                 for _ in 0..600 {
+                    if !matches!(child.try_wait(), Ok(None)) {
+                        mark("handoff-server-exited");
+                        return Err(());
+                    }
                     if let Ok(running) = moss_network::instance::Running::read(&destination) {
+                        mark("handoff-ready");
                         return Ok(running.origin);
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
+                mark("handoff-server-timeout");
                 Err(())
             })
             .await

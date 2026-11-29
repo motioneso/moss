@@ -235,7 +235,9 @@ class RestoreRunner(Runner):
             # Only fixed engine milestones; never credentials or database/server log bytes.
             milestones = {"archive-checked", "staging-created", "data-checked", "machine-prepared",
                           "key-saving", "key-loading", "key-saved", "activated",
-                          "publish-access-denied", "publish-sharing-violation", "publish-failed"}
+                          "publish-access-denied", "publish-sharing-violation", "publish-failed",
+                          "handoff-database-starting", "handoff-database-failed", "handoff-database-ready",
+                          "handoff-server-started", "handoff-server-exited", "handoff-ready", "handoff-server-timeout"}
             if trace.exists():
                 print("restore milestones: " + json.dumps([line for line in trace.read_text().splitlines()
                                                           if line in milestones]), flush=True)
