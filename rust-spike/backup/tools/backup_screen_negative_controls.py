@@ -68,7 +68,14 @@ def main():
         # The actual child process reads its input, then exits before entering restore.
         # First reproduce the stuck
         # progress state without its reaper protection, then require the same fault to recover.
-        for protected in (False, True):
+        browser_source = REPO / 'rust-spike/shell/app/assets/backups.js'
+        browser_original = browser_source.read_text()
+        dismiss = 'byId("retry-button").addEventListener("click", () => act("dismiss-restore"));'
+        if browser_original.count(dismiss) != 1:
+            raise AssertionError('restore-result dismissal control no longer matches')
+        for protected, dismissed in ((False, True), (True, False), (True, True)):
+            browser_source.write_text(browser_original if dismissed else browser_original.replace(
+                dismiss, 'byId("retry-button").addEventListener("click", load);'))
             fault = restore_original.replace(dispatch, '.and_then(|_input: Value| -> Result<(), String> { std::process::exit(1) });')
             if not protected:
                 fault = fault.replace(reaper, '        let _ = child.wait();')
@@ -78,14 +85,18 @@ def main():
                 result = subprocess.run([sys.executable, str(HERE / 'phase7_backup_screens.py'),
                                          '--no-build', '--probe', 'worker', *sys.argv[1:]],
                                         text=True, capture_output=True, timeout=2400)
-                print(f'worker-dispatch fault, protection {protected}: exact runner exit {result.returncode}', flush=True)
-                if protected:
+                print(f'worker-dispatch fault, protection {protected}, dismissal {dismissed}: exact runner exit {result.returncode}', flush=True)
+                if protected and not dismissed:
+                    if result.returncode != 1 or 'FAIL: phase7_backup_screens checkpoint: dismiss stale restore result' not in result.stdout:
+                        raise AssertionError('original Retry did not reproduce the stale restore result')
+                elif protected:
                     if result.returncode != 0 or 'phase7_backup_screens probe PASS' not in result.stdout:
                         raise AssertionError('worker-dispatch fault did not report failure on the original server')
                 elif result.returncode != 1 or 'FAIL: phase7_backup_screens checkpoint: worker failure returns to source' not in result.stdout:
                     raise AssertionError('unprotected worker-dispatch fault did not reproduce stuck progress')
             finally:
                 SOURCE_RESTORE.write_text(restore_original)
+                browser_source.write_text(browser_original)
         if restore_original.count(marker) != 1:
             raise AssertionError('restore fault marker no longer matches')
         SOURCE_RESTORE.write_text(restore_original.replace(marker, marker + '\n    return Err(FAILED.into()); // fixture failure after source drain'))

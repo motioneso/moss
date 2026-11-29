@@ -415,6 +415,19 @@ try {
       "failed restore keeps the newer original file"
     );
     await shotAll("restore-failed");
+    checkpoint = "dismiss stale restore result";
+    const retried = page.waitForResponse((r) => r.url() === config.origin + "/api/backups");
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    assert.equal((await retried).status(), 200);
+    await page.locator("#back-up:not([disabled])").waitFor();
+    assert.equal((await listing()).operation, null, "retry dismisses the failed restore result");
+    for (const item of contexts) {
+      await open(item.page);
+      assert.equal(await item.page.locator('[data-code="app_restore_failed"]').count(), 0);
+      assert.ok(await item.page.locator("#progress").isHidden());
+      assert.ok(await item.page.locator("#done").isHidden());
+    }
+    console.log("ok: retry clears a real failed restore across desktop, phone and reload");
     throw complete;
   }
   await page.getByRole("heading", { name: "Done", exact: true }).waitFor({ timeout: 600_000 });
@@ -422,6 +435,15 @@ try {
   assert.ok(current.operation.step === "done", "same-instance restore reaches done after restart");
   assert.ok(current.backups.length === 2, "default backup folder and ledger survive cutover");
   await shotAll("restored");
+  checkpoint = "dismiss completed restore result";
+  await page.getByRole("link", { name: "Open Moss", exact: true }).click();
+  await page.waitForURL(config.origin + "/today");
+  assert.equal((await listing()).operation, null, "Open Moss dismisses the completed restore");
+  for (const item of contexts) {
+    await open(item.page);
+    assert.ok(await item.page.locator("#done").isHidden(), "completed restore stays dismissed");
+  }
+  console.log("ok: Open Moss clears completed restore across desktop, phone and reload");
   checkpoint = "folder and schedule";
   await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.locator("#folder-input").fill(config.folder);

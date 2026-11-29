@@ -144,7 +144,9 @@ async fn action(
                 .map_err(|_| failure("app_backup_unavailable"))
         };
         match pick.action.as_str() {
+            "dismiss-restore" => crate::backup_restore::dismiss(&instance).map_err(failure)?,
             "backup" => {
+                crate::backup_restore::dismiss(&instance).map_err(failure)?;
                 moss_backup::capture::backup(&instance, &bundle()?, None)
                     .map_err(|_| failure("app_backup_unavailable"))?;
                 moss_backup::ledger::prune(&instance)

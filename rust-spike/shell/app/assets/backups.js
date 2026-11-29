@@ -53,6 +53,8 @@ function button(text, action, kind = "quiet") {
   return node;
 }
 function operation(value) {
+  byId("progress").hidden = true;
+  byId("done").hidden = true;
   if (!value) return;
   if (value.code) {
     byId("progress").hidden = true;
@@ -144,7 +146,7 @@ function paint(result) {
   }
   setBusy(false);
   operation(result.operation);
-  if (!busy && !result.operation?.code && settings.problem) {
+  if (!busy && settings.problem) {
     const message =
       settings.problem === "app_keystore_locked"
         ? "Your key store is locked."
@@ -180,7 +182,22 @@ async function act(action, id) {
   }
 }
 byId("back-up").addEventListener("click", () => act("backup"));
-byId("retry-button").addEventListener("click", load);
+byId("retry-button").addEventListener("click", () => act("dismiss-restore"));
+byId("done")
+  .querySelector("a")
+  .addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const href = event.currentTarget.href;
+    setBusy(true);
+    try {
+      await call("/api/backups", "POST", { action: "dismiss-restore" });
+      location.assign(href);
+    } catch (error) {
+      setBusy(false);
+      say(error.message, error.code || "app_backup_unavailable");
+    }
+  });
 byId("restore-cancel").addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
   byId("words").value = "";

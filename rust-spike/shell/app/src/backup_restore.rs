@@ -28,6 +28,17 @@ pub fn status(instance: &Path) -> Option<Value> {
         json!({"step":v["step"],"createdAt":v["createdAt"]})
     })
 }
+/// Called with the backup operation lock held. A running restore cannot be dismissed.
+pub fn dismiss(instance: &Path) -> Result<(), &'static str> {
+    if status(instance).is_some_and(|v| v["step"] != "done" && !v["code"].is_string()) {
+        return Err("app_backup_busy");
+    }
+    match fs::remove_file(instance.join(STATUS)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(FAILED),
+    }
+}
 fn failed(instance: &Path) {
     let _ = private_write(
         &instance.join(STATUS),
