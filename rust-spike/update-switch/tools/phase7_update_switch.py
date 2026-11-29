@@ -97,6 +97,7 @@ class Runner:
         self.programs = self.root / 'programs'
         self.children = []
         self.server = None
+        self.updater = None
         self.feed = None
         self.log_handles = []
 
@@ -181,6 +182,7 @@ class Runner:
         draining = self.spawn([self.tool('update-probe'), 'hold-consumer', self.instance, held, release])
         wait_until(held.exists, 'existing native writer entered', draining)
         updater = self.spawn([self.tool('moss-update'), 'apply', plan])
+        self.updater = updater
         wait_until(lambda: self.server.poll() is not None, 'old service stops', updater)
         self.journal = next(self.root.glob('update-*/journal.jsonl'))
         until = time.monotonic() + 5
@@ -381,6 +383,11 @@ class Runner:
         shutil.rmtree(candidate)
 
     def close(self):
+        # A failing control can leave apply running. Stop it before dismantling its databases,
+        # or it can restart a supervisor while cleanup is removing the fixture on Windows.
+        if self.updater is not None and self.updater.poll() is None:
+            self.updater.kill()
+            self.updater.wait(timeout=60)
         # Stop any copy that reached a listening state, then every database supervisor.
         for folder in [self.instance, self.root / 'peer', self.root / 'stopped', *self.root.glob('update-*/staged/*/*'), *self.root.glob('update-*/retained/*/*')]:
             running = folder / 'running.json'
@@ -421,18 +428,27 @@ def main():
     assert os.environ.get('GITHUB_ACTIONS') == 'true', 'This full journey runs on disposable CI, never the memory-limited box'
     if not args.no_build:
         build()
-    runner = Runner(args)
+    runner = None
     try:
+        runner = Runner(args)
         runner.main()
     except Exception as error:
-        print('phase7_update_switch FAIL:', str(error), flush=True)
-        # Fixed boundary names only. Never forward subprocess logs or journal data.
-        for file in sorted(runner.root.glob('update-*/journal.jsonl')):
-            steps = [json.loads(line)['step'] for line in file.read_text().split('\n')[:-1]]
-            print('UPDATE BOUNDARIES:', ', '.join(step for step in steps if re.fullmatch('[a-z-]+', step)), flush=True)
+        if runner is None:
+            print('phase7_update_switch FAIL: fixture setup (' + type(error).__name__ + ')', flush=True)
+        else:
+            print('phase7_update_switch FAIL:', str(error), flush=True)
+            # Fixed boundary names only. Never forward subprocess logs or journal data.
+            for file in sorted(runner.root.glob('update-*/journal.jsonl')):
+                steps = [json.loads(line)['step'] for line in file.read_text().split('\n')[:-1]]
+                print('UPDATE BOUNDARIES:', ', '.join(step for step in steps if re.fullmatch('[a-z-]+', step)), flush=True)
         raise SystemExit(1) from None
     finally:
-        runner.close()
+        if runner is not None:
+            try:
+                runner.close()
+            except Exception as error:
+                print('phase7_update_switch FAIL: fixture cleanup (' + type(error).__name__ + ')', flush=True)
+                raise SystemExit(1) from None
 
 
 if __name__ == '__main__':
