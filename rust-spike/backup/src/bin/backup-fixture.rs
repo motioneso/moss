@@ -52,11 +52,19 @@ fn db(error: postgres::Error) -> String {
 
 /// A superuser connection to the instance's own running database.
 fn live(instance: &Path) -> Result<postgres::Client, String> {
+    live_with_credentials(instance, instance)
+}
+
+fn live_with_credentials(
+    instance: &Path,
+    credential_source: &Path,
+) -> Result<postgres::Client, String> {
     let layout = Layout::open(&instance.join("database")).map_err(|e| e.to_string())?;
     let state = cluster::read_state(&layout)?;
     let endpoint = Endpoint::from_json(&state["endpoint"], &layout.run)
         .ok_or("the database is not running")?;
-    let password = secrets::existing(&layout, SUPERUSER)?;
+    let source = Layout::open(&credential_source.join("database")).map_err(|e| e.to_string())?;
+    let password = secrets::existing(&source, SUPERUSER)?;
     endpoint.connect(SUPERUSER, &password, APP_DATABASE)
 }
 
@@ -293,7 +301,12 @@ fn inspect_drill(args: &[String]) -> Result<Value, String> {
 /// Reads the planted item and attachment after a new-machine restore and real sign-in.
 fn restored(args: &[String]) -> Result<Value, String> {
     let instance = PathBuf::from(required(args, "--instance")?);
-    let mut client = live(&instance)?;
+    // The fixture knows the source credentials. It must not gain target Keychain access
+    // merely to inspect the restored rows after the real database and server opened it.
+    let source = flag(args, "--credentials-from")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| instance.clone());
+    let mut client = live_with_credentials(&instance, &source)?;
     let count: i64 = client
         .query_one("SELECT count(*) FROM backup_proof.markers", &[])
         .map_err(db)?

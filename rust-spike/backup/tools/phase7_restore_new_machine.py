@@ -161,7 +161,7 @@ class RestoreRunner(Runner):
         return child
 
     def stage_install(self):
-        for name in ("moss-db", "moss-server", "moss-launcher"):
+        for name in ("moss-db", "moss-server", "moss-launcher", "keychain-access-probe"):
             source = self.bin / (name + EXE)
             if source.exists():
                 shutil.copy2(source, self.install / source.name)
@@ -310,9 +310,32 @@ class RestoreRunner(Runner):
             fail("real first-run Restore browser journey")
         roots = [p for p in (self.data / "servers").iterdir() if p.name.startswith("restored-")]
         expect(len(roots) == 1, "target publishes exactly one completed root")
-        # Read through the actual restored running database, using the target OS key store.
+        if sys.platform == "darwin":
+            service = "moss-instance-" + roots[0].name
+            probe = self.install / "keychain-access-probe"
+            def refused(program):
+                result = subprocess.run([program, service], env=self.target_env,
+                                        text=True, capture_output=True, timeout=30)
+                expect(result.returncode == 0 and result.stdout.strip() == "unrelated program refused",
+                       "macOS restored key refuses an unrelated program")
+            refused(probe)
+            # Same path, different code: a path-only grant would let this replacement read.
+            database = self.install / "moss-db"
+            saved = self.install / "moss-db.saved"
+            database.rename(saved)
+            try:
+                shutil.copy2(probe, database)
+                refused(database)
+                expect(True, "macOS Keychain refuses replacement code at the database path")
+            finally:
+                database.unlink(missing_ok=True)
+                saved.rename(database)
+        # The real target database and server have already read through target OS custody.
+        # Inspect its rows using the source fixture's known credentials, without granting
+        # this unrelated inspection executable access to the target Keychain.
         result = subprocess.run([self.tool("backup-fixture"), "restored", "--instance", str(roots[0]),
-                                 "--marker", marker, "--sha256", planted["sha256"]],
+                                 "--marker", marker, "--sha256", planted["sha256"],
+                                 "--credentials-from", str(self.instance)],
                                 env=self.target_env, text=True, capture_output=True, timeout=60)
         expect(result.returncode == 0, "signed-in restored instance contains the planted item and attachment with the original bytes")
         scan = self.json("backup-fixture", "scan", "--instance", self.instance, "--root", roots[0])

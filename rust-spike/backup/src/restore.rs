@@ -98,6 +98,7 @@ pub fn restore(
     words: &[String],
     destination: &Path,
     bundle: &Bundle,
+    os_store: &mut dyn OsKeyStore,
     prepare: impl FnOnce(&Path, &mut Value) -> Result<(), String>,
     event: impl Fn(&str),
 ) -> Result<crate::drill::Report, Failure> {
@@ -124,7 +125,6 @@ pub fn restore(
     if destination.exists() {
         return Err(Failure::Destination);
     }
-    let mut os_store = keystore::platform::platform_store();
     os_store.probe().map_err(Failure::KeyStore)?;
     let service = keystore::platform::service_name(name);
     match os_store.load_master(&service) {

@@ -64,6 +64,7 @@ impl Flow {
             words,
             &self.destination,
             &bundle,
+            keystore::platform::restore_store(&self.install).as_mut(),
             |stage, credentials| self.prepare(stage, credentials),
             event,
         ) {

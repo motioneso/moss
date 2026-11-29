@@ -35,19 +35,29 @@ def main():
         argv = argv[1:]
     original = SOURCE.read_text()
     failed = []
+    macos_source = HERE.parent.parent / "keystore/src/macos.rs"
+    macos_original = macos_source.read_text()
+    if sys.platform == "darwin":
+        CONTROLS["unrelated-keychain-program"] = (
+            '["moss-db", "moss-server"]',
+            '["moss-db", "moss-server", "keychain-access-probe"]',
+            "macOS restored key refuses an unrelated program",
+        )
     try:
         for name, (before, after, assertion) in CONTROLS.items():
             if only and name != only:
                 continue
-            if original.count(before) != 1:
+            source = macos_source if name == "unrelated-keychain-program" else SOURCE
+            pristine = macos_original if source == macos_source else original
+            if pristine.count(before) != 1:
                 raise AssertionError(f"control patch no longer matches: {name}")
-            SOURCE.write_text(original.replace(before, after))
+            source.write_text(pristine.replace(before, after))
             try:
                 build()
                 done = subprocess.run([sys.executable, str(HERE / "phase7_restore_new_machine.py"), "--no-build", *argv],
                                       text=True, capture_output=True, timeout=2400)
             finally:
-                SOURCE.write_text(original)
+                source.write_text(pristine)
             output = done.stdout + done.stderr
             print(f"control {name}: exact runner exit {done.returncode}", flush=True)
             print("\n".join(output.splitlines()[-28:]), flush=True)
@@ -57,6 +67,7 @@ def main():
                 print(f"ok: {name} failed on its own assertion", flush=True)
     finally:
         SOURCE.write_text(original)
+        macos_source.write_text(macos_original)
         build()
     if failed:
         raise AssertionError(f"negative controls did not prove their assertion: {failed}")
