@@ -54,6 +54,23 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if args[0] == "clean" {
+        // running.json disappears before the detached login service finishes both database
+        // stop calls. Wait for its lifetime guard before deleting this stopped fixture.
+        let mut guards = Vec::new();
+        for name in ["service.lock", portability::update_fence::CONSUMERS] {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(instance.join(name))?;
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(210);
+            while !portability::file_lock::try_exclusive(&file)? {
+                ensure!(std::time::Instant::now() < until, "fixture still has consumers");
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            guards.push(file);
+        }
         let layout = Layout::open(&instance.join("database"))?;
         let _lock = cluster::lock(&layout).map_err(anyhow::Error::msg)?;
         cluster::clear_leftovers(&layout).map_err(anyhow::Error::msg)?;
