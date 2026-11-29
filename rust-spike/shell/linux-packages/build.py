@@ -161,7 +161,10 @@ fi
 /usr/share/polkit-1/actions/org.moss.package-install.policy
 /usr/share/icons/hicolor/scalable/apps/moss.svg
 ''')
-    run('rpmbuild', '--define', f'_topdir {top}', '--define', '_build_id_links none', '-bb', spec)
+    # RPM's automatic stripping would invalidate the version's recorded inventory.
+    # The release build owns binary contents; packaging must preserve those bytes.
+    run('rpmbuild', '--define', f'_topdir {top}', '--define', '_build_id_links none',
+        '--define', '__os_install_post %{nil}', '--define', 'debug_package %{nil}', '-bb', spec)
     for package in (top / 'RPMS').rglob('*.rpm'):
         shutil.copy2(package, out / package.name)
 

@@ -100,3 +100,56 @@ jobs:
           name: unsigned-linux-${{ matrix.distro }}
           path: ${{ runner.temp }}/linux-packages/out/*
           if-no-files-found: error
+  scripted_lifecycle:
+    needs: native_artifacts
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, fedora]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-linux-${{ matrix.distro }}
+          path: /var/tmp/moss-package-gate
+      - name: Restore executable metadata lost by artifact transport
+        shell: bash
+        run: |
+          chmod a+rx /var/tmp/moss-package-gate/instance-fixture
+          if [ '${{ matrix.distro }}' = ubuntu ]; then
+            chmod a+rx /var/tmp/moss-package-gate/*.AppImage
+          fi
+      - name: Scripted Ubuntu desktop runtime dependencies
+        if: matrix.distro == 'ubuntu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool dbus-x11 gnome-keyring
+      - name: phase7_linux_packages apt lifecycle and AppImage extraction-mode lifecycle
+        if: matrix.distro == 'ubuntu'
+        run: |
+          sudo env GITHUB_ACTIONS=true PYTHONDONTWRITEBYTECODE=1 DEBIAN_FRONTEND=noninteractive python3 rust-spike/shell/linux-packages/ci-lifecycle.py --disposable-ci --package /var/tmp/moss-package-gate/moss-launcher_7.0.0_amd64.deb --fixture /var/tmp/moss-package-gate/instance-fixture --appimage /var/tmp/moss-package-gate/Moss-7.0.0-x86_64.AppImage --evidence /var/tmp/moss-package-gate/evidence
+      - name: Start disposable Fedora systemd machine
+        if: matrix.distro == 'fedora'
+        run: |
+          docker build -f rust-spike/shell/linux-packages/Fedora-ci.Dockerfile -t moss-package-fedora rust-spike/shell/linux-packages
+          docker run -d --name moss-package-fedora --privileged --cgroupns=host --tmpfs /run --tmpfs /tmp -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /var/tmp/moss-package-gate:/packages:rw -v "$GITHUB_WORKSPACE:/source:ro" -e GITHUB_ACTIONS=true -e PYTHONDONTWRITEBYTECODE=1 moss-package-fedora
+          timeout 90 bash -c 'until docker exec moss-package-fedora systemctl is-active dbus.service; do sleep 2; done'
+          docker exec moss-package-fedora systemctl start firewalld
+          docker exec moss-package-fedora firewall-cmd --state
+      - name: phase7_linux_packages dnf lifecycle with real firewalld preload
+        if: matrix.distro == 'fedora'
+        run: docker exec moss-package-fedora python3 /source/rust-spike/shell/linux-packages/ci-lifecycle.py --disposable-ci --package /packages/moss-launcher-7.0.0-1.x86_64.rpm --fixture /packages/instance-fixture --evidence /packages/evidence
+      - name: Retain bounded lifecycle evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase7-linux-package-lifecycle-${{ matrix.distro }}
+          path: /var/tmp/moss-package-gate/evidence/result.json
+          if-no-files-found: warn
+      - name: Remove disposable Fedora machine
+        if: always() && matrix.distro == 'fedora'
+        run: docker rm -f moss-package-fedora || true

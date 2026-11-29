@@ -55,9 +55,23 @@ publish this fallback as qualified or treat extraction as its release gate.
 ## Verification
 
 `test_packages.py` exercises release-input boundaries, update selector retention, installer
-receipt stability and foreign-definition refusals. `negative-controls.py` removes each new
-ownership guard in a scratch copy and requires the same assertion to fail. These are policy
+receipt stability, foreign-definition refusals and all-version uninstall preflight.
+`negative-controls.py` removes each new ownership/preservation guard in a scratch copy and
+requires the same assertion to fail. These are policy
 checks, not proof of a user's graphical installation.
+
+The CI `scripted_lifecycle` jobs install with apt on Ubuntu 24.04 and dnf on a disposable
+Fedora 45 systemd container. A fresh ordinary account opens the real Moss/WebKit window under
+Xvfb, starts the packaged native server and bundled database, creates a generated test owner,
+then proves program removal, process shutdown and fresh sign-in with the same data after
+reinstall. Fedora runs real firewalld provisioning/removal and checks token retention. Ubuntu
+also exercises the AppImage's extraction-mode window and native service lifecycle with distro
+dependencies still installed. It does not substitute extraction for a graphical launch claim.
+Only bounded `result.json` evidence is uploaded, never the fixture's private instance files.
+
+Coordinator direction on 2026-11-29 permits this scripted proof while desktop VMs are unavailable.
+The separate desktop software-tool install and graphical authorization remain **Not proven**,
+blocked by D5 test-machine availability. No VM tools may be installed on the held build box.
 
 For the named graphical gate, use a fresh standard-user desktop VM, separately for each distro.
 The runner refuses an existing Moss data/program directory. It never installs/removes through
@@ -74,6 +88,6 @@ its command, exit code and `result.json`, plus screenshots of the software tool'
 remove result. A failed/interrupted run leaves `complete: false`. Revert the VM snapshot after
 the run. The runner leaves the reinstalled fixture available for inspection.
 
-The Ranger hold forbids local cargo, tests, checks and browser runs. The PR must remain draft
-until native CI and both graphical VM runs are complete; a passing package-contract job alone
-is insufficient. No graphical gate or AppImage qualification has been run for this draft yet.
+The Ranger hold forbids local cargo, tests, checks and browser runs. Review awaits the scripted
+lifecycle runner and native platform CI; a passing package-contract job alone is insufficient.
+The PR and proof must list the D5 graphical gap and the AppImage qualification limits above.

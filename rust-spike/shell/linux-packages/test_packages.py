@@ -96,7 +96,8 @@ class PackageInputs(unittest.TestCase):
         (programs / 'current').write_text('7.1.0\n')
         before = {str(p.relative_to(programs)): p.read_bytes()
                   for p in programs.rglob('*') if p.is_file()}
-        with mock.patch.object(bootstrap, 'programs', return_value=programs):
+        with mock.patch.object(bootstrap, 'programs', return_value=programs), mock.patch.object(
+                bootstrap, 'HERE', package / 'usr/lib/moss-launcher'):
             with self.assertRaisesRegex(ValueError, 'Install file changed'):
                 bootstrap.remove_programs()
         after = {str(p.relative_to(programs)): p.read_bytes()

@@ -13,6 +13,8 @@ work="$RUNNER_TEMP/linux-packages"
 mkdir -p "$work/out"
 python3 rust-spike/bundled-db/tools/build-pg-bundle.py --scratch "$work/pg-build" --out "$work/postgres"
 rust-spike/shell/build.sh "$work/dist"
+cargo +1.95.0 build --locked --release --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --example instance-fixture
+cp "$CARGO_TARGET_DIR/release/examples/instance-fixture" "$work/out/instance-fixture"
 python3 rust-spike/shell/tools/stage-install.py --dist "$work/dist" --postgres "$work/postgres" --out "$work/staged"
 if [ "${MOSS_PACKAGE_DISTRO:?}" = fedora ]; then
   python3 rust-spike/shell/linux-packages/build.py --staged "$work/staged" --version 7.0.0 --format rpm --out "$work/out"
