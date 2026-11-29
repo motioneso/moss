@@ -80,12 +80,13 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 The Moss Assistant (t6n) confirmed Ben's 2026-11-16 ruling that free tools and libraries may
 be installed. For this task, Fedora `rpm-build` and upstream AppImage tooling are approved
 in disposable CI only. Pin downloaded AppImage inputs by digest; install nothing on this box.
-The Ranger hold still prohibits local builds, checks, tests and browser runs. Ubuntu/Fedora
-desktop VMs are unavailable. The Moss Assistant directed apt/dnf lifecycle and AppImage
+The Ranger hold prohibited local runs at approval time; t6n lifted it later on 2026-11-29.
+Local checks must remain small while builders share the box. Ubuntu/Fedora desktop VMs
+are unavailable. The Moss Assistant directed apt/dnf lifecycle and AppImage
 scripted proof in CI for now, on 2026-11-29. Desktop software-tool installation and graphical
 authorization must remain listed as Not proven in the PR and proof, naming D5 test-machine
-availability as the blocker. Review waits for the scripted runner to pass; no VM tool is to be
-installed on this box during the hold.
+availability as the blocker. Review waits for the scripted runner to pass. The Coordinator
+will arrange the VMs; this task must not set them up.
 
 ### JS-441: updating every local instance — resolved 2026-11-28
 

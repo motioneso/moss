@@ -88,6 +88,8 @@ its command, exit code and `result.json`, plus screenshots of the software tool'
 remove result. A failed/interrupted run leaves `complete: false`. Revert the VM snapshot after
 the run. The runner leaves the reinstalled fixture available for inspection.
 
-The Ranger hold forbids local cargo, tests, checks and browser runs. Review awaits the scripted
-lifecycle runner and native platform CI; a passing package-contract job alone is insufficient.
-The PR and proof must list the D5 graphical gap and the AppImage qualification limits above.
+The Ranger hold prohibited local runs at the outset; t6n lifted it on 2026-11-29. Local checks
+must stay small while builders share the box: one build at a time, one build job and one test
+thread. Native builds and the lifecycle run stay in CI. Review awaits the scripted lifecycle
+runner and native platform CI; a passing package-contract job alone is insufficient. The PR
+and proof must list the D5 graphical gap and the AppImage qualification limits above.
