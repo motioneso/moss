@@ -160,3 +160,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media print {
+  .connect-actions, .connect-check, .connect-error { display: none; }
+}

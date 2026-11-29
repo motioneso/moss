@@ -12,6 +12,7 @@ mod notifier;
 mod pin;
 mod provision;
 mod reach;
+mod recovery_export;
 mod restore_picker;
 use moss_app::restore::Flow as RestoreFlow;
 #[cfg(all(test, target_os = "linux"))]
@@ -226,6 +227,10 @@ fn custody_setup(
             );
         }
     }
+    // An unlocked key store is not permission to display the owner's recovery sheet.
+    if keystore::reauth::authorize().is_err() {
+        return Err(json!({"screen":"recovery-key", "code":"app_recovery_authorization_required"}));
+    }
     let service = keystore::platform::service_name(instance);
     let prepared = match prepare_instance(folder, store.as_mut(), &service) {
         Ok(prepared) => prepared,
@@ -347,6 +352,7 @@ fn main() {
     let web = args.install.join("web");
     let ipc = proxy.clone();
     let builder = WebViewBuilder::new()
+        .with_clipboard(true)
         .with_custom_protocol(SCHEME.into(), move |_, request| asset(&web, request))
         .with_ipc_handler(move |request: Request<String>| {
             // Only the app's own pages may send actions.
@@ -843,6 +849,17 @@ impl App {
                     self.connect(id);
                 }
             }
+            "recovery-print"
+                if self.screen == "recovery-key" && self.pending_recovery.is_some() =>
+            {
+                let _ = self.connect.print();
+            }
+            "recovery-save" if self.screen == "recovery-key" => {
+                if let Some((words, _, _)) = &self.pending_recovery {
+                    recovery_export::save(&words.join(" "));
+                }
+            }
+            "recovery-settings" if self.screen == "recovery-key" => recovery_export::settings(),
             "recovery-check" => self.recovery_check(message),
             "recovery-retry" => self.recovery_retry(),
             "servers" => self.list_servers(),
@@ -983,7 +1000,7 @@ impl App {
 
     fn check_custody(&mut self, instance: String, id: String) {
         self.pending_custody = Some((instance.clone(), id.clone()));
-        self.show(json!({"screen":"connecting", "name":"This computer"}));
+        self.show(json!({"screen":"recovery-key", "loading":true}));
         let folder = self.store.instance_folder(&instance);
         let (proxy, turn) = (self.proxy.clone(), self.turn);
         self.runtime.spawn(async move {

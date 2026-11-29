@@ -30,7 +30,7 @@ export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss desktop app - recovery key",
     description:
-      "At first run on this computer, after the server is set up, the desktop app shows the 24 recovery words once on this screen. Backups open only with these words. The owner copies, prints or saves the words, then types three asked words to check the copy before continuing. A locked key store shows Your key store is locked with Unlock and retry. A missing or broken key store on a desktop session shows No key store found with Try again and no key-file choice. The words never appear in Settings or on another computer.",
+      "At first run on this computer, after the server is set up, the desktop app asks for OS authorization and then shows the 24 recovery words once on this screen. Backups open only with these words. The owner copies, prints or saves the words, then types three asked words to check the copy before continuing. A locked key store shows Your key store is locked with Unlock and retry. A missing or broken key store on a desktop session shows No key store found with Try again and no key-file choice. The words never appear in Settings or on another computer.",
     path: "moss-app://recovery-key",
     scope: "user"
   }
@@ -49,6 +49,14 @@ export const DESKTOP_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
 ];
 
 export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  {
+    code: "app_recovery_authorization_required",
+    runtime: "rust",
+    class: "permission",
+    remediationRef: "rust-app-keystore-retry",
+    description:
+      "OS authorization did not complete. Recovery words are not displayed; try again in the desktop app."
+  },
   {
     code: "app_backup_wrong_key",
     runtime: "rust",
