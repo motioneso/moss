@@ -42,6 +42,8 @@ jobs:
       - name: Import contract and archive unit tests
         run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib -- --test-threads=1
   app_map:
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -53,3 +55,137 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run tests/unit/app-map-integrity.test.ts tests/unit/ci-phase-deadlines.test.ts
+  source_archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - name: Task-owned source paths and CI port leases
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/js444-bin"
+          ln -s "$GITHUB_WORKSPACE/rust-spike/backup/tools/ci-devports" "$RUNNER_TEMP/js444-bin/devports"
+          echo "$RUNNER_TEMP/js444-bin" >> "$GITHUB_PATH"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/js444-source-target" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Export the throwaway published stack
+        run: python3 rust-spike/backup/tools/phase7_docker_import.py --make-source "$RUNNER_TEMP/import-generated-source" --scratch "$RUNNER_TEMP/source-proof"
+      - name: Generated test archive and test words for native proof only
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-import-generated-source
+          path: ${{ runner.temp }}/import-generated-source/
+          retention-days: 1
+  phase7_docker_import:
+    needs: source_archive
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Keep pinned migration and backfill bytes exact
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/phase7-pg/downloads
+          key: phase7-pg-sources-${{ runner.os }}-${{ hashFiles('rust-spike/bundled-db/tools/sources.json') }}
+      - name: Linux build dependencies already declared by the database proof
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bison flex libicu-dev zlib1g-dev libzstd-dev
+      - name: macOS build dependencies already declared by the database proof
+        if: runner.os == 'macOS'
+        run: |
+          brew list bison flex icu4c zstd >/dev/null || brew install bison flex icu4c zstd
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Windows source build dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r rust-spike/bundled-db/tools/requirements-ci.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Hash-locked tool install failed' }
+          & C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed bison flex
+          if ($LASTEXITCODE -ne 0) { throw 'Declared parser build dependencies unavailable' }
+      - name: Build pinned sources on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 rust-spike/bundled-db/tools/build-pg-bundle.py --scratch "$RUNNER_TEMP/phase7-pg" --out "$RUNNER_TEMP/pg-built"
+      - name: Build pinned sources on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $env:PATH += ';C:\msys64\usr\bin'
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && python rust-spike/bundled-db/tools/build-pg-bundle.py --scratch `"$env:RUNNER_TEMP\phase7-pg`" --out `"$env:RUNNER_TEMP\pg-built`""
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned database build failed' }
+      - name: Relocate bundle and remove source build trees
+        shell: python
+        run: |
+          import os, shutil
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          shutil.move(root / 'pg-built', root / 'postgres relocated')
+          shutil.rmtree(root / 'phase7-pg/build')
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f"PHASE7_BACKUP_POSTGRES={root / 'postgres relocated'}\n")
+      - name: Select task-owned Rust paths
+        shell: bash
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/js444-import-target" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+      - name: Provision declared Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Download generated source fixture
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-import-generated-source
+          path: ${{ runner.temp }}/import-generated-source
+      - name: Build import fixtures
+        run: cargo +1.95.0 build --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --bins
+      - name: Linux key store and live source proof
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+          mkdir -p "$RUNNER_TEMP/js444-bin"
+          ln -s "$GITHUB_WORKSPACE/rust-spike/backup/tools/ci-devports" "$RUNNER_TEMP/js444-bin/devports"
+          export PATH="$RUNNER_TEMP/js444-bin:$PATH"
+          dbus-run-session -- bash -eu -c '
+            eval "$(gnome-keyring-daemon --start --components=secrets)"
+            printf "" | gnome-keyring-daemon --unlock
+            python3 rust-spike/backup/tools/phase7_docker_import.py --no-build --live-source --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-live-proof"
+            python3 rust-spike/backup/tools/docker_import_negative_controls.py --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-controls"
+            python3 rust-spike/backup/tools/phase7_docker_import.py --no-build --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-restored-proof"
+          '
+      - name: macOS native import and negative controls
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python3 rust-spike/backup/tools/phase7_docker_import.py --no-build --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-proof"
+          python3 rust-spike/backup/tools/docker_import_negative_controls.py --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-controls"
+          python3 rust-spike/backup/tools/phase7_docker_import.py --no-build --source "$RUNNER_TEMP/import-generated-source" --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/import-restored-proof"
+      - name: Windows native import and controls as a standard user
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./rust-spike/backup/tools/phase7-docker-import-windows.ps1 -Repo (Get-Location).Path -Postgres $env:PHASE7_BACKUP_POSTGRES -Source "$env:RUNNER_TEMP/import-generated-source"

@@ -1,4 +1,4 @@
-//! The isolated destination cluster is stopped on every return path. Roles are rebuilt as
+//! The isolated destination cluster is stopped before publication and on error unwinding. Roles are rebuilt as
 //! NOLOGIN without source OS privilege flags; source role SQL is retained as encrypted history.
 use std::collections::BTreeMap;
 use std::io::{self};
@@ -72,9 +72,8 @@ fn roles(client: &mut postgres::Client, text: &[u8]) -> Result<(), Error> {
     if count == 0 {
         return Err(Error::Database);
     }
-    // Membership grants contain names and ADMIN/INHERIT/SET options, not SQL code. Preserve
-    // them only after the database parser has checked the statement in an isolated transaction.
-    // A source role dump is operator-authorized SQL, just like the custom database dump itself.
+    // Preserve source membership statements. As with pg_restore, importing a database dump
+    // executes operator-authorized source SQL inside this isolated, unpublished cluster.
     for line in sql.lines().filter(|line| line.starts_with("GRANT ")) {
         client.batch_execute(line).map_err(|_| Error::Database)?;
     }
@@ -130,6 +129,9 @@ fn reconcile(
             format!("{schema}.{name}"),
             json!({"rows":count,"sha256":hex::encode(hash.finalize())}),
         );
+    }
+    if Value::Object(tables.clone()) != manifest["catalog"]["rowDigests"] {
+        return Err(Error::Reconciliation);
     }
     let accounts: i64 = client
         .query_one("SELECT count(*) FROM app.users", &[])
@@ -199,6 +201,7 @@ pub(super) fn restore(
     dump::restore(&target, "postgres", &mut reader.content()).map_err(|_| Error::Database)?;
     // pg_restore may stop reading before the entry terminator.
     io::copy(&mut reader.content(), &mut io::sink()).map_err(|_| Error::Damaged)?;
+    let mut audit = Audit::new(&opened.credentials)?;
     let mut hashes = BTreeMap::new();
     let mut manifest = Value::Null;
     loop {
@@ -213,6 +216,15 @@ pub(super) fn restore(
                 let (size, hash) = archive::copy_hashed(&mut reader.content(), &mut out)
                     .map_err(|_| Error::Damaged)?;
                 out.sync_all().map_err(|_| Error::Database)?;
+                drop(out);
+                if size <= super::archive::METADATA_LIMIT {
+                    let bytes = std::fs::read(&path).map_err(|_| Error::Database)?;
+                    if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                        audit.collect(&value)?;
+                    }
+                } else if path.extension().is_some_and(|e| e == "json") {
+                    return Err(Error::Credentials);
+                }
                 if hashes
                     .insert(name, json!({"size":size,"sha256":hash}))
                     .is_some()
@@ -254,7 +266,6 @@ pub(super) fn restore(
     let mut client = endpoint
         .connect(SUPERUSER, &password, APP_DATABASE)
         .map_err(|_| Error::Database)?;
-    let mut audit = Audit::new(&opened.credentials)?;
     let mut report = reconcile(&mut client, &manifest, &mut audit)?;
     // Validate historical migration hashes, then run the existing offline migration engine.
     // This never starts a source pg-boss consumer or copies jobs to the Rust queue.
@@ -275,9 +286,13 @@ pub(super) fn restore(
         .map_err(|_| Error::Database)?;
     drop(client);
     drop(admin);
-    let mut running = cluster.running.take().unwrap();
-    cluster::stop(&cluster.layout, &mut running, Duration::from_secs(30))
-        .map_err(|_| Error::Database)?;
+    cluster::stop(
+        &cluster.layout,
+        cluster.running.as_mut().unwrap(),
+        Duration::from_secs(30),
+    )
+    .map_err(|_| Error::Database)?;
+    cluster.running.take();
     report["files"] = json!(hashes.len());
     report["fileHashes"] = json!(hashes);
     Ok(report)

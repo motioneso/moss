@@ -1,0 +1,55 @@
+# Docker import backend
+
+Part 16b exposes `moss_backup::import`; part 16c owns the authenticated local-owner screen
+and its native configuration/startup adapter. There is no import route or screen in this part.
+
+1. Call `preflight` with a new absolute destination, measured free capacity, the native schema
+   ceiling, qualified module IDs, and explicit placements for captured mounts. Show its private
+   report: source versions, accounts, sizes, inactive modules, credentials needing sign-in,
+   filename collisions and the shared-computer-account notice. Unicode or Windows-incompatible
+   names need a deliberate portable rename. Collisions block staging.
+2. After authorization, call `stage` with the same inspection. It reopens the archive, restores
+   an isolated bundled database, compares source row/file digests, authenticates discovered
+   credential envelopes, validates migration history, migrates offline and remaps only the
+   explicitly classified path columns. The `prepare` adapter writes native installation
+   identity/settings without starting processes. It must keep unavailable modules, imported
+   schedules and watchers disabled. Files enter only private `vault/` or `preserved/` roots.
+3. Show `reconciliation` and the inactive-item dispositions. Merely leaving this flow does not
+   remove the existing consumer fence. Original Docker data and the encrypted archive remain
+   available; the importer never deletes them.
+4. Pass the displayed report digest and explicit acknowledgement to `activate`. Its source
+   verifier must check **live** source-host Docker identities/stopped/no-restart state using
+   `docker::check_fence`, plus the external-supervisor fence. A saved receipt is insufficient.
+   Its start adapter must invoke the existing single-instance supervisor and await readiness.
+   A synced start intent precedes the callback; concurrent approvals and retries cannot call it
+   twice. An uncertain start stays recorded and requires reconciliation rather than a retry.
+
+Only an absent destination is accepted, including when an existing directory is empty. An
+import failure removes unpublished staging after the database stops; an uncertain database
+stop retains the fenced staging generation instead of deleting storage beneath that process.
+A directory-sync failure after publication may leave a fenced destination to inspect. Activation
+failure never authorizes starting the old source automatically.
+
+The exporter now includes encrypted account inventory, source database size and canonical
+per-table row digests in its v1 catalog. Earlier v1 exports without that inventory are refused
+as unsupported: re-export with this exporter rather than skipping reconciliation. Original
+source keyrings remain in the native custody payload. Runtime adoption of retired/family keys
+and module-specific environment belongs to the native configuration adapter; successful envelope
+authentication alone does not claim provider acceptance or module parity.
+
+## Verification
+
+`pnpm test:rust-phase7-docker-import -- --source <generated-fixture> --postgres <bundle>
+--scratch <new-folder>` runs the native backend fixture. Set explicit `RUSTUP_HOME` and a
+task-owned `CARGO_TARGET_DIR` first. Never supply user archives: these runners are for generated
+test data only. `--make-source` creates a throwaway published Docker stack on Linux;
+`--live-source` also checks the real Docker fence during approval.
+
+The Docker-import workflow exports generated data on Linux and restores it on Linux, macOS and
+Windows with each platform's key store. Linux checks the live Docker source; macOS and Windows
+exercise the source-verification callback with a generated receipt. The worker fixture is a
+real process with a database side-effect canary, not the full installed Moss server. The screen,
+owner sign-in, real provider refreshes, routing cutover and first-sign-in notices are not proven
+by this backend fixture. Negative controls remove credential audit, collision reporting, owner
+acknowledgement and the consumer fence, and plant a plaintext master; each must fail its own
+runner assertion before the restored production implementation passes again.

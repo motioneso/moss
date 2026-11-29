@@ -1,0 +1,661 @@
+//! Generated-data CI driver for the production import backend. Never use with user archives.
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use bundled_db::cluster::{self, Bundle, Listen};
+use bundled_db::layout::Layout;
+use bundled_db::{secrets, APP_DATABASE, SUPERUSER};
+use keystore::custody::{self, OsKeyStore};
+use moss_backup::archive::{self, ArchiveReader, ArchiveWriter};
+use moss_backup::import::{self, Error, PathColumn, Placement, Plan};
+use portability::secrets::{resolve_keyring, seal_family_setting, Env, JsonSecretCipher};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+fn expect(condition: bool, message: &str) -> Result<(), String> {
+    if !condition {
+        return Err(message.into());
+    }
+    println!("ok: {message}");
+    Ok(())
+}
+fn q(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+fn seed() -> Result<(), String> {
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .read_to_end(&mut bytes)
+        .map_err(|_| "seed input")?;
+    let env: Env = serde_json::from_slice(&bytes).map_err(|_| "seed environment")?;
+    let ring = resolve_keyring(
+        "JARVIS_AI_SECRET_KEY",
+        "JARVIS_AI_SECRET_KEY_ID",
+        "JARVIS_AI_SECRET_KEYS",
+        "",
+        &env,
+    )?;
+    let master = JsonSecretCipher::new(ring.clone(), "fixture");
+    let mut old = ring.clone();
+    old.current_key_id = "retired-a".into();
+    let old = JsonSecretCipher::new(old, "fixture retired");
+    let token = json!({"token":hex::encode(rand::random::<[u8;32]>())});
+    let current = master.encrypt_json(token.as_object().unwrap());
+    let mut legacy = old.encrypt_json(token.as_object().unwrap());
+    legacy.as_object_mut().unwrap().remove("keyId");
+    let family = seal_family_setting("fixture-family", &rand::random(), &[], &master);
+    let nested = JsonSecretCipher::new(
+        portability::secrets::family_keyring_from_setting(&family, &master).unwrap(),
+        "nested",
+    )
+    .encrypt_json(token.as_object().unwrap());
+    // stdout is a private pipe to psql, never forwarded to CI diagnostics.
+    println!("CREATE SCHEMA import_proof; CREATE TABLE import_proof.credentials(id text PRIMARY KEY, value jsonb);\n\
+        CREATE TABLE import_proof.paths(location text); CREATE TABLE import_proof.worker_canary(starts integer);\n\
+        INSERT INTO import_proof.worker_canary VALUES (0);\n\
+        INSERT INTO import_proof.credentials VALUES ('current',{}::jsonb),('legacy',{}::jsonb),('family',{}::jsonb),('nested',{}::jsonb);\n\
+        INSERT INTO import_proof.paths VALUES ('/data/vaults/14da8cd7-d1ef-4d4a-a7a0-595ace14f001/attachment.bin');\n\
+        INSERT INTO app.users(id,email) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f001','second-fixture@example.invalid');\n\
+        INSERT INTO app.rls_probe_items(id,owner_user_id,body) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',{});",
+        q(&current.to_string()),q(&legacy.to_string()),q(&family.to_string()),q(&nested.to_string()),q(token["token"].as_str().unwrap()));
+    Ok(())
+}
+
+fn words(source: &Path) -> Result<Vec<String>, String> {
+    Ok(keystore::recovery::split_pasted(
+        &fs::read_to_string(source.join("words")).map_err(|_| "test words")?,
+    ))
+}
+fn plan(source: &Path, scratch: &Path, repo: &Path) -> Result<Plan, String> {
+    let _ = source;
+    let mut max = 0;
+    for folder in bundled_db::migrate::FOLDERS {
+        for file in portability::migrations::load_migration_files(&repo.join(folder))? {
+            max = max.max(
+                file.version
+                    .parse::<i64>()
+                    .map_err(|_| "migration version")?,
+            );
+        }
+    }
+    // The Python caller measures real free bytes immediately before this process starts.
+    let capacity = std::env::var("PHASE7_IMPORT_FREE_BYTES")
+        .map_err(|_| "capacity missing")?
+        .parse()
+        .map_err(|_| "capacity invalid")?;
+    let _ = scratch;
+    Ok(Plan {
+        capacity_bytes: capacity,
+        max_schema_version: max,
+        available_modules: vec![],
+        placements: vec![Placement {
+            archive_root: "vault".into(),
+            destination: "vault/private".into(),
+        }],
+        renames: BTreeMap::new(),
+        path_columns: vec![PathColumn {
+            schema: "import_proof".into(),
+            table: "paths".into(),
+            column: "location".into(),
+            json_path: vec![],
+        }],
+        shared_os_user: true,
+    })
+}
+
+fn mutate(source: &Path, output: &Path, mode: &str) -> Result<(), String> {
+    let words = words(source)?;
+    let recovery = keystore::recovery::parse_words(&words).map_err(|_| "words")?;
+    let input = fs::File::open(source.join("move.mossbak")).map_err(|_| "archive")?;
+    let mut input = std::io::BufReader::new(input);
+    let header = archive::read_header(&mut input)?;
+    let master =
+        custody::master_from_recovery(header.key_bundle(), &recovery).map_err(|_| "master")?;
+    let mut payload: Value = serde_json::from_slice(
+        &custody::unwrap_with_master(header.key_bundle(), &master).map_err(|_| "bundle")?,
+    )
+    .map_err(|_| "bundle json")?;
+    if mode == "credentials" {
+        let wrong = hex::encode(rand::random::<[u8; 32]>());
+        for c in payload["containers"].as_array_mut().ok_or("containers")? {
+            for value in c["environment"].as_array_mut().ok_or("environment")? {
+                if value
+                    .as_str()
+                    .is_some_and(|v| v.starts_with("JARVIS_AI_SECRET_KEY="))
+                {
+                    *value = json!(format!("JARVIS_AI_SECRET_KEY={wrong}"));
+                }
+            }
+        }
+    }
+    let bundle = custody::wrap_bundle(&master, &recovery, payload.to_string().as_bytes());
+    let key = archive::open_data_key(&header, &master)?;
+    let mut reader = ArchiveReader::new(input, &header, &key);
+    let mut writer = ArchiveWriter::new(
+        moss_backup::create_private_file(output).map_err(|_| "mutation file")?,
+        &header.backup_id,
+        0,
+        &master,
+        &bundle,
+    )
+    .map_err(|_| "mutation writer")?;
+    loop {
+        let (kind, name) = reader.next_entry().map_err(|_| "mutation entry")?;
+        if kind == archive::ENTRY_END {
+            break;
+        }
+        if kind == archive::ENTRY_MANIFEST {
+            let mut text = Vec::new();
+            reader
+                .content()
+                .read_to_end(&mut text)
+                .map_err(|_| "manifest")?;
+            let mut manifest: Value = serde_json::from_slice(&text).map_err(|_| "manifest json")?;
+            if mode == "collision" {
+                let original = manifest["files"]
+                    .as_array()
+                    .ok_or("files")?
+                    .iter()
+                    .find_map(|f| f["path"].as_str().filter(|p| p.ends_with("attachment.bin")))
+                    .ok_or("fixture attachment")?;
+                let name = original.replace("attachment.bin", "Attachment.bin");
+                let content = rand::random::<[u8; 32]>();
+                writer
+                    .begin_entry(archive::ENTRY_FILE, &name)
+                    .map_err(|_| "new entry")?;
+                writer
+                    .segment(&content)
+                    .and_then(|_| writer.end_entry())
+                    .map_err(|_| "new file")?;
+                manifest["files"].as_array_mut().unwrap().push(json!({"path":name,"size":content.len(),"sha256":hex::encode(Sha256::digest(content))}));
+            }
+            if mode == "newer" {
+                manifest["schemaVersion"] = json!("999999999");
+            }
+            writer
+                .begin_entry(kind, &name)
+                .and_then(|_| writer.segment(manifest.to_string().as_bytes()))
+                .and_then(|_| writer.end_entry())
+                .map_err(|_| "new manifest")?;
+        } else {
+            writer
+                .begin_entry(kind, &name)
+                .map_err(|_| "mutation entry")?;
+            std::io::copy(&mut reader.content(), &mut writer.content())
+                .map_err(|_| "mutation copy")?;
+            writer.end_entry().map_err(|_| "mutation end")?;
+        }
+    }
+    writer
+        .write_all(&[archive::ENTRY_END])
+        .map_err(|_| "mutation end")?;
+    writer
+        .finish()
+        .map_err(|_| "mutation finish")?
+        .sync_all()
+        .map_err(|_| "mutation sync")?;
+    Ok(())
+}
+
+struct StoreCleanup {
+    store: Box<dyn OsKeyStore + Send>,
+    service: String,
+}
+impl Drop for StoreCleanup {
+    fn drop(&mut self) {
+        let _ = self.store.delete_master(&self.service);
+    }
+}
+
+fn private_store() -> Box<dyn OsKeyStore + Send> {
+    keystore::platform::platform_store()
+}
+fn connect(destination: &Path) -> Result<postgres::Client, String> {
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "layout")?;
+    let state = cluster::read_state(&layout)?;
+    let endpoint =
+        cluster::Endpoint::from_json(&state["endpoint"], &layout.run).ok_or("endpoint")?;
+    let password = secrets::existing(&layout, SUPERUSER)?;
+    endpoint.connect(SUPERUSER, &password, APP_DATABASE)
+}
+
+fn worker(destination: &Path) -> Result<(), String> {
+    let _fence = portability::update_fence::consumer(destination).map_err(|_| "worker fenced")?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(destination.join("fixture-worker.lock"))
+        .map_err(|_| "worker lock")?;
+    if !portability::file_lock::try_exclusive(&lock).map_err(|_| "worker lock")? {
+        return Err("second worker cohort refused".into());
+    }
+    connect(destination)?
+        .batch_execute("UPDATE import_proof.worker_canary SET starts=starts+1")
+        .map_err(|_| "worker canary")?;
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(destination.join("fixture-worker-starts"))
+        .map_err(|_| "worker receipt")?;
+    file.write_all(b"worker-set\n")
+        .and_then(|_| file.sync_all())
+        .map_err(|_| "worker receipt")?;
+    let until = Instant::now() + Duration::from_secs(120);
+    while !destination.join("fixture-worker-stop").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(file);
+    drop(lock);
+    drop(_fence);
+    fs::write(destination.join("fixture-worker-stopped"), b"stopped")
+        .map_err(|_| "worker stopped")?;
+    Ok(())
+}
+
+fn approve(destination: &Path) -> Result<(), String> {
+    let value = import::reconciliation(destination).map_err(|e| e.to_string())?;
+    let digest = value["approvalDigest"].as_str().ok_or("approval digest")?;
+    import::activate(
+        destination,
+        digest,
+        true,
+        |receipt| {
+            if std::env::var_os("PHASE7_IMPORT_LIVE_SOURCE").is_some() {
+                moss_backup::docker::check_fence(receipt)
+            } else {
+                // Native platform proof exercises the source-verification port; live Docker
+                // state is separately exercised on Linux, never claimed from this snapshot.
+                if receipt["stage"] == "fenced"
+                    && receipt["containers"]
+                        .as_array()
+                        .is_some_and(|c| c.len() >= 2)
+                {
+                    Ok(())
+                } else {
+                    Err("fixture source fence".into())
+                }
+            }
+        },
+        |_| {
+            let mut child = Command::new(std::env::current_exe().map_err(|_| "worker executable")?)
+                .arg("worker")
+                .arg(destination)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| "worker spawn")?;
+            let until = Instant::now() + Duration::from_secs(30);
+            while !destination.join("fixture-worker-starts").is_file() {
+                if child.try_wait().map_err(|_| "worker wait")?.is_some() || Instant::now() > until
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("worker readiness".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(())
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), String> {
+    moss_backup::create_private_dir(scratch).map_err(|_| "scratch")?;
+    let bundle = Bundle::new(pg)?;
+    let plan = plan(source, scratch, repo)?;
+    let words = words(source)?;
+    let archive = source.join("move.mossbak");
+    let destination = scratch.join(format!(
+        "imported-{}",
+        hex::encode(rand::random::<[u8; 8]>())
+    ));
+    let service =
+        keystore::platform::service_name(destination.file_name().unwrap().to_str().unwrap());
+    let mut cleanup = StoreCleanup {
+        store: private_store(),
+        service: service.clone(),
+    };
+    let facts =
+        import::preflight(&archive, &words, &destination, &plan).map_err(|e| e.to_string())?;
+    expect(
+        facts.report["accounts"] == 2
+            && facts.report["modulesNotPorted"]
+                .as_array()
+                .is_some_and(|m| !m.is_empty()),
+        "preflight reports every account and unported modules",
+    )?;
+    expect(
+        facts.report["unportableCredentials"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty()),
+        "preflight reports unportable credentials",
+    )?;
+    let occupied = scratch.join("occupied");
+    fs::create_dir(&occupied).map_err(|_| "occupied")?;
+    fs::write(occupied.join("keep"), b"original").map_err(|_| "keep")?;
+    expect(
+        matches!(
+            import::preflight(&archive, &words, &occupied, &plan),
+            Err(Error::Destination)
+        ) && fs::read(occupied.join("keep")).unwrap() == b"original",
+        "nonempty destination is refused without overwrite",
+    )?;
+    let wrong = keystore::recovery::RecoveryKey::generate()
+        .words()
+        .iter()
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>();
+    expect(
+        matches!(
+            import::preflight(&archive, &wrong, &destination, &plan),
+            Err(Error::WrongKey)
+        ) && !destination.exists(),
+        "wrong key leaves no partial destination",
+    )?;
+    let damaged = scratch.join("damaged.mossbak");
+    let mut data = fs::read(&archive).map_err(|_| "archive bytes")?;
+    let last = data.len() - 1;
+    data[last] ^= 1;
+    fs::write(&damaged, data).map_err(|_| "damage")?;
+    expect(
+        matches!(
+            import::preflight(&damaged, &words, &destination, &plan),
+            Err(Error::Damaged)
+        ) && !destination.exists(),
+        "damaged archive is refused before any staging writes",
+    )?;
+    for mode in ["collision", "newer", "credentials"] {
+        let path = scratch.join(format!("{mode}.mossbak"));
+        mutate(source, &path, mode)?;
+        let check = import::preflight(&path, &words, &destination, &plan);
+        if mode == "newer" {
+            expect(
+                matches!(check, Err(Error::Unsupported)),
+                "newer source schema is refused",
+            )?;
+            continue;
+        }
+        let check = check.map_err(|e| e.to_string())?;
+        if mode == "collision" {
+            expect(
+                !check.report["filenameCollisions"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty(),
+                "case-only filenames are reported before extraction",
+            )?;
+            expect(
+                matches!(
+                    import::stage(
+                        &path,
+                        &words,
+                        &destination,
+                        &plan,
+                        &check,
+                        &bundle,
+                        repo,
+                        cleanup.store.as_mut(),
+                        |_| Ok(())
+                    ),
+                    Err(Error::Placement)
+                ),
+                "case-only collision cannot overwrite either original",
+            )?;
+        } else {
+            expect(
+                matches!(
+                    import::stage(
+                        &path,
+                        &words,
+                        &destination,
+                        &plan,
+                        &check,
+                        &bundle,
+                        repo,
+                        cleanup.store.as_mut(),
+                        |_| Ok(())
+                    ),
+                    Err(Error::Credentials)
+                ),
+                "every credential envelope must authenticate before publication",
+            )?;
+        }
+        expect(
+            !destination.exists()
+                && fs::read_dir(scratch)
+                    .map_err(|_| "scratch entries")?
+                    .all(|e| {
+                        !e.unwrap()
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with(".import-")
+                    }),
+            "failed import removes its partial staging root",
+        )?;
+    }
+    let imported = import::stage(
+        &archive,
+        &words,
+        &destination,
+        &plan,
+        &facts,
+        &bundle,
+        repo,
+        cleanup.store.as_mut(),
+        |_| Ok(()),
+    )
+    .map_err(|e| e.to_string())?;
+    let outcome = (|| {
+        let master = cleanup
+            .store
+            .load_master(&service)
+            .map_err(|_| "fixture master")?;
+        let wrapped = custody::read_bundle(&destination).map_err(|_| "fixture bundle")?;
+        let payload: Value = serde_json::from_slice(
+            &custody::unwrap_with_master(&wrapped, &master).map_err(|_| "fixture payload")?,
+        )
+        .map_err(|_| "fixture payload")?;
+        let mut needles = vec![master.bytes().to_vec()];
+        for value in payload["database_secrets"]
+            .as_object()
+            .ok_or("fixture secrets")?
+            .values()
+        {
+            if let Some(text) = value.as_str().filter(|s| s.len() >= 32) {
+                needles.push(text.as_bytes().to_vec());
+            }
+        }
+        expect(
+            custody::find_plaintext(&destination, &needles).is_empty(),
+            "imported root contains no plaintext master or active credential value",
+        )?;
+        let digest = imported["approvalDigest"].as_str().ok_or("digest")?;
+        let unauthorized = destination.join("unauthorized-start");
+        let refused = import::activate(
+            &destination,
+            digest,
+            false,
+            |_| Ok(()),
+            |_| fs::write(&unauthorized, b"unauthorized").map_err(|_| "write".into()),
+        );
+        expect(
+            refused.is_err() && !unauthorized.exists(),
+            "owner approval is required before the worker start port is called",
+        )?;
+        let verified = &imported["reconciliation"]["verified"];
+        expect(
+            verified["credentialsOpened"]
+                .as_u64()
+                .is_some_and(|n| n >= 4),
+            "current, retired, legacy and nested family credentials authenticate",
+        )?;
+        expect(
+            verified["pathMappings"]["replacements"]
+                .as_u64()
+                .is_some_and(|n| n >= 1),
+            "classified database paths are remapped to this install",
+        )?;
+        expect(
+            !destination.join("fixture-worker-starts").exists()
+                && portability::update_fence::consumer(&destination).is_err(),
+            "leaving without approval starts no worker and refuses direct consumers",
+        )?;
+        let layout =
+            Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+        let _lock = cluster::lock(&layout)?;
+        let listen = if cfg!(unix) {
+            Listen::SocketOnly
+        } else {
+            Listen::Loopback(None)
+        };
+        let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+        let checks = (|| {
+            let mut db = connect(&destination)?;
+            let accounts: i64 = db
+                .query_one("SELECT count(*) FROM app.users", &[])
+                .map_err(|_| "account read")?
+                .get(0);
+            expect(
+                accounts == 2,
+                "planted accounts survive the real database restore",
+            )?;
+            for id in [
+                "14da8cd7-d1ef-4d4a-a7a0-595ace14f001",
+                "24da8cd7-d1ef-4d4a-a7a0-595ace14f001",
+            ] {
+                let password = secrets::existing(&layout, "jarvis_app_runtime")?;
+                let mut actor =
+                    running
+                        .endpoint
+                        .connect("jarvis_app_runtime", &password, APP_DATABASE)?;
+                let mut tx = actor.transaction().map_err(|_| "account transaction")?;
+                tx.query_one("SELECT set_config('app.actor_user_id',$1,true)", &[&id])
+                    .map_err(|_| "actor context")?;
+                let rows: i64 = tx
+                    .query_one("SELECT count(*) FROM app.rls_probe_items", &[])
+                    .map_err(|_| "owner visible item")?
+                    .get(0);
+                expect(
+                    rows == 1,
+                    "each imported account reads its own planted item through its runtime role",
+                )?;
+                let path = destination.join(format!("vault/private/{id}/attachment.bin"));
+                expect(
+                    path.is_file(),
+                    "each account's attachment is present at its remapped path",
+                )?;
+            }
+            let path: String = db
+                .query_one("SELECT location FROM import_proof.paths", &[])
+                .map_err(|_| "path read")?
+                .get(0);
+            expect(
+                Path::new(&path).is_file(),
+                "remapped database file reference opens the verified bytes",
+            )?;
+            let count: i32 = db
+                .query_one("SELECT starts FROM import_proof.worker_canary", &[])
+                .map_err(|_| "worker count")?
+                .get(0);
+            expect(count == 0, "offline import made no worker side effect")?;
+            let executable = std::env::current_exe().map_err(|_| "executable")?;
+            let direct = Command::new(&executable)
+                .arg("worker")
+                .arg(&destination)
+                .output()
+                .map_err(|_| "direct worker")?;
+            expect(
+                !direct.status.success(),
+                "a real worker process refuses the unapproved destination",
+            )?;
+            let mut attempts = Vec::new();
+            for _ in 0..2 {
+                attempts.push(
+                    Command::new(&executable)
+                        .arg("approve")
+                        .arg(&destination)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                        .map_err(|_| "approval child")?,
+                );
+            }
+            for mut child in attempts {
+                expect(
+                    child.wait().map_err(|_| "approval wait")?.success(),
+                    "concurrent approval returns without a duplicate cohort",
+                )?;
+            }
+            let count: i32 = db
+                .query_one("SELECT starts FROM import_proof.worker_canary", &[])
+                .map_err(|_| "worker count")?
+                .get(0);
+            expect(
+                count == 1
+                    && fs::read_to_string(destination.join("fixture-worker-starts"))
+                        .unwrap()
+                        .lines()
+                        .count()
+                        == 1,
+                "approval starts exactly one real worker set across concurrent processes",
+            )?;
+            fs::write(destination.join("fixture-worker-stop"), b"stop")
+                .map_err(|_| "stop worker")?;
+            Ok(())
+        })();
+        let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+        checks?;
+        stopped?;
+        Ok(())
+    })();
+    let _ = fs::write(destination.join("fixture-worker-stop"), b"stop");
+    cleanup
+        .store
+        .delete_master(&service)
+        .map_err(|_| "delete fixture master")?;
+    if destination.join("fixture-worker-starts").exists() {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !destination.join("fixture-worker-stopped").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        expect(
+            destination.join("fixture-worker-stopped").exists(),
+            "fixture worker exits before cleanup",
+        )?;
+    }
+    outcome?;
+    println!("phase7_docker_import PASS");
+    Ok(())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("seed") => seed(),
+        Some("worker") if args.len() == 2 => worker(Path::new(&args[1])),
+        Some("approve") if args.len() == 2 => approve(Path::new(&args[1])),
+        Some("prove") if args.len() == 5 => prove(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+        ),
+        _ => Err(
+            "fixture usage: seed | worker DEST | approve DEST | prove SOURCE SCRATCH POSTGRES REPO"
+                .into(),
+        ),
+    };
+    if let Err(reason) = result {
+        eprintln!("{reason}");
+        std::process::exit(1);
+    }
+}

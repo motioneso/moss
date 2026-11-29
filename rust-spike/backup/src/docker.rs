@@ -88,6 +88,41 @@ impl Docker {
         ]
     }
 
+    // Read canonical rows in bounded chunks rather than returning private row values to the
+    // host process's diagnostics. This inventory is taken after all writers have been fenced.
+    fn row_digests(&self, id: &str, db: &str, tables: &Value) -> Result<Value, String> {
+        use sha2::{Digest, Sha256};
+        let mut out = serde_json::Map::new();
+        for table in tables
+            .as_array()
+            .ok_or("Source table inventory is missing")?
+        {
+            let schema = text(table, "schema")?;
+            let name = text(table, "table")?;
+            let query = format!("SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET extra_float_digits = 3; SELECT to_jsonb(t)::text FROM {}.{} t ORDER BY to_jsonb(t)::text COLLATE \"C\"", crate::quote_ident(schema), crate::quote_ident(name));
+            let mut args = self.pg_args(id, db, "export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql --host=/var/run/postgresql -XqAt --set ON_ERROR_STOP=1 --username=\"${POSTGRES_USER:-postgres}\" --dbname=\"$1\" --command=\"$2\"");
+            args.push(&query);
+            let record = self.stream(&args, "reconcile source rows", |input| {
+                let mut hash = Sha256::new();
+                let mut count = 0u64;
+                let mut buffer = [0u8; 65536];
+                loop {
+                    let n = input
+                        .read(&mut buffer)
+                        .map_err(|_| "Cannot reconcile source rows")?;
+                    if n == 0 {
+                        break;
+                    }
+                    hash.update(&buffer[..n]);
+                    count += buffer[..n].iter().filter(|b| **b == b'\n').count() as u64;
+                }
+                Ok(json!({"rows":count,"sha256":hex::encode(hash.finalize())}))
+            })?;
+            out.insert(format!("{schema}.{name}"), record);
+        }
+        Ok(Value::Object(out))
+    }
+
     fn query(&self, id: &str, db: &str, query: &str) -> Result<Value, String> {
         let args = self.pg_args(id, db, "export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql --host=/var/run/postgresql -XAt --set ON_ERROR_STOP=1 --username=\"${POSTGRES_USER:-postgres}\" --dbname=\"$1\"");
         let mut child = self
@@ -188,6 +223,8 @@ fn receipt_write(path: &Path, receipt: &Value, first: bool) -> Result<(), String
 
 const CATALOG: &str = "SELECT json_build_object(
  'accountsCount', (SELECT count(*) FROM app.users),
+ 'accounts', (SELECT coalesce(json_agg(json_build_object('id',id,'email',email) ORDER BY id), '[]') FROM app.users),
+ 'databaseBytes', pg_database_size(current_database()),
  'schemaVersion', (SELECT max(version) FROM app.schema_migrations),
  'coreLedger', (SELECT coalesce(json_agg(t ORDER BY t.version), '[]') FROM app.schema_migrations t),
  'moduleLedger', (SELECT coalesce(json_agg(t ORDER BY t.module_id,t.version), '[]') FROM app.module_schema_migrations t),
@@ -358,10 +395,11 @@ pub fn export(
                 }
             }
         }
-        let catalog = Docker.query(&db_id, database, CATALOG)?;
+        let mut catalog = Docker.query(&db_id, database, CATALOG)?;
         if catalog["otherClients"] != 0 {
             return Err("Cannot fence the source: database clients are still connected. Stop them before retrying.".into());
         }
+        catalog["rowDigests"] = Docker.row_digests(&db_id, database, &catalog["tables"])?;
         let recovery = RecoveryKey::generate();
         let master = custody::MasterKey::generate();
         // Full environment retains both keyrings, retired key ordering and session/signing config.

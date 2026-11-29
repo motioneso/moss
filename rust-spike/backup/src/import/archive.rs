@@ -218,6 +218,23 @@ impl Scan {
         {
             return Err(Error::Unsupported);
         }
+        if !manifest["catalog"]["rowDigests"].is_object()
+            || manifest["catalog"]["databaseBytes"].as_u64().is_none()
+        {
+            return Err(Error::Unsupported);
+        }
+        let required = bytes
+            .checked_mul(2)
+            .and_then(|n| {
+                manifest["catalog"]["databaseBytes"]
+                    .as_u64()?
+                    .checked_mul(3)?
+                    .checked_add(n)
+            })
+            .ok_or(Error::Capacity)?;
+        if required > plan.capacity_bytes {
+            return Err(Error::Capacity);
+        }
         let mut mapped = BTreeMap::new();
         for original in files.keys() {
             let target = plan.place(original, &manifest)?;
