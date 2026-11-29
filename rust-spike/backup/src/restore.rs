@@ -92,6 +92,13 @@ fn check_chunks(
     Ok(())
 }
 
+/// Authenticate all bytes without writing a staging root or saving any key.
+pub fn check(path: &Path, words: &[String]) -> Result<(), Failure> {
+    let mut input = BufReader::new(File::open(path).map_err(|_| Failure::Damaged)?);
+    let (header, master) = open(&mut input, words)?;
+    check_chunks(&mut input, &header, &master)
+}
+
 /// Restores a new generation. `prepare` binds machine-specific settings in staging, before
 /// publication. It must never start the app or workers. Existing destinations are refused,
 /// so callers can retain the working generation and switch their selected instance afterwards.

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Backups · Moss</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/backup-screen.css" />
+    <script src="/boot-theme.js"></script>
+    <script src="/backup-screen.js" defer></script>
+  </head>
+  <body>
+    <main class="backup-page">
+      <header class="backup-head">
+        <div><p class="jds-eyebrow">Moss · Settings / Backups</p><h1>Backups</h1></div>
+        <button class="jds-btn jds-btn--primary" id="back-up" type="button">Back up now</button>
+      </header>
+      <p id="status" role="status" aria-live="polite">Reading backups…</p>
+      <div id="retry" hidden><button class="jds-btn jds-btn--primary" id="retry-button" type="button">Retry</button></div>
+      <div class="backup-split">
+        <section aria-labelledby="list-title">
+          <div class="backup-head"><h2 id="list-title">Backups</h2><span class="backup-meta">Newest first</span></div>
+          <div id="backups"></div>
+        </section>
+        <section aria-labelledby="settings-title">
+          <h2 id="settings-title">Settings</h2>
+          <div class="backup-row"><div><strong>Folder</strong><p class="backup-meta" id="folder">—</p></div><button class="jds-btn jds-btn--secondary jds-btn--sm" id="change-folder" type="button">Change</button></div>
+          <div class="backup-row"><label for="schedule">Schedule</label><select class="jds-select" id="schedule" disabled><option value="3">Daily at 03:00</option><option value="23">Daily at 23:00</option><option value="off">Off</option></select></div>
+          <div class="backup-row"><div><strong>Keep</strong><p class="backup-meta">7 daily, 4 weekly</p></div></div>
+          <div class="backup-row"><div><strong>Recovery key</strong><p class="backup-meta">Desktop app only</p></div></div>
+        </section>
+      </div>
+      <section id="progress" hidden aria-labelledby="progress-title">
+        <h2 id="progress-title">Restoring</h2>
+        <ol id="restore-steps"><li>Checked the backup</li><li>Restoring a new copy</li><li>Checking the copy</li><li>Switching over</li></ol>
+      </section>
+      <section id="done" hidden><h2>Done</h2><p id="restored" role="status"></p><a class="jds-btn jds-btn--primary" href="/today">Open Moss</a></section>
+      <dialog class="jds-dialog" id="restore-dialog" aria-labelledby="restore-title">
+        <form id="restore-form">
+          <div class="jds-dialog__head"><div class="jds-dialog__heading"><h2 class="jds-dialog__title" id="restore-title"></h2></div></div>
+          <div class="jds-dialog__body backup-form"><p id="restore-warning"></p><label for="words">Recovery key</label><textarea class="jds-textarea" id="words" aria-label="Recovery key words" autocomplete="off" autocapitalize="none" spellcheck="false" rows="4"></textarea></div>
+          <div class="jds-dialog__foot"><button class="jds-btn jds-btn--quiet" id="restore-cancel" type="button">Cancel</button><button class="jds-btn jds-btn--primary" type="submit">Restore</button></div>
+        </form>
+      </dialog>
+      <dialog class="jds-dialog" id="folder-dialog" aria-labelledby="folder-title">
+        <form id="folder-form"><div class="jds-dialog__head"><h2 class="jds-dialog__title" id="folder-title">Folder</h2></div><div class="jds-dialog__body backup-form"><label for="folder-input">Folder</label><input class="jds-input" id="folder-input" required /></div><div class="jds-dialog__foot"><button class="jds-btn jds-btn--quiet" id="folder-cancel" type="button">Cancel</button><button class="jds-btn jds-btn--primary" type="submit">Change</button></div></form>
+      </dialog>
+    </main>
+  </body>
+</html>

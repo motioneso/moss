@@ -21,6 +21,7 @@ pub struct Entry {
     pub verified: bool,
     pub verified_at: Option<u64>,
     pub pinned: bool,
+    pub verify_failed: bool,
 }
 
 impl Entry {
@@ -34,6 +35,7 @@ impl Entry {
             "verified": self.verified,
             "verifiedAt": self.verified_at,
             "pinned": self.pinned,
+            "verifyFailed": self.verify_failed,
         })
     }
 
@@ -50,12 +52,13 @@ impl Entry {
             verified: value["verified"].as_bool()?,
             verified_at: value["verifiedAt"].as_u64(),
             pinned: value["pinned"].as_bool()?,
+            verify_failed: value["verifyFailed"].as_bool().unwrap_or(false),
         })
     }
 }
 
-pub fn archive_path(instance: &Path, id: &str) -> PathBuf {
-    backups_dir(instance).join(format!("{id}{ARCHIVE_SUFFIX}"))
+pub fn archive_path(instance: &Path, id: &str) -> Result<PathBuf, String> {
+    Ok(backups_dir(instance)?.join(format!("{id}{ARCHIVE_SUFFIX}")))
 }
 
 fn read(path: &Path) -> Result<Vec<Entry>, String> {
@@ -94,7 +97,7 @@ pub fn update<T>(
     instance: &Path,
     change: impl FnOnce(&mut Vec<Entry>) -> Result<T, String>,
 ) -> Result<T, String> {
-    let dir = backups_dir(instance);
+    let dir = backups_dir(instance)?;
     create_private_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -143,6 +146,7 @@ pub fn set_verified(instance: &Path, id: &str, verified: bool) -> Result<(), Str
     update(instance, |entries| {
         if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
             entry.verified = verified;
+            entry.verify_failed = !verified;
             entry.verified_at = verified.then(crate::now_seconds);
         }
         Ok(())
@@ -164,7 +168,7 @@ pub fn prune(instance: &Path) -> Result<Vec<String>, String> {
         let keep = crate::retention::keep(&candidates);
         let mut removed = Vec::new();
         for entry in entries.iter().filter(|e| !keep.contains(&e.id)) {
-            match std::fs::remove_file(archive_path(instance, &entry.id)) {
+            match std::fs::remove_file(archive_path(instance, &entry.id)?) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(format!("delete backup {}: {error}", entry.id)),

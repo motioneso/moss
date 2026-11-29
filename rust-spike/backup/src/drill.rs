@@ -137,7 +137,7 @@ fn drill(
     progress: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<Report, String> {
     progress("restore-archive-intent")?;
-    let path = ledger::archive_path(instance, &entry.id);
+    let path = ledger::archive_path(instance, &entry.id)?;
     let open = || std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()));
     let (size, sha256) =
         archive::copy_hashed(&mut open()?, &mut io::sink()).map_err(|e| e.to_string())?;

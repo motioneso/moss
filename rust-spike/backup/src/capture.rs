@@ -110,7 +110,7 @@ pub fn backup(instance: &Path, bundle: &Bundle, pause: Option<&Path>) -> Result<
         .ok_or("the database is not running")?;
     let password = secrets::existing(&layout, SUPERUSER)?;
 
-    let dir = crate::backups_dir(&instance);
+    let dir = crate::backups_dir(&instance)?;
     crate::create_private_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let created_at = crate::now_seconds();
     let id = crate::new_backup_id(created_at);
@@ -159,7 +159,7 @@ pub fn backup(instance: &Path, bundle: &Bundle, pause: Option<&Path>) -> Result<
             return Err(error);
         }
     };
-    let path = ledger::archive_path(&instance, &id);
+    let path = ledger::archive_path(&instance, &id)?;
     std::fs::rename(&partial, &path).map_err(|e| format!("{}: {e}", path.display()))?;
     ledger::update(&instance, |entries| {
         entries.push(ledger::Entry {
@@ -170,6 +170,7 @@ pub fn backup(instance: &Path, bundle: &Bundle, pause: Option<&Path>) -> Result<
             verified: false,
             verified_at: None,
             pinned: false,
+            verify_failed: false,
         });
         Ok(())
     })?;

@@ -371,7 +371,7 @@ fn scan(args: &[String]) -> Result<Value, String> {
     encodings(&mut needles, master.bytes());
     let mut archives = 0;
     for entry in ledger::list(&instance)? {
-        let path = ledger::archive_path(&instance, &entry.id);
+        let path = ledger::archive_path(&instance, &entry.id)?;
         let mut input =
             std::io::BufReader::new(std::fs::File::open(&path).map_err(|e| e.to_string())?);
         let header = archive::read_header(&mut input)?;
@@ -419,7 +419,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
         for back in (0..days).rev() {
             let created_at = now - back * 86_400;
             let id = moss_backup::new_backup_id(created_at);
-            let path = ledger::archive_path(&instance, &id);
+            let path = ledger::archive_path(&instance, &id)?;
             std::fs::write(&path, id.as_bytes()).map_err(|e| e.to_string())?;
             entries.push(ledger::Entry {
                 id: id.clone(),
@@ -429,6 +429,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
                 verified: verified.contains(&back),
                 verified_at: verified.contains(&back).then_some(created_at),
                 pinned: pins.contains(&back),
+                verify_failed: false,
             });
             made.push(json!({ "id": id, "daysBack": back }));
         }
@@ -442,7 +443,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
 fn rehash(args: &[String]) -> Result<Value, String> {
     let instance = PathBuf::from(required(args, "--instance")?);
     let id = required(args, "--id")?;
-    let bytes = std::fs::read(ledger::archive_path(&instance, &id)).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(ledger::archive_path(&instance, &id)?).map_err(|e| e.to_string())?;
     ledger::update(&instance, |entries| {
         let entry = entries
             .iter_mut()
