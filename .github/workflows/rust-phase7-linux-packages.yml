@@ -1,0 +1,33 @@
+name: Rust phase7_linux_packages
+on:
+  pull_request:
+    paths:
+      - "rust-spike/shell/**"
+      - "rust-spike/network/**"
+      - "rust-spike/bundled-db/**"
+      - "packages/shared/src/app-map-desktop.ts"
+      - ".github/workflows/rust-phase7-linux-packages.yml"
+      - "package.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  package_contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Package input, selector and installer policy checks (not GUI proof)
+        run: python -m unittest discover -s rust-spike/shell/linux-packages -p test_packages.py -v

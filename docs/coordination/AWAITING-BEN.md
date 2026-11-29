@@ -75,22 +75,13 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
-### JS-443: Linux packaging tools in disposable CI
+### JS-443: Linux packaging tools — resolved 2026-11-29
 
-Part 13 requires unsigned RPM and AppImage artifacts. The box-wide tool-install rule requires
-approval before adding third-party tools; the phase 7 plan explicitly says packaging tools
-must be raised rather than silently installed. No approval was found in the plan, relevant
-Hindsight results or the Moss vault.
-
-Recommendation: approve Fedora's `rpm-build` and upstream AppImage build tooling in disposable
-CI only. Do not install them on this box. Pin downloaded AppImage inputs by digest before use.
-Alternatively, provide an existing approved toolchain. The task's question card requests this
-decision. The Ranger hold still prohibits local builds, checks, tests and browser runs.
-
-Implementation is not ready: only bounded source inspection and a scratch builder draft have
-been done. The existing version installer can seed side-by-side user programs, but WebKit's
-fixed helper paths need explicit AppImage qualification. Ubuntu/Fedora graphical install,
-start, uninstall and reinstall proof is still required; no VM proof has been run.
+The Moss Assistant (t6n) confirmed Ben's 2026-11-16 ruling that free tools and libraries may
+be installed. For this task, Fedora `rpm-build` and upstream AppImage tooling are approved
+in disposable CI only. Pin downloaded AppImage inputs by digest; install nothing on this box.
+The Ranger hold still prohibits local builds, checks, tests and browser runs. Ubuntu/Fedora
+graphical package qualification remains required before ready.
 
 ### JS-441: updating every local instance — resolved 2026-11-28
 
