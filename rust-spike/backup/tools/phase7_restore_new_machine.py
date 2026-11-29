@@ -316,20 +316,24 @@ class RestoreRunner(Runner):
             def refused(program):
                 result = subprocess.run([program, service], env=self.target_env,
                                         text=True, capture_output=True, timeout=30)
-                expect(result.returncode == 0 and result.stdout.strip() == "unrelated program refused",
-                       "macOS restored key refuses an unrelated program")
-            refused(probe)
+                return result.returncode == 0 and result.stdout.strip() == "unrelated program refused"
+            unrelated_denied = refused(probe)
             # Same path, different code: a path-only grant would let this replacement read.
             database = self.install / "moss-db"
             saved = self.install / "moss-db.saved"
             database.rename(saved)
             try:
                 shutil.copy2(probe, database)
-                refused(database)
-                expect(True, "macOS Keychain refuses replacement code at the database path")
+                replacement_denied = refused(database)
             finally:
                 database.unlink(missing_ok=True)
                 saved.rename(database)
+            print("macOS Keychain refusal results: " + json.dumps({
+                "unrelated_program": unrelated_denied,
+                "replacement_at_database_path": replacement_denied,
+            }), flush=True)
+            expect(unrelated_denied and replacement_denied,
+                   "macOS restored key refuses unrelated and replacement programs")
         # The real target database and server have already read through target OS custody.
         # Inspect its rows using the source fixture's known credentials, without granting
         # this unrelated inspection executable access to the target Keychain.

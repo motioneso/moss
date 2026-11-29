@@ -41,7 +41,7 @@ def main():
         CONTROLS["unrelated-keychain-program"] = (
             '["moss-db", "moss-server"]',
             '["moss-db", "moss-server", "keychain-access-probe"]',
-            "macOS restored key refuses an unrelated program",
+            "macOS restored key refuses unrelated and replacement programs",
         )
     try:
         for name, (before, after, assertion) in CONTROLS.items():
