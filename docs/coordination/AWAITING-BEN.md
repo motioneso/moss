@@ -75,6 +75,14 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
+### JS-439: macOS custody repair — resolved 2026-11-28
+
+Ben chose option 1: repair macOS key custody inside JS-439 (PR #4516). Give the database
+program Keychain access while retaining the binding to the intended Moss program, then
+prove the complete restore on macOS. This repair is authorized in this task; do not defer
+it to a prerequisite task or loosen the intended-program restriction. Native verification
+and review remain required before ready.
+
 No open Outlook calendar decision. Ben approved the
 [calendar-first design](../superpowers/specs/2026-10-21-outlook-browser-calendar-sync.md)
 on 2026-10-21. Implementation and isolated-dev verification are authorized;

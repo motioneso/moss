@@ -7,6 +7,7 @@ pub mod drill;
 pub mod docker;
 pub mod fence;
 pub mod ledger;
+pub mod restore;
 pub mod retention;
 
 use std::path::{Path, PathBuf};
