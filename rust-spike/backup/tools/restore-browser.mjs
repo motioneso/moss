@@ -82,7 +82,15 @@ try {
   await shot("done");
   const roots = (await listing()).filter((name) => name.startsWith("restored-"));
   assert.equal(roots.length, 1, "only one complete instance was published");
+  const opened = page.waitForResponse(
+    (response) =>
+      response.url() === `${config.origin}/action` &&
+      response.request().method() === "POST" &&
+      response.request().postDataJSON()?.do === "restore-open"
+  );
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const handoff = await opened;
+  assert.equal(handoff.status(), 200, "the restored server starts for sign-in");
   await page.getByLabel("Email", { exact: true }).fill(config.email);
   console.log("ok: opened the restored server's real sign-in page");
   try {

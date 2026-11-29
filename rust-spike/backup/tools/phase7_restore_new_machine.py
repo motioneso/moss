@@ -240,6 +240,28 @@ class RestoreRunner(Runner):
                 print("restore milestones: " + json.dumps([line for line in trace.read_text().splitlines()
                                                           if line in milestones]), flush=True)
             print("failed target listing: " + json.dumps(sorted(p.name for p in (self.data / "servers").iterdir())), flush=True)
+            for root in self.data.glob("servers/restored-*"):
+                files = ("database.log", "server.log", "running.json")
+                print("handoff startup files: " + json.dumps({name: (root / name).exists() for name in files}), flush=True)
+                # Classify known failures without exposing database/server log values.
+                patterns = {
+                    "migration-error": "migrations:",
+                    "credential-read-error": "password for ",
+                    "keystore-error": "app_keystore_",
+                    "access-denied": "os error 5",
+                    "missing-file": "os error 2",
+                    "invalid-folder": "not a real folder",
+                    "authentication-error": "password authentication failed",
+                    "address-in-use": "address already in use",
+                    "windows-address-in-use": "os error 10048",
+                }
+                for name in files[:2]:
+                    if (root / name).exists():
+                        with (root / name).open("r", errors="replace") as log:
+                            text = log.read(64 * 1024).lower()
+                        print("handoff " + name + " categories: " + json.dumps([
+                            label for label, pattern in patterns.items() if pattern in text
+                        ]), flush=True)
             # Browser exceptions contain selectors and assertions, never typed values.
             print(result.stderr[-5000:], file=sys.stderr)
             fail("real first-run Restore browser journey")
