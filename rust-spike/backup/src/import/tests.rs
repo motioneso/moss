@@ -149,6 +149,42 @@ fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
 }
 
 #[test]
+fn native_custody_requires_preserved_source_keys_even_without_envelopes() {
+    let keys = [
+        "JARVIS_CONNECTOR_SECRET_KEY",
+        "JARVIS_AI_SECRET_KEY",
+        "BETTER_AUTH_SECRET",
+    ];
+    let environment: Vec<String> = keys
+        .iter()
+        .map(|key| format!("{key}={}", hex::encode(rand::random::<[u8; 32]>())))
+        .collect();
+    let bundle = |environment: Vec<String>| json!({"containers":[{"environment":environment}]});
+    let payload = credentials::native_payload(&bundle(environment.clone())).unwrap();
+    for (index, field) in ["connector_key", "ai_key", "auth_secret"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            payload[*field],
+            environment[index].split_once('=').unwrap().1
+        );
+        let mut missing = environment.clone();
+        missing.remove(index);
+        assert!(matches!(
+            credentials::native_payload(&bundle(missing)),
+            Err(Error::Credentials)
+        ));
+        let mut empty = environment.clone();
+        empty[index] = format!("{}=", keys[index]);
+        assert!(matches!(
+            credentials::native_payload(&bundle(empty)),
+            Err(Error::Credentials)
+        ));
+    }
+}
+
+#[test]
 fn credentials_require_retired_and_nested_family_keys() {
     use portability::secrets::{resolve_keyring, seal_family_setting, JsonSecretCipher};
     let current = hex::encode(rand::random::<[u8; 32]>());

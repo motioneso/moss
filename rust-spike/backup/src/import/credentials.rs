@@ -33,7 +33,7 @@ pub(super) fn environments(bundle: &Value) -> Result<Vec<Env>, Error> {
 
 pub(super) fn native_payload(bundle: &Value) -> Result<Value, Error> {
     let all = environments(bundle)?;
-    let value = |key: &str, default: &str| -> Result<String, Error> {
+    let value = |key: &str| -> Result<Option<String>, Error> {
         let mut found = None;
         for env in &all {
             if let Some(next) = resolve_moss_env(env, key) {
@@ -43,22 +43,14 @@ pub(super) fn native_payload(bundle: &Value) -> Result<Value, Error> {
                 found = Some(next.to_owned());
             }
         }
-        Ok(found.unwrap_or_else(|| default.to_owned()))
+        Ok(found.filter(|value: &String| !value.is_empty()))
     };
-    let connector = value(
-        "JARVIS_CONNECTOR_SECRET_KEY",
-        "jarv1s-development-connector-secret",
-    )?;
-    let ai = value("JARVIS_AI_SECRET_KEY", "jarv1s-development-ai-secret")?;
-    let auth = value("JARVIS_AUTH_SECRET", "")?;
-    let auth = if auth.is_empty() {
-        value("BETTER_AUTH_SECRET", "")?
-    } else {
-        auth
+    let connector = value("JARVIS_CONNECTOR_SECRET_KEY")?.ok_or(Error::Credentials)?;
+    let ai = value("JARVIS_AI_SECRET_KEY")?.ok_or(Error::Credentials)?;
+    let auth = match value("JARVIS_AUTH_SECRET")? {
+        Some(auth) => auth,
+        None => value("BETTER_AUTH_SECRET")?.ok_or(Error::Credentials)?,
     };
-    if auth.is_empty() {
-        return Err(Error::Credentials);
-    }
     Ok(
         json!({"docker_originals":bundle,"connector_key":connector,"ai_key":ai,
         "module_connector_key":connector,"module_ai_key":ai,"auth_secret":auth,"database_secrets":{},

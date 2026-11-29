@@ -41,9 +41,31 @@ def main():
     parser.add_argument("--postgres", required=True)
     parser.add_argument("--scratch", required=True, type=Path)
     args = parser.parse_args()
+    credentials = ROOT / "src/import/credentials.rs"
     originals = {path: path.read_bytes() for _, path, *_ in CONTROLS}
+    originals[credentials] = credentials.read_bytes()
     failed = []
     try:
+        # This contract must reject missing source keys even when no saved envelope needs one.
+        before = 'value("JARVIS_CONNECTOR_SECRET_KEY")?.ok_or(Error::Credentials)?'
+        after = 'value("JARVIS_CONNECTOR_SECRET_KEY")?.unwrap_or_default()'
+        pristine = originals[credentials].decode()
+        if pristine.count(before) != 1:
+            raise AssertionError("missing-key control patch no longer matches")
+        credentials.write_bytes(pristine.replace(before, after).encode())
+        try:
+            result = subprocess.run([
+                "cargo", "+1.95.0", "test", "--locked", "--manifest-path", str(ROOT.parent / "Cargo.toml"),
+                "-p", "moss-backup", "--lib", "native_custody_requires_preserved_source_keys_even_without_envelopes",
+                "--", "--test-threads=1"], capture_output=True, text=True, timeout=1800)
+        finally:
+            credentials.write_bytes(originals[credentials])
+        expected = "test import::tests::native_custody_requires_preserved_source_keys_even_without_envelopes ... FAILED"
+        if result.returncode != 101 or expected not in result.stdout.splitlines():
+            print("\n".join((result.stdout + result.stderr).splitlines()[-20:]), flush=True)
+            failed.append("missing-source-key")
+        else:
+            print("ok: missing-source-key failed its own assertion", flush=True)
         for name, path, before, after, assertion in CONTROLS:
             pristine = originals[path].decode()
             if pristine.count(before) != 1:
