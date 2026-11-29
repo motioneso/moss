@@ -156,8 +156,16 @@ class Runner:
         (self.programs / 'current').write_text('7.0.0')
         command([self.bin / 'examples' / ('instance-fixture' + EXE), old, self.instance, self.args.port])
         # Set up the real headless key-file route before the first server start.
-        self.database = self.spawn([old / ('moss-db' + EXE), 'up', '--root', self.instance / 'database', '--pg', old / 'postgres', '--repo', old / 'schema'])
+        database_command = [old / ('moss-db' + EXE), 'up', '--root', self.instance / 'database', '--pg', old / 'postgres', '--repo', old / 'schema']
+        if os.name == 'nt':
+            # The real launcher saved this port in every database credential URL.
+            fixed_port = int((self.instance / 'database.port').read_text().strip())
+            database_command += ['--port-range', f'{fixed_port}-{fixed_port}']
+        self.database = self.spawn(database_command)
         wait_until(lambda: self.db_ready(), 'N database ready', self.database)
+        if os.name == 'nt':
+            status = json.loads(command([self.tool('moss-db'), 'status', '--root', self.instance / 'database']))
+            expect(status['endpoint']['port'] == fixed_port, 'Windows database reuses its saved credential port')
         key = self.root / 'keys/master.key'
         key.parent.mkdir()
         command([self.tool('key-custody'), 'setup-headless', '--root', self.instance, '--key-file', key, '--mode', 'missing'], input='SAVED\n')
