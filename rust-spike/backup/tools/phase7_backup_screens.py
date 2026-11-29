@@ -87,7 +87,7 @@ class BackupScreensRunner(RestoreRunner):
         # Browser failure output is a fixed checkpoint, never a selector, typed value or response.
         print(result.stdout, end='', flush=True)
         expect(result.returncode == 0, 'real desktop and phone backup screen journey')
-        if self.args.probe == 'rollback':
+        if self.args.probe in ('worker', 'rollback'):
             self.json('backup-fixture', 'restored', '--instance', self.instance,
                       '--marker', marker, '--sha256', planted['sha256'])
             expect((self.instance / 'vault/after-backup.txt').exists(),
@@ -120,7 +120,7 @@ def main():
     parser.add_argument('--scratch', default=str(target.parent / 'backup-screens-proof'))
     parser.add_argument('--proof', default=str(target.parent / 'backup-screenshots'))
     parser.add_argument('--no-build', action='store_true')
-    parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'rollback'])
+    parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'worker', 'rollback'])
     args = parser.parse_args()
     if not args.postgres:
         fail('--postgres must name the pinned database bundle')

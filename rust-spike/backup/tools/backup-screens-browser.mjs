@@ -404,9 +404,14 @@ try {
     path: path.join(config.proof, "restore-progress-desktop.png"),
     fullPage: true
   });
-  if (config.probe === "rollback") {
-    checkpoint = "failed restore returns to source";
-    await page.locator('[data-code="app_restore_failed"]').waitFor({ timeout: 600_000 });
+  if (config.probe === "rollback" || config.probe === "worker") {
+    checkpoint =
+      config.probe === "worker"
+        ? "worker failure returns to source"
+        : "failed restore returns to source";
+    await page
+      .locator('[data-code="app_restore_failed"]')
+      .waitFor({ timeout: config.probe === "worker" ? 30_000 : 600_000 });
     assert.ok(
       (await listing()).operation.code === "app_restore_failed",
       "failed restore returns to original authenticated server"

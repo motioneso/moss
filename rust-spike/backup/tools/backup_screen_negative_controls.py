@@ -59,6 +59,33 @@ def main():
         marker = '    boundary("source-stopped")?;'
         SOURCE_RESTORE = REPO / 'rust-spike/shell/app/src/backup_restore.rs'
         restore_original = SOURCE_RESTORE.read_text()
+        dispatch = '.and_then(|input| run(&instance, input));'
+        reaper = '''        if !child.wait().is_ok_and(|status| status.success()) {
+            failed(&owner);
+        }'''
+        if restore_original.count(dispatch) != 1 or restore_original.count(reaper) != 1:
+            raise AssertionError('worker-dispatch fault no longer matches')
+        # The actual child process reads its input, then exits before entering restore.
+        # First reproduce the stuck
+        # progress state without its reaper protection, then require the same fault to recover.
+        for protected in (False, True):
+            fault = restore_original.replace(dispatch, '.and_then(|_input: Value| -> Result<(), String> { std::process::exit(1) });')
+            if not protected:
+                fault = fault.replace(reaper, '        let _ = child.wait();')
+            SOURCE_RESTORE.write_text(fault)
+            try:
+                build_server()
+                result = subprocess.run([sys.executable, str(HERE / 'phase7_backup_screens.py'),
+                                         '--no-build', '--probe', 'worker', *sys.argv[1:]],
+                                        text=True, capture_output=True, timeout=2400)
+                print(f'worker-dispatch fault, protection {protected}: exact runner exit {result.returncode}', flush=True)
+                if protected:
+                    if result.returncode != 0 or 'phase7_backup_screens probe PASS' not in result.stdout:
+                        raise AssertionError('worker-dispatch fault did not report failure on the original server')
+                elif result.returncode != 1 or 'FAIL: phase7_backup_screens checkpoint: worker failure returns to source' not in result.stdout:
+                    raise AssertionError('unprotected worker-dispatch fault did not reproduce stuck progress')
+            finally:
+                SOURCE_RESTORE.write_text(restore_original)
         if restore_original.count(marker) != 1:
             raise AssertionError('restore fault marker no longer matches')
         SOURCE_RESTORE.write_text(restore_original.replace(marker, marker + '\n    return Err(FAILED.into()); // fixture failure after source drain'))

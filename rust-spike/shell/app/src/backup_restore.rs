@@ -28,13 +28,16 @@ pub fn status(instance: &Path) -> Option<Value> {
         json!({"step":v["step"],"createdAt":v["createdAt"]})
     })
 }
+fn failed(instance: &Path) {
+    let _ = private_write(
+        &instance.join(STATUS),
+        json!({"code":FAILED}).to_string().as_bytes(),
+    );
+}
 pub fn recover_status(instance: &Path) {
     if status(instance).is_some_and(|v| v["step"] != "done" && !v["code"].is_string()) {
         if let Ok(_lock) = crate::backups::operation_lock(instance) {
-            let _ = private_write(
-                &instance.join(STATUS),
-                json!({"code":FAILED}).to_string().as_bytes(),
-            );
+            failed(instance);
         }
     }
 }
@@ -84,22 +87,27 @@ pub fn start(instance: &Path, id: &str, words: &str) -> Result<Value, &'static s
         command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
     record(instance, "archive-checked", entry.created_at).map_err(|_| FAILED)?;
-    let mut child = command.spawn().map_err(|_| FAILED)?;
+    let mut child = command.spawn().map_err(|_| {
+        failed(instance);
+        FAILED
+    })?;
     let input = json!({"id":id,"words":words});
-    if child
+    if !child
         .stdin
         .take()
-        .ok_or(FAILED)?
-        .write_all(input.to_string().as_bytes())
-        .is_err()
+        .is_some_and(|mut stdin| stdin.write_all(input.to_string().as_bytes()).is_ok())
     {
         let _ = child.kill();
         let _ = child.wait();
+        failed(instance);
         return Err(FAILED);
     }
     // Reap without keeping the request or server lifetime alive.
+    let owner = instance.to_path_buf();
     std::thread::spawn(move || {
-        let _ = child.wait();
+        if !child.wait().is_ok_and(|status| status.success()) {
+            failed(&owner);
+        }
     });
     Ok(json!({"step":"archive-checked","createdAt":entry.created_at}))
 }
@@ -464,10 +472,7 @@ pub fn worker(instance: PathBuf) -> bool {
         .and_then(|_| serde_json::from_str(&input).map_err(|_| FAILED.to_string()))
         .and_then(|input| run(&instance, input));
     if result.is_err() && instance.is_dir() {
-        let _ = private_write(
-            &instance.join(STATUS),
-            json!({"code":FAILED}).to_string().as_bytes(),
-        );
+        failed(&instance);
     }
     result.is_ok()
 }
