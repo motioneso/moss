@@ -1,4 +1,5 @@
 // Real M5 screen journey. Uses generated records and archive bytes, never intercepted replies.
+/* global document, innerWidth */
 import { chromium } from "@playwright/test";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
@@ -9,7 +10,6 @@ import { setTimeout as delay } from "node:timers/promises";
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const config = JSON.parse(input);
-input = "";
 let checkpoint = "start";
 const browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
 let locked = false;

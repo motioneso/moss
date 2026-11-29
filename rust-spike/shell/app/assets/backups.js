@@ -1,4 +1,4 @@
-/* global document, window, fetch, location */
+/* global document, window, location */
 "use strict";
 const byId = (id) => document.getElementById(id);
 const status = byId("status");
