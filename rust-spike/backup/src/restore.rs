@@ -217,8 +217,13 @@ pub fn restore(
             .map_err(|_| Failure::Restore)?;
         // Close staging files before publishing the directory on Windows.
         drop(out);
-        fs::remove_dir_all(stage.join("database/secrets")).map_err(|_| Failure::Restore)?;
-        crate::create_private_dir(&stage.join("database/secrets")).map_err(|_| Failure::Restore)?;
+        // Keep the canonical database directories: recreating `secrets` with an inherited
+        // Windows DACL makes the next supervisor reject the otherwise restored layout.
+        for entry in fs::read_dir(stage.join("database/secrets")).map_err(|_| Failure::Restore)? {
+            fs::remove_file(entry.map_err(|_| Failure::Restore)?.path())
+                .map_err(|_| Failure::Restore)?;
+        }
+        bundled_db::layout::Layout::open(&stage.join("database")).map_err(|_| Failure::Restore)?;
         event("key-saving");
         os_store
             .store_master(&service, &master)
