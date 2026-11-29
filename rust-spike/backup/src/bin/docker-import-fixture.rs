@@ -225,11 +225,13 @@ fn private_store() -> Box<dyn OsKeyStore + Send> {
 }
 fn connect(destination: &Path) -> Result<postgres::Client, String> {
     let layout = Layout::open(&destination.join("database")).map_err(|_| "layout")?;
-    let state = cluster::read_state(&layout)?;
+    let state = cluster::read_state(&layout).map_err(|_| "worker database state")?;
     let endpoint =
         cluster::Endpoint::from_json(&state["endpoint"], &layout.run).ok_or("endpoint")?;
-    let password = secrets::existing(&layout, SUPERUSER)?;
-    endpoint.connect(SUPERUSER, &password, APP_DATABASE)
+    let password = secrets::existing(&layout, SUPERUSER).map_err(|_| "worker credential")?;
+    endpoint
+        .connect(SUPERUSER, &password, APP_DATABASE)
+        .map_err(|_| "worker connection".into())
 }
 
 fn worker(destination: &Path) -> Result<(), String> {
@@ -291,12 +293,13 @@ fn approve(destination: &Path) -> Result<(), String> {
             }
         },
         |_| {
+            eprintln!("approval reached worker startup");
             let mut child = Command::new(std::env::current_exe().map_err(|_| "worker executable")?)
                 .arg("worker")
                 .arg(destination)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
+                .stderr(Stdio::inherit())
                 .spawn()
                 .map_err(|_| "worker spawn")?;
             let until = Instant::now() + Duration::from_secs(30);
@@ -305,6 +308,7 @@ fn approve(destination: &Path) -> Result<(), String> {
                 {
                     let _ = child.kill();
                     let _ = child.wait();
+                    eprintln!("worker did not acknowledge readiness");
                     return Err("worker readiness".into());
                 }
                 std::thread::sleep(Duration::from_millis(50));
@@ -552,8 +556,10 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                 && portability::update_fence::consumer(&destination).is_err(),
             "leaving without approval starts no worker and refuses direct consumers",
         )?;
+        // Publication changes the socket-directory hash for long roots. Recreate the
+        // final layout as the supervisor does, rather than assuming staging's run path.
         let layout =
-            Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+            Layout::create(&destination.join("database")).map_err(|_| "destination layout")?;
         let _lock = cluster::lock(&layout)?;
         let listen = if cfg!(unix) {
             Listen::SocketOnly
@@ -639,7 +645,7 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                         .arg(&destination)
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
-                        .stderr(Stdio::null())
+                        .stderr(Stdio::inherit())
                         .spawn()
                         .map_err(|_| "approval child")?,
                 );
