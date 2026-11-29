@@ -23,7 +23,11 @@ impl Journal {
         // A barrier only: CI kills the process externally at the durable boundary.
         if std::env::var("MOSS_UPDATE_PAUSE_STEP").as_deref() == Ok(step) {
             if let Some(marker) = std::env::var_os("MOSS_UPDATE_PAUSE_FILE") {
-                moss_backup::test_pause(Path::new(&marker), step).map_err(anyhow::Error::msg)?;
+                moss_backup::test_pause(
+                    Path::new(&marker),
+                    &serde_json::to_string(&json!({"step":step,"pid":std::process::id()}))?,
+                )
+                .map_err(anyhow::Error::msg)?;
             }
         }
         Ok(())

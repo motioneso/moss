@@ -21,7 +21,8 @@ try {
 
     $rustupHome = (& rustup show home).Trim()
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $rustupHome)) { throw 'Could not resolve the rustup home' }
-    $cargoHome = Join-Path $env:USERPROFILE '.cargo'
+    $cargoHome = $env:CARGO_HOME
+    if (-not $cargoHome) { throw 'Set a task-owned CARGO_HOME' }
     New-Item -ItemType Directory -Force $env:CARGO_TARGET_DIR | Out-Null
     foreach ($path in @($work, $Repo, $Postgres, $env:CARGO_TARGET_DIR, $rustupHome, $cargoHome)) {
         & icacls $path /grant ('*' + $user.SID.Value + ':(OI)(CI)M') /Q
@@ -51,7 +52,9 @@ exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $launcher
     $steps = @(
         @{ name = 'runner'; args = @((Join-Path $tools 'phase7_update_switch.py'), '--postgres', $Postgres, '--scratch', (Join-Path $work 'proof')); expect = 'phase7_update_switch PASS' },
-        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' }
+        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' },
+        @{ name = 'rollback'; args = @((Join-Path $tools 'phase7_update_rollback.py'), '--no-build', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback')); expect = 'phase7_update_rollback PASS' },
+        @{ name = 'rollback-controls'; args = @((Join-Path $tools 'rollback_negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback-negative')); expect = 'update rollback negative controls PASS' }
     )
     foreach ($step in $steps) {
         $out = Join-Path $work "$($step.name).out"

@@ -24,12 +24,15 @@ pub fn publish(programs: &Path, journal: &Path) -> Result<()> {
         !programs.join(POINTER).exists(),
         "Recover the pending update first"
     );
+    let pending = programs.join("update-pending.next");
+    journal::remove(&pending)?;
     journal::write_new(
-        &programs.join(POINTER),
+        &pending,
         &serde_json::to_vec(&json!({
             "journal":journal,"updater":std::env::current_exe()?.canonicalize()?
         }))?,
-    )
+    )?;
+    journal::rename(&pending, &programs.join(POINTER))
 }
 pub fn clear(programs: &Path) -> Result<()> {
     journal::remove(&programs.join(POINTER))

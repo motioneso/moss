@@ -25,6 +25,17 @@ fn run() -> Result<()> {
         )?;
         return Ok(());
     }
+    if args[0] == "clean" {
+        let layout = Layout::open(&instance.join("database"))?;
+        let _lock = cluster::lock(&layout).map_err(anyhow::Error::msg)?;
+        cluster::clear_leftovers(&layout).map_err(anyhow::Error::msg)?;
+        return Ok(());
+    }
+    let _consumer = if args[0] == "outbound" {
+        Some(portability::update_fence::consumer(instance)?)
+    } else {
+        None
+    };
     let layout = Layout::open(&instance.join("database"))?;
     let state = cluster::read_state(&layout).map_err(anyhow::Error::msg)?;
     let endpoint = Endpoint::from_json(&state["endpoint"], &layout.run).context("not running")?;
@@ -37,7 +48,36 @@ fn run() -> Result<()> {
             let version: i64 = db.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
             println!("{version}");
         }
-        "verify" => {
+        "outbound" => {
+            // A real fixture worker commits its claim before sending the HTTP action. The old
+            // snapshot still has the queued job, so an unsafe rollback would send it again.
+            let rows = db.query(
+                "UPDATE backup_proof.jobs SET state='sent' WHERE state='queued' RETURNING id",
+                &[],
+            )?;
+            if !rows.is_empty() {
+                use std::io::{Read, Write};
+                let host = args.get(2).context("canary endpoint")?;
+                let mut socket = std::net::TcpStream::connect(host)?;
+                socket.set_read_timeout(Some(std::time::Duration::from_secs(240)))?;
+                write!(socket, "GET /effect HTTP/1.0\r\nHost: {host}\r\n\r\n")?;
+                let _ = socket.read_to_end(&mut Vec::new());
+            }
+        }
+        "verify-accepted" => {
+            let bytes = std::fs::read(instance.join("vault/notes/accepted.txt"))?;
+            use sha2::{Digest, Sha256};
+            ensure!(
+                db.query_one(
+                    "SELECT sha256 FROM backup_proof.notes WHERE name='accepted'",
+                    &[]
+                )?
+                .get::<_, String>(0)
+                    == format!("{:x}", Sha256::digest(bytes)),
+                "accepted write missing"
+            );
+        }
+        "verify" | "verify-old" => {
             let row = db.query_one(
                 "SELECT path, size, sha256 FROM backup_proof.attachments",
                 &[],
@@ -70,12 +110,14 @@ fn run() -> Result<()> {
                 !instance.join("vault/notes/late.txt").exists(),
                 "late file reached target"
             );
-            ensure!(
-                db.query_one("SELECT count(*) FROM app.phase7_update_proof", &[])?
-                    .get::<_, i64>(0)
-                    == 1,
-                "N+1 migration missing"
-            );
+            if args[0] == "verify" {
+                ensure!(
+                    db.query_one("SELECT count(*) FROM app.phase7_update_proof", &[])?
+                        .get::<_, i64>(0)
+                        == 1,
+                    "N+1 migration missing"
+                );
+            }
             println!("data, attachment and new migration verified");
         }
         "refused" => {

@@ -1,4 +1,4 @@
-name: Rust phase7_update_switch
+name: Rust phase7_update_switch and rollback
 on:
   pull_request:
     paths:
@@ -12,11 +12,19 @@ on:
       - "rust-spike/portability/**"
       - "rust-spike/Cargo.toml"
       - "rust-spike/Cargo.lock"
+      - "packages/shared/src/app-map-rust-server.ts"
+      - "tests/unit/app-map-integrity.test.ts"
+      - "tests/unit/ci-phase-deadlines.test.ts"
+      - "package.json"
       - ".github/workflows/rust-phase7-update-switch.yml"
   push:
     branches: [main]
     paths:
       - "rust-spike/update-switch/**"
+      - "packages/shared/src/app-map-rust-server.ts"
+      - "tests/unit/app-map-integrity.test.ts"
+      - "tests/unit/ci-phase-deadlines.test.ts"
+      - "package.json"
       - ".github/workflows/rust-phase7-update-switch.yml"
   workflow_dispatch:
 permissions:
@@ -94,8 +102,11 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/phase7-update/target" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/phase7-update/cargo-home" >> "$GITHUB_ENV"
       - name: Provision declared Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Python runner syntax
+        run: python -m py_compile rust-spike/update-switch/tools/phase7_update_rollback.py rust-spike/update-switch/tools/rollback_negative_controls.py
       - name: Restored generation registration regression
         run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p portability --test installed_restore -- --test-threads=1
       - name: phase7_update_switch and guard removals
@@ -104,7 +115,27 @@ jobs:
         run: |
           python rust-spike/update-switch/tools/phase7_update_switch.py --scratch "$RUNNER_TEMP/update-proof"
           python rust-spike/update-switch/tools/negative_controls.py -- --scratch "$RUNNER_TEMP/update-negative"
-      - name: phase7_update_switch and guard removals as a standard Windows user
+      - name: phase7_update_rollback and guard removals
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          python rust-spike/update-switch/tools/phase7_update_rollback.py --no-build --scratch "$RUNNER_TEMP/rollback-proof"
+          python rust-spike/update-switch/tools/rollback_negative_controls.py -- --scratch "$RUNNER_TEMP/rollback-negative"
+      - name: phase7_update_switch and rollback as a standard Windows user
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./rust-spike/update-switch/tools/phase7-update-windows.ps1 -Repo (Get-Location).Path -Postgres $env:PHASE7_BACKUP_POSTGRES
+
+  update_contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: App map and workflow contracts
+        run: pnpm exec vitest run tests/unit/app-map-integrity.test.ts tests/unit/ci-phase-deadlines.test.ts
