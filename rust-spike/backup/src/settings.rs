@@ -32,7 +32,11 @@ impl Settings {
         use std::io::Write;
         let mut file =
             crate::create_private_file(&temporary).map_err(|_| "backup settings unavailable")?;
-        file.write_all(self.json(instance).to_string().as_bytes())
+        let mut value = self.json(instance);
+        // Keep the default relative to the instance. A saved absolute spelling can differ
+        // from the canonical path used by capture (notably Windows' verbatim prefix).
+        value["folder"] = json!(self.folder);
+        file.write_all(value.to_string().as_bytes())
             .and_then(|_| file.sync_all())
             .map_err(|_| "backup settings unavailable")?;
         drop(file);
@@ -52,10 +56,11 @@ pub fn read(instance: &Path) -> Result<Settings, String> {
         Err(_) => return Err("backup settings unavailable".into()),
     };
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| "backup settings damaged")?;
-    let folder = value["folder"]
-        .as_str()
-        .map(PathBuf::from)
-        .ok_or("backup settings damaged")?;
+    let folder = match value.get("folder") {
+        Some(Value::Null) => None,
+        Some(Value::String(path)) => Some(PathBuf::from(path)),
+        _ => return Err("backup settings damaged".into()),
+    };
     let hour = if value["hour"].is_null() {
         None
     } else {
@@ -67,7 +72,7 @@ pub fn read(instance: &Path) -> Result<Settings, String> {
         )
     };
     Ok(Settings {
-        folder: Some(folder),
+        folder,
         hour,
         last_day: value["lastDay"].as_u64(),
         problem: match value["problem"].as_str() {
@@ -162,6 +167,21 @@ pub fn relocate(instance: &Path, parent: &Path, saved: &mut Settings) -> Result<
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn default_folder_survives_canonical_instance_path_before_first_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let instance = root.path().join("instance");
+        fs::create_dir(&instance).unwrap();
+        // Windows canonicalization also changes the spelling by adding a verbatim prefix.
+        // Use a portable spelling difference to exercise the same saved-default boundary.
+        let alias = instance.join("..").join("instance");
+        Settings::default().save(&alias).unwrap();
+        let resolved = crate::resolve_instance(&alias).unwrap();
+        assert!(!resolved.join(crate::BACKUPS_FOLDER).exists());
+        assert!(crate::ledger::list(&resolved).unwrap().is_empty());
+        assert!(resolved.join(crate::BACKUPS_FOLDER).is_dir());
+    }
 
     #[test]
     fn damaged_saved_choice_never_falls_back_to_default_archives() {
