@@ -72,9 +72,11 @@ def main():
             print(f'CONTROL: {name}; EXIT: {done.returncode} (expected 1)', flush=True)
             # Runner prints fixed labels only, never its private fixture logs.
             print('\n'.join(done.stdout.splitlines()[-8:]), flush=True)
-            if (done.returncode != 1 or 'phase7_update_switch FAIL: ' + expected not in done.stdout
-                    or 'phase7_update_switch FAIL: fixture cleanup (' in done.stdout):
+            if done.returncode != 1 or 'phase7_update_switch FAIL: ' + expected not in done.stdout:
                 failures.append(name)
+            if done.returncode == 2:
+                # A broken fixture cannot prove later guard removals.
+                break
         finally:
             path.write_text(original)
     runner.build()

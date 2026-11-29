@@ -382,35 +382,63 @@ class Runner:
         # Trust is installed outside the downloaded feed, never read from it by apply.
         shutil.rmtree(candidate)
 
-    def close(self):
-        # A failing control can leave apply running. Stop it before dismantling its databases,
-        # or it can restart a supervisor while cleanup is removing the fixture on Windows.
-        if self.updater is not None and self.updater.poll() is None:
-            self.updater.kill()
-            self.updater.wait(timeout=60)
-        # Stop any copy that reached a listening state, then every database supervisor.
+    def stop_fixture(self):
+        stopped = True
+        # Re-read paths on every pass: a detached helper may only just have started.
         for folder in [self.instance, self.root / 'peer', self.root / 'stopped', *self.root.glob('update-*/staged/*/*'), *self.root.glob('update-*/retained/*/*')]:
             running = folder / 'running.json'
             if running.exists():
                 try:
                     (folder / 'service-stopped').write_text('fixture cleanup')
                     (folder / 'stop-request').write_text(str(json.loads(running.read_text())['pid']))
-                    wait_until(lambda: not running.exists(), 'cleanup stops HTTPS', seconds=30)
+                    wait_until(lambda: not running.exists(), 'cleanup stops HTTPS', seconds=15)
                 except (OSError, ValueError, AssertionError):
-                    pass
+                    stopped = False
             if (folder / 'database').exists():
-                subprocess.run([self.tool('moss-db'), 'stop', '--root', folder / 'database'], capture_output=True, timeout=120)
-        for child in self.children:
-            if child.poll() is None:
-                child.kill()
-            child.wait(timeout=60)
-        if self.feed:
-            self.feed.shutdown()
-            self.feed.server_close()
-        for handle in self.log_handles:
-            handle.close()
-        # Generated keys, words, password hashes and data are never proof artifacts.
-        shutil.rmtree(self.root)
+                try:
+                    done = subprocess.run([self.tool('moss-db'), 'stop', '--root', folder / 'database'], capture_output=True, timeout=15)
+                    stopped = stopped and done.returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    stopped = False
+        return stopped
+
+    def close(self):
+        # A failing control can leave apply running. Stop it before dismantling its databases.
+        if self.updater is not None and self.updater.poll() is None:
+            try:
+                self.updater.kill()
+                self.updater.wait(timeout=60)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # The tracked children still need to be stopped below.
+        until = time.monotonic() + 180
+        last_error = None
+        while True:
+            stopped = self.stop_fixture()
+            for child in self.children:
+                try:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait(timeout=15)
+                except (OSError, subprocess.TimeoutExpired):
+                    stopped = False
+            if self.feed:
+                self.feed.shutdown()
+                self.feed.server_close()
+                self.feed = None
+            for handle in self.log_handles:
+                handle.close()
+            if stopped:
+                try:
+                    # Generated credentials and data are removed, never uploaded as proof.
+                    shutil.rmtree(self.root)
+                    return
+                except OSError as error:
+                    last_error = error
+            if time.monotonic() >= until:
+                if last_error is not None:
+                    raise last_error
+                raise TimeoutError('Fixture consumers did not stop')
+            time.sleep(1)
 
 
 def main():
@@ -434,7 +462,8 @@ def main():
         runner.main()
     except Exception as error:
         if runner is None:
-            print('phase7_update_switch FAIL: fixture setup (' + type(error).__name__ + ')', flush=True)
+            print('phase7_update_switch SETUP:', type(error).__name__, flush=True)
+            raise SystemExit(2) from None
         else:
             print('phase7_update_switch FAIL:', str(error), flush=True)
             # Fixed boundary names only. Never forward subprocess logs or journal data.
@@ -447,8 +476,8 @@ def main():
             try:
                 runner.close()
             except Exception as error:
-                print('phase7_update_switch FAIL: fixture cleanup (' + type(error).__name__ + ')', flush=True)
-                raise SystemExit(1) from None
+                print('phase7_update_switch CLEANUP:', type(error).__name__, flush=True)
+                raise SystemExit(2) from None
 
 
 if __name__ == '__main__':
