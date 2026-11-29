@@ -94,7 +94,16 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
 export const CORE_APP_FEATURES: readonly (AppMapItem & {
   readonly id: string;
   readonly description: string;
-})[] = [...RustModules.RUST_MODULE_FEATURES];
+})[] = [
+  ...RustModules.RUST_MODULE_FEATURES,
+  {
+    moduleId: "core",
+    id: "rust-docker-import",
+    runtime: "rust",
+    description:
+      "The Docker move backend opens an encrypted move archive, reports source versions, required space, every account, unavailable modules, filename collisions and unportable credentials, and refuses an existing destination. Offline import verifies file hashes and saved credential envelopes, remaps explicitly classified paths into a new private installation, and keeps consumers stopped. The local owner must review the reconciliation and acknowledge inactive items before activation checks the live source fence and asks the single-instance supervisor to start once. An uncertain start requires reconciliation. This backend has no import screen yet."
+  }
+];
 
 export const CORE_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
   {

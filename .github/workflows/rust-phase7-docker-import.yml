@@ -1,0 +1,55 @@
+name: Rust phase7_docker_import
+on:
+  pull_request:
+    paths:
+      - "rust-spike/backup/**"
+      - "rust-spike/bundled-db/**"
+      - "rust-spike/keystore/**"
+      - "rust-spike/portability/**"
+      - "rust-spike/Cargo.toml"
+      - "rust-spike/Cargo.lock"
+      - "packages/shared/src/app-map-core.ts"
+      - "package.json"
+      - ".github/workflows/rust-phase7-docker-import.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  import_contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Task-owned paths
+        shell: bash
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/import-target" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Import contract and archive unit tests
+        run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib -- --test-threads=1
+  app_map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run tests/unit/app-map-integrity.test.ts tests/unit/ci-phase-deadlines.test.ts

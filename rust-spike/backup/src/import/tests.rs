@@ -1,0 +1,269 @@
+use super::*;
+use crate::archive::{
+    ArchiveWriter, ENTRY_DUMP, ENTRY_END, ENTRY_FILE, ENTRY_MANIFEST, ENTRY_ROLES,
+};
+use keystore::{custody::MasterKey, recovery::RecoveryKey};
+
+fn plan() -> Plan {
+    Plan {
+        capacity_bytes: 1 << 30,
+        max_schema_version: 9999,
+        available_modules: vec![],
+        placements: vec![Placement {
+            archive_root: "source-vault".into(),
+            destination: "vault/private".into(),
+        }],
+        renames: BTreeMap::new(),
+        path_columns: vec![],
+        shared_os_user: true,
+    }
+}
+
+fn fixture(root: &Path, names: &[&str]) -> (PathBuf, Vec<String>) {
+    let master = MasterKey::generate();
+    let recovery = RecoveryKey::generate();
+    let credentials = json!({"kind":"moss-docker-credentials","version":1,"containers":[{"environment":[format!("BETTER_AUTH_SECRET={}",hex::encode(rand::random::<[u8;32]>() ))]}]});
+    let bundle = custody::wrap_bundle(&master, &recovery, credentials.to_string().as_bytes());
+    let path = root.join("move.mossbak");
+    let file = crate::create_private_file(&path).unwrap();
+    let mut writer = ArchiveWriter::new(file, "fixture", 0, &master, &bundle).unwrap();
+    let record =
+        |bytes: &[u8]| json!({"size":bytes.len(),"sha256":hex::encode(Sha256::digest(bytes))});
+    for (kind, name, bytes) in [
+        (ENTRY_ROLES, "roles.sql", b"CREATE ROLE fixture;".as_slice()),
+        (ENTRY_DUMP, "database.dump", b"synthetic dump".as_slice()),
+    ] {
+        writer.begin_entry(kind, name).unwrap();
+        writer.segment(bytes).unwrap();
+        writer.end_entry().unwrap();
+    }
+    let mut files = Vec::new();
+    for name in names {
+        writer.begin_entry(ENTRY_FILE, name).unwrap();
+        writer.segment(b"bytes").unwrap();
+        writer.end_entry().unwrap();
+        files.push(json!({"path":name,"size":5,"sha256":hex::encode(Sha256::digest(b"bytes"))}));
+    }
+    let manifest = json!({"kind":"moss-docker-move","version":1,"backupId":"fixture","schemaVersion":"0330",
+        "accountsCount":2,"modules":[{"module_id":"unported"}],"credentialsNotCarried":[{"kind":"cli","reason":"sign in again"}],
+        "database":{"roles":record(b"CREATE ROLE fixture;"),"dump":record(b"synthetic dump")},"files":files,
+        "mounts":[{"archive":"source-vault","target":"/data/vaults","disposition":"transferred"}]});
+    writer.begin_entry(ENTRY_MANIFEST, "manifest.json").unwrap();
+    writer.segment(manifest.to_string().as_bytes()).unwrap();
+    writer.end_entry().unwrap();
+    writer.write_all(&[ENTRY_END]).unwrap();
+    writer.finish().unwrap().sync_all().unwrap();
+    (
+        path,
+        recovery.words().iter().map(|w| w.to_string()).collect(),
+    )
+}
+
+#[test]
+fn preflight_reports_case_collisions_before_any_extraction() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, words) = fixture(root.path(), &["source-vault/A.md", "source-vault/a.md"]);
+    let dest = root.path().join("new");
+    let facts = preflight(&archive, &words, &dest, &plan()).unwrap();
+    assert_eq!(facts.report["canStage"], false);
+    assert!(!facts.report["filenameCollisions"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(facts.report["accounts"], 2);
+    assert_eq!(facts.report["modulesNotPorted"][0]["module_id"], "unported");
+    assert_eq!(facts.report["unportableCredentials"][0]["kind"], "cli");
+    assert!(!dest.exists());
+    let mut renamed = plan();
+    renamed.renames.insert(
+        "source-vault/a.md".into(),
+        "vault/private/renamed.md".into(),
+    );
+    assert_eq!(
+        preflight(&archive, &words, &dest, &renamed).unwrap().report["canStage"],
+        true
+    );
+}
+
+#[test]
+fn rejects_nonempty_destination_wrong_key_and_late_damage() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, words) = fixture(root.path(), &["source-vault/item"]);
+    let dest = root.path().join("new");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join("keep"), b"original").unwrap();
+    assert!(matches!(
+        preflight(&archive, &words, &dest, &plan()),
+        Err(Error::Destination)
+    ));
+    assert_eq!(fs::read(dest.join("keep")).unwrap(), b"original");
+    fs::remove_dir_all(&dest).unwrap();
+    let wrong = RecoveryKey::generate()
+        .words()
+        .iter()
+        .map(|w| w.to_string())
+        .collect::<Vec<_>>();
+    assert!(matches!(
+        preflight(&archive, &wrong, &dest, &plan()),
+        Err(Error::WrongKey)
+    ));
+    let mut bytes = fs::read(&archive).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&archive, bytes).unwrap();
+    assert!(matches!(
+        preflight(&archive, &words, &dest, &plan()),
+        Err(Error::Damaged)
+    ));
+    assert!(!dest.exists());
+}
+
+#[test]
+fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, words) = fixture(root.path(), &["source-vault/CON.txt", "source-vault/é.md"]);
+    let dest = root.path().join("new");
+    let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
+    assert_eq!(report["unportableFilenames"].as_array().unwrap().len(), 2);
+    let mut small = plan();
+    small.capacity_bytes = 1;
+    assert!(matches!(
+        preflight(&archive, &words, &dest, &small),
+        Err(Error::Capacity)
+    ));
+    let mut dangerous = plan();
+    dangerous
+        .renames
+        .insert("source-vault/CON.txt".into(), "../escape".into());
+    assert!(matches!(
+        preflight(&archive, &words, &dest, &dangerous),
+        Err(Error::Placement)
+    ));
+}
+
+#[test]
+fn credentials_require_retired_and_nested_family_keys() {
+    use portability::secrets::{resolve_keyring, seal_family_setting, JsonSecretCipher};
+    let current = hex::encode(rand::random::<[u8; 32]>());
+    let retired = hex::encode(rand::random::<[u8; 32]>());
+    let env: portability::secrets::Env = [
+        ("NODE_ENV".into(), "production".into()),
+        ("JARVIS_AI_SECRET_KEY".into(), current.clone()),
+        (
+            "JARVIS_AI_SECRET_KEYS".into(),
+            json!({"old":retired}).to_string(),
+        ),
+    ]
+    .into();
+    let master = JsonSecretCipher::new(
+        resolve_keyring(
+            "JARVIS_AI_SECRET_KEY",
+            "JARVIS_AI_SECRET_KEY_ID",
+            "JARVIS_AI_SECRET_KEYS",
+            "",
+            &env,
+        )
+        .unwrap(),
+        "fixture",
+    );
+    let family = seal_family_setting("family", &rand::random(), &[], &master);
+    let ring = portability::secrets::family_keyring_from_setting(&family, &master).unwrap();
+    let cipher = JsonSecretCipher::new(ring, "family");
+    let nested = cipher.encrypt_json(
+        json!({"token":hex::encode(rand::random::<[u8;32]>())})
+            .as_object()
+            .unwrap(),
+    );
+    let bundle = json!({"containers":[{"environment":env.iter().map(|(k,v)|format!("{k}={v}")).collect::<Vec<_>>()}]});
+    let mut audit = credentials::Audit::new(&bundle).unwrap();
+    audit.collect(&json!([nested, family])).unwrap();
+    audit.finish().unwrap();
+    assert_eq!(audit.count, 2);
+    let mut bad = credentials::Audit::new(&json!({"containers":[{"environment":[]}]})).unwrap();
+    bad.collect(&family).unwrap();
+    assert!(matches!(bad.finish(), Err(Error::Credentials)));
+}
+
+fn staged(root: &Path) -> (PathBuf, String) {
+    let dest = root.join("new");
+    fs::create_dir(&dest).unwrap();
+    fs::write(
+        dest.join(portability::update_fence::FILE),
+        b"awaiting approval",
+    )
+    .unwrap();
+    let report = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":"fixture-generation","sourceFence":{},
+        "preflight":{"placements":{}},"verified":{"fileHashes":{}}});
+    let hash = digest(&report);
+    write_json(&dest.join(REPORT), &report).unwrap();
+    write_json(
+        &dest.join(STATE),
+        &json!({"state":"awaiting-approval","reportDigest":hash}),
+    )
+    .unwrap();
+    (dest, hash)
+}
+
+#[test]
+fn leaving_without_approval_keeps_every_consumer_fenced_and_approval_starts_once() {
+    let root = tempfile::tempdir().unwrap();
+    let (dest, hash) = staged(root.path());
+    assert!(portability::update_fence::consumer(&dest).is_err());
+    assert!(activate(&dest, &hash, false, |_| Ok(()), |_| panic!("no approval")).is_err());
+    assert!(activate(&dest, "stale", true, |_| Ok(()), |_| panic!("stale report")).is_err());
+    assert!(activate(
+        &dest,
+        &hash,
+        true,
+        |_| Err("source restarted".into()),
+        |_| panic!("unfenced source")
+    )
+    .is_err());
+    assert!(portability::update_fence::consumer(&dest).is_err());
+    assert_eq!(
+        activate(
+            &dest,
+            &hash,
+            true,
+            |_| Ok(()),
+            |_| {
+                let _consumer = portability::update_fence::consumer(&dest).unwrap();
+                Ok(())
+            }
+        )
+        .unwrap()["started"],
+        true
+    );
+    assert_eq!(
+        activate(
+            &dest,
+            &hash,
+            true,
+            |_| panic!("repeat source check"),
+            |_| panic!("second worker set")
+        )
+        .unwrap()["started"],
+        false
+    );
+}
+
+#[test]
+fn uncertain_activation_cannot_be_retried() {
+    let root = tempfile::tempdir().unwrap();
+    let (dest, hash) = staged(root.path());
+    assert!(matches!(
+        activate(&dest, &hash, true, |_| Ok(()), |_| Err("uncertain".into())),
+        Err(Error::Activation)
+    ));
+    assert!(portability::update_fence::consumer(&dest).is_err());
+    assert!(matches!(
+        activate(
+            &dest,
+            &hash,
+            true,
+            |_| Ok(()),
+            |_| panic!("repeated uncertain start")
+        ),
+        Err(Error::Activation)
+    ));
+}

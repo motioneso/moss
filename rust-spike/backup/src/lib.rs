@@ -6,6 +6,7 @@ pub mod capture;
 pub mod docker;
 pub mod drill;
 pub mod fence;
+pub mod import;
 pub mod ledger;
 pub mod restore;
 pub mod retention;
