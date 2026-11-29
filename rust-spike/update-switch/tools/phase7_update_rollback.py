@@ -283,8 +283,12 @@ class Rollback(Runner):
             expect(True, 'a second kill during ' + step + ' is restartable')
 
     def close(self):
-        # The parent retries cleanup, including partially copied or stopped fixture trees.
-        super().close()
+        try:
+            # Also stop any restore-drill Postgres left without a supervisor.
+            self.stop_live()
+        finally:
+            # The parent still retries cleanup if the first stop attempt failed.
+            super().close()
 
     def kill_cases(self):
         self.reset()
