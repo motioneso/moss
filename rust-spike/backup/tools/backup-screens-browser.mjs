@@ -133,26 +133,25 @@ try {
   await page.locator("#schedule").selectOption("off");
   await page.locator("#back-up:not([disabled])").waitFor();
   await shotAll("empty");
-  checkpoint = "member approval";
-  // Installed signup closes after owner setup. Approve a real generated pending fixture,
-  // then sign it in through the production route before checking its lack of admin power.
+  checkpoint = "member sign-in";
+  // Installed signup closes after owner setup and has no user-approval route. The generated
+  // active member must sign in through production auth before its backup refusals count.
   const ordinary = await browser.newContext({ ignoreHTTPSErrors: true });
   const member = config.member;
-  const approved = await context.request.post(
-    config.origin + `/api/admin/users/${member.id}/approve`,
-    {
-      headers: { origin: config.origin }
-    }
-  );
-  assert.ok(approved.status() === 200, "owner approves the real pending account");
-  checkpoint = "member sign-in";
   const signedIn = await ordinary.request.post(config.origin + "/api/auth/sign-in/email", {
     data: { email: member.email, password: config.password },
     headers: { origin: config.origin }
   });
+  checkpoint = `member sign-in HTTP ${signedIn.status()}`;
   assert.ok(signedIn.status() === 200, "member signs in through the real route");
   const memberSession = await ordinary.request.get(config.origin + "/api/me");
+  checkpoint = `member session HTTP ${memberSession.status()}`;
   assert.ok(memberSession.status() === 200, "ordinary account has an active authenticated session");
+  const identity = (await memberSession.json()).user;
+  assert.ok(
+    identity.id === member.id && identity.status === "active" && !identity.isInstanceAdmin,
+    "real authenticated session belongs to the active non-admin fixture"
+  );
   checkpoint = "access controls";
   for (const route of ["/settings/backups", "/api/backups"]) {
     const response = await ordinary.request.get(config.origin + route, { maxRedirects: 0 });

@@ -1,4 +1,4 @@
-//! A generated pending account for the disposable backup-screen instance.
+//! A generated active member for the disposable backup-screen instance.
 use super::{db, live, required};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -13,11 +13,11 @@ pub fn seed(args: &[String]) -> Result<Value, String> {
     let mut transaction = client.transaction().map_err(db)?;
     let row = transaction.query_one(
         "INSERT INTO app.users (id, name, email, email_verified, created_at, updated_at, is_instance_admin, status) \
-         VALUES (gen_random_uuid(), 'Backup fixture member', $1, false, now(), now(), false, 'pending') \
+         VALUES (gen_random_uuid(), 'Backup fixture member', $1, false, now(), now(), false, 'active') \
          RETURNING id::text", &[&email],
     ).map_err(db)?;
     let id: String = row.get(0);
-    // Reuse the generated owner's test password for a real member sign-in after approval.
+    // Reuse the generated owner's test password for a real member sign-in.
     let copied = transaction.execute(
         "INSERT INTO app.auth_accounts (id, account_id, provider_id, user_id, password, created_at, updated_at) \
          SELECT gen_random_uuid(), $1::text, 'credential', $1::text::uuid, a.password, now(), now() \
