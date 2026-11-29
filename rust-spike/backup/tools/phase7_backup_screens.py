@@ -22,6 +22,34 @@ from phase7_restore_new_machine import RestoreRunner, MacKeychain, build, wait_h
 
 
 class BackupScreensRunner(RestoreRunner):
+    def diagnose_restore(self, source):
+        # Print only fixed checkpoints and presence bits, never file bodies or exception text.
+        steps = {'archive-checked', 'staging-created', 'data-checked', 'switching', 'done',
+                 'restoring', 'staged-checked', 'source-fenced', 'source-stopped',
+                 'switch-intent', 'activated', 'restore-archive-intent',
+                 'restore-credentials-intent', 'restore-files-prepare-intent',
+                 'restore-layout-intent', 'restore-initialize-intent', 'restore-start-intent',
+                 'restore-roles-intent', 'restore-database-intent', 'restore-files-intent',
+                 'restore-check-intent', 'restore-custody-intent', 'restore-stop-intent',
+                 'restore-verify-intent'}
+        print(f'diagnostic: original server exited={source.poll() is not None}', flush=True)
+        for name in ['running.json', 'update-fenced', 'service-stopped', 'stop-request']:
+            print(f'diagnostic: source {name} exists={(self.instance / name).exists()}', flush=True)
+        records = [self.instance / 'backup-restore.json']
+        records.extend(self.instance.parent.glob('restore-*/journal.jsonl'))
+        for file in records:
+            try:
+                lines = file.read_text().splitlines()
+                for line in lines:
+                    value = json.loads(line)
+                    step = value.get('step')
+                    if step in steps:
+                        print('diagnostic: ' + file.name + ' checkpoint=' + step, flush=True)
+                    elif value.get('code') == 'app_restore_failed':
+                        print('diagnostic: restore reported failure', flush=True)
+            except (OSError, ValueError, TypeError):
+                print('diagnostic: restore record unavailable', flush=True)
+
     def main(self):
         # Enrollment, server, restore worker and inspection all select the same disposable OS
         # account store. A different HOME on macOS would select a different default Keychain.
@@ -88,6 +116,8 @@ class BackupScreensRunner(RestoreRunner):
                                 input=json.dumps(config), text=True, capture_output=True, timeout=2400)
         # Browser failure output is a fixed checkpoint, never a selector, typed value or response.
         print(result.stdout, end='', flush=True)
+        if result.returncode:
+            self.diagnose_restore(source)
         expect(result.returncode == 0, 'real desktop and phone backup screen journey')
         if self.args.probe in ('worker', 'rollback'):
             self.json('backup-fixture', 'restored', '--instance', self.instance,

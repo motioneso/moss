@@ -315,6 +315,7 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
         id,
         &destination,
         &mut |event| {
+            boundary(event)?;
             let step = match event {
                 "restore-archive-intent" => "archive-checked",
                 "restore-files-prepare-intent" => "staging-created",
