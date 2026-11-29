@@ -106,3 +106,9 @@ class Peers:
                                    capture_output=True, timeout=15)
             self.expect(stale.returncode != 0 and b'app_update_generation_mismatch' in stale.stderr,
                         'old program refuses a different instance generation before startup')
+            for args in [['lifecycle-module', '--instance', folder],
+                         ['apply-module-package', folder, '00000000-0000-0000-0000-000000000001']]:
+                child = subprocess.run([old / ('moss-server' + EXE), *args], stdin=subprocess.DEVNULL,
+                                       capture_output=True, timeout=15)
+                self.expect(child.returncode != 0 and b'app_update_generation_mismatch' in child.stderr,
+                            'old detached child refuses a different generation before reading input')

@@ -461,6 +461,17 @@ fn supply_or_stop() {
     }
 }
 
+/// Server and detached child starts check their installed generation before dispatch.
+fn installed_consumer(folder: &Path) -> std::io::Result<std::fs::File> {
+    let guard = portability::update_fence::consumer(folder)?;
+    let executable = std::env::current_exe()?;
+    let install = executable
+        .parent()
+        .ok_or_else(|| std::io::Error::other("Missing server folder"))?;
+    portability::installed_instances::check(install, folder, false)?;
+    Ok(guard)
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("update-fence-protocol") {
         println!("{}", portability::update_fence::PROTOCOL);
@@ -479,7 +490,7 @@ fn main() {
                 .flatten()
         });
     let _consumer = folder
-        .map(portability::update_fence::consumer)
+        .map(installed_consumer)
         .transpose()
         .unwrap_or_else(|error| {
             eprintln!("{error}");
@@ -544,11 +555,12 @@ fn main() {
     // --network and the default network file identify their instance by the parent folder.
     let _network_consumer = if args.instance.is_none() {
         Some(
-            portability::update_fence::consumer(args.network.parent().unwrap_or(Path::new(".")))
-                .unwrap_or_else(|error| {
+            installed_consumer(args.network.parent().unwrap_or(Path::new("."))).unwrap_or_else(
+                |error| {
                     eprintln!("{error}");
                     std::process::exit(1);
-                }),
+                },
+            ),
         )
     } else {
         None
@@ -570,10 +582,6 @@ fn main() {
             .or_else(|| args.network.parent().map(Path::to_path_buf))
             .ok_or("The network file needs a folder")?;
         portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
-        portability::installed_instances::check(
-            &std::env::current_exe().map_err(|_| "Cannot find the server program")?.parent().ok_or("Missing server folder")?,
-            &folder, false,
-        ).map_err(|e| e.to_string())?;
         let firewall = firewall::Firewall::new(
             &folder,
             std::env::current_exe().map_err(|_| "Cannot find the server program")?,
