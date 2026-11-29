@@ -377,6 +377,7 @@ mod tests {
                 &wrong,
                 &destination,
                 &pg,
+                &mut custody::MemoryStore::new(custody::FakeMode::Broken),
                 |_, _| panic!("must not write"),
                 |_| panic!("must not reach staging")
             ),
@@ -393,6 +394,7 @@ mod tests {
                 &words,
                 &destination,
                 &pg,
+                &mut custody::MemoryStore::new(custody::FakeMode::Broken),
                 |_, _| panic!("must not write"),
                 |_| panic!("must not reach staging")
             ),
