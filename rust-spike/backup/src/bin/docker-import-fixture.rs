@@ -73,14 +73,16 @@ fn words(source: &Path) -> Result<Vec<String>, String> {
 fn plan(source: &Path, scratch: &Path, repo: &Path) -> Result<Plan, String> {
     let _ = source;
     let mut max = 0;
-    for folder in bundled_db::migrate::FOLDERS {
-        for file in portability::migrations::load_migration_files(&repo.join(folder))? {
-            max = max.max(
-                file.version
-                    .parse::<i64>()
-                    .map_err(|_| "migration version")?,
-            );
-        }
+    // The archive's schemaVersion comes from the core ledger. Module migration IDs can
+    // contain suffixes (for example 0229a) and are checked by the migration engine itself.
+    for file in
+        portability::migrations::load_migration_files(&repo.join(bundled_db::migrate::FOLDERS[0]))?
+    {
+        max = max.max(
+            file.version
+                .parse::<i64>()
+                .map_err(|_| "core migration version")?,
+        );
     }
     // The Python caller measures real free bytes immediately before this process starts.
     let capacity = std::env::var("PHASE7_IMPORT_FREE_BYTES")
