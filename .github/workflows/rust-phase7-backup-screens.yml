@@ -133,6 +133,13 @@ jobs:
       - name: Build the real desktop, server and restore runner
         shell: bash
         run: python -c "import sys; sys.path.insert(0,'rust-spike/backup/tools'); from phase7_restore_new_machine import build; build()"
+      - name: Enable the disposable Linux firewall for remote admin proof
+        if: runner.os == 'Linux'
+        run: |
+          sudo ufw --force reset
+          sudo ufw default deny incoming
+          sudo ufw default allow outgoing
+          sudo ufw --force enable
       - name: phase7_backup_screens on Linux with a private keyring
         if: runner.os == 'Linux'
         shell: bash
@@ -144,6 +151,7 @@ jobs:
             printf login > "$HOME/.local/share/keyrings/default"
             printf "fixture-password\n" | gnome-keyring-daemon --unlock --components=secrets
             python rust-spike/backup/tools/phase7_backup_screens.py --no-build --scratch "$RUNNER_TEMP/backup-screens-proof" --proof "$RUNNER_TEMP/backup-screenshots"
+            python rust-spike/backup/tools/backup_screen_negative_controls.py --scratch "$RUNNER_TEMP/backup-screens-negative" --proof "$RUNNER_TEMP/backup-screens-negative-images"
           '
       - name: phase7_backup_screens on macOS
         if: runner.os == 'macOS'

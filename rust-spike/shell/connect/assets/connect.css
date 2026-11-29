@@ -162,5 +162,9 @@
 }
 
 @media print {
-  .connect-actions, .connect-check, .connect-error { display: none; }
+  .connect-actions,
+  .connect-check,
+  .connect-error {
+    display: none;
+  }
 }

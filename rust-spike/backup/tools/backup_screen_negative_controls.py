@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Remove each M5 boundary and require its real-server assertion to fail. CI only."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from phase7_backup_engine import REPO
+
+HERE = Path(__file__).resolve().parent
+SOURCE = REPO / 'rust-spike/shell/app/src/backups.rs'
+CONTROLS = {
+    'permissions': (
+        '''    if let Err(response) = require_admin(&admin, &access).await {
+        return response;
+    }''',
+        '    // negative control: omit administrator check',
+        5, 'access controls'),
+    'metadata': (
+        'json!({"backups":backups,"settings":settings.json(instance),"operation":operation})',
+        'json!({"backups":backups,"settings":settings.json(instance),"operation":operation,"words":std::env::var("MOSS_BACKUP_SCREEN_LEAK_FIXTURE").unwrap_or_default()})',
+        1, 'metadata projection'),
+    'locked': (
+        '            key_ready(&instance)?;',
+        '            // negative control: omit locked-store error mapping',
+        1, 'locked store'),
+}
+
+
+def build_server():
+    done = subprocess.run(['cargo', '+1.95.0', 'build', '--locked', '--manifest-path',
+                           str(REPO / 'rust-spike/shell/Cargo.toml'), '-p', 'moss-server'])
+    if done.returncode:
+        raise AssertionError('negative control server build failed')
+
+
+def main():
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or not sys.platform.startswith('linux'):
+        raise AssertionError('negative controls require a disposable Linux CI VM')
+    original = SOURCE.read_text()
+    try:
+        for probe, (before, after, count, checkpoint) in CONTROLS.items():
+            if original.count(before) != count:
+                raise AssertionError('control patch no longer matches: ' + probe)
+            SOURCE.write_text(original.replace(before, after))
+            try:
+                build_server()
+                result = subprocess.run([sys.executable, str(HERE / 'phase7_backup_screens.py'),
+                                         '--no-build', '--probe', probe, *sys.argv[1:]],
+                                        text=True, capture_output=True, timeout=2400)
+            finally:
+                SOURCE.write_text(original)
+            # Do not publish mutated response bytes or browser exceptions.
+            expected = 'FAIL: phase7_backup_screens checkpoint: ' + checkpoint
+            print(f'control {probe}: exact runner exit {result.returncode}', flush=True)
+            if result.returncode != 1 or expected not in result.stdout:
+                raise AssertionError('control did not fail at its own assertion: ' + probe)
+            print('ok: removed ' + probe + ' boundary failed at ' + checkpoint, flush=True)
+        marker = '    boundary("source-stopped")?;'
+        SOURCE_RESTORE = REPO / 'rust-spike/shell/app/src/backup_restore.rs'
+        restore_original = SOURCE_RESTORE.read_text()
+        if restore_original.count(marker) != 1:
+            raise AssertionError('restore fault marker no longer matches')
+        SOURCE_RESTORE.write_text(restore_original.replace(marker, marker + '\n    return Err(FAILED.into()); // fixture failure after source drain'))
+        try:
+            build_server()
+            result = subprocess.run([sys.executable, str(HERE / 'phase7_backup_screens.py'),
+                                     '--no-build', '--probe', 'rollback', *sys.argv[1:]],
+                                    text=True, capture_output=True, timeout=2400)
+            print(f'restore drained-source fault: exact runner exit {result.returncode}', flush=True)
+            if result.returncode != 0 or 'phase7_backup_screens probe PASS' not in result.stdout:
+                raise AssertionError('drained-source fault did not return to the original server')
+        finally:
+            SOURCE_RESTORE.write_text(restore_original)
+    finally:
+        SOURCE.write_text(original)
+        build_server()
+    print('backup screen negative controls PASS', flush=True)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,15 +1,67 @@
 /* Layout only; controls, surfaces and typography come from the Rust shell's app.css. */
-.backup-page { padding: var(--space-6); display: grid; gap: var(--space-5); }
-.backup-head, .backup-row, .backup-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-.backup-split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-7); }
-.backup-row { padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
-.backup-actions { justify-content: flex-end; gap: var(--space-2); }
-.backup-meta { color: var(--text-muted); margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
-.backup-form { display: grid; gap: var(--space-3); }
-.backup-page h1, .backup-page h2, .backup-page p { margin-top: 0; }
-.backup-page [role="alert"] { color: var(--danger-fg); }
-.backup-page dialog { margin: auto; padding: 0; }
-.backup-page [hidden] { display: none; }
-#restore-steps { display: grid; gap: var(--space-3); }
-#restore-steps [aria-current="step"] { font-weight: var(--weight-bold); }
-@media (max-width: 700px) { .backup-page { padding: var(--space-4); } .backup-split { grid-template-columns: 1fr; } }
+.backup-page {
+  padding: var(--space-6);
+  display: grid;
+  gap: var(--space-5);
+}
+.backup-head,
+.backup-row,
+.backup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.backup-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--space-7);
+}
+.backup-row {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border);
+}
+.backup-actions {
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.backup-meta {
+  color: var(--text-muted);
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+.backup-form {
+  display: grid;
+  gap: var(--space-3);
+}
+.backup-page h1,
+.backup-page h2,
+.backup-page p {
+  margin-top: 0;
+}
+.backup-page [role="alert"] {
+  color: var(--danger-fg);
+}
+.backup-page dialog {
+  margin: auto;
+  padding: 0;
+}
+.backup-page [hidden] {
+  display: none;
+}
+#restore-steps {
+  display: grid;
+  gap: var(--space-3);
+}
+#restore-steps [aria-current="step"] {
+  font-weight: var(--weight-bold);
+}
+@media (max-width: 700px) {
+  .backup-page {
+    padding: var(--space-4);
+  }
+  .backup-split {
+    grid-template-columns: 1fr;
+  }
+}

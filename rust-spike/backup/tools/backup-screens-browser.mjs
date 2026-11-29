@@ -12,19 +12,25 @@ input = "";
 let checkpoint = "start";
 const browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
 let locked = false;
+const complete = Symbol("probe complete");
 function command(program, args, options = {}) {
   const result = spawnSync(program, args, { encoding: "utf8", timeout: 30_000, ...options });
   assert.ok(result.status === 0, "disposable key store command succeeds");
   return result.stdout;
 }
 function unlock() {
-  command("gnome-keyring-daemon", ["--unlock", "--components=secrets"], { input: "fixture-password\n" });
+  command("gnome-keyring-daemon", ["--unlock", "--components=secrets"], {
+    input: "fixture-password\n"
+  });
   locked = false;
 }
 try {
   await mkdir(config.proof, { recursive: true });
   const contexts = [];
-  for (const [name, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+  for (const [name, viewport] of [
+    ["desktop", { width: 1280, height: 900 }],
+    ["phone", { width: 390, height: 844 }]
+  ]) {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport });
     const page = await context.newPage();
     page.setDefaultTimeout(180_000);
@@ -46,9 +52,18 @@ try {
   async function shotAll(name) {
     for (const item of contexts) {
       if (item.page !== page) await open(item.page);
-      assert.ok(await item.page.locator("#words").inputValue() === "", "proof contains no recovery input");
-      assert.ok(await item.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "screen fits viewport");
-      await item.page.screenshot({ path: path.join(config.proof, `${name}-${item.name}.png`), fullPage: true });
+      assert.ok(
+        (await item.page.locator("#words").inputValue()) === "",
+        "proof contains no recovery input"
+      );
+      assert.ok(
+        await item.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        "screen fits viewport"
+      );
+      await item.page.screenshot({
+        path: path.join(config.proof, `${name}-${item.name}.png`),
+        fullPage: true
+      });
     }
   }
   async function listing() {
@@ -56,38 +71,69 @@ try {
     assert.ok(response.status() === 200, "signed-in admin reads backup metadata");
     const text = await response.text();
     for (const secret of [config.words.join(" "), config.marker, config.content, config.password]) {
-      assert.ok(!text.includes(secret), "backup API excludes generated phrase, content and password");
+      assert.ok(
+        !text.includes(secret),
+        "backup API excludes generated phrase, content and password"
+      );
     }
     const result = JSON.parse(text);
     for (const entry of result.backups) {
-      assert.deepEqual(Object.keys(entry).sort(), ["createdAt", "id", "pinned", "size", "verified", "verifyFailed"].sort());
+      assert.deepEqual(
+        Object.keys(entry).sort(),
+        ["createdAt", "id", "pinned", "size", "verified", "verifyFailed"].sort()
+      );
     }
     return result;
   }
   async function action(button, status) {
-    const response = page.waitForResponse((r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST");
+    const response = page.waitForResponse(
+      (r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST"
+    );
     await button.click();
     assert.ok((await response).status() === status, "backup action returns expected status");
     await page.locator("#back-up:not([disabled])").waitFor();
   }
   checkpoint = "access controls";
   const anonymous = await browser.newContext({ ignoreHTTPSErrors: true });
-  for (const [method, route, data] of [["GET", "/settings/backups"], ["GET", "/api/backups"], ["POST", "/api/backups", { action: "backup" }], ["PUT", "/api/backups/settings", { hour: null }], ["POST", "/api/backups/restore", { id: "missing", words: "" }]]) {
-    const response = await anonymous.request.fetch(config.origin + route, { method, data, maxRedirects: 0 });
-    assert.ok([401, 403, 303, 302, 307].includes(response.status()), "anonymous backup route is refused");
+  for (const [method, route, data] of [
+    ["GET", "/settings/backups"],
+    ["GET", "/api/backups"],
+    ["POST", "/api/backups", { action: "backup" }],
+    ["PUT", "/api/backups/settings", { hour: null }],
+    ["POST", "/api/backups/restore", { id: "missing", words: "" }]
+  ]) {
+    const response = await anonymous.request.fetch(config.origin + route, {
+      method,
+      data,
+      maxRedirects: 0
+    });
+    assert.ok(
+      [401, 403, 303, 302, 307].includes(response.status()),
+      "anonymous backup route is refused"
+    );
   }
   await anonymous.close();
   for (const item of contexts) await signIn(item.page);
+  if (config.probe === "metadata") {
+    checkpoint = "metadata projection";
+    await listing();
+    throw complete;
+  }
   checkpoint = "empty screen";
   await open(page);
   await page.getByText("No backups yet", { exact: true }).waitFor();
   await page.locator("#schedule").selectOption("off");
   await page.locator("#back-up:not([disabled])").waitFor();
   await shotAll("empty");
+  checkpoint = "access controls";
   // A second signed-in account has no administrator capability.
   const ordinary = await browser.newContext({ ignoreHTTPSErrors: true });
   const signup = await ordinary.request.post(config.origin + "/api/auth/sign-up/email", {
-    data: { name: "Backup fixture member", email: "member-" + Date.now() + "@example.test", password: config.password },
+    data: {
+      name: "Backup fixture member",
+      email: "member-" + Date.now() + "@example.test",
+      password: config.password
+    },
     headers: { origin: config.origin }
   });
   assert.ok(signup.status() === 200, "second real account created");
@@ -95,11 +141,24 @@ try {
     const response = await ordinary.request.get(config.origin + route, { maxRedirects: 0 });
     assert.ok(response.status() === 403, "signed-in member cannot read backups");
   }
-  for (const [method, route, data] of [["POST", "/api/backups", { action: "backup" }], ["PUT", "/api/backups/settings", { hour: null }], ["POST", "/api/backups/restore", { id: "missing", words: "" }]]) {
-    assert.ok((await ordinary.request.fetch(config.origin + route, { method, data, headers: { origin: config.origin } })).status() === 403,
-      "signed-in member cannot mutate backups");
+  for (const [method, route, data] of [
+    ["POST", "/api/backups", { action: "backup" }],
+    ["PUT", "/api/backups/settings", { hour: null }],
+    ["POST", "/api/backups/restore", { id: "missing", words: "" }]
+  ]) {
+    assert.ok(
+      (
+        await ordinary.request.fetch(config.origin + route, {
+          method,
+          data,
+          headers: { origin: config.origin }
+        })
+      ).status() === 403,
+      "signed-in member cannot mutate backups"
+    );
   }
   await ordinary.close();
+  if (config.probe === "permissions") throw complete;
   checkpoint = "backup verify and pin";
   await action(page.getByRole("button", { name: "Back up now", exact: true }), 200);
   let current = await listing();
@@ -109,10 +168,16 @@ try {
   await action(row().getByRole("button", { name: "Verify", exact: true }), 200);
   await row().getByText("Verified", { exact: true }).waitFor();
   await action(row().getByRole("button", { name: "Pin", exact: true }), 200);
-  assert.ok((await listing()).backups.find((b) => b.id === good).pinned, "Pin persists in real ledger");
+  assert.ok(
+    (await listing()).backups.find((b) => b.id === good).pinned,
+    "Pin persists in real ledger"
+  );
   await shotAll("verified-pinned");
   await action(row().getByRole("button", { name: "Unpin", exact: true }), 200);
-  assert.ok(!(await listing()).backups.find((b) => b.id === good).pinned, "Unpin persists in real ledger");
+  assert.ok(
+    !(await listing()).backups.find((b) => b.id === good).pinned,
+    "Unpin persists in real ledger"
+  );
   checkpoint = "failed verify";
   await action(page.getByRole("button", { name: "Back up now", exact: true }), 200);
   current = await listing();
@@ -121,29 +186,123 @@ try {
   const bytes = await readFile(archive);
   bytes[bytes.length - 1] ^= 1;
   await writeFile(archive, bytes);
-  await action(page.locator(`[data-backup="${damaged}"]`).getByRole("button", { name: "Verify", exact: true }), 422);
+  await action(
+    page.locator(`[data-backup="${damaged}"]`).getByRole("button", { name: "Verify", exact: true }),
+    422
+  );
   await page.locator('[data-code="app_backup_verify_failed"]').waitFor();
-  assert.ok((await listing()).backups.find((b) => b.id === damaged).verifyFailed, "failed verify persists");
+  assert.ok(
+    (await listing()).backups.find((b) => b.id === damaged).verifyFailed,
+    "failed verify persists"
+  );
   await shotAll("failed-verify");
+  checkpoint = "remote admin recovery boundary";
+  if (config.remote) {
+    const enabled = await context.request.put(config.origin + "/api/network", {
+      data: { sharing: true },
+      headers: { origin: config.origin }
+    });
+    assert.ok(enabled.status() === 200, "real authenticated route enables sharing");
+    const remote = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 390, height: 844 }
+    });
+    try {
+      const remotePage = await remote.newPage();
+      await remotePage.goto(config.remote + "/sign-in");
+      await remotePage.getByLabel("Email", { exact: true }).fill(config.email);
+      await remotePage.getByLabel("Password", { exact: true }).fill(config.password);
+      await remotePage.getByRole("button", { name: "Sign in", exact: true }).click();
+      await remotePage.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+      await remotePage.goto(config.remote + "/settings/backups");
+      await remotePage.getByText("Desktop app only", { exact: true }).waitFor();
+      for (const route of [
+        "/settings/backups",
+        "/api/backups",
+        "/api/backups?recovery=true",
+        "/api/recovery-key",
+        "/api/backups/recovery-key",
+        "/api/keystore/recovery-key"
+      ]) {
+        const response = await remote.request.get(config.remote + route);
+        const text = await response.text();
+        assert.ok(
+          !text.includes(config.words.join(" ")),
+          "remote admin cannot obtain generated recovery phrase"
+        );
+      }
+      assert.ok((await remotePage.locator('[aria-label="Recovery words"]').count()) === 0);
+      await remotePage.screenshot({
+        path: path.join(config.proof, "remote-admin-phone.png"),
+        fullPage: true
+      });
+    } finally {
+      await remote.close();
+      const disabled = await context.request.put(config.origin + "/api/network", {
+        data: { sharing: false },
+        headers: { origin: config.origin }
+      });
+      assert.ok(disabled.status() === 200, "real route closes sharing after remote proof");
+    }
+  }
   checkpoint = "recovery words unavailable over HTTP";
   // The independent signed-in browser sees the same projection and no recovery display control.
   for (const item of contexts) {
     await open(item.page);
-    assert.ok(await item.page.getByText("Desktop app only", { exact: true }).count() === 1);
-    assert.ok(await item.page.locator('[aria-label="Recovery words"]').count() === 0);
-    for (const route of ["/api/backups", "/api/backups?recovery=true", "/settings/backups", "/api/recovery-key", "/api/backups/recovery-key", "/api/keystore/recovery-key"]) {
+    assert.ok((await item.page.getByText("Desktop app only", { exact: true }).count()) === 1);
+    assert.ok((await item.page.locator('[aria-label="Recovery words"]').count()) === 0);
+    for (const route of [
+      "/api/backups",
+      "/api/backups?recovery=true",
+      "/settings/backups",
+      "/api/recovery-key",
+      "/api/backups/recovery-key",
+      "/api/keystore/recovery-key"
+    ]) {
       const response = await item.context.request.get(config.origin + route);
       const text = await response.text();
-      assert.ok(!text.includes(config.words.join(" ")), "HTTP response does not reveal generated recovery phrase");
+      assert.ok(
+        !text.includes(config.words.join(" ")),
+        "HTTP response does not reveal generated recovery phrase"
+      );
     }
   }
   if (config.linux) {
     checkpoint = "locked store";
-    const alias = command("gdbus", ["call", "--session", "--dest", "org.freedesktop.secrets", "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.ReadAlias", "default"]);
+    const alias = command("gdbus", [
+      "call",
+      "--session",
+      "--dest",
+      "org.freedesktop.secrets",
+      "--object-path",
+      "/org/freedesktop/secrets",
+      "--method",
+      "org.freedesktop.Secret.Service.ReadAlias",
+      "default"
+    ]);
     const collection = alias.match(/objectpath '([^']+)'/)[1];
-    command("gdbus", ["call", "--session", "--dest", "org.freedesktop.secrets", "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.Lock", `[objectpath '${collection}']`]);
+    command("gdbus", [
+      "call",
+      "--session",
+      "--dest",
+      "org.freedesktop.secrets",
+      "--object-path",
+      "/org/freedesktop/secrets",
+      "--method",
+      "org.freedesktop.Secret.Service.Lock",
+      `[objectpath '${collection}']`
+    ]);
     locked = true;
     await action(page.getByRole("button", { name: "Back up now", exact: true }), 422);
+    const lockedResponse = await context.request.post(config.origin + "/api/backups", {
+      data: { action: "backup" },
+      headers: { origin: config.origin }
+    });
+    assert.ok(
+      lockedResponse.status() === 422 &&
+        (await lockedResponse.json()).code === "app_keystore_locked",
+      "locked store reports the actionable code"
+    );
     await page.locator('[data-code="app_keystore_locked"]').waitFor();
     // Preserve the error on each viewport by exercising the real operation there too.
     await page.screenshot({ path: path.join(config.proof, "locked-desktop.png"), fullPage: true });
@@ -152,23 +311,53 @@ try {
     await phone.locator('[data-code="app_keystore_locked"]').waitFor();
     await phone.screenshot({ path: path.join(config.proof, "locked-phone.png"), fullPage: true });
     unlock();
+    if (config.probe === "locked") throw complete;
   }
   checkpoint = "wrong recovery input";
   await open(page);
   await row().getByRole("button", { name: "Restore", exact: true }).click();
-  await page.screenshot({ path: path.join(config.proof, "restore-confirm-desktop.png"), fullPage: true });
-  await page.getByRole("textbox", { name: "Recovery key words" }).fill([...config.words].reverse().join(" "));
+  await page.screenshot({
+    path: path.join(config.proof, "restore-confirm-desktop.png"),
+    fullPage: true
+  });
+  await page
+    .getByRole("textbox", { name: "Recovery key words" })
+    .fill([...config.words].reverse().join(" "));
   await page.locator("#restore-form").getByRole("button", { name: "Restore", exact: true }).click();
   await page.locator('[data-code="app_backup_wrong_key"]').waitFor();
-  assert.ok(await page.locator("#words").inputValue() === "", "failed restore clears recovery input");
+  assert.ok(
+    (await page.locator("#words").inputValue()) === "",
+    "failed restore clears recovery input"
+  );
   await shotAll("wrong-key");
   checkpoint = "restore cutover";
-  await writeFile(path.join(config.instance, "vault/after-backup.txt"), "generated after-backup fixture");
+  await writeFile(
+    path.join(config.instance, "vault/after-backup.txt"),
+    "generated after-backup fixture"
+  );
   await row().getByRole("button", { name: "Restore", exact: true }).click();
   await page.getByRole("textbox", { name: "Recovery key words" }).fill(config.words.join(" "));
   await page.locator("#restore-form").getByRole("button", { name: "Restore", exact: true }).click();
   await page.getByRole("heading", { name: "Restoring", exact: true }).waitFor();
-  await page.screenshot({ path: path.join(config.proof, "restore-progress-desktop.png"), fullPage: true });
+  await page.screenshot({
+    path: path.join(config.proof, "restore-progress-desktop.png"),
+    fullPage: true
+  });
+  if (config.probe === "rollback") {
+    checkpoint = "failed restore returns to source";
+    await page.locator('[data-code="app_restore_failed"]').waitFor({ timeout: 600_000 });
+    assert.ok(
+      (await listing()).operation.code === "app_restore_failed",
+      "failed restore returns to original authenticated server"
+    );
+    assert.ok(
+      (await readFile(path.join(config.instance, "vault/after-backup.txt"), "utf8")) ===
+        "generated after-backup fixture",
+      "failed restore keeps the newer original file"
+    );
+    await shotAll("restore-failed");
+    throw complete;
+  }
   await page.getByRole("heading", { name: "Done", exact: true }).waitFor({ timeout: 600_000 });
   current = await listing();
   assert.ok(current.operation.step === "done", "same-instance restore reaches done after restart");
@@ -186,12 +375,27 @@ try {
   await page.locator("#back-up:not([disabled])").waitFor();
   assert.ok((await listing()).settings.hour === 23, "daily schedule persists");
   await shotAll("settings");
-  console.log("ok: desktop and phone empty, capture, verify, pin, damaged archive, restore and settings");
-  console.log(config.linux ? "ok: real locked Secret Service refused backup" : "not proven: locked store UI on this platform");
-  console.log("not proven: remote LAN socket and native recovery password/export UI");
-} catch {
-  console.log(`FAIL: phase7_backup_screens checkpoint: ${checkpoint}`);
-  process.exitCode = 1;
+  console.log(
+    "ok: desktop and phone empty, capture, verify, pin, damaged archive, restore and settings"
+  );
+  console.log(
+    config.linux
+      ? "ok: real locked Secret Service refused backup"
+      : "not proven: locked store UI on this platform"
+  );
+  console.log(
+    config.remote
+      ? "ok: signed-in admin over real non-loopback socket cannot read recovery phrase"
+      : "not proven: remote socket on this platform"
+  );
+  console.log("not proven: native recovery password/export UI");
+} catch (error) {
+  if (error === complete) {
+    console.log("ok: focused security probe");
+  } else {
+    console.log(`FAIL: phase7_backup_screens checkpoint: ${checkpoint}`);
+    process.exitCode = 1;
+  }
 } finally {
   if (locked) unlock();
   await browser.close();

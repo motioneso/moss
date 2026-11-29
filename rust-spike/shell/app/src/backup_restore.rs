@@ -131,6 +131,117 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
     sync_parent(from)?;
     sync_parent(to)
 }
+fn drain_for_rollback(install: &Path, instance: &Path) -> Result<(), String> {
+    private_write(
+        &instance.join(portability::update_fence::FILE),
+        b"Restore in progress\n",
+    )?;
+    private_write(
+        &instance.join(moss_launcher::service::STOPPED),
+        b"Restore in progress\n",
+    )?;
+    if let Ok(running) = moss_network::instance::Running::read(instance) {
+        private_write(
+            &instance.join(moss_network::tls::STOP_FILE),
+            running.pid.to_string().as_bytes(),
+        )?;
+    }
+    let until = Instant::now() + Duration::from_secs(210);
+    let (_service, _consumers) = loop {
+        if !instance.join(moss_network::instance::RUNNING_FILE).exists() {
+            if let Ok(service) = lock(&instance.join("service.lock")) {
+                if let Ok(consumers) = lock(&instance.join(portability::update_fence::CONSUMERS)) {
+                    break (service, consumers);
+                }
+            }
+        }
+        if Instant::now() >= until {
+            return Err(FAILED.into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    moss_launcher::database::stop_database(install, instance).map_err(|_| FAILED.into())
+}
+
+// Ordinary failures after draining must return to the original instance. The journal and
+// both data roots remain available if the process itself is interrupted during selection.
+struct Rollback {
+    instance: PathBuf,
+    retained: PathBuf,
+    staged: PathBuf,
+    install: PathBuf,
+    armed: bool,
+}
+impl Drop for Rollback {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let _ = moss_launcher::database::stop_database(&self.install, &self.staged);
+        let recover = || -> Result<(), String> {
+            let switched = self.retained.exists();
+            if switched {
+                if self.instance.exists() {
+                    drain_for_rollback(&self.install, &self.instance)?;
+                    rename(&self.instance, &self.staged)?;
+                }
+                let backups = self.staged.join(moss_backup::BACKUPS_FOLDER);
+                if backups.exists() && !self.retained.join(moss_backup::BACKUPS_FOLDER).exists() {
+                    rename(&backups, &self.retained.join(moss_backup::BACKUPS_FOLDER))?;
+                }
+                rename(&self.retained, &self.instance)?;
+            }
+            if !switched && self.instance.is_dir() {
+                drain_for_rollback(&self.install, &self.instance)?;
+            }
+            if !self.instance.is_dir() {
+                return Err(FAILED.into());
+            }
+            for name in [
+                portability::update_fence::FILE,
+                moss_launcher::service::STOPPED,
+                moss_network::tls::STOP_FILE,
+            ] {
+                match fs::remove_file(self.instance.join(name)) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(FAILED.into()),
+                }
+            }
+            private_write(
+                &self.instance.join(STATUS),
+                json!({"code":FAILED}).to_string().as_bytes(),
+            )?;
+            if moss_network::instance::Running::read(&self.instance).is_err() {
+                let log = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(self.instance.join("server.log"))
+                    .map_err(|_| FAILED)?;
+                let mut command = moss_launcher::runtime::command(&self.install, "moss-launcher");
+                command
+                    .arg("service-run")
+                    .arg(&self.instance)
+                    .stdin(Stdio::null())
+                    .stdout(log.try_clone().map_err(|_| FAILED)?)
+                    .stderr(log);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    command.process_group(0);
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+                }
+                command.spawn().map_err(|_| FAILED)?;
+            }
+            Ok(())
+        };
+        let _ = recover();
+    }
+}
 fn run(instance: &Path, input: Value) -> Result<(), String> {
     let instance = moss_backup::resolve_instance(instance)?;
     // The parent retains this lock until its response is ready. Waiting here transfers
@@ -234,6 +345,13 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
     }
     boundary("staged-checked")?;
     record(&instance, "switching", entry.created_at)?;
+    let mut rollback = Rollback {
+        instance: instance.clone(),
+        retained: retained.clone(),
+        staged: destination.clone(),
+        install: install.clone(),
+        armed: true,
+    };
     // The persistent fence blocks new app, worker and one-shot launches across a crash.
     private_write(
         &instance.join(portability::update_fence::FILE),
@@ -326,6 +444,7 @@ fn run(instance: &Path, input: Value) -> Result<(), String> {
     loop {
         if moss_network::instance::Running::read(&instance).is_ok() {
             record(&instance, "done", entry.created_at)?;
+            rollback.armed = false;
             return Ok(());
         }
         if child.try_wait().map_err(|_| FAILED)?.is_some() || Instant::now() >= until {

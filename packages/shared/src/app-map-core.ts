@@ -615,7 +615,8 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     runtime: "rust",
     class: "validation",
     remediationRef: "rust-backups-retry",
-    description: "The restore drill failed. The backup shows Verify failed and cannot be restored from the list until verification succeeds."
+    description:
+      "The restore drill failed. The backup shows Verify failed and cannot be restored from the list until verification succeeds."
   },
   {
     code: "app_backup_unavailable",
@@ -828,7 +829,8 @@ export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
     runtime: "rust",
     path: "/settings/backups",
     scope: "admin",
-    description: "Retry reading the backups, change to a reachable folder on the server computer, or unlock its key store. For a failed verify, choose another verified copy or make and verify a new backup."
+    description:
+      "Retry reading the backups, change to a reachable folder on the server computer, or unlock its key store. For a failed verify, choose another verified copy or make and verify a new backup."
   },
   ...DOCKER_EXPORT_REMEDIATIONS,
   {

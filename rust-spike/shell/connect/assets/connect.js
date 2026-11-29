@@ -216,7 +216,9 @@ const screens = {
     if (!s.words) {
       return [
         heading("Your recovery key"),
-        s.code === "app_recovery_authorization_required" ? "" : el("p", { class: "connect-error", role: "alert" }, s.reason || "No key store found."),
+        s.code === "app_recovery_authorization_required"
+          ? ""
+          : el("p", { class: "connect-error", role: "alert" }, s.reason || "No key store found."),
         el(
           "div",
           { class: "connect-actions" },
@@ -224,7 +226,8 @@ const screens = {
             ? button("Unlock and retry", "primary", () => post({ do: "recovery-retry" }))
             : button("Try again", "primary", () => post({ do: "recovery-retry" })),
           s.code !== "app_keystore_locked"
-            ? button("Open system settings", "quiet", () => post({ do: "recovery-settings" })) : ""
+            ? button("Open system settings", "quiet", () => post({ do: "recovery-settings" }))
+            : ""
         )
       ];
     }
@@ -251,7 +254,9 @@ const screens = {
         { class: "connect-words", "aria-label": "Recovery words" },
         ...s.words.map((word, index) => el("li", {}, `${index + 1}. ${word}`))
       ),
-      el("div", { class: "connect-actions" },
+      el(
+        "div",
+        { class: "connect-actions" },
         button("Copy", "secondary", () => {
           const copy = el("textarea", { "aria-hidden": "true" });
           copy.value = s.words.join(" ");

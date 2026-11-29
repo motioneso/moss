@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -31,10 +32,22 @@ class BackupScreensRunner(RestoreRunner):
         self.start_database()
         self.set_up_custody()
         self.json('backup-fixture', 'enroll', '--instance', self.instance, '--install', self.install)
+        if self.args.probe == 'metadata':
+            os.environ['MOSS_BACKUP_SCREEN_LEAK_FIXTURE'] = ' '.join(self.words)
         port = self.port()
         origin = f'https://127.0.0.1:{port}'
-        self.run('moss-network', 'local-certificate', self.instance / 'tls', origin)
-        network = {'listen': f'127.0.0.1:{port}', 'origins': [origin], 'sharing': False,
+        origins = [origin]
+        remote = None
+        if sys.platform.startswith('linux') and os.environ.get('GITHUB_ACTIONS') == 'true':
+            # Select the disposable VM's actual non-loopback interface, without sending data.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(('192.0.2.1', 9))
+                remote = f'https://{probe.getsockname()[0]}:{port}'
+            origins.append(remote)
+            # Executes the real firewall helper through CI's sudo grant; no HTTP stand-in.
+            os.environ['MOSS_FIREWALL_STAND_IN'] = '/usr/bin/sudo'
+        self.run('moss-network', 'local-certificate', self.instance / 'tls', *origins)
+        network = {'listen': f'0.0.0.0:{port}', 'origins': origins, 'sharing': False,
                    'certificate': str(self.instance / 'tls/certificate.pem'),
                    'private_key': str(self.instance / 'tls/key.pem'),
                    'credentials': str(self.instance / 'key-bundle.json')}
@@ -62,12 +75,20 @@ class BackupScreensRunner(RestoreRunner):
         config = {'origin': origin, 'instance': str(self.instance), 'folder': str(folder),
                   'proof': str(Path(self.args.proof).resolve()), 'email': email, 'password': password,
                   'words': self.words, 'marker': marker, 'content': planted['content'],
-                  'linux': sys.platform.startswith('linux')}
+                  'linux': sys.platform.startswith('linux'), 'remote': remote, 'probe': self.args.probe}
         result = subprocess.run(['node', str(REPO / 'rust-spike/backup/tools/backup-screens-browser.mjs')],
                                 input=json.dumps(config), text=True, capture_output=True, timeout=2400)
         # Browser failure output is a fixed checkpoint, never a selector, typed value or response.
         print(result.stdout, end='', flush=True)
         expect(result.returncode == 0, 'real desktop and phone backup screen journey')
+        if self.args.probe == 'rollback':
+            self.json('backup-fixture', 'restored', '--instance', self.instance,
+                      '--marker', marker, '--sha256', planted['sha256'])
+            expect((self.instance / 'vault/after-backup.txt').exists(),
+                   'failed restore retains the original newer file')
+        if self.args.probe:
+            print('phase7_backup_screens probe PASS', flush=True)
+            return
         self.json('backup-fixture', 'restored', '--instance', self.instance,
                   '--marker', marker, '--sha256', planted['sha256'])
         expect(not (self.instance / 'vault/after-backup.txt').exists(),
@@ -93,6 +114,7 @@ def main():
     parser.add_argument('--scratch', default=str(target.parent / 'backup-screens-proof'))
     parser.add_argument('--proof', default=str(target.parent / 'backup-screenshots'))
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'rollback'])
     args = parser.parse_args()
     if not args.postgres:
         fail('--postgres must name the pinned database bundle')
