@@ -128,7 +128,11 @@ def main():
         user_remove(Path(sys.argv[2]), sys.argv[3] if len(sys.argv) == 4 else 'stop')
         return
     launcher = seed(programs())
-    provision_existing(data_root())
+    data = data_root()
+    # Fresh desktop profiles may not have the XDG parent yet. The app creates
+    # only the final directory before taking its one-window lock.
+    data.mkdir(parents=True, mode=0o700, exist_ok=True)
+    provision_existing(data)
     # Desktop-file opening is not a URL import API. Keep the existing app's argument
     # contract; the package adds no screen or import behavior.
     if sys.argv[1:]:

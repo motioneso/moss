@@ -69,6 +69,25 @@ class PackageInputs(unittest.TestCase):
             self.builder.appimage(self.root, self.root, '7.0.0', runtime, '0' * 64, self.root)
 
     @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
+    def test_first_launch_creates_data_root_in_a_fresh_profile(self):
+        package = self.root / 'package'
+        self.builder.layout(package, self.staged, '7.0.0')
+        bootstrap = load('bootstrap').module('fresh_profile_bootstrap',
+                                             package / 'usr/lib/moss-launcher/bootstrap.py')
+        for xdg in ('', str(self.root / 'custom/missing/share')):
+            with self.subTest(xdg=xdg):
+                home = self.root / ('default-home' if not xdg else 'xdg-home')
+                home.mkdir()
+                data = Path(xdg or home / '.local/share') / 'moss'
+                with mock.patch.dict(os.environ, {'HOME': str(home), 'XDG_DATA_HOME': xdg}), \
+                        mock.patch.object(sys, 'argv', ['moss']), \
+                        mock.patch.object(os, 'geteuid', return_value=1000), \
+                        mock.patch.object(os, 'execv') as execute:
+                    bootstrap.main()
+                execute.assert_called_once()
+                self.assertTrue(data.is_dir(), 'fresh profile must reach the one-window lock')
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
     def test_package_reinstall_preserves_updater_selection(self):
         bootstrap = load('bootstrap')
         package = self.root / 'package'
