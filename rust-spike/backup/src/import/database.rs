@@ -281,10 +281,14 @@ pub(super) fn restore(
         role: SUPERUSER,
         password: &password,
     };
-    dump::restore_into(&target, APP_DATABASE, &mut reader.content())
-        .map_err(|_| Error::Database("restore dump"))?;
-    // pg_restore may stop reading before the entry terminator.
-    io::copy(&mut reader.content(), &mut io::sink()).map_err(|_| Error::Damaged)?;
+    {
+        let mut content = reader.content();
+        dump::restore_into(&target, APP_DATABASE, &mut content)
+            .map_err(|_| Error::Database("restore dump"))?;
+        // Keep this entry's framing state if pg_restore stops before its terminator.
+        // A fresh content reader would interpret the next entry header as a segment length.
+        io::copy(&mut content, &mut io::sink()).map_err(|_| Error::Damaged)?;
+    }
     let mut audit = Audit::new(&opened.credentials)?;
     let mut hashes = BTreeMap::new();
     let mut manifest = Value::Null;
