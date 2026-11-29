@@ -1,6 +1,6 @@
 // Real M5 screen journey. Uses generated records and archive bytes, never intercepted replies.
 import { chromium } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -430,7 +430,11 @@ try {
   await page.locator("#folder-form").getByRole("button", { name: "Change", exact: true }).click();
   await page.locator("#back-up:not([disabled])").waitFor();
   current = await listing();
-  assert.ok(current.settings.folder.startsWith(config.folder), "folder selection persists");
+  assert.equal(
+    await realpath(path.dirname(current.settings.folder)),
+    await realpath(config.folder),
+    "folder selection persists inside the chosen directory"
+  );
   assert.ok(current.backups.length === 2, "folder change retains archive list");
   await page.locator("#schedule").selectOption("23");
   await page.locator("#back-up:not([disabled])").waitFor();
