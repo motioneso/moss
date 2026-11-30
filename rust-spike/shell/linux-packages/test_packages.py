@@ -161,6 +161,7 @@ class PackageInputs(unittest.TestCase):
         self.assertTrue((folder / 'service-stopped').is_file())
         self.assertEqual(marker.read_text(), 'fixture')
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux package bootstrap')
     def test_setup_failure_reports_a_desktop_notification_without_starting(self):
         bootstrap = load('bootstrap')
         for error in (subprocess.CalledProcessError(126, ['pkexec']), KeyError('listen')):
