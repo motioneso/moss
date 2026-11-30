@@ -67,9 +67,11 @@ class Account:
                     'LIBGL_ALWAYS_SOFTWARE=1', 'GDK_BACKEND=x11', 'NO_AT_BRIDGE=1']
         run(['loginctl', 'enable-linger', name])
         run(['systemctl', 'start', f'user@{self.uid}.service'])
+        self.run(['systemctl', '--user', 'show', '--property=Version'])
 
     def args(self, args):
-        return ['runuser', '-u', self.name, '--', 'env', *self.env, *map(str, args)]
+        # Runner XDG settings must not select the original runner's folders/bus.
+        return ['runuser', '-u', self.name, '--', 'env', '-i', *self.env, *map(str, args)]
 
     def run(self, args, **kwargs):
         return run(self.args(args), **kwargs)
@@ -133,7 +135,13 @@ class Account:
              '--instance', self.folder, '--port', '5199', '--config', self.home / '.config'])
 
     def start(self):
-        self.launcher('service-start', self.folder)
+        try:
+            self.launcher('service-start', self.folder)
+        except subprocess.CalledProcessError:
+            # Only public manager state: never print server logs or fixture credentials.
+            self.run(['systemctl', '--user', 'show', load('firewalld_install').unit_name(self.folder),
+                      '--property=LoadState,ActiveState,Result,ExecMainStatus'])
+            raise
         wait_for(lambda: (self.folder / 'running.json').is_file(), 'installed service starts its native listener')
         gate = load('phase7_linux_packages')
         origin, client = gate.opener(self.folder)

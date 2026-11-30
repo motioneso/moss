@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,21 @@ class PackageInputs(unittest.TestCase):
         runtime.write_bytes(b'changed upstream executable')
         with self.assertRaisesRegex(ValueError, 'digest mismatch'):
             self.builder.appimage(self.root, self.root, '7.0.0', runtime, '0' * 64, self.root)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Disposable Linux lifecycle account')
+    def test_lifecycle_account_does_not_inherit_runner_settings(self):
+        lifecycle = load('ci-lifecycle')
+        account = lifecycle.Account.__new__(lifecycle.Account)
+        account.name = 'fixture'
+        account.env = [f'HOME={self.root}']
+        probe = [sys.executable, '-c',
+                 "import os; assert os.environ['HOME'] == " + repr(str(self.root)) +
+                 "; assert 'XDG_CONFIG_HOME' not in os.environ; assert 'XDG_DATA_HOME' not in os.environ"]
+        # Exercise the real env command without runuser or creating an OS account.
+        with mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': '/runner/config',
+                                         'XDG_DATA_HOME': '/runner/data'}):
+            result = subprocess.run(account.args(probe)[4:], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
     def test_first_launch_creates_data_root_in_a_fresh_profile(self):

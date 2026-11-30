@@ -9,8 +9,14 @@ on:
       - ".github/workflows/rust-phase7-linux-packages.yml"
       - "package.json"
   workflow_dispatch:
+    inputs:
+      native_run_id:
+        description: Reuse unchanged native artifacts from this repository's workflow run
+        type: string
+        default: ""
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -55,6 +61,7 @@ jobs:
       - name: Format only the changed Rust source
         run: rustfmt +1.95.0 --check --edition 2021 rust-spike/shell/connect/src/provision.rs
   native_artifacts:
+    if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +111,7 @@ jobs:
           if-no-files-found: error
   scripted_lifecycle:
     needs: native_artifacts
+    if: always() && !cancelled() && (needs.native_artifacts.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.native_run_id != ''))
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +126,8 @@ jobs:
         with:
           name: unsigned-linux-${{ matrix.distro }}
           path: /var/tmp/moss-package-gate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run_id || github.run_id }}
       - name: Restore executable metadata lost by artifact transport
         shell: bash
         run: |
