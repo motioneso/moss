@@ -84,6 +84,7 @@ try {
     instance: string;
   };
   browser = await chromium.launch({
+    channel: process.env.PW_CHANNEL || undefined,
     headless: true,
     args: ["--no-sandbox", "--force-prefers-reduced-motion"]
   });

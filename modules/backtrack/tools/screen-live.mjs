@@ -9,7 +9,7 @@ import { chromium } from "playwright-core";
 const [url, out] = process.argv.slice(2);
 const email = "backtrack-owner@example.test";
 const password = "temporary-backtrack-password-235-not-a-real-secret";
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 
 for (const [name, width] of [
   ["desktop", 1280],
