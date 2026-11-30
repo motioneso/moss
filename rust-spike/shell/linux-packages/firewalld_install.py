@@ -140,6 +140,12 @@ def remove_all():
     owners = {}
     for file in sorted(REGISTRY.glob('*.json')):
         record = json.loads(file.read_text())
+        if record.get('removed'):
+            home = record.get('home')
+            # Completed history keeps the reinstall token, not a dependency on an
+            # account that may since have been deleted or its numeric UID reused.
+            if not home or not (Path(home) / '.local/lib/moss/current').is_file():
+                continue
         uid = record['uid']
         if type(uid) is not int or uid <= 0:
             raise ValueError('Invalid installer owner')

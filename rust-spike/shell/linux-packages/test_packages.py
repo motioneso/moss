@@ -240,6 +240,19 @@ class FirewallInstaller(unittest.TestCase):
     def provision(self):
         return self.firewall.provision(self.folder, 5199, self.services, self.fake_command)
 
+    def test_completed_removal_history_does_not_require_the_deleted_account(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        history = registry / 'old.json'
+        history.write_text(json.dumps({'uid': 12345, 'gid': 12345,
+                                       'home': str(self.root / 'deleted-owner'), 'removed': True}))
+        before = history.read_bytes()
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', side_effect=KeyError), \
+                mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[]):
+            self.firewall.remove_all()
+        self.assertEqual(history.read_bytes(), before, 'public reinstall history must remain')
+
     def test_install_loads_once_without_assigning_and_reinstall_keeps_token(self):
         receipt = self.provision()
         self.assertEqual(receipt['service'], 'moss-instance-with-unicode--')
