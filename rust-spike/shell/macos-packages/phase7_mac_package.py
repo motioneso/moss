@@ -91,6 +91,7 @@ def main():
     # The disk image verifies and holds the same app.
     run("hdiutil", "verify", args.dmg.resolve())
     mount = scratch / "mount"
+    mount.mkdir(parents=True, exist_ok=True)
     run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, args.dmg.resolve())
     try:
         mounted = json.loads((mount / "Moss.app/Contents/Resources/package.json").read_text())
