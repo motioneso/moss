@@ -22,7 +22,7 @@ try {
     (await readdir(path.join(config.data, "servers")).catch(() => [])).sort();
 
   await page.goto(config.origin);
-  await page.getByRole("button", { name: "Move from Docker", exact: true }).click();
+  // The dev instance opens on the import screen, like the restore proof opens on Restore.
   await page.getByRole("heading", { name: "Move from Docker", exact: true }).waitFor();
   await shot("pick-file");
   async function choose(file) {
