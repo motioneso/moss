@@ -34,6 +34,17 @@ CONTROLS = [
      '',
      'test_failed_reload_leaves_servers_pending_and_removable',
      'package removal must still find the written definition'),
+    ('forged-rule-service',
+     " or (\n                    rule.get('manager') == 'firewalld' and rule.get('service') != own)",
+     '',
+     'test_removal_refuses_a_rule_record_naming_another_accounts_service',
+     'ValueError not raised'),
+    ('receipt-regular-file',
+     "        if not stat.S_ISREG(os.fstat(fd).st_mode):\n"
+     "            raise ValueError('Refusing a redirected installer receipt')\n",
+     '',
+     'test_receipt_that_is_not_a_regular_file_is_refused_without_blocking',
+     'does not match'),
 ]
 
 

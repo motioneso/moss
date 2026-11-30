@@ -12,6 +12,7 @@ from pathlib import Path
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,29 @@ def atomic(path, data, mode=0o600, uid=None):
         Path(temporary).unlink(missing_ok=True)
 
 
+def owner_json(path, limit=65536):
+    """Read a small JSON file from an owner's folder, or None when it is absent.
+
+    The owner controls this path, so root never follows a link, blocks on a FIFO or reads
+    an unbounded file.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ValueError('Refusing a redirected installer receipt') from error
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('Refusing a redirected installer receipt')
+        data = os.read(fd, limit + 1)
+    finally:
+        os.close(fd)
+    if len(data) > limit:
+        raise ValueError('Installer receipt is too large')
+    return json.loads(data)
+
+
 def write_receipt(folder, port, services=SERVICES, run=command, identity=None, uid=None):
     """Save the receipt and definition without loading them. Returns the receipt.
 
@@ -87,9 +111,7 @@ def write_receipt(folder, port, services=SERVICES, run=command, identity=None, u
     identity = identity or folder
     uid = folder.stat().st_uid if uid is None else uid
     receipt_path = folder / RECEIPT
-    if receipt_path.is_symlink():
-        raise ValueError('Refusing a redirected installer receipt')
-    existing = json.loads(receipt_path.read_text()) if receipt_path.exists() else None
+    existing = owner_json(receipt_path)
     if existing:
         receipt = validate_receipt(existing, identity, uid)
         if receipt['port'] != port:
@@ -165,6 +187,12 @@ def home_owned_by_other(home, uid):
         return False
 
 
+def seed_server():
+    """The root-owned packaged server, never one from a user's version directory."""
+    here = Path(__file__).parent
+    return here / 'seed' / (here / 'version').read_text().strip() / 'moss-server'
+
+
 def remove_all():
     owners = {}
     for file in sorted(REGISTRY.glob('*.json')):
@@ -212,11 +240,14 @@ def remove_all():
         public = command(args + ['--rule'], user=uid, group=gid).strip()
         if public:
             rule = json.loads(public)
-            # The owner's record is user-writable. Only this owner's service may be named.
-            if rule.get('service') not in (None, service_name(folder, uid)):
+            # The owner's record is user-writable and public tokens are readable by anyone.
+            # A firewalld rule must name this owner's own service; without one, the server
+            # would derive a service from the record's name.
+            own = service_name(folder, uid)
+            if rule.get('service') not in (None, own) or (
+                    rule.get('manager') == 'firewalld' and rule.get('service') != own):
                 raise ValueError('Firewall rule record names another service; leave it for the owner')
-            seed = Path(__file__).parent / 'seed' / (Path(__file__).parent / 'version').read_text().strip()
-            server = seed / 'moss-server'
+            server = seed_server()
             remove = [server, 'firewall-rule', 'remove', '--program', server]
             for key in ('name', 'port', 'token', 'manager', 'zone', 'service', 'entry_added'):
                 if rule.get(key) is not None:
@@ -265,8 +296,12 @@ def restore_all(services=SERVICES, run=command):
     restored = []
     firewalld = shutil.which('firewall-cmd') is not None
     for file in sorted(REGISTRY.glob('*.json')):
-        record = json.loads(file.read_text())
-        if not record.get('removed'):
+        try:
+            record = json.loads(file.read_text())
+        except (OSError, ValueError) as error:
+            warn(f'skipped {file.name}: {error}')
+            continue
+        if not isinstance(record, dict) or not record.get('removed'):
             continue
         port = record.get('port')
         if type(port) is not int or not 1 <= port <= 65535:
@@ -354,8 +389,9 @@ def main():
             try:
                 record['firewalld'] = provision(Path('.'), a.port, identity=folder, uid=uid)
             finally:
-                if Path(RECEIPT).is_file() and not Path(RECEIPT).is_symlink():
-                    record['firewalld'] = validate_receipt(json.loads(Path(RECEIPT).read_text()), folder, uid)
+                written = owner_json(Path(RECEIPT))
+                if written:
+                    record['firewalld'] = validate_receipt(written, folder, uid)
                     atomic(record_path, json.dumps(record) + '\n')
         atomic(record_path, json.dumps(record) + '\n')
         atomic(Path('/proc/self/fd') / str(fd) / 'package-installed.json',

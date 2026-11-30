@@ -432,6 +432,49 @@ class FirewallInstaller(unittest.TestCase):
         cleanup.assert_not_called()
         self.assertEqual(history.read_bytes(), before)
 
+    def test_removal_refuses_a_rule_record_naming_another_accounts_service(self):
+        # Public tokens are readable by every account, so a forged record could otherwise make
+        # root close another account's sharing rule.
+        registry = self.root / 'registry'
+        registry.mkdir()
+        record = self.registry_record(registry, 'a.json', removed=False)
+        owner = SimpleNamespace(pw_uid=self.uid, pw_gid=os.getgid(), pw_dir=str(self.root / 'owner'))
+        other = f'moss-{self.uid + 1}-default'
+        forged = [{'name': other + '-' + 'a' * 32, 'token': 'a' * 32, 'port': 5199,
+                   'manager': 'firewalld', 'zone': 'public'},
+                  {'name': other + '-' + 'a' * 32, 'token': 'a' * 32, 'port': 5199,
+                   'manager': 'firewalld', 'zone': 'public', 'service': other}]
+        for rule in forged:
+            with self.subTest(service=rule.get('service')):
+                before = record.read_bytes()
+                def owner_command(args, **_):
+                    return json.dumps(rule) if args[-1] == '--rule' else ''
+                with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                        mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=owner), \
+                        mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[]), \
+                        mock.patch.object(self.firewall, 'seed_server', return_value=Path('/seed/moss-server')), \
+                        mock.patch.object(self.firewall, 'command', side_effect=owner_command) as calls:
+                    with self.assertRaisesRegex(ValueError, 'names another service'):
+                        self.firewall.remove_all()
+                self.assertFalse(any('firewall-rule' in map(str, c.args[0]) for c in calls.call_args_list))
+                self.assertEqual(record.read_bytes(), before)
+
+    def test_receipt_that_is_not_a_regular_file_is_refused_without_blocking(self):
+        os.mkfifo(self.folder / 'firewalld-service.json')
+        with self.assertRaisesRegex(ValueError, 'redirected installer receipt'):
+            self.provision()
+        self.assertFalse(any('--reload' in c for c in self.calls))
+
+    def test_one_unreadable_registry_record_does_not_stop_the_others_restoring(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        (registry / 'a.json').write_text('{not json')
+        (registry / 'b.json').write_text('[]')
+        good = self.registry_record(registry, 'c.json')
+        self.restore(registry)
+        self.assertFalse(json.loads(good.read_text())['removed'])
+        self.assertEqual(json.loads((self.folder / 'package-installed.json').read_text()), {'port': 5199})
+
     def test_install_refuses_a_missing_or_different_live_port(self):
         for ports in ('', '5200/tcp', '5199/tcp 5200/tcp'):
             with self.subTest(ports=ports):

@@ -16,7 +16,10 @@ New instance setup chooses a port, then invokes the installed helper through pol
 first server start. The helper registers the instance for package removal. On firewalld hosts
 it saves the public token/port/zone receipt, writes the matching `moss-<uid>-<instance>`
 definition and reloads once without assigning the service to a zone. The account id keeps each
-account's `default` server apart; the server derives the same name from the folder owner. Reprovisioning a changed port closes the old matching
+account's `default` server apart; the server derives the same name from the folder owner.
+The sharing firewall gate writes a receipt in the helper's format and the real server assigns
+it on Ubuntu with firewalld. Root accepts a firewalld rule record only when it names the
+owner's own service, and reads owner files without following links or blocking. Reprovisioning a changed port closes the old matching
 assignments first. Runtime sharing still uses the existing server helper and never reloads.
 
 Package removal stops registered ordinary-user services, closes firewall rules through the
