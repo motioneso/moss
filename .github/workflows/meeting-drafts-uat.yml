@@ -32,6 +32,8 @@ on:
       - "packages/ui/**"
       - "tests/uat/subnet-selection.ts"
       - "tests/uat/specs/2981-meeting-*.uat.spec.ts"
+      - "tests/uat/specs/1133-chat-attachments.uat.spec.ts"
+      - "tests/uat/specs/1217-uat-vault-ownership.uat.spec.ts"
       - "tests/uat/specs/meeting-capture-native-fixture.ts"
       - "tests/uat/specs/meeting-capture-browser-fixture.ts"
       - "tests/uat/specs/meeting-link-controls-ui.ts"
