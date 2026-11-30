@@ -14,7 +14,16 @@ import { UAT_ADMIN_EMAIL, UAT_ADMIN_PASSWORD } from "../seed/admin.js";
 // created lazily by the API itself — already correctly owned — meaning solo-admin never exercises
 // this bug at all (1133-chat-attachments.uat.spec.ts is solo-admin for unrelated reasons; do not
 // reuse or change its level). Only admin+data/multi-user run seedNotesChunk.
-export const uatLevel = { level: "admin+data", without: [] } as const;
+//
+// The drawer only renders the composer (and its attach control) when a chat model is routed;
+// otherwise it shows "Connect a provider". The scripted chat model gives this spec a routed
+// model, as in 1133-chat-attachments.uat.spec.ts. This spec never sends a turn.
+export const uatLevel = {
+  level: "admin+data",
+  without: [],
+  withoutNewsJsonBinding: true,
+  chatScript: "1133-chat-attachments"
+} as const;
 
 const FILE_BODY = "1217 vault ownership regression proof";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,8 +61,8 @@ test("a seeded admin+data actor can upload a chat attachment into their vault (#
   const drawer = page.locator("aside.chatd");
   await expect(drawer).toBeVisible();
 
-  // The file input is unmounted for private chats and when no chat model is routed, so wait for
-  // the privacy answer and for the visible attach button before driving the hidden input.
+  // The file input is unmounted for private chats and while no chat model is routed, so wait for
+  // the privacy answer and for the enabled attach button before driving the hidden input.
   await privacyResponse;
   await expect(drawer.getByRole("button", { name: "Attach files" })).toBeEnabled();
   await expect(drawer.locator(".chatd-input textarea")).toBeEnabled();
