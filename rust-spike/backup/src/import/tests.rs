@@ -150,6 +150,26 @@ fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
 }
 
 #[test]
+fn inactive_mount_renames_stay_in_preserved_roots() {
+    let manifest =
+        json!({"mounts":[{"archive":"source-vault","disposition":"preserved-inactive"}]});
+    let mut plan = plan();
+    plan.placements[0].destination = "preserved/source".into();
+    plan.renames
+        .insert("source-vault/item".into(), "vault/active/item".into());
+    assert!(matches!(
+        plan.place("source-vault/item", &manifest),
+        Err(Error::Placement)
+    ));
+    plan.renames
+        .insert("source-vault/item".into(), "preserved/renamed/item".into());
+    assert_eq!(
+        plan.place("source-vault/item", &manifest).unwrap(),
+        "preserved/renamed/item"
+    );
+}
+
+#[test]
 fn native_custody_requires_preserved_source_keys_even_without_envelopes() {
     let keys = [
         "JARVIS_CONNECTOR_SECRET_KEY",
@@ -255,14 +275,16 @@ fn leaving_without_approval_keeps_every_consumer_fenced_and_approval_starts_once
     assert!(portability::update_fence::consumer(&dest).is_err());
     assert!(activate(&dest, &hash, false, |_| Ok(()), |_| panic!("no approval")).is_err());
     assert!(activate(&dest, "stale", true, |_| Ok(()), |_| panic!("stale report")).is_err());
-    assert!(activate(
-        &dest,
-        &hash,
-        true,
-        |_| Err("source restarted".into()),
-        |_| panic!("unfenced source")
-    )
-    .is_err());
+    assert!(matches!(
+        activate(
+            &dest,
+            &hash,
+            true,
+            |_| Err("source restarted".into()),
+            |_| panic!("unfenced source")
+        ),
+        Err(Error::SourceFence)
+    ));
     assert!(portability::update_fence::consumer(&dest).is_err());
     assert_eq!(
         activate(

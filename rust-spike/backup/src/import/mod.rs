@@ -34,6 +34,7 @@ pub enum Error {
     Database(&'static str),
     Reconciliation,
     Approval,
+    SourceFence,
     Activation,
     KeyStore,
 }
@@ -59,6 +60,7 @@ impl Error {
             Self::Database(_) => "The isolated database restore or offline conversion failed. The source archive remains available.",
             Self::Reconciliation => "The imported data does not match its manifest. The destination remains inactive.",
             Self::Approval => "Review the current reconciliation, acknowledge preserved inactive items and approve before starting this Moss.",
+            Self::SourceFence => "Moss could not verify that the Docker source is still stopped and fenced. Recheck its stop and restart protection before approving this move.",
             Self::Activation => "Activation did not finish. Keep both installations stopped and reconcile the recorded attempt before starting again.",
             Self::KeyStore => "Moss could not save and reload the imported key. Unlock your computer's key store and try again.",
         }
@@ -122,19 +124,13 @@ impl Plan {
             return Err(Error::Placement);
         }
         let placement = choices[0];
-        if mount["disposition"] == "preserved-inactive"
-            && !placement.destination.starts_with("preserved/")
-        {
+        let target = self.renames.get(original).cloned().unwrap_or_else(|| {
+            format!("{}/{}", placement.destination, &original[root.len() + 1..])
+        });
+        if mount["disposition"] == "preserved-inactive" && !target.starts_with("preserved/") {
             return Err(Error::Placement);
         }
-        if let Some(renamed) = self.renames.get(original) {
-            return Ok(renamed.clone());
-        }
-        Ok(format!(
-            "{}/{}",
-            placement.destination,
-            &original[root.len() + 1..]
-        ))
+        Ok(target)
     }
 
     fn remap_paths(
@@ -375,7 +371,7 @@ pub fn stage(
         let reconciliation = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":hex::encode(rand::random::<[u8;16]>()),
             "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
             "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"preserved inactive; no Node consumer or automatic retry",
-                "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported modules preserved inactive; only qualified native packages may be enabled",
+                "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported module rows preserved; the native adapter must keep unavailable modules inactive and enable only qualified packages",
                 "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
             "requiresInactiveAcknowledgement":true,"workersStarted":false});
         write_json(&stage.join(REPORT), &reconciliation)?;
@@ -422,10 +418,11 @@ pub fn stage(
         // An uncertain stop can retain postmaster.pid. Keep that generation fenced for
         // manual reconciliation rather than deleting storage beneath an uncertain process.
         if stage.exists() && !stage.join("database/db/postmaster.pid").exists() {
-            fs::remove_dir_all(&stage).map_err(|_| Error::Database("filesystem"))?;
+            // Attempt both cleanups and retain the failure that caused staging to stop.
+            let _ = fs::remove_dir_all(&stage);
         }
         if stored && !destination.exists() {
-            store.delete_master(&service).map_err(|_| Error::KeyStore)?;
+            let _ = store.delete_master(&service);
         }
     }
     result

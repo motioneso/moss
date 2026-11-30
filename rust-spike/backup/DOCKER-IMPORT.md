@@ -18,6 +18,9 @@ and its native configuration/startup adapter. There is no import route or screen
    Source object collations must restore successfully. The `prepare` adapter writes native installation
    identity/settings and adapts the mutable credential payload without starting processes. It
    must keep unavailable modules, imported schedules and watchers disabled. Files enter only private `vault/` or `preserved/` roots.
+   The report records preserved module rows; runtime disablement remains the adapter's contract,
+   rather than a verified rewrite of those rows. Explicit renames of inactive mount files must
+   also stay under `preserved/`.
 3. Show `reconciliation` and the inactive-item dispositions. Merely leaving this flow does not
    remove the existing consumer fence. Original Docker data and the encrypted archive remain
    available; the importer never deletes them.
@@ -29,7 +32,9 @@ and its native configuration/startup adapter. There is no import route or screen
    twice. An uncertain start stays recorded and requires reconciliation rather than a retry.
 
 Only an absent destination is accepted, including when an existing directory is empty. An
-import failure removes unpublished staging after the database stops; an uncertain database
+import failure attempts to remove unpublished staging after the database stops. Cleanup is best
+effort and retains the original error; a failed cleanup can leave a fenced folder or keystore
+entry for manual cleanup. An uncertain database
 stop retains the fenced staging generation instead of deleting storage beneath that process.
 A directory-sync failure after publication may leave a fenced destination to inspect. Activation
 failure never authorizes starting the old source automatically.
@@ -52,9 +57,12 @@ test data only. `--make-source` creates a throwaway published Docker stack on Li
 The Docker-import workflow exports generated data on Linux and restores it on Linux, macOS and
 Windows with each platform's key store. Linux checks the live Docker source; macOS and Windows
 exercise the source-verification callback with a generated receipt. The worker fixture is a
-real process with a database side-effect canary, not the full installed Moss server. The screen,
+real process with a database side-effect canary, not the full installed Moss server. A separate
+database counter records every startup callback invocation, so the worker's own single-instance
+lock cannot hide a duplicate callback. The screen,
 owner sign-in, real provider refreshes, routing cutover and first-sign-in notices are not proven
 by this backend fixture. Negative controls remove row/file reconciliation, credential audit,
 collision reporting, owner acknowledgement, the consumer fence and role-password cleanup, and
 plant a plaintext master; each must fail its own runner assertion before the restored
-production implementation passes again.
+production implementation passes again. Additional controls remove report-digest validation,
+source-fence verification, active/uncertain-state handling and inactive-mount placement checks.

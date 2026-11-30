@@ -55,8 +55,8 @@ fn seed() -> Result<(), String> {
     .encrypt_json(token.as_object().unwrap());
     // stdout is a private pipe to psql, never forwarded to CI diagnostics.
     println!("CREATE SCHEMA import_proof; CREATE TABLE import_proof.credentials(id text PRIMARY KEY, value jsonb);\n\
-        CREATE TABLE import_proof.paths(location text); CREATE TABLE import_proof.worker_canary(starts integer);\n\
-        INSERT INTO import_proof.worker_canary VALUES (0);\n\
+        CREATE TABLE import_proof.paths(location text); CREATE TABLE import_proof.worker_canary(starts integer, requests integer);\n\
+        INSERT INTO import_proof.worker_canary VALUES (0,0);\n\
         INSERT INTO import_proof.credentials VALUES ('current',{}::jsonb),('legacy',{}::jsonb),('family',{}::jsonb),('nested',{}::jsonb);\n\
         INSERT INTO import_proof.paths VALUES ('/data/vaults/14da8cd7-d1ef-4d4a-a7a0-595ace14f001/attachment.bin');\n\
         INSERT INTO app.users(id,email) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f001','second-fixture@example.invalid');\n\
@@ -294,6 +294,13 @@ fn approve(destination: &Path) -> Result<(), String> {
         },
         |_| {
             eprintln!("approval reached worker startup");
+            // Count adapter invocations independently of the worker's supervisor lock.
+            connect(destination)?
+                .execute(
+                    "UPDATE import_proof.worker_canary SET requests=requests+1",
+                    &[],
+                )
+                .map_err(|_| "startup request count")?;
             let mut child = Command::new(std::env::current_exe().map_err(|_| "worker executable")?)
                 .arg("worker")
                 .arg(destination)
@@ -622,11 +629,16 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                 Path::new(&path).is_file(),
                 "remapped database file reference opens the verified bytes",
             )?;
-            let count: i32 = db
-                .query_one("SELECT starts FROM import_proof.worker_canary", &[])
-                .map_err(|_| "worker count")?
-                .get(0);
-            expect(count == 0, "offline import made no worker side effect")?;
+            let row = db
+                .query_one(
+                    "SELECT starts,requests FROM import_proof.worker_canary",
+                    &[],
+                )
+                .map_err(|_| "worker count")?;
+            expect(
+                row.get::<_, i32>(0) == 0 && row.get::<_, i32>(1) == 0,
+                "offline import made no worker side effect",
+            )?;
             let executable = std::env::current_exe().map_err(|_| "executable")?;
             let direct = Command::new(&executable)
                 .arg("worker")
@@ -656,10 +668,17 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                     "concurrent approval returns without a duplicate cohort",
                 )?;
             }
-            let count: i32 = db
-                .query_one("SELECT starts FROM import_proof.worker_canary", &[])
-                .map_err(|_| "worker count")?
-                .get(0);
+            let row = db
+                .query_one(
+                    "SELECT starts,requests FROM import_proof.worker_canary",
+                    &[],
+                )
+                .map_err(|_| "worker count")?;
+            expect(
+                row.get::<_, i32>(1) == 1,
+                "approval calls startup exactly once across concurrent processes",
+            )?;
+            let count: i32 = row.get(0);
             expect(
                 count == 1
                     && fs::read_to_string(destination.join("fixture-worker-starts"))

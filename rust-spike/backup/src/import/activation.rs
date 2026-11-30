@@ -105,7 +105,7 @@ pub fn activate(
     }
     let report = &current["reconciliation"];
     check_files(destination, report)?;
-    verify_source(&report["sourceFence"]).map_err(|_| Error::Approval)?;
+    verify_source(&report["sourceFence"]).map_err(|_| Error::SourceFence)?;
     let generation = report["generation"].as_str().ok_or(Error::Reconciliation)?;
     let state = json!({"state":"starting","reportDigest":approval_digest,"generation":generation,"ownerApproved":true});
     replace_state(destination, &state)?;
