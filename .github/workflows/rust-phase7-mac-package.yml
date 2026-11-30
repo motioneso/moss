@@ -60,7 +60,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_RELEASE_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
-      CARGO_TARGET_DIR: ${{ runner.temp }}/mac-package-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../mac-package-target
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
