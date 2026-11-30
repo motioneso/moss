@@ -151,16 +151,19 @@ def remove_all():
             raise ValueError('Invalid installer owner')
         try:
             account = pwd.getpwuid(uid)
-            home, gid = account.pw_dir, account.pw_gid
-            if record.get('home', home) != home:
-                raise RuntimeError(f'Installer owner {uid} changed; restore the original account before removal')
         except KeyError:
-            # Account deletion can retain the home. Use only the identity captured
-            # in the root registry at install time, without reading its files as root.
+            account = None
+        changed_home = account is not None and record.get('home', account.pw_dir) != account.pw_dir
+        offline = account is None or changed_home
+        if offline:
+            # Deleted/replaced accounts retain only the root-recorded home and GID.
+            # Never contact a replacement account's user manager with this UID.
             home, gid = record.get('home'), record.get('gid')
             if not isinstance(home, str) or not Path(home).is_absolute() or type(gid) is not int or gid < 0:
-                raise RuntimeError(f'Installer owner {uid} was deleted; restore the account before removal')
-        owners[uid] = (home, gid)
+                raise RuntimeError(f'Installer owner {uid} has no saved identity; restore the account before removal')
+        else:
+            home, gid = account.pw_dir, account.pw_gid
+        owners[(uid, home)] = gid
         if record.get('removed'):
             continue
         folder = Path(record['instance'])
@@ -169,7 +172,8 @@ def remove_all():
         args = ['/usr/bin/env', f'HOME={home}', f'XDG_RUNTIME_DIR=/run/user/{uid}',
                 f'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus',
                 f'XDG_CONFIG_HOME={record["config"]}', '/usr/bin/python3', '-I',
-                str(Path(__file__).with_name('bootstrap.py')), '--user-remove', str(folder)]
+                str(Path(__file__).with_name('bootstrap.py')),
+                '--offline-user-remove' if offline else '--user-remove', str(folder)]
         command(args, user=uid, group=gid)
         # Reuse the server's exact OS-rule ownership checks, from the root-owned
         # package seed. Do not run an executable from a user's version directory as root.
@@ -193,8 +197,8 @@ def remove_all():
         atomic(file, json.dumps(record) + '\n')
     for account in pwd.getpwall():
         if account.pw_uid > 0 and (Path(account.pw_dir) / '.local/lib/moss/current').is_file():
-            owners[account.pw_uid] = (account.pw_dir, account.pw_gid)
-    for uid, (home, gid) in owners.items():
+            owners.setdefault((account.pw_uid, account.pw_dir), account.pw_gid)
+    for (uid, home), gid in owners.items():
         command(['/usr/bin/env', f'HOME={home}', '/usr/bin/python3', '-I',
                  str(Path(__file__).with_name('bootstrap.py')), '--programs-remove'], user=uid, group=gid)
 

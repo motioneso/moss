@@ -48,14 +48,15 @@ def wait_for(assertion, label, seconds=210):
 
 
 class Account:
-    def __init__(self, name):
+    def __init__(self, name, uid=None):
         try:
             pwd.getpwnam(name)
         except KeyError:
             pass
         else:
             raise AssertionError('CI account already exists; use a fresh runner')
-        run(['useradd', '--create-home', '--shell', '/bin/bash', name])
+        run(['useradd', '--create-home', '--shell', '/bin/bash',
+             *(['--uid', str(uid)] if uid is not None else []), name])
         self.name = name
         self.uid = pwd.getpwnam(name).pw_uid
         self.home = Path(pwd.getpwnam(name).pw_dir)
@@ -219,7 +220,10 @@ def main():
     result = {'distro': distro, 'version': version, 'complete': False, 'events': [],
               'package_sha256': hashlib.sha256(a.package.read_bytes()).hexdigest(),
               'not_proven': ['Desktop software-tool installation and graphical authorization: D5 VMs not set up yet',
+                             'Declined or unavailable polkit, first-instance installer invocation and desktop notification delivery',
+                             'Removal of a runtime-opened sharing rule and removal with the original owner session or Moss window still open',
                              'AppImage standalone dependencies, no-chmod and FUSE-free graphical launch',
+                             'AppImage firewall integration',
                              'Real package signing']}
     def checkpoint(event):
         result['events'].append(event)
@@ -262,9 +266,24 @@ def main():
         checkpoint('native package reinstall retained account, fixture and public firewall token')
         user.log_out()
         run(['userdel', user.name])
+        replacement = Account('moss-reused-uid-proof', uid=user.uid)
+        replacement_unit = replacement.home / '.config/systemd/user' / load('firewalld_install').unit_name(user.folder)
+        sentinel = replacement.home / 'synthetic-retained-data'
+        replacement.run(['python3', '-c',
+                         'from pathlib import Path; import sys; '
+                         'unit=Path(sys.argv[1]); unit.parent.mkdir(parents=True,exist_ok=True); '
+                         'unit.write_text("[Service]\\nExecStart=/usr/bin/sleep 300\\n"); '
+                         'Path(sys.argv[2]).write_text("replacement account fixture")',
+                         replacement_unit, sentinel])
+        replacement.run(['systemctl', '--user', 'daemon-reload'])
+        replacement.run(['systemctl', '--user', 'start', replacement_unit.name])
         run(removal)
         user.assert_down()
-        checkpoint('removal after owner account deletion retained data and removed owned programs')
+        replacement.run(['systemctl', '--user', 'is-active', replacement_unit.name])
+        assert sentinel.read_text() == 'replacement account fixture', 'removal changed the replacement home'
+        replacement.log_out()
+        run(['userdel', replacement.name])
+        checkpoint('removal after owner deletion and UID reuse retained old data and left the replacement account service and data alone')
         if a.appimage:
             image_user = Account('moss-appimage-proof')
             # Extraction mode is a real runtime path, but is not a no-repair/FUSE GUI claim.

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import shutil
 import subprocess
 import sys
@@ -105,6 +106,13 @@ class PackageInputs(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == 'linux' and shutil.which('systemctl'), 'Linux user units')
     def test_logged_out_removal_disables_unit_without_a_user_bus(self):
+        self.assert_offline_removal(False)
+
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('systemctl'), 'Linux user units')
+    def test_reused_uid_removal_does_not_contact_the_replacement_bus(self):
+        self.assert_offline_removal(True)
+
+    def assert_offline_removal(self, replacement_bus):
         bootstrap = load('bootstrap')
         firewall = load('firewalld_install')
         helpers = self.root / 'helpers'
@@ -130,6 +138,10 @@ class PackageInputs(unittest.TestCase):
         marker.write_text('fixture')
         env = {'XDG_CONFIG_HOME': str(config), 'XDG_RUNTIME_DIR': str(self.root / 'no-session'),
                'DBUS_SESSION_BUS_ADDRESS': 'unix:path=' + str(self.root / 'no-session/bus')}
+        if replacement_bus:
+            runtime = self.root / 'no-session'
+            runtime.mkdir()
+            (runtime / 'bus').touch()
         # Isolated login files and a real process: no account, bus or service is created.
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(bootstrap, 'programs', return_value=programs), \
@@ -139,7 +151,7 @@ class PackageInputs(unittest.TestCase):
             process = subprocess.Popen([sleeper, '30'])
             try:
                 with self.assertRaisesRegex(RuntimeError, 'still running without'):
-                    bootstrap.user_remove(folder)
+                    bootstrap.user_remove(folder, offline=replacement_bus)
                 self.assertTrue(unit.exists())
                 self.assertTrue(link.is_symlink())
             finally:
@@ -150,12 +162,12 @@ class PackageInputs(unittest.TestCase):
             foreign.write_text('foreign fixture')
             link.symlink_to(foreign)
             with self.assertRaisesRegex(RuntimeError, 'sign-in link changed'):
-                bootstrap.user_remove(folder)
+                bootstrap.user_remove(folder, offline=replacement_bus)
             self.assertTrue(link.is_symlink())
             self.assertEqual(foreign.read_text(), 'foreign fixture')
             link.unlink()
             link.symlink_to(unit)
-            bootstrap.user_remove(folder)
+            bootstrap.user_remove(folder, offline=replacement_bus)
         self.assertFalse(unit.exists())
         self.assertFalse(link.is_symlink(), 'removed service must not start at the next login')
         self.assertTrue((folder / 'service-stopped').is_file())
@@ -252,6 +264,33 @@ class FirewallInstaller(unittest.TestCase):
                 mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[]):
             self.firewall.remove_all()
         self.assertEqual(history.read_bytes(), before, 'public reinstall history must remain')
+
+    def test_reused_uid_cleans_both_homes_without_using_the_replacement_bus(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        old_home, new_home = self.root / 'old-owner', self.root / 'new-owner'
+        current = new_home / '.local/lib/moss/current'
+        current.parent.mkdir(parents=True)
+        current.write_text('7.0.0\n')
+        history = registry / 'active.json'
+        history.write_text(json.dumps({'uid': 12345, 'gid': 23456, 'home': str(old_home),
+                                       'instance': str(self.folder), 'config': str(old_home / '.config')}))
+        replacement = SimpleNamespace(pw_uid=12345, pw_gid=34567, pw_dir=str(new_home))
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=replacement), \
+                mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[replacement]), \
+                mock.patch.object(self.firewall, 'command', return_value='') as cleanup:
+            self.firewall.remove_all()
+        calls = cleanup.call_args_list
+        owner_calls = [call for call in calls if '--offline-user-remove' in call.args[0]]
+        self.assertEqual(len(owner_calls), 3, 'old-home stop, rule and finish must avoid the replacement bus')
+        for call in owner_calls:
+            self.assertIn('HOME=' + str(old_home), call.args[0])
+            self.assertEqual(call.kwargs, {'user': 12345, 'group': 23456})
+        homes = {arg for call in calls if '--programs-remove' in call.args[0]
+                 for arg in call.args[0] if arg.startswith('HOME=')}
+        self.assertEqual(homes, {'HOME=' + str(old_home), 'HOME=' + str(new_home)})
+        self.assertTrue(json.loads(history.read_text())['removed'])
 
     def test_install_loads_once_without_assigning_and_reinstall_keeps_token(self):
         receipt = self.provision()

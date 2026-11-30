@@ -34,6 +34,22 @@ def main():
             if result.returncode != 1 or 'ValueError not raised' not in result.stderr:
                 raise AssertionError('Expected the ownership assertion to fail: ' + name)
             print(f'PASS negative {name}: same ownership test exited 1 with guard removed')
+    # Restore the reviewed UID-reuse failure and require the same regression to fail.
+    anchor = '        if offline:\n'
+    if source.count(anchor) != 1:
+        raise AssertionError('UID-reuse regression anchor changed')
+    with tempfile.TemporaryDirectory(prefix='moss-package-uid-regression-') as temporary:
+        root = Path(temporary)
+        shutil.copy2(HERE / 'test_packages.py', root)
+        before = ("        if changed_home:\n"
+                  "            raise RuntimeError('Installer owner changed; restore the original account before removal')\n")
+        (root / 'firewalld_install.py').write_text(source.replace(anchor, before + anchor))
+        result = subprocess.run([sys.executable, '-m', 'unittest',
+                                 'test_packages.FirewallInstaller.test_reused_uid_cleans_both_homes_without_using_the_replacement_bus'],
+                                cwd=root, capture_output=True, text=True)
+        if result.returncode != 1 or 'restore the original account before removal' not in result.stderr:
+            raise AssertionError('Expected the reviewed UID-reuse failure')
+        print('PASS regression reused-owner: same test fails with the reviewed owner-home refusal restored')
     # Exercise the same live-process, foreign-link and multi-version assertions
     # after removing each guard in a disposable copy of the real helpers.
     source = (HERE / 'bootstrap.py').read_text()
@@ -41,21 +57,29 @@ def main():
         ('version-preflight',
          '    for version in versions:\n'
          '        uninstaller.uninstall(version, validate_only=True)\n',
+         '',
          'test_changed_later_version_leaves_every_version_and_selector_intact',
          'preflight must precede removal of any version'),
         ('offline-live-process',
          "                if any(uninstaller.running_from(p, programs().resolve())\n"
          "                       for p in Path('/proc').iterdir() if p.name.isdecimal()):\n"
          "                    raise RuntimeError('Moss is still running without its sign-in service; stop it before removal')\n",
+         '',
          'test_logged_out_removal_disables_unit_without_a_user_bus',
          'RuntimeError not raised'),
         ('offline-foreign-link',
          "                    if not link.is_symlink() or link.resolve() != unit.resolve():\n"
          "                        raise RuntimeError('Moss sign-in link changed; leave it for the owner')\n",
+         '',
          'test_logged_out_removal_disables_unit_without_a_user_bus',
          'RuntimeError not raised'),
+        ('offline-replacement-bus',
+         "            if not offline and (runtime / 'bus').exists():\n",
+         "            if (runtime / 'bus').exists():\n",
+         'test_reused_uid_removal_does_not_contact_the_replacement_bus',
+         'CalledProcessError'),
     ]
-    for name, guard, test, expected in controls:
+    for name, guard, replacement, test, expected in controls:
         if source.count(guard) != 1:
             raise AssertionError('Negative control anchor changed: ' + name)
         with tempfile.TemporaryDirectory(prefix='moss-package-negative-') as temporary:
@@ -64,7 +88,7 @@ def main():
             package.mkdir(parents=True)
             for filename in ('test_packages.py', 'build.py', 'firewalld_install.py'):
                 shutil.copy2(HERE / filename, package / filename)
-            (package / 'bootstrap.py').write_text(source.replace(guard, ''))
+            (package / 'bootstrap.py').write_text(source.replace(guard, replacement))
             tools = package.parent / 'tools'
             tools.mkdir()
             for filename in ('install-version.py', 'uninstall.py'):

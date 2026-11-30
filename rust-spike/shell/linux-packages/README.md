@@ -24,17 +24,24 @@ program files. It retains database, vault, app data, OS key entries and public i
 Public installer history preserves the token for reinstall. A logged-out owner needs no user bus:
 removal checks that its programs stopped and removes its matching login link offline. New
 registry entries retain the numeric owner and home so cleanup also works after account deletion
-when the home remains. A reused account with a different home is refused. Quit the app window before removal;
+when the home remains. If that UID belongs to a replacement account with a different home,
+cleanup uses the recorded old home and GID, never the replacement user manager. Both program
+homes are tracked separately. Live old programs still block offline removal. Quit the app window before removal;
 removal refuses while an executable from its program folder is still running. There is no new
 remove-data action in this part.
 
-Declining installer approval leaves setup incomplete and starts no instance. The launcher asks
-the desktop notification service to explain that data is kept and setup can be retried by
-opening Moss and authorizing it. Graphical delivery remains part of the D5 qualification.
-Malformed setup records also follow this error path instead of producing a traceback.
+Declining approval during new-server creation shows the existing in-app setup error. Creation
+tries to remove its unfinished new folder after stopping its database; retry from Create.
+Reinstall bootstrap is a separate path: it prompts for retained instances with missing/stale
+installer markers before the window opens. A decline prevents this launch, including remote
+connections. The bootstrap asks the desktop notification service to explain that existing data
+is kept and setup can be retried by opening Moss and authorizing it. Graphical delivery remains
+part of D5 qualification. Malformed bootstrap setup records follow that same notification path.
 If uninstall preserves an unlisted file in a version folder, use the file manager to move that
 file somewhere safe and remove the leftover version folder before reinstalling that version.
-Moss never silently replaces those files.
+Moss never silently replaces those files. A changed inventoried file also refuses removal;
+keep a safe copy, restore the matching installed file, then retry removal. Removal can have
+already stopped services and removed login entries before a program-file refusal.
 
 ## Builds
 
@@ -85,7 +92,12 @@ before creating the synthetic instance. It never uploads the fixture's private i
 Coordinator direction on 2026-11-29 permits this scripted proof while desktop VMs are unavailable.
 The separate desktop software-tool install and graphical authorization remain **Not proven**,
 blocked by D5 desktop VMs not being set up yet. QEMU was approved on 2026-11-25; the
-Coordinator will arrange those machines. This task must not set them up.
+Coordinator will arrange those machines. This task must not set them up. Also unproven:
+declined/unavailable polkit, the first-instance Rust installer call, notification delivery,
+AppImage firewall integration, removal of a runtime-opened sharing rule, and native removal
+with the original owner session or Moss window still open. Policy tests are not native proof
+of those paths. The UID-reuse lifecycle instead starts an unrelated replacement user manager
+and verifies its same-named fixture service keeps running.
 
 For the named graphical gate, use a fresh standard-user desktop VM, separately for each distro.
 The runner refuses an existing Moss data/program directory. It never installs/removes through

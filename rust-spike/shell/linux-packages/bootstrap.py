@@ -65,7 +65,7 @@ def provision_existing(data):
                         '--port', str(port), '--config', str(config_root())], check=True)
 
 
-def user_remove(folder, mode='stop'):
+def user_remove(folder, mode='stop', *, offline=False):
     firewall = module('moss_install_firewall', HERE / 'firewalld_install.py')
     if mode == '--rule':
         record = folder / 'firewall.json'
@@ -84,7 +84,7 @@ def user_remove(folder, mode='stop'):
     if mode != '--finish':
         if unit.exists():
             runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
-            if (runtime / 'bus').exists():
+            if not offline and (runtime / 'bus').exists():
                 subprocess.run([programs() / 'moss-launcher', 'service-stop', folder], check=True, timeout=230)
                 unit.unlink()
                 subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
@@ -142,8 +142,9 @@ def main():
     if sys.argv[1:] == ['--programs-remove']:
         remove_programs()
         return
-    if len(sys.argv) in (3, 4) and sys.argv[1] == '--user-remove':
-        user_remove(Path(sys.argv[2]), sys.argv[3] if len(sys.argv) == 4 else 'stop')
+    if len(sys.argv) in (3, 4) and sys.argv[1] in ('--user-remove', '--offline-user-remove'):
+        user_remove(Path(sys.argv[2]), sys.argv[3] if len(sys.argv) == 4 else 'stop',
+                    offline=sys.argv[1] == '--offline-user-remove')
         return
     launcher = seed(programs())
     data = data_root()
