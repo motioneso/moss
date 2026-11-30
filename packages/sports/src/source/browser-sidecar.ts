@@ -244,6 +244,7 @@ async function render(control: BrowserRenderRequest, socketPath: string, signal:
   signal.addEventListener("abort", closeOnAbort, { once: true });
   try {
     browser = await chromium.launch({
+      channel: process.env.PW_CHANNEL || undefined,
       headless: true,
       args: [
         "--disable-background-networking",

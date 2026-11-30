@@ -1,5 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Local runs use installed Google Chrome. CI installs bundled Chromium, so it keeps the default.
+// PW_CHANNEL overrides either way (empty string selects bundled Chromium).
+const chromeChannel =
+  (process.env.PW_CHANNEL ?? (process.env.CI ? undefined : "chrome")) || undefined;
+
 export default defineConfig({
   testDir: "./tests/sw",
   timeout: 30_000,
@@ -13,7 +18,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: devices["Desktop Chrome"]
+      use: { ...devices["Desktop Chrome"], channel: chromeChannel }
     }
   ],
   webServer: {

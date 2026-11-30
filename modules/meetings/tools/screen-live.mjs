@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 const [url, out] = process.argv.slice(2);
 const email = "meetings-owner@example.test";
 const password = "temporary-meetings-password-235-not-a-real-secret";
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 let failed = 0;
 const check = (name, ok, detail = "") => {
   console.log(ok ? "PASS" : "FAIL", name, ok ? "" : detail);
