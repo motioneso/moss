@@ -84,8 +84,7 @@ impl Flow {
 
     pub fn state(&self) -> Value {
         json!({"screen": "docker-import", "facts": self.inspection.clone().unwrap_or(Value::Null),
-            "file": self.selected.as_ref().map(|p| p.file_name().unwrap().to_string_lossy()),
-            "destination": self.destination})
+            "file": self.selected.as_ref().map(|p| p.file_name().unwrap().to_string_lossy())})
     }
 
     fn problem(&self, error: Error) -> Value {
@@ -97,6 +96,16 @@ impl Flow {
             Error::Unsupported => "This export needs a newer Moss.",
             _ => error.reason(),
         });
+        state
+    }
+
+    fn problem_on_result(&self, error: Error) -> Value {
+        let mut state = self.reconciliation();
+        if state["screen"] != "docker-import-result" {
+            return state;
+        }
+        state["code"] = json!(code(&error));
+        state["error"] = json!(error.reason());
         state
     }
 
@@ -122,10 +131,8 @@ impl Flow {
     }
 
     /// Move. Restores into a new fenced destination and returns the reconciliation.
-    pub fn run(&self, words: &[String], event: impl Fn(&str)) -> Value {
-        let Some(path) = self.selected.clone() else {
-            return self.problem(Error::Damaged);
-        };
+    pub fn run(&self, path: &Path, words: &[String], event: impl Fn(&str)) -> Value {
+        let path = path.to_path_buf();
         event("import-checking");
         let plan = self.plan();
         let inspection = match import::preflight(&path, words, &self.destination, &plan) {
@@ -164,7 +171,7 @@ impl Flow {
         ) {
             Ok(outcome) => {
                 event("import-checked");
-                json!({"screen": "docker-import-result", "destination": self.destination,
+                json!({"screen": "docker-import-result",
                     "reconciliation": outcome["reconciliation"], "approvalDigest": outcome["approvalDigest"]})
             }
             Err(error) => self.problem(error),
@@ -181,17 +188,17 @@ impl Flow {
             start,
         ) {
             Ok(result) => {
-                json!({"screen": "docker-import-done", "destination": self.destination,
+                json!({"screen": "docker-import-done",
                     "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy()),
                     "started": result["started"]})
             }
-            Err(error) => self.problem(error),
+            Err(error) => self.problem_on_result(error),
         }
     }
 
     pub fn reconciliation(&self) -> Value {
         match import::reconciliation(&self.destination) {
-            Ok(report) => json!({"screen": "docker-import-result", "destination": self.destination,
+            Ok(report) => json!({"screen": "docker-import-result", "showReport": true,
                 "reconciliation": report["reconciliation"], "approvalDigest": report["approvalDigest"]}),
             Err(error) => self.problem(error),
         }

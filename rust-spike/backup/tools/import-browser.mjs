@@ -42,7 +42,7 @@ try {
   }
   await check(config.archive, [...config.words].reverse());
   await page.locator('[role="alert"][data-code="app_import_wrong_key"]').waitFor();
-  assert.deepEqual(await listing(), [], "wrong words write no destination");
+  assert.deepEqual(await listing(), [], "wrong words write no destination or staging folder");
   await shot("wrong-words");
   await check(config.damaged, config.words);
   await page.locator('[role="alert"][data-code="app_import_damaged"]').waitFor();
@@ -57,13 +57,19 @@ try {
   await page.getByText("Accounts", { exact: true }).waitFor();
   await shot("preflight");
   await page.getByRole("button", { name: "Move", exact: true }).click();
+  await Promise.race([
+    page.getByRole("heading", { name: "Moving your Moss", exact: true }).waitFor(),
+    page.getByRole("heading", { name: "Move checked", exact: true }).waitFor()
+  ]);
   await page.getByRole("heading", { name: "Move checked", exact: true }).waitFor();
-  assert.equal(
-    (await trace()).includes("import-started"),
-    false,
-    "leaving approval starts nothing"
-  );
+  assert.equal((await trace()).includes("import-started"), false, "nothing starts before approval");
+  await page.getByText(/accounts, .* tables checked/).waitFor();
+  await page.getByText(/files match/).waitFor();
+  await page.getByText(/keys open/).waitFor();
   await shot("result");
+  await page.getByRole("button", { name: "Show report", exact: true }).click();
+  await page.getByText(/Workers started: no/).waitFor();
+  await shot("report");
   await page.getByRole("button", { name: "Activate this Moss", exact: true }).click();
   await page.getByRole("heading", { name: "This Moss is active", exact: true }).waitFor();
   await shot("done");

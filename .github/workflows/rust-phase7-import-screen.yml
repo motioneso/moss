@@ -4,6 +4,8 @@ on:
     paths:
       - "rust-spike/backup/**"
       - "rust-spike/shell/connect/**"
+      - "rust-spike/shell/launcher/**"
+      - "rust-spike/network/**"
       - "rust-spike/bundled-db/**"
       - "rust-spike/keystore/**"
       - "rust-spike/portability/**"

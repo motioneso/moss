@@ -89,10 +89,11 @@ async fn action(
             let words = app.words.lock().unwrap().clone();
             let app2 = app.clone();
             let result = tokio::task::spawn_blocking(move || {
-                app2.flow
-                    .lock()
-                    .unwrap()
-                    .run(&words, |event| mark(&app2, event))
+                let flow = app2.flow.lock().unwrap();
+                let path = app2
+                    .data
+                    .join(flow.state()["file"].as_str().unwrap_or("selected.mossbak"));
+                flow.run(&path, &words, |event| mark(&app2, event))
             })
             .await
             .unwrap();

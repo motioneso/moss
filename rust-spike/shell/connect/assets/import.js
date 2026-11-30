@@ -2,21 +2,31 @@
 "use strict";
 
 // Approved M7 Move from Docker. Every fact renders from the server-side import report.
+const moduleName = (item) => item.module_id || item.id || item.kind || String(item);
+const names = (items) => (items || []).map(moduleName).join(", ") || "None";
+function sizeText(bytes) {
+  if (!bytes) return "—";
+  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
+}
+
 function factsList(facts) {
   const list = el("dl", { class: "restore-facts" });
-  const names = (items) =>
-    (items || [])
-      .map((item) => item.module_id || item.id || item.kind || String(item))
-      .join(", ") || "None";
-  const size = facts.archiveBytes ? `${Math.round(facts.archiveBytes / 1_000_000)} MB` : "—";
   for (const [label, value] of [
     ["From", facts.sourceVersion || "—"],
     ["Accounts", facts.accounts ?? "—"],
-    ["Size", size],
+    ["Size", sizeText(facts.archiveBytes)],
+    ["Space needed", sizeText(facts.requiredFreeBytes)],
     ["Not yet", names(facts.modulesNotPorted)],
     [
       "Files with the same name",
-      (facts.filenameCollisions || []).length ? "Yes - see the report" : "None"
+      (facts.filenameCollisions || []).length ? (facts.filenameCollisions || []).join(", ") : "None"
+    ],
+    [
+      "Sign-ins that do not move",
+      (facts.unportableCredentials || []).length
+        ? (facts.unportableCredentials || []).map(moduleName).join(", ")
+        : "None"
     ]
   ]) {
     list.append(el("dt", {}, label), el("dd", {}, String(value)));
@@ -42,14 +52,15 @@ function importScreen(s) {
   });
   check.disabled = !s.file;
   const move = button("Move", "primary", () => post({ do: "import-move" }));
-  move.disabled = !facts;
+  move.disabled = !facts || facts.canStage === false;
   const choose = button("Choose file", "secondary", () => {
     if (window.mossImportChoose) window.mossImportChoose();
     else post({ do: "import-pick" });
   });
   return [
     heading("Move from Docker"),
-    muted("On the computer that runs Docker, run moss-export, then bring the export file here."),
+    el("p", { class: "jds-eyebrow" }, "1 · Export"),
+    muted("On the computer that runs Docker, run: moss-export --out moss.mossbak"),
     el(
       "div",
       { class: "restore-file" },
@@ -63,8 +74,17 @@ function importScreen(s) {
       words
     ),
     s.error ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error) : "",
-    facts ? factsList(facts) : "",
+    el("p", { class: "jds-eyebrow" }, "2 · Check"),
+    facts ? factsList(facts) : muted("Choose an export file."),
     facts ? el("p", { class: "connect-muted" }, "Every account moves together.") : "",
+    facts && facts.canStage === false
+      ? el(
+          "p",
+          { class: "connect-error", role: "alert" },
+          "Files with the same name must be sorted out on the Docker computer before moving."
+        )
+      : "",
+    el("p", { class: "jds-eyebrow" }, "3 · Move"),
     el(
       "div",
       { class: "connect-actions" },
@@ -93,30 +113,44 @@ function importingScreen() {
 function importResultScreen(s) {
   const report = s.reconciliation || {};
   const verified = report.verified || {};
+  const before = report.preflight || {};
+  const inactive = names(before.modulesNotPorted);
+  const fileCount = verified.fileHashes
+    ? Object.keys(verified.fileHashes).length
+    : (verified.files ?? "—");
   const list = el("dl", { class: "restore-facts" });
   for (const [label, value] of [
-    ["Data", verified ? "Matches" : "—"],
-    ["Files", "Match"],
-    ["Keys", "All open"],
-    [
-      "Inactive",
-      ((report.preflight || {}).modulesNotPorted || []).length ? "Some items stay inactive" : "None"
-    ]
+    ["Data", `${verified.accounts ?? "—"} accounts, ${verified.tables ?? "—"} tables checked`],
+    ["Files", `${fileCount} files match`],
+    ["Keys", `${verified.credentialsOpened ?? "—"} keys open`],
+    ["Inactive", inactive]
   ]) {
     list.append(el("dt", {}, label), el("dd", {}, String(value)));
   }
-  return [
+  const children = [
     heading("Move checked"),
-    el("p", { role: "status" }, `Copied ${(report.preflight || {}).accounts ?? "—"} accounts.`),
+    el("p", { role: "status" }, `Copied ${before.accounts ?? "—"} accounts.`),
     list,
-    s.error ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error) : "",
+    s.error ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error) : ""
+  ];
+  if (s.showReport) {
+    children.push(
+      el(
+        "pre",
+        { class: "connect-report" },
+        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${verified.tables ?? "—"}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nInactive: ${inactive}\nWorkers started: no`
+      )
+    );
+  }
+  children.push(
     el(
       "div",
       { class: "connect-actions" },
       button("Show report", "quiet", () => post({ do: "import-report" })),
       button("Activate this Moss", "primary", () => post({ do: "import-activate" }))
     )
-  ];
+  );
+  return children;
 }
 
 function importDoneScreen() {

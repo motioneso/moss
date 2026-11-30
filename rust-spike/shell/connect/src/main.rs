@@ -706,6 +706,8 @@ impl App {
     }
 
     fn begin_import(&mut self) {
+        self.pending_import_path = None;
+        self.pending_import_words.clear();
         let flow = ImportFlow::new(&self.store.data, &self.install);
         let state = flow.state();
         self.docker_import = Some(flow);
@@ -754,18 +756,27 @@ impl App {
                         .map(str::to_owned)
                         .collect();
                     self.pending_import_words = words.clone();
-                    let state = flow.check(path, &words);
-                    self.show(state);
+                    // Checking reads the whole export, so it runs off the window thread.
+                    let mut flow = flow.clone();
+                    let turn = self.turn;
+                    let proxy = self.proxy.clone();
+                    self.runtime.spawn_blocking(move || {
+                        let state = flow.check(path, &words);
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
+                    });
                 }
             }
             "import-move" if self.screen == "docker-import" => {
-                if let Some(flow) = self.docker_import.clone() {
+                if let (Some(flow), Some(path)) =
+                    (self.docker_import.clone(), self.pending_import_path.clone())
+                {
                     let words = self.pending_import_words.clone();
                     self.show(json!({"screen":"importing"}));
                     let turn = self.turn;
                     let proxy = self.proxy.clone();
                     self.runtime.spawn_blocking(move || {
-                        let state = flow.run(&words, |_| ());
+                        let state = flow.run(&path, &words, |_| ());
                         let _ = proxy
                             .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
                     });
