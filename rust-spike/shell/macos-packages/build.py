@@ -47,10 +47,9 @@ def validate(staged):
         key = f"postgres/bin/{name}"
         if key not in manifest["files"] or not (staged / key).is_file():
             raise ValueError(f"Missing staged database program: {name}")
-    if "postgres/lib/postgresql/vector.so" not in manifest["files"]:
-        # On macOS the staged name follows the bundle layout. Accept the dylib form too.
-        if not (staged / "postgres/lib/postgresql").exists():
-            raise ValueError("Missing staged pgvector library")
+    if not any(f"postgres/lib/postgresql/vector{suffix}" in manifest["files"]
+               for suffix in (".so", ".dylib")):
+        raise ValueError("Missing staged pgvector library")
     for name, digest in manifest["files"].items():
         file = staged / name
         if Path(name).is_absolute() or ".." in Path(name).parts \

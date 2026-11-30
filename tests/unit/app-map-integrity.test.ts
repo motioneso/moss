@@ -88,6 +88,7 @@ describe("app-map integrity and truthfulness", () => {
       "../../rust-spike/shell/connect/src/reach.rs",
       "../../rust-spike/backup/src/restore.rs",
       "../../rust-spike/shell/connect/src/main.rs",
+      "../../rust-spike/shell/launcher/src/lib.rs",
       "../../rust-spike/backup/src/bin/moss-docker-export.rs",
       "../../rust-spike/portability/src/installed_instances.rs"
     ].flatMap((file) =>

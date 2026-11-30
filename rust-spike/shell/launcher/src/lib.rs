@@ -32,6 +32,9 @@ pub fn current(root: &Path) -> Result<PathBuf, String> {
     Ok(real)
 }
 
+/// The app-map error code for a translocated launch.
+pub const TRANSLOCATED_CODE: &str = "app_mac_translocated";
+
 /// macOS Gatekeeper runs a quarantined app from a random translocated folder.
 /// The app must refuse there because its signed bundle path is not the installed one.
 pub fn translocation_refusal(executable: &Path) -> Option<String> {
@@ -39,9 +42,10 @@ pub fn translocation_refusal(executable: &Path) -> Option<String> {
         .components()
         .any(|part| part.as_os_str() == "AppTranslocation");
     translocated.then(|| {
-        "app_mac_translocated: Moss was opened from a temporary copy. \
-         Move Moss to Applications and open it again"
-            .to_string()
+        format!(
+            "{TRANSLOCATED_CODE}: Moss was opened from a temporary copy. \
+             Move Moss to Applications and open it again"
+        )
     })
 }
 

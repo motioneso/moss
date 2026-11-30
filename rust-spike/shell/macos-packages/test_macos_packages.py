@@ -34,7 +34,7 @@ def fake_stage(root):
         put(name)
     for name in BUILD.DB_PROGRAMS:
         put(f"postgres/bin/{name}")
-    put("postgres/lib/postgresql/vector.so")
+    put("postgres/lib/postgresql/vector.dylib")
     put("postgres/share/postgresql/extension/vector.control", b"comment = 'fake'\n")
     put("web/index.html", b"<title>Moss</title>\n")
     (stage / "install-manifest.json").write_text(
@@ -84,7 +84,7 @@ class MacPackageTests(unittest.TestCase):
         macos = app / "Contents/MacOS/versions/7.0.0"
         self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/postgres"))
         self.assertFalse(BUILD.is_database_program(app, macos / "moss-server"))
-        self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.so"))
+        self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.dylib"))
 
     def test_macho_listing_finds_programs_and_skips_web_files(self):
         _, app = self.build()

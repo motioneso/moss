@@ -18,13 +18,10 @@ case "$pg_bundle" in
     ;;
 esac
 python3 rust-spike/bundled-db/tools/build-pg-bundle.py --scratch "$work/pg-build" --out "$pg_bundle"
-for required in share/postgresql/extension/vector.control lib/postgresql/vector.so lib/postgresql/moss_nodump.so; do
-  # The macOS bundle keeps the shared-library layout the stage step checks.
-  if [ ! -f "$pg_bundle/$required" ]; then
-    ls "$pg_bundle/lib/postgresql" >&2 || true
-    echo "Missing packaged PostgreSQL file: $required" >&2
-    exit 1
-  fi
+test -f "$pg_bundle/share/postgresql/extension/vector.control"
+# Loadable modules are .dylib on macOS.
+for module in vector moss_nodump; do
+  test -f "$pg_bundle/lib/postgresql/$module.dylib"
 done
 rust-spike/shell/build.sh "$work/dist"
 python3 rust-spike/shell/tools/stage-install.py --dist "$work/dist" --postgres "$pg_bundle" --out "$work/staged"

@@ -8,6 +8,7 @@ on:
       - "rust-spike/shell/tools/stage-install.py"
       - "rust-spike/bundled-db/tools/**"
       - "packages/shared/src/app-map-desktop.ts"
+      - "tests/unit/app-map-integrity.test.ts"
       - ".github/workflows/rust-phase7-mac-package.yml"
       - "package.json"
   workflow_dispatch:
