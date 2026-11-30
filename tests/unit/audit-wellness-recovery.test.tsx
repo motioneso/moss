@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_LOCALE_SETTINGS, localDay, type MedicationScheduleResponse } from "@moss/shared";
+import { addLocalDays } from "@moss/module-sdk/time";
 import { queryKeys } from "../../apps/web/src/api/query-keys.js";
 import * as api from "../../apps/web/src/api/client.js";
 import { requestWellnessExport } from "../../apps/web/src/api/wellness-export.js";
@@ -22,6 +23,10 @@ vi.mock("../../apps/web/src/api/client.js", async (original) => ({
   getDataExportStatus: vi.fn()
 }));
 vi.mock("../../apps/web/src/api/wellness-export.js", () => ({ requestWellnessExport: vi.fn() }));
+
+// Seven days before the modal's own default "from", so it differs from the default on any day
+// and stays inside the 366-day range limit.
+const CHOSEN_FROM = addLocalDays(defaultExportRange(DEFAULT_LOCALE_SETTINGS.timezone).from, -7);
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -401,7 +406,7 @@ describe("Wellness export recovery", () => {
       status: "building"
     });
     const { host, render } = await mount(<WellnessExportModal open onClose={() => {}} />);
-    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, "2026-09-01");
+    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, CHOSEN_FROM);
     await selectExport(host);
     await vi.waitFor(() => expect(host.textContent).toContain("Building your export"));
     await click(host, "Close");
@@ -422,11 +427,11 @@ describe("Wellness export recovery", () => {
       status: "expired"
     });
     const { host } = await mount(<WellnessExportModal open onClose={() => {}} />);
-    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, "2026-09-01");
+    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, CHOSEN_FROM);
     await selectExport(host);
     await vi.waitFor(() => expect(host.textContent).toContain("expired"));
     await click(host, "Generate again");
-    expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).toBe("2026-09-01");
+    expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).toBe(CHOSEN_FROM);
     expect(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[4]!.checked).toBe(
       false
     );
@@ -440,11 +445,11 @@ describe("Wellness export recovery", () => {
       });
       vi.mocked(api.getDataExportStatus).mockRejectedValue(new api.ApiError(code, "unavailable"));
       const { host } = await mount(<WellnessExportModal open onClose={() => {}} />);
-      await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, "2026-09-01");
+      await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, CHOSEN_FROM);
       await selectExport(host);
       await vi.waitFor(() => expect(host.textContent).toContain("no longer available"));
       await click(host, "Generate again");
-      expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).toBe("2026-09-01");
+      expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).toBe(CHOSEN_FROM);
       expect(requestWellnessExport).toHaveBeenCalledTimes(1);
     }
   );
@@ -481,7 +486,7 @@ describe("Wellness export recovery", () => {
       status: "building"
     });
     const { host, render } = await mount(<WellnessExportModal open onClose={() => {}} />);
-    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, "2026-09-01");
+    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, CHOSEN_FROM);
     await selectExport(host);
     await vi.waitFor(() =>
       expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.disabled).toBe(true)
@@ -507,7 +512,7 @@ describe("Wellness export recovery", () => {
     await render(null);
     freshClient.clear();
     const stored = JSON.parse(sessionStorage.getItem("moss:wellness-export:fictional-owner")!);
-    expect(stored.from).toBe("2026-09-01");
+    expect(stored.from).toBe(CHOSEN_FROM);
     expect(stored).not.toHaveProperty("acknowledged");
   });
 
@@ -521,7 +526,7 @@ describe("Wellness export recovery", () => {
       status: "building"
     });
     const { host, client, render } = await mount(<WellnessExportModal open onClose={() => {}} />);
-    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, "2026-09-01");
+    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, CHOSEN_FROM);
     await selectExport(host);
     await vi.waitFor(() => expect(host.textContent).toContain("Building your export"));
     await render(null);
@@ -530,7 +535,7 @@ describe("Wellness export recovery", () => {
     });
     await render(<WellnessExportModal open onClose={() => {}} />);
     expect(host.textContent).toContain("Generate export");
-    expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).not.toBe("2026-09-01");
+    expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).not.toBe(CHOSEN_FROM);
     expect(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[4]!.checked).toBe(
       false
     );
@@ -546,12 +551,12 @@ describe("Wellness export recovery", () => {
       expiresAt: "2020-01-01T00:00:00Z"
     });
     const { host } = await mount(<WellnessExportModal open onClose={() => {}} />);
-    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, "2026-09-01");
+    await fill(host.querySelector<HTMLInputElement>("#wlexport-from")!, CHOSEN_FROM);
     await selectExport(host);
     await vi.waitFor(() => expect(host.textContent).toContain("This export has expired"));
     expect(host.querySelector("a[download]")).toBeNull();
     await click(host, "Generate again");
-    expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).toBe("2026-09-01");
+    expect(host.querySelector<HTMLInputElement>("#wlexport-from")!.value).toBe(CHOSEN_FROM);
     expect(button(host, "Generate export").disabled).toBe(true);
   });
   it("keeps untouched dates following the default range after a generated job", async () => {
