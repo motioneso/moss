@@ -37,7 +37,12 @@ CONTROLS = [
      '    if current["state"] != "awaiting-approval" {\n        return Err(Error::Activation);\n    }\n'
      '    if !destination.join(portability::update_fence::FILE).is_file() {\n        return Err(Error::Reconciliation);\n    }\n',
      '    // control: omit the cooperating state and fence checks against repeat startup\n',
-     "approval calls startup exactly once across concurrent processes"),
+     "approval calls startup exactly once across concurrent processes",
+     # The missing fence also prevents a repeat callback through remove_file's error.
+     # Remove that cooperating check so the independent request counter sees both calls.
+     ('    fs::remove_file(destination.join(portability::update_fence::FILE))\n'
+      '        .map_err(|_| Error::Activation)?;',
+      '    let _ = fs::remove_file(destination.join(portability::update_fence::FILE));')),
     ("row-reconciliation", ROOT / "src/import/database.rs",
      'if Value::Object(tables.clone()) != manifest["catalog"]["rowDigests"] {',
      'if false {', "source row hashes must match before publication"),
@@ -91,11 +96,14 @@ def main():
                 failed.append(name)
             else:
                 print(f"ok: {name} failed its own assertion", flush=True)
-        for name, path, before, after, assertion in CONTROLS:
+        for name, path, before, after, assertion, *extra_patches in CONTROLS:
             pristine = originals[path].decode()
-            if pristine.count(before) != 1:
-                raise AssertionError(f"control patch no longer matches: {name}")
-            path.write_bytes(pristine.replace(before, after).encode())
+            mutated = pristine
+            for old, new in [(before, after), *extra_patches]:
+                if mutated.count(old) != 1:
+                    raise AssertionError(f"control patch no longer matches: {name}")
+                mutated = mutated.replace(old, new)
+            path.write_bytes(mutated.encode())
             try:
                 build()
                 result = subprocess.run([sys.executable, str(HERE / "phase7_docker_import.py"), "--no-build",
