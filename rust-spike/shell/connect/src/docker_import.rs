@@ -71,7 +71,12 @@ impl Flow {
         Plan {
             capacity_bytes: free_bytes(self.destination.parent().unwrap_or(&self.destination)),
             max_schema_version: max_schema(&self.install.join("schema")),
-            available_modules: Vec::new(),
+            // The installer lists the modules this Moss has qualified for import in the
+            // install folder. No list means none have been qualified yet.
+            available_modules: std::fs::read(self.install.join("qualified-modules.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
+                .unwrap_or_default(),
             placements: vec![Placement {
                 archive_root: "vault".into(),
                 destination: "vault/private".into(),
@@ -102,8 +107,11 @@ impl Flow {
     fn problem_on_result(&self, error: Error) -> Value {
         let mut state = self.reconciliation();
         if state["screen"] != "docker-import-result" {
-            return state;
+            // Even when the stored report cannot be read back, the owner stays on the
+            // result screen where Activate can be tried again.
+            state = json!({"screen": "docker-import-result", "reconciliation": {}});
         }
+        state["showReport"] = json!(false);
         state["code"] = json!(code(&error));
         state["error"] = json!(error.reason());
         state

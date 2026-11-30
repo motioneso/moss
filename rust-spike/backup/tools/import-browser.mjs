@@ -63,9 +63,10 @@ try {
   ]);
   await page.getByRole("heading", { name: "Move checked", exact: true }).waitFor();
   assert.equal((await trace()).includes("import-started"), false, "nothing starts before approval");
-  await page.getByText(/accounts, .* tables checked/).waitFor();
+  await page.getByText(/2 accounts, \d+ tables checked/).waitFor();
   await page.getByText(/files match/).waitFor();
   await page.getByText(/keys open/).waitFor();
+  await page.getByText("fixture-unavailable", { exact: true }).waitFor();
   await shot("result");
   await page.getByRole("button", { name: "Show report", exact: true }).click();
   await page.getByText(/Workers started: no/).waitFor();
@@ -77,6 +78,18 @@ try {
   assert.equal(starts.length, 1, "approval starts exactly one Moss");
   const roots = (await listing()).filter((name) => name.startsWith("imported-"));
   assert.equal(roots.length, 1, "exactly one imported Moss was published");
+  const stored = JSON.parse(
+    await readFile(
+      path.join(config.data, "servers", roots[0], "import-reconciliation.json"),
+      "utf8"
+    )
+  );
+  assert.equal(
+    stored.workersStarted,
+    false,
+    "the stored report says no workers started before approval"
+  );
+  assert.equal(stored.preflight.accounts, 2, "the stored report carries the two moved accounts");
   console.log(
     "ok: file and words, preflight, progress, result and error states through the real app"
   );

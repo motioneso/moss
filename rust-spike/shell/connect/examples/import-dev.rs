@@ -83,7 +83,12 @@ async fn action(
                     .as_str()
                     .unwrap_or("selected.mossbak"),
             );
-            Json(app.flow.lock().unwrap().check(path, &words)).into_response()
+            let app2 = app.clone();
+            let result =
+                tokio::task::spawn_blocking(move || app2.flow.lock().unwrap().check(path, &words))
+                    .await
+                    .unwrap();
+            Json(result).into_response()
         }
         "import-move" => {
             let words = app.words.lock().unwrap().clone();

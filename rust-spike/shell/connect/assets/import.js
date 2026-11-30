@@ -12,16 +12,22 @@ function sizeText(bytes) {
 
 function factsList(facts) {
   const list = el("dl", { class: "restore-facts" });
+  const from = Array.isArray(facts.sourceVersion)
+    ? facts.sourceVersion
+        .map((entry) => entry.version || entry.image || "")
+        .filter(Boolean)
+        .join(", ")
+    : facts.sourceVersion;
+  const collisions = (facts.filenameCollisions || []).map((entry) =>
+    typeof entry === "string" ? entry : `${entry.first} / ${entry.second}`
+  );
   for (const [label, value] of [
-    ["From", facts.sourceVersion || "—"],
+    ["From", from || "—"],
     ["Accounts", facts.accounts ?? "—"],
     ["Size", sizeText(facts.archiveBytes)],
     ["Space needed", sizeText(facts.requiredFreeBytes)],
     ["Not yet", names(facts.modulesNotPorted)],
-    [
-      "Files with the same name",
-      (facts.filenameCollisions || []).length ? (facts.filenameCollisions || []).join(", ") : "None"
-    ],
+    ["Files with the same name", collisions.length ? collisions.join(", ") : "None"],
     [
       "Sign-ins that do not move",
       (facts.unportableCredentials || []).length
@@ -81,7 +87,7 @@ function importScreen(s) {
       ? el(
           "p",
           { class: "connect-error", role: "alert" },
-          "Files with the same name must be sorted out on the Docker computer before moving."
+          "Some file names must be sorted out on the Docker computer before moving."
         )
       : "",
     el("p", { class: "jds-eyebrow" }, "3 · Move"),
@@ -118,9 +124,13 @@ function importResultScreen(s) {
   const fileCount = verified.fileHashes
     ? Object.keys(verified.fileHashes).length
     : (verified.files ?? "—");
+  const tableCount =
+    verified.tables && typeof verified.tables === "object"
+      ? Object.keys(verified.tables).length
+      : (verified.tables ?? "—");
   const list = el("dl", { class: "restore-facts" });
   for (const [label, value] of [
-    ["Data", `${verified.accounts ?? "—"} accounts, ${verified.tables ?? "—"} tables checked`],
+    ["Data", `${verified.accounts ?? "—"} accounts, ${tableCount} tables checked`],
     ["Files", `${fileCount} files match`],
     ["Keys", `${verified.credentialsOpened ?? "—"} keys open`],
     ["Inactive", inactive]
@@ -138,7 +148,7 @@ function importResultScreen(s) {
       el(
         "pre",
         { class: "connect-report" },
-        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${verified.tables ?? "—"}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nInactive: ${inactive}\nWorkers started: no`
+        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nInactive: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
       )
     );
   }
