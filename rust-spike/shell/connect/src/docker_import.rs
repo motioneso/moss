@@ -33,7 +33,7 @@ fn free_bytes(path: &Path) -> u64 {
         };
         let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
         if unsafe { libc::statvfs(c.as_ptr(), &mut stat) } == 0 && stat.f_frsize > 0 {
-            return stat.f_bavail.saturating_mul(stat.f_frsize);
+            return (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
         }
     }
     let _ = path;
