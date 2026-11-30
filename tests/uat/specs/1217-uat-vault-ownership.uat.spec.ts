@@ -46,6 +46,11 @@ test("a seeded admin+data actor can upload a chat attachment into their vault (#
   const drawer = page.locator("aside.chatd");
   await expect(drawer).toBeVisible();
 
+  // The composer is disabled (and its file input may still be replaced) while the drawer sets up
+  // its conversation. Attach only once the textarea is enabled, as 1133-chat-attachments does.
+  await expect(drawer.locator(".chatd-input textarea")).toBeEnabled();
+  await expect(drawer.locator(".chatd-attach__input")).toBeAttached();
+
   // Drive the visually-hidden real <input type=file> directly — the paperclip button only
   // proxies a click to it, and a native picker can't be automated (see 1133-chat-attachments).
   const uploadResponsePromise = page.waitForResponse(
