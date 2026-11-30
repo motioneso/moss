@@ -50,7 +50,7 @@ def running_from(process: Path, root: Path) -> bool:
         return False
 
 
-def uninstall(root: Path) -> list[str]:
+def uninstall(root: Path, validate_only: bool = False) -> list[str]:
     if root.is_symlink() or root != root.resolve() or not root.is_dir():
         raise ValueError("Use the real install directory, without symbolic links")
     if root.stat().st_uid != os.getuid() or os.getuid() == 0:
@@ -89,6 +89,9 @@ def uninstall(root: Path) -> list[str]:
             raise ValueError(f"Install file changed; nothing removed: {name}")
         if path.exists() or path.is_symlink():
             paths.append(path)
+    # A native package preflights every retained version before removing any of them.
+    if validate_only:
+        return [str(path.relative_to(root)) for path in paths]
     # All checks precede deletion. Unlisted files and nonempty folders survive.
     for path in paths:
         path.unlink()

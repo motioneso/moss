@@ -481,7 +481,7 @@ def firewalld_services(binary, scratch, port, negative):
     folder = scratch / ('instance-fwd-' + uuid.uuid4().hex[:8])
     folder.mkdir(parents=True)
     folder.chmod(0o700)
-    service, token = 'moss-' + folder.name, uuid.uuid4().hex
+    service, token = f'moss-{folder.stat().st_uid}-{folder.name}', uuid.uuid4().hex
     zone = sudo(['firewall-cmd', '--get-default-zone']).stdout.strip()
     expect(bool(zone), 'the installer captures the firewalld zone while authorized')
     xml = (f'<?xml version="1.0" encoding="utf-8"?>\n<service>\n'
