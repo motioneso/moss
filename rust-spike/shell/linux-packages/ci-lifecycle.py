@@ -15,6 +15,7 @@ import pwd
 import secrets
 import signal
 import subprocess
+import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -106,12 +107,19 @@ class Account:
             wait_for(window, 'real packaged Moss window is visible under Xvfb', seconds=60)
             wait_for(lambda: self.processes({'WebKitWebProces'}),
                      'native WebKit web process started for the packaged window', seconds=60)
-            if screenshot is not None:
-                # Capture only the initial chooser, before the synthetic instance exists.
-                # The isolated X server contains no real desktop or account data.
-                window_id = self.run(['xdotool', 'search', '--onlyvisible', '--name', '^Moss$'],
-                                     capture_output=True, text=True).stdout.splitlines()[0]
-                run(['env', 'DISPLAY=:98', 'import', '-window', window_id, screenshot])
+            # A title and a WebKit process can precede the first painted frame.
+            # Keep only the initial chooser in evidence, before any instance exists.
+            window_id = self.run(['xdotool', 'search', '--onlyvisible', '--name', '^Moss$'],
+                                 capture_output=True, text=True).stdout.splitlines()[0]
+            with tempfile.TemporaryDirectory(prefix='moss-window-') as scratch:
+                image = screenshot if screenshot is not None else Path(scratch) / 'window.png'
+                def painted():
+                    subprocess.run(['env', 'DISPLAY=:98', 'import', '-window', window_id, str(image)],
+                                   check=True, capture_output=True, timeout=15)
+                    colors = subprocess.run(['identify', '-format', '%k', str(image)], check=True,
+                                            capture_output=True, text=True, timeout=15)
+                    return int(colors.stdout) > 16
+                wait_for(painted, 'packaged Moss window has rendered desktop content', seconds=60)
         finally:
             for pid in self.processes({'moss-app'}):
                 try:
