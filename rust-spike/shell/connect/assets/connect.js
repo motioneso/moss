@@ -40,10 +40,10 @@ const screens = {
   restore: window.mossRestoreScreens.restore,
   restoring: window.mossRestoreScreens.restoring,
   "restore-done": window.mossRestoreScreens.done,
-  "docker-import": window.mossImportScreens.import,
-  importing: window.mossImportScreens.importing,
-  "docker-import-result": window.mossImportScreens.result,
-  "docker-import-done": window.mossImportScreens.done,
+  "docker-import": (window.mossImportScreens || {}).import,
+  importing: (window.mossImportScreens || {}).importing,
+  "docker-import-result": (window.mossImportScreens || {}).result,
+  "docker-import-done": (window.mossImportScreens || {}).done,
   "first-run": () => [
     heading("Where does your Moss live?"),
     el(
