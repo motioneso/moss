@@ -26,7 +26,7 @@ vi.mock("../../apps/web/src/api/wellness-export.js", () => ({ requestWellnessExp
 
 // Seven days before the modal's own default "from", so it differs from the default on any day
 // and stays inside the 366-day range limit.
-const CHOSEN_FROM = addLocalDays(defaultExportRange(DEFAULT_LOCALE_SETTINGS.timezone).from, -7);
+const CHOSEN_FROM = addLocalDays(defaultExportRange("UTC").from, -7);
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
