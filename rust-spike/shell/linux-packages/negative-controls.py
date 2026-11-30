@@ -34,33 +34,50 @@ def main():
             if result.returncode != 1 or 'ValueError not raised' not in result.stderr:
                 raise AssertionError('Expected the ownership assertion to fail: ' + name)
             print(f'PASS negative {name}: same ownership test exited 1 with guard removed')
-    # Remove only the multi-version preflight. The normal removal still refuses the
-    # changed later file, but must now fail the assertion that the earlier files survive.
+    # Exercise the same live-process, foreign-link and multi-version assertions
+    # after removing each guard in a disposable copy of the real helpers.
     source = (HERE / 'bootstrap.py').read_text()
-    guard = ('    for version in versions:\n'
-             '        uninstaller.uninstall(version, validate_only=True)\n')
-    if source.count(guard) != 1:
-        raise AssertionError('Negative control anchor changed: version-preflight')
-    with tempfile.TemporaryDirectory(prefix='moss-package-preflight-') as temporary:
-        root = Path(temporary)
-        package = root / 'rust-spike/shell/linux-packages'
-        package.mkdir(parents=True)
-        for name in ('test_packages.py', 'build.py', 'firewalld_install.py'):
-            shutil.copy2(HERE / name, package / name)
-        (package / 'bootstrap.py').write_text(source.replace(guard, ''))
-        tools = package.parent / 'tools'
-        tools.mkdir()
-        for name in ('install-version.py', 'uninstall.py'):
-            shutil.copy2(HERE.parent / 'tools' / name, tools / name)
-        icon = root / 'apps/web/public/icons/icon.svg'
-        icon.parent.mkdir(parents=True)
-        shutil.copy2(HERE.parents[2] / 'apps/web/public/icons/icon.svg', icon)
-        result = subprocess.run([sys.executable, '-m', 'unittest',
-                                 'test_packages.PackageInputs.test_changed_later_version_leaves_every_version_and_selector_intact'],
-                                cwd=package, capture_output=True, text=True)
-        if result.returncode != 1 or 'preflight must precede removal of any version' not in result.stderr:
-            raise AssertionError('Expected the version preflight assertion to fail')
-        print('PASS negative version-preflight: same preservation test exited 1 with guard removed')
+    controls = [
+        ('version-preflight',
+         '    for version in versions:\n'
+         '        uninstaller.uninstall(version, validate_only=True)\n',
+         'test_changed_later_version_leaves_every_version_and_selector_intact',
+         'preflight must precede removal of any version'),
+        ('offline-live-process',
+         "                if any(uninstaller.running_from(p, programs().resolve())\n"
+         "                       for p in Path('/proc').iterdir() if p.name.isdecimal()):\n"
+         "                    raise RuntimeError('Moss is still running without its sign-in service; stop it before removal')\n",
+         'test_logged_out_removal_disables_unit_without_a_user_bus',
+         'RuntimeError not raised'),
+        ('offline-foreign-link',
+         "                    if not link.is_symlink() or link.resolve() != unit.resolve():\n"
+         "                        raise RuntimeError('Moss sign-in link changed; leave it for the owner')\n",
+         'test_logged_out_removal_disables_unit_without_a_user_bus',
+         'RuntimeError not raised'),
+    ]
+    for name, guard, test, expected in controls:
+        if source.count(guard) != 1:
+            raise AssertionError('Negative control anchor changed: ' + name)
+        with tempfile.TemporaryDirectory(prefix='moss-package-negative-') as temporary:
+            root = Path(temporary)
+            package = root / 'rust-spike/shell/linux-packages'
+            package.mkdir(parents=True)
+            for filename in ('test_packages.py', 'build.py', 'firewalld_install.py'):
+                shutil.copy2(HERE / filename, package / filename)
+            (package / 'bootstrap.py').write_text(source.replace(guard, ''))
+            tools = package.parent / 'tools'
+            tools.mkdir()
+            for filename in ('install-version.py', 'uninstall.py'):
+                shutil.copy2(HERE.parent / 'tools' / filename, tools / filename)
+            icon = root / 'apps/web/public/icons/icon.svg'
+            icon.parent.mkdir(parents=True)
+            shutil.copy2(HERE.parents[2] / 'apps/web/public/icons/icon.svg', icon)
+            result = subprocess.run([sys.executable, '-m', 'unittest',
+                                     'test_packages.PackageInputs.' + test],
+                                    cwd=package, capture_output=True, text=True)
+            if result.returncode != 1 or expected not in result.stderr:
+                raise AssertionError('Expected the preservation assertion to fail: ' + name)
+            print(f'PASS negative {name}: same preservation test exited 1 with guard removed')
 
 
 if __name__ == '__main__':

@@ -27,9 +27,9 @@ StartupNotify=true
 '''
 DEB_DEPENDS = ('python3, libwebkit2gtk-4.1-0, libgtk-3-0t64, libxdo3, '
                'libssl3t64, ca-certificates, openssl, libsecret-1-0, '
-    'dbus-user-session, systemd, policykit-1')
+    'dbus-user-session, libglib2.0-bin, systemd, policykit-1')
 RPM_DEPENDS = ('python3, webkit2gtk4.1, gtk3, libxdo, openssl-libs, '
-               'ca-certificates, openssl, libsecret, dbus, systemd, polkit')
+               'ca-certificates, openssl, libsecret, dbus, glib2, systemd, polkit')
 
 
 def run(*args):

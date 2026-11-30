@@ -83,9 +83,27 @@ def user_remove(folder, mode='stop'):
     unit = config_root() / 'systemd/user' / firewall.unit_name(folder)
     if mode != '--finish':
         if unit.exists():
-            subprocess.run([programs() / 'moss-launcher', 'service-stop', folder], check=True, timeout=230)
-            unit.unlink()
-            subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
+            runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
+            if (runtime / 'bus').exists():
+                subprocess.run([programs() / 'moss-launcher', 'service-stop', folder], check=True, timeout=230)
+                unit.unlink()
+                subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
+            else:
+                # Logout without linger removes the manager and its bus. Disable the
+                # on-disk login link without contacting it, only after programs stopped.
+                uninstaller = module('moss_offline_uninstall', HERE / 'uninstall.py')
+                if any(uninstaller.running_from(p, programs().resolve())
+                       for p in Path('/proc').iterdir() if p.name.isdecimal()):
+                    raise RuntimeError('Moss is still running without its sign-in service; stop it before removal')
+                # register() enables only this default.target link. systemctl's
+                # user mode still needs a bus even with --no-reload on some versions.
+                link = unit.parent / 'default.target.wants' / unit.name
+                if link.exists() or link.is_symlink():
+                    if not link.is_symlink() or link.resolve() != unit.resolve():
+                        raise RuntimeError('Moss sign-in link changed; leave it for the owner')
+                    link.unlink()
+                (folder / 'service-stopped').write_text('Stopped by package removal\n')
+                unit.unlink()
         # Disable the app's own login entry for this data root, preserving foreign entries.
         for entry in (config_root() / 'autostart').glob('moss-*.desktop'):
             if str(programs() / 'moss-launcher') in entry.read_text():
@@ -140,9 +158,27 @@ def main():
     os.execv(launcher, [str(launcher), 'moss-app'])
 
 
-if __name__ == '__main__':
+def entry():
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        return 0
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f'Moss installation: {error}', file=sys.stderr)
-        sys.exit(1)
+        if os.geteuid() != 0:
+            # Desktop menu launches have no terminal. Report incomplete setup through
+            # the desktop's notification service; never treat refusal as authorization.
+            try:
+                subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.freedesktop.Notifications',
+                                '--object-path', '/org/freedesktop/Notifications', '--method',
+                                'org.freedesktop.Notifications.Notify', 'Moss', '0', 'dialog-error',
+                                'Moss setup could not finish',
+                                'Your data is kept. Open Moss again and approve setup. If setup still fails, check that your firewall is running.',
+                                '[]', '{}', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(entry())

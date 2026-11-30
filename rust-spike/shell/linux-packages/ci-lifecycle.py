@@ -170,6 +170,19 @@ class Account:
         os.chown(marker, self.uid, -1)
         print('PASS: native server created a generated test owner and retained fixture', flush=True)
 
+    def log_out(self):
+        run(['loginctl', 'disable-linger', self.name])
+        run(['systemctl', 'stop', f'user@{self.uid}.service'])
+        wait_for(lambda: not Path(f'/run/user/{self.uid}/bus').exists(),
+                 'logged-out owner has no user manager bus')
+        wait_for(lambda: not self.processes({'moss-server', 'moss-db', 'postgres'}),
+                 'logout stopped the service processes')
+
+    def log_in(self):
+        run(['loginctl', 'enable-linger', self.name])
+        run(['systemctl', 'start', f'user@{self.uid}.service'])
+        self.run(['systemctl', '--user', 'show', '--property=Version'])
+
     def assert_down(self):
         wait_for(lambda: not (self.folder / 'running.json').exists(), 'uninstall stopped the server')
         wait_for(lambda: not self.processes({'moss-server', 'moss-db', 'postgres'}),
@@ -230,14 +243,16 @@ def main():
         before = json.loads(receipt.read_text()) if receipt.exists() else None
         user.create_owner()
         checkpoint('apt/dnf install opened real Moss/WebKit window and started native database/server')
+        user.log_out()
         run(removal)
         assert not load('phase7_linux_packages').package_installed(distro)
         user.assert_down()
         assert not receipt.exists(), 'uninstall retained the installer receipt'
         if before:
             assert not (Path('/etc/firewalld/services') / (before['service'] + '.xml')).exists()
-        checkpoint('native package removal stopped service and retained synthetic owner data')
+        checkpoint('native package removal without a logged-in owner removed programs and retained synthetic owner data')
         run(manager)
+        user.log_in()
         user.provision_package()
         user.app_window(['/usr/bin/moss'])
         # Script authorizes the installer directly; the polkit dialog awaits D5.
@@ -245,8 +260,11 @@ def main():
         if before:
             assert json.loads(receipt.read_text())['token'] == before['token'], 'reinstall changed firewall token'
         checkpoint('native package reinstall retained account, fixture and public firewall token')
+        user.log_out()
+        run(['userdel', user.name])
         run(removal)
         user.assert_down()
+        checkpoint('removal after owner account deletion retained data and removed owned programs')
         if a.appimage:
             image_user = Account('moss-appimage-proof')
             # Extraction mode is a real runtime path, but is not a no-repair/FUSE GUI claim.

@@ -21,11 +21,17 @@ REGISTRY = Path('/var/lib/moss-launcher/instances')
 RECEIPT = 'firewalld-service.json'
 
 
-def command(args, allowed=(0,)):
+def command(args, allowed=(0,), *, user=None, group=None):
     result = subprocess.run([str(a) for a in args], capture_output=True, text=True,
-                            timeout=230, env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C'})
+                            timeout=230, env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C'},
+                            user=user, group=group, extra_groups=[] if user is not None else None)
     if result.returncode not in allowed:
-        raise RuntimeError(f'Installer command failed: {Path(args[0]).name} ({result.returncode})')
+        message = f'Installer command failed: {Path(args[0]).name} ({result.returncode})'
+        if user is not None:
+            detail = next((line for line in result.stderr.splitlines()
+                           if line.startswith('Moss installation: ')), 'Owner cleanup did not finish')
+            message = f'Installer cleanup for owner {user}: {detail}'
+        raise RuntimeError(message)
     return result.stdout.strip()
 
 
@@ -131,24 +137,37 @@ def unit_name(folder):
 
 
 def remove_all():
+    owners = {}
     for file in sorted(REGISTRY.glob('*.json')):
         record = json.loads(file.read_text())
+        uid = record['uid']
+        if type(uid) is not int or uid <= 0:
+            raise ValueError('Invalid installer owner')
+        try:
+            account = pwd.getpwuid(uid)
+            home, gid = account.pw_dir, account.pw_gid
+            if record.get('home', home) != home:
+                raise RuntimeError(f'Installer owner {uid} changed; restore the original account before removal')
+        except KeyError:
+            # Account deletion can retain the home. Use only the identity captured
+            # in the root registry at install time, without reading its files as root.
+            home, gid = record.get('home'), record.get('gid')
+            if not isinstance(home, str) or not Path(home).is_absolute() or type(gid) is not int or gid < 0:
+                raise RuntimeError(f'Installer owner {uid} was deleted; restore the account before removal')
+        owners[uid] = (home, gid)
         if record.get('removed'):
             continue
-        uid = record['uid']
-        account = pwd.getpwuid(uid)
         folder = Path(record['instance'])
         # Invoke only the root-installed script, as the ordinary owner. Never execute a
         # user-writable program or import user Python modules with root privileges.
-        args = ['/usr/sbin/runuser', '-u', account.pw_name, '--', '/usr/bin/env',
-                f'HOME={account.pw_dir}', f'XDG_RUNTIME_DIR=/run/user/{uid}',
+        args = ['/usr/bin/env', f'HOME={home}', f'XDG_RUNTIME_DIR=/run/user/{uid}',
                 f'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus',
                 f'XDG_CONFIG_HOME={record["config"]}', '/usr/bin/python3', '-I',
                 str(Path(__file__).with_name('bootstrap.py')), '--user-remove', str(folder)]
-        command(args)
+        command(args, user=uid, group=gid)
         # Reuse the server's exact OS-rule ownership checks, from the root-owned
         # package seed. Do not run an executable from a user's version directory as root.
-        public = command(args + ['--rule']).strip()
+        public = command(args + ['--rule'], user=uid, group=gid).strip()
         if public:
             rule = json.loads(public)
             seed = Path(__file__).parent / 'seed' / (Path(__file__).parent / 'version').read_text().strip()
@@ -161,17 +180,17 @@ def remove_all():
         if record.get('firewalld'):
             remove_definition(validate_receipt(record['firewalld'], folder))
         # Only the owner's process unlinks files inside the instance/config directory.
-        command(args + ['--finish'])
+        command(args + ['--finish'], user=uid, group=gid)
         record['removed'] = True
         # Keep the public token across uninstall/reinstall; instance receipt and
         # definition are removed, while data, keys and this installer history remain.
         atomic(file, json.dumps(record) + '\n')
     for account in pwd.getpwall():
-        if account.pw_uid <= 0 or not (Path(account.pw_dir) / '.local/lib/moss/current').is_file():
-            continue
-        command(['/usr/sbin/runuser', '-u', account.pw_name, '--', '/usr/bin/env',
-                 f'HOME={account.pw_dir}', '/usr/bin/python3', '-I',
-                 str(Path(__file__).with_name('bootstrap.py')), '--programs-remove'])
+        if account.pw_uid > 0 and (Path(account.pw_dir) / '.local/lib/moss/current').is_file():
+            owners[account.pw_uid] = (account.pw_dir, account.pw_gid)
+    for uid, (home, gid) in owners.items():
+        command(['/usr/bin/env', f'HOME={home}', '/usr/bin/python3', '-I',
+                 str(Path(__file__).with_name('bootstrap.py')), '--programs-remove'], user=uid, group=gid)
 
 
 def main():
@@ -200,7 +219,9 @@ def main():
             p.error('The instance must belong to the installing owner')
         registry_id = hashlib.sha256(f'{uid}:{folder}'.encode()).hexdigest()
         REGISTRY.mkdir(parents=True, mode=0o700, exist_ok=True)
-        record = {'uid': uid, 'instance': str(folder), 'config': str(a.config), 'firewalld': None}
+        account = pwd.getpwuid(uid)
+        record = {'uid': uid, 'home': account.pw_dir, 'gid': account.pw_gid,
+                  'instance': str(folder), 'config': str(a.config), 'firewalld': None}
         record_path = REGISTRY / (registry_id + '.json')
         if shutil.which('firewall-cmd'):
             # Enter the pinned directory: all relative instance writes stay on that inode.

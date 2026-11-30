@@ -103,6 +103,77 @@ class PackageInputs(unittest.TestCase):
                 execute.assert_called_once()
                 self.assertTrue(data.is_dir(), 'fresh profile must reach the one-window lock')
 
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('systemctl'), 'Linux user units')
+    def test_logged_out_removal_disables_unit_without_a_user_bus(self):
+        bootstrap = load('bootstrap')
+        firewall = load('firewalld_install')
+        helpers = self.root / 'helpers'
+        helpers.mkdir()
+        shutil.copy2(HERE / 'firewalld_install.py', helpers)
+        shutil.copy2(HERE.parent / 'tools/uninstall.py', helpers)
+        folder = self.root / 'data/servers/default'
+        folder.mkdir(parents=True)
+        config = self.root / 'config'
+        unit = config / 'systemd/user' / firewall.unit_name(folder)
+        unit.parent.mkdir(parents=True)
+        unit.write_text('[Unit]\nDescription=Package fixture\n[Service]\nExecStart=/bin/true\n'
+                        '[Install]\nWantedBy=default.target\n')
+        link = unit.parent / 'default.target.wants' / unit.name
+        link.parent.mkdir()
+        link.symlink_to(unit)
+        programs = self.root / 'programs'
+        programs.mkdir()
+        launcher = programs / 'moss-launcher'
+        launcher.write_text('#!/bin/sh\nexec systemctl --user stop ' + unit.name + '\n')
+        launcher.chmod(0o755)
+        marker = folder / 'synthetic-retained-data'
+        marker.write_text('fixture')
+        env = {'XDG_CONFIG_HOME': str(config), 'XDG_RUNTIME_DIR': str(self.root / 'no-session'),
+               'DBUS_SESSION_BUS_ADDRESS': 'unix:path=' + str(self.root / 'no-session/bus')}
+        # Isolated login files and a real process: no account, bus or service is created.
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(bootstrap, 'programs', return_value=programs), \
+                mock.patch.object(bootstrap, 'HERE', helpers):
+            sleeper = programs / 'sleeper'
+            shutil.copy2(shutil.which('sleep'), sleeper)
+            process = subprocess.Popen([sleeper, '30'])
+            try:
+                with self.assertRaisesRegex(RuntimeError, 'still running without'):
+                    bootstrap.user_remove(folder)
+                self.assertTrue(unit.exists())
+                self.assertTrue(link.is_symlink())
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+            link.unlink()
+            foreign = unit.parent / 'foreign.service'
+            foreign.write_text('foreign fixture')
+            link.symlink_to(foreign)
+            with self.assertRaisesRegex(RuntimeError, 'sign-in link changed'):
+                bootstrap.user_remove(folder)
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(foreign.read_text(), 'foreign fixture')
+            link.unlink()
+            link.symlink_to(unit)
+            bootstrap.user_remove(folder)
+        self.assertFalse(unit.exists())
+        self.assertFalse(link.is_symlink(), 'removed service must not start at the next login')
+        self.assertTrue((folder / 'service-stopped').is_file())
+        self.assertEqual(marker.read_text(), 'fixture')
+
+    def test_setup_failure_reports_a_desktop_notification_without_starting(self):
+        bootstrap = load('bootstrap')
+        for error in (subprocess.CalledProcessError(126, ['pkexec']), KeyError('listen')):
+            with self.subTest(error=type(error).__name__), \
+                    mock.patch.object(bootstrap, 'main', side_effect=error), \
+                    mock.patch.object(os, 'geteuid', return_value=1000), \
+                    mock.patch.object(subprocess, 'run') as notify:
+                self.assertEqual(bootstrap.entry(), 1)
+                args = notify.call_args.args[0]
+                self.assertEqual(args[0], 'gdbus')
+                self.assertIn('org.freedesktop.Notifications.Notify', args)
+                self.assertIn('Your data is kept.', ' '.join(args))
+
     @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
     def test_package_reinstall_preserves_updater_selection(self):
         bootstrap = load('bootstrap')

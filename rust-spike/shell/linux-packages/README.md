@@ -21,9 +21,20 @@ assignments first. Runtime sharing still uses the existing server helper and nev
 Package removal stops registered ordinary-user services, closes firewall rules through the
 existing ownership checks, removes matching definitions and receipts, and removes inventoried
 program files. It retains database, vault, app data, OS key entries and public installer history.
-Public installer history preserves the token for reinstall. Quit the app window before removal;
+Public installer history preserves the token for reinstall. A logged-out owner needs no user bus:
+removal checks that its programs stopped and removes its matching login link offline. New
+registry entries retain the numeric owner and home so cleanup also works after account deletion
+when the home remains. A reused account with a different home is refused. Quit the app window before removal;
 removal refuses while an executable from its program folder is still running. There is no new
 remove-data action in this part.
+
+Declining installer approval leaves setup incomplete and starts no instance. The launcher asks
+the desktop notification service to explain that data is kept and setup can be retried by
+opening Moss and authorizing it. Graphical delivery remains part of the D5 qualification.
+Malformed setup records also follow this error path instead of producing a traceback.
+If uninstall preserves an unlisted file in a version folder, use the file manager to move that
+file somewhere safe and remove the leftover version folder before reinstalling that version.
+Moss never silently replaces those files.
 
 ## Builds
 
@@ -63,8 +74,9 @@ checks, not proof of a user's graphical installation.
 The CI `scripted_lifecycle` jobs install with apt on Ubuntu 24.04 and dnf on a disposable
 Fedora 45 systemd container. A fresh ordinary account opens the real Moss/WebKit window under
 Xvfb, starts the packaged native server and bundled database, creates a generated test owner,
-then proves program removal, process shutdown and fresh sign-in with the same data after
-reinstall. Fedora runs real firewalld provisioning/removal and checks token retention. Ubuntu
+then logs out the owner, proves program removal without a user bus and fresh sign-in with
+the same data after reinstall, and exercises removal after deleting the owner account while
+retaining its home. Fedora runs real firewalld provisioning/removal and checks token retention. Ubuntu
 also exercises the AppImage's extraction-mode window and native service lifecycle with distro
 dependencies still installed. It does not substitute extraction for a graphical launch claim.
 CI uploads bounded `result.json` evidence and a screenshot of the initial packaged window,
