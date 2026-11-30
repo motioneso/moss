@@ -2,6 +2,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use std::path::PathBuf;
 fn run() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(refusal) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| moss_launcher::translocation_refusal(&exe))
+    {
+        return Err(refusal);
+    }
     let mut args = std::env::args_os().skip(1);
     let action = args
         .next()

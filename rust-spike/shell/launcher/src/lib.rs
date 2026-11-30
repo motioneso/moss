@@ -32,6 +32,19 @@ pub fn current(root: &Path) -> Result<PathBuf, String> {
     Ok(real)
 }
 
+/// macOS Gatekeeper runs a quarantined app from a random translocated folder.
+/// The app must refuse there because its signed bundle path is not the installed one.
+pub fn translocation_refusal(executable: &Path) -> Option<String> {
+    let translocated = executable
+        .components()
+        .any(|part| part.as_os_str() == "AppTranslocation");
+    translocated.then(|| {
+        "app_mac_translocated: Moss was opened from a temporary copy. \
+         Move Moss to Applications and open it again"
+            .to_string()
+    })
+}
+
 /// Installed versions use the stable launcher above versions/. Development uses a local one.
 pub fn launcher(install: &Path) -> PathBuf {
     let name = format!("moss-launcher{}", std::env::consts::EXE_SUFFIX);
@@ -77,6 +90,21 @@ mod tests {
         assert!(root.join("versions/7.0.0").is_dir());
         assert!(root.join("versions/7.1.0").is_dir());
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn translocation_refusal_only_matches_a_path_component() {
+        assert!(translocation_refusal(Path::new(
+            "/private/var/folders/x/AppTranslocation/abc/d/Moss.app/Contents/MacOS/Moss"
+        ))
+        .unwrap()
+        .contains("app_mac_translocated"));
+        for safe in [
+            "/Applications/Moss.app/Contents/MacOS/Moss",
+            "/Users/test/AppTranslocation-backup/Moss.app/Contents/MacOS/Moss",
+            "/Users/test/MyAppTranslocation/Moss",
+        ] {
+            assert!(translocation_refusal(Path::new(safe)).is_none(), "{safe}");
+        }
     }
     #[test]
     fn service_identity_includes_the_entire_instance_path() {

@@ -1,0 +1,100 @@
+name: Rust phase7_mac_package
+on:
+  pull_request:
+    paths:
+      - "rust-spike/shell/macos-packages/**"
+      - "rust-spike/shell/launcher/**"
+      - "rust-spike/shell/connect/src/main.rs"
+      - "rust-spike/shell/tools/stage-install.py"
+      - "rust-spike/bundled-db/tools/**"
+      - "packages/shared/src/app-map-desktop.ts"
+      - ".github/workflows/rust-phase7-mac-package.yml"
+      - "package.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  package_contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: macOS package layout and refusal checks (not signing proof)
+        run: python -m unittest discover -s rust-spike/shell/macos-packages -p test_macos_packages.py -v
+      - name: Guard-removal controls
+        run: python rust-spike/shell/macos-packages/negative-controls.py
+  repository_contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Workflow concurrency and app-map integrity
+        run: pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts tests/unit/app-map-integrity.test.ts
+  mac_package:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TARGET_DIR: ${{ runner.temp }}/mac-package-target
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Record explicit rustup home
+        shell: bash
+        run: echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+      - name: macOS build dependencies already declared by the database proof
+        run: |
+          brew list bison flex icu4c zstd >/dev/null || brew install bison flex icu4c zstd
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Build ad-hoc-signed app and disk image in disposable CI
+        shell: bash
+        run: bash rust-spike/shell/macos-packages/ci-build.sh
+      - name: phase7_mac_package launch, database and pgvector proof
+        shell: bash
+        run: |
+          python3 rust-spike/shell/macos-packages/phase7_mac_package.py \
+            --app "$RUNNER_TEMP/mac-packages/out/Moss.app" \
+            --dmg "$RUNNER_TEMP/mac-packages/out/Moss-7.0.0.dmg" \
+            --scratch "$RUNNER_TEMP/mac-package-proof" \
+            --evidence "$RUNNER_TEMP/mac-package-evidence"
+      - name: Retain package record and gate result only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase7-mac-package
+          path: |
+            ${{ runner.temp }}/mac-package-evidence/result.json
+            ${{ runner.temp }}/mac-packages/out/Moss.app/Contents/Resources/package.json
+          if-no-files-found: warn
