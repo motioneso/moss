@@ -42,9 +42,22 @@ test("a seeded admin+data actor can upload a chat attachment into their vault (#
   // Name-agnostic: the accessible name is `Chat with ${assistantName}` (persona-driven, not a
   // fixed literal), so these locate by stable DOM handles instead — .topbar-actions holds
   // exactly one button (the chat toggle), and aside.chatd is the drawer element itself.
+  // The privacy lookup only starts when the drawer opens, and the composer drops its file input
+  // if it reports a private chat. Register the wait before the click so the response isn't missed.
+  const privacyResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/chat/privacy") && response.request().method() === "GET"
+  );
   await page.locator(".topbar-actions button").click();
   const drawer = page.locator("aside.chatd");
   await expect(drawer).toBeVisible();
+
+  // The file input is unmounted for private chats and when no chat model is routed, so wait for
+  // the privacy answer and for the visible attach button before driving the hidden input.
+  await privacyResponse;
+  await expect(drawer.getByRole("button", { name: "Attach files" })).toBeEnabled();
+  await expect(drawer.locator(".chatd-input textarea")).toBeEnabled();
+  await expect(drawer.locator(".chatd-attach__input")).toBeAttached();
 
   // Drive the visually-hidden real <input type=file> directly — the paperclip button only
   // proxies a click to it, and a native picker can't be automated (see 1133-chat-attachments).

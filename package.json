@@ -12,6 +12,7 @@
     "test:rust-phase7-pg-bundle": "python3 rust-spike/bundled-db/tools/phase7_pg_bundle.py",
     "test:rust-phase7-instance-service": "python3 rust-spike/shell/tools/phase7_instance_service.py",
     "test:rust-phase7-key-custody": "python3 rust-spike/keystore/tools/phase7_key_custody.py",
+    "test:rust-phase7-docker-import": "python3 rust-spike/backup/tools/phase7_docker_import.py",
     "test:rust-phase7-docker-export": "python3 rust-spike/backup/tools/phase7_docker_export.py",
     "test:rust-phase7-backup": "python3 rust-spike/backup/tools/phase7_backup_engine.py",
     "test:rust-phase7-backup-screens": "python3 rust-spike/backup/tools/phase7_backup_screens.py",

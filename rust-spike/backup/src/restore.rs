@@ -301,7 +301,7 @@ fn encode(text: &str) -> String {
 }
 
 /// Rebind database addresses to this generation, retaining the restored role passwords.
-fn rebind_database(
+pub(crate) fn rebind_database(
     stage: &Path,
     destination: &Path,
     credentials: &mut Value,
