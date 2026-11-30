@@ -14,8 +14,9 @@ part 8's staged update protocol. Old versions remain available until explicit un
 
 New instance setup chooses a port, then invokes the installed helper through polkit before its
 first server start. The helper registers the instance for package removal. On firewalld hosts
-it saves the public token/port/zone receipt, writes the matching definition and reloads once
-without assigning the service to a zone. Reprovisioning a changed port closes the old matching
+it saves the public token/port/zone receipt, writes the matching `moss-<uid>-<instance>`
+definition and reloads once without assigning the service to a zone. The account id keeps each
+account's `default` server apart; the server derives the same name from the folder owner. Reprovisioning a changed port closes the old matching
 assignments first. Runtime sharing still uses the existing server helper and never reloads.
 
 Package removal stops registered ordinary-user services, closes firewall rules through the
@@ -26,17 +27,19 @@ removal checks that its programs stopped and removes its matching login link off
 registry entries retain the numeric owner and home so cleanup also works after account deletion
 when the home remains. If that UID belongs to a replacement account with a different home,
 cleanup uses the recorded old home and GID, never the replacement user manager. Both program
-homes are tracked separately. Live old programs still block offline removal. Quit the app window before removal;
+homes are tracked separately. A recorded home now owned by a different account is skipped with
+a warning and its record kept. A stale bus socket does not count as a running user manager. Live old programs still block offline removal. Quit the app window before removal;
 removal refuses while an executable from its program folder is still running. There is no new
 remove-data action in this part.
 
 Declining approval during new-server creation shows the existing in-app setup error. Creation
 tries to remove its unfinished new folder after stopping its database; retry from Create.
-Reinstall bootstrap is a separate path: it prompts for retained instances with missing/stale
-installer markers before the window opens. A decline prevents this launch, including remote
-connections. The bootstrap asks the desktop notification service to explain that existing data
-is kept and setup can be retried by opening Moss and authorizing it. Graphical delivery remains
-part of D5 qualification. Malformed bootstrap setup records follow that same notification path.
+Reinstall restores retained instances in the package's own install step, from the root-owned
+install records: receipt, definition, one reload, then the installed marker. Launch never asks
+for authorization. An instance the install step could not restore (owner or home changed,
+firewall stopped, unreadable settings) still opens; its setup is logged as pending and sharing
+it stays unavailable until the package is reinstalled. If the launcher itself cannot start, it
+asks the desktop notification service to say data is kept; graphical delivery is part of D5.
 If uninstall preserves an unlisted file in a version folder, use the file manager to move that
 file somewhere safe and remove the leftover version folder before reinstalling that version.
 Moss never silently replaces those files. A changed inventoried file also refuses removal;
@@ -46,8 +49,7 @@ already stopped services and removed login entries before a program-file refusal
 ## Builds
 
 The workflow builds each native artifact on its own distribution in a disposable container.
-Tools are approved for disposable CI only (t6n confirmation on 2026-11-29, citing Ben's
-2026-11-16 free-tools ruling). No packaging tools are installed on the development box.
+Packaging tools run only in disposable CI. No packaging tools are installed on the development box.
 
 After building real shell programs and the pinned PostgreSQL bundle, stage without the old
 fixed-path desktop runtime:
@@ -83,16 +85,16 @@ Fedora 45 systemd container. A fresh ordinary account opens the real Moss/WebKit
 Xvfb, starts the packaged native server and bundled database, creates a generated test owner,
 then logs out the owner, proves program removal without a user bus and fresh sign-in with
 the same data after reinstall, and exercises removal after deleting the owner account while
-retaining its home. Fedora runs real firewalld provisioning/removal and checks token retention. Ubuntu
+retaining its home. A second account sets up its own `default` server beside the first, and
+reinstall restores both accounts' servers in the package install step before any launch.
+Fedora runs real firewalld provisioning/removal and checks token retention. Ubuntu
 also exercises the AppImage's extraction-mode window and native service lifecycle with distro
 dependencies still installed. It does not substitute extraction for a graphical launch claim.
 CI uploads bounded `result.json` evidence and a screenshot of the initial packaged window,
 before creating the synthetic instance. It never uploads the fixture's private instance files.
 
-Coordinator direction on 2026-11-29 permits this scripted proof while desktop VMs are unavailable.
-The separate desktop software-tool install and graphical authorization remain **Not proven**,
-blocked by D5 desktop VMs not being set up yet. QEMU was approved on 2026-11-25; the
-Coordinator will arrange those machines. This task must not set them up. Also unproven:
+This scripted proof stands in while desktop VMs are unavailable. The separate desktop software-tool install and graphical authorization remain **Not proven**,
+blocked by D5 desktop VMs not being set up yet. Also unproven:
 declined/unavailable polkit, the first-instance Rust installer call, notification delivery,
 AppImage firewall integration, removal of a runtime-opened sharing rule, and native removal
 with the original owner session or Moss window still open. Policy tests are not native proof
@@ -114,8 +116,7 @@ its command, exit code and `result.json`, plus screenshots of the software tool'
 remove result. A failed/interrupted run leaves `complete: false`. Revert the VM snapshot after
 the run. The runner leaves the reinstalled fixture available for inspection.
 
-The Ranger hold prohibited local runs at the outset; t6n lifted it on 2026-11-29. Local checks
-must stay small while builders share the box: one build at a time, one build job and one test
-thread. Native builds and the lifecycle run stay in CI. Review awaits the scripted lifecycle
+Local checks stay small: one build at a time, one build job and one test thread. Native builds
+and the lifecycle run stay in CI. Review awaits the scripted lifecycle
 runner and native platform CI; a passing package-contract job alone is insufficient. The PR
 and proof must list the D5 graphical gap and the AppImage qualification limits above.

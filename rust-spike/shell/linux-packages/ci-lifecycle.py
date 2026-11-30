@@ -181,7 +181,7 @@ class Account:
             time.sleep(1)
         if bus.exists():
             # Fedora CI kept a reused UID's runtime directory after its manager stopped.
-            # Show public login state, then end the account's remaining sessions.
+            # Stopping the runtime-directory service clears it; the login lines are diagnostics.
             run(['loginctl', 'user-status', self.uid, '--no-pager', '--lines=0'], check=False)
             run(['loginctl', 'terminate-user', self.uid], check=False)
             run(['systemctl', 'stop', f'user-runtime-dir@{self.uid}.service'], check=False)
@@ -258,22 +258,44 @@ def main():
         before = json.loads(receipt.read_text()) if receipt.exists() else None
         user.create_owner()
         checkpoint('apt/dnf install opened real Moss/WebKit window and started native database/server')
+        # Every account's first server is named "default". A second account sets up its own.
+        second = Account('moss-second-account-proof')
+        second.app_window(['/usr/bin/moss'])
+        second.fixture(a.fixture.resolve())
+        second.provision_package()
+        second_receipt = second.folder / 'firewalld-service.json'
+        services = Path('/etc/firewalld/services')
+        if before:
+            other = json.loads(second_receipt.read_text())
+            assert before['service'] == f'moss-{user.uid}-default', 'first account service is not per-account'
+            assert other['service'] == f'moss-{second.uid}-default', 'second account service is not per-account'
+            assert all((services / (r['service'] + '.xml')).is_file() for r in (before, other))
+            checkpoint('a second account set up its own default server beside the first account')
+        second.log_out()
         user.log_out()
         run(removal)
         assert not load('phase7_linux_packages').package_installed(distro)
         user.assert_down()
         assert not receipt.exists(), 'uninstall retained the installer receipt'
+        assert not second_receipt.exists(), 'uninstall retained the second installer receipt'
+        assert (second.folder / 'network.json').is_file(), 'uninstall lost the second account data'
         if before:
-            assert not (Path('/etc/firewalld/services') / (before['service'] + '.xml')).exists()
+            assert not (services / (before['service'] + '.xml')).exists()
+            assert not (services / (other['service'] + '.xml')).exists()
         checkpoint('native package removal without a logged-in owner removed programs and retained synthetic owner data')
         run(manager)
-        user.log_in()
-        user.provision_package()
-        user.app_window(['/usr/bin/moss'])
-        # Script authorizes the installer directly; the polkit dialog awaits D5.
-        user.assert_retained()
+        # Package install restores retained servers. Launch never asks for authorization.
+        for owner in (user, second):
+            marker = json.loads((owner.folder / 'package-installed.json').read_text())
+            assert marker == {'port': 5199}, 'package install did not restore a retained server'
         if before:
-            assert json.loads(receipt.read_text())['token'] == before['token'], 'reinstall changed firewall token'
+            assert json.loads(receipt.read_text()) == before, 'reinstall changed the firewall receipt'
+            assert json.loads(second_receipt.read_text()) == other, 'reinstall changed the second receipt'
+            assert all((services / (r['service'] + '.xml')).is_file() for r in (before, other))
+        checkpoint('package install restored both accounts\' retained servers without a launch prompt')
+        user.log_in()
+        user.app_window(['/usr/bin/moss'])
+        user.assert_retained()
         checkpoint('native package reinstall retained account, fixture and public firewall token')
         user.log_out()
         run(['userdel', user.name])
@@ -294,6 +316,9 @@ def main():
         assert sentinel.read_text() == 'replacement account fixture', 'removal changed the replacement home'
         replacement.log_out()
         run(['userdel', replacement.name])
+        assert (second.folder / 'network.json').is_file(), 'removal lost the second account data'
+        if before:
+            assert not (services / (other['service'] + '.xml')).exists()
         checkpoint('removal after owner deletion and UID reuse retained old data and left the replacement account service and data alone')
         if a.appimage:
             image_user = Account('moss-appimage-proof')
