@@ -48,21 +48,40 @@ def seed(root, source=HERE):
     return root / 'moss-launcher'
 
 
-def provision_existing(data):
-    if not Path('/usr/libexec/moss-package-install').is_file():
-        return
+def pending_setup(data):
+    """Servers whose install-time setup is missing. Startup never asks for authorization.
+
+    Package install restores retained servers. A server it could not restore keeps its data
+    and still opens; only sharing it with other devices stays unavailable.
+    """
+    pending = []
     for folder in sorted((data / 'servers').glob('*')):
-        network = folder / 'network.json'
-        if not network.is_file():
-            continue
-        # Reinstall restores the public service receipt removed by package uninstall.
-        value = json.loads(network.read_text())
-        port = int(value['listen'].rsplit(':', 1)[1])
-        marker = folder / 'package-installed.json'
-        if marker.is_file() and json.loads(marker.read_text()).get('port') == port:
-            continue
-        subprocess.run(['pkexec', '/usr/libexec/moss-package-install', '--instance', str(folder),
-                        '--port', str(port), '--config', str(config_root())], check=True)
+        try:
+            network = folder / 'network.json'
+            if not network.is_file():
+                continue
+            port = int(json.loads(network.read_text())['listen'].rsplit(':', 1)[1])
+            marker = folder / 'package-installed.json'
+            if marker.is_file() and json.loads(marker.read_text()).get('port') == port:
+                continue
+        except (OSError, KeyError, TypeError, ValueError, AttributeError, IndexError):
+            pass
+        pending.append(folder)
+    for folder in pending:
+        print(f'Moss installation: setup is pending for {folder.name}; reinstall the package to finish it',
+              file=sys.stderr, flush=True)
+    return pending
+
+
+def user_manager_answers(runtime):
+    # A stale bus socket can outlive its manager. Ask the manager instead of trusting the file.
+    if not (runtime / 'bus').exists():
+        return False
+    try:
+        return subprocess.run(['systemctl', '--user', 'show-environment'], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def user_remove(folder, mode='stop', *, offline=False):
@@ -84,7 +103,7 @@ def user_remove(folder, mode='stop', *, offline=False):
     if mode != '--finish':
         if unit.exists():
             runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
-            if not offline and (runtime / 'bus').exists():
+            if not offline and user_manager_answers(runtime):
                 subprocess.run([programs() / 'moss-launcher', 'service-stop', folder], check=True, timeout=230)
                 unit.unlink()
                 subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
@@ -132,10 +151,11 @@ def remove_programs():
 
 
 def main():
-    if sys.argv[1:] == ['--package-remove']:
+    if sys.argv[1:] in (['--package-remove'], ['--package-restore']):
         if os.geteuid() != 0:
-            raise RuntimeError('Package removal must run through the desktop software installer')
-        module('moss_install_firewall', HERE / 'firewalld_install.py').remove_all()
+            raise RuntimeError('Package changes must run through the desktop software installer')
+        firewall = module('moss_install_firewall', HERE / 'firewalld_install.py')
+        firewall.remove_all() if sys.argv[1] == '--package-remove' else firewall.restore_all()
         return
     if os.geteuid() == 0:
         raise RuntimeError('Start Moss as your ordinary desktop account')
@@ -151,7 +171,7 @@ def main():
     # Fresh desktop profiles may not have the XDG parent yet. The app creates
     # only the final directory before taking its one-window lock.
     data.mkdir(parents=True, mode=0o700, exist_ok=True)
-    provision_existing(data)
+    pending_setup(data)
     # Desktop-file opening is not a URL import API. Keep the existing app's argument
     # contract; the package adds no screen or import behavior.
     if sys.argv[1:]:
@@ -172,8 +192,8 @@ def entry():
                 subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.freedesktop.Notifications',
                                 '--object-path', '/org/freedesktop/Notifications', '--method',
                                 'org.freedesktop.Notifications.Notify', 'Moss', '0', 'dialog-error',
-                                'Moss setup could not finish',
-                                'Your data is kept. Open Moss again and approve setup. If setup still fails, check that your firewall is running.',
+                                'Moss could not start',
+                                'Your data is kept. Open Moss again. If it still does not start, reinstall Moss.',
                                 '[]', '{}', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                timeout=10)
             except (OSError, subprocess.SubprocessError):

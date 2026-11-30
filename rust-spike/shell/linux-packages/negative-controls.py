@@ -7,31 +7,49 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+REMOVED = '    pass  # removed by negative control\n'
 CONTROLS = [
     ('foreign-overwrite',
      "    if definition.exists() and (not existing or definition.read_text() != xml(receipt)):\n"
      "        raise ValueError('A foreign firewall definition already uses this instance name')\n",
-     'test_foreign_definition_is_not_overwritten'),
+     REMOVED, 'test_foreign_definition_is_not_overwritten', 'ValueError not raised'),
     ('foreign-uninstall',
      "    if definition.is_symlink() or (definition.exists() and definition.read_text() != xml(receipt)):\n"
      "        raise ValueError('Firewall definition changed; leave it for the owner')\n",
-     'test_changed_definition_refuses_uninstall'),
+     REMOVED, 'test_changed_definition_refuses_uninstall', 'ValueError not raised'),
+    ('shared-service-name',
+     "    return f'moss-{uid}-' + ",
+     "    return 'moss-' + ",
+     'test_each_account_gets_its_own_definition_for_its_default_server',
+     'A foreign firewall definition already uses this instance name'),
+    ('stale-home-skip',
+     "            if home_owned_by_other(home, uid):\n"
+     "                warn(f'skipped owner {uid}: its recorded home now belongs to another account')\n"
+     "                continue\n",
+     '',
+     'test_recorded_home_owned_by_another_account_is_skipped_at_removal',
+     'Expected \'command\' to not have been called'),
+    ('restore-keeps-removable',
+     "            record['removed'] = False\n",
+     '',
+     'test_failed_reload_leaves_servers_pending_and_removable',
+     'package removal must still find the written definition'),
 ]
 
 
 def main():
     source = (HERE / 'firewalld_install.py').read_text()
-    for name, guard, test in CONTROLS:
+    for name, guard, replacement, test, expected in CONTROLS:
         if source.count(guard) != 1:
             raise AssertionError('Negative control anchor changed: ' + name)
         with tempfile.TemporaryDirectory(prefix='moss-package-negative-') as temporary:
             root = Path(temporary)
             shutil.copy2(HERE / 'test_packages.py', root)
-            (root / 'firewalld_install.py').write_text(source.replace(guard, '    pass  # removed by negative control\n'))
+            (root / 'firewalld_install.py').write_text(source.replace(guard, replacement))
             result = subprocess.run([sys.executable, '-m', 'unittest',
                                      'test_packages.FirewallInstaller.' + test],
                                     cwd=root, capture_output=True, text=True)
-            if result.returncode != 1 or 'ValueError not raised' not in result.stderr:
+            if result.returncode != 1 or expected not in result.stderr:
                 raise AssertionError('Expected the ownership assertion to fail: ' + name)
             print(f'PASS negative {name}: same ownership test exited 1 with guard removed')
     # Restore the reviewed UID-reuse failure and require the same regression to fail.
@@ -74,10 +92,15 @@ def main():
          'test_logged_out_removal_disables_unit_without_a_user_bus',
          'RuntimeError not raised'),
         ('offline-replacement-bus',
-         "            if not offline and (runtime / 'bus').exists():\n",
-         "            if (runtime / 'bus').exists():\n",
+         "            if not offline and user_manager_answers(runtime):\n",
+         "            if user_manager_answers(runtime):\n",
          'test_reused_uid_removal_does_not_contact_the_replacement_bus',
          'CalledProcessError'),
+        ('launch-prompt',
+         '    pending_setup(data)\n',
+         "    subprocess.run(['pkexec', '/usr/libexec/moss-package-install'])\n",
+         'test_launch_never_asks_for_authorization_and_opens_with_pending_servers',
+         'Expected \'run\' to not have been called'),
     ]
     for name, guard, replacement, test, expected in controls:
         if source.count(guard) != 1:

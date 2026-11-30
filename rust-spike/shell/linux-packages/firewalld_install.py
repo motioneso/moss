@@ -13,6 +13,7 @@ import pwd
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -35,9 +36,11 @@ def command(args, allowed=(0,), *, user=None, group=None):
     return result.stdout.strip()
 
 
-def service_name(folder):
-    return 'moss-' + ''.join(c if c.isascii() and (c.isalnum() or c in '-_.') else '-'
-                           for c in folder.name)[:24]
+def service_name(folder, uid):
+    # Every account's first server is named "default". The owner's numeric account id keeps
+    # each account's definition separate; the server derives the same name from the folder owner.
+    return f'moss-{uid}-' + ''.join(c if c.isascii() and (c.isalnum() or c in '-_.') else '-'
+                                    for c in folder.name)[:24]
 
 
 def xml(receipt):
@@ -47,9 +50,9 @@ def xml(receipt):
             f'  <port port="{receipt["port"]}" protocol="tcp"/>\n</service>\n')
 
 
-def validate_receipt(value, folder, port=None):
+def validate_receipt(value, folder, uid, port=None):
     if (not isinstance(value, dict) or set(value) != {'service', 'token', 'port', 'zone'}
-            or value['service'] != service_name(folder)
+            or value['service'] != service_name(folder, uid)
             or not isinstance(value['token'], str)
             or not re.fullmatch('[a-f0-9]{32}', value['token'])
             or type(value['port']) is not int or not 1 <= value['port'] <= 65535
@@ -76,22 +79,26 @@ def atomic(path, data, mode=0o600, uid=None):
         Path(temporary).unlink(missing_ok=True)
 
 
-def provision(folder, port, services=SERVICES, run=command, identity=None):
-    """Called with the instance directory pinned by an open descriptor in main()."""
+def write_receipt(folder, port, services=SERVICES, run=command, identity=None, uid=None):
+    """Save the receipt and definition without loading them. Returns the receipt.
+
+    Called with the instance directory pinned by an open descriptor.
+    """
     identity = identity or folder
+    uid = folder.stat().st_uid if uid is None else uid
     receipt_path = folder / RECEIPT
     if receipt_path.is_symlink():
         raise ValueError('Refusing a redirected installer receipt')
     existing = json.loads(receipt_path.read_text()) if receipt_path.exists() else None
     if existing:
-        receipt = validate_receipt(existing, identity)
+        receipt = validate_receipt(existing, identity, uid)
         if receipt['port'] != port:
             remove_definition(receipt, services, run)
             receipt['port'] = port
     else:
-        receipt = {'service': service_name(identity), 'token': uuid.uuid4().hex,
+        receipt = {'service': service_name(identity, uid), 'token': uuid.uuid4().hex,
                    'port': port, 'zone': run(['firewall-cmd', '--get-default-zone'])}
-        validate_receipt(receipt, identity, port)
+        validate_receipt(receipt, identity, uid, port)
     definition = services / (receipt['service'] + '.xml')
     if definition.is_symlink():
         raise ValueError('Refusing a redirected firewall definition')
@@ -102,13 +109,22 @@ def provision(folder, port, services=SERVICES, run=command, identity=None):
     # with the same token and can identify its definition on retry.
     atomic(receipt_path, json.dumps(receipt) + '\n', uid=folder.stat().st_uid)
     atomic(definition, xml(receipt), 0o644)
-    run(['firewall-cmd', '--reload'])
+    return receipt
+
+
+def check_loaded(receipt, run=command):
     # Install never assigns the service to a zone, and runtime never reloads it.
     live = run(['firewall-cmd', '--info-service=' + receipt['service']])
     live_ports = [line.split(':', 1)[1].strip() for line in live.splitlines()
                   if line.strip().startswith('ports:')]
-    if live_ports != [f'{port}/tcp']:
+    if live_ports != [f'{receipt["port"]}/tcp']:
         raise RuntimeError('Installed firewall service was not loaded')
+
+
+def provision(folder, port, services=SERVICES, run=command, identity=None, uid=None):
+    receipt = write_receipt(folder, port, services, run, identity, uid)
+    run(['firewall-cmd', '--reload'])
+    check_loaded(receipt, run)
     return receipt
 
 
@@ -136,6 +152,19 @@ def unit_name(folder):
     return f'moss-server-{value:016x}.service'
 
 
+def warn(message):
+    print(f'Moss installation: {message}', file=sys.stderr, flush=True)
+
+
+def home_owned_by_other(home, uid):
+    # A deleted owner's home path can be recreated by a different account. Cleanup as the
+    # old numeric owner cannot read it, and must not touch it.
+    try:
+        return os.stat(home).st_uid != uid
+    except FileNotFoundError:
+        return False
+
+
 def remove_all():
     owners = {}
     for file in sorted(REGISTRY.glob('*.json')):
@@ -161,6 +190,9 @@ def remove_all():
             home, gid = record.get('home'), record.get('gid')
             if not isinstance(home, str) or not Path(home).is_absolute() or type(gid) is not int or gid < 0:
                 raise RuntimeError(f'Installer owner {uid} has no saved identity; restore the account before removal')
+            if home_owned_by_other(home, uid):
+                warn(f'skipped owner {uid}: its recorded home now belongs to another account')
+                continue
         else:
             home, gid = account.pw_dir, account.pw_gid
         owners[(uid, home)] = gid
@@ -180,6 +212,9 @@ def remove_all():
         public = command(args + ['--rule'], user=uid, group=gid).strip()
         if public:
             rule = json.loads(public)
+            # The owner's record is user-writable. Only this owner's service may be named.
+            if rule.get('service') not in (None, service_name(folder, uid)):
+                raise ValueError('Firewall rule record names another service; leave it for the owner')
             seed = Path(__file__).parent / 'seed' / (Path(__file__).parent / 'version').read_text().strip()
             server = seed / 'moss-server'
             remove = [server, 'firewall-rule', 'remove', '--program', server]
@@ -188,7 +223,7 @@ def remove_all():
                     remove += ['--' + key.replace('_', '-'), str(rule[key]).lower() if isinstance(rule[key], bool) else str(rule[key])]
             command(remove)
         if record.get('firewalld'):
-            remove_definition(validate_receipt(record['firewalld'], folder))
+            remove_definition(validate_receipt(record['firewalld'], folder, uid))
         # Only the owner's process unlinks files inside the instance/config directory.
         command(args + ['--finish'], user=uid, group=gid)
         record['removed'] = True
@@ -203,19 +238,95 @@ def remove_all():
                  str(Path(__file__).with_name('bootstrap.py')), '--programs-remove'], user=uid, group=gid)
 
 
+def pinned(record):
+    """Open a recorded instance folder that still belongs to its recorded owner."""
+    uid = record.get('uid')
+    if type(uid) is not int or uid <= 0:
+        raise ValueError('invalid installer owner')
+    try:
+        account = pwd.getpwuid(uid)
+    except KeyError:
+        raise ValueError(f'owner {uid} no longer exists') from None
+    if account.pw_dir != record.get('home'):
+        raise ValueError(f'owner {uid} now belongs to another account')
+    fd = os.open(record['instance'], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    if os.fstat(fd).st_uid != uid:
+        os.close(fd)
+        raise ValueError(f'instance for owner {uid} changed owner')
+    return fd
+
+
+def restore_all(services=SERVICES, run=command):
+    """Package install: restore instances a previous removal retained. Never prompts.
+
+    Each restored definition is written first, then one reload loads them all. An instance
+    that cannot be restored is skipped with a warning; Moss opens and reports it as pending.
+    """
+    restored = []
+    firewalld = shutil.which('firewall-cmd') is not None
+    for file in sorted(REGISTRY.glob('*.json')):
+        record = json.loads(file.read_text())
+        if not record.get('removed'):
+            continue
+        port = record.get('port')
+        if type(port) is not int or not 1 <= port <= 65535:
+            warn(f'skipped {file.name}: no recorded port')
+            continue
+        try:
+            fd = pinned(record)
+        except (OSError, ValueError) as error:
+            warn(f'skipped {file.name}: {error}')
+            continue
+        try:
+            os.fchdir(fd)
+            if firewalld and record.get('firewalld'):
+                prior = validate_receipt(record['firewalld'], Path(record['instance']), record['uid'], port)
+                if not Path(RECEIPT).exists():
+                    atomic(Path(RECEIPT), json.dumps(prior) + '\n', uid=record['uid'])
+                receipt = write_receipt(Path('.'), port, services, run,
+                                        identity=Path(record['instance']), uid=record['uid'])
+                record['firewalld'] = receipt
+            # The definition exists from here, so package removal must see this record again.
+            record['removed'] = False
+            atomic(file, json.dumps(record) + '\n')
+            restored.append((fd, record))
+        except (OSError, ValueError, RuntimeError) as error:
+            warn(f'skipped {file.name}: {error}')
+            os.close(fd)
+    try:
+        if firewalld and any(record.get('firewalld') for _, record in restored):
+            try:
+                run(['firewall-cmd', '--reload'])
+            except RuntimeError as error:
+                warn(f'firewall reload failed; sharing stays off until setup is repeated: {error}')
+                return
+        for fd, record in restored:
+            try:
+                if firewalld and record.get('firewalld'):
+                    check_loaded(record['firewalld'], run)
+                atomic(Path('/proc/self/fd') / str(fd) / 'package-installed.json',
+                       json.dumps({'port': record['port']}) + '\n', uid=record['uid'])
+            except (OSError, RuntimeError) as error:
+                warn(f'instance for owner {record["uid"]} is not set up: {error}')
+    finally:
+        for fd, _ in restored:
+            os.close(fd)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--instance', type=Path)
     p.add_argument('--port', type=int)
     p.add_argument('--config', type=Path)
     p.add_argument('--remove-all', action='store_true')
+    p.add_argument('--restore-all', action='store_true')
     a = p.parse_args()
     if os.geteuid() != 0:
         p.error('The package installer must authorize this operation')
-    if a.remove_all:
+    if a.remove_all or a.restore_all:
         if 'PKEXEC_UID' in os.environ:
-            p.error('Package removal is not a polkit operation')
-        remove_all()
+            p.error('Package install and removal are not polkit operations')
+        remove_all() if a.remove_all else restore_all()
         return
     uid = int(os.environ.get('PKEXEC_UID', '-1'))
     if uid <= 0 or not a.instance or not a.config or not a.port or not 1 <= a.port <= 65535:
@@ -231,20 +342,20 @@ def main():
         REGISTRY.mkdir(parents=True, mode=0o700, exist_ok=True)
         account = pwd.getpwuid(uid)
         record = {'uid': uid, 'home': account.pw_dir, 'gid': account.pw_gid,
-                  'instance': str(folder), 'config': str(a.config), 'firewalld': None}
+                  'instance': str(folder), 'config': str(a.config), 'port': a.port, 'firewalld': None}
         record_path = REGISTRY / (registry_id + '.json')
         if shutil.which('firewall-cmd'):
             # Enter the pinned directory: all relative instance writes stay on that inode.
             os.fchdir(fd)
             previous = json.loads(record_path.read_text()) if record_path.exists() else None
             if previous and previous.get('firewalld') and not Path(RECEIPT).exists():
-                prior = validate_receipt(previous['firewalld'], folder)
+                prior = validate_receipt(previous['firewalld'], folder, uid)
                 atomic(Path(RECEIPT), json.dumps(prior) + '\n', uid=uid)
             try:
-                record['firewalld'] = provision(Path('.'), a.port, identity=folder)
+                record['firewalld'] = provision(Path('.'), a.port, identity=folder, uid=uid)
             finally:
                 if Path(RECEIPT).is_file() and not Path(RECEIPT).is_symlink():
-                    record['firewalld'] = validate_receipt(json.loads(Path(RECEIPT).read_text()), folder)
+                    record['firewalld'] = validate_receipt(json.loads(Path(RECEIPT).read_text()), folder, uid)
                     atomic(record_path, json.dumps(record) + '\n')
         atomic(record_path, json.dumps(record) + '\n')
         atomic(Path('/proc/self/fd') / str(fd) / 'package-installed.json',

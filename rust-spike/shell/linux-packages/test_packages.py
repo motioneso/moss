@@ -142,9 +142,13 @@ class PackageInputs(unittest.TestCase):
             runtime = self.root / 'no-session'
             runtime.mkdir()
             (runtime / 'bus').touch()
+        if not replacement_bus:
+            self.assertFalse(bootstrap.user_manager_answers(self.root / 'no-session'))
         # Isolated login files and a real process: no account, bus or service is created.
+        # A replacement account's manager answers on its bus; removal must still not use it.
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(bootstrap, 'programs', return_value=programs), \
+                mock.patch.object(bootstrap, 'user_manager_answers', return_value=replacement_bus), \
                 mock.patch.object(bootstrap, 'HERE', helpers):
             sleeper = programs / 'sleeper'
             shutil.copy2(shutil.which('sleep'), sleeper)
@@ -173,6 +177,42 @@ class PackageInputs(unittest.TestCase):
         self.assertTrue((folder / 'service-stopped').is_file())
         self.assertEqual(marker.read_text(), 'fixture')
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
+    def test_stale_bus_socket_is_not_a_live_user_manager(self):
+        bootstrap = load('bootstrap')
+        runtime = self.root / 'stale-session'
+        runtime.mkdir()
+        (runtime / 'bus').touch()
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(runtime),
+                                          'DBUS_SESSION_BUS_ADDRESS': 'unix:path=' + str(runtime / 'bus')}):
+            self.assertFalse(bootstrap.user_manager_answers(runtime))
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
+    def test_launch_never_asks_for_authorization_and_opens_with_pending_servers(self):
+        package = self.root / 'package'
+        self.builder.layout(package, self.staged, '7.0.0')
+        bootstrap = load('bootstrap').module('pending_bootstrap', package / 'usr/lib/moss-launcher/bootstrap.py')
+        home = self.root / 'home'
+        servers = home / '.local/share/moss/servers'
+        for name, network, marker in (('ready', {'listen': '0.0.0.0:5199'}, {'port': 5199}),
+                                      ('restored-elsewhere', {'listen': '0.0.0.0:5200'}, None),
+                                      ('malformed', 'not json', None)):
+            folder = servers / name
+            folder.mkdir(parents=True)
+            (folder / 'network.json').write_text(network if isinstance(network, str) else json.dumps(network))
+            if marker:
+                (folder / 'package-installed.json').write_text(json.dumps(marker))
+        with mock.patch.dict(os.environ, {'HOME': str(home), 'XDG_DATA_HOME': ''}), \
+                mock.patch.object(sys, 'argv', ['moss']), \
+                mock.patch.object(os, 'geteuid', return_value=1000), \
+                mock.patch.object(subprocess, 'run') as child, \
+                mock.patch.object(os, 'execv') as execute:
+            bootstrap.main()
+            pending = bootstrap.pending_setup(home / '.local/share/moss')
+        child.assert_not_called()
+        execute.assert_called_once()
+        self.assertEqual([p.name for p in pending], ['malformed', 'restored-elsewhere'])
+
     @unittest.skipUnless(sys.platform == 'linux', 'Linux package bootstrap')
     def test_setup_failure_reports_a_desktop_notification_without_starting(self):
         bootstrap = load('bootstrap')
@@ -186,6 +226,7 @@ class PackageInputs(unittest.TestCase):
                 self.assertEqual(args[0], 'gdbus')
                 self.assertIn('org.freedesktop.Notifications.Notify', args)
                 self.assertIn('Your data is kept.', ' '.join(args))
+                self.assertNotIn('firewall', ' '.join(args).lower())
 
     @unittest.skipUnless(sys.platform == 'linux', 'Linux bootstrap')
     def test_package_reinstall_preserves_updater_selection(self):
@@ -236,6 +277,7 @@ class FirewallInstaller(unittest.TestCase):
         self.services.mkdir()
         self.calls = []
         self.firewall = load('firewalld_install')
+        self.uid = self.folder.stat().st_uid
 
     def fake_command(self, args):
         self.calls.append(args)
@@ -244,9 +286,9 @@ class FirewallInstaller(unittest.TestCase):
         if '--get-ports' in args:
             raise RuntimeError('--get-ports requires the permanent service configuration API')
         if any(a.startswith('--info-service=') for a in args):
-            return self.firewall.service_name(self.folder) + '\n  ports: 5199/tcp\n  protocols:\n'
+            return self.firewall.service_name(self.folder, self.uid) + '\n  ports: 5199/tcp\n  protocols:\n'
         if '--list-services' in args:
-            return self.firewall.service_name(self.folder)
+            return self.firewall.service_name(self.folder, self.uid)
         return ''
 
     def provision(self):
@@ -294,7 +336,7 @@ class FirewallInstaller(unittest.TestCase):
 
     def test_install_loads_once_without_assigning_and_reinstall_keeps_token(self):
         receipt = self.provision()
-        self.assertEqual(receipt['service'], 'moss-instance-with-unicode--')
+        self.assertEqual(receipt['service'], f'moss-{self.uid}-instance-with-unicode--')
         self.assertEqual(self.calls.count(['firewall-cmd', '--reload']), 1)
         self.assertFalse(any('--add-service=' in str(a) for call in self.calls for a in call))
         self.assertEqual((self.services / (receipt['service'] + '.xml')).read_text(), self.firewall.xml(receipt))
@@ -302,19 +344,107 @@ class FirewallInstaller(unittest.TestCase):
         self.assertEqual(receipt, self.provision())
         self.assertFalse(any('--get-default-zone' in call for call in self.calls))
 
+    def test_each_account_gets_its_own_definition_for_its_default_server(self):
+        receipts = []
+        for uid in (1001, 1002):
+            folder = self.root / f'home-{uid}/servers/default'
+            folder.mkdir(parents=True)
+            receipts.append(self.firewall.provision(folder, 5199, self.services, self.fake_command,
+                                                    uid=uid))
+        self.assertEqual([r['service'] for r in receipts], ['moss-1001-default', 'moss-1002-default'])
+        for receipt in receipts:
+            self.assertEqual((self.services / (receipt['service'] + '.xml')).read_text(),
+                             self.firewall.xml(receipt))
+
+    def registry_record(self, registry, name, **fields):
+        record = {'uid': self.uid, 'gid': os.getgid(), 'home': str(self.root / 'owner'),
+                  'instance': str(self.folder), 'config': str(self.root / 'owner/.config'),
+                  'port': 5199, 'firewalld': None, 'removed': True}
+        record.update(fields)
+        (registry / name).write_text(json.dumps(record))
+        return registry / name
+
+    def restore(self, registry, run=None):
+        owner = SimpleNamespace(pw_uid=self.uid, pw_gid=os.getgid(), pw_dir=str(self.root / 'owner'))
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=owner), \
+                mock.patch.object(self.firewall.shutil, 'which', return_value='/usr/bin/firewall-cmd'):
+            self.firewall.restore_all(self.services, run or self.fake_command)
+
+    def test_package_install_restores_retained_servers_with_one_reload(self):
+        before = self.provision()
+        self.firewall.remove_definition(before, self.services, self.fake_command)
+        (self.folder / 'firewalld-service.json').unlink()
+        second = self.root / 'second'
+        second.mkdir()
+        registry = self.root / 'registry'
+        registry.mkdir()
+        first = self.registry_record(registry, 'a.json', firewalld=before)
+        other = self.registry_record(registry, 'b.json', instance=str(second), port=5200)
+        moved = self.registry_record(registry, 'c.json', home=str(self.root / 'someone-else'))
+        moved_before = moved.read_bytes()
+        self.calls.clear()
+        self.restore(registry)
+        self.assertEqual(self.calls.count(['firewall-cmd', '--reload']), 1)
+        receipt = json.loads((self.folder / 'firewalld-service.json').read_text())
+        self.assertEqual(receipt, before, 'reinstall keeps the public token')
+        self.assertTrue((self.services / (before['service'] + '.xml')).is_file())
+        self.assertEqual(json.loads((self.folder / 'package-installed.json').read_text()), {'port': 5199})
+        self.assertEqual(json.loads((second / 'package-installed.json').read_text()), {'port': 5200})
+        self.assertFalse(json.loads(first.read_text())['removed'])
+        self.assertFalse(json.loads(other.read_text())['removed'])
+        self.assertEqual(moved.read_bytes(), moved_before, 'an owner whose home moved is skipped')
+
+    def test_failed_reload_leaves_servers_pending_and_removable(self):
+        before = self.provision()
+        self.firewall.remove_definition(before, self.services, self.fake_command)
+        (self.folder / 'firewalld-service.json').unlink()
+        registry = self.root / 'registry'
+        registry.mkdir()
+        record = self.registry_record(registry, 'a.json', firewalld=before)
+
+        def stopped(args):
+            if args == ['firewall-cmd', '--reload']:
+                raise RuntimeError('Installer command failed: firewall-cmd (252)')
+            return self.fake_command(args)
+
+        self.restore(registry, stopped)
+        self.assertFalse((self.folder / 'package-installed.json').exists())
+        self.assertTrue((self.services / (before['service'] + '.xml')).is_file())
+        self.assertFalse(json.loads(record.read_text())['removed'],
+                         'package removal must still find the written definition')
+
+    def test_recorded_home_owned_by_another_account_is_skipped_at_removal(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        home = self.root / 'recreated-home'
+        home.mkdir()
+        history = registry / 'stale.json'
+        history.write_text(json.dumps({'uid': self.uid + 1, 'gid': 1, 'home': str(home),
+                                       'instance': str(home / 'servers/default'),
+                                       'config': str(home / '.config')}))
+        before = history.read_bytes()
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', side_effect=KeyError), \
+                mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[]), \
+                mock.patch.object(self.firewall, 'command', return_value='') as cleanup:
+            self.firewall.remove_all()
+        cleanup.assert_not_called()
+        self.assertEqual(history.read_bytes(), before)
+
     def test_install_refuses_a_missing_or_different_live_port(self):
         for ports in ('', '5200/tcp', '5199/tcp 5200/tcp'):
             with self.subTest(ports=ports):
                 def wrong_port(args):
                     if any(a.startswith('--info-service=') for a in args):
-                        return self.firewall.service_name(self.folder) + '\n  ports: ' + ports + '\n'
+                        return self.firewall.service_name(self.folder, self.uid) + '\n  ports: ' + ports + '\n'
                     return self.fake_command(args)
 
                 with self.assertRaisesRegex(RuntimeError, 'not loaded'):
                     self.firewall.provision(self.folder, 5199, self.services, wrong_port)
 
     def test_foreign_definition_is_not_overwritten(self):
-        definition = self.services / (self.firewall.service_name(self.folder) + '.xml')
+        definition = self.services / (self.firewall.service_name(self.folder, self.uid) + '.xml')
         original = '<service><description>foreign synthetic marker</description></service>\n'
         definition.write_text(original)
         with self.assertRaisesRegex(ValueError, 'foreign'):

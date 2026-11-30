@@ -121,7 +121,14 @@ Description: Moss desktop launcher (unsigned preview)
     write(root, 'DEBIAN/prerm', '''#!/bin/sh
 set -eu
 if [ "$1" = remove ]; then
-  exec /usr/bin/python3 /usr/lib/moss-launcher/bootstrap.py --package-remove
+  exec /usr/bin/python3 -I /usr/lib/moss-launcher/bootstrap.py --package-remove
+fi
+''', 0o755)
+    # Restore servers a previous removal retained. A failure leaves them pending, never the package.
+    write(root, 'DEBIAN/postinst', '''#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+  /usr/bin/python3 -I /usr/lib/moss-launcher/bootstrap.py --package-restore || true
 fi
 ''', 0o755)
     run('dpkg-deb', '--root-owner-group', '--build', root, out / f'moss-launcher_{version}_amd64.deb')
@@ -148,9 +155,11 @@ Removing this package keeps your data and keys.
 %install
 mkdir -p %{{buildroot}}
 cp -a {root}/usr %{{buildroot}}/
+%post
+/usr/bin/python3 -I /usr/lib/moss-launcher/bootstrap.py --package-restore || true
 %preun
 if [ "$1" = 0 ]; then
-  /usr/bin/python3 /usr/lib/moss-launcher/bootstrap.py --package-remove || exit $?
+  /usr/bin/python3 -I /usr/lib/moss-launcher/bootstrap.py --package-remove || exit $?
 fi
 %files
 /usr/bin/moss

@@ -7,7 +7,7 @@
 //!
 //! Moss only ever touches a rule it can prove it made. The live rule carries the proof. The
 //! Windows rule name and the ufw comment are `moss-<instance>-<token>`, the firewalld service
-//! file `moss-<instance>.xml` holds the token in its description, and the macOS entry is Moss's
+//! file `moss-<uid>-<instance>.xml` holds the token in its description, and the macOS entry is Moss's
 //! own server path, removed only when the record shows Moss added it. The local record alone
 //! never proves ownership. Every delete looks the live rule up by that marker first, and a
 //! lookup that cannot give a clear answer is an error, never "gone".
@@ -83,7 +83,7 @@ pub struct Rule {
     /// The Linux firewall manager used at add time. Removal uses the same one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager: Option<String>,
-    /// The firewalld service name (`moss-<instance>`). Its file holds the token.
+    /// The firewalld service name (`moss-<uid>-<instance>`). Its file holds the token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
     /// macOS only. True when Moss added the application firewall entry, false when the entry
@@ -108,7 +108,8 @@ fn firewalld(rule: &Rule, permanent: bool, op: &str) -> Vec<String> {
     args
 }
 
-/// The firewalld service for a rule. Moss owns `moss-<instance>`; its file holds the token.
+/// The firewalld service for a rule. A recorded rule names its service; a legacy rule without
+/// one falls back to `moss-<instance>`. The service file holds the token.
 fn service_name(rule: &Rule) -> Option<String> {
     if let Some(service) = &rule.service {
         return Some(service.clone());
@@ -944,6 +945,18 @@ impl Firewall {
         self.folder.join(RECORD_FILE)
     }
 
+    /// The installer's firewalld service for this instance. Every account's first server is
+    /// named `default`, so the folder owner's account id keeps each account's service apart.
+    /// The package installer derives the same name from the same folder owner.
+    fn service(&self) -> String {
+        #[cfg(unix)]
+        if let Ok(meta) = std::fs::metadata(&self.folder) {
+            use std::os::unix::fs::MetadataExt;
+            return format!("moss-{}-{}", meta.uid(), self.instance);
+        }
+        format!("moss-{}", self.instance)
+    }
+
     /// `Ok(None)` means no record. A record that cannot be read is an error, never "no record".
     fn recorded(&self) -> Result<Option<Record>, Refusal> {
         match std::fs::read(self.record_path()) {
@@ -1091,7 +1104,7 @@ impl Firewall {
                     .ok()
                     .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                     .ok_or(Refusal::ServiceUnavailable)?;
-            if installed.service != format!("moss-{}", self.instance) || installed.port != port {
+            if installed.service != self.service() || installed.port != port {
                 return Err(Refusal::ServiceUnavailable);
             }
             // The installer captures its zone while privileged. Reading it here avoids an
@@ -1109,7 +1122,7 @@ impl Firewall {
             zone,
             token: Some(token),
             manager,
-            service: Some(format!("moss-{}", self.instance)),
+            service: Some(self.service()),
             entry_added: None,
         };
         rule.check().map_err(|_| Refusal::Failed)?;
@@ -1751,6 +1764,23 @@ mod tests {
         let xml = service_xml(&owned).unwrap();
         assert!(xml.contains("<description>0123456789abcdef</description>"));
         assert!(xml.contains("port=\"5198\""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn firewalld_service_names_the_folder_owner_so_accounts_never_share_one() {
+        use std::os::unix::fs::MetadataExt;
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("default");
+        std::fs::create_dir(&folder).unwrap();
+        let uid = std::fs::metadata(&folder).unwrap().uid();
+        let firewall = Firewall::new(&folder, std::env::current_exe().unwrap());
+        assert_eq!(firewall.service(), format!("moss-{uid}-default"));
+        let longest = Rule {
+            service: Some(format!("moss-{}-{}", u32::MAX, "x".repeat(24))),
+            ..rule()
+        };
+        assert!(longest.check().is_ok());
     }
 
     #[test]
