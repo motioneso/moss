@@ -20,7 +20,10 @@ fn replace_state(destination: &Path, value: &Value) -> Result<(), Error> {
         hex::encode(rand::random::<[u8; 8]>())
     ));
     write_json(&tmp, value)?;
-    fs::rename(&tmp, destination.join(STATE)).map_err(|_| Error::Activation)?;
+    // The running native database pins its Windows layout ancestors. Reuse
+    // custody's sibling replacement so state transitions work while pinned.
+    keystore::replace_private_file(&tmp, &destination.join(STATE))
+        .map_err(|_| Error::Activation)?;
     #[cfg(unix)]
     File::open(destination)
         .and_then(|f| f.sync_all())
