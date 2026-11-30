@@ -721,6 +721,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("seed") => seed(),
+        Some("mutate") if args.len() == 4 => {
+            mutate(Path::new(&args[1]), Path::new(&args[2]), &args[3]).map_err(|e| e.to_string())
+        }
         Some("worker") if args.len() == 2 => worker(Path::new(&args[1])),
         Some("approve") if args.len() == 2 => approve(Path::new(&args[1])),
         Some("prove") if args.len() == 5 => prove(

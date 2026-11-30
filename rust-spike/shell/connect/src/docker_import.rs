@@ -1,6 +1,6 @@
 //! M7 Move from Docker. Call preflight, stage, show the reconciliation, then activate.
 //! Leaving this flow never removes the durable consumer fence in the destination.
-use moss_backup::import::{self, Error, Plan, Placement};
+use moss_backup::import::{self, Error, Placement, Plan};
 use moss_network::config::Config;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};

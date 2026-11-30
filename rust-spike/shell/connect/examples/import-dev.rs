@@ -56,7 +56,11 @@ async fn choose(State(app): State<Shared>, headers: HeaderMap, bytes: Bytes) -> 
     Json(app.flow.lock().unwrap().select(path)).into_response()
 }
 
-async fn action(State(app): State<Shared>, headers: HeaderMap, Json(value): Json<Value>) -> Response {
+async fn action(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Json(value): Json<Value>,
+) -> Response {
     if !allowed(&headers, &app) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -85,7 +89,10 @@ async fn action(State(app): State<Shared>, headers: HeaderMap, Json(value): Json
             let words = app.words.lock().unwrap().clone();
             let app2 = app.clone();
             let result = tokio::task::spawn_blocking(move || {
-                app2.flow.lock().unwrap().run(&words, |event| mark(&app2, event))
+                app2.flow
+                    .lock()
+                    .unwrap()
+                    .run(&words, |event| mark(&app2, event))
             })
             .await
             .unwrap();
@@ -119,12 +126,27 @@ async fn action(State(app): State<Shared>, headers: HeaderMap, Json(value): Json
 
 async fn asset(State(app): State<Shared>, Path(path): Path<String>) -> Response {
     let (kind, bytes): (&str, Vec<u8>) = match path.as_str() {
-        "connect.js" => ("text/javascript", include_bytes!("../assets/connect.js").to_vec()),
-        "restore.js" => ("text/javascript", include_bytes!("../assets/restore.js").to_vec()),
-        "import.js" => ("text/javascript", include_bytes!("../assets/import.js").to_vec()),
+        "connect.js" => (
+            "text/javascript",
+            include_bytes!("../assets/connect.js").to_vec(),
+        ),
+        "restore.js" => (
+            "text/javascript",
+            include_bytes!("../assets/restore.js").to_vec(),
+        ),
+        "import.js" => (
+            "text/javascript",
+            include_bytes!("../assets/import.js").to_vec(),
+        ),
         "connect.css" => ("text/css", include_bytes!("../assets/connect.css").to_vec()),
-        "dev.js" => ("text/javascript", include_bytes!("../assets/import-dev.js").to_vec()),
-        "app.css" => ("text/css", std::fs::read(app.install.join("web/app.css")).unwrap_or_default()),
+        "dev.js" => (
+            "text/javascript",
+            include_bytes!("../assets/import-dev.js").to_vec(),
+        ),
+        "app.css" => (
+            "text/css",
+            std::fs::read(app.install.join("web/app.css")).unwrap_or_default(),
+        ),
         "boot-theme.js" => ("text/javascript", Vec::new()),
         p if p.starts_with("fonts/") && !p.contains("..") => (
             "font/woff2",
@@ -151,7 +173,8 @@ async fn main() {
         moss_launcher::runtime::command(&install, "openssl"),
     )
     .unwrap();
-    let acceptor = moss_network::tls::acceptor(&tls.join("certificate.pem"), &tls.join("key.pem")).unwrap();
+    let acceptor =
+        moss_network::tls::acceptor(&tls.join("certificate.pem"), &tls.join("key.pem")).unwrap();
     let app = Arc::new(App {
         flow: Mutex::new(Flow::new(&data, &install)),
         words: Mutex::new(Vec::new()),
@@ -171,7 +194,11 @@ async fn main() {
         .route("/{*path}", get(asset))
         .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .with_state(app);
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .unwrap();
     println!("import-dev ready");
-    moss_network::tls::serve(listener, acceptor, router).await.unwrap();
+    moss_network::tls::serve(listener, acceptor, router)
+        .await
+        .unwrap();
 }

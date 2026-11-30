@@ -745,9 +745,10 @@ impl App {
                 }
             }
             "import-check" if self.screen == "docker-import" => {
-                if let (Some(path), Some(flow)) =
-                    (self.pending_import_path.clone(), self.docker_import.as_mut())
-                {
+                if let (Some(path), Some(flow)) = (
+                    self.pending_import_path.clone(),
+                    self.docker_import.as_mut(),
+                ) {
                     let words: Vec<String> = text("words")
                         .split_whitespace()
                         .map(str::to_owned)
