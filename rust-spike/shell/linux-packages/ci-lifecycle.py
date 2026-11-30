@@ -28,12 +28,13 @@ def load(name):
     return module
 
 
-def run(args, **kwargs):
+def run(args, check=True, **kwargs):
     # Commands contain paths and public identifiers only; API credentials never use argv.
     print('COMMAND:', subprocess.list2cmdline([str(a) for a in args]), flush=True)
     result = subprocess.run([str(a) for a in args], timeout=300, **kwargs)
     print('EXIT:', result.returncode, flush=True)
-    result.check_returncode()
+    if check:
+        result.check_returncode()
     return result
 
 
@@ -174,7 +175,17 @@ class Account:
     def log_out(self):
         run(['loginctl', 'disable-linger', self.name])
         run(['systemctl', 'stop', f'user@{self.uid}.service'])
-        wait_for(lambda: not Path(f'/run/user/{self.uid}/bus').exists(),
+        bus = Path(f'/run/user/{self.uid}/bus')
+        end = time.monotonic() + 30
+        while bus.exists() and time.monotonic() < end:
+            time.sleep(1)
+        if bus.exists():
+            # Fedora CI kept a reused UID's runtime directory after its manager stopped.
+            # Show public login state, then end the account's remaining sessions.
+            run(['loginctl', 'user-status', self.uid, '--no-pager', '--lines=0'], check=False)
+            run(['loginctl', 'terminate-user', self.uid], check=False)
+            run(['systemctl', 'stop', f'user-runtime-dir@{self.uid}.service'], check=False)
+        wait_for(lambda: not bus.exists(),
                  'logged-out owner has no user manager bus')
         wait_for(lambda: not self.processes({'moss-server', 'moss-db', 'postgres'}),
                  'logout stopped the service processes')
