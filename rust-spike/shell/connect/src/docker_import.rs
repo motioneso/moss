@@ -127,6 +127,11 @@ impl Flow {
     pub fn check(&mut self, path: PathBuf, words: &[String]) -> Value {
         self.selected = Some(path.clone());
         self.inspection = None;
+        // The destination parent must exist before the backend can refuse an
+        // existing destination. The destination folder itself stays absent.
+        let parent = self.destination.parent().unwrap();
+        let _ = crate::store::private_dir(parent.parent().unwrap())
+            .and_then(|_| crate::store::private_dir(parent));
         match import::preflight(&path, words, &self.destination, &self.plan()) {
             Ok(found) => {
                 self.inspection = Some(found.report.clone());
