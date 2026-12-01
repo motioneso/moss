@@ -1,0 +1,183 @@
+/* global el, heading, muted, button, post, window */
+"use strict";
+
+// Approved M7 Move from Docker. Every fact renders from the server-side import report.
+const moduleName = (item) => item.module_id || item.id || item.kind || String(item);
+const names = (items) => (items || []).map(moduleName).join(", ") || "None";
+function sizeText(bytes) {
+  if (!bytes) return "—";
+  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
+}
+
+function factsList(facts) {
+  const list = el("dl", { class: "restore-facts" });
+  const from = Array.isArray(facts.sourceVersion)
+    ? facts.sourceVersion
+        .map((entry) => entry.version || entry.image || "")
+        .filter(Boolean)
+        .join(", ")
+    : facts.sourceVersion;
+  const collisions = (facts.filenameCollisions || []).map((entry) =>
+    typeof entry === "string" ? entry : `${entry.first} / ${entry.second}`
+  );
+  for (const [label, value] of [
+    ["From", from || "—"],
+    ["Accounts", facts.accounts ?? "—"],
+    ["Size", sizeText(facts.archiveBytes)],
+    ["Space needed", sizeText(facts.requiredFreeBytes)],
+    ["Not yet", names(facts.modulesNotPorted)],
+    ["Files with the same name", collisions.length ? collisions.join(", ") : "None"],
+    [
+      "Sign-ins that do not move",
+      (facts.unportableCredentials || []).length
+        ? (facts.unportableCredentials || []).map(moduleName).join(", ")
+        : "None"
+    ]
+  ]) {
+    list.append(el("dt", {}, label), el("dd", {}, String(value)));
+  }
+  return list;
+}
+
+function importScreen(s) {
+  const words = el("textarea", {
+    class: "jds-textarea",
+    id: "import-words",
+    "aria-label": "Export key words",
+    rows: "4",
+    autocomplete: "off",
+    autocapitalize: "none",
+    spellcheck: "false"
+  });
+  const facts = s.facts && s.facts.accounts !== undefined ? s.facts : null;
+  const check = button("Check export", "primary", () => {
+    const value = words.value;
+    words.value = "";
+    post({ do: "import-check", words: value });
+  });
+  check.disabled = !s.file;
+  const move = button("Move", "primary", () => post({ do: "import-move" }));
+  move.disabled = !facts || facts.canStage === false;
+  const choose = button("Choose file", "secondary", () => {
+    if (window.mossImportChoose) window.mossImportChoose();
+    else post({ do: "import-pick" });
+  });
+  return [
+    heading("Move from Docker"),
+    el("p", { class: "jds-eyebrow" }, "1 · Export"),
+    muted("On the computer that runs Docker, run: moss-export --out moss.mossbak"),
+    el(
+      "div",
+      { class: "restore-file" },
+      el("div", {}, el("strong", {}, "Export file"), muted(s.file || "Choose an export file.")),
+      choose
+    ),
+    el(
+      "div",
+      { class: "jds-field" },
+      el("label", { class: "jds-label", for: "import-words" }, "Export key"),
+      words
+    ),
+    s.error ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error) : "",
+    el("p", { class: "jds-eyebrow" }, "2 · Check"),
+    facts ? factsList(facts) : muted("Choose an export file."),
+    facts ? el("p", { class: "connect-muted" }, "Every account moves together.") : "",
+    facts && facts.canStage === false
+      ? el(
+          "p",
+          { class: "connect-error", role: "alert" },
+          "Some file names must be sorted out on the Docker computer before moving."
+        )
+      : "",
+    el("p", { class: "jds-eyebrow" }, "3 · Move"),
+    el(
+      "div",
+      { class: "connect-actions" },
+      button("Cancel", "quiet", () => post({ do: "first-run" })),
+      check,
+      move
+    )
+  ];
+}
+
+function importingScreen() {
+  return [
+    heading("Moving your Moss"),
+    el(
+      "ol",
+      { class: "connect-progress" },
+      el("li", {}, "Checked the export"),
+      el("li", { "aria-current": "step" }, "Copying data"),
+      el("li", {}, "Copying files"),
+      el("li", {}, "Checking")
+    ),
+    el("p", { role: "status" }, "Reading the export… Keep Moss open until this finishes.")
+  ];
+}
+
+function importResultScreen(s) {
+  const report = s.reconciliation || {};
+  const verified = report.verified || {};
+  const before = report.preflight || {};
+  const inactive = names(before.modulesNotPorted);
+  const fileCount = verified.fileHashes
+    ? Object.keys(verified.fileHashes).length
+    : (verified.files ?? "—");
+  const tableCount =
+    verified.tables && typeof verified.tables === "object"
+      ? Object.keys(verified.tables).length
+      : (verified.tables ?? "—");
+  const list = el("dl", { class: "restore-facts" });
+  for (const [label, value] of [
+    ["Data", `${verified.accounts ?? "—"} accounts, ${tableCount} tables checked`],
+    ["Files", `${fileCount} files match`],
+    ["Keys", `${verified.credentialsOpened ?? "—"} keys open`],
+    ["Inactive", inactive]
+  ]) {
+    list.append(el("dt", {}, label), el("dd", {}, String(value)));
+  }
+  const children = [
+    heading("Move checked"),
+    el("p", { role: "status" }, `Copied ${before.accounts ?? "—"} accounts.`),
+    list,
+    s.error ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error) : ""
+  ];
+  if (s.showReport) {
+    children.push(
+      el(
+        "pre",
+        { class: "connect-report" },
+        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nInactive: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
+      )
+    );
+  }
+  children.push(
+    el(
+      "div",
+      { class: "connect-actions" },
+      button("Show report", "quiet", () => post({ do: "import-report" })),
+      button("Activate this Moss", "primary", () => post({ do: "import-activate" }))
+    )
+  );
+  return children;
+}
+
+function importDoneScreen() {
+  return [
+    heading("This Moss is active"),
+    muted("Your Docker Moss has moved. Sign in with your existing Moss account."),
+    el(
+      "div",
+      { class: "connect-actions" },
+      button("Sign in", "primary", () => post({ do: "import-open" }))
+    )
+  ];
+}
+
+window.mossImportScreens = {
+  import: importScreen,
+  importing: importingScreen,
+  result: importResultScreen,
+  done: importDoneScreen
+};

@@ -17,6 +17,15 @@ export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     scope: "user"
   },
   {
+    id: "rust-docker-import",
+    runtime: "rust",
+    label: "Move from Docker",
+    description:
+      "Desktop first-run Docker import. Choose an export file, enter the export key words, then Check export shows where it came from, its accounts, size, modules not yet ported and filename collisions before anything is written. Move copies into a new fenced Moss beside the existing ones and ends in a reconciliation report that shows whether data, files and keys match. Nothing starts until the owner presses Activate this Moss, which checks the Docker source is still stopped and starts exactly one Moss. Wrong words, a damaged export and an export that needs a newer Moss each show a plain reason and leave nothing half-moved.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
+  {
     id: "rust-desktop-connect",
     runtime: "rust",
     label: "Rust Moss desktop app - choose and connect to a server",
@@ -56,6 +65,27 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     remediationRef: "rust-app-keystore-retry",
     description:
       "OS authorization did not complete. Recovery words are not displayed; try again in the desktop app."
+  },
+  {
+    code: "app_import_wrong_key",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-docker-import",
+    description: "These words do not open this export. Check the export key words and try again."
+  },
+  {
+    code: "app_import_damaged",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-docker-import",
+    description: "This export is damaged. Choose another copy of the export."
+  },
+  {
+    code: "app_import_too_new",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-app-docker-import",
+    description: "This export needs a newer Moss. Update Moss, then check the export again."
   },
   {
     code: "app_backup_wrong_key",
@@ -187,6 +217,14 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const DESKTOP_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-app-docker-import",
+    runtime: "rust",
+    description:
+      "For wrong words, check the export key words against the words shown when the export was made. For a damaged export, choose another copy. When the export needs a newer Moss, update Moss first. The move writes a new Moss beside any existing ones and starts nothing until Activate this Moss is pressed.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
   {
     id: "rust-app-restore",
     runtime: "rust",

@@ -161,6 +161,10 @@ async fn asset(State(app): State<Shared>, Path(path): Path<String>) -> Response 
             "text/javascript",
             include_bytes!("../assets/restore.js").to_vec(),
         ),
+        "import.js" => (
+            "text/javascript",
+            include_bytes!("../assets/import.js").to_vec(),
+        ),
         "connect.css" => ("text/css", include_bytes!("../assets/connect.css").to_vec()),
         "dev.js" => (
             "text/javascript",
