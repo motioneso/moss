@@ -122,7 +122,7 @@ class Runner:
     def records(self):
         return [json.loads(line) for line in self.journal.read_text().split('\n')[:-1]]
 
-    def main(self):
+    def setup(self):
         old = self.programs / 'versions/7.0.0'
         old.mkdir(parents=True)
         for name in ('moss-launcher', 'moss-server', 'moss-db'):
@@ -170,14 +170,21 @@ class Runner:
         before = self.auth('/api/me')
         self.marker = secrets.token_hex(16)
         planted = json.loads(command([self.tool('backup-fixture'), 'plant', '--instance', self.instance, '--canary', 'https://127.0.0.1:1/never', '--marker', self.marker]))
-        self.peers = Peers(self, command, expect, wait_until)
-        self.peers.setup(old)
+        self.setup_peers(old)
         schema = int(command([self.tool('update-probe'), 'schema', self.instance]))
         plan = self.root / 'apply.json'
         pause = self.root / 'snapshot.pause'
         plan.write_text(json.dumps(dict(programs=str(self.programs), instance=str(self.instance), feed=self.feed_url,
                                         keyId='generated-ci', publicKey=str(self.root / 'trust.txt'), feedCa=str(self.root / 'feed-ca.crt'), pauseAfterSnapshot=str(pause))))
         self.preflight_controls(plan, schema)
+        return old, plan, pause, before, account, planted, context
+
+    def setup_peers(self, old):
+        self.peers = Peers(self, command, expect, wait_until)
+        self.peers.setup(old)
+
+    def main(self):
+        old, plan, pause, before, account, planted, context = self.setup()
         held, release = self.root / 'writer-held', self.root / 'writer-release'
         draining = self.spawn([self.tool('update-probe'), 'hold-consumer', self.instance, held, release])
         wait_until(held.exists, 'existing native writer entered', draining)
@@ -277,7 +284,13 @@ class Runner:
             done = subprocess.run([self.tool('moss-update'), 'apply', plan], capture_output=True, timeout=180)
             created = set(self.root.glob('update-*/journal.jsonl')) - before
             steps = [json.loads(line)['step'] for file in created for line in file.read_text().split('\n')[:-1]]
-            expect(done.returncode != 0 and not (self.instance / 'update-fenced').exists() and steps and steps[-1] == stage, label + ' refused before shutdown at the intended gate')
+            refused = done.returncode != 0 and not (self.instance / 'update-fenced').exists() and steps and steps[-1] == stage
+            if not refused:
+                codes = [code for code in ['app_update_verify_failed', 'app_update_failed_rolled_back', 'app_update_recovery_needed']
+                         if code.encode() in done.stderr]
+                print('PREFLIGHT STATE:', json.dumps(dict(exit=done.returncode, steps=steps, codes=codes,
+                      pending=(self.programs / 'update-pending.json').exists(), fenced=(self.instance / 'update-fenced').exists())), flush=True)
+            expect(refused, label + ' refused before shutdown at the intended gate')
         (self.feed_root / 'index.json.sig').write_text('invalid-signature')
         rejected('feed-received', 'bad feed signature')
         expect(json.loads((self.instance / 'running.json').read_text())['pid'] == original_pid, 'bad signature kept N running')

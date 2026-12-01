@@ -34,7 +34,7 @@ impl Generation {
         self.record(journal, "old-database-start-intent")?;
         moss_launcher::database::ensure_database_for_update(old, &self.instance)
             .map_err(|_| anyhow::anyhow!("Cannot start old database for snapshot"))?;
-        fence_database(&self.instance)?;
+        fence_database(&self.instance, journal)?;
         self.record(journal, "writers-fenced")?;
         let bundle = result(cluster::Bundle::new(&old.join("postgres")))?;
         self.record(journal, "snapshot-intent")?;

@@ -91,7 +91,9 @@ describe("app-map integrity and truthfulness", () => {
       "../../rust-spike/shell/connect/src/docker_import.rs",
       "../../rust-spike/shell/connect/src/main.rs",
       "../../rust-spike/backup/src/bin/moss-docker-export.rs",
-      "../../rust-spike/portability/src/installed_instances.rs"
+      "../../rust-spike/portability/src/installed_instances.rs",
+      "../../rust-spike/update-switch/src/main.rs",
+      "../../rust-spike/update-switch/src/recovery.rs"
     ].flatMap((file) =>
       [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/"([a-z_]+)"/g)].map(
         (match) => match[1]

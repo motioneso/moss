@@ -21,12 +21,16 @@ try {
 
     $rustupHome = (& rustup show home).Trim()
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $rustupHome)) { throw 'Could not resolve the rustup home' }
-    $cargoHome = Join-Path $env:USERPROFILE '.cargo'
+    $cargoHome = $env:CARGO_HOME
+    if (-not $cargoHome) { throw 'Set a task-owned CARGO_HOME' }
+    $cargoBin = Split-Path -Parent (Get-Command cargo.exe -ErrorAction Stop).Source
     New-Item -ItemType Directory -Force $env:CARGO_TARGET_DIR | Out-Null
     foreach ($path in @($work, $Repo, $Postgres, $env:CARGO_TARGET_DIR, $rustupHome, $cargoHome)) {
         & icacls $path /grant ('*' + $user.SID.Value + ':(OI)(CI)M') /Q
         if ($LASTEXITCODE -ne 0) { throw "Could not grant fixture access to $path" }
     }
+    & icacls $cargoBin /grant ('*' + $user.SID.Value + ':(OI)(CI)RX') /Q
+    if ($LASTEXITCODE -ne 0) { throw 'Could not grant fixture access to the Rust proxies' }
     $temp = Join-Path $work 'temp'
     New-Item -ItemType Directory $temp | Out-Null
     $credential = [pscredential]::new("$env:COMPUTERNAME\$account", $password)
@@ -46,12 +50,16 @@ $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
 $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
 $env:HOMEDRIVE = [IO.Path]::GetPathRoot($env:USERPROFILE).TrimEnd('\')
 $env:HOMEPATH = $env:USERPROFILE.Substring($env:HOMEDRIVE.Length)
+# A credentialed process rebuilds PATH for its account; use the runner's existing toolchain.
+$env:PATH = $env:MOSS_PROOF_PATH
 & $env:MOSS_PROOF_PYTHON @args
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $launcher
     $steps = @(
         @{ name = 'runner'; args = @((Join-Path $tools 'phase7_update_switch.py'), '--postgres', $Postgres, '--scratch', (Join-Path $work 'proof')); expect = 'phase7_update_switch PASS' },
-        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' }
+        @{ name = 'rollback'; args = @((Join-Path $tools 'phase7_update_rollback.py'), '--no-build', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback')); expect = 'phase7_update_rollback PASS' },
+        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' },
+        @{ name = 'rollback-controls'; args = @((Join-Path $tools 'rollback_negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback-negative')); expect = 'update rollback negative controls PASS' }
     )
     foreach ($step in $steps) {
         $out = Join-Path $work "$($step.name).out"
@@ -60,7 +68,7 @@ exit $LASTEXITCODE
         Write-Host "COMMAND: python $($step.args -join ' ')"
         $process = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $quoted `
             -Credential $credential -LoadUserProfile -WorkingDirectory $Repo `
-            -Environment @{ RUSTUP_HOME = $rustupHome; CARGO_HOME = $cargoHome; TEMP = $temp; TMP = $temp; MOSS_PROOF_PYTHON = $python } `
+            -Environment @{ RUSTUP_HOME = $rustupHome; CARGO_HOME = $cargoHome; TEMP = $temp; TMP = $temp; MOSS_PROOF_PYTHON = $python; MOSS_PROOF_PATH = "$cargoBin;$env:PATH" } `
             -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
         if (-not $process.WaitForExit(5400000)) { $process.Kill($true); throw "Update $($step.name) exceeded its deadline" }
         Get-Content $out -Tail 80
