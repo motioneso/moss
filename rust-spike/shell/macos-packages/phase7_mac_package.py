@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -195,26 +196,42 @@ def main():
     init = plain_run("initdb", "-D", plain_data, "-U", "mac_package_proof",
                      "--auth=trust", "--encoding=UTF8",
                      "--locale-provider=icu", "--icu-locale=und", "--lc-collate=C")
-    library_validation_required = False
-    if init.returncode == 0:
+    # A failure counts as library validation only when the output names it.
+    # Any other failure is recorded as inconclusive, never as a measurement.
+    validation_markers = re.compile(
+        r"library validation|code signature|not valid for use in process|"
+        r"different team ids|mapping process and mapped file", re.IGNORECASE)
+    failure_stage = None
+    failure_output = ""
+    if init.returncode != 0:
+        failure_stage, failure_output = "initdb", init.stdout + init.stderr
+    else:
         with (plain_data / "postgresql.conf").open("a") as stream:
             stream.write(f"\nlisten_addresses='127.0.0.1'\nport={port}\nunix_socket_directories=''\n")
         started = plain_run("pg_ctl", "-D", plain_data, "-l",
                             plain_root / "server.log", "-w", "start")
-        if started.returncode == 0:
+        if started.returncode != 0:
+            log = plain_root / "server.log"
+            failure_stage = "start"
+            failure_output = started.stdout + started.stderr + (
+                log.read_text(errors="replace") if log.exists() else "")
+        else:
             try:
                 created = plain_run(
                     "psql", "-X", "-v", "ON_ERROR_STOP=1", "-c",
                     "CREATE EXTENSION vector;")
-                library_validation_required = created.returncode != 0
+                if created.returncode != 0:
+                    failure_stage = "create extension"
+                    failure_output = created.stdout + created.stderr
             finally:
                 if (plain_data / "postmaster.pid").exists():
                     plain_run("pg_ctl", "-D", plain_data, "-m", "immediate",
                               "-w", "stop")
-        else:
-            library_validation_required = True
-    else:
-        library_validation_required = True
+    library_validation_required = bool(
+        failure_stage and validation_markers.search(failure_output))
+    if failure_stage and not library_validation_required:
+        record(f"pgvector check without the entitlement failed at {failure_stage} "
+               "for a reason that does not name library validation: inconclusive")
     record(f"pgvector fails without the entitlement: {library_validation_required}")
 
     result = {

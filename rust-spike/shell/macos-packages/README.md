@@ -26,7 +26,8 @@ with ad-hoc signatures. Only the PostgreSQL server program (`postgres`, the
 one that loads pgvector) therefore carries the
 `disable-library-validation` entitlement, as a precaution. No other bundled
 program gets it. The gate re-signs a copy without the entitlement and records
-whether pgvector still loads. On the current macOS runner it did load, so the
+whether pgvector still loads (a failure counts only when its output names
+library validation or the code signature). On the current macOS runner it did load, so the
 record there said the entitlement was not needed on that system. It stays in
 place for older systems, where the phase 1 result applies.
 `Contents/Resources/package.json` records this as
@@ -57,8 +58,9 @@ app and an Applications link for the drag install.
 ## Verification
 
 `test_macos_packages.py` exercises the release-input boundaries, the layout,
-the selector and the record on any OS. `negative-controls.py` removes each new
-guard in a scratch copy and requires the matching check to fail.
+the selector and the record on any OS. `negative-controls.py` removes the stage
+digest check and the path-escape check in a scratch copy and requires the
+matching test to fail.
 
 The CI job `phase7_mac_package` runs on `macos-latest`. It verifies the ad-hoc
 seal, reads the library-validation record back from the signed bytes, mounts

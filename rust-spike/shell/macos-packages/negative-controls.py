@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 CONTROLS = [
     ("digest", "if hashlib.sha256(file.read_bytes()).hexdigest() != digest:",
      "test_changed_staged_file_is_refused"),
-    ("inventory", 'if Path(name).is_absolute() or ".." in Path(name).parts',
+    ("inventory", 'if Path(name).is_absolute() or ".." in Path(name).parts \\\n'
+     '                or not file.resolve().is_relative_to(staged.resolve()):',
      "test_inventory_escape_is_refused"),
 ]
 
