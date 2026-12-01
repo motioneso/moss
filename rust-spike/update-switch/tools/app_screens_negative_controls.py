@@ -37,7 +37,7 @@ def main():
             done = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
             print(f'CONTROL: {name}; EXIT: {done.returncode} (expected 1)', flush=True)
             print('\n'.join(done.stdout.splitlines()[-8:]), flush=True)
-            if done.returncode != 1 or 'phase7_app_screens FAIL: browser case disk' not in done.stdout:
+            if done.returncode != 1 or 'phase7_app_screens FAIL: every browser case passed (failed: disk)' not in done.stdout:
                 failed.append(name)
         finally:
             DISK.write_bytes(original)
