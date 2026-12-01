@@ -55,6 +55,27 @@ impl Client {
         seen: &Seen,
         now: DateTime<Utc>,
     ) -> Result<(Artifact, Seen)> {
+        self.verify(bytes, signature, seen, now, true)
+    }
+    /// Same signed-feed checks as `check`, but without the local schema range. The app uses
+    /// this only to learn which release is offered. Applying still runs the schema check.
+    pub fn latest(
+        &self,
+        bytes: &[u8],
+        signature: &str,
+        seen: &Seen,
+        now: DateTime<Utc>,
+    ) -> Result<(Artifact, Seen)> {
+        self.verify(bytes, signature, seen, now, false)
+    }
+    fn verify(
+        &self,
+        bytes: &[u8],
+        signature: &str,
+        seen: &Seen,
+        now: DateTime<Utc>,
+        schema_range: bool,
+    ) -> Result<(Artifact, Seen)> {
         ensure!(bytes.len() <= MAX_INDEX, "Update index is too large");
         trust::verify(&self.public_key, bytes, signature)?;
         let index: Index = serde_json::from_slice(bytes)?;
@@ -106,7 +127,7 @@ impl Client {
             .find(|a| a.os == self.os && a.arch == self.arch)
             .context("No app update for this OS and architecture")?;
         ensure!(
-            (artifact.schema_min..=artifact.schema_max).contains(&self.schema),
+            !schema_range || (artifact.schema_min..=artifact.schema_max).contains(&self.schema),
             "App update cannot read this schema"
         );
         Ok((

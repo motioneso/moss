@@ -29,6 +29,21 @@ fn bytes(http: &Http, url: &str, limit: usize) -> Result<Vec<u8>> {
     ensure!(bytes.len() <= limit, "Update response too large");
     Ok(bytes)
 }
+/// Reads the signed index and returns the offered release without downloading it. The
+/// anti-rollback record is saved before the caller can show the release.
+pub fn latest(http: &Http, feed: &str, client: &Client, state: &Path) -> Result<Artifact> {
+    let feed = feed.trim_end_matches('/');
+    let index = bytes(http, &format!("{feed}/index.json"), MAX_INDEX)?;
+    let signature = String::from_utf8(bytes(http, &format!("{feed}/index.json.sig"), 1024)?)?;
+    let (artifact, next) = client.latest(
+        &index,
+        &signature,
+        &moss_app_update::load_seen(state)?,
+        chrono::Utc::now(),
+    )?;
+    moss_app_update::save_seen(state, &next)?;
+    Ok(artifact)
+}
 pub fn fetch(
     http: &Http,
     feed: &str,
