@@ -16,7 +16,8 @@ export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 clang_dir=$(dirname "$(xcrun --find clang)")
 rt_lib=$(find "$clang_dir/../lib/clang" -name 'libclang_rt.osx.a' -print -quit)
 test -n "$rt_lib"
-export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=$rt_lib"
+# Scoped to the Mac target, so the wasm web build never sees this argument.
+export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=$rt_lib"
 export PATH="$HOME/.cargo/bin:$PATH"
 work="$RUNNER_TEMP/mac-packages"
 mkdir -p "$work/out"
