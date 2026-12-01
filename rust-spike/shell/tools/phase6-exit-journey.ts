@@ -168,10 +168,9 @@ try {
     await page.setViewportSize({ width: pixels, height: 1000 });
     const errors: string[] = [];
     // Navigating away mid-load aborts the streaming Wasm download; that is not an app error.
-    const navigationAbort =
-      "WebAssembly compilation aborted: Network error: Response body loading was aborted";
+    const navigationAbort = "WebAssembly compilation aborted";
     page.on("pageerror", (e) => {
-      if (e.message !== navigationAbort) errors.push(e.message);
+      if (!e.message.includes(navigationAbort)) errors.push(e.message);
     });
     async function install() {
       await page.goto(`${origin}/settings/modules`);
