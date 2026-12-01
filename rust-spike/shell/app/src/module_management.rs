@@ -195,11 +195,11 @@ pub(crate) async fn review_selected(
     match result {
         Ok(Ok(record)) => Json(record.view).into_response(),
         Ok(Err(error)) => {
-            module_admin::test_diagnostic("Module review failed", error);
+            module_admin::log_failure("Module review failed", error);
             unavailable()
         }
         Err(error) => {
-            module_admin::test_diagnostic("Module review task failed", error);
+            module_admin::log_failure("Module review task failed", error);
             unavailable()
         }
     }

@@ -77,11 +77,11 @@ async fn read(
     {
         Ok(Ok(view)) => ([(header::CACHE_CONTROL, "no-store")], Json(view)).into_response(),
         Ok(Err(error)) => {
-            module_admin::test_diagnostic("Catalog view failed", error);
+            module_admin::log_failure("Catalog view failed", error);
             unavailable()
         }
         Err(error) => {
-            module_admin::test_diagnostic("Catalog view task failed", error);
+            module_admin::log_failure("Catalog view task failed", error);
             unavailable()
         }
     }

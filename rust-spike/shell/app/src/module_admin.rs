@@ -222,6 +222,16 @@ pub(crate) fn test_diagnostic(label: &str, error: impl std::fmt::Display) {
     }
 }
 
+/// Failure line for the host log. The public reply stays generic; this names the cause.
+pub(crate) fn failure_line(label: &str, error: impl std::fmt::Display) -> String {
+    format!("{label}: {error:#}")
+}
+
+/// Always-on host log of why a module screen request failed.
+pub(crate) fn log_failure(label: &str, error: impl std::fmt::Display) {
+    eprintln!("{}", failure_line(label, error));
+}
+
 pub(crate) fn run_json(
     instance: &Path,
     registry: &crate::module_sources::Registry,
@@ -339,6 +349,15 @@ async fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failure_lines_carry_the_full_cause_chain() {
+        let error = anyhow::anyhow!("inner cause").context("outer step");
+        assert_eq!(
+            failure_line("Module review failed", error),
+            "Module review failed: outer step: inner cause"
+        );
+    }
 
     #[test]
     fn module_names_cannot_smuggle_options() {
