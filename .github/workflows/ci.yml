@@ -285,7 +285,7 @@ jobs:
           status=0
           for attempt in 1 2; do
             # An attempt killed mid-install leaves dpkg half-configured; repair before retrying.
-            if [ "$attempt" -eq 2 ]; then sudo dpkg --configure -a || true; fi
+            if [ "$attempt" -eq 2 ]; then sudo timeout 2m dpkg --configure -a || true; fi
             status=0
             # The timeout must own apt's privileges so it can stop apt before retrying.
             sudo env "PATH=$PATH" timeout --verbose --signal=TERM --kill-after=15s 5m \
@@ -435,7 +435,7 @@ jobs:
           status=0
           for attempt in 1 2; do
             # An attempt killed mid-install leaves dpkg half-configured; repair before retrying.
-            if [ "$attempt" -eq 2 ]; then sudo dpkg --configure -a || true; fi
+            if [ "$attempt" -eq 2 ]; then sudo timeout 2m dpkg --configure -a || true; fi
             if [ "$attempt" -eq 2 ]; then sudo python3 scripts/prepare-browser-apt-mirror.py; fi
             status=0
             sudo env "PATH=$PATH" timeout --verbose --signal=TERM --kill-after=15s 5m \
@@ -637,7 +637,7 @@ jobs:
           status=0
           for attempt in 1 2; do
             # An attempt killed mid-install leaves dpkg half-configured; repair before retrying.
-            if [ "$attempt" -eq 2 ]; then sudo dpkg --configure -a || true; fi
+            if [ "$attempt" -eq 2 ]; then sudo timeout 2m dpkg --configure -a || true; fi
             if [ "$attempt" -eq 2 ]; then sudo python3 scripts/prepare-browser-apt-mirror.py; fi
             status=0
             # The timeout must own apt's privileges so it can stop apt before retrying.
