@@ -13,6 +13,7 @@ pub enum Action {
     Reveal,
     Settings,
     Stop,
+    CheckUpdates,
     Quit,
     Unavailable,
 }

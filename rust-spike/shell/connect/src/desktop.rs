@@ -17,6 +17,8 @@ pub fn server_status() -> Option<(String, String, bool)> {
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
     pub notifications: bool,
+    /// Install a signed update as soon as one is found.
+    pub auto_update: bool,
 }
 
 impl Preferences {
@@ -476,6 +478,7 @@ mod native {
         os::tray(move |action| {
             let _ = proxy.send_event(match action {
                 identity::Action::Stop => crate::UserEvent::TrayStop,
+                identity::Action::CheckUpdates => crate::UserEvent::CheckUpdates,
                 identity::Action::Quit => crate::UserEvent::Quit,
                 identity::Action::Settings => crate::UserEvent::Desktop,
                 identity::Action::Unavailable => crate::UserEvent::TrayUnavailable,
@@ -529,12 +532,15 @@ mod tests {
         let root = std::env::temp_dir().join(format!("moss-desktop-{}", uuid::Uuid::new_v4()));
         let store = Store::new(root.clone());
         assert!(!Preferences::load(&store).unwrap().notifications);
+        assert!(!Preferences::load(&store).unwrap().auto_update);
         Preferences {
             notifications: true,
+            auto_update: true,
         }
         .save(&store)
         .unwrap();
-        assert!(Preferences::load(&store).unwrap().notifications);
+        let loaded = Preferences::load(&store).unwrap();
+        assert!(loaded.notifications && loaded.auto_update);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
