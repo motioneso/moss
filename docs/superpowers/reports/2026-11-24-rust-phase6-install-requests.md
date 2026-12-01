@@ -48,6 +48,6 @@ scripts/run-gate.sh wait --follow
 
 ## Limits
 
-- Automatic admin notice delivery is unsupported, not verified success.
+- Automatic admin notices were added later in JS-424 (see Admin notices).
 - Screens are explicitly outside part 9; the runner exercises real HTTPS handlers, signed artifacts, app-role database sessions and a real installed module route.
 - Production deployment, platform parity, the full foundation gate and browser suites were not run.

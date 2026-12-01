@@ -385,10 +385,17 @@ fn phase6_install_requests() {
         let error = cx.db().execute("INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title) VALUES($1,$2,$3,'Install request recipient probe')", &[&uuid::Uuid::new_v4(), &member, &owner]).await.unwrap_err();
         assert_eq!(error.code().map(|c| c.code()), Some("42501"), "recipient-only notification policy");
         let request: String = member_db.query_one("SELECT id::text FROM moss_modules.install_requests WHERE owner_account_id=$1", &[&member]).await.unwrap().get(0);
-        drop(cx);
-        let cx = safety_core::db::DataContext::open(&database, &access).await.unwrap();
-        let error = cx.db().execute("INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,module_id,event_key) VALUES($1,$2,$3,'Install request probe','moss-install-requests',$4)", &[&uuid::Uuid::new_v4(), &member, &second, &request]).await.unwrap_err();
-        assert_eq!(error.code().map(|c| c.code()), Some("42501"), "a non-admin cannot receive the install notice");
+        // Each probe runs in its own transaction; every one must be refused by the policy.
+        let other_request: String = member_db.query_one("SELECT id::text FROM moss_modules.install_requests WHERE owner_account_id=$1", &[&second]).await.unwrap().get(0);
+        for (label, recipient, key, title) in [
+            ("a non-admin cannot receive the notice", second, request.clone(), "Module install request"),
+            ("another account's request cannot be used", owner, other_request, "Module install request"),
+            ("the notice text is fixed", owner, request.clone(), "Click here"),
+        ] {
+            let cx = safety_core::db::DataContext::open(&database, &access).await.unwrap();
+            let error = cx.db().execute("INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,module_id,event_key,href) VALUES($1,$2,$3,$5,'moss-install-requests',$4,'/settings/modules')", &[&uuid::Uuid::new_v4(), &member, &recipient, &key, &title]).await.unwrap_err();
+            assert_eq!(error.code().map(|c| c.code()), Some("42501"), "{label}");
+        }
     });
     std::thread::scope(|threads| {
         let handles: Vec<_> = (0..4)

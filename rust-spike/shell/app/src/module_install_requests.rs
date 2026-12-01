@@ -150,14 +150,13 @@ async fn notify_admins(
     let mut held = 0;
     for admin in admins {
         let recipient: Uuid = admin.get(0);
-        db.execute(
+        held += db.execute(
             "INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,body,module_id,urgency,event_key,href)
              VALUES($1,$2,$3,'Module install request',$4,$5,'normal',$6,'/settings/modules')
              ON CONFLICT DO NOTHING",
             &[&Uuid::new_v4(), &actor, &recipient, &body, &NOTICE_MODULE, &request.id],
         )
-        .await?;
-        held += 1;
+        .await? as usize;
     }
     Ok(held)
 }
