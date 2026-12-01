@@ -24,6 +24,9 @@ const ROLES: [&str; 5] = [
     "jarvis_auth_runtime",
 ];
 
+#[path = "backup-fixture/member.rs"]
+mod member;
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -371,7 +374,7 @@ fn scan(args: &[String]) -> Result<Value, String> {
     encodings(&mut needles, master.bytes());
     let mut archives = 0;
     for entry in ledger::list(&instance)? {
-        let path = ledger::archive_path(&instance, &entry.id);
+        let path = ledger::archive_path(&instance, &entry.id)?;
         let mut input =
             std::io::BufReader::new(std::fs::File::open(&path).map_err(|e| e.to_string())?);
         let header = archive::read_header(&mut input)?;
@@ -419,7 +422,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
         for back in (0..days).rev() {
             let created_at = now - back * 86_400;
             let id = moss_backup::new_backup_id(created_at);
-            let path = ledger::archive_path(&instance, &id);
+            let path = ledger::archive_path(&instance, &id)?;
             std::fs::write(&path, id.as_bytes()).map_err(|e| e.to_string())?;
             entries.push(ledger::Entry {
                 id: id.clone(),
@@ -429,6 +432,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
                 verified: verified.contains(&back),
                 verified_at: verified.contains(&back).then_some(created_at),
                 pinned: pins.contains(&back),
+                verify_failed: false,
             });
             made.push(json!({ "id": id, "daysBack": back }));
         }
@@ -442,7 +446,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
 fn rehash(args: &[String]) -> Result<Value, String> {
     let instance = PathBuf::from(required(args, "--instance")?);
     let id = required(args, "--id")?;
-    let bytes = std::fs::read(ledger::archive_path(&instance, &id)).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(ledger::archive_path(&instance, &id)?).map_err(|e| e.to_string())?;
     ledger::update(&instance, |entries| {
         let entry = entries
             .iter_mut()
@@ -478,7 +482,36 @@ fn main() -> ExitCode {
                 .map_err(|_| "restored root does not have the private-object DACL")?;
             Ok(json!({"privateRoot":true}))
         })(),
+        "register" => (|| -> Result<Value, String> {
+            let instance = PathBuf::from(required(rest, "--instance")?);
+            let install = PathBuf::from(required(rest, "--install")?);
+            portability::installed_instances::register(&install, &instance)
+                .map_err(|_| "fixture registration failed")?;
+            Ok(json!({"registered":true}))
+        })(),
+        "enroll" => (|| -> Result<Value, String> {
+            let instance = PathBuf::from(required(rest, "--instance")?);
+            let install = PathBuf::from(required(rest, "--install")?);
+            let master = keystore::database_secrets::instance_master(&instance)
+                .map_err(|_| "fixture master unavailable")?;
+            let name = instance
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or("fixture name missing")?;
+            let service = keystore::platform::service_name(name);
+            let mut store = keystore::platform::restore_store(&install);
+            store
+                .store_master(&service, &master)
+                .map_err(|_| "fixture OS enrollment failed")?;
+            store
+                .load_master(&service)
+                .map_err(|_| "fixture OS read failed")?;
+            custody::clear_key_file_choice(&instance)
+                .map_err(|_| "fixture choice cleanup failed")?;
+            Ok(json!({"enrolled":true}))
+        })(),
         "plant" => plant(rest),
+        "member" => member::seed(rest),
         "restored" => restored(rest),
         "write" => writer(rest),
         "hostile-worker" => hostile_worker(rest),
