@@ -19,11 +19,11 @@ fn run() -> Result<(), String> {
         .ok_or("Missing launcher folder")?
         .to_owned();
     // Inside Moss.app the launcher sits in Contents/MacOS while the program
-    // versions live in Contents/Helpers/programs, where bundled code belongs.
+    // versions live in Contents/Resources/programs.
     let root = if exe_folder.join("current").is_file() {
         exe_folder.clone()
-    } else if exe_folder.join("../Helpers/programs/current").is_file() {
-        exe_folder.join("../Helpers/programs")
+    } else if exe_folder.join("../Resources/programs/current").is_file() {
+        exe_folder.join("../Resources/programs")
     } else {
         exe_folder
     };

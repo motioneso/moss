@@ -80,7 +80,7 @@ def layout(root, staged, version):
     app = root / "Moss.app"
     contents = app / "Contents"
     macos = contents / "MacOS"
-    programs = contents / "Helpers/programs"
+    programs = contents / "Resources/programs"
     version_folder = programs / "versions" / version
     version_folder.mkdir(parents=True)
     for name in manifest["files"]:
@@ -89,8 +89,8 @@ def layout(root, staged, version):
         shutil.copy2(staged / name, target, follow_symlinks=True)
     shutil.copy2(staged / "install-manifest.json", version_folder / "install-manifest.json")
     # The stable launcher is the bundle's main program. Program versions live
-    # in Helpers, where bundled code belongs, apart from the main program.
-    # The launcher reads Helpers/programs/current and runs the version named
+    # in Resources, apart from the main program.
+    # The launcher reads Resources/programs/current and runs the version named
     # there, so an update can add a version beside this one.
     macos.mkdir(parents=True, exist_ok=True)
     shutil.copy2(staged / "moss-launcher", macos / "Moss")
