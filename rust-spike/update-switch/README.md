@@ -17,6 +17,10 @@ refuses server/worker starts and backup-protocol writers. Server and one-shot in
 children hold a shared consumer guard for their full lifetime. The updater drains it exclusively after stopping the server and before capture;
 old runtime database logins are disabled and existing database sessions terminated. The backup
 engine captures, restores and verifies the snapshot; the snapshot is pinned in its ledger.
+`moss-update check PLAN_JSON` reads the same plan, fetches and verifies the signed index, and prints
+`{"version":...}` for the release it would install. It downloads no package and changes nothing;
+the app's update screens use it to offer a release before anyone agrees to install.
+
 The new version's `moss-db` migrates and checks the restored cluster, without an app or worker.
 
 Both stopped instance folders keep their fences while the directories and version selector change.

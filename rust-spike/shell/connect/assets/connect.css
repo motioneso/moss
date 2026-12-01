@@ -2,29 +2,22 @@
 
 .connect-choices {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
 }
 
 .connect-choice {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-3);
   text-align: left;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--panel);
+  padding: var(--space-6);
   color: var(--text);
   font: inherit;
 }
 
-.connect-choice:hover,
-.connect-choice:focus-visible {
-  border-color: var(--border-strong);
-}
-
 .connect-choice strong {
   font-family: var(--font-display);
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
 }
 
 .connect-muted {
@@ -112,6 +105,9 @@
 }
 
 @media (max-width: 600px) {
+  .connect-choices {
+    grid-template-columns: 1fr;
+  }
   .connect-words {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -144,10 +140,6 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.connect-progress {
-  display: grid;
-  gap: var(--space-3);
-}
 .restore-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -174,5 +166,62 @@
   .connect-check,
   .connect-error {
     display: none;
+  }
+}
+
+/* M1, M3 and M6 app screens: layout only, controls come from app.css. */
+.connect-actions--start {
+  justify-content: flex-start;
+}
+.connect-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-strong);
+  font-weight: 700;
+}
+.connect-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border);
+}
+.connect-entry > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connect-entry .connect-actions {
+  align-items: center;
+}
+.connect-result {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+.connect-dialog {
+  max-width: 28rem;
+}
+.connect-progress {
+  margin: var(--space-4) 0;
+  padding-left: var(--space-5);
+}
+.connect-progress li {
+  margin: var(--space-3) 0;
+}
+.connect-progress .done {
+  color: var(--text-muted);
+}
+.connect-progress [aria-current] {
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .connect-entry {
+    flex-wrap: wrap;
   }
 }

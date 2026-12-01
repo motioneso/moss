@@ -1,0 +1,132 @@
+name: Rust phase7_app_screens
+on:
+  pull_request:
+    paths:
+      - "rust-spike/shell/**"
+      - "rust-spike/update-switch/**"
+      - "rust-spike/app-update/**"
+      - "rust-spike/network/**"
+      - "rust-spike/bundled-db/**"
+      - "rust-spike/backup/**"
+      - "rust-spike/keystore/**"
+      - "rust-spike/portability/**"
+      - "rust-spike/Cargo.toml"
+      - "rust-spike/Cargo.lock"
+      - "packages/shared/src/app-map-core.ts"
+      - "packages/shared/src/app-map-desktop.ts"
+      - "packages/shared/src/app-map-rust-server.ts"
+      - "tests/unit/app-map-integrity.test.ts"
+      - "tests/unit/ci-phase-deadlines.test.ts"
+      - "package.json"
+      - ".github/workflows/rust-phase7-app-screens.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  app_screen_units:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bison flex libicu-dev zlib1g-dev libzstd-dev libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev
+      - name: macOS build dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew list bison flex icu4c zstd >/dev/null || brew install bison flex icu4c zstd
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: App and server unit checks, one thread
+        run: cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app -p moss-server --lib -- --test-threads=1
+
+  phase7_app_screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+      PYTHONDONTWRITEBYTECODE: "1"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/app-screens-browsers" >> "$GITHUB_ENV"
+      - run: pnpm exec playwright install --with-deps chromium
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/phase7-pg/downloads
+          key: phase7-pg-sources-${{ runner.os }}-${{ hashFiles('rust-spike/bundled-db/tools/sources.json') }}
+      - name: Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y bison flex libicu-dev zlib1g-dev libzstd-dev libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev
+      - name: Build pinned database bundle
+        run: python3 rust-spike/bundled-db/tools/build-pg-bundle.py --scratch "$RUNNER_TEMP/phase7-pg" --out "$RUNNER_TEMP/pg-built"
+      - name: Relocate bundle
+        shell: python
+        run: |
+          import os, shutil
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          shutil.move(root / 'pg-built', root / 'postgres relocated')
+          shutil.rmtree(root / 'phase7-pg/build')
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f"PHASE7_BACKUP_POSTGRES={root / 'postgres relocated'}\n")
+      - name: Task-owned Rust paths
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/app-screens-target" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Python runner syntax
+        run: python -m py_compile rust-spike/update-switch/tools/phase7_app_screens.py rust-spike/update-switch/tools/app_screens_negative_controls.py
+      - name: phase7_app_screens
+        run: python rust-spike/update-switch/tools/phase7_app_screens.py --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/app-screens-proof" --proof "$RUNNER_TEMP/app-screens-shots"
+      - name: Disk result guard removals
+        run: python rust-spike/update-switch/tools/app_screens_negative_controls.py -- --postgres "$PHASE7_BACKUP_POSTGRES" --scratch "$RUNNER_TEMP/app-screens-negative" --proof "$RUNNER_TEMP/app-screens-negative-shots"
+      - name: Screenshots from the real screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase7-app-screens
+          path: ${{ runner.temp }}/app-screens-shots/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  app_screen_contracts:
+    runs-on: ubuntu-24.04
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: App map and workflow contracts
+        run: pnpm exec vitest run tests/unit/app-map-integrity.test.ts tests/unit/ci-phase-deadlines.test.ts

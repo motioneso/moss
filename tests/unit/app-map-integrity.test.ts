@@ -63,7 +63,8 @@ describe("app-map integrity and truthfulness", () => {
       ...[
         "../../rust-spike/network/src/web.rs",
         "../../rust-spike/shell/app/src/main.rs",
-        "../../rust-spike/shell/app/src/backups.rs"
+        "../../rust-spike/shell/app/src/backups.rs",
+        "../../rust-spike/shell/app/src/updates.rs"
       ].flatMap((file) => [
         ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\.route\(\s*"([^" ]+)"/g)
       ])
@@ -90,6 +91,7 @@ describe("app-map integrity and truthfulness", () => {
       "../../rust-spike/shell/app/src/backups.rs",
       "../../rust-spike/shell/connect/src/docker_import.rs",
       "../../rust-spike/shell/connect/src/main.rs",
+      "../../rust-spike/shell/connect/src/updates.rs",
       "../../rust-spike/backup/src/bin/moss-docker-export.rs",
       "../../rust-spike/portability/src/installed_instances.rs",
       "../../rust-spike/update-switch/src/main.rs",
@@ -139,13 +141,17 @@ describe("app-map integrity and truthfulness", () => {
       "rust-desktop-restore",
       "rust-docker-import",
       "rust-desktop-connect",
-      "rust-desktop-recovery-key"
+      "rust-desktop-recovery-key",
+      "rust-desktop-first-run",
+      "rust-desktop-disk-encryption",
+      "rust-desktop-updates"
     ]);
     expect(rustMap.settings.map((entry) => entry.id)).toEqual([
       "rust-module-account-switch",
       "rust-module-server-controls",
       "rust-module-settings-cog",
       "rust-desktop-settings",
+      "rust-server-updates",
       "rust-backups",
       "rust-network-sharing"
     ]);

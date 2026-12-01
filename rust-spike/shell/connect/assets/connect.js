@@ -44,32 +44,12 @@ const screens = {
   importing: (window.mossImportScreens || {}).importing,
   "docker-import-result": (window.mossImportScreens || {}).result,
   "docker-import-done": (window.mossImportScreens || {}).done,
-  "first-run": () => [
-    heading("Where does your Moss live?"),
-    el(
-      "div",
-      { class: "connect-choices" },
-      el(
-        "button",
-        { class: "connect-choice", type: "button", onclick: () => post({ do: "this-computer" }) },
-        el("strong", {}, "This computer"),
-        muted("Keep your Moss here.")
-      ),
-      el(
-        "button",
-        { class: "connect-choice", type: "button", onclick: () => post({ do: "another" }) },
-        el("strong", {}, "Another computer"),
-        muted("Connect to a Moss you already run.")
-      ),
-      el(
-        "button",
-        { class: "connect-choice", type: "button", onclick: () => post({ do: "docker-import" }) },
-        el("strong", {}, "Move from Docker"),
-        muted("Bring an export from your Docker Moss.")
-      )
-    )
-  ],
-
+  "first-run": (window.mossAppScreens || {}).firstRun,
+  disk: (window.mossAppScreens || {}).disk,
+  "update-ready": (window.mossAppScreens || {}).updateReady,
+  updating: (window.mossAppScreens || {}).updating,
+  "update-failed": (window.mossAppScreens || {}).updateFailed,
+  "update-status": (window.mossAppScreens || {}).updateStatus,
   add: (s) => {
     const input = el("input", {
       class: "jds-input",
@@ -189,37 +169,7 @@ const screens = {
 
   stopping: (s) => [heading(s.name), muted("Stopping…")],
 
-  desktop: (s) => [
-    back("Servers", { do: "servers" }),
-    heading("Desktop settings"),
-    muted(
-      s.tray
-        ? "Closing the window keeps Moss in the tray. Click its icon to open Moss again."
-        : "The tray is unavailable. Closing the window quits the app; servers keep running."
-    ),
-    s.error ? el("p", { class: "connect-error", role: "alert" }, s.error) : "",
-    s.supported
-      ? el(
-          "div",
-          { class: "connect-actions" },
-          button(s.login ? "Turn off start at login" : "Start Moss at login", "secondary", () =>
-            post({ do: "login", enabled: !s.login })
-          ),
-          button(
-            s.notifications ? "Turn off notifications" : "Allow desktop notifications",
-            "secondary",
-            () => post({ do: "notifications", enabled: !s.notifications })
-          ),
-          s.notifications
-            ? button("Send test notification", "secondary", () => post({ do: "test-notification" }))
-            : ""
-        )
-      : muted("Desktop integration is unavailable on this system."),
-    muted(
-      "Notifications report server connections and stops. While connected, new reminders and chat replies appear when the server page is in the background. Notification text stays in Moss."
-    ),
-    button("Quit app", "quiet", () => post({ do: "quit" }))
-  ],
+  desktop: (window.mossAppScreens || {}).desktop,
 
   "recovery-key": (s) => {
     if (s.loading) return [heading("Your recovery key"), muted("Making your key…")];
@@ -341,48 +291,7 @@ const screens = {
     )
   ],
 
-  servers: (s) => [
-    heading("Servers"),
-    el(
-      "ul",
-      { class: "connect-servers" },
-      ...s.servers.map((server) =>
-        el(
-          "li",
-          { class: "connect-server" },
-          el("div", {}, el("p", {}, el("strong", {}, server.name)), muted(server.detail)),
-          el(
-            "div",
-            { class: "connect-actions" },
-            el(
-              "span",
-              {
-                class: `jds-indicator jds-indicator--${["Running", "Reachable"].includes(server.state) ? "ready" : "idle"}`
-              },
-              el("span", { class: "jds-indicator__dot" }),
-              el("span", {}, server.state)
-            ),
-            server.removable
-              ? button("Remove", "quiet", () => post({ do: "remove", id: server.id }))
-              : "",
-            server.local && server.state === "Stopped"
-              ? button("Start", "secondary", () => post({ do: "start", id: server.id }))
-              : button("Open", "primary", () => post({ do: "open", id: server.id })),
-            server.stoppable
-              ? button("Stop", "secondary", () => post({ do: "stop", id: server.id }))
-              : ""
-          )
-        )
-      )
-    ),
-    el(
-      "div",
-      { class: "connect-actions" },
-      button("New server here", "secondary", () => post({ do: "new-server" })),
-      button("Add another computer", "primary", () => post({ do: "another" })),
-      button("Desktop settings", "secondary", () => post({ do: "desktop" }))
-    )
-  ]
+  servers: (window.mossAppScreens || {}).servers
 };
 
 window.moss = {

@@ -210,6 +210,7 @@ fn popup_action(window: Handle) -> Option<Action> {
             (1, "Open Moss", true),
             (2, label, false),
             (3, "Stop server", running),
+            (6, "Check for updates", true),
             (4, "Desktop settings", true),
             (5, "Quit app", true),
         ] {
@@ -244,6 +245,7 @@ fn popup_action(window: Handle) -> Option<Action> {
             1 => Some(Action::Reveal),
             3 if running => Some(Action::Stop),
             4 => Some(Action::Settings),
+            6 => Some(Action::CheckUpdates),
             5 => Some(Action::Quit),
             _ => None,
         }

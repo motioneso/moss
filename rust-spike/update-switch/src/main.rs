@@ -370,16 +370,68 @@ fn apply(plan: Apply) -> Result<()> {
         }
     }
 }
+/// Prints `{"version":"..."}` for the signed release the feed offers. Nothing is stopped,
+/// downloaded or switched. Failures print one fixed code.
+fn check(plan: Apply) -> Result<()> {
+    check_inner(plan).map_err(|error| match error.to_string().as_str() {
+        known @ ("app_update_verify_failed" | "app_update_busy") => {
+            anyhow::anyhow!(known.to_owned())
+        }
+        _ => anyhow::anyhow!("app_update_check_failed"),
+    })
+}
+fn check_inner(plan: Apply) -> Result<()> {
+    let programs = plan.programs.canonicalize()?;
+    let Some(_update) = try_lock(&programs.join("update.lock"))? else {
+        anyhow::bail!("app_update_busy");
+    };
+    let client = Client {
+        key_id: plan.key_id,
+        public_key: fs::read_to_string(&plan.public_key)
+            .map_err(|_| anyhow::anyhow!("app_update_check_failed"))?
+            .trim()
+            .into(),
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        schema: 0,
+    };
+    let http = download::http(plan.feed_ca.as_deref())
+        .map_err(|_| anyhow::anyhow!("app_update_check_failed"))?;
+    let artifact = download::latest(
+        &http,
+        &plan.feed,
+        &client,
+        &programs.join("update-seen.json"),
+    )
+    .map_err(|error| {
+        let text = format!("{error:#}");
+        // Signature, key and serial refusals are verification failures; the rest is the network.
+        if text.contains("signing key")
+            || text.contains("signature")
+            || text.contains("serial")
+            || text.contains("trust")
+            || text.contains("expired")
+        {
+            anyhow::anyhow!("app_update_verify_failed")
+        } else {
+            anyhow::anyhow!("app_update_check_failed")
+        }
+    })?;
+    println!("{}", json!({"version":artifact.version}));
+    Ok(())
+}
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let done = (|| -> Result<()> {
         bundled_db::procs::protect_from_crash_dumps()?;
         ensure!(
             args.len() == 2,
-            "Use moss-update apply PLAN_JSON or recover PROGRAMS"
+            "Use moss-update apply or check PLAN_JSON, or recover PROGRAMS"
         );
         if args[0] == "recover" {
             recovery::recover(Path::new(&args[1]))
+        } else if args[0] == "check" {
+            check(serde_json::from_slice(&fs::read(&args[1])?)?)
         } else {
             ensure!(args[0] == "apply", "Unknown update command");
             let plan = serde_json::from_slice(&fs::read(&args[1])?)?;
@@ -392,6 +444,8 @@ fn main() {
         let code = match text.as_str() {
             "app_update_failed_rolled_back" => "app_update_failed_rolled_back",
             "app_update_verify_failed" => "app_update_verify_failed",
+            "app_update_check_failed" => "app_update_check_failed",
+            "app_update_busy" => "app_update_busy",
             _ => "app_update_recovery_needed",
         };
         eprintln!("{code}: Keep the update journal and both copies.");
