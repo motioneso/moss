@@ -60,13 +60,13 @@ describe("app-map integrity and truthfulness", () => {
   };
   const rustRoutes = new Set(
     [
-      ...["../../rust-spike/network/src/web.rs", "../../rust-spike/shell/app/src/main.rs"].flatMap(
-        (file) => [
-          ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(
-            /\.route\(\s*"([^" ]+)"/g
-          )
-        ]
-      )
+      ...[
+        "../../rust-spike/network/src/web.rs",
+        "../../rust-spike/shell/app/src/main.rs",
+        "../../rust-spike/shell/app/src/backups.rs"
+      ].flatMap((file) => [
+        ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\.route\(\s*"([^" ]+)"/g)
+      ])
     ]
       .map((match) => match[1])
       // The shell serves Today at "/" through its fallback, not a declared route.
@@ -87,6 +87,7 @@ describe("app-map integrity and truthfulness", () => {
       "../../rust-spike/shell/app/src/main.rs",
       "../../rust-spike/shell/connect/src/reach.rs",
       "../../rust-spike/backup/src/restore.rs",
+      "../../rust-spike/shell/app/src/backups.rs",
       "../../rust-spike/shell/connect/src/docker_import.rs",
       "../../rust-spike/shell/connect/src/main.rs",
       "../../rust-spike/backup/src/bin/moss-docker-export.rs",
@@ -143,6 +144,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-module-server-controls",
       "rust-module-settings-cog",
       "rust-desktop-settings",
+      "rust-backups",
       "rust-network-sharing"
     ]);
     for (const entry of [...rustMap.screens, ...rustMap.settings, ...rustMap.remediations]) {

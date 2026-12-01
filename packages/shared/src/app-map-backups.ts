@@ -1,0 +1,54 @@
+import type {
+  CoreAppErrorDeclaration,
+  CoreAppRemediationDeclaration,
+  CoreAppSurfaceDeclaration
+} from "./app-map-core.js";
+
+export const BACKUP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
+  {
+    id: "rust-backups",
+    runtime: "rust",
+    label: "Backups",
+    description:
+      "Administrators open Backups to make an encrypted backup, verify it with a restore drill, pin or unpin it, and restore a selected backup with recovery words. The list shows newest first, sizes and Not verified, Verified, Verify failed and Pinned states. Settings select the server's backups folder and a daily schedule at 03:00, 23:00 or Off on the server computer's clock, keeping seven daily and four weekly copies. A failed scheduled backup remains visible after reopening this page, with the locked-store or folder remedy. Restore checks a new copy, stops the old server and switches copies; the previous data is retained. Retry dismisses a failed restore result; Open Moss dismisses a completed one. A new manual backup also clears the previous restore result. This page shows backup metadata only. Recovery words are entered for restore and are never displayed here; the Recovery key row says Desktop app only.",
+    path: "/settings/backups",
+    scope: "admin"
+  }
+];
+
+export const BACKUP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  {
+    code: "app_backup_verify_failed",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-backups-retry",
+    description:
+      "The restore drill failed. The backup shows Verify failed and cannot be restored from the list until verification succeeds."
+  },
+  {
+    code: "app_backup_unavailable",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-backups-retry",
+    description:
+      "The backups folder is not reachable. Retry or choose a new folder. An unavailable selected folder is never recreated as an empty backup store; an explicit replacement leaves the old archives untouched and starts an empty store in the chosen folder."
+  },
+  {
+    code: "app_backup_busy",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-backups-retry",
+    description: "Another backup operation is still running. Wait for it to finish, then retry."
+  }
+];
+
+export const BACKUP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-backups-retry",
+    runtime: "rust",
+    path: "/settings/backups",
+    scope: "admin",
+    description:
+      "Retry reading the backups, change to a reachable folder on the server computer, or unlock its key store. For a failed verify, choose another verified copy or make and verify a new backup."
+  }
+];

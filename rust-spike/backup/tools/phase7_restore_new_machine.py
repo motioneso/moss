@@ -34,7 +34,7 @@ def build():
     cargo = ["cargo", "+1.95.0", "build", "--locked"]
     command([*cargo, "--manifest-path", REPO / "rust-spike/Cargo.toml", "-p", "moss-backup", "-p", "bundled-db", "-p", "keystore", "--bins"])
     command([*cargo, "--manifest-path", REPO / "rust-spike/network/Cargo.toml", "--bin", "moss-network"])
-    command([*cargo, "--manifest-path", REPO / "rust-spike/shell/Cargo.toml", "-p", "moss-app", "--bins", "--example", "restore-dev", "-p", "moss-server"])
+    command([*cargo, "--manifest-path", REPO / "rust-spike/shell/Cargo.toml", "-p", "moss-app", "--bins", "--example", "restore-dev", "-p", "moss-server", "-p", "moss-launcher"])
     command([*cargo, "--manifest-path", REPO / "rust-spike/shell/Cargo.toml", "-p", "moss-shell-ui", "--target", "wasm32-unknown-unknown"])
     command([*cargo, "--manifest-path", REPO / "rust-spike/ui/bindgen/Cargo.toml"])
     target = Path(os.environ["CARGO_TARGET_DIR"])
