@@ -29,6 +29,12 @@ Edge builds include the stable history below plus the user-facing changes alread
 the current edge image. This section is intentionally build-bundled so it never advertises a
 feature that is not present in the image you are running.
 
+### 2026-11-30
+
+#### Added
+
+- **Move from Docker in the desktop app.** The desktop app can now move a Docker Moss to this computer, with a checked report before anything starts. [PR #4526](https://github.com/motioneso/moss/pull/4526)
+
 ### 2026-11-27
 
 #### Fixed
