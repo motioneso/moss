@@ -2,9 +2,9 @@
 
 Implements part 9 on parts 1–8d. Signed-in members request a module from a configured signed source, read their own request status, and get the same saved request on repeat submission or restart. Administrators see configuration metadata and approve with their own existing digest-bound review; installation still uses part 1's executor. A failed install can be retried with a fresh review; active and completed request bindings cannot be replaced. No screens are added.
 
-## Notification limitation
+## Admin notices
 
-Automatic admin notices are **unsupported**, as explicitly allowed by the brief when the existing service cannot target admins. Both the Rust guest `notifications.rs` handler and the TypeScript notification repository select the triggering actor as recipient. Policies in applied migrations `0029_fix_notifications_insert_policy.sql` and `0071_notifications_worker_insert_grant.sql` require the recipient to be the actor. The new runner confirms a cross-recipient insert from the actual app role fails with SQLSTATE 42501. The response reports `notice: "unsupported"` and a plain reason; administrators can list request metadata. No impersonation, new channel, notification RLS changes or claim of notice delivery is included.
+Delivered in JS-424. When a member files a request, the server posts one notification per active administrator into the existing notification table, keyed by the request so retries and restarts add none. A new narrow insert policy (`notifications_insert_install_request`) allows exactly that: the actor is a non-admin who owns the request, the recipient is an active administrator, and the module and key match. Every other recipient-only rule is unchanged. The text names the module and the requester's display name only and links to the Modules settings screen. An administrator's own request notifies nobody.
 
 ## Commands
 

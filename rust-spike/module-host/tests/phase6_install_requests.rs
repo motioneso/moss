@@ -280,10 +280,7 @@ fn phase6_install_requests() {
     assert_eq!(reply.0, 200, "member request must succeed: {}", reply.1);
     assert_eq!(reply.1["status"], "pending");
     assert_eq!(reply.1["ownerAccountId"], member.to_string());
-    assert_eq!(
-        reply.1["notice"], "unsupported",
-        "never pretend a notice was sent"
-    );
+    assert_eq!(reply.1["notice"], "sent", "admins were notified");
     let id = reply.1["id"].as_str().unwrap().to_string();
     let path = format!("/api/modules/requests/{id}");
     assert_eq!(
@@ -309,6 +306,32 @@ fn phase6_install_requests() {
     );
     assert_eq!(other.0, 200);
     assert_ne!(other.1["id"], id);
+    // One notice per request reaches the admin; it names the module and requester only.
+    let admin_feed = api(Method::GET, "/api/desktop/notices", None, Some(&cookie));
+    assert_eq!(admin_feed.0, 200, "{}", admin_feed.1);
+    let mut bodies: Vec<String> = admin_feed.1["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            assert_eq!(n["title"], "Module install request");
+            assert_eq!(n["href"], "/settings/modules", "links to the pending requests screen");
+            n["body"].as_str().unwrap().to_string()
+        })
+        .collect();
+    bodies.sort();
+    assert_eq!(
+        bodies,
+        [
+            "Other member asked to install sample.counter",
+            "Registry member asked to install sample.counter"
+        ],
+        "one notice per request, no private content"
+    );
+    for requester in [&member_cookie, &second_cookie] {
+        let own = api(Method::GET, "/api/desktop/notices", None, Some(requester));
+        assert_eq!(own.1["events"], json!([]), "requesters get no notice");
+    }
     let own_list = api(
         Method::GET,
         "/api/modules/requests",
@@ -353,7 +376,7 @@ fn phase6_install_requests() {
         out.1["events"].clone()
     };
     let before_notices = notices();
-    // Verify why fan-out cannot use the existing app-runtime notification contract.
+    // The new policy is narrow: other cross-recipient inserts are still refused.
     member_rt.block_on(async {
         let database = safety_core::db::Database::connect(&app_url, 1, safety_core::db::RuntimeRole::App).await.unwrap();
         let access = access_context::AccessContext::new(member, "notification-recipient-probe");
@@ -361,6 +384,9 @@ fn phase6_install_requests() {
         let owner: uuid::Uuid = member_db.query_one("SELECT id FROM app.users WHERE email='bootstrap-owner@example.test'", &[]).await.unwrap().get(0);
         let error = cx.db().execute("INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title) VALUES($1,$2,$3,'Install request recipient probe')", &[&uuid::Uuid::new_v4(), &member, &owner]).await.unwrap_err();
         assert_eq!(error.code().map(|c| c.code()), Some("42501"), "recipient-only notification policy");
+        let request: String = member_db.query_one("SELECT id::text FROM moss_modules.install_requests WHERE owner_account_id=$1", &[&member]).await.unwrap().get(0);
+        let error = cx.db().execute("INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,module_id,event_key) VALUES($1,$2,$3,'Install request probe','moss-install-requests',$4)", &[&uuid::Uuid::new_v4(), &member, &second, &request]).await.unwrap_err();
+        assert_eq!(error.code().map(|c| c.code()), Some("42501"), "a non-admin cannot receive the install notice");
     });
     std::thread::scope(|threads| {
         let handles: Vec<_> = (0..4)
@@ -401,9 +427,9 @@ fn phase6_install_requests() {
     assert_eq!(
         notices(),
         before_notices,
-        "unsupported notices remain absent after duplicates and restart"
+        "no duplicate notice after duplicate submissions and restart"
     );
-    println!("request submission, ownership, duplicate/restart persistence: passed; admin notice delivery unsupported (recipient-only policy 42501)");
+    println!("request submission, ownership, duplicate/restart persistence: passed; one admin notice per request, none for requesters, no duplicate on retry or restart");
     let review = api(
         Method::POST,
         "/api/modules/review",
@@ -612,5 +638,10 @@ fn phase6_install_requests() {
     assert_eq!(duplicate.1["id"], id);
     assert_eq!(duplicate.1["status"], "succeeded");
     assert_eq!(notices(), before_notices);
+    // An administrator's own request files no notice.
+    let own = api(Method::POST, "/api/modules/requests", Some(json!({"module":"sample.counter","source":"sample-registry"})), Some(&cookie));
+    assert_eq!(own.0, 200, "{}", own.1);
+    assert_eq!(own.1["notice"], "none", "no notice for an admin's own request");
+    assert_eq!(notices(), before_notices, "admin's own request notifies nobody");
     println!("admin reviewed approval, stale-byte refusal, fresh-review retry and real module route: passed");
 }
