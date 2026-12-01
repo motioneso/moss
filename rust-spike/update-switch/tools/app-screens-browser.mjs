@@ -150,8 +150,15 @@ const cases = {
       await page.getByText(config.versions.old, { exact: false }).first().waitFor();
       const automatic = page.getByLabel("Update automatically");
       assert.equal(await automatic.isChecked(), false, "automatic updates start off");
-      await automatic.check({ force: true });
-      await page.getByLabel("Update automatically").waitFor();
+      // The real input is visually hidden; a person clicks the switch itself.
+      await page.locator(".jds-switch__track").click();
+      await page
+        .locator('input[aria-label="Update automatically"]:checked')
+        .waitFor({ state: "attached" });
+      // Leave and come back: the choice comes from the app, not from the page.
+      await button(page, "Servers").click();
+      await button(page, "Desktop settings").click();
+      await heading(page, "Desktop settings").waitFor();
       assert.equal(
         await page.getByLabel("Update automatically").isChecked(),
         true,

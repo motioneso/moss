@@ -166,11 +166,14 @@ class AppScreens(Rollback):
     def run(self):
         self.prepare()
         chosen = CASES if self.args.case == 'all' else [self.args.case]
+        broken = []
         for case in chosen:
-            if case == 'failed':
-                self.run_failed()
-            else:
-                self.run_case(case)
+            # Every case runs even after one fails, so a single CI run shows all of them.
+            try:
+                self.run_failed() if case == 'failed' else self.run_case(case)
+            except AssertionError:
+                broken.append(case)
+        expect(not broken, 'every browser case passed' + (' (failed: ' + ', '.join(broken) + ')' if broken else ''))
 
 
 def main():
