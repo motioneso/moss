@@ -11,11 +11,13 @@ let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const config = JSON.parse(input);
 const browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
+const pages = [];
 const sizes = { desktop: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } };
 
 async function open(origin, size = "desktop") {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: sizes[size] });
   const page = await context.newPage();
+  pages.push(page);
   page.setDefaultTimeout(180_000);
   await mkdir(config.proof, { recursive: true });
   page.shot = (name) => page.screenshot({ path: path.join(config.proof, `${size}-${name}.png`) });
@@ -23,6 +25,7 @@ async function open(origin, size = "desktop") {
   return page;
 }
 const heading = (page, name) => page.getByRole("heading", { name, exact: true });
+const back = (page, name) => page.getByRole("button", { name: `← ${name}`, exact: true });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trace = async () => readFile(config.trace, "utf8").catch(() => "");
 
@@ -156,7 +159,7 @@ const cases = {
         .locator('input[aria-label="Update automatically"]:checked')
         .waitFor({ state: "attached" });
       // Leave and come back: the choice comes from the app, not from the page.
-      await button(page, "Servers").click();
+      await back(page, "Servers").click();
       await button(page, "Desktop settings").click();
       await heading(page, "Desktop settings").waitFor();
       assert.equal(
@@ -166,6 +169,11 @@ const cases = {
       );
       await page.shot("desktop-settings");
       await noOverlap(page, `desktop settings ${size}`);
+      // The app keeps this choice until it quits; later cases need it off.
+      await page.locator(".jds-switch__track").click();
+      await page
+        .locator('input[aria-label="Update automatically"]:not(:checked)')
+        .waitFor({ state: "attached" });
       await page.context().close();
     }
   },
@@ -253,7 +261,7 @@ const cases = {
     await page.getByText("app_update_failed_rolled_back", { exact: true }).waitFor();
     await page.shot("rolled-back");
     await noOverlap(page, "rolled back");
-    await button(page, "Servers").click();
+    await back(page, "Servers").click();
     await page.getByText("Servers", { exact: true }).first().waitFor();
     assert.match(
       await page.getByLabel("This computer").innerText(),
@@ -297,6 +305,13 @@ try {
   console.log(`app-screens ${config.case} PASS`);
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error).slice(0, 4000));
+  // What the person would have seen when the case stopped.
+  const seen = await pages
+    .at(-1)
+    ?.locator("body")
+    .innerText({ timeout: 5000 })
+    .catch(() => "");
+  console.error(`SCREEN TEXT: ${String(seen).replace(/\s+/g, " ").slice(0, 600)}`);
   process.exitCode = 1;
 } finally {
   await browser.close();

@@ -115,8 +115,18 @@ class AppScreens(Rollback):
         if done.returncode:
             # The driver prints assertion text only; cut it short in case a page echoes a value.
             print(done.stderr[:1500].replace(self.account['password'], '[generated]'), file=sys.stderr, flush=True)
+            self.diagnose_check()
             raise AssertionError(f'browser case {case}')
         expect(True, f'browser case {case} passed')
+
+    def diagnose_check(self):
+        """Runs the updater's check by hand. Its stderr holds fixed public codes only."""
+        plan = self.programs / 'update-plan.json'
+        if not plan.exists():
+            return
+        done = subprocess.run([str(self.programs / 'versions/7.0.0' / ('moss-update' + EXE)), 'check', str(plan)],
+                              capture_output=True, text=True, timeout=120)
+        print('DIAGNOSTIC check exit', done.returncode, 'stdout', done.stdout[:200], 'stderr', done.stderr[:300], flush=True)
 
     def failing_feed(self):
         """Publishes the same release with a migration that fails, the way part 9 does."""
