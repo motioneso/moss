@@ -115,7 +115,7 @@ async fn action(
     let kind = value["do"].as_str().unwrap_or("").to_owned();
     mark(&app, &format!("action {kind}"));
     let state = match kind.as_str() {
-        "first-run" => json!({"screen":"first-run"}),
+        "retry" | "first-run" => json!({"screen":"first-run"}),
         "this-computer" => disk_state(&app),
         "disk-continue" => servers_state(&app),
         "disk-settings" => {
