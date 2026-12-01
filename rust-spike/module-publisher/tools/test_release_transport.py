@@ -117,5 +117,14 @@ class Lookup(unittest.TestCase):
             self.assertEqual(calls[-1][3], "bootstrap-linux-old")
             self.assertEqual(len([c for c in calls if c[1] == "delete-asset"]), 1)
 
+    def test_no_bootstrap_means_no_pruning(self):
+        module = self.load()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "registry"
+            (root / "packages").mkdir(parents=True)
+            calls = []
+            module.publish(root, "o/r", "1", calls.append, existing_names=["bootstrap-linux-old"])
+            self.assertFalse(any(c[1] == "delete-asset" for c in calls))
+
 if __name__ == "__main__":
     unittest.main()

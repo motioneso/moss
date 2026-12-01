@@ -39,10 +39,10 @@ def publish(stage, repository, run_id, run, existing_names=(), bootstrap=None):
     # gh --clobber may briefly remove the old asset during replacement.
     run(["release", "upload", TAG, str(archive), "--repo", repository, "--clobber"])
     # Older stand-in installers are superseded once the new snapshot is live.
-    keep = asset.name if bootstrap is not None else None
-    for name in existing_names:
-        if name.startswith("bootstrap-linux-") and name != keep:
-            run(["release", "delete-asset", TAG, name, "--repo", repository, "--yes"])
+    if bootstrap is not None:
+        for name in existing_names:
+            if name.startswith("bootstrap-linux-") and name != asset.name:
+                run(["release", "delete-asset", TAG, name, "--repo", repository, "--yes"])
 
 def find_release(repository, run=subprocess.run):
     """Return the asset names of the release tagged TAG, or None when none exists.

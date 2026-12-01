@@ -556,7 +556,11 @@ fn a_failed_snapshot_never_resumes_jobs_of_a_blocked_module() {
     let before = *lifecycle.resumes.lock().unwrap();
     let update = f.keys.write(f.registry.path(), "2.0.0", 2, vec![]);
     let catalog = f.refresh(&host);
-    assert!(host.install(&f.a, &catalog, &update, true).is_err());
+    let error = host.install(&f.a, &catalog, &update, true).unwrap_err();
+    assert!(
+        error.to_string().contains("snapshot unavailable"),
+        "{error}"
+    );
     assert_eq!(
         *lifecycle.resumes.lock().unwrap(),
         before,
