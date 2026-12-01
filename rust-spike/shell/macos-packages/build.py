@@ -92,7 +92,6 @@ def layout(root, staged, version):
     # beside this one without replacing the launcher.
     shutil.copy2(staged / "moss-launcher", macos / "Moss")
     (macos / "Moss").chmod(0o755)
-    shutil.copy2(staged / "moss-launcher", macos / "moss-launcher")
     (macos / "current").write_text(version + "\n")
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump(info_plist(version), stream)
@@ -132,9 +131,12 @@ def sign(app):
     if sys.platform != "darwin":
         raise ValueError("Ad-hoc signing needs macOS codesign")
     files = macho_files(app)
-    libraries = [f for f in files if "/bin/" not in f"/{f.relative_to(app).as_posix()}/"
-                 and f.name != "Moss"]
-    binaries = [f for f in files if f not in libraries]
+    main_program = app / "Contents/MacOS/Moss"
+    # The bundle signing below signs the main program. Signing it on its own
+    # fails because codesign treats it as the bundle's executable.
+    nested = [f for f in files if f != main_program]
+    libraries = [f for f in nested if "/bin/" not in f"/{f.relative_to(app).as_posix()}/"]
+    binaries = [f for f in nested if f not in libraries]
     with tempfile.TemporaryDirectory(prefix="moss-mac-sign-") as temporary:
         entitlements = Path(temporary) / "db-entitlements.plist"
         entitlements.write_text(DB_ENTITLEMENTS)
@@ -144,11 +146,16 @@ def sign(app):
             if is_database_program(app, file):
                 command += ["--entitlements", str(entitlements)]
             command.append(str(file))
-            subprocess.run(command, check=True, capture_output=True, text=True)
-    subprocess.run(["codesign", "--force", "--options", "runtime", "--timestamp=none",
-                    "--sign", "-", str(app)], check=True, capture_output=True, text=True)
-    subprocess.run(["codesign", "--verify", "--strict", "--deep", str(app)],
-                   check=True, capture_output=True, text=True)
+            signed = subprocess.run(command, capture_output=True, text=True)
+            if signed.returncode != 0:
+                raise ValueError(
+                    f"Signing failed for {file.name}: {signed.stderr.strip()}")
+    for command in (["codesign", "--force", "--options", "runtime", "--timestamp=none",
+                     "--sign", "-", str(app)],
+                    ["codesign", "--verify", "--strict", "--deep", str(app)]):
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise ValueError(f"Signing the bundle failed: {result.stderr.strip()}")
 
 
 def dmg(app, out, version):
