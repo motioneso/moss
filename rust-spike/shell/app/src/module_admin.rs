@@ -215,13 +215,6 @@ fn run(
         .collect())
 }
 
-/// Opt-in private diagnostics for real-server fixtures; public errors stay generic.
-pub(crate) fn test_diagnostic(label: &str, error: impl std::fmt::Display) {
-    if std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some() {
-        eprintln!("{label}: {error:#}");
-    }
-}
-
 /// Failure line for the host log. The public reply stays generic; this names the cause.
 pub(crate) fn failure_line(label: &str, error: impl std::fmt::Display) -> String {
     format!("{label}: {error:#}")
