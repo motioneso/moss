@@ -220,11 +220,14 @@ approval in this plan before parts 6, 10, 11 and 16c start.
 
 ### Linux installer firewalld contract (part 13 checklist)
 
-- Before first launch, provision `/etc/firewalld/services/moss-<instance>.xml` and the instance's
-  `firewalld-service.json` receipt. `<instance>` is the folder basename, sanitized to ASCII
-  letters, digits, `-_.`, truncated to 24 characters (the server uses the same rule). Generate
-  one UUID-simple token per instance and preserve it across reinstall and sharing toggles.
-  The receipt is `{"service":"moss-<instance>","token":"<token>","port":<instance-port>,"zone":"<zone>"}`.
+- Before first launch, provision `/etc/firewalld/services/moss-<uid>-<instance>.xml` and the
+  instance's `firewalld-service.json` receipt. `<uid>` is the numeric account id that owns the
+  instance folder, so each account's first server (always `default`) gets its own definition.
+  `<instance>` is the folder basename, sanitized to ASCII letters, digits, `-_.`, truncated to
+  24 characters (the server uses the same rule and reads `<uid>` from the folder owner).
+  Generate one UUID-simple token per instance and preserve it across reinstall and sharing
+  toggles. The receipt is
+  `{"service":"moss-<uid>-<instance>","token":"<token>","port":<instance-port>,"zone":"<zone>"}`.
   Capture the zone with an authorized `firewall-cmd --get-default-zone` during installation.
   Runtime uses that recorded zone; it never asks for authorization just to discover a zone.
   Use the configured server TCP port in both places; a changed port requires installer
@@ -234,14 +237,16 @@ approval in this plan before parts 6, 10, 11 and 16c start.
   ```xml
   <?xml version="1.0" encoding="utf-8"?>
   <service>
-    <short>moss-INSTANCE</short>
+    <short>moss-UID-INSTANCE</short>
     <description>TOKEN</description>
     <port port="PORT" protocol="tcp"/>
   </service>
   ```
 
 - Package installation loads the definition with one install-time firewalld reload, following
-  distro package practice. Do not assign the service to a zone at install time. Protect foreign
+  distro package practice. Reinstall restores every retained instance from the root-owned
+  install record in the package's own install step, with that one reload; launch never asks
+  for authorization. An instance it cannot restore opens normally with sharing unavailable. Do not assign the service to a zone at install time. Protect foreign
   definitions: never overwrite a file whose marker does not match the instance receipt.
   Runtime only adds/removes this already-loaded service in the recorded zone (permanent and
   runtime assignments), never reloads and never edits/removes the service definition. Off
@@ -264,6 +269,12 @@ approval in this plan before parts 6, 10, 11 and 16c start.
   only adds/removes the loaded service in its zone; a missing runtime service fails closed with
   the reinstall/restart-firewall remedy. Contract and part 13 checklist are above. No separate
   runtime-preservation design is authorized.
+
+- 2026-11-30, coordinator ruling for JS-443: the firewalld service name carries the owning
+  account id (`moss-<uid>-<instance>`) in both the package helper and the server, because a
+  second account's `default` server otherwise collides with the first. Reinstall restores
+  retained instances at package install from the root record; startup never prompts, and a
+  setup failure at startup leaves that instance pending without blocking Moss.
 
 - 2026-11-26, coordinator ruling for JS-435: never prompt for authorization at startup. If a
   live firewall-marker check needs root or cannot succeed silently, listen on loopback only and

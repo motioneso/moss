@@ -37,6 +37,13 @@ function stopRetry() {
 }
 
 const screens = {
+  restore: window.mossRestoreScreens.restore,
+  restoring: window.mossRestoreScreens.restoring,
+  "restore-done": window.mossRestoreScreens.done,
+  "docker-import": (window.mossImportScreens || {}).import,
+  importing: (window.mossImportScreens || {}).importing,
+  "docker-import-result": (window.mossImportScreens || {}).result,
+  "docker-import-done": (window.mossImportScreens || {}).done,
   "first-run": () => [
     heading("Where does your Moss live?"),
     el(
@@ -53,6 +60,12 @@ const screens = {
         { class: "connect-choice", type: "button", onclick: () => post({ do: "another" }) },
         el("strong", {}, "Another computer"),
         muted("Connect to a Moss you already run.")
+      ),
+      el(
+        "button",
+        { class: "connect-choice", type: "button", onclick: () => post({ do: "docker-import" }) },
+        el("strong", {}, "Move from Docker"),
+        muted("Bring an export from your Docker Moss.")
       )
     )
   ],

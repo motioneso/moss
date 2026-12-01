@@ -1,4 +1,7 @@
 use super::*;
+use moss_app::ports::reserve;
+
+const FIRST_PORT: u16 = 7420;
 
 /// A store whose folders exist and are private, whatever the shell's umask is.
 fn store_in(dir: &Path) -> Store {
@@ -92,7 +95,7 @@ fn ports_already_given_to_an_instance_are_skipped() {
     }
     .write(&one.join(NETWORK_FILE))
     .unwrap();
-    let (port, _reservation) = free_port(&store).unwrap();
+    let (port, _reservation) = reserve(&store.servers_dir()).unwrap();
     assert!(port > FIRST_PORT);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -101,8 +104,8 @@ fn ports_already_given_to_an_instance_are_skipped() {
 fn concurrent_setups_reserve_different_ports() {
     let dir = scratch();
     let store = store_in(&dir);
-    let (first, _first_reservation) = free_port(&store).unwrap();
-    let (second, _second_reservation) = free_port(&store).unwrap();
+    let (first, _first_reservation) = reserve(&store.servers_dir()).unwrap();
+    let (second, _second_reservation) = reserve(&store.servers_dir()).unwrap();
     assert_ne!(first, second, "unfinished setups must not share a port");
     let _ = std::fs::remove_dir_all(dir);
 }

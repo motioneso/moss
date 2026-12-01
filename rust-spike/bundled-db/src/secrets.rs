@@ -51,6 +51,23 @@ fn create(layout: &Layout, role: &str) -> io::Result<Secret> {
     Ok(Secret(value))
 }
 
+/// Replace a restore drill's throwaway superuser password with the instance's saved one.
+pub fn set_superuser_password(
+    client: &mut postgres::Client,
+    password: &Secret,
+) -> Result<(), String> {
+    let verifier = postgres_protocol::password::scram_sha_256(password.expose().as_bytes());
+    if verifier.contains('\'') {
+        return Err("unexpected character in a password verifier".into());
+    }
+    client
+        .batch_execute(&format!(
+            "ALTER ROLE {} PASSWORD '{verifier}'",
+            crate::SUPERUSER
+        ))
+        .map_err(|_| "cannot apply saved superuser credential".into())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

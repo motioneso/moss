@@ -8,11 +8,29 @@ import type {
 
 export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
   {
+    id: "rust-desktop-restore",
+    runtime: "rust",
+    label: "Restore a backup on a new computer",
+    description:
+      "Desktop first-run restore entry point, awaiting the first-run chooser in phase 7 part 10. Choose a backup file, inspect its source computer, date, Moss version and accounts, see the new destination, enter the recovery words and Restore. Every archive chunk is checked before staging is created. The database, files and credentials are checked in staging before a new instance is published. Existing instances are retained. Restored master keys use this computer's OS key store. Sign in with the restored account afterwards. This entry point has no backups list and does not provide the Settings Backups restore dialog.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
+  {
+    id: "rust-docker-import",
+    runtime: "rust",
+    label: "Move from Docker",
+    description:
+      "Desktop first-run Docker import. Choose an export file, enter the export key words, then Check export shows where it came from, its accounts, size, modules not yet ported and filename collisions before anything is written. Move copies into a new fenced Moss beside the existing ones and ends in a reconciliation report that shows whether data, files and keys match. Nothing starts until the owner presses Activate this Moss, which checks the Docker source is still stopped and starts exactly one Moss. Wrong words, a damaged export and an export that needs a newer Moss each show a plain reason and leave nothing half-moved.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
+  {
     id: "rust-desktop-connect",
     runtime: "rust",
     label: "Rust Moss desktop app - choose and connect to a server",
     description:
-      "The Moss desktop app opens the server it used last. On first run it asks This computer or Another computer. This computer sets up its first local server on the spot (a short Setting up screen while the private database and secure address are made) and starts it in the background if it is not running; the server keeps running after the window closes. Another computer takes an HTTPS address from that computer's Sharing screen. Public-authority certificates accepted by the operating system connect without a certificate comparison or pin; each connection checks OS trust. Self-signed certificates show a code and are saved only after It matches is pressed. Existing pins stay pinned: a saved pinned server whose certificate later changes shows the new code to compare again. Each saved server has its own sign-in. The Servers list (also at moss-app://servers) shows each server as Running, Stopped, Reachable or Can't reach, with Open, Start for a stopped local server, Stop (asks for confirmation before disconnecting people and stopping a local server and its database), Remove (other computers) and New server here, which asks for a name and makes another local server. Inside any server, the account menu at the bottom of the side bar has Switch server, which returns to this list. When a server cannot be reached the app names the reason and tries again with growing waits. The app reaches other computers only when their sharing is on. Each local server has its own sign-in service, independent of the app login entry: a systemd user unit on Linux, LaunchAgent on macOS or separate per-instance login item on Windows. Stop disables that service and keeps it down across app restarts and sign-ins until Start. On macOS Stop also removes its login file and is safe to repeat. On Linux a server gets at most three starts before automatic restarts are blocked; reconnecting does not clear that limit. After fixing the reported problem, Start clears the failure so it can try again. A cold start keeps waiting beyond twenty seconds while the service is still starting, with a five-minute readiness ceiling for a hung startup. Each explicit Start refreshes the restart budget. Program versions live side by side apart from data; the launcher selects the current version.",
+      "The Moss desktop app opens the server it used last. On first run it asks This computer or Another computer. This computer sets up its first local server on the spot (a short Setting up screen while the private database and secure address are made) and starts it in the background if it is not running; the server keeps running after the window closes. Another computer takes an HTTPS address from that computer's Sharing screen. Public-authority certificates accepted by the operating system connect without a certificate comparison or pin; each connection checks OS trust. Self-signed certificates show a code and are saved only after It matches is pressed. Existing pins stay pinned: a saved pinned server whose certificate later changes shows the new code to compare again. Each saved server has its own sign-in. The Servers list (also at moss-app://servers) shows each server as Running, Stopped, Reachable or Can't reach, with Open, Start for a stopped local server, Stop (asks for confirmation before disconnecting people and stopping a local server and its database), Remove (other computers) and New server here, which asks for a name and makes another local server. Inside any server, the account menu at the bottom of the side bar has Switch server, which returns to this list. When a server cannot be reached the app names the reason and tries again with growing waits. The app reaches other computers only when their sharing is on. Each local server has its own sign-in service, independent of the app login entry: a systemd user unit on Linux, LaunchAgent on macOS or separate per-instance login item on Windows. Stop disables that service and keeps it down across app restarts and sign-ins until Start. On macOS Stop also removes its login file and is safe to repeat. On Linux a server gets at most three starts before automatic restarts are blocked; reconnecting does not clear that limit. After fixing the reported problem, Start clears the failure so it can try again. A cold start keeps waiting beyond twenty seconds while the service is still starting, with a five-minute readiness ceiling for a hung startup. Each explicit Start refreshes the restart budget. Program versions live side by side apart from data; the launcher selects the current version. Unsigned Linux preview packages seed programs into the owner's home folder without changing an update-selected version. Creating a local server finishes its installer through the system's administrator approval (the graphical prompt is not yet proven on a real desktop); where the system firewall supports it, a sharing rule definition for that account is loaded there without opening a port. If installer approval is refused or setup fails during new-server creation, Moss shows its setup error and tries to remove that unfinished new folder after stopping its database; retry from Create. Reinstalling the package restores retained local servers during installation, with their original public token, and Moss never asks for approval when it opens. A server that could not be restored still opens, but sharing it stays unavailable until the package is reinstalled. Removing the package stops registered local services and removes its programs and login entries while retaining data and keys, including removal after the owner signs out.",
     path: "moss-app://localhost/index.html",
     scope: "user"
   },
@@ -40,6 +58,55 @@ export const DESKTOP_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
 ];
 
 export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  {
+    code: "app_import_wrong_key",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-docker-import",
+    description: "These words do not open this export. Check the export key words and try again."
+  },
+  {
+    code: "app_import_damaged",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-docker-import",
+    description: "This export is damaged. Choose another copy of the export."
+  },
+  {
+    code: "app_import_too_new",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-app-docker-import",
+    description: "This export needs a newer Moss. Update Moss, then check the export again."
+  },
+  {
+    code: "app_backup_wrong_key",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-restore",
+    description: "Those recovery words do not open this backup. Check all 24 words and try again."
+  },
+  {
+    code: "app_backup_damaged",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-restore",
+    description: "The chosen backup is damaged or incomplete. Choose another copy."
+  },
+  {
+    code: "app_restore_destination",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-app-restore",
+    description: "Choose a new destination. An existing instance or key entry is never overwritten."
+  },
+  {
+    code: "app_restore_failed",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-app-restore",
+    description: "Restore could not finish. Check free space and folder permissions and try again."
+  },
   {
     code: "app_firewall_refused",
     runtime: "rust",
@@ -142,6 +209,22 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const DESKTOP_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-app-docker-import",
+    runtime: "rust",
+    description:
+      "For wrong words, check the export key words against the words shown when the export was made. For a damaged export, choose another copy. When the export needs a newer Moss, update Moss first. The move writes a new Moss beside any existing ones and starts nothing until Activate this Moss is pressed.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
+  {
+    id: "rust-app-restore",
+    runtime: "rust",
+    description:
+      "For wrong words, check all 24 words against the recovery sheet for this backup. For a damaged archive, choose another copy. Unlock the computer's key store if requested. Check free space and destination folder permissions before retrying. Existing instances stay available; restore creates a new instance, then asks you to sign in with your restored account.",
+    path: "moss-app://localhost/index.html",
+    scope: "system"
+  },
   {
     id: "rust-app-keystore-retry",
     runtime: "rust",

@@ -1,3 +1,5 @@
+import { RUST_SERVER_ERRORS, RUST_SERVER_REMEDIATIONS } from "./app-map-rust-server.js";
+import { DOCKER_EXPORT_ERRORS, DOCKER_EXPORT_REMEDIATIONS } from "./app-map-docker.js";
 import * as RustModules from "./app-map-rust-modules.js";
 import type { AiModelCapability, AiModelTier } from "./ai-types.js";
 import { RUST_CHAT_REMEDIATIONS } from "./app-map-rust-chat.js";
@@ -92,7 +94,16 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
 export const CORE_APP_FEATURES: readonly (AppMapItem & {
   readonly id: string;
   readonly description: string;
-})[] = [...RustModules.RUST_MODULE_FEATURES];
+})[] = [
+  ...RustModules.RUST_MODULE_FEATURES,
+  {
+    moduleId: "core",
+    id: "rust-docker-import",
+    runtime: "rust",
+    description:
+      "The Docker move backend opens an encrypted move archive, reports source versions, required space, every account, unavailable modules, filename collisions and unportable credentials, and refuses an existing destination. Offline import verifies file hashes and saved credential envelopes, uses native database locale defaults while preserving the source database owner and grants, remaps explicitly classified paths into a new private installation, and keeps consumers stopped. The local owner must review the reconciliation and acknowledge inactive items before activation checks the live source fence and asks the single-instance supervisor to start once. An uncertain start requires reconciliation. The desktop first-run Move from Docker screen drives this backend."
+  }
+];
 
 export const CORE_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
   {
@@ -599,42 +610,9 @@ export const CORE_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
 ];
 
 export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  ...DOCKER_EXPORT_ERRORS,
   ...RustModules.RUST_MODULE_ERRORS,
-  {
-    code: "sign_in_body_timeout",
-    runtime: "rust",
-    class: "transient",
-    remediationRef: "rust-sign-in-retry",
-    description: "Rust Moss stopped waiting for an incomplete sign-in request after three seconds."
-  },
-  {
-    code: "sign_in_body_too_large",
-    runtime: "rust",
-    class: "validation",
-    remediationRef: "rust-sign-in-retry",
-    description: "Rust Moss refused a sign-in body larger than sixteen kilobytes."
-  },
-  {
-    code: "host_refused",
-    runtime: "rust",
-    class: "permission",
-    remediationRef: "rust-trusted-address",
-    description: "Rust Moss refused an address not listed as a trusted HTTPS authority."
-  },
-  {
-    code: "origin_or_sharing_refused",
-    runtime: "rust",
-    class: "permission",
-    remediationRef: "rust-trusted-address",
-    description: "Rust Moss refused a cross-origin request or remote access while sharing is off."
-  },
-  {
-    code: "sign_in_rate_limited",
-    runtime: "rust",
-    class: "transient",
-    remediationRef: "rust-sign-in-wait",
-    description: "Rust Moss reached its sign-in attempt or concurrent password-check limit."
-  },
+  ...RUST_SERVER_ERRORS,
   ...DESKTOP_APP_ERRORS,
   {
     code: "core.page.page_load_failed",
@@ -824,6 +802,7 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  ...DOCKER_EXPORT_REMEDIATIONS,
   {
     id: "rust-sign-in-retry",
     runtime: "rust",
@@ -876,6 +855,7 @@ export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
     path: "/",
     scope: "user"
   },
+  ...RUST_SERVER_REMEDIATIONS,
   {
     id: "core.modules.redo_page_action",
     description: "Do the action again on the module's page and confirm it in the new dialog.",
