@@ -2,6 +2,29 @@ import type { CoreAppErrorDeclaration, CoreAppRemediationDeclaration } from "./a
 
 export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
   {
+    code: "app_update_failed_rolled_back",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-update-rolled-back",
+    description:
+      "The update failed before activation. The previous version is running on its original data."
+  },
+  {
+    code: "app_update_recovery_needed",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-update-recovery",
+    description:
+      "Moss could not safely finish update recovery. Keep both clusters for the owner to decide."
+  },
+  {
+    code: "app_update_verify_failed",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-update-verify",
+    description: "Moss refused an update before changing the active program or data."
+  },
+  {
     code: "sign_in_body_timeout",
     runtime: "rust",
     class: "transient",
@@ -55,6 +78,27 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-update-rolled-back",
+    runtime: "rust",
+    description:
+      "Your previous version is running. Check the update source and available disk space before trying again.",
+    scope: "system"
+  },
+  {
+    id: "rust-update-recovery",
+    runtime: "rust",
+    description:
+      "Keep the update journal, both program versions and both clusters. Ask the server owner to choose recovery; do not restore an older copy over newer changes.",
+    scope: "system"
+  },
+  {
+    id: "rust-update-verify",
+    runtime: "rust",
+    description:
+      "Keep using your current version. Ask the owner to check the trusted update feed and try a compatible verified build.",
+    scope: "system"
+  },
   {
     id: "rust-update-generation",
     description:

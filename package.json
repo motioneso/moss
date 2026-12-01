@@ -6,6 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@10.6.2",
   "scripts": {
+    "test:rust-phase7-update-rollback": "python3 rust-spike/update-switch/tools/phase7_update_rollback.py",
     "test:rust-phase7-linux-packages": "python3 rust-spike/shell/linux-packages/phase7_linux_packages.py",
     "test:rust-phase7-mac-package": "python3 rust-spike/shell/macos-packages/phase7_mac_package.py",
     "test:rust-phase7-update-switch": "python3 rust-spike/update-switch/tools/phase7_update_switch.py",

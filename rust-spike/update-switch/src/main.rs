@@ -1,7 +1,8 @@
-//! Server-only apply command. Failure leaves the journal, both copies and the fence for part 9.
+//! Server-only update transaction and journal-driven recovery.
 mod download;
 mod generation;
 mod journal;
+mod recovery;
 use anyhow::{ensure, Context, Result};
 use bundled_db::{
     cluster::{self, Endpoint},
@@ -42,7 +43,7 @@ fn db(instance: &Path) -> Result<postgres::Client> {
     let password = result(secrets::existing(&layout, SUPERUSER))?;
     result(endpoint.connect(SUPERUSER, &password, APP_DATABASE))
 }
-fn lock(path: &Path) -> Result<fs::File> {
+fn try_lock(path: &Path) -> Result<Option<fs::File>> {
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -51,11 +52,14 @@ fn lock(path: &Path) -> Result<fs::File> {
         options.mode(0o600);
     }
     let file = options.open(path)?;
-    ensure!(
-        portability::file_lock::try_exclusive(&file)?,
-        "Another update or consumer is active"
-    );
-    Ok(file)
+    if portability::file_lock::try_exclusive(&file)? {
+        Ok(Some(file))
+    } else {
+        Ok(None)
+    }
+}
+fn lock(path: &Path) -> Result<fs::File> {
+    try_lock(path)?.context("Another update or consumer is active")
 }
 fn fence_instance(instance: &Path) -> Result<()> {
     journal::write_new(
@@ -80,11 +84,13 @@ fn stop_consumers(instance: &Path) -> Result<(fs::File, fs::File)> {
     }
     let until = Instant::now() + Duration::from_secs(210);
     loop {
-        if !instance.join(moss_network::instance::RUNNING_FILE).exists() {
-            if let Ok(file) = lock(&instance.join("service.lock")) {
-                if let Ok(consumers) = lock(&instance.join(portability::update_fence::CONSUMERS)) {
-                    return Ok((file, consumers));
-                }
+        if let Ok(file) = lock(&instance.join("service.lock")) {
+            if let Ok(consumers) = lock(&instance.join(portability::update_fence::CONSUMERS)) {
+                // A killed server cannot remove its running record. The exclusive consumer
+                // guard, rather than the PID file, proves that it and its writers have exited.
+                journal::remove(&instance.join(moss_network::instance::RUNNING_FILE))?;
+                journal::remove(&instance.join(moss_network::tls::STOP_FILE))?;
+                return Ok((file, consumers));
             }
         }
         ensure!(
@@ -107,14 +113,18 @@ fn require_fence_protocol(install: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn fence_database(instance: &Path) -> Result<()> {
+fn fence_database(instance: &Path, journal: &mut journal::Journal) -> Result<()> {
     let mut client = db(instance)?;
     let roles = client.query(
         "SELECT rolname FROM pg_roles WHERE rolcanlogin AND NOT rolsuper AND rolname !~ '^pg_'",
         &[],
     )?;
-    for role in roles {
-        let name: String = role.get(0);
+    let names: Vec<String> = roles.iter().map(|r| r.get(0)).collect();
+    journal.record(
+        "database-fence-intent",
+        json!({"instance":instance,"loginRoles":names}),
+    )?;
+    for name in names {
         client.batch_execute(&format!(
             "ALTER ROLE {} NOLOGIN",
             moss_backup::quote_ident(&name)
@@ -137,9 +147,11 @@ fn checked(install: &Path, name: &str, args: &[&std::ffi::OsStr]) -> Result<()> 
 }
 fn start_consumers(programs: &Path, instance: &Path, journal_path: &Path) -> Result<()> {
     journal::require_activation(journal_path)?;
-    fs::remove_file(instance.join(portability::update_fence::FILE))?;
-    fs::remove_file(instance.join(moss_launcher::service::STOPPED))?;
-    journal::sync_parent(&instance.join(portability::update_fence::FILE))?;
+    launch_consumers(programs, instance)
+}
+fn launch_consumers(programs: &Path, instance: &Path) -> Result<()> {
+    journal::remove(&instance.join(portability::update_fence::FILE))?;
+    journal::remove(&instance.join(moss_launcher::service::STOPPED))?;
     let mut command =
         Command::new(programs.join(format!("moss-launcher{}", std::env::consts::EXE_SUFFIX)));
     command
@@ -195,10 +207,13 @@ impl Drop for DatabaseCleanup<'_> {
     }
 }
 fn apply(plan: Apply) -> Result<()> {
-    bundled_db::procs::protect_from_crash_dumps()?;
     let programs = plan.programs.canonicalize()?;
     let instance = result(moss_backup::resolve_instance(&plan.instance))?;
     let _update = lock(&programs.join("update.lock"))?;
+    ensure!(
+        !programs.join(recovery::POINTER).exists(),
+        "app_update_recovery_needed"
+    );
     let old = result(moss_launcher::current(&programs))?;
     require_fence_protocol(&old)?;
     let _inventory = portability::installed_instances::freeze(&programs)?;
@@ -231,137 +246,155 @@ fn apply(plan: Apply) -> Result<()> {
     let mut journal = journal::Journal::create(&journal_path)?;
     journal.record(
         "preflight",
-        json!({"instance":instance,"oldProgram":old,"instances":members,"resume":resume}),
+        json!({"instance":instance,"oldProgram":old,"instances":members,"resume":resume,"databaseRunning":members.iter().map(|m| moss_launcher::database::supervisor_running(&old, &m.join("database"))).collect::<Vec<_>>()}),
     )?;
-    for member in &members {
-        result(portability::update_fence::check(member).map_err(|e| e.to_string()))?;
-        if !moss_launcher::database::supervisor_running(&old, &member.join("database")) {
-            cleanup.folders.push(member.clone());
+    recovery::publish(&programs, &journal_path)?;
+    let outcome = (|| -> Result<()> {
+        for member in &members {
+            result(portability::update_fence::check(member).map_err(|e| e.to_string()))?;
+            if !moss_launcher::database::supervisor_running(&old, &member.join("database")) {
+                cleanup.folders.push(member.clone());
+            }
+            journal.record("schema-inspect-intent", json!({"instance":member}))?;
+            moss_launcher::database::ensure_database(&old, member, false)
+                .map_err(|_| anyhow::anyhow!("Cannot inspect an installed database"))?;
+            let schema: i64 = db(member)?.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
+            schemas.push(u64::try_from(schema)?);
+            journal.record(
+                "schema-inspected",
+                json!({"instance":member,"schema":schema}),
+            )?;
         }
-        journal.record("schema-inspect-intent", json!({"instance":member}))?;
-        moss_launcher::database::ensure_database(&old, member, false)
-            .map_err(|_| anyhow::anyhow!("Cannot inspect an installed database"))?;
-        let schema: i64 = db(member)?.query_one("SELECT COALESCE(MAX(substring(version from '^[0-9]+')::bigint),0) FROM app.schema_migrations", &[])?.get(0);
-        schemas.push(u64::try_from(schema)?);
-        journal.record(
-            "schema-inspected",
-            json!({"instance":member,"schema":schema}),
-        )?;
-    }
-    let client = Client {
-        key_id: plan.key_id,
-        public_key: fs::read_to_string(&plan.public_key)?.trim().into(),
-        os: std::env::consts::OS.into(),
-        arch: std::env::consts::ARCH.into(),
-        schema: schemas[0],
-    };
-    let http = download::http(plan.feed_ca.as_deref())?;
-    let artifact = download::fetch(
-        &http,
-        &plan.feed,
-        &client,
-        &programs.join("update-seen.json"),
-        &work.join("build.tar"),
-        &mut journal,
-    )?;
-    ensure!(
-        schemas
-            .iter()
-            .all(|s| (artifact.schema_min..=artifact.schema_max).contains(s)),
-        "Build is incompatible with another local server's schema"
-    );
-    ensure!(
-        !artifact.version.is_empty()
-            && artifact.version.len() <= 100
-            && artifact.version != "."
-            && artifact.version != ".."
-            && artifact
-                .version
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b)),
-        "Invalid update version"
-    );
-    let next = programs.join("versions").join(&artifact.version);
-    journal.record("unpack-intent", json!({"newProgram":next}))?;
-    download::unpack(&work.join("build.tar"), &next, &artifact)?;
-    require_fence_protocol(&next)?;
-    journal.record("verified", json!({"newProgram":next,"artifact":artifact}))?;
-    let members: Vec<_> = members
-        .into_iter()
-        .zip(resume)
-        .enumerate()
-        .map(|(index, (instance, resume))| {
-            generation::Generation::new(instance, &work, index, resume, &next)
-        })
-        .collect();
-    journal.record("fence-intent", json!({}))?;
-    for member in &members {
-        fence_instance(&member.instance)?;
-    }
-    cleanup.folders = members.iter().map(|g| g.instance.clone()).collect();
-    journal.record("drain-intent", json!({}))?;
-    let mut consumer_locks = Vec::new();
-    for member in &members {
-        consumer_locks.push(stop_consumers(&member.instance)?);
-        member.record(&mut journal, "consumers-stopped")?;
-    }
-    for member in &members {
-        member.prepare(
-            &old,
-            &next,
+        let client = Client {
+            key_id: plan.key_id,
+            public_key: fs::read_to_string(&plan.public_key)?.trim().into(),
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            schema: schemas[0],
+        };
+        let http = download::http(plan.feed_ca.as_deref())?;
+        let artifact = download::fetch(
+            &http,
+            &plan.feed,
+            &client,
+            &programs.join("update-seen.json"),
+            &work.join("build.tar"),
             &mut journal,
-            plan.pause_after_snapshot
-                .as_deref()
-                .filter(|_| member.instance == instance),
         )?;
-    }
-    journal.record("switch-intent", json!({"instances":members.iter().map(|g| &g.instance).collect::<Vec<_>>(),"newProgram":next}))?;
-    // All original and staged folders remain fenced after Windows handles are released.
-    drop(consumer_locks);
-    for member in &members {
-        member.select(&mut journal)?;
-    }
-    let selector = programs.join("current.next");
-    journal::write_new(&selector, artifact.version.as_bytes())?;
-    #[cfg(windows)]
-    keystore::replace_private_file(&selector, &programs.join("current"))?;
-    #[cfg(not(windows))]
-    journal::rename(&selector, &programs.join("current"))?;
-    journal.record("program-selected", json!({}))?;
-    record_activation(&mut journal, &members, &next)?;
+        ensure!(
+            schemas
+                .iter()
+                .all(|s| (artifact.schema_min..=artifact.schema_max).contains(s)),
+            "Build is incompatible with another local server's schema"
+        );
+        ensure!(
+            !artifact.version.is_empty()
+                && artifact.version.len() <= 100
+                && artifact.version != "."
+                && artifact.version != ".."
+                && artifact
+                    .version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b)),
+            "Invalid update version"
+        );
+        let next = programs.join("versions").join(&artifact.version);
+        journal.record("unpack-intent", json!({"newProgram":next}))?;
+        download::unpack(&work.join("build.tar"), &next, &artifact)?;
+        require_fence_protocol(&next)?;
+        journal.record("verified", json!({"newProgram":next,"artifact":artifact}))?;
+        let members: Vec<_> = members
+            .into_iter()
+            .zip(resume)
+            .enumerate()
+            .map(|(index, (instance, resume))| {
+                generation::Generation::new(instance, &work, index, resume, &next)
+            })
+            .collect();
+        journal.record("fence-intent", json!({}))?;
+        for member in &members {
+            fence_instance(&member.instance)?;
+        }
+        cleanup.folders = members.iter().map(|g| g.instance.clone()).collect();
+        journal.record("drain-intent", json!({}))?;
+        let mut consumer_locks = Vec::new();
+        for member in &members {
+            consumer_locks.push(stop_consumers(&member.instance)?);
+            member.record(&mut journal, "consumers-stopped")?;
+        }
+        for member in &members {
+            member.prepare(
+                &old,
+                &next,
+                &mut journal,
+                plan.pause_after_snapshot
+                    .as_deref()
+                    .filter(|_| member.instance == instance),
+            )?;
+        }
+        journal.record("switch-intent", json!({"instances":members.iter().map(|g| &g.instance).collect::<Vec<_>>(),"newProgram":next}))?;
+        // All original and staged folders remain fenced after Windows handles are released.
+        drop(consumer_locks);
+        for member in &members {
+            member.select(&mut journal)?;
+        }
+        journal::select(&programs, &next)?;
+        journal.record("program-selected", json!({}))?;
+        record_activation(&mut journal, &members, &next)?;
+        cleanup.folders.clear();
+        for member in &members {
+            if member.resume {
+                start_consumers(&programs, &member.instance, &journal_path)?;
+            } else {
+                journal::require_activation(&journal_path)?;
+                fs::remove_file(member.instance.join(portability::update_fence::FILE))?;
+                journal::sync_parent(&member.instance.join(portability::update_fence::FILE))?;
+            }
+        }
+        journal.record("consumers-started", json!({}))?;
+        Ok(())
+    })();
     drop(cleanup);
-    for member in &members {
-        if member.resume {
-            start_consumers(&programs, &member.instance, &journal_path)?;
-        } else {
-            journal::require_activation(&journal_path)?;
-            fs::remove_file(member.instance.join(portability::update_fence::FILE))?;
-            journal::sync_parent(&member.instance.join(portability::update_fence::FILE))?;
+    drop(journal);
+    match outcome {
+        Ok(()) => {
+            recovery::clear(&programs)?;
+            println!("{}", json!({"ok":true,"journal":journal_path}));
+            Ok(())
+        }
+        Err(_) => {
+            let code = recovery::recover_locked(&programs, &journal_path)
+                .unwrap_or(recovery::Outcome::RecoveryNeeded)
+                .code();
+            anyhow::bail!(code)
         }
     }
-    journal.record("consumers-started", json!({}))?;
-    println!(
-        "{}",
-        json!({"ok":true,"journal":journal_path,"version":artifact.version})
-    );
-    Ok(())
 }
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let done = (|| -> Result<()> {
+        bundled_db::procs::protect_from_crash_dumps()?;
         ensure!(
-            args.len() == 2 && args[0] == "apply",
-            "Use moss-update apply PLAN_JSON"
+            args.len() == 2,
+            "Use moss-update apply PLAN_JSON or recover PROGRAMS"
         );
-        let plan = serde_json::from_slice(&fs::read(&args[1])?)?;
-        apply(plan)
+        if args[0] == "recover" {
+            recovery::recover(Path::new(&args[1]))
+        } else {
+            ensure!(args[0] == "apply", "Unknown update command");
+            let plan = serde_json::from_slice(&fs::read(&args[1])?)?;
+            apply(plan)
+        }
     })();
     if let Err(error) = done {
-        // Never forward database, subprocess or HTTP error text that might carry test/user data.
-        eprintln!(
-            "Moss update stopped ({}). Keep the update journal and both copies for recovery.",
-            error.chain().count()
-        );
+        // Only fixed public codes may reach diagnostics, never vendor error text.
+        let text = error.to_string();
+        let code = match text.as_str() {
+            "app_update_failed_rolled_back" => "app_update_failed_rolled_back",
+            "app_update_verify_failed" => "app_update_verify_failed",
+            _ => "app_update_recovery_needed",
+        };
+        eprintln!("{code}: Keep the update journal and both copies.");
         std::process::exit(1);
     }
 }
