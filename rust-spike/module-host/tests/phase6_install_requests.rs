@@ -385,7 +385,8 @@ fn phase6_install_requests() {
         let error = cx.db().execute("INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title) VALUES($1,$2,$3,'Install request recipient probe')", &[&uuid::Uuid::new_v4(), &member, &owner]).await.unwrap_err();
         assert_eq!(error.code().map(|c| c.code()), Some("42501"), "recipient-only notification policy");
         let request: String = member_db.query_one("SELECT id::text FROM moss_modules.install_requests WHERE owner_account_id=$1", &[&member]).await.unwrap().get(0);
-        // Each probe runs in its own transaction; every one must be refused by the policy.
+        // The pool holds one connection, so release it before each probe opens its own transaction.
+        drop(cx);
         let other_request: String = member_db.query_one("SELECT id::text FROM moss_modules.install_requests WHERE owner_account_id=$1", &[&second]).await.unwrap().get(0);
         for (label, recipient, key, title) in [
             ("a non-admin cannot receive the notice", second, request.clone(), "Module install request"),
