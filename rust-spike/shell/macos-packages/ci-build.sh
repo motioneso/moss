@@ -7,6 +7,10 @@ set -euo pipefail
 : "${RUSTUP_HOME:?}"
 export CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0
 export CARGO_INCREMENTAL=0
+# The bundle declares macOS 13 as its floor. Native dependencies build against
+# the runner SDK, so the link step must use the same floor or it refuses their
+# version symbols.
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 export PATH="$HOME/.cargo/bin:$PATH"
 work="$RUNNER_TEMP/mac-packages"
 mkdir -p "$work/out"
