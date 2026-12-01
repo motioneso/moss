@@ -17,6 +17,15 @@ export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     scope: "user"
   },
   {
+    id: "rust-docker-import",
+    runtime: "rust",
+    label: "Move from Docker",
+    description:
+      "Desktop first-run Docker import. Choose an export file, enter the export key words, then Check export shows where it came from, its accounts, size, modules not yet ported and filename collisions before anything is written. Move copies into a new fenced Moss beside the existing ones and ends in a reconciliation report that shows whether data, files and keys match. Nothing starts until the owner presses Activate this Moss, which checks the Docker source is still stopped and starts exactly one Moss. Wrong words, a damaged export and an export that needs a newer Moss each show a plain reason and leave nothing half-moved.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
+  {
     id: "rust-desktop-connect",
     runtime: "rust",
     label: "Rust Moss desktop app - choose and connect to a server",
@@ -30,7 +39,7 @@ export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss desktop app - recovery key",
     description:
-      "At first run on this computer, after the server is set up, the desktop app shows the 24 recovery words once on this screen. Backups open only with these words. The owner copies, prints or saves the words, then types three asked words to check the copy before continuing. A locked key store shows Your key store is locked with Unlock and retry. A missing or broken key store on a desktop session shows No key store found with Try again and no key-file choice. The words never appear in Settings or on another computer.",
+      "At first run on this computer, after the server is set up, the desktop app asks for OS authorization and then shows the 24 recovery words once on this screen. Backups open only with these words. The owner copies, prints or saves the words, then types three asked words to check the copy before continuing. A locked key store shows Your key store is locked with Unlock and retry. A missing or broken key store on a desktop session shows No key store found with Try again and no key-file choice. The words never appear in Settings or on another computer.",
     path: "moss-app://recovery-key",
     scope: "user"
   }
@@ -49,6 +58,35 @@ export const DESKTOP_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
 ];
 
 export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  {
+    code: "app_recovery_authorization_required",
+    runtime: "rust",
+    class: "permission",
+    remediationRef: "rust-app-keystore-retry",
+    description:
+      "OS authorization did not complete. Recovery words are not displayed; try again in the desktop app."
+  },
+  {
+    code: "app_import_wrong_key",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-docker-import",
+    description: "These words do not open this export. Check the export key words and try again."
+  },
+  {
+    code: "app_import_damaged",
+    runtime: "rust",
+    class: "validation",
+    remediationRef: "rust-app-docker-import",
+    description: "This export is damaged. Choose another copy of the export."
+  },
+  {
+    code: "app_import_too_new",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-app-docker-import",
+    description: "This export needs a newer Moss. Update Moss, then check the export again."
+  },
   {
     code: "app_backup_wrong_key",
     runtime: "rust",
@@ -196,18 +234,25 @@ export const DESKTOP_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     scope: "user"
   },
   {
+    id: "rust-app-docker-import",
+    runtime: "rust",
+    description:
+      "For wrong words, check the export key words against the words shown when the export was made. For a damaged export, choose another copy. When the export needs a newer Moss, update Moss first. The move writes a new Moss beside any existing ones and starts nothing until Activate this Moss is pressed.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
+  {
     id: "rust-app-restore",
     runtime: "rust",
     description:
-      "For wrong words, check all 24 words against the recovery sheet for this backup. For a damaged archive, choose another copy. Unlock the computer's key store if requested. Check free space and destination folder permissions before retrying. Existing instances stay available; restore creates a new instance, then asks you to sign in with your restored account.",
-    path: "moss-app://localhost/index.html",
+      "For wrong words, check all 24 words against the recovery sheet for this backup. For a damaged archive, choose another copy. Unlock the computer's key store if requested. Check free space and destination folder permissions before retrying. In Settings, Backups (/settings/backups), restore replaces the current server's data with a checked copy and retains the previous data. On a new computer, use Restore a backup in the desktop app: it creates a new instance, leaves existing instances available, then asks you to sign in with your restored account.",
     scope: "system"
   },
   {
     id: "rust-app-keystore-retry",
     runtime: "rust",
     description:
-      "Unlock your key store when it is locked, then press Unlock and retry. When no key store is found, check your key store and press Try again. A desktop session never offers a key file instead.",
+      "Unlock your key store when it is locked, then press Unlock and retry. When no key store is found, check your key store and press Try again. If OS authorization did not complete, press Try again and complete the computer's authorization prompt. A desktop session never offers a key file instead.",
     path: "moss-app://recovery-key",
     scope: "user"
   },
