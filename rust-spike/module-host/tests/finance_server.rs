@@ -640,7 +640,7 @@ fn installed_finance_package_serves_routes_from_the_real_server() {
     assert!(text.contains(BILL) && text.contains("123457"), "{text}");
     let (status, text) = call(Method::POST, "/finance/targets", Some(&cookie), Some(with(fresh(), json!({"categoryId":"dining","kind":"monthly","amountCents":25_000}))));
     assert_eq!(status, 200, "{text}\n{}", log());
-    let (status, text) = call(Method::POST, "/finance/flex/preview", Some(&cookie), Some(json!({"month":"2026-11","mode":"flex","flexIds":["groceries"],"nonMonthlyIds":[]})));
+    let (status, text) = call(Method::POST, "/finance/flex/preview", Some(&cookie), Some(json!({"month":chrono::Utc::now().format("%Y-%m").to_string(),"mode":"flex","flexIds":["groceries"],"nonMonthlyIds":[]})));
     assert_eq!(status, 200, "{text}\n{}", log());
     assert_eq!(json_of(&text)["mode"], "flex", "{text}");
     let (status, text) = call(Method::GET, "/finance/bills/suggestions?from=2026-11-01&to=2026-12-31", Some(&cookie), None);
