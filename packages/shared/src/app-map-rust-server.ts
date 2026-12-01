@@ -89,7 +89,7 @@ export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     id: "rust-update-recovery",
     runtime: "rust",
     description:
-      "Keep the update journal, both program versions and both clusters. Ask the server owner to choose recovery; do not restore an older copy over newer changes.",
+      "Keep the update journal, both program versions and both clusters. Ask the server owner to choose recovery; do not restore an older copy over newer changes. The desktop app offers Restore last backup, which makes a new server beside the existing ones and never overwrites them.",
     scope: "system"
   },
   {
