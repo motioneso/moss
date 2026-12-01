@@ -63,6 +63,9 @@ pub fn notify_translocation() {
              Move Moss to Applications and open it again.\" \
              buttons {\"OK\"} default button \"OK\" with title \"Moss\"",
         ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn();
 }
 
