@@ -58,6 +58,27 @@ pub fn code_from(stderr: &str) -> &'static str {
     "app_update_recovery_needed"
 }
 
+/// What the app does with the result of a check.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    /// Offer the release, waiting for the person.
+    Offer(String),
+    /// Install it now because automatic updates are on.
+    Install(String),
+    /// Show the result (only for a check the person asked for).
+    Show,
+    Nothing,
+}
+
+pub fn next(state: &Value, manual: bool, automatic: bool) -> Next {
+    match (state["status"].as_str(), state["version"].as_str()) {
+        (Some("available"), Some(version)) if automatic => Next::Install(version.to_owned()),
+        (Some("available"), Some(version)) => Next::Offer(version.to_owned()),
+        _ if manual => Next::Show,
+        _ => Next::Nothing,
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Config {
@@ -328,6 +349,17 @@ mod tests {
         );
         assert_eq!(code_from("anything else"), "app_update_recovery_needed");
         assert_eq!(code_from("app_update_busy"), "app_update_check_failed");
+    }
+
+    #[test]
+    fn a_found_release_follows_the_automatic_setting() {
+        let found = json!({"status":"available","version":"7.2.0"});
+        assert_eq!(next(&found, false, false), Next::Offer("7.2.0".into()));
+        assert_eq!(next(&found, false, true), Next::Install("7.2.0".into()));
+        let current = json!({"status":"current","version":"7.1.0"});
+        assert_eq!(next(&current, false, true), Next::Nothing);
+        assert_eq!(next(&current, true, true), Next::Show);
+        assert_eq!(next(&json!({"status":"error"}), false, true), Next::Nothing);
     }
 
     #[test]

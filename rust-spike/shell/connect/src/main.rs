@@ -16,10 +16,11 @@ mod recovery_export;
 mod restore_picker;
 use moss_app::docker_import::Flow as ImportFlow;
 use moss_app::restore::Flow as RestoreFlow;
+use moss_app::servers::row as server_row;
 use moss_app::{disk, updates};
 #[cfg(all(test, target_os = "linux"))]
 mod runtime_proof;
-mod store;
+use moss_app::store;
 #[cfg(all(test, windows))]
 mod windows_proof;
 
@@ -1041,6 +1042,10 @@ impl App {
             "recovery-retry" => self.recovery_retry(),
             "servers" => self.list_servers(),
             "open" => self.choose(text("id")),
+            "backups" => self.handle(UserEvent::OpenLink {
+                server: Some(text("id")),
+                path: Some("/settings/backups".to_owned()),
+            }),
             "remove" => self.remove(text("id")),
             _ => {}
         }
@@ -1159,19 +1164,18 @@ impl App {
     }
 
     fn update_checked(&mut self, state: Value, manual: bool) {
-        match state["status"].as_str() {
-            Some("available") => {
-                self.update_version = state["version"].as_str().unwrap_or_default().to_owned();
-                if self.preferences.auto_update {
-                    return self.start_update();
-                }
-                self.show(
-                    json!({"screen":"update-ready","version":self.update_version,
-                    "current":state["current"]}),
-                );
+        match updates::next(&state, manual, self.preferences.auto_update) {
+            updates::Next::Install(version) => {
+                self.update_version = version;
+                self.start_update();
             }
-            _ if manual => self.show(state),
-            _ => {}
+            updates::Next::Offer(version) => {
+                self.update_version = version.clone();
+                self.show(json!({"screen":"update-ready","version":version,
+                    "current":state["current"]}));
+            }
+            updates::Next::Show => self.show(state),
+            updates::Next::Nothing => {}
         }
     }
 
@@ -1678,42 +1682,6 @@ impl App {
             _profile: profile,
         })
     }
-}
-
-fn server_row(target: &Target, state: &str) -> Value {
-    let detail = match target {
-        Target::Local { instance, .. } => instance.clone(),
-        Target::Remote(remote) => remote.origin.trim_start_matches("https://").to_owned(),
-    };
-    let (version, backup, sharing) = match target {
-        Target::Local { folder, .. } => (
-            moss_network::instance::Running::read(folder)
-                .ok()
-                .map(|r| r.version),
-            moss_backup::ledger::list(folder).ok().and_then(|entries| {
-                entries
-                    .into_iter()
-                    .max_by_key(|e| e.created_at)
-                    .map(|e| json!({"at": e.created_at, "verified": e.verified}))
-            }),
-            moss_network::config::Config::read(&folder.join(moss_network::instance::NETWORK_FILE))
-                .ok()
-                .map(|c| c.sharing),
-        ),
-        Target::Remote(_) => (None, None, None),
-    };
-    json!({
-        "id": target.id(),
-        "name": target.name(),
-        "detail": detail,
-        "state": state,
-        "version": version,
-        "backup": backup,
-        "sharing": sharing,
-        "removable": matches!(target, Target::Remote(_)),
-        "local": matches!(target, Target::Local { .. }),
-        "stoppable": matches!(target, Target::Local { .. }) && state == "Running",
-    })
 }
 
 fn problem_screen(target: &Target, problem: &Problem) -> Value {

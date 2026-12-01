@@ -3,5 +3,6 @@ pub mod disk;
 pub mod docker_import;
 pub mod ports;
 pub mod restore;
+pub mod servers;
 pub mod store;
 pub mod updates;
