@@ -16,7 +16,6 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
 
 
 def run(*args, timeout=180, check=True):
@@ -128,12 +127,52 @@ def main():
         raise AssertionError("Translocated app did not refuse with app_mac_translocated")
     record("translocated copies of the launcher and the app refuse with app_mac_translocated")
 
-    # The bundled database starts and pgvector loads. This reuses the pinned
-    # bundle proof against the packaged Postgres copy, so the packaged bytes
-    # are the proven bytes.
-    proof = REPO / "rust-spike/bundled-db/tools/phase7_pg_bundle.py"
-    run(sys.executable, proof, "--postgres", version_folder / "postgres",
-        "--scratch", scratch / "pg-proof", timeout=600)
+    # The packaged database starts and pgvector loads, using the signed bytes
+    # in the bundle. Signing changed those bytes, so the pinned bundle's hash
+    # list no longer matches and its proof cannot be reused here. This proof
+    # runs the same start and extension steps on the signed copy.
+    pg = version_folder / "postgres"
+    db_root = scratch / "pg-proof"
+    db_root.mkdir(parents=True, exist_ok=True)
+    data = db_root / "data"
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith("PG") and k not in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")}
+    import socket as _socket
+    with _socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env.update(PGHOST="127.0.0.1", PGUSER="mac_package_proof", PGDATABASE="postgres",
+               PGPORT=str(port), PGCONNECT_TIMEOUT="10")
+
+    def pg_run(name, *pg_args, timeout=180):
+        command = [str(pg / "bin" / name), *map(str, pg_args)]
+        print("+", subprocess.list2cmdline(command), flush=True)
+        result = subprocess.run(command, env=env, capture_output=True, text=True,
+                                timeout=timeout)
+        if result.stdout.strip():
+            print(result.stdout.strip()[-2000:], flush=True)
+        if result.returncode != 0:
+            raise AssertionError(
+                f"Packaged {name} failed: {result.stderr.strip()[-2000:]}")
+        return result.stdout.strip()
+
+    pg_run("initdb", "-D", data, "-U", "mac_package_proof", "--auth=trust",
+           "--encoding=UTF8", "--locale-provider=icu", "--icu-locale=und",
+           "--lc-collate=C")
+    with (data / "postgresql.conf").open("a") as stream:
+        stream.write(f"\nlisten_addresses='127.0.0.1'\nport={port}\nunix_socket_directories=''\n")
+    try:
+        pg_run("pg_ctl", "-D", data, "-l", db_root / "server.log", "-w", "start")
+        pg_run("psql", "-X", "-v", "ON_ERROR_STOP=1", "-c",
+               "CREATE EXTENSION vector; CREATE TABLE planted "
+               "(id integer PRIMARY KEY, embedding vector(3)); "
+               "INSERT INTO planted VALUES (428, '[1,2,3]');")
+        row = pg_run("psql", "-XAt", "-c", "SELECT id, embedding FROM planted")
+        if row != "428|[1,2,3]":
+            raise AssertionError(f"Packaged database row differs: {row}")
+    finally:
+        if (data / "postmaster.pid").exists():
+            pg_run("pg_ctl", "-D", data, "-m", "immediate", "-w", "stop")
     record("database starts from the packaged bundle and pgvector loads")
 
     result = {
