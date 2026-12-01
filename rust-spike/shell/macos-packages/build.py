@@ -6,10 +6,11 @@ signing and notarization belong to phase 7 part 17b. The bundle holds a small
 launcher as its main program. The launcher selects the current program version
 inside the bundle, apart from user data.
 
-Library validation: ad-hoc signatures share no team, so the bundled Postgres
-programs cannot load pgvector while library validation is on. The database
-programs therefore carry the disable-library-validation entitlement. The
-package record says so plainly. No other bundled program gets that entitlement.
+Library validation: the phase 1 Mac proof found pgvector would not load
+under library validation with ad-hoc signatures, so the bundled Postgres
+server program carries the disable-library-validation entitlement as a
+precaution. The package record says so plainly, and the gate measures on the
+current system whether it was needed. No other bundled program gets it.
 """
 import argparse
 import hashlib

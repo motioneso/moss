@@ -21,11 +21,14 @@ libraries first, then the bundle. `codesign --verify --strict --deep` must pass.
 
 ## Library validation
 
-Ad-hoc signatures share no team, so the bundled PostgreSQL programs cannot load
-pgvector while library validation is on. The phase 1 Mac proof showed the same
-result. The database programs (`postgres`, `initdb`, `pg_ctl`, `pg_dump`,
-`pg_restore`, `psql`, `pg_config`) therefore carry the
-`disable-library-validation` entitlement. No other bundled program gets it.
+The phase 1 Mac proof found pgvector would not load under library validation
+with ad-hoc signatures. Only the PostgreSQL server program (`postgres`, the
+one that loads pgvector) therefore carries the
+`disable-library-validation` entitlement, as a precaution. No other bundled
+program gets it. The gate re-signs a copy without the entitlement and records
+whether pgvector still loads. On the current macOS runner it did load, so the
+record there said the entitlement was not needed on that system. It stays in
+place for older systems, where the phase 1 result applies.
 `Contents/Resources/package.json` records this as
 `library_validation_disabled_for_database_programs: true`, and the gate checks
 the record against the signed bytes. Part 17 proves whether one Developer ID
