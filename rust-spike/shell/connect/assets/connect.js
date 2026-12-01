@@ -40,6 +40,10 @@ const screens = {
   restore: window.mossRestoreScreens.restore,
   restoring: window.mossRestoreScreens.restoring,
   "restore-done": window.mossRestoreScreens.done,
+  "docker-import": (window.mossImportScreens || {}).import,
+  importing: (window.mossImportScreens || {}).importing,
+  "docker-import-result": (window.mossImportScreens || {}).result,
+  "docker-import-done": (window.mossImportScreens || {}).done,
   "first-run": () => [
     heading("Where does your Moss live?"),
     el(
@@ -56,6 +60,12 @@ const screens = {
         { class: "connect-choice", type: "button", onclick: () => post({ do: "another" }) },
         el("strong", {}, "Another computer"),
         muted("Connect to a Moss you already run.")
+      ),
+      el(
+        "button",
+        { class: "connect-choice", type: "button", onclick: () => post({ do: "docker-import" }) },
+        el("strong", {}, "Move from Docker"),
+        muted("Bring an export from your Docker Moss.")
       )
     )
   ],
@@ -212,16 +222,22 @@ const screens = {
   ],
 
   "recovery-key": (s) => {
+    if (s.loading) return [heading("Your recovery key"), muted("Making your key…")];
     if (!s.words) {
       return [
         heading("Your recovery key"),
-        el("p", { class: "connect-error", role: "alert" }, s.reason || "No key store found."),
+        s.code === "app_recovery_authorization_required"
+          ? ""
+          : el("p", { class: "connect-error", role: "alert" }, s.reason || "No key store found."),
         el(
           "div",
           { class: "connect-actions" },
           s.code === "app_keystore_locked"
             ? button("Unlock and retry", "primary", () => post({ do: "recovery-retry" }))
-            : button("Try again", "primary", () => post({ do: "recovery-retry" }))
+            : button("Try again", "primary", () => post({ do: "recovery-retry" })),
+          s.code !== "app_keystore_locked"
+            ? button("Open system settings", "quiet", () => post({ do: "recovery-settings" }))
+            : ""
         )
       ];
     }
@@ -247,6 +263,21 @@ const screens = {
         "ol",
         { class: "connect-words", "aria-label": "Recovery words" },
         ...s.words.map((word, index) => el("li", {}, `${index + 1}. ${word}`))
+      ),
+      el(
+        "div",
+        { class: "connect-actions" },
+        button("Copy", "secondary", () => {
+          const copy = el("textarea", { "aria-hidden": "true" });
+          copy.value = s.words.join(" ");
+          root.append(copy);
+          copy.select();
+          document.execCommand("copy");
+          copy.value = "";
+          copy.remove();
+        }),
+        button("Print", "secondary", () => post({ do: "recovery-print" })),
+        button("Save as file", "secondary", () => post({ do: "recovery-save" }))
       ),
       el("h2", {}, "Check your key"),
       el("div", { class: "connect-check" }, ...inputs),

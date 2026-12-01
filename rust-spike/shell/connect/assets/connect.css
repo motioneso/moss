@@ -140,6 +140,14 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
+.connect-report {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.connect-progress {
+  display: grid;
+  gap: var(--space-3);
+}
 .restore-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -158,5 +166,13 @@
 @media (max-width: 700px) {
   .restore-split {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .connect-actions,
+  .connect-check,
+  .connect-error {
+    display: none;
   }
 }

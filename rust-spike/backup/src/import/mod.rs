@@ -1,0 +1,432 @@
+//! Server-side Docker import. Call preflight, stage, show the reconciliation, then approve.
+//! Dropping the flow or navigating away never removes the durable consumer fence.
+mod activation;
+mod archive;
+mod credentials;
+mod database;
+
+pub use activation::{activate, reconciliation};
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::Path;
+
+use bundled_db::cluster::Bundle;
+use keystore::custody::{self, OsKeyStore};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+pub const REPORT: &str = "import-reconciliation.json";
+pub const STATE: &str = "import-state.json";
+
+/// Import uses existing restore errors. The M7 screen may translate these into its own
+/// already-planned presentation errors; no screen or new public error code is added here.
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    WrongKey,
+    Damaged,
+    Unsupported,
+    Destination,
+    Capacity,
+    Placement,
+    Credentials,
+    Database(&'static str),
+    Reconciliation,
+    Approval,
+    SourceFence,
+    Activation,
+    KeyStore,
+}
+impl Error {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::WrongKey => "app_backup_wrong_key",
+            Self::Damaged => "app_backup_damaged",
+            Self::Destination => "app_restore_destination",
+            Self::KeyStore => "app_keystore_unavailable",
+            _ => "app_restore_failed",
+        }
+    }
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::WrongKey => "Those recovery words do not open this move archive.",
+            Self::Damaged => "This move archive is damaged or incomplete. Choose another copy.",
+            Self::Unsupported => "This source format or schema version cannot be imported by this build.",
+            Self::Destination => "Choose a new destination in an existing private folder. Existing installations cannot be overwritten.",
+            Self::Capacity => "There is not enough verified capacity for the archive, backup, restored data and temporary work.",
+            Self::Placement => "Resolve filename collisions and select a portable placement for every captured folder before importing.",
+            Self::Credentials => "A saved credential or family key cannot be opened with the preserved keys. Import has stopped; no replacement key was generated.",
+            Self::Database(_) => "The isolated database restore or offline conversion failed. The source archive remains available.",
+            Self::Reconciliation => "The imported data does not match its manifest. The destination remains inactive.",
+            Self::Approval => "Review the current reconciliation, acknowledge preserved inactive items and approve before starting this Moss.",
+            Self::SourceFence => "Moss could not verify that the Docker source is still stopped and fenced. Recheck its stop and restart protection before approving this move.",
+            Self::Activation => "Activation did not finish. Keep both installations stopped and reconcile the recorded attempt before starting again.",
+            Self::KeyStore => "Moss could not save and reload the imported key. Unlock your computer's key store and try again.",
+        }
+    }
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code(), self.reason())
+    }
+}
+impl std::error::Error for Error {}
+
+/// A private destination path relative to this new instance, selected by the operator.
+/// Files only enter `vault/` or `preserved/`; they cannot become native programs or config.
+#[derive(Clone)]
+pub struct Placement {
+    pub archive_root: String,
+    pub destination: String,
+}
+
+/// Explicitly classified path columns. An optional JSON path identifies a folder setting;
+/// arbitrary document bodies, URLs and credentials are never interpreted as filesystem paths.
+#[derive(Clone)]
+pub struct PathColumn {
+    pub schema: String,
+    pub table: String,
+    pub column: String,
+    pub json_path: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct Plan {
+    pub capacity_bytes: u64,
+    pub max_schema_version: i64,
+    pub available_modules: Vec<String>,
+    pub placements: Vec<Placement>,
+    /// Original archive file name -> deliberate replacement relative to the new instance.
+    pub renames: BTreeMap<String, String>,
+    pub path_columns: Vec<PathColumn>,
+    pub shared_os_user: bool,
+}
+impl Plan {
+    fn place(&self, original: &str, manifest: &Value) -> Result<String, Error> {
+        let mounts = manifest["mounts"].as_array().ok_or(Error::Damaged)?;
+        let mut matching = mounts.iter().filter(|m| {
+            m["archive"]
+                .as_str()
+                .is_some_and(|root| original.starts_with(&format!("{root}/")))
+        });
+        let mount = matching.next().ok_or(Error::Placement)?;
+        if matching.next().is_some() {
+            return Err(Error::Placement);
+        }
+        let root = mount["archive"].as_str().ok_or(Error::Placement)?;
+        let choices: Vec<_> = self
+            .placements
+            .iter()
+            .filter(|p| p.archive_root == root)
+            .collect();
+        if choices.len() != 1 {
+            return Err(Error::Placement);
+        }
+        let placement = choices[0];
+        let target = self.renames.get(original).cloned().unwrap_or_else(|| {
+            format!("{}/{}", placement.destination, &original[root.len() + 1..])
+        });
+        if mount["disposition"] == "preserved-inactive" && !target.starts_with("preserved/") {
+            return Err(Error::Placement);
+        }
+        Ok(target)
+    }
+
+    fn remap_paths(
+        &self,
+        client: &mut postgres::Client,
+        manifest: &Value,
+        destination: &Path,
+    ) -> Result<Value, Error> {
+        let mut mappings = Vec::new();
+        for mount in manifest["mounts"].as_array().ok_or(Error::Damaged)? {
+            if mount["disposition"] == "reconstructed" {
+                continue;
+            }
+            let root = mount["archive"].as_str().ok_or(Error::Placement)?;
+            let source = mount["target"].as_str().ok_or(Error::Placement)?;
+            let placement = self
+                .placements
+                .iter()
+                .find(|p| p.archive_root == root)
+                .ok_or(Error::Placement)?;
+            mappings.push((
+                source.to_owned(),
+                destination
+                    .join(&placement.destination)
+                    .to_string_lossy()
+                    .into_owned(),
+            ));
+            for (old, new) in &self.renames {
+                if let Some(relative) = old.strip_prefix(&format!("{root}/")) {
+                    mappings.push((
+                        format!("{source}/{relative}"),
+                        destination.join(new).to_string_lossy().into_owned(),
+                    ));
+                }
+            }
+        }
+        mappings.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
+        let mut changed = 0u64;
+        for column in &self.path_columns {
+            if !manifest["catalog"]["tables"]
+                .as_array()
+                .ok_or(Error::Damaged)?
+                .iter()
+                .any(|t| t["schema"] == column.schema && t["table"] == column.table)
+            {
+                return Err(Error::Placement);
+            }
+            let table = format!(
+                "{}.{}",
+                crate::quote_ident(&column.schema),
+                crate::quote_ident(&column.table)
+            );
+            let field = crate::quote_ident(&column.column);
+            let expression = if column.json_path.is_empty() {
+                field.clone()
+            } else {
+                format!("({field}::jsonb #>> $3::text[])")
+            };
+            for (old, new) in &mappings {
+                let replaced =
+                    format!("($2::text || substring({expression} from length($1::text)+1))");
+                let assigned = if column.json_path.is_empty() {
+                    replaced
+                } else {
+                    format!("jsonb_set({field}::jsonb, $3::text[], to_jsonb({replaced}), false)")
+                };
+                let query = format!("UPDATE {table} SET {field}={assigned} WHERE {expression}=$1::text OR left({expression},length($1::text)+1)=$1::text || '/'");
+                let params: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    if column.json_path.is_empty() {
+                        vec![old, new]
+                    } else {
+                        vec![old, new, &column.json_path]
+                    };
+                changed += client
+                    .execute(&query, &params)
+                    .map_err(|_| Error::Placement)?;
+            }
+        }
+        Ok(
+            json!({"replacements":changed,"roots":mappings,"columns":self.path_columns.iter().map(|c|format!("{}.{}.{}",c.schema,c.table,c.column)).collect::<Vec<_>>()}),
+        )
+    }
+}
+
+pub struct Inspection {
+    pub report: Value,
+    scan: archive::Scan,
+}
+
+fn absent(destination: &Path) -> Result<(), Error> {
+    if fs::symlink_metadata(destination).is_ok()
+        || !destination.is_absolute()
+        || !destination.parent().is_some_and(Path::is_dir)
+        || !destination
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(crate::valid_id)
+    {
+        return Err(Error::Destination);
+    }
+    Ok(())
+}
+
+/// Returns owner-private facts only after fully opening the archive. The supplied capacity is
+/// verified free space on the selected filesystem, not a guess from the archive's header.
+pub fn preflight(
+    path: &Path,
+    words: &[String],
+    destination: &Path,
+    plan: &Plan,
+) -> Result<Inspection, Error> {
+    absent(destination)?;
+    let mut opened = archive::open(path, words)?;
+    let scan = archive::Scan::read(&mut opened, plan)?;
+    let inactive: Vec<_> = scan.manifest["modules"]
+        .as_array()
+        .ok_or(Error::Damaged)?
+        .iter()
+        .filter(|m| {
+            !m["module_id"]
+                .as_str()
+                .is_some_and(|id| plan.available_modules.iter().any(|known| known == id))
+        })
+        .cloned()
+        .collect();
+    let report = json!({"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
+        "sourceInstallation":scan.manifest["sourceIdentity"],"sourceDatabaseLocale":scan.manifest["catalog"]["databaseLocale"],"destination":destination,
+        "archiveBytes":fs::metadata(path).map_err(|_|Error::Damaged)?.len(),"payloadBytes":scan.bytes,
+        "requiredFreeBytes":(scan.bytes * 4).max(scan.bytes * 2 + scan.manifest["catalog"]["databaseBytes"].as_u64().ok_or(Error::Damaged)? * 3),"accounts":scan.manifest["accountsCount"],"accountInventory":scan.manifest["catalog"]["accounts"],"modulesNotPorted":inactive,
+        "filenameCollisions":scan.collisions,"unportableFilenames":scan.incompatible_names,
+        "unportableCredentials":scan.manifest["credentialsNotCarried"],"credentialPortability":scan.manifest["credentialPortability"],
+        "mounts":scan.manifest["mounts"],"placements":scan.mapped,"sourceManifestDigest":scan.digest(),
+        "sharedInstallNotice":if plan.shared_os_user { "People on this Moss share one computer account. Computer-account access can reach all imported accounts' local data." } else { "" },
+        "canStage":scan.collisions.is_empty() && scan.incompatible_names.is_empty()});
+    Ok(Inspection { report, scan })
+}
+
+pub(super) fn write_json(path: &Path, value: &Value) -> Result<(), Error> {
+    let mut out = crate::create_private_file(path).map_err(|_| Error::Database("filesystem"))?;
+    out.write_all(value.to_string().as_bytes())
+        .and_then(|_| out.sync_all())
+        .map_err(|_| Error::Database("filesystem"))
+}
+pub(super) fn digest(value: &Value) -> String {
+    hex::encode(Sha256::digest(value.to_string().as_bytes()))
+}
+
+/// Restore offline into an unpublished generation, then publish it still fenced. `prepare`
+/// binds native machine settings and installed identity, without starting any application.
+/// It receives the private filesystem and native credential payload, never the recovery words.
+pub fn stage(
+    path: &Path,
+    words: &[String],
+    destination: &Path,
+    plan: &Plan,
+    inspection: &Inspection,
+    bundle: &Bundle,
+    repo: &Path,
+    store: &mut dyn OsKeyStore,
+    prepare: impl FnOnce(&Path, &mut Value) -> Result<(), String>,
+) -> Result<Value, Error> {
+    absent(destination)?;
+    let current = preflight(path, words, destination, plan)?;
+    if current.report != inspection.report {
+        return Err(Error::Reconciliation);
+    }
+    if current.report["canStage"] != true {
+        return Err(Error::Placement);
+    }
+    let mut opened = archive::open(path, words)?;
+    let mut payload = credentials::native_payload(&opened.credentials)?;
+    let parent = destination.parent().ok_or(Error::Destination)?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(parent.join("import.lock"))
+        .map_err(|_| Error::Destination)?;
+    portability::file_lock::exclusive(&lock).map_err(|_| Error::Destination)?;
+    absent(destination)?;
+    let name = destination
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or(Error::Destination)?;
+    let service = keystore::platform::service_name(name);
+    store.probe().map_err(|_| Error::KeyStore)?;
+    match store.load_master(&service) {
+        Err(custody::CustodyError::NoMaster) => (),
+        Ok(_) => return Err(Error::Destination),
+        Err(_) => return Err(Error::KeyStore),
+    }
+    let stage = parent.join(format!(
+        ".import-{}",
+        hex::encode(rand::random::<[u8; 12]>())
+    ));
+    #[cfg(windows)]
+    let mut pin = Some(
+        portability::windows_private::directory::PrivateDirectory::create(&stage)
+            .map_err(|_| Error::Destination)?,
+    );
+    #[cfg(not(windows))]
+    {
+        fs::create_dir(&stage).map_err(|_| Error::Destination)?;
+    }
+    let mut stored = false;
+    let result = (|| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&stage, fs::Permissions::from_mode(0o700))
+                .map_err(|_| Error::Destination)?;
+        }
+        let mut fence = crate::create_private_file(&stage.join(portability::update_fence::FILE))
+            .map_err(|_| Error::Destination)?;
+        fence
+            .write_all(b"Docker import awaits reconciliation approval")
+            .and_then(|_| fence.sync_all())
+            .map_err(|_| Error::Database("filesystem"))?;
+        drop(fence);
+        let data = database::restore(
+            &mut opened,
+            &current.scan,
+            plan,
+            &stage,
+            destination,
+            bundle,
+            repo,
+            &mut payload,
+        )?;
+        prepare(&stage, &mut payload).map_err(|_| Error::Database("filesystem"))?;
+        if !stage.join(portability::update_fence::FILE).is_file() {
+            return Err(Error::Reconciliation);
+        }
+        let recovery = keystore::recovery::parse_words(words).map_err(|_| Error::WrongKey)?;
+        let wrapped =
+            custody::wrap_bundle(&opened.master, &recovery, payload.to_string().as_bytes());
+        write_json(&stage.join(custody::BUNDLE_FILE), &wrapped)?;
+        let reconciliation = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":hex::encode(rand::random::<[u8;16]>()),
+            "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
+            "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"preserved inactive; no Node consumer or automatic retry",
+                "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported module rows preserved; the native adapter must keep unavailable modules inactive and enable only qualified packages",
+                "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
+            "requiresInactiveAcknowledgement":true,"workersStarted":false});
+        write_json(&stage.join(REPORT), &reconciliation)?;
+        write_json(
+            &stage.join(STATE),
+            &json!({"state":"awaiting-approval","reportDigest":digest(&reconciliation)}),
+        )?;
+        // Replace temporary bootstrap role files only after the final bundle is persisted.
+        let secrets = stage.join("database/secrets");
+        for entry in fs::read_dir(&secrets).map_err(|_| Error::Database("filesystem"))? {
+            fs::remove_file(entry.map_err(|_| Error::Database("filesystem"))?.path())
+                .map_err(|_| Error::Database("filesystem"))?;
+        }
+        stored = true;
+        store
+            .store_master(&service, &opened.master)
+            .map_err(|_| Error::KeyStore)?;
+        let loaded = store.load_master(&service).map_err(|_| Error::KeyStore)?;
+        if custody::unwrap_with_master(&wrapped, &loaded).map_err(|_| Error::KeyStore)?
+            != payload.to_string().as_bytes()
+        {
+            return Err(Error::KeyStore);
+        }
+        // Persist the fence/report/state directory entries before publishing the generation.
+        #[cfg(unix)]
+        File::open(&stage)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| Error::Database("filesystem"))?;
+        absent(destination)?;
+        #[cfg(windows)]
+        drop(pin.take());
+        fs::rename(&stage, destination).map_err(|_| Error::Destination)?;
+        #[cfg(unix)]
+        File::open(parent)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| Error::Database("filesystem"))?;
+        Ok(
+            json!({"reconciliation":reconciliation,"approvalDigest":digest(&reconciliation),"destination":destination}),
+        )
+    })();
+    #[cfg(windows)]
+    drop(pin);
+    if result.is_err() {
+        // An uncertain stop can retain postmaster.pid. Keep that generation fenced for
+        // manual reconciliation rather than deleting storage beneath an uncertain process.
+        if stage.exists() && !stage.join("database/db/postmaster.pid").exists() {
+            // Attempt both cleanups and retain the failure that caused staging to stop.
+            let _ = fs::remove_dir_all(&stage);
+        }
+        if stored && !destination.exists() {
+            let _ = store.delete_master(&service);
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests;

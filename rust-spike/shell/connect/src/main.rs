@@ -12,7 +12,9 @@ mod notifier;
 mod pin;
 mod provision;
 mod reach;
+mod recovery_export;
 mod restore_picker;
+use moss_app::docker_import::Flow as ImportFlow;
 use moss_app::restore::Flow as RestoreFlow;
 #[cfg(all(test, target_os = "linux"))]
 mod runtime_proof;
@@ -151,6 +153,10 @@ struct App {
     pending_stop: Option<String>,
     restore: Option<RestoreFlow>,
     restore_entry: bool,
+    docker_import: Option<ImportFlow>,
+    import_entry: bool,
+    pending_import_path: Option<PathBuf>,
+    pending_import_words: Vec<String>,
     pending_recovery: Option<(Vec<String>, Vec<usize>, String)>,
     pending_custody: Option<(String, String)>,
     pending_custody_state: Option<PendingCustody>,
@@ -163,6 +169,7 @@ struct App {
 
 struct Args {
     restore_entry: bool,
+    import_entry: bool,
     data: PathBuf,
     install: PathBuf,
 }
@@ -226,6 +233,10 @@ fn custody_setup(
             );
         }
     }
+    // An unlocked key store is not permission to display the owner's recovery sheet.
+    if keystore::reauth::authorize().is_err() {
+        return Err(json!({"screen":"recovery-key", "code":"app_recovery_authorization_required"}));
+    }
     let service = keystore::platform::service_name(instance);
     let prepared = match prepare_instance(folder, store.as_mut(), &service) {
         Ok(prepared) => prepared,
@@ -270,6 +281,7 @@ fn parse_args() -> Result<Args, String> {
         .unwrap_or_default();
     let mut args = Args {
         restore_entry: false,
+        import_entry: false,
         data: store::default_data_dir().ok_or("no home folder")?,
         install,
     };
@@ -278,6 +290,7 @@ fn parse_args() -> Result<Args, String> {
         let value = raw.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--entry" if value == "restore" => args.restore_entry = true,
+            "--entry" if value == "docker-import" => args.import_entry = true,
             "--data" => args.data = PathBuf::from(value),
             "--install" => args.install = PathBuf::from(value),
             _ => return Err(format!("unknown option {flag}")),
@@ -347,6 +360,7 @@ fn main() {
     let web = args.install.join("web");
     let ipc = proxy.clone();
     let builder = WebViewBuilder::new()
+        .with_clipboard(true)
         .with_custom_protocol(SCHEME.into(), move |_, request| asset(&web, request))
         .with_ipc_handler(move |request: Request<String>| {
             // Only the app's own pages may send actions.
@@ -408,6 +422,10 @@ fn main() {
         pending_stop: None,
         restore: None,
         restore_entry: args.restore_entry,
+        docker_import: None,
+        import_entry: args.import_entry,
+        pending_import_path: None,
+        pending_import_words: Vec::new(),
         stopping: None,
         preferences,
         last_notice: [None; 2],
@@ -458,6 +476,7 @@ fn asset(web: &std::path::Path, request: Request<Vec<u8>>) -> Response<Cow<'stat
     let embedded: Option<(&str, &'static [u8])> = match path {
         "/" | "/index.html" => Some(("text/html", include_bytes!("../assets/index.html"))),
         "/restore.js" => Some(("text/javascript", include_bytes!("../assets/restore.js"))),
+        "/import.js" => Some(("text/javascript", include_bytes!("../assets/import.js"))),
         "/connect.js" => Some(("text/javascript", include_bytes!("../assets/connect.js"))),
         "/connect.css" => Some(("text/css", include_bytes!("../assets/connect.css"))),
         _ => None,
@@ -692,6 +711,15 @@ impl App {
         self.show(state);
     }
 
+    fn begin_import(&mut self) {
+        self.pending_import_path = None;
+        self.pending_import_words.clear();
+        let flow = ImportFlow::new(&self.store.data, &self.install);
+        let state = flow.state();
+        self.docker_import = Some(flow);
+        self.show(state);
+    }
+
     fn action(&mut self, message: &Value) {
         let text = |key: &str| {
             message
@@ -709,7 +737,90 @@ impl App {
                 self.restore_entry = false;
                 self.begin_restore();
             }
+            "retry" if self.import_entry => {
+                self.import_entry = false;
+                self.begin_import();
+            }
             "restore" => self.begin_restore(),
+            "docker-import" => self.begin_import(),
+            "import-pick" if self.screen == "docker-import" => {
+                if let Some(path) = restore_picker::choose() {
+                    if let Some(flow) = self.docker_import.as_mut() {
+                        self.pending_import_path = Some(path.clone());
+                        let state = flow.select(path);
+                        self.show(state);
+                    }
+                }
+            }
+            "import-check" if self.screen == "docker-import" => {
+                if let (Some(path), Some(flow)) = (
+                    self.pending_import_path.clone(),
+                    self.docker_import.as_mut(),
+                ) {
+                    let words: Vec<String> = text("words")
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect();
+                    self.pending_import_words = words.clone();
+                    // Checking reads the whole export, so it runs off the window thread.
+                    let mut flow = flow.clone();
+                    let turn = self.turn;
+                    let proxy = self.proxy.clone();
+                    self.runtime.spawn_blocking(move || {
+                        let state = flow.check(path, &words);
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
+                    });
+                }
+            }
+            "import-move" if self.screen == "docker-import" => {
+                if let (Some(flow), Some(path)) =
+                    (self.docker_import.clone(), self.pending_import_path.clone())
+                {
+                    let words = self.pending_import_words.clone();
+                    self.show(json!({"screen":"importing"}));
+                    let turn = self.turn;
+                    let proxy = self.proxy.clone();
+                    self.runtime.spawn_blocking(move || {
+                        let state = flow.run(&path, &words, |_| ());
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
+                    });
+                }
+            }
+            "import-report" if self.screen == "docker-import-result" => {
+                if let Some(flow) = self.docker_import.as_ref() {
+                    self.show(flow.reconciliation());
+                }
+            }
+            "import-activate" if self.screen == "docker-import-result" => {
+                if let Some(flow) = self.docker_import.clone() {
+                    let install = self.install.clone();
+                    let turn = self.turn;
+                    let proxy = self.proxy.clone();
+                    let digest = flow.reconciliation()["approvalDigest"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.runtime.spawn_blocking(move || {
+                        let destination = flow.destination.clone();
+                        let state = flow.activate(&digest, |_| {
+                            moss_launcher::database::ensure_database(&install, &destination, false)
+                                .map_err(|_| "database start failed".to_string())
+                        });
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
+                    });
+                }
+            }
+            "import-open" if self.screen == "docker-import-done" => {
+                if let Some(flow) = self.docker_import.take() {
+                    self.choose(format!(
+                        "local:{}",
+                        flow.destination.file_name().unwrap().to_string_lossy()
+                    ));
+                }
+            }
             "restore-pick" if self.screen == "restore" => {
                 if let Some(path) = restore_picker::choose() {
                     if let Some(flow) = self.restore.as_mut() {
@@ -843,6 +954,17 @@ impl App {
                     self.connect(id);
                 }
             }
+            "recovery-print"
+                if self.screen == "recovery-key" && self.pending_recovery.is_some() =>
+            {
+                let _ = self.connect.print();
+            }
+            "recovery-save" if self.screen == "recovery-key" => {
+                if let Some((words, _, _)) = &self.pending_recovery {
+                    recovery_export::save(&words.join(" "));
+                }
+            }
+            "recovery-settings" if self.screen == "recovery-key" => recovery_export::settings(),
             "recovery-check" => self.recovery_check(message),
             "recovery-retry" => self.recovery_retry(),
             "servers" => self.list_servers(),
@@ -983,7 +1105,7 @@ impl App {
 
     fn check_custody(&mut self, instance: String, id: String) {
         self.pending_custody = Some((instance.clone(), id.clone()));
-        self.show(json!({"screen":"connecting", "name":"This computer"}));
+        self.show(json!({"screen":"recovery-key", "loading":true}));
         let folder = self.store.instance_folder(&instance);
         let (proxy, turn) = (self.proxy.clone(), self.turn);
         self.runtime.spawn(async move {

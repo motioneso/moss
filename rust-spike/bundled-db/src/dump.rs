@@ -90,9 +90,28 @@ pub fn dump_at(
 /// tool connects to `maintenance` (normally `postgres`), creates the database and stops at the
 /// first error. Returns the bytes the tool read.
 pub fn restore(target: &Target, maintenance: &str, input: &mut dyn Read) -> Result<u64, String> {
-    let (mut command, _pass) = target.command("pg_restore", maintenance)?;
+    restore_with(target, maintenance, true, input)
+}
+
+/// Restores into a database already created with the destination's native locale. Database
+/// ownership/ACLs must be applied by the caller; source database CREATE/settings are skipped.
+/// Object ownership and ACLs inside the database are still restored normally.
+pub fn restore_into(target: &Target, database: &str, input: &mut dyn Read) -> Result<u64, String> {
+    restore_with(target, database, false, input)
+}
+
+fn restore_with(
+    target: &Target,
+    database: &str,
+    create: bool,
+    input: &mut dyn Read,
+) -> Result<u64, String> {
+    let (mut command, _pass) = target.command("pg_restore", database)?;
+    if create {
+        command.arg("--create");
+    }
     command
-        .args(["--create", "--exit-on-error"])
+        .arg("--exit-on-error")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());

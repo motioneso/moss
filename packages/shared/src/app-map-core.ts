@@ -1,3 +1,4 @@
+import { BACKUP_ERRORS, BACKUP_REMEDIATIONS, BACKUP_SETTINGS } from "./app-map-backups.js";
 import { RUST_SERVER_ERRORS, RUST_SERVER_REMEDIATIONS } from "./app-map-rust-server.js";
 import { DOCKER_EXPORT_ERRORS, DOCKER_EXPORT_REMEDIATIONS } from "./app-map-docker.js";
 import * as RustModules from "./app-map-rust-modules.js";
@@ -94,7 +95,16 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
 export const CORE_APP_FEATURES: readonly (AppMapItem & {
   readonly id: string;
   readonly description: string;
-})[] = [...RustModules.RUST_MODULE_FEATURES];
+})[] = [
+  ...RustModules.RUST_MODULE_FEATURES,
+  {
+    moduleId: "core",
+    id: "rust-docker-import",
+    runtime: "rust",
+    description:
+      "The Docker move backend opens an encrypted move archive, reports source versions, required space, every account, unavailable modules, filename collisions and unportable credentials, and refuses an existing destination. Offline import verifies file hashes and saved credential envelopes, uses native database locale defaults while preserving the source database owner and grants, remaps explicitly classified paths into a new private installation, and keeps consumers stopped. The local owner must review the reconciliation and acknowledge inactive items before activation checks the live source fence and asks the single-instance supervisor to start once. An uncertain start requires reconciliation. The desktop first-run Move from Docker screen drives this backend."
+  }
+];
 
 export const CORE_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
   {
@@ -203,6 +213,7 @@ export const CORE_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
 export const CORE_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
   ...RustModules.RUST_MODULE_SETTINGS,
   ...DESKTOP_APP_SETTINGS,
+  ...BACKUP_SETTINGS,
   {
     id: "rust-network-sharing",
     runtime: "rust",
@@ -601,6 +612,7 @@ export const CORE_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
 ];
 
 export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  ...BACKUP_ERRORS,
   ...DOCKER_EXPORT_ERRORS,
   ...RustModules.RUST_MODULE_ERRORS,
   ...RUST_SERVER_ERRORS,
@@ -793,6 +805,7 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  ...BACKUP_REMEDIATIONS,
   ...DOCKER_EXPORT_REMEDIATIONS,
   {
     id: "rust-sign-in-retry",

@@ -6,9 +6,11 @@ pub mod capture;
 pub mod docker;
 pub mod drill;
 pub mod fence;
+pub mod import;
 pub mod ledger;
 pub mod restore;
 pub mod retention;
+pub mod settings;
 
 use std::path::{Path, PathBuf};
 
@@ -19,10 +21,14 @@ pub const ARCHIVE_SUFFIX: &str = ".mossbak";
 /// Top-level instance entries a backup never copies as files. The database travels as a
 /// dump, the key bundle travels in the archive header, the key-file choice names a path on
 /// this computer only, and the rest are this computer's runtime state.
-const NOT_COPIED: [&str; 14] = [
+const NOT_COPIED: [&str; 18] = [
     portability::update_fence::FILE,
     portability::update_fence::CONSUMERS,
     "service-stopped",
+    "backup-operation.lock",
+    "backup-restore.json",
+    "backup-settings.json",
+    "backup-settings.tmp",
     "service.lock",
     "service.pid",
     "running.json",
@@ -44,8 +50,17 @@ pub fn database_root(instance: &Path) -> PathBuf {
     instance.join(bundled_db_folder())
 }
 
-pub fn backups_dir(instance: &Path) -> PathBuf {
-    instance.join(BACKUPS_FOLDER)
+pub fn backups_dir(instance: &Path) -> Result<PathBuf, String> {
+    let default = instance.join(BACKUPS_FOLDER);
+    let folder = settings::read(instance)?
+        .folder
+        .unwrap_or_else(|| default.clone());
+    // A selected drive must remain present. Creating its missing path could put new
+    // archives on the computer's disk after that drive is disconnected.
+    if folder != default && !std::fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) {
+        return Err("backup folder unavailable".into());
+    }
+    Ok(folder)
 }
 
 /// A file a backup copies: its path inside the instance with `/` separators, and on disk.
@@ -57,6 +72,7 @@ pub struct InstanceFile {
 /// Lists the files a backup copies, sorted by name. Links and other special entries are
 /// returned separately and never followed.
 pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>), String> {
+    let backup_folder = backups_dir(instance)?;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let mut stack = vec![(instance.to_path_buf(), String::new())];
@@ -74,6 +90,9 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             }
             let name = format!("{prefix}{text}");
             let kind = entry.file_type().map_err(|e| format!("{name}: {e}"))?;
+            if entry.path() == backup_folder {
+                continue;
+            }
             if kind.is_dir() {
                 stack.push((entry.path(), format!("{name}/")));
             } else if kind.is_file() {
