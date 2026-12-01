@@ -1,6 +1,7 @@
 // Real desktop app screens against the shared app code and a real throwaway server.
 // No route interception and no fake replies. One case per run; the Python runner resets
 // the fixture between cases and supplies generated values only.
+/* global document */
 import { chromium } from "@playwright/test";
 import { readFile, mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -34,12 +35,15 @@ async function noOverlap(page, label) {
     const found = [];
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
-        const a = boxes[i], b = boxes[j];
+        const a = boxes[i],
+          b = boxes[j];
         const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
         const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
         if (across > 0 && down > 0) found.push("overlap");
-        else if (down > 0 && Math.max(a.left, b.left) - Math.min(a.right, b.right) < 8) found.push("side");
-        else if (across > 0 && Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom) < 8) found.push("stack");
+        else if (down > 0 && Math.max(a.left, b.left) - Math.min(a.right, b.right) < 8)
+          found.push("side");
+        else if (across > 0 && Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom) < 8)
+          found.push("stack");
       }
     }
     return found;
@@ -52,7 +56,12 @@ const cases = {
     for (const size of ["desktop", "phone"]) {
       const page = await open(config.origins.real, size);
       await heading(page, "Where does your Moss live?").waitFor();
-      for (const name of ["This computer", "Another computer", "Restore a backup", "Move from Docker"]) {
+      for (const name of [
+        "This computer",
+        "Another computer",
+        "Restore a backup",
+        "Move from Docker"
+      ]) {
         await page.getByRole("button", { name }).first().waitFor();
       }
       await page.shot("first-run");
@@ -92,10 +101,17 @@ const cases = {
       else assert.ok(["on", "off", "unknown"].includes(value), "the real result is one of three");
       const text = await page.locator("body").innerText();
       if (value !== "on") {
-        assert.ok(!/protected|encrypted and|your data is safe/i.test(text), `${mode}: no protection claim`);
+        assert.ok(
+          !/protected|encrypted and|your data is safe/i.test(text),
+          `${mode}: no protection claim`
+        );
         await button(page, "Open disk settings").waitFor();
       } else {
-        assert.equal(await button(page, "Open disk settings").count(), 0, "On has no settings button");
+        assert.equal(
+          await button(page, "Open disk settings").count(),
+          0,
+          "On has no settings button"
+        );
       }
       await page.shot(`disk-${mode}`);
       if (value === "off" || value === "unknown") {
@@ -136,7 +152,11 @@ const cases = {
       assert.equal(await automatic.isChecked(), false, "automatic updates start off");
       await automatic.check({ force: true });
       await page.getByLabel("Update automatically").waitFor();
-      assert.equal(await page.getByLabel("Update automatically").isChecked(), true, "the choice sticks");
+      assert.equal(
+        await page.getByLabel("Update automatically").isChecked(),
+        true,
+        "the choice sticks"
+      );
       await page.shot("desktop-settings");
       await noOverlap(page, `desktop settings ${size}`);
       await page.context().close();
@@ -146,15 +166,20 @@ const cases = {
   async serverPage() {
     for (const size of ["desktop", "phone"]) {
       const page = await open(config.server.origin + "/sign-in", size);
-      const reply = await page.context().request.post(config.server.origin + "/api/auth/sign-in/email", {
-        data: { email: config.server.email, password: config.server.password },
-        headers: { origin: config.server.origin }
-      });
+      const reply = await page
+        .context()
+        .request.post(config.server.origin + "/api/auth/sign-in/email", {
+          data: { email: config.server.email, password: config.server.password },
+          headers: { origin: config.server.origin }
+        });
       assert.ok(reply.ok(), "the generated account signs in");
       await page.goto(config.server.origin + "/settings/updates");
       await heading(page, "Updates").waitFor();
       await page.locator("#version-row").waitFor({ state: "visible" });
-      assert.match(await page.locator("#version").innerText(), new RegExp(config.versions.old.replaceAll(".", "\\.")));
+      assert.match(
+        await page.locator("#version").innerText(),
+        new RegExp(config.versions.old.replaceAll(".", "\\."))
+      );
       await page.shot("server-updates");
       await page.context().close();
     }
@@ -195,7 +220,10 @@ const cases = {
     }
     assert.ok(seen.size >= 2, "progress moves while the updater runs");
     await page.getByText("Running", { exact: true }).first().waitFor();
-    assert.match(await page.getByLabel("This computer").innerText(), new RegExp(config.versions.next.replaceAll(".", "\\.")));
+    assert.match(
+      await page.getByLabel("This computer").innerText(),
+      new RegExp(config.versions.next.replaceAll(".", "\\."))
+    );
     await page.shot("updated");
     await page.context().close();
   },
@@ -206,15 +234,24 @@ const cases = {
     await button(page, "Continue").click();
     await button(page, "Check for updates").click();
     await button(page, "Update now").click();
-    await page.getByText("Update failed. Your previous version is running.", { exact: true }).waitFor();
-    assert.equal(await button(page, "Restore last backup").count(), 0, "a rolled-back update needs no restore");
+    await page
+      .getByText("Update failed. Your previous version is running.", { exact: true })
+      .waitFor();
+    assert.equal(
+      await button(page, "Restore last backup").count(),
+      0,
+      "a rolled-back update needs no restore"
+    );
     await button(page, "Show details").click();
     await page.getByText("app_update_failed_rolled_back", { exact: true }).waitFor();
     await page.shot("rolled-back");
     await noOverlap(page, "rolled back");
     await button(page, "Servers").click();
     await page.getByText("Servers", { exact: true }).first().waitFor();
-    assert.match(await page.getByLabel("This computer").innerText(), new RegExp(config.versions.old.replaceAll(".", "\\.")));
+    assert.match(
+      await page.getByLabel("This computer").innerText(),
+      new RegExp(config.versions.old.replaceAll(".", "\\."))
+    );
     await page.context().close();
   },
 
@@ -231,7 +268,9 @@ const cases = {
       try {
         const parsed = JSON.parse(raw);
         if (parsed.step === config.pauseStep && Number.isInteger(parsed.pid)) marker = parsed;
-      } catch {}
+      } catch {
+        // The pause file is not complete JSON yet; read it again.
+      }
       if (!marker) await page.waitForTimeout(100);
     }
     assert.ok(marker, "the updater reached the pause step");
