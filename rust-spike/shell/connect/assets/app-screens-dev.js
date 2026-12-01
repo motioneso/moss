@@ -21,7 +21,11 @@ window.ipc = {
       body
     });
     if (!response.ok) {
-      window.moss.show({ screen: "update-failed", code: "app_update_recovery_needed", message: "The dev action failed." });
+      window.moss.show({
+        screen: "update-failed",
+        code: "app_update_recovery_needed",
+        message: "The dev action failed."
+      });
       return;
     }
     const state = await response.json();
