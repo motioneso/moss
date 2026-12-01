@@ -261,7 +261,7 @@ const cases = {
     await page.getByText("app_update_failed_rolled_back", { exact: true }).waitFor();
     await page.shot("rolled-back");
     await noOverlap(page, "rolled back");
-    await back(page, "Servers").click();
+    await button(page, "Servers").click();
     await page.getByText("Servers", { exact: true }).first().waitFor();
     assert.match(
       await page.getByLabel("This computer").innerText(),
