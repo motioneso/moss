@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[3]
+REPO = HERE.parents[2]
 
 
 def run(*args, timeout=180, check=True):
