@@ -26,6 +26,9 @@ HERE = Path(__file__).resolve().parent
 BUNDLE_ID = "org.moss.Moss"
 PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher")
 DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", "pg_config")
+# Only the server program loads pgvector, so only it needs library validation
+# off. Its tools start or supervise that same signed server program.
+ENTITLED_PROGRAMS = ("postgres",)
 MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                 b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
                 b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
@@ -126,7 +129,7 @@ def macho_files(app):
 
 def is_database_program(app, file):
     parts = file.relative_to(app).parts
-    return "postgres" in parts and parts[-2] == "bin" and file.name in DB_PROGRAMS
+    return "postgres" in parts and parts[-2] == "bin" and file.name in ENTITLED_PROGRAMS
 
 
 def sign(app):

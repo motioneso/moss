@@ -7,6 +7,7 @@ fn run() -> Result<(), String> {
         .ok()
         .and_then(|exe| moss_launcher::translocation_refusal(&exe))
     {
+        moss_launcher::notify_translocation();
         return Err(refusal);
     }
     let mut args = std::env::args_os().skip(1);

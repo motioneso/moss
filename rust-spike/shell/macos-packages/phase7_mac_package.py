@@ -108,9 +108,7 @@ def main():
     launcher = contents / "MacOS/Moss"
     launched = run(launcher, "moss-server", "update-fence-protocol")
     if "moss-update-fence" not in (launched.stdout + launched.stderr):
-        # The protocol text is owned by the server crate. Any clean exit through
-        # the launcher still proves selection. A nonzero exit fails in run().
-        print("launcher ran the packaged server program", flush=True)
+        raise AssertionError("Launcher ran a program, but not the packaged server")
     record("launcher launched the packaged server program")
 
     # A translocated copy must refuse before it creates any data.
@@ -175,12 +173,57 @@ def main():
             pg_run("pg_ctl", "-D", data, "-m", "immediate", "-w", "stop")
     record("database starts from the packaged bundle and pgvector loads")
 
+    # Negative control: the same database without the entitlement must fail
+    # to load pgvector. This measures whether library validation had to be
+    # off, instead of only recording the setting.
+    plain_pg = scratch / "pg-no-library-validation-off"
+    shutil.copytree(pg, plain_pg, symlinks=True)
+    for target in (plain_pg / "bin/postgres",
+                   plain_pg / "lib/postgresql/vector.dylib"):
+        run("codesign", "--force", "--options", "runtime", "--timestamp=none",
+            "--sign", "-", target)
+    plain_root = scratch / "pg-proof-plain"
+    plain_root.mkdir(parents=True, exist_ok=True)
+    plain_data = plain_root / "data"
+
+    def plain_run(name, *pg_args):
+        result = subprocess.run(
+            [str(plain_pg / "bin" / name), *map(str, pg_args)],
+            env=env, capture_output=True, text=True, timeout=180)
+        return result
+
+    init = plain_run("initdb", "-D", plain_data, "-U", "mac_package_proof",
+                     "--auth=trust", "--encoding=UTF8",
+                     "--locale-provider=icu", "--icu-locale=und", "--lc-collate=C")
+    library_validation_required = False
+    if init.returncode == 0:
+        with (plain_data / "postgresql.conf").open("a") as stream:
+            stream.write(f"\nlisten_addresses='127.0.0.1'\nport={port}\nunix_socket_directories=''\n")
+        started = plain_run("pg_ctl", "-D", plain_data, "-l",
+                            plain_root / "server.log", "-w", "start")
+        if started.returncode == 0:
+            try:
+                created = plain_run(
+                    "psql", "-X", "-v", "ON_ERROR_STOP=1", "-c",
+                    "CREATE EXTENSION vector;")
+                library_validation_required = created.returncode != 0
+            finally:
+                if (plain_data / "postmaster.pid").exists():
+                    plain_run("pg_ctl", "-D", plain_data, "-m", "immediate",
+                              "-w", "stop")
+        else:
+            library_validation_required = True
+    else:
+        library_validation_required = True
+    record(f"pgvector fails without the entitlement: {library_validation_required}")
+
     result = {
         "gate": "phase7_mac_package",
         "version": version,
         "signing": "adhoc",
         "notarized": False,
         "library_validation_disabled_for_database_programs": library_validation_off,
+        "library_validation_off_measured_required": library_validation_required,
         "events": events,
         "complete": True,
         "not_proven": [

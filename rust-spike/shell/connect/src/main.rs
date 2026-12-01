@@ -295,6 +295,7 @@ fn main() {
         .ok()
         .and_then(|exe| moss_launcher::translocation_refusal(&exe))
     {
+        moss_launcher::notify_translocation();
         eprintln!("moss-app: {refusal}");
         std::process::exit(2);
     }

@@ -49,6 +49,23 @@ pub fn translocation_refusal(executable: &Path) -> Option<String> {
     })
 }
 
+/// Tell the user why Moss refused, through the desktop when there is one.
+/// A Finder launch has no terminal, so stderr alone would leave them guessing.
+/// This is best effort: the refusal stands whether the dialog shows or not,
+/// and Moss never waits for the dialog, so a session without a desktop
+/// cannot hang on it.
+#[cfg(target_os = "macos")]
+pub fn notify_translocation() {
+    let _ = std::process::Command::new("/usr/bin/osascript")
+        .args([
+            "-e",
+            "display dialog \"Moss was opened from a temporary copy. \
+             Move Moss to Applications and open it again.\" \
+             buttons {\"OK\"} default button \"OK\" with title \"Moss\"",
+        ])
+        .spawn();
+}
+
 /// Installed versions use the stable launcher above versions/. Development uses a local one.
 pub fn launcher(install: &Path) -> PathBuf {
     let name = format!("moss-launcher{}", std::env::consts::EXE_SUFFIX);
