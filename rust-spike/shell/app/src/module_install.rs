@@ -227,6 +227,11 @@ pub(crate) async fn prepare_host_schema(migrations_url: &str) -> Result<tokio_po
         db.batch_execute(crate::module_install_requests::DECLINE_MIGRATION)
             .await?;
     }
+    let notice_ready: bool = db.query_one("SELECT to_regclass('app.notifications') IS NULL OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='app' AND tablename='notifications' AND policyname='notifications_insert_install_request')", &[]).await?.get(0);
+    if !notice_ready {
+        db.batch_execute(crate::module_install_requests::NOTICE_MIGRATION)
+            .await?;
+    }
     // The server opens the host as the migration owner, so it must own what the steps made.
     db.batch_execute(HAND_OVER).await?;
     Ok(db)

@@ -21,6 +21,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub(crate) const DECLINE_MIGRATION: &str = include_str!("module_install_requests_decline.sql");
+pub(crate) const NOTICE_MIGRATION: &str = include_str!("module_install_requests_notice.sql");
+pub(crate) const NOTICE_MODULE: &str = "moss-install-requests";
 pub(crate) const MIGRATION: &str = include_str!("module_install_requests.sql");
 const COLUMNS: &str =
     "id::text, owner_account_id::text, source, module, created_at::text, operation_id::text, declined_by::text, declined_at::text";
@@ -55,7 +57,8 @@ async fn context(admin: &Admin, access: &AccessContext) -> anyhow::Result<DataCo
     let present: bool = cx
         .db()
         .query_one(
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='moss_modules' AND table_name='install_requests' AND column_name='declined_at')",
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='moss_modules' AND table_name='install_requests' AND column_name='declined_at')
+             AND (to_regclass('app.notifications') IS NULL OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='app' AND tablename='notifications' AND policyname='notifications_insert_install_request'))",
             &[],
         )
         .await?
@@ -112,13 +115,63 @@ fn view(admin: &Admin, row: &tokio_postgres::Row) -> InstallRequest {
         status: status.into(),
         declined_by,
         declined_at: row.get(7),
-        // Neither the guest notify port nor the existing repository can select admins.
-        // Do not impersonate another recipient or pretend a notice was delivered.
-        notice: "unsupported".into(),
-        notice_reason:
-            "Automatic admin notices are unavailable; an administrator can read install requests"
-                .into(),
+        // Only a submission knows whether administrators were notified; see `submit`.
+        notice: "none".into(),
+        notice_reason: String::new(),
     }
+}
+
+/// Posts one notice per active administrator, keyed by the request so a retry adds none.
+/// Returns how many administrators now hold a notice. A requester who is an administrator
+/// files no notice. The text carries only the module and the requester's display name.
+async fn notify_admins(
+    cx: &DataContext,
+    access: &AccessContext,
+    request: &InstallRequest,
+) -> anyhow::Result<usize> {
+    let actor = access.actor_user_id();
+    let db = cx.db();
+    let admins = db
+        .query(
+            "SELECT id FROM app.list_all_users() WHERE is_instance_admin AND status='active' AND id<>$1 ORDER BY created_at,id",
+            &[&actor],
+        )
+        .await?;
+    if admins.is_empty() || db.query_one("SELECT app.current_actor_is_admin()", &[]).await?.get(0) {
+        return Ok(0);
+    }
+    let name: Option<String> = db
+        .query_opt("SELECT name FROM app.get_user_by_id($1)", &[&actor])
+        .await?
+        .and_then(|row| row.get(0));
+    let who = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "A member".into());
+    let who: String = who.chars().take(100).collect();
+    let body = format!("{who} asked to install {}", request.module);
+    let mut held = 0;
+    for admin in admins {
+        let recipient: Uuid = admin.get(0);
+        held += db.execute(
+            "INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,body,module_id,urgency,event_key,href)
+             VALUES($1,$2,$3,'Module install request',$4,$5,'normal',$6,'/settings/modules')
+             ON CONFLICT DO NOTHING",
+            &[&Uuid::new_v4(), &actor, &recipient, &body, &NOTICE_MODULE, &request.id],
+        )
+        .await? as usize;
+    }
+    Ok(held)
+}
+
+/// Notifies administrators of a pending request and reports the outcome on the response.
+async fn announce(
+    cx: &DataContext,
+    access: &AccessContext,
+    mut request: InstallRequest,
+) -> anyhow::Result<InstallRequest> {
+    if request.status == "pending" && notify_admins(cx, access, &request).await? > 0 {
+        request.notice = "sent".into();
+        request.notice_reason = "Administrators have been notified".into();
+    }
+    Ok(request)
 }
 
 async fn submit(
@@ -135,7 +188,7 @@ async fn submit(
         let actor = access.actor_user_id();
         let query = format!("SELECT {COLUMNS} FROM moss_modules.install_requests WHERE owner_account_id=$1 AND source=$2 AND module=$3");
         if let Some(row) = cx.db().query_opt(&query, &[&actor, &pick.source, &pick.module]).await? {
-            let result = view(&admin, &row);
+            let result = announce(&cx, &access, view(&admin, &row)).await?;
             cx.commit().await.map_err(|_| anyhow::anyhow!("Cannot save install request"))?;
             return Ok::<_, anyhow::Error>(Some(result));
         }
@@ -154,7 +207,7 @@ async fn submit(
             &[&Uuid::new_v4(), &actor, &pick.source, &pick.module],
         ).await?;
         let row = cx.db().query_one(&query, &[&actor, &pick.source, &pick.module]).await?;
-        let result = view(&admin, &row);
+        let result = announce(&cx, &access, view(&admin, &row)).await?;
         cx.commit().await.map_err(|_| anyhow::anyhow!("Cannot save install request"))?;
         Ok(Some(result))
     }.await;
