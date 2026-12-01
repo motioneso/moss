@@ -78,5 +78,44 @@ class Publication(unittest.TestCase):
             self.assertIn("--clobber", uploads[-1])
             self.assertFalse(any("--clobber" in c for c in uploads[:-1]))
 
+class Lookup(unittest.TestCase):
+    def load(self):
+        module = importlib.util.module_from_spec(SPEC)
+        SPEC.loader.exec_module(module)
+        return module
+
+    def runner(self, view, listing):
+        def run(args, **kwargs):
+            out = view if args[1] == "release" else listing
+            return subprocess.CompletedProcess(args, out[0], out[1], "")
+        return run
+
+    def test_draft_missed_by_view_is_found_in_list(self):
+        page = '[[{"tag_name":"rust-modules","assets":[{"name":"x.mosspkg"}]}]]'
+        found = self.load().find_release("o/r", self.runner((1, ""), (0, page)))
+        self.assertEqual(found, ["x.mosspkg"])
+
+    def test_absent_release_is_none(self):
+        found = self.load().find_release("o/r", self.runner((1, ""), (0, '[[{"tag_name":"other","assets":[]}]]')))
+        self.assertIsNone(found)
+
+    def test_failed_listing_refuses_instead_of_duplicating(self):
+        with self.assertRaises(SystemExit):
+            self.load().find_release("o/r", self.runner((1, ""), (1, "")))
+
+    def test_old_bootstrap_assets_pruned_after_swap(self):
+        module = self.load()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "registry"
+            (root / "packages").mkdir(parents=True)
+            binary = Path(folder) / "boot"
+            binary.write_bytes(b"new")
+            calls = []
+            module.publish(root, "o/r", "1", calls.append, existing_names=["bootstrap-linux-old", "keep.mosspkg"], bootstrap=binary)
+            self.assertEqual(Path(calls[-2][3]).name, "registry.zip")
+            self.assertEqual(calls[-1][:3], ["release", "delete-asset", "rust-modules"])
+            self.assertEqual(calls[-1][3], "bootstrap-linux-old")
+            self.assertEqual(len([c for c in calls if c[1] == "delete-asset"]), 1)
+
 if __name__ == "__main__":
     unittest.main()

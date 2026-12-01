@@ -80,6 +80,11 @@ The first publication uses a draft release until the complete archive is uploade
 An empty draft can resume; a public release missing its snapshot refuses to reset history.
 GitHub replaces the archive using `--clobber`, which can briefly make it unavailable;
 this is not an atomic availability guarantee. Only manual dispatch from main may publish.
+If that upload fails midway, the public release has no archive and later runs refuse to reset
+history. Repair by re-running the publish dispatch (it re-uploads the archive) or by uploading a
+previously built `registry.zip` to the `rust-modules` release by hand.
+A retry finds an unpublished draft through the release list, so it never creates a second draft.
+After a successful swap, older `bootstrap-linux-*` assets are deleted.
 
 ## Stand-in contract
 
