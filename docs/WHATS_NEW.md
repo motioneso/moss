@@ -33,6 +33,7 @@ feature that is not present in the image you are running.
 
 #### Added
 
+- **Backups and recovery.** Administrators can make, check and restore backups from Settings, and use the desktop app to save their recovery words. [PR #4522](https://github.com/motioneso/moss/pull/4522)
 - **Move from Docker in the desktop app.** The desktop app can now move a Docker Moss to this computer, with a checked report before anything starts. [PR #4526](https://github.com/motioneso/moss/pull/4526)
 
 ### 2026-11-27
