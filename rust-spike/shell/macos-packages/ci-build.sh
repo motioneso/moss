@@ -11,6 +11,12 @@ export CARGO_INCREMENTAL=0
 # the runner SDK, so the link step must use the same floor or it refuses their
 # version symbols.
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
+# The bundled ONNX runtime checks the OS version with a compiler helper that
+# the Rust link step does not add on its own. Hand the linker that library.
+clang_dir=$(dirname "$(xcrun --find clang)")
+rt_lib=$(find "$clang_dir/../lib/clang" -name 'libclang_rt.osx.a' -print -quit)
+test -n "$rt_lib"
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=$rt_lib"
 export PATH="$HOME/.cargo/bin:$PATH"
 work="$RUNNER_TEMP/mac-packages"
 mkdir -p "$work/out"
