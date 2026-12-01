@@ -47,7 +47,8 @@ async fn projection(
     access: &AccessContext,
     cached: bool,
 ) -> Result<ModuleCatalog, Response> {
-    let sources = module_sources::read(&admin.instance).map_err(|_| {
+    let sources = module_sources::read(&admin.instance).map_err(|error| {
+        module_admin::log_failure("Registry settings unreadable", error);
         module_admin::say(
             StatusCode::UNPROCESSABLE_ENTITY,
             "The module registry settings are not valid",
@@ -76,13 +77,16 @@ async fn projection(
                     result.modules.extend(modules);
                 }
                 Err(error) => {
-                    module_admin::test_diagnostic(&format!("Catalog source {} failed", source.id), error);
+                    module_admin::log_failure(&format!("Catalog source {} failed", source.id), error);
                     result.sources.push(ModuleSource { id: source.id, name: "Unavailable registry".into(), error: Some("The signed registry could not be read; check its configuration and try again".into()) });
                 }
             }
         }
         Ok(result)
-    }).await.map_err(|_| unavailable())?
+    }).await.map_err(|error| {
+        module_admin::log_failure("Catalog projection task failed", error);
+        unavailable()
+    })?
         .map_err(|message: String| module_admin::say(StatusCode::UNPROCESSABLE_ENTITY, &message))
 }
 
@@ -136,11 +140,15 @@ pub(crate) async fn review_selected(
     if !module_admin::valid_name(&pick.module) {
         return module_admin::say(StatusCode::BAD_REQUEST, "Invalid module name");
     }
-    let Ok(source) = module_sources::select(&admin.instance, Some(&pick.source)) else {
-        return module_admin::say(
-            StatusCode::BAD_REQUEST,
-            "The source registry is not configured",
-        );
+    let source = match module_sources::select(&admin.instance, Some(&pick.source)) {
+        Ok(source) => source,
+        Err(error) => {
+            module_admin::log_failure("Review source not selectable", error);
+            return module_admin::say(
+                StatusCode::BAD_REQUEST,
+                "The source registry is not configured",
+            );
+        }
     };
     // Refresh every source so the host and projection see publisher collisions before approval.
     let catalog = match projection(&admin, &access, false).await {
@@ -195,11 +203,11 @@ pub(crate) async fn review_selected(
     match result {
         Ok(Ok(record)) => Json(record.view).into_response(),
         Ok(Err(error)) => {
-            module_admin::test_diagnostic("Module review failed", error);
+            module_admin::log_failure("Module review failed", error);
             unavailable()
         }
         Err(error) => {
-            module_admin::test_diagnostic("Module review task failed", error);
+            module_admin::log_failure("Module review task failed", error);
             unavailable()
         }
     }
