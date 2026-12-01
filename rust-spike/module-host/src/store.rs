@@ -633,7 +633,7 @@ impl Installer {
             match self.lifecycle.snapshot(id) {
                 Ok(snapshot) => Some(snapshot),
                 Err(error) => {
-                    self.lifecycle.resume_jobs(id)?;
+                    self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))?;
                     return Err(error);
                 }
             }

@@ -38,17 +38,38 @@ def publish(stage, repository, run_id, run, existing_names=(), bootstrap=None):
     # The signed index and its packages travel together in this final asset.
     # gh --clobber may briefly remove the old asset during replacement.
     run(["release", "upload", TAG, str(archive), "--repo", repository, "--clobber"])
+    # Older stand-in installers are superseded once the new snapshot is live.
+    if bootstrap is not None:
+        for name in existing_names:
+            if name.startswith("bootstrap-linux-") and name != asset.name:
+                run(["release", "delete-asset", TAG, name, "--repo", repository, "--yes"])
+
+def find_release(repository, run=subprocess.run):
+    """Return the asset names of the release tagged TAG, or None when none exists.
+
+    `gh release view` can miss an unpublished draft, so the full release list is
+    searched too. Any lookup failure raises instead of reading as "absent".
+    """
+    view = run(["gh","release","view",TAG,"--repo",repository,"--json","assets"],capture_output=True,text=True)
+    if view.returncode == 0:
+        return [a["name"] for a in json.loads(view.stdout)["assets"]]
+    listing = run(["gh","api",f"repos/{repository}/releases","--paginate","--slurp"],capture_output=True,text=True)
+    if listing.returncode:
+        raise SystemExit("Could not list releases; refusing to create a duplicate draft")
+    for page in json.loads(listing.stdout):
+        for release in page:
+            if release.get("tag_name") == TAG:
+                return [a["name"] for a in release.get("assets", [])]
+    return None
 
 if __name__ == "__main__":
     if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
         raise SystemExit("Rust registry publication requires manual dispatch")
     repository=sys.argv[2]
-    result=subprocess.run(["gh","release","view",TAG,"--repo",repository,"--json","assets"],capture_output=True,text=True)
-    if result.returncode:
+    existing=find_release(repository)
+    if existing is None:
         subprocess.run(["gh","release","create",TAG,"--draft","--repo",repository,"--title","Rust module registry","--notes","Signed Rust module packages and the complete registry snapshot.","--target",os.environ["GITHUB_SHA"]],check=True)
         existing=[]
-    else:
-        existing=[a["name"] for a in json.loads(result.stdout)["assets"]]
     publish(Path(sys.argv[1]), repository, sys.argv[3],
             lambda args: subprocess.run(["gh", *args], check=True),existing, Path(sys.argv[4]))
 

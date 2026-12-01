@@ -167,7 +167,11 @@ try {
     const page = await admin.newPage();
     await page.setViewportSize({ width: pixels, height: 1000 });
     const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    // Navigating away mid-load aborts the streaming Wasm download; that is not an app error.
+    const navigationAbort = "WebAssembly compilation aborted";
+    page.on("pageerror", (e) => {
+      if (!e.message.includes(navigationAbort)) errors.push(e.message);
+    });
     async function install() {
       await page.goto(`${origin}/settings/modules`);
       await page.getByRole("link", { name: "Browse", exact: true }).click();

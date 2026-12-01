@@ -406,7 +406,10 @@ impl Installer {
         let backup = match self.lifecycle.snapshot(&snapshot.module) {
             Ok(s) => s,
             Err(e) => {
-                self.lifecycle.resume_jobs(&snapshot.module)?;
+                self.reconcile_module_runtime(
+                    &snapshot.module,
+                    self.catalog.load()?.installed.get(&snapshot.module),
+                )?;
                 return Err(e);
             }
         };
