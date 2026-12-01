@@ -65,8 +65,9 @@ class MacPackageTests(unittest.TestCase):
         self.assertEqual(info["CFBundleShortVersionString"], "7.0.0")
         macos = contents / "MacOS"
         self.assertEqual((macos / "Moss").read_bytes(), MACHO)
-        self.assertEqual((macos / "current").read_text().strip(), "7.0.0")
-        version = macos / "versions/7.0.0"
+        programs = contents / "Helpers/programs"
+        self.assertEqual((programs / "current").read_text().strip(), "7.0.0")
+        version = programs / "versions/7.0.0"
         for name in BUILD.PROGRAMS:
             self.assertTrue((version / name).is_file(), name)
         for name in BUILD.DB_PROGRAMS:
@@ -81,7 +82,7 @@ class MacPackageTests(unittest.TestCase):
 
     def test_database_program_detection_is_scoped_to_postgres_bin(self):
         _, app = self.build()
-        macos = app / "Contents/MacOS/versions/7.0.0"
+        macos = app / "Contents/Helpers/programs/versions/7.0.0"
         self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/postgres"))
         self.assertFalse(BUILD.is_database_program(app, macos / "moss-server"))
         self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.dylib"))

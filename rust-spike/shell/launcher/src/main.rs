@@ -13,11 +13,20 @@ fn run() -> Result<(), String> {
     let action = args
         .next()
         .ok_or("Choose a Moss program or service action")?;
-    let root = std::env::current_exe()
+    let exe_folder = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
         .ok_or("Missing launcher folder")?
         .to_owned();
+    // Inside Moss.app the launcher sits in Contents/MacOS while the program
+    // versions live in Contents/Helpers/programs, where bundled code belongs.
+    let root = if exe_folder.join("current").is_file() {
+        exe_folder.clone()
+    } else if exe_folder.join("../Helpers/programs/current").is_file() {
+        exe_folder.join("../Helpers/programs")
+    } else {
+        exe_folder
+    };
     let install = if root.join("current").is_file() {
         moss_launcher::current(&root)?
     } else {

@@ -80,19 +80,22 @@ def layout(root, staged, version):
     app = root / "Moss.app"
     contents = app / "Contents"
     macos = contents / "MacOS"
-    version_folder = macos / "versions" / version
+    programs = contents / "Helpers/programs"
+    version_folder = programs / "versions" / version
     version_folder.mkdir(parents=True)
     for name in manifest["files"]:
         target = version_folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(staged / name, target, follow_symlinks=True)
     shutil.copy2(staged / "install-manifest.json", version_folder / "install-manifest.json")
-    # The stable launcher is the bundle's main program. It reads MacOS/current
-    # and runs the selected version folder, so an update can add a version
-    # beside this one without replacing the launcher.
+    # The stable launcher is the bundle's main program. Program versions live
+    # in Helpers, where bundled code belongs, apart from the main program.
+    # The launcher reads Helpers/programs/current and runs the version named
+    # there, so an update can add a version beside this one.
+    macos.mkdir(parents=True, exist_ok=True)
     shutil.copy2(staged / "moss-launcher", macos / "Moss")
     (macos / "Moss").chmod(0o755)
-    (macos / "current").write_text(version + "\n")
+    (programs / "current").write_text(version + "\n")
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump(info_plist(version), stream)
     record = {
@@ -155,7 +158,8 @@ def sign(app):
                     ["codesign", "--verify", "--strict", "--deep", str(app)]):
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode != 0:
-            raise ValueError(f"Signing the bundle failed: {result.stderr.strip()}")
+            detail = (result.stdout + result.stderr).strip()
+            raise ValueError(f"Signing the bundle failed: {detail}")
 
 
 def dmg(app, out, version):

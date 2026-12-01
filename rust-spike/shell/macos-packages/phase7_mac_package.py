@@ -63,8 +63,8 @@ def main():
         raise AssertionError("Unexpected bundle identity")
     package = json.loads((contents / "Resources/package.json").read_text())
     version = package["version"]
-    version_folder = contents / "MacOS/versions" / version
-    if (contents / "MacOS/current").read_text().strip() != version:
+    version_folder = contents / "Helpers/programs/versions" / version
+    if (contents / "Helpers/programs/current").read_text().strip() != version:
         raise AssertionError("Launcher selector does not name the packaged version")
     record(f"bundle layout and selector name version {version}")
 
@@ -121,7 +121,7 @@ def main():
                   "moss-server", "update-fence-protocol", check=False)
     if refused.returncode == 0 or "app_mac_translocated" not in (refused.stdout + refused.stderr):
         raise AssertionError("Translocated launcher did not refuse with app_mac_translocated")
-    refused_app = run(translocated_root / f"Moss.app/Contents/MacOS/versions/{version}/moss-app",
+    refused_app = run(translocated_root / f"Moss.app/Contents/Helpers/programs/versions/{version}/moss-app",
                       check=False, timeout=60)
     if refused_app.returncode == 0 or "app_mac_translocated" not in (
             refused_app.stdout + refused_app.stderr):
