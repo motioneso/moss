@@ -124,6 +124,26 @@ was not captured. The post-JS-457-merge repeat must open Tasks on both VMs immed
 reboot and graphical login, with no **Try again**. If that repeat still needs the button, it is
 a separate product bug, not a passed first-load check.
 
+### Additional local first-load rehearsal
+
+A separately built unsigned DEB combined the current Linux fixes with JS-457's optimized
+`c6725aa87` server, using the approved scratch checkout. Its SHA-256 is
+`e81ee6f6cd1afcf2fef7adcda0334c40db649e0c91e6e4a775ad0a509aec8986`.
+Ubuntu was shut down and reset to the clean desktop snapshot; an audit confirmed no prior Moss
+package or user data. Firefox downloaded the package and App Center installed it through actual
+graphical approval. Setup reported disk encryption Off. A new owner was created through the UI,
+Today rendered the real empty schedule, and the first Tasks navigation loaded without retry.
+The UI saved **JS455 Ubuntu first-load planted proof**.
+
+After an actual VM reboot and graphical login, the app initially offered **This computer** again.
+Selecting it reopened the existing server. The first Tasks navigation succeeded without
+**Try again**, and the newly planted task remained visible. Screenshots and a short recording
+retain that sequence. This is local combined-package rehearsal, not final native-package or
+post-JS-457-merge qualification. The latter remains required on both VMs.
+
+Both scripted lifecycle jobs from the earlier native `108ea0b92` run also completed successfully.
+Those jobs exclude the subsequent cleanup metadata fix.
+
 ## Fixed native package repeat
 
 Both native package jobs in [CI run 46877469980](https://github.com/motioneso/moss/actions/runs/46877469980)
