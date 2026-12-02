@@ -141,8 +141,14 @@ Selecting it reopened the existing server. The first Tasks navigation succeeded 
 retain that sequence. This is local combined-package rehearsal, not final native-package or
 post-JS-457-merge qualification. The latter remains required on both VMs.
 
-Both scripted lifecycle jobs from the earlier native `108ea0b92` run also completed successfully.
-Those jobs exclude the subsequent cleanup metadata fix.
+A separate Fedora supporting check replaced only its owned 7.0.0 server file and matching
+inventory with that same `c6725aa87` server; the earlier native RPM otherwise remained installed.
+After actual reboot and graphical login, Today rendered the real empty schedule. The first Tasks
+navigation loaded without **Try again** and visibly retained **JS455 Ubuntu planted proof**.
+This is local server replacement evidence, not a final RPM or post-merge qualification.
+
+Both scripted lifecycle jobs and the full workflow from the earlier native `108ea0b92` run also
+completed successfully. Those jobs exclude the subsequent cleanup metadata fix.
 
 ## Fixed native package repeat
 
