@@ -7,3 +7,4 @@ pub mod restore;
 pub mod servers;
 pub mod store;
 pub mod updates;
+pub mod view_visibility;

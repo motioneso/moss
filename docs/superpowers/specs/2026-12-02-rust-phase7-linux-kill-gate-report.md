@@ -116,6 +116,33 @@ All three platforms still start restored instances through `reach::local_or_star
 `moss_launcher::service::start`, which register the platform's sign-in service; Sharing handles
 its native firewall approval separately. This source inspection is not fresh macOS or Windows proof.
 
+## Linux tray-reopen repair
+
+The later Ubuntu combined-package rehearsal exposed a separate desktop layout defect.
+After a full app launch opened Today, closing the window to the tray and reopening Moss
+showed its stale **Connecting…** setup view above the server page. Full Quit app and relaunch
+opened Today normally. The local sign-in endpoint remained HTTP 200 throughout.
+
+The common reopen handler calls the platform window's show operation, then restores view
+visibility. On Linux, Tao queues that window operation; its later GTK `show_all()` reveals
+the inactive setup widget after the immediate hide call. The small Linux repair marks an
+inactive view as excluded from parent `show_all()` and clears that flag when selecting it.
+The real GTK regression reproduces the queued-parent reveal, failed before the repair, and
+passes after it while switching both ways between setup and server views. It runs explicitly
+under the project's existing Xvfb; the ordinary library run skips this display-dependent test.
+The reopen handler is shared with macOS and Windows, but this GTK cause and repair are
+Linux-only; those platforms retain their existing Wry visibility calls. Their native reopen
+behavior has not been qualified here. Replacing only the app binary in the local combined
+Ubuntu fixture and repeating that exact close/reopen sequence now leaves Today filling the
+window with no stale setup view. Desktop settings also opens normally. This is local binary
+replacement proof, not final native package qualification.
+
+Display regression command (with the task-owned Cargo target):
+
+```sh
+xvfb-run -a cargo +1.95.0 test --manifest-path rust-spike/shell/connect/Cargo.toml --lib view_visibility::tests::parent_reveal_preserves_the_selected_view -j 1 -- --ignored --test-threads=1
+```
+
 ## Combined bootstrap rehearsal (before JS-457 merge)
 
 A separate scratch checkout combined this task at `5b32b7daa1511a60bad90284aa3a4eba7e8a5129`
