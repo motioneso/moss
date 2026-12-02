@@ -799,18 +799,8 @@ pub fn parse_swapusage(text: &str) -> Verdict {
 pub mod macos {
     use super::*;
     use std::process::Command;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
-
-    /// Longest any one helper program may run. A new account's first PowerShell start is slow,
-    /// but a stuck one must not hold the first-run screen forever.
-    const HELPER_LIMIT: Duration = Duration::from_secs(20);
-
-    /// Set when a helper timed out, so the rest of the same report skips PowerShell.
-    static POWERSHELL_STUCK: AtomicBool = AtomicBool::new(false);
 
     pub fn report(paths: &[(String, PathBuf)]) -> Report {
-        POWERSHELL_STUCK.store(false, Ordering::SeqCst);
         let mut checks: Vec<Check> =
             paths.iter().map(|(item, path)| Check::new(item, Some(path), folder_verdict(path))).collect();
         let swap = match sysctl("vm.swapusage") {
@@ -1072,8 +1062,18 @@ fn output_within(mut command: std::process::Command, limit: std::time::Duration)
 pub mod windows {
     use super::*;
     use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    /// Longest any one helper program may run. A new account's first PowerShell start is slow,
+    /// but a stuck one must not hold the first-run screen forever.
+    const HELPER_LIMIT: Duration = Duration::from_secs(20);
+
+    /// Set when a helper timed out, so the rest of the same report skips PowerShell.
+    static POWERSHELL_STUCK: AtomicBool = AtomicBool::new(false);
 
     pub fn report(paths: &[(String, PathBuf)]) -> Report {
+        POWERSHELL_STUCK.store(false, Ordering::SeqCst);
         let mut checks: Vec<Check> = paths
             .iter()
             .map(|(item, path)| Check::new(item, Some(path), folder_verdict(path)))
