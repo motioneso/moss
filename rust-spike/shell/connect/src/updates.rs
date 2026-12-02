@@ -179,13 +179,13 @@ impl Updates {
     /// Asks the feed what it offers. Never stops or changes anything.
     pub fn check(&self) -> Value {
         let current = self.current();
-        let Some(config) = self.config() else {
-            return json!({"screen":"update-status","status":"none","current":current});
-        };
         let failed = |code: &str| {
             self.save_check(None, true);
             json!({"screen":"update-status","status":"error","current":current,
                    "code":code,"message":message(code)})
+        };
+        let Some(config) = self.config() else {
+            return failed("app_update_check_failed");
         };
         let Ok(plan) = self.plan(&config) else {
             return failed("app_update_check_failed");
@@ -360,6 +360,27 @@ mod tests {
         assert_eq!(next(&current, false, true), Next::Nothing);
         assert_eq!(next(&current, true, true), Next::Show);
         assert_eq!(next(&json!({"status":"error"}), false, true), Next::Nothing);
+    }
+
+    #[test]
+    fn an_unconfigured_install_cannot_claim_it_is_current() {
+        let root = std::env::temp_dir().join(format!("moss-update-check-{}", uuid::Uuid::new_v4()));
+        let install = root.join("versions/7.0.0");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(root.join("current"), "7.0.0\n").unwrap();
+        let updates = Updates::new(&install, &root.join("instance")).unwrap();
+        for config in [None, Some("{}"), Some("not json")] {
+            if let Some(config) = config {
+                std::fs::write(root.join("update.json"), config).unwrap();
+            }
+            let checked = updates.check();
+            assert_eq!(checked["status"], "error");
+            assert_eq!(checked["code"], "app_update_check_failed");
+            assert_eq!(checked["message"], "Could not check for updates.");
+            assert_eq!(updates.version_row()["failed"], true);
+            assert_eq!(updates.current(), "7.0.0");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

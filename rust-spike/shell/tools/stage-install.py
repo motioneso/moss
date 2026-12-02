@@ -19,7 +19,7 @@ from linux_runtime import stage_runtime
 def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
           openssl: Path = Path("/usr/bin/openssl"),
           ca_bundle: Path = Path("/etc/ssl/certs/ca-certificates.crt"),
-          desktop_runtime: bool = False) -> None:
+          desktop_runtime: bool = False, updater: Path | None = None) -> None:
     repo = Path(__file__).resolve().parents[3]
     if out.exists():
         raise ValueError("Output already exists; choose a new folder")
@@ -33,6 +33,8 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
         if not (dist / name).is_file() or not os.access(dist / name, os.X_OK):
             raise ValueError(f"Missing executable: {name}")
+    if updater is not None and (not updater.is_file() or not os.access(updater, os.X_OK)):
+        raise ValueError("Missing executable: moss-update")
     for name in ("bin/postgres", "bin/initdb", "bin/pg_ctl", "bin/pg_dump", "bin/pg_restore", "share/postgresql/extension/vector.control"):
         if not (postgres / name).is_file():
             raise ValueError(f"Incomplete Phase 1 PostgreSQL bundle: {name}")
@@ -51,6 +53,8 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     try:
         for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
             shutil.copy2(dist / name, temporary / name)
+        if updater is not None:
+            shutil.copy2(updater, temporary / "moss-update")
         shutil.copytree(dist / "web", temporary / "web")
         shutil.copytree(postgres, temporary / "postgres", symlinks=True)
         for file in (temporary / "postgres").rglob("*"):
@@ -91,10 +95,11 @@ def main() -> None:
                         help="Also stage WebKit fixed-path target-root payload, GIO TLS, schemas, MIME and fonts; not an installer")
     parser.add_argument("--openssl", type=Path, default=Path("/usr/bin/openssl"))
     parser.add_argument("--ca-bundle", type=Path, default=Path("/etc/ssl/certs/ca-certificates.crt"))
+    parser.add_argument("--updater", type=Path, help="Include the built moss-update executable")
     args = parser.parse_args()
     stage(args.dist.resolve(), args.postgres.resolve(), args.out.resolve(),
           args.linux_server_runtime, args.openssl.resolve(), args.ca_bundle.resolve(),
-          args.linux_desktop_runtime)
+          args.linux_desktop_runtime, args.updater.resolve() if args.updater else None)
     print("Staged unsigned Moss app, server, database supervisor, PostgreSQL and schema")
 
 

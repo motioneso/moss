@@ -58,15 +58,17 @@ class InstallTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "keep").write_bytes(b"user instance")
         (self.install / "moss-server").write_bytes(b"program")
+        (self.install / "moss-update").write_bytes(b"updater")
         (self.install / "web").mkdir()
         (self.install / "web/index.html").write_bytes(b"page")
         (self.install / "web/user-note").write_bytes(b"keep this too")
-        self.inventory(["moss-server", "web/index.html"])
-        self.assertEqual(len(uninstall(self.install)), 2)
+        self.inventory(["moss-server", "moss-update", "web/index.html"])
+        self.assertEqual(len(uninstall(self.install)), 3)
         for file in (self.install / "servers/default/keep", self.root / "data/servers/default/keep"):
             self.assertEqual(file.read_bytes(), b"user instance")
         self.assertEqual((self.install / "web/user-note").read_bytes(), b"keep this too")
         self.assertFalse((self.install / "moss-server").exists())
+        self.assertFalse((self.install / "moss-update").exists())
 
     def test_changed_file_refuses_before_removing_anything(self):
         for name in ("moss-server", "moss-db", "moss-launcher"):
@@ -143,6 +145,30 @@ class InstallTests(unittest.TestCase):
             load_stage()(dist, pg, target)
         self.assertFalse(target.exists())
         self.assertEqual(list(self.root.glob(".moss-stage-*")), [])
+
+    def test_stage_inventories_the_explicit_updater_and_refuses_a_missing_one(self):
+        dist, pg = self.root / "dist", self.root / "pg"
+        dist.mkdir()
+        for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
+            shutil.copy2("/bin/true", dist / name)
+        (dist / "web").mkdir()
+        (dist / "web/index.html").write_text("page")
+        for name in ("bin/postgres", "bin/initdb", "bin/pg_ctl", "bin/pg_dump", "bin/pg_restore",
+                     "share/postgresql/extension/vector.control", "lib/postgresql/vector.so",
+                     "lib/postgresql/moss_nodump.so"):
+            file = pg / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("fixture")
+        updater = self.root / "moss-update"
+        target = self.root / "new-stage"
+        with self.assertRaisesRegex(ValueError, "Missing executable: moss-update"):
+            load_stage()(dist, pg, target, updater=updater)
+        self.assertFalse(target.exists())
+        shutil.copy2("/bin/true", updater)
+        load_stage()(dist, pg, target, updater=updater)
+        self.assertEqual((target / "moss-update").read_bytes(), updater.read_bytes())
+        manifest = json.loads((target / "install-manifest.json").read_text())
+        self.assertEqual(manifest["files"]["moss-update"], hashlib.sha256(updater.read_bytes()).hexdigest())
 
     def test_stage_refuses_each_missing_backup_tool(self):
         dist, pg = self.root / "dist", self.root / "pg"

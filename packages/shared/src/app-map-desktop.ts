@@ -66,7 +66,7 @@ export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss desktop app - updates",
     description:
-      "Servers shows this computer's Moss version beside Check for updates, which is also in the tray menu. A check never stops or changes anything. When a newer release is found, Moss X is ready offers Later and Update now; Later leaves a note on Servers. With Update automatically on in Desktop settings the release installs without asking. While updating, a progress list shows each finished step, and the app returns to Servers on the new version. A refused or failed update says Update failed. Your previous version is running. when the old version came back on its own data, or This update is not signed by Moss. when the release could not be verified, with Show details naming the code. When Moss could not finish the update safely it says Moss needs your help to finish the update. and offers Restore last backup, Show details and Servers. A check that cannot reach the feed says Could not check for updates. with Retry.",
+      "Servers shows this computer's Moss version beside Check for updates, which is also in the tray menu. A check never stops or changes anything. When a newer release is found, Moss X is ready offers Later and Update now; Later leaves a note on Servers. With Update automatically on in Desktop settings the release installs without asking. While updating, a progress list shows each finished step, and the app returns to Servers on the new version. A refused or failed update says Update failed. Your previous version is running. when the old version came back on its own data, or This update is not signed by Moss. when the release could not be verified, with Show details naming the code. When Moss could not finish the update safely it says Moss needs your help to finish the update. and offers Restore last backup, Show details and Servers. A check with missing or invalid feed configuration, an unavailable updater, or an unreachable feed says Could not check for updates. with Retry; it never claims the install is up to date without a successful check.",
     path: "moss-app://localhost/index.html",
     scope: "user"
   }
@@ -181,7 +181,7 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "transient",
     remediationRef: "rust-app-update-check",
     description:
-      "Moss could not check for updates. The screen says Could not check for updates. and offers Retry, and the Version row shows that the last check failed. Nothing was changed."
+      "Moss could not check for updates, including when its feed configuration is missing or invalid or its updater is unavailable. The screen says Could not check for updates. and offers Retry, and the Version row shows that the last check failed. Nothing was changed."
   },
   {
     code: "app_server_not_set_up",

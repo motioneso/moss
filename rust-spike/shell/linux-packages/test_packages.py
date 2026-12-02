@@ -30,7 +30,7 @@ class PackageInputs(unittest.TestCase):
         self.staged = self.root / 'stage'
         self.staged.mkdir()
         self.builder = load('build')
-        self.names = ('moss-app', 'moss-server', 'moss-db', 'moss-launcher', 'web/index.html')
+        self.names = ('moss-app', 'moss-server', 'moss-db', 'moss-launcher', 'moss-update', 'web/index.html')
         for name in self.names:
             file = self.staged / name
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +51,14 @@ class PackageInputs(unittest.TestCase):
         self.assertEqual((seed / 'moss-server').read_bytes(), (self.staged / 'moss-server').read_bytes())
         self.assertTrue((package / 'usr/share/polkit-1/actions/org.moss.package-install.policy').is_file())
         self.assertIn('Exec=moss\n', (package / 'usr/share/applications/moss.desktop').read_text())
+
+    def test_release_without_updater_refuses_before_packaging(self):
+        (self.staged / 'moss-update').unlink()
+        self.names = tuple(name for name in self.names if name != 'moss-update')
+        self.inventory()
+        with self.assertRaisesRegex(ValueError, 'Missing staged program: moss-update'):
+            self.builder.layout(self.root / 'package', self.staged, '7.0.0')
+        self.assertFalse((self.root / 'package').exists())
 
     def test_changed_release_input_refuses_before_packaging(self):
         (self.staged / 'moss-server').write_bytes(b'changed')
