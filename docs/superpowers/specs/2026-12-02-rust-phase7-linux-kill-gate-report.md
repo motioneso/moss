@@ -16,20 +16,48 @@ This report covers unsigned Linux packages only; macOS and Windows are separate 
 
 ## Fresh-machine results
 
-| Required proof                                                    | Ubuntu 24.04 | Fedora 45 |
-| ----------------------------------------------------------------- | ------------ | --------- |
-| Clean installed desktop snapshot and reset before run             | Pending      | Pending   |
-| Download from staged release; graphical software-tool install     | Pending      | Pending   |
-| This computer; owner creation; sign-in; Today                     | Pending      | Pending   |
-| Real disk-encryption status                                       | Pending      | Pending   |
-| Verified backup and first-run restore onto a second fresh machine | Pending      | Pending   |
-| Failing N+1 migration; previous version and planted data survive  | Pending      | Pending   |
-| Real graphical sharing authorization: approve and refuse          | Pending      | Pending   |
-| Second-machine access while on; refusal and off deny access       | Pending      | Pending   |
-| Off and uninstall remove own rule, retain foreign rules           | Pending      | Pending   |
-| Install-time firewalld preload/reload; no runtime reload          | N/A          | Pending   |
-| Reboot and graphical sign-in                                      | Pending      | Pending   |
-| Screenshots and short recording                                   | Pending      | Pending   |
+| Required proof                                                    | Ubuntu 24.04 | Fedora 45   |
+| ----------------------------------------------------------------- | ------------ | ----------- |
+| Clean installed desktop snapshot and reset before run             | Passed       | Passed      |
+| Download from staged release; graphical software-tool install     | Passed       | Passed      |
+| This computer; owner creation; sign-in; Today                     | Partial      | Partial     |
+| Real disk-encryption status                                       | Passed: off  | Passed: off |
+| Verified backup and first-run restore onto a second fresh machine | Pending      | Pending     |
+| Failing N+1 migration; previous version and planted data survive  | Pending      | Pending     |
+| Real graphical sharing authorization: approve and refuse          | Pending      | Passed      |
+| Second-machine access while on; refusal and off deny access       | Pending      | Passed      |
+| Off and uninstall remove own rule, retain foreign rules           | Pending      | Pending     |
+| Install-time firewalld preload/reload; no runtime reload          | N/A          | Pending     |
+| Reboot and graphical sign-in                                      | Pending      | Pending     |
+| Screenshots and short recording                                   | Pending      | Pending     |
+
+## Observations from the installed apps
+
+Both native packages were downloaded in the guest browser and installed with the distribution's
+software tool. Each app completed This computer, recovery confirmation, owner creation, explicit
+sign-out and sign-in. Disk encryption correctly showed Off on the unencrypted virtual disks.
+Today opened, but showed SAMPLE DATA and a briefing section that could not load. This does not
+prove a functioning personalized Today screen.
+
+Opening Tasks on both installations showed `/api/modules/catalog-view answered 503`, preventing
+creation of the real item needed for restore and rollback proof. The server's module application
+requires an owner recorded by module installation; desktop provisioning does not perform that
+bootstrap. No workaround through database writes is counted as click-only proof.
+
+Fedora created a backup with Back up now and its Verify action showed Verified. It has no planted
+module item, so this does not satisfy the backup/restore row. Graphical sharing authorization was
+refused, then approved, then approved for turning off. A real connection attempt from the Ubuntu
+VM failed before sharing and after refusal, returned HTTP 200 from the sign-in page after approval
+and settling, and failed again after off. The first immediate probe after approval was too early
+and still failed; the settled probe and the screen agreed that sharing was on.
+
+The staged native payload also lacks `moss-update`; its build and staging scripts copy only the
+app, server, database supervisor and launcher. No installed update rollback is claimed.
+
+During test instrumentation, pasting recovery confirmation with a GTK clipboard helper caused
+one Fedora WebKit crash. Ordinary keyboard entry completed confirmation on the fresh repeat run.
+This is an observed clipboard-path limitation, not evidence of a crash during keyboard setup.
+Recovery words and credentials are excluded from evidence and this repository.
 
 ## Checks executed for this task
 
