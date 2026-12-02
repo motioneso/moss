@@ -33,9 +33,14 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
         if not (dist / name).is_file() or not os.access(dist / name, os.X_OK):
             raise ValueError(f"Missing executable: {name}")
-    for name in ("bin/postgres", "bin/initdb", "bin/pg_ctl", "bin/pg_dump", "bin/pg_restore", "share/postgresql/extension/vector.control", "lib/postgresql/vector.so", "lib/postgresql/moss_nodump.so"):
+    for name in ("bin/postgres", "bin/initdb", "bin/pg_ctl", "bin/pg_dump", "bin/pg_restore", "share/postgresql/extension/vector.control"):
         if not (postgres / name).is_file():
             raise ValueError(f"Incomplete Phase 1 PostgreSQL bundle: {name}")
+    # Loadable modules use .so on Linux and .dylib on macOS.
+    for module in ("vector", "moss_nodump"):
+        if not any((postgres / f"lib/postgresql/{module}{suffix}").is_file()
+                   for suffix in (".so", ".dylib")):
+            raise ValueError(f"Incomplete Phase 1 PostgreSQL bundle: lib/postgresql/{module}")
     if not (dist / "web/index.html").is_file():
         raise ValueError("Missing built web assets")
     for folder in schema:

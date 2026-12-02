@@ -90,6 +90,7 @@ describe("app-map integrity and truthfulness", () => {
       "../../rust-spike/shell/app/src/backups.rs",
       "../../rust-spike/shell/connect/src/docker_import.rs",
       "../../rust-spike/shell/connect/src/main.rs",
+      "../../rust-spike/shell/launcher/src/lib.rs",
       "../../rust-spike/backup/src/bin/moss-docker-export.rs",
       "../../rust-spike/portability/src/installed_instances.rs",
       "../../rust-spike/update-switch/src/main.rs",
