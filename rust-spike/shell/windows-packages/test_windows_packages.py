@@ -225,13 +225,15 @@ class WindowsPackageTests(unittest.TestCase):
 
     def test_buttons_driver_only_names_buttons_and_screens_the_app_has(self):
         script = (HERE.parent / "tools" / "windows-buttons-inner.ps1").read_text()
-        page = (HERE.parent / "connect" / "assets" / "connect.js").read_text()
+        assets = HERE.parent / "connect" / "assets"
+        page = (assets / "connect.js").read_text() + (assets / "app.js").read_text()
         labels = set(re.findall(r"\bClick '([^']+)'", script)) | {"Start", "Open"}
         for label in labels:
-            self.assertRegex(page, r'(button\(|strong", \{\}, )"%s"' % re.escape(label), f"the app has no button {label!r}")
-        for screen in set(re.findall(r"Wait-Screen '([^']+)'", script)) | {"recovery-key"}:
+            self.assertRegex(page, r'(button\(|choice\(|strong", \{\}, )"%s"' % re.escape(label), f"the app has no button {label!r}")
+        for screen in set(re.findall(r"Wait-Screen '([^']+)'", script)) | {"recovery-key", "disk"}:
             self.assertRegex(page, r'(^|\n)\s*"?%s"?: ' % re.escape(screen), f"the app has no screen {screen!r}")
         self.assertIn("Pass-RecoveryCheck", script)
+        self.assertLess(script.index("Wait-Screen 'disk'"), script.index("Pass-RecoveryCheck\n    $first"))
 
     def test_wrapper_requires_the_control_to_fail_at_the_install_step(self):
         wrapper = (HERE / "phase7-windows-package.ps1").read_text()

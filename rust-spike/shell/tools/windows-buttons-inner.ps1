@@ -250,6 +250,9 @@ try {
     Connect-Page
     Wait-Screen 'first-run' 120
     Click 'This computer'
+    # Setup ends on the disk-encryption notice, which has to be dismissed before the recovery words.
+    Wait-Screen 'disk' 120
+    Click 'Continue'
     Pass-RecoveryCheck
     $first = Wait-ServerUp
     Log "BUTTON 'This computer': set up and started the server, process $first"
