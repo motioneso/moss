@@ -325,11 +325,11 @@ try {
     Log '--- user data folder'
     Get-ChildItem (Join-Path $Install 'moss-app.exe.WebView2\EBWebView') -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { $_.Name }
     Log '--- web engine command lines'
-    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'powershell|manage-bde|moss-db|postgres|openssl' } | ForEach-Object { $line = ([string]$_.CommandLine) -replace '\s+', ' '; "$($_.Name) $($_.ProcessId) started $($_.CreationDate): $($line.Substring(0, [Math]::Min(160, $line.Length)))" }
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 2 | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(500, $_.CommandLine.Length)) }
     Log '--- processes'
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'moss|webview|msedge' } | ForEach-Object { "$($_.Name) $($_.Id)" }
     Log '--- helper programs the app may be waiting on'
-    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'powershell|manage-bde|moss-db|postgres|openssl' } | ForEach-Object { "$($_.Name) $($_.ProcessId) started $($_.CreationDate): $(($_.CommandLine -replace '\s+', ' ').Substring(0, [Math]::Min(160, $_.CommandLine.Length)))" }
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'powershell|manage-bde|moss-db|postgres|openssl' } | ForEach-Object { $line = ([string]$_.CommandLine) -replace '\s+', ' '; "$($_.Name) $($_.ProcessId) started $($_.CreationDate): $($line.Substring(0, [Math]::Min(160, $line.Length)))" }
     $undriveable = $script:noPort -or ($script:mode -eq 'uia' -and -not $script:sawPage)
     if ($undriveable -and -not $Strict) { Log 'WINDOWS APP BUTTONS PROOF: NOT RUN, the app window could not be driven'; $script:exitCode = 3 } else { $script:exitCode = 1; throw }
 } finally {
