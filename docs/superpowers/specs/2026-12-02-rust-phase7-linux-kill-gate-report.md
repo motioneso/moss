@@ -88,6 +88,12 @@ cleanup assertion failed; repeating On then explicitly approving Off removed bot
 permanent assignments and passed that same assertion. The second VM was blocked again.
 Foreign SSH assignments remained throughout. The monitored reload count stayed at two:
 one explicit positive control and exactly one package-setup reload, with no runtime reload.
+The restored Ubuntu planted item was then visibly present in Tasks. Software removal using the
+unchanged native system helpers completed: package, receipt, definition and both assignments
+were absent, user data and foreign SSH remained, and the reload count stayed at two. Software
+then reinstalled the exact staged RPM after graphical approval. Moss found the retained server
+stopped; Start reopened Today, and Tasks visibly retained the same Ubuntu planted item.
+These removal and reinstall results retain the app-only rehearsal limit above.
 
 The missing preparation is Linux-only: the package helper is a no-op on macOS and Windows.
 All three platforms still start restored instances through `reach::local_or_start` and
