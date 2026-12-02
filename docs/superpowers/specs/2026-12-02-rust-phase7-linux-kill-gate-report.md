@@ -37,6 +37,28 @@ They are not qualification of the repaired packages. Local app/helper replacemen
 are explicitly labelled rehearsals; terminal firewall preparation supplies a fixture, while
 the Sharing actions themselves use native graphical authorization.
 
+## Combined bootstrap rehearsal (before JS-457 merge)
+
+A separate scratch checkout combined this task at `5b32b7daa1511a60bad90284aa3a4eba7e8a5129`
+with PR #4543 at `1dbd09e3838dee8eeb69ddd7f65ffa8e9b4ae215`.
+No JS-457 source changes were added to this branch. The local DEB contained the optimized
+JS-457 server, a debug app built from the combined source, current shell assets and the
+intermediate native Ubuntu database/updater. Its SHA-256 was
+`91cc17c6c4fd8db229dfc0fb0707e67f140e64af52f5126403e6473559fff26b`.
+This is a local rehearsal, not final native package qualification.
+
+Ubuntu was reset to its clean desktop snapshot, then the DEB was downloaded in Firefox and
+installed through App Center with graphical authorization. A new owner completed setup;
+disk encryption showed Off. Tasks loaded without the earlier catalog error. Through its real
+screen, the run created a list and saved **JS455 Ubuntu planted proof** with a description.
+An initial Save with no list did not submit; creating a list supplied the required selection.
+After an actual VM reboot, graphical login and reopening Moss, the same planted task remained
+visible in Tasks. Screenshots and a short recording are retained with the task evidence.
+
+This result does not prove backup restore or update rollback with the planted item, Fedora's
+bootstrap, or the later Today retry repair. The later candidate server `c6725aa87` is being
+packaged separately, so its Today behavior is not inferred from this earlier run.
+
 ## Observations from the installed apps
 
 Both native packages were downloaded in the guest browser and installed with the distribution's
