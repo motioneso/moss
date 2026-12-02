@@ -20,6 +20,7 @@ fn entries() -> Vec<(i32, HashMap<String, Variant>)> {
         (1, "Open Moss", true),
         (2, label, false),
         (3, "Stop server", status.as_ref().is_some_and(|s| s.2)),
+        (6, "Check for updates", true),
         (4, "Desktop settings", true),
         (5, "Quit app", true),
     ]
@@ -79,6 +80,7 @@ pub fn register(
                                 1 => Some(crate::UserEvent::Reveal),
                                 3 => Some(crate::UserEvent::TrayStop),
                                 4 => Some(crate::UserEvent::Desktop),
+                                6 => Some(crate::UserEvent::CheckUpdates),
                                 5 => Some(crate::UserEvent::Quit),
                                 _ => None,
                             };

@@ -16,9 +16,11 @@ mod recovery_export;
 mod restore_picker;
 use moss_app::docker_import::Flow as ImportFlow;
 use moss_app::restore::Flow as RestoreFlow;
+use moss_app::servers::row as server_row;
+use moss_app::{disk, updates};
 #[cfg(all(test, target_os = "linux"))]
 mod runtime_proof;
-mod store;
+use moss_app::store;
 #[cfg(all(test, windows))]
 mod windows_proof;
 
@@ -68,6 +70,16 @@ enum UserEvent {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     TrayUnavailable,
     TrayStop,
+    /// The tray's Check for updates item and the Servers button.
+    CheckUpdates,
+    UpdateChecked {
+        state: Value,
+        manual: bool,
+    },
+    UpdateProgress(usize),
+    UpdateFinished(Value),
+    /// The disk encryption result, shown before the setup that created it goes on.
+    Disk(Box<UserEvent>, Value),
     Quit,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Desktop,
@@ -163,6 +175,11 @@ struct App {
     pending_custody: Option<(String, String)>,
     pending_custody_state: Option<PendingCustody>,
     stopping: Option<String>,
+    /// What setup does after the person continues from the disk result.
+    after_disk: Option<Box<UserEvent>>,
+    /// An update is running; a second one never starts.
+    updating: bool,
+    update_version: String,
     preferences: desktop::Preferences,
     last_notice: [Option<std::time::Instant>; 2],
     tray: Option<desktop::Tray>,
@@ -450,11 +467,18 @@ fn main() {
         pending_import_path: None,
         pending_import_words: Vec::new(),
         stopping: None,
+        after_disk: None,
+        updating: false,
+        update_version: String::new(),
         preferences,
         last_notice: [None; 2],
         tray,
         quit: false,
     };
+    let _ = app.proxy.send_event(UserEvent::UpdateChecked {
+        state: Value::Null,
+        manual: false,
+    });
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -525,6 +549,7 @@ fn asset(web: &std::path::Path, request: Request<Vec<u8>>) -> Response<Cow<'stat
         "/" | "/index.html" => Some(("text/html", include_bytes!("../assets/index.html"))),
         "/restore.js" => Some(("text/javascript", include_bytes!("../assets/restore.js"))),
         "/import.js" => Some(("text/javascript", include_bytes!("../assets/import.js"))),
+        "/app.js" => Some(("text/javascript", include_bytes!("../assets/app.js"))),
         "/connect.js" => Some(("text/javascript", include_bytes!("../assets/connect.js"))),
         "/connect.css" => Some(("text/css", include_bytes!("../assets/connect.css"))),
         _ => None,
@@ -690,6 +715,36 @@ impl App {
                     self.bring_forward();
                     self.confirm_stop(id);
                 }
+            }
+            UserEvent::CheckUpdates => {
+                self.turn += 1;
+                self.bring_forward();
+                self.check_updates(true);
+            }
+            UserEvent::UpdateChecked { state, manual } => {
+                if state.is_null() {
+                    return self.check_updates(manual);
+                }
+                self.update_checked(state, manual);
+            }
+            UserEvent::UpdateProgress(done) => {
+                if self.updating {
+                    let version = self.update_version.clone();
+                    self.show(json!({"screen":"updating","version":version,"done":done}));
+                }
+            }
+            UserEvent::UpdateFinished(state) => {
+                self.updating = false;
+                if state["screen"] == "update-done" {
+                    self.turn += 1;
+                    self.list_servers();
+                } else {
+                    self.show(state);
+                }
+            }
+            UserEvent::Disk(next, state) => {
+                self.after_disk = Some(next);
+                self.show(state);
             }
             UserEvent::Quit => self.quit = true,
             UserEvent::TrayUnavailable => {
@@ -950,6 +1005,24 @@ impl App {
                 }
             }
             "desktop" => self.show_desktop(None),
+            "disk-continue" if self.screen == "disk" => {
+                if let Some(next) = self.after_disk.take() {
+                    self.handle(*next);
+                }
+            }
+            "disk-settings" => disk::open_settings(),
+            "check-updates" => self.check_updates(true),
+            "update-now" => self.start_update(),
+            "update-later" => self.list_servers(),
+            "auto-update" => {
+                let old = self.preferences.auto_update;
+                self.preferences.auto_update = message["enabled"].as_bool().unwrap_or(false);
+                let result = self.preferences.save(&self.store);
+                if result.is_err() {
+                    self.preferences.auto_update = old;
+                }
+                self.show_desktop(result.err());
+            }
             "quit" => self.quit = true,
             "login" => {
                 let enabled = message["enabled"].as_bool().unwrap_or(false);
@@ -1017,6 +1090,10 @@ impl App {
             "recovery-retry" => self.recovery_retry(),
             "servers" => self.list_servers(),
             "open" => self.choose(text("id")),
+            "backups" => self.handle(UserEvent::OpenLink {
+                server: Some(text("id")),
+                path: Some("/settings/backups".to_owned()),
+            }),
             "remove" => self.remove(text("id")),
             _ => {}
         }
@@ -1073,11 +1150,21 @@ impl App {
             let event = match made {
                 Ok(Ok(())) => {
                     let folder = store.instance_folder(&name);
-                    match custody_setup(&folder, &name) {
-                        Ok(Some(pending)) => {
-                            UserEvent::RecoveryPending(Box::new(pending))
+                    let result = custody_setup(&folder, &name).map(|pending| match pending {
+                        Some(pending) => UserEvent::RecoveryPending(Box::new(pending)),
+                        None => UserEvent::Connect(store::local_id(&name)),
+                    });
+                    match result {
+                        Ok(next) => {
+                            let found = {
+                                let folder = folder.clone();
+                                tokio::task::spawn_blocking(move || disk::check(&folder)).await
+                            };
+                            let found = found.unwrap_or_else(|_| {
+                                disk::state(bundled_db::at_rest::Status::Unknown, false, "")
+                            });
+                            UserEvent::Disk(Box::new(next), found)
                         }
-                        Ok(None) => UserEvent::Connect(store::local_id(&name)),
                         Err(mut state) => {
                             state["instance"] = json!(name);
                             state["id"] = json!(store::local_id(&name));
@@ -1096,9 +1183,84 @@ impl App {
         });
     }
 
+    fn updater(&self) -> Option<updates::Updates> {
+        updates::Updates::new(&self.install, &self.store.instance_folder("default"))
+    }
+
+    /// Asks the feed what it offers. A silent check says nothing unless a release is ready.
+    fn check_updates(&mut self, manual: bool) {
+        let Some(updater) = self.updater() else {
+            if manual {
+                self.show(json!({"screen":"update-status","status":"none","current":""}));
+            }
+            return;
+        };
+        if self.updating {
+            return;
+        }
+        if manual {
+            self.show(json!({"screen":"update-status","status":"checking"}));
+        }
+        let (proxy, turn) = (self.proxy.clone(), self.turn);
+        self.runtime.spawn(async move {
+            let state = tokio::task::spawn_blocking(move || updater.check())
+                .await
+                .unwrap_or_else(|_| json!({"screen":"update-status","status":"error","code":"app_update_check_failed"}));
+            let event = UserEvent::UpdateChecked { state, manual };
+            let _ = proxy.send_event(if manual { UserEvent::Later(turn, Box::new(event)) } else { event });
+        });
+    }
+
+    fn update_checked(&mut self, state: Value, manual: bool) {
+        match updates::next(&state, manual, self.preferences.auto_update) {
+            updates::Next::Install(version) => {
+                self.update_version = version;
+                self.start_update();
+            }
+            updates::Next::Offer(version) => {
+                self.update_version = version.clone();
+                self.show(json!({"screen":"update-ready","version":version,
+                    "current":state["current"]}));
+            }
+            updates::Next::Show => self.show(state),
+            updates::Next::Nothing => {}
+        }
+    }
+
+    fn start_update(&mut self) {
+        let Some(updater) = self.updater() else {
+            return;
+        };
+        if self.updating {
+            return;
+        }
+        self.updating = true;
+        self.current = None;
+        self.server = None;
+        let version = self.update_version.clone();
+        self.show(json!({"screen":"updating","version":version,"done":0}));
+        let proxy = self.proxy.clone();
+        self.runtime.spawn(async move {
+            let progress = proxy.clone();
+            let state = tokio::task::spawn_blocking(move || {
+                updater.apply(|done| {
+                    let _ = progress.send_event(UserEvent::UpdateProgress(done));
+                })
+            })
+            .await
+            .unwrap_or_else(|_| {
+                json!({"screen":"update-failed","code":"app_update_recovery_needed",
+                "message":updates::message("app_update_recovery_needed")})
+            });
+            let _ = proxy.send_event(UserEvent::UpdateFinished(state));
+        });
+    }
+
     fn show_desktop(&mut self, error: Option<String>) {
         self.current = None;
+        let version = self.updater().map(|u| u.version_row());
         self.show(json!({"screen":"desktop", "tray":self.tray.is_some(),
+            "version":version, "autoUpdate":self.preferences.auto_update,
             "supported":cfg!(any(target_os = "linux", target_os = "macos", windows)), "login":desktop::starts_at_login(&self.store),
             "notifications":self.preferences.notifications, "code":if error.is_some() { "app_desktop_integration_failed" } else { "" }, "error":error}));
     }
@@ -1414,8 +1576,14 @@ impl App {
         self.current = None;
         let targets = self.store.targets(&self.servers);
         let rows: Vec<Value> = targets.iter().map(|t| server_row(t, "Checking…")).collect();
-        self.show(json!({"screen":"servers", "servers": rows}));
+        let extra = json!({
+            "update": self.updater().map(|u| u.version_row()),
+            "login": desktop::starts_at_login(&self.store),
+        });
+        self.show(json!({"screen":"servers", "servers": rows, "extra": extra}));
         let (proxy, turn) = (self.proxy.clone(), self.turn);
+        let updater = self.updater();
+        let login = desktop::starts_at_login(&self.store);
         self.runtime.spawn(async move {
             let mut rows = Vec::new();
             for target in &targets {
@@ -1432,7 +1600,9 @@ impl App {
                 };
                 rows.push(server_row(target, state));
             }
-            let rows = UserEvent::Show(json!({"screen":"servers", "servers": rows}));
+            let extra = json!({"update": updater.map(|u| u.version_row()), "login": login});
+            let rows =
+                UserEvent::Show(json!({"screen":"servers", "servers": rows, "extra": extra}));
             let _ = proxy.send_event(UserEvent::Later(turn, Box::new(rows)));
         });
     }
@@ -1560,22 +1730,6 @@ impl App {
             _profile: profile,
         })
     }
-}
-
-fn server_row(target: &Target, state: &str) -> Value {
-    let detail = match target {
-        Target::Local { instance, .. } => instance.clone(),
-        Target::Remote(remote) => remote.origin.trim_start_matches("https://").to_owned(),
-    };
-    json!({
-        "id": target.id(),
-        "name": target.name(),
-        "detail": detail,
-        "state": state,
-        "removable": matches!(target, Target::Remote(_)),
-        "local": matches!(target, Target::Local { .. }),
-        "stoppable": matches!(target, Target::Local { .. }) && state == "Running",
-    })
 }
 
 fn problem_screen(target: &Target, problem: &Problem) -> Value {

@@ -1,4 +1,4 @@
-//! S11 member request/status and the explicit admin queue (no automatic notice service).
+//! S11 member request/status and the explicit admin queue (admins also get a notice in the bell).
 use crate::{api, module_catalog};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, EmptyState};

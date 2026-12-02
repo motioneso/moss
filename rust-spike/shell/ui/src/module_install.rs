@@ -36,6 +36,47 @@ pub(crate) fn remember(id: &str) {
         }
     }
 }
+/// Waits before each retry of the catalog read. The read is a plain GET, so repeating it is safe.
+const READ_RETRY_DELAYS_MS: [i32; 2] = [400, 1200];
+
+/// Console line that names the failing step and its underlying cause.
+fn failure_line(step: &str, cause: &str) -> String {
+    format!("module install: {step} failed: {cause}")
+}
+fn log_failure(step: &str, cause: &str) {
+    web_sys::console::error_1(&failure_line(step, cause).into());
+}
+async fn pause(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        match web_sys::window() {
+            Some(w) => {
+                let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+            }
+            None => {
+                let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
+            }
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+/// Reads the catalog view, retrying briefly. Another install can be reloading the host just
+/// before this one opens, and one failed read must not decide the whole review.
+async fn read_catalog() -> Result<moss_shell_contract::catalog_view::CatalogView, String> {
+    let mut attempt = 0;
+    loop {
+        match module_catalog::read().await {
+            Ok(view) => return Ok(view),
+            Err(cause) => {
+                log_failure(&format!("catalog read (attempt {})", attempt + 1), &cause);
+                let Some(wait) = READ_RETRY_DELAYS_MS.get(attempt) else {
+                    return Err(cause);
+                };
+                pause(*wait).await;
+                attempt += 1;
+            }
+        }
+    }
+}
 async fn read_operation(id: &str) -> Result<Option<ModuleOperation>, ()> {
     let response = gloo_net::http::Request::get(&format!("/api/modules/operations/{id}"))
         .send()
@@ -106,7 +147,7 @@ pub fn ModuleInstall() -> impl IntoView {
         error.set(None);
         spawn_local(async move {
             // The display projection determines the route; the mutation independently enforces admin.
-            let allowed = module_catalog::read().await.map(|v| v.management.is_some());
+            let allowed = read_catalog().await.map(|v| v.management.is_some());
             if matches!(allowed, Ok(false)) {
                 let (m, s) = selection();
                 go(&format!(
@@ -118,7 +159,8 @@ pub fn ModuleInstall() -> impl IntoView {
             if alive.try_get_untracked() != Some(true) {
                 return;
             }
-            if allowed.is_err() {
+            if let Err(cause) = &allowed {
+                log_failure("admin check", cause);
                 error.set(Some("This package could not be checked. Retry.".into()));
                 pending.set(false);
                 return;
@@ -137,7 +179,10 @@ pub fn ModuleInstall() -> impl IntoView {
                     remember(&saved.id);
                     operation.set(Some(saved));
                 }
-                Err(_) => error.set(Some("This package could not be checked. Retry.".into())),
+                Err(cause) => {
+                    log_failure("package review", &cause);
+                    error.set(Some("This package could not be checked. Retry.".into()));
+                }
             }
             pending.set(false);
         });
@@ -276,4 +321,23 @@ fn OpenInstalled(module: String, name: String) -> impl IntoView {
         Some(url)=>view!{<a class="jds-btn jds-btn--primary" href=url>{format!("Open {}",name)}</a>}.into_any(),
         None=>view!{<a class="jds-btn jds-btn--primary" href="/settings/modules">"Modules"</a>}.into_any(),
     }}}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_console_line_names_the_step_and_cause() {
+        assert_eq!(
+            failure_line("package review", "Reply could not be read"),
+            "module install: package review failed: Reply could not be read"
+        );
+    }
+
+    #[test]
+    fn the_catalog_read_retries_twice_with_growing_waits() {
+        assert_eq!(READ_RETRY_DELAYS_MS.len(), 2);
+        assert!(READ_RETRY_DELAYS_MS[0] < READ_RETRY_DELAYS_MS[1]);
+    }
 }

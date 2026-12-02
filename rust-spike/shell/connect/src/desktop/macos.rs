@@ -40,6 +40,13 @@ unsafe extern "C-unwind" fn stop(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
         }
     }
 }
+unsafe extern "C-unwind" fn check_updates(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
+    if let Ok(events) = EVENTS.lock() {
+        if let Some(events) = events.as_ref() {
+            events(Action::CheckUpdates);
+        }
+    }
+}
 unsafe extern "C-unwind" fn quit(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
     if let Ok(events) = EVENTS.lock() {
         if let Some(events) = events.as_ref() {
@@ -102,6 +109,7 @@ pub fn tray(action: impl Fn(Action) + Send + 'static) -> Option<Tray> {
                     ),
                     (sel!(settings:), settings),
                     (sel!(stop:), stop),
+                    (sel!(checkUpdates:), check_updates),
                     (sel!(quit:), quit),
                     (sel!(menuNeedsUpdate:), update),
                 ] {
@@ -131,6 +139,7 @@ pub fn tray(action: impl Fn(Action) + Send + 'static) -> Option<Tray> {
             ("Open Moss", sel!(reveal:)),
             ("No local server", sel!(nullAction:)),
             ("Stop server", sel!(stop:)),
+            ("Check for updates", sel!(checkUpdates:)),
             ("Desktop settings", sel!(settings:)),
             ("Quit app", sel!(quit:)),
         ] {

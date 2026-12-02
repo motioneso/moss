@@ -25,8 +25,8 @@ use moss_shell_contract::{
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
-mod backups;
 mod backup_restore;
+mod backups;
 mod chat_approvals;
 mod chat_completed;
 mod chat_tools;
@@ -59,6 +59,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod runner_data;
+mod updates;
 
 type Data = Arc<dyn ShellData>;
 
@@ -525,8 +526,14 @@ fn main() {
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("backup-restore") {
-        let Some(instance) = std::env::args().nth(2) else { std::process::exit(2); };
-        std::process::exit(if backup_restore::worker(instance.into()) { 0 } else { 1 });
+        let Some(instance) = std::env::args().nth(2) else {
+            std::process::exit(2);
+        };
+        std::process::exit(if backup_restore::worker(instance.into()) {
+            0
+        } else {
+            1
+        });
     }
     if std::env::args().nth(1).as_deref() == Some("migrate-keys") {
         if let Err(error) = migrate_keys(std::env::args().skip(2).collect()) {
@@ -705,6 +712,7 @@ fn main() {
                 module_refresh::start(admin.clone(), modules.clone(), stop.clone());
                 backups::schedule(admin.clone(), stop.clone());
                 let private = private.merge(backups::routes(admin.clone()));
+                let private = private.merge(updates::routes(admin.clone()));
                 private.merge(module_admin::routes(admin))
             },
             None => private,

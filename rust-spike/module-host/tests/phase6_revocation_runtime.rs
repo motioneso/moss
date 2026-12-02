@@ -12,7 +12,7 @@ use moss_module_host::{
     registry::{Catalog, Revocation, RevocationLevel, Source},
     runtime::{Host, Limits},
     sql::LegacyInventory,
-    store::{CatalogStore, Installer, State},
+    store::{CatalogStore, Installed, Installer, Lifecycle, State},
 };
 use std::sync::{Arc, Mutex};
 
@@ -495,4 +495,75 @@ fn root_rotation_applies_blocks_and_lifts_at_the_index_read() {
         host.rotate_root(&f.a, &document, &signature).unwrap();
         f.assert_calls(&host, blocked);
     }
+}
+
+/// Delegates to the file lifecycle, fails every snapshot and counts job resumes.
+struct FailingSnapshot {
+    inner: FileLifecycle,
+    resumes: Mutex<u32>,
+}
+impl Lifecycle for FailingSnapshot {
+    fn is_admin(&self, access: &AccessContext) -> Result<bool> {
+        self.inner.is_admin(access)
+    }
+    fn pause_jobs(&self, id: &str) -> Result<()> {
+        self.inner.pause_jobs(id)
+    }
+    fn resume_jobs(&self, id: &str) -> Result<()> {
+        *self.resumes.lock().unwrap() += 1;
+        self.inner.resume_jobs(id)
+    }
+    fn snapshot(&self, _id: &str) -> Result<String> {
+        anyhow::bail!("snapshot unavailable")
+    }
+    fn migrate(
+        &self,
+        new: &moss_module_host::archive::Package,
+        old: Option<&Installed>,
+    ) -> Result<()> {
+        self.inner.migrate(new, old)
+    }
+    fn restore(&self, id: &str, snapshot: &str) -> Result<()> {
+        self.inner.restore(id, snapshot)
+    }
+    fn purge(&self, id: &str) -> Result<()> {
+        self.inner.purge(id)
+    }
+    fn discard_snapshot(&self, id: &str, snapshot: &str) -> Result<()> {
+        self.inner.discard_snapshot(id, snapshot)
+    }
+}
+
+#[test]
+fn a_failed_snapshot_never_resumes_jobs_of_a_blocked_module() {
+    let (f, host) = Fixture::new();
+    manual_off(&f);
+    drop(host);
+    let lifecycle = Arc::new(FailingSnapshot {
+        inner: FileLifecycle::new(f.data.path(), [f.a.actor_user_id()].into()).unwrap(),
+        resumes: Mutex::new(0),
+    });
+    let host = Installer::new(
+        f.data.path(),
+        f.saved.clone(),
+        lifecycle.clone(),
+        Host::new(Limits::default()).unwrap(),
+        Arc::new(LocalPorts::new(f.data.path()).unwrap()),
+        "0.1.0".parse().unwrap(),
+        LegacyInventory::default(),
+    )
+    .unwrap();
+    let before = *lifecycle.resumes.lock().unwrap();
+    let update = f.keys.write(f.registry.path(), "2.0.0", 2, vec![]);
+    let catalog = f.refresh(&host);
+    let error = host.install(&f.a, &catalog, &update, true).unwrap_err();
+    assert!(
+        error.to_string().contains("snapshot unavailable"),
+        "{error}"
+    );
+    assert_eq!(
+        *lifecycle.resumes.lock().unwrap(),
+        before,
+        "rollback must keep a blocked module's held work paused"
+    );
 }

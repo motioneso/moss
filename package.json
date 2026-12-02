@@ -8,6 +8,7 @@
   "scripts": {
     "test:rust-phase7-update-rollback": "python3 rust-spike/update-switch/tools/phase7_update_rollback.py",
     "test:rust-phase7-linux-packages": "python3 rust-spike/shell/linux-packages/phase7_linux_packages.py",
+    "test:rust-phase7-app-screens": "python3 rust-spike/update-switch/tools/phase7_app_screens.py",
     "test:rust-phase7-mac-package": "python3 rust-spike/shell/macos-packages/phase7_mac_package.py",
     "test:rust-phase7-windows-package": "python rust-spike/shell/windows-packages/phase7_windows_package.py",
     "test:rust-phase7-update-switch": "python3 rust-spike/update-switch/tools/phase7_update_switch.py",
