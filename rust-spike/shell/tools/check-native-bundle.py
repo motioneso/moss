@@ -35,7 +35,11 @@ def private(path, value):
 port = subprocess.check_output(['devports', 'claim', 'js457-native-bundle'], text=True).strip()
 process = None
 proof = Path(os.environ['MOSS_NATIVE_BROWSER_PROOF']) if os.environ.get('MOSS_NATIVE_BROWSER_PROOF') else None
+diagnostics = None
 try:
+    if os.environ.get('MOSS_NATIVE_DIAGNOSTICS'):
+        diagnostics = open(os.environ['MOSS_NATIVE_DIAGNOSTICS'], 'x',
+                           opener=lambda p, flags: os.open(p, flags, 0o600))
     with tempfile.TemporaryDirectory(prefix='js457-native-') as temporary:
         folder = Path(temporary)
         os.chmod(folder, 0o700)
@@ -74,7 +78,7 @@ try:
             global process
             process = subprocess.Popen([str(dist / 'moss-server'), 'serve', '--instance', str(folder),
                                         '--web', str(dist / 'web')], env=env,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                       stdout=subprocess.DEVNULL, stderr=diagnostics or subprocess.DEVNULL)
             deadline = time.monotonic() + 30
             while True:
                 try:
@@ -90,9 +94,11 @@ try:
             browser = 'herdr-browser'
 
             def browse(*args):
-                return subprocess.check_output([browser, *args], text=True,
+                result = subprocess.run([browser, *args], text=True, capture_output=True,
                     env=os.environ | {'AGENT_BROWSER_ARGS': '--no-sandbox,--force-prefers-reduced-motion',
                                       'AGENT_BROWSER_IGNORE_HTTPS_ERRORS': 'true'})
+                assert result.returncode == 0, 'Browser proof action failed: ' + args[0]
+                return result.stdout
 
             browse('open', origin + '/setup')
             browse('wait', '#setup:not([hidden])')
@@ -103,20 +109,27 @@ try:
                 browse('find', 'label', label, 'fill', value)
             browse('find', 'role', 'button', 'click', '--name', 'Create owner account')
             browse('wait', '--url', '**/settings/sharing')
+            # Enter immediately, while bootstrap can still be running. No page reload is
+            # allowed between signup and the first installed screen becoming available.
+            browse('open', origin + '/tasks')
             gate.request(origin, client, '/api/auth/sign-in/email', {
                 'email': account['email'], 'password': account['password']})
         else:
             gate.request(origin, client, '/api/auth/sign-up/email', account)
         before = check(gate, origin, client)
+        if proof:
+            browse('wait', 'iframe.module-screen')
+            print('PASS: Tasks opened immediately after signup without reloading the page', flush=True)
         stored = json.loads((folder / 'modules.json').read_text())
         assert stored.get('admin_user_id'), 'Owner setup did not record the module administrator'
         process.terminate()
         process.wait(timeout=30)
+        env['MOSS_INSTALL_DATABASE_URL'] = 'postgresql://127.0.0.1:1/no-installer-login'
         start()
         gate.request(origin, client, '/api/auth/sign-in/email', {
             'email': account['email'], 'password': account['password']})
         assert check(gate, origin, client) == before, 'Restart changed installed versions'
-        print('PASS: owner setup recorded the module administrator; restart preserved modules', flush=True)
+        print('PASS: owner setup recorded the module administrator; restart preserved modules without requesting installer access', flush=True)
         if proof:
             (proof / 'origin.txt').write_text(origin)
             print('Browser proof ready; create finish in the proof folder after inspection', flush=True)
@@ -124,9 +137,12 @@ try:
             while not (proof / 'finish').exists():
                 assert time.monotonic() < deadline, 'Browser proof did not finish'
                 time.sleep(1)
-            browse('close')
 finally:
+    if proof:
+        subprocess.run(['herdr-browser', 'close'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if process is not None and process.poll() is None:
         process.terminate()
         process.wait(timeout=30)
+    if diagnostics:
+        diagnostics.close()
     subprocess.run(['devports', 'release', port], check=True)

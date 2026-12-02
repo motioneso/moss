@@ -1,14 +1,20 @@
 //! Offline first-start assembly. The server waits for the real owner signup, then runs the
 //! existing signed bundle and Postgres lifecycle before starting any module workers.
 use anyhow::{Context, Result};
+use moss_module_host::{postgres::PostgresCatalog, store::CatalogStore};
+use safety_core::secret::SecretCipher;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
 };
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 mod compiled {
     include!(concat!(env!("OUT_DIR"), "/compiled_bundle.rs"));
+}
+
+pub fn has_bundle() -> bool {
+    !compiled::release().packages.is_empty()
 }
 
 /// Called only from the blocking module loader. No guest or browser supplies bundle trust.
@@ -39,18 +45,40 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     if bundle.packages.is_empty() {
         return Ok(()); // Existing non-native developer and explicitly configured hosts.
     }
+    let owner = settings.admin_user_id.context("Missing module owner")?;
+    let access = AccessContext::new(owner, "native-bundle-bootstrap");
+    let cipher = SecretCipher::connectors(
+        &[(
+            "JARVIS_CONNECTOR_SECRET_KEY".into(),
+            settings.connector_key.clone(),
+        )]
+        .into(),
+    )
+    .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
+    let catalog =
+        PostgresCatalog::new(database.clone(), access.clone())?.with_cipher(Arc::new(cipher));
+    match catalog.load() {
+        Ok(state) if state.bundled_bootstrap_complete || !state.registries.is_empty() => {
+            return Ok(())
+        }
+        Ok(_) => {}
+        Err(error)
+            if error
+                .downcast_ref::<tokio_postgres::Error>()
+                .and_then(|error| error.code())
+                == Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE) => {}
+        Err(error) => return Err(error),
+    }
+    // Only incomplete first setup requests the supervisor's installer login. It is held in
+    // this call's lifecycle configuration; the stored module settings keep their normal role.
     let url = match std::env::var(crate::module_install::INSTALL_URL_VARIABLE) {
         Ok(url) => url,
         Err(_) => crate::module_admin::elevated_url(instance).map_err(anyhow::Error::msg)?,
     };
     runtime.block_on(crate::module_install::prepare_host_schema(&url))?;
-    let owner = settings.admin_user_id.context("Missing module owner")?;
+    runtime.block_on(crate::module_install::ensure_device_sql(&url))?;
     settings.migrations_url = url.clone();
     let application = crate::modules::application(settings, database)?;
-    bundle.bootstrap_once(
-        &application.installer,
-        &AccessContext::new(owner, "native-bundle-bootstrap"),
-    )?;
-    runtime.block_on(crate::module_install::ensure_device_sql(&url))?;
+    bundle.bootstrap_once(&application.installer, &access)?;
     Ok(())
 }

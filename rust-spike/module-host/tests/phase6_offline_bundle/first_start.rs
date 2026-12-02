@@ -33,11 +33,30 @@ fn first_start_resumes_then_restarts_and_app_updates_leave_the_catalog_alone() {
         bytes: &bytes,
         default: true,
     };
-    // Crash after one activation, before recording completion.
+    // Crash after one activation, with its dependent still pending.
     installer
         .install_bundled(&access, "moss", &public, &item.package, &bytes)
         .unwrap();
-    let items = [item];
+    let mut dependent = common::manifest("1.0.0");
+    dependent.id = "calendar".into();
+    dependent
+        .requires
+        .insert("tasks".into(), "^1.0.0".parse().unwrap());
+    let dependent_bytes = moss_module_host::archive::pack(&common::files(&dependent)).unwrap();
+    let dependent_digest = trust::digest(&dependent_bytes);
+    let dependent_signature = common::Keys::sign(&keys.publisher, dependent_digest.as_bytes());
+    let items = [
+        item,
+        BundleItem {
+            package: BundledPackage {
+                id: "calendar",
+                digest: &dependent_digest,
+                signature: &dependent_signature,
+            },
+            bytes: &dependent_bytes,
+            default: true,
+        },
+    ];
     let bundle = Bundle {
         registry: "moss",
         first_party_key: &public,
@@ -45,7 +64,7 @@ fn first_start_resumes_then_restarts_and_app_updates_leave_the_catalog_alone() {
     };
     bundle.bootstrap_once(&installer, &access).unwrap();
     assert!(state.load().unwrap().bundled_bootstrap_complete);
-    assert_eq!(state.load().unwrap().installed.len(), 1);
+    assert_eq!(state.load().unwrap().installed.len(), 2);
     installer
         .pin(&access, "tasks", Some("1.0.0".parse().unwrap()))
         .unwrap();

@@ -756,6 +756,9 @@ async fn navigation(
     Extension(access): Extension<AccessContext>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
+        if crate::module_bootstrap::has_bundle() {
+            return Json(serde_json::json!({ "links": [], "bootstrapping": true })).into_response();
+        }
         return Json(serde_json::json!({ "links": [] })).into_response();
     };
     match tokio::task::spawn_blocking(move || application.installer.navigation(&access)).await {
@@ -838,7 +841,7 @@ async fn ui_asset(
 
 /// Tries to open the host every couple of seconds until it works or `stop` is set, so a module
 /// installed while the server runs is served without a restart. Blocking; run it off the
-/// async executor. Logs one fixed line, never the reason.
+/// async executor. Logs one fixed line unless a fixture opts into private diagnostics.
 pub fn load_when_ready(
     slot: Slot,
     path: PathBuf,
@@ -849,9 +852,14 @@ pub fn load_when_ready(
     use std::sync::atomic::Ordering;
     let mut said = false;
     while !stop.load(Ordering::Relaxed) {
-        match crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
-            .and_then(|()| open(&path, database.clone()))
-        {
+        let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
+            .and_then(|()| open(&path, database.clone()));
+        if std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some() {
+            if let Err(error) = &result {
+                eprintln!("Module startup failed: {error:#}");
+            }
+        }
+        match result {
             Ok(host) => {
                 *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
                 eprintln!("moss-server: module host is running");
@@ -859,7 +867,7 @@ pub fn load_when_ready(
             }
             Err(_) if !said => {
                 said = true;
-                eprintln!("moss-server: waiting for the first module to be installed");
+                eprintln!("moss-server: waiting for owner setup or module installation");
             }
             Err(_) => {}
         }

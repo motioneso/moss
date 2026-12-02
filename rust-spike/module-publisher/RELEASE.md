@@ -122,7 +122,8 @@ Native `shell/build.sh` builds now embed this compiled contract in `moss-server`
 previews generate a signing key through the existing dry-run publisher; reviewed release builds
 can supply `MOSS_COMPILED_BUNDLE`. After local owner signup, the server records the real owner,
 uses the supervisor's one-shot installer login to prepare the host schema, and installs defaults
-through the real Postgres lifecycle before starting module workers. A catalog completion flag
+through the real Postgres lifecycle before starting module workers. The native app waits for
+module navigation to become ready when opened immediately after signup. A catalog completion flag
 makes later starts and app updates leave installed versions, switches and data alone. Interrupted
 initialization resumes exact compiled digests; installations with an observed registry retain
 the normal registry path. Optional packages are cached without activation.
