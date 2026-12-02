@@ -74,6 +74,13 @@ listed **JS455 Ubuntu planted proof** in its original list. No database writes s
 This proves the local restore rehearsal and the later Today candidate, not a final native RPM
 or fresh Fedora owner bootstrap. Screenshots and short recordings remain outside the repository.
 
+On that restored Fedora instance, a signed Fedora-native 7.1.0 candidate used the same
+combined programs and deliberately failing migration. Graphical Update now reported the previous
+version was running. The exact update journal ended in `migrate-intent`, `rollback-intent`,
+`member-rolled-back`, `rolled-back`; 7.0.0 remained selected with no pending pointer. Reopening
+Tasks visibly retained the same planted item. This is a local combined rehearsal, with native
+Fedora database and updater retained, rather than final RPM qualification.
+
 ## Observations from the installed apps
 
 Both native packages were downloaded in the guest browser and installed with the distribution's
