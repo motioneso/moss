@@ -1,23 +1,44 @@
 param(
-    [Parameter(Mandatory)][string]$Install,
+    [string]$Install,
     [Parameter(Mandatory)][string]$Data,
     [Parameter(Mandatory)][string]$Work,
-    [int]$DebugPort = 9333
+    [int]$DebugPort = 9333,
+    # The installed stable launcher. The app then starts the way a person starts it, and
+    # uses the default data folder from LOCALAPPDATA.
+    [string]$Launcher,
+    # Seconds to wait for the debugging port before switching to the accessibility driver.
+    [int]$CdpSeconds = 20,
+    # A run that drives nothing is a failure, not a skipped step.
+    [switch]$Strict
 )
-# Runs as the throwaway standard user. Starts the real app window, then drives its own screens
-# through the browser engine's debugging port: real buttons, real page, real server.
+# Runs as the throwaway standard user. Starts the real app window, then drives its own screens.
+# First choice is the browser engine's debugging port (real mouse events). When the engine never
+# opens it, the buttons are pressed through Windows UI Automation instead: the same call a screen
+# reader makes, which asks the page to run the button's own click. Either way the real page and
+# the real server answer.
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This proof starts and stops processes and runs only on a GitHub Windows runner'
 }
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$DebugPort --remote-allow-origins=*"
 $folder = Join-Path $Data 'servers\default'
+$script:mode = 'cdp'
+if ($Launcher) {
+    $root = Split-Path $Launcher -Parent
+    $Install = Join-Path (Join-Path $root 'versions') ((Get-Content (Join-Path $root 'current') -Raw).Trim())
+}
+if (-not $Install) { throw 'Give -Install or -Launcher' }
 
 function Log($text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) }
 
-$app = Start-Process -FilePath (Join-Path $Install 'moss-app.exe') -ArgumentList @('--data', $Data, '--install', $Install) `
-    -RedirectStandardOutput (Join-Path $Work 'app.out') -RedirectStandardError (Join-Path $Work 'app.err') -PassThru
-Log "app started as process $($app.Id)"
+if ($Launcher) {
+    $app = Start-Process -FilePath $Launcher -ArgumentList @('moss-app') `
+        -RedirectStandardOutput (Join-Path $Work 'app.out') -RedirectStandardError (Join-Path $Work 'app.err') -PassThru
+} else {
+    $app = Start-Process -FilePath (Join-Path $Install 'moss-app.exe') -ArgumentList @('--data', $Data, '--install', $Install) `
+        -RedirectStandardOutput (Join-Path $Work 'app.out') -RedirectStandardError (Join-Path $Work 'app.err') -PassThru
+}
+Log "app started as process $($app.Id) ($(if ($Launcher) { 'through the installed launcher' } else { 'directly' }))"
 
 $script:ws = $null
 $script:next = 0
@@ -44,10 +65,46 @@ function Cdp($method, $params = @{}) {
 function Eval($expression) {
     (Cdp 'Runtime.evaluate' @{ expression = $expression; returnByValue = $true }).result.value
 }
-function Screen { Eval 'document.body ? document.body.dataset.screen || "" : ""' }
+function Cdp-Screen { Eval 'document.body ? document.body.dataset.screen || "" : ""' }
+function Screen { if ($script:mode -eq 'cdp') { Cdp-Screen } else { Uia-Screen } }
+
+# Windows UI Automation driver: finds the app's window and its buttons by their visible names.
+function Load-Uia { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes }
+function Uia-Window {
+    $top = [Windows.Automation.AutomationElement]::RootElement
+    $all = $top.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+    $ids = @(Get-Process -Name 'moss-app' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    foreach ($w in $all) { if ($ids -contains $w.Current.ProcessId) { return $w } }
+    foreach ($w in $all) { if ($w.Current.Name -like 'Moss*') { return $w } }
+    return $null
+}
+function Uia-Buttons {
+    $w = Uia-Window
+    if (-not $w) { return @() }
+    $kind = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    @($w.FindAll([Windows.Automation.TreeScope]::Descendants, $kind))
+}
+function Uia-Names { @(Uia-Buttons | ForEach-Object { $_.Current.Name }) }
+function Uia-Screen {
+    $names = Uia-Names
+    if (@($names | Where-Object { $_ -like 'Stop server*' }).Count) { return 'confirm-stop' }
+    if (@($names | Where-Object { $_ -eq 'Open' -or $_ -eq 'Stop' }).Count) { return 'servers' }
+    if (@($names | Where-Object { $_ -like 'This computer*' }).Count) { return 'first-run' }
+    return ''
+}
+function Uia-Click($label) {
+    $buttons = Uia-Buttons
+    $b = @($buttons | Where-Object { $_.Current.Name -eq $label })[0]
+    if (-not $b) { $b = @($buttons | Where-Object { $_.Current.Name.StartsWith($label) })[0] }
+    if (-not $b) { throw "no button labelled '$label' in the window (it shows: $((Uia-Names) -join ' | '))" }
+    $pattern = $null
+    if (-not $b.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { throw "button '$label' cannot be pressed through accessibility" }
+    $pattern.Invoke()
+}
 
 function Connect-Page {
-    for ($i = 0; $i -lt 30; $i++) {
+    $deadline = (Get-Date).AddSeconds($CdpSeconds)
+    while ((Get-Date) -lt $deadline) {
         try {
             $targets = Invoke-RestMethod "http://127.0.0.1:$DebugPort/json" -TimeoutSec 2
             $page = @($targets | Where-Object { $_.type -eq 'page' -and $_.url -like '*moss-app*' })[0]
@@ -55,15 +112,28 @@ function Connect-Page {
             if ($page) {
                 $script:ws = [Net.WebSockets.ClientWebSocket]::new()
                 $script:ws.ConnectAsync([Uri]$page.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-                Log "attached to the app's own page: $($page.url)"
+                Log "attached to the app's own page through the debugging port: $($page.url)"
                 return
             }
         } catch { }
         if ($app.HasExited) { throw 'the app exited before its window could be driven' }
         Start-Sleep -Milliseconds 500
     }
+    Log "the web engine offered no debugging port in $CdpSeconds seconds; switching to the accessibility driver"
+    Log "session id $((Get-Process -Id $PID).SessionId); app windows: $(@(Get-Process -Name 'moss-app' -ErrorAction SilentlyContinue | ForEach-Object { '{0} handle {1} title [{2}]' -f $_.Id, $_.MainWindowHandle, $_.MainWindowTitle }) -join '; ')"
+    foreach ($folderName in @((Join-Path $Data 'app\profiles\moss-app-home'), (Join-Path $Install 'moss-app.exe.WebView2'))) {
+        $port = Get-ChildItem $folderName -Recurse -Filter DevToolsActivePort -ErrorAction SilentlyContinue | Select-Object -First 1
+        Log "engine folder $folderName : $(if ($port) { 'has a DevToolsActivePort file' } else { 'no DevToolsActivePort file' })"
+    }
+    Load-Uia
+    $script:mode = 'uia'
+    for ($i = 0; $i -lt 240; $i++) {
+        if (Uia-Window) { Log 'accessibility driver found the app window'; return }
+        if ($app.HasExited) { throw 'the app exited before its window could be driven' }
+        Start-Sleep -Milliseconds 500
+    }
     $script:noPort = $true
-    throw 'the app window never offered a debugging port'
+    throw 'the app window could not be reached by the debugging port or by accessibility'
 }
 function Wait-Screen($want, $seconds = 90) {
     for ($i = 0; $i -lt $seconds * 2; $i++) {
@@ -71,11 +141,12 @@ function Wait-Screen($want, $seconds = 90) {
         if ($now -eq $want) { Log "screen: $want"; return }
         Start-Sleep -Milliseconds 500
     }
-    $text = Eval 'document.body ? document.body.innerText : ""'
+    $text = if ($script:mode -eq 'cdp') { Eval 'document.body ? document.body.innerText : ""' } else { 'buttons: ' + ((Uia-Names) -join ' | ') }
     throw "never reached screen '$want' (now '$(Screen)'): $text"
 }
 # A real pointer press and release at the middle of the button with this exact label.
 function Click($label) {
+    if ($script:mode -eq 'uia') { Uia-Click $label; Log "pressed '$label' through accessibility"; return }
     $box = Eval "(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(`"$label`")); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"
     if (-not $box) { throw "no button labelled '$label' on screen '$(Screen)'" }
     foreach ($type in 'mouseMoved', 'mousePressed', 'mouseReleased') {
@@ -152,18 +223,29 @@ try {
     Wait-Screen 'confirm-stop'
     Click 'Stop server'
     Wait-ServerGone $third
-    Log 'WINDOWS APP BUTTONS PROOF: This computer, Stop, Open and a restart all worked through the real window'
+    $how = if ($script:mode -eq 'cdp') { 'real mouse events through the debugging port' } else { 'accessibility button presses (not a physical mouse)' }
+    Log "WINDOWS APP BUTTONS PROOF: This computer, Stop, Open and a restart all worked through the real window ($how)"
+    Log "BUTTON DRIVER: $($script:mode)"
 } catch {
     Log "FAILED: $($_.Exception.Message)"
     Log "app exited: $($app.HasExited)"
     foreach ($f in 'app.out', 'app.err') { $p = Join-Path $Work $f; if (Test-Path $p) { Log "--- $f"; Get-Content $p -Tail 30 } }
+    if ($script:mode -eq 'uia') {
+        Log '--- what accessibility sees'
+        try {
+            $top = [Windows.Automation.AutomationElement]::RootElement
+            $top.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 25 | ForEach-Object { "window pid {0} [{1}]" -f $_.Current.ProcessId, $_.Current.Name }
+            "buttons: " + ((Uia-Names) -join ' | ')
+        } catch { "accessibility view failed: $($_.Exception.Message)" }
+    }
     Log '--- ports held by the app and its web engine'
     $ids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'moss|msedgewebview2' } | ForEach-Object { $_.Id })
     Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ids -contains $_.OwningProcess } | ForEach-Object { "{0}:{1} pid {2}" -f $_.LocalAddress, $_.LocalPort, $_.OwningProcess }
     Log '--- what the debugging port answers'
     try { (Invoke-WebRequest "http://127.0.0.1:$DebugPort/json" -UseBasicParsing -TimeoutSec 3).Content.Substring(0, 400) } catch { "no answer: $($_.Exception.Message)" }
     Log '--- DevToolsActivePort file and netstat'
-    $dt = Join-Path $Install 'moss-app.exe.WebView2\EBWebView\DevToolsActivePort'
+    $dt = Join-Path $Data 'app\profiles\moss-app-home\EBWebView\DevToolsActivePort'
+    if (-not (Test-Path $dt)) { $dt = Join-Path $Install 'moss-app.exe.WebView2\EBWebView\DevToolsActivePort' }
     if (Test-Path $dt) { Get-Content $dt } else { 'no DevToolsActivePort file' }
     & netstat.exe -ano | Select-String 'LISTENING' | Select-String '127.0.0.1|\[::1\]' | Select-Object -First 25
     foreach ($h in 'localhost', '[::1]') { try { "$h answers: " + (Invoke-WebRequest "http://${h}:$DebugPort/json/version" -UseBasicParsing -TimeoutSec 3).StatusCode } catch { "$h no answer" } }
@@ -177,7 +259,7 @@ try {
     Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 2 | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(500, $_.CommandLine.Length)) }
     Log '--- processes'
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'moss|webview|msedge' } | ForEach-Object { "$($_.Name) $($_.Id)" }
-    if ($script:noPort) { Log 'WINDOWS APP BUTTONS PROOF: NOT RUN, the web engine never opened its debugging port'; $script:exitCode = 3 } else { $script:exitCode = 1; throw }
+    if ($script:noPort -and -not $Strict) { Log 'WINDOWS APP BUTTONS PROOF: NOT RUN, the app window could not be driven'; $script:exitCode = 3 } else { $script:exitCode = 1; throw }
 } finally {
     if (-not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F | Out-Null }
     Get-Process postgres, moss-server, moss-db -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Work*" } | Stop-Process -Force
