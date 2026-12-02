@@ -165,6 +165,28 @@ def main():
         raise SystemExit(1)
 
 
+EXPLORER_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer"
+
+
+def prepare_start_menu():
+    """Give the throwaway account the Start Menu folder entries a first logon would create.
+
+    A profile made by New-LocalUser has never logged on, so Windows has no Programs folder entry
+    and the installer cannot expand its Start Menu location. A real user always has one.
+    """
+    programs = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    for name, value, kind in (("User Shell Folders", r"%APPDATA%\Microsoft\Windows\Start Menu\Programs", winreg.REG_EXPAND_SZ),
+                              ("Shell Folders", str(programs), winreg.REG_SZ)):
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, EXPLORER_KEY + "\\" + name, 0,
+                                winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+            try:
+                print(f"{name} Programs was {winreg.QueryValueEx(key, 'Programs')[0]}", flush=True)
+            except FileNotFoundError:
+                print(f"{name} Programs was not set; setting it", flush=True)
+                winreg.SetValueEx(key, "Programs", 0, kind, value)
+    programs.mkdir(parents=True, exist_ok=True)
+
+
 def gate(args):
     step("running as a standard user")
     check(not is_admin(), "The gate is running as an administrator, so it proves nothing about elevation")
@@ -179,6 +201,7 @@ def gate(args):
     print(f"profile path ({len(str(home))} characters): {home}", flush=True)
 
     step("install, with no administrator rights")
+    prepare_start_menu()
     for place in (r"C:\Program Files\Moss", r"C:\Program Files (x86)\Moss"):
         check(not Path(place).exists(), f"{place} exists before the install")
     code, output = run([str(args.installer), *INSTALL_FLAGS, f"/LOG={args.evidence / 'install.log'}"],

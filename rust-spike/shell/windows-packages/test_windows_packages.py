@@ -211,6 +211,8 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertIn("KEY_WOW64_32KEY", gate)
         self.assertIn("Program Files", gate)
         self.assertIn('raise GateFailure(f"install step failed', gate)
+        self.assertIn("prepare_start_menu()", gate)
+        self.assertIn('"Programs"', gate)
 
     def test_wrapper_requires_the_control_to_fail_at_the_install_step(self):
         wrapper = (HERE / "phase7-windows-package.ps1").read_text()
