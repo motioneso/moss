@@ -1145,7 +1145,7 @@ impl App {
     }
 
     fn updater(&self) -> Option<updates::Updates> {
-        updates::Updates::new(&self.install, &self.store.instance_folder("default"))
+        updates::Updates::from_store(&self.install, &self.store, &self.servers)
     }
 
     /// Asks the feed what it offers. A silent check says nothing unless a release is ready.

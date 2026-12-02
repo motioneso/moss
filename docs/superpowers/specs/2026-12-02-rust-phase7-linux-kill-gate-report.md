@@ -11,6 +11,7 @@ This report covers unsigned Linux packages only; macOS and Windows are separate 
 - Packages: native Ubuntu and Fedora artifacts from [successful CI run 46795132937](https://github.com/motioneso/moss/actions/runs/46795132937), revision `45db9baa2b09b758ed90be495cebc76218d8ca8b`.
   Its entire source tree matches the task's merged base `204ee3b7a46f9f9fe2a3d91a197878d71740a8a0`
   (`git diff --name-only` returned no paths). Existing CI success is provenance, not a fresh graphical gate result.
+- An intermediate [unsigned updater test release](https://github.com/motioneso/moss/releases/tag/rust-phase7-linux-updater-js455-20261202) uses native packages from [CI run 46853207298](https://github.com/motioneso/moss/actions/runs/46853207298), revision `7dd0e7374c8d739bb9f48c02338079ce903ed8cc`. Both native package jobs succeeded. These packages include the updater but precede the notifier-removal and restored-instance target repairs below.
 - OS images: Ubuntu 24.04.4 Desktop and Fedora Workstation Live 45-1.4.
   Both downloaded ISOs match their official published SHA-256 checksums.
 
@@ -88,6 +89,17 @@ failing migration. The UI reported Update failed. Your previous version is runni
 `app_update_failed_rolled_back` in its details. The real journal ended in `rolled-back`, the
 selector returned to 7.0.0, and opening the server loaded Today again. There is no planted Tasks
 item, so this does not satisfy the full rollback row.
+
+A second fresh Fedora install used the intermediate native RPM containing the updater. First-run
+restore and the existing owner sign-in succeeded again. The signed test feed offered 7.1.0, but
+Update now immediately reported `app_update_recovery_needed`, without creating a journal or
+pending transaction. The selected version remained 7.0.0. Read-only probes confirmed that the
+plan pointed to a nonexistent default instance, while the restored instance was registered and
+its installed files and update-fence protocol matched. The app now anchors the update in an
+existing local instance; the updater still prepares the entire shared-program cohort. A real
+plan regression failed with the original default-instance selection and passes with the repair,
+including refusal to invent a local target for a remote-only server list. Final native package
+qualification of this repair remains pending.
 
 A fresh Fedora repeat recorded firewalld D-Bus reload calls before setup: one explicit manual
 reload served as a positive control, and Moss installation added exactly one more. The count
