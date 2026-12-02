@@ -146,6 +146,24 @@ try:
         assert check(gate, origin, client) == before, 'Restart changed installed versions'
         print('PASS: owner setup recorded the module administrator; restart preserved modules without requesting installer access', flush=True)
         if proof:
+            # API success and an iframe alone do not prove its real screen loaded. Today
+            # opens several modules at once and previously left busy read error cards behind.
+            def screen(path, visible, name):
+                browse('open', origin + path)
+                deadline = time.monotonic() + 60
+                while True:
+                    snapshot = browse('snapshot')
+                    if visible in snapshot and "couldn't load" not in snapshot:
+                        (proof / (name + '.txt')).write_text(snapshot)
+                        browse('screenshot', str(proof / (name + '.png')))
+                        return
+                    assert time.monotonic() < deadline, name + ' screen did not load'
+                    time.sleep(1)
+
+            screen('/today', 'Nothing on the schedule yet.', 'today')
+            screen('/settings/memory/people', 'People notes', 'people')
+            screen('/tasks', 'Tasks are up to date', 'tasks')
+            print('PASS: real Today, People and Tasks screens rendered without busy read error cards', flush=True)
             (proof / 'origin.txt').write_text(origin)
             print('Browser proof ready; create finish in the proof folder after inspection', flush=True)
             deadline = time.monotonic() + 1200
