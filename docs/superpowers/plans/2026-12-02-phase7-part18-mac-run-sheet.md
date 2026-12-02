@@ -147,7 +147,12 @@ You should see, if the firewall is on: one macOS administrator password dialog, 
 4. Turn sharing off. Turn it on again and this time refuse the dialog (click Cancel). Screenshot
    the app (`A-10-firewall-refused.png`). Note that sharing stays off and the second device cannot
    load it.
-5. If the firewall is off, confirm no dialog appears, and screenshot the app's message that records
+5. With sharing off again, load the address on the second device. It should fail. In System Settings,
+   Network, Firewall, Options, confirm no Moss entry is left in the list.
+6. Turn sharing on, approve, then uninstall the instance from the app. Confirm the Moss entry is
+   gone from the firewall list and any other entries are still there. Screenshot the list
+   (`A-11b-firewall-list.png`).
+7. If the firewall is off, confirm no dialog appears, and screenshot the app's message that records
    the disabled state (`A-11-firewall-off.png`).
 
 ### A9. Backup and restore
@@ -233,17 +238,26 @@ Do this before each full pass. The VM now has no trace of any earlier Moss.
 
 ### B5. Get the package into the VM
 
-1. In UTM, with the VM running, use the VM's Safari to download the file, or drag the `.dmg` onto
-   the VM window and pick Downloads.
+1. Inside the VM, open Safari and download the `.dmg` from where the coordinator hosts it (a CI
+   artifact needs a GitHub login, so ask for a direct link). Do not drag it in or use a shared
+   folder, because those skip the internet-download mark that triggers the Gatekeeper warning.
 2. Check the checksum matches Part A (step 4 of "Get the Mac package"):
 
 ```
 shasum -a 256 ~/Downloads/Moss-7.0.0.dmg
 ```
 
-3. Screenshot it. Name it `B-00-package-checksum.png`.
+3. Confirm the download carries the internet mark, and screenshot both outputs. Name it
+   `B-00-package-checksum.png`.
 
-Downloading it inside the VM, or dragging it in, marks it as "from the internet", which is what
+```
+xattr ~/Downloads/Moss-7.0.0.dmg
+```
+
+The output should list `com.apple.quarantine`. If it does not, the warning in A2 will not
+appear, and the run does not count as a first-open check.
+
+Downloading it inside the VM marks it as "from the internet", which is what
 makes Gatekeeper show its warning. That is what the real run should see.
 
 ### B6. Run the checks
@@ -283,18 +297,18 @@ Repeat Part A steps A2 to A10 inside the VM, with these changes.
 
 ## Checks at a glance
 
-| Check              | Part A step | What you should see                              | Screenshot              |
-| ------------------ | ----------- | ------------------------------------------------ | ----------------------- |
-| First-open dialog  | A2          | Warning about unidentified developer             | `01-gatekeeper-warning` |
-| Override           | A3          | Open Anyway works, app opens                     | `02-open-anyway`        |
-| Keychain prompt    | A4          | One prompt, Allow works                          | `04-keychain-prompt`    |
-| Today, clicks      | A4, A6      | Today loads, no screen errors                    | `05-today`, `07-error`  |
-| Disk encryption    | A5          | On, off or unknown, matches FileVault            | `06-disk-encryption`    |
-| pgvector load      | A6          | No database or vector errors                     | none if clean           |
-| Start at login     | A7          | Server back after login and restart              | `08-start-at-login`     |
-| Firewall prompt    | A8          | One admin dialog, approve and refuse both behave | `09` to `11`            |
-| Backup and restore | A9          | Item returns, wrong words refused                | `12` to `15`            |
-| Update             | A10         | Failed update keeps old version and data         | `16`, `17`              |
+| Check              | Part A step | What you should see                              | Screenshot                          |
+| ------------------ | ----------- | ------------------------------------------------ | ----------------------------------- |
+| First-open dialog  | A2          | Warning about unidentified developer             | `A-01-gatekeeper-warning` (or `B-`) |
+| Override           | A3          | Open Anyway works, app opens                     | `02-open-anyway`                    |
+| Keychain prompt    | A4          | One prompt, Allow works                          | `04-keychain-prompt`                |
+| Today, clicks      | A4, A6      | Today loads, no screen errors                    | `05-today`, `07-error`              |
+| Disk encryption    | A5          | On, off or unknown, matches FileVault            | `06-disk-encryption`                |
+| pgvector load      | A6          | No database or vector errors                     | none if clean                       |
+| Start at login     | A7          | Server back after login and restart              | `08-start-at-login`                 |
+| Firewall prompt    | A8          | One admin dialog, approve and refuse both behave | `09` to `11`                        |
+| Backup and restore | A9          | Item returns, wrong words refused                | `12` to `15`                        |
+| Update             | A10         | Failed update keeps old version and data         | `16`, `17`                          |
 
 ## Not covered here
 
