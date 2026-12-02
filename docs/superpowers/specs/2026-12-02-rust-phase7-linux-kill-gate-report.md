@@ -60,7 +60,13 @@ also left it blocked. Read-only audits found UFW active, the unrelated SSH rule 
 present throughout, and the Moss port and marker present only while sharing was On.
 Closing the native app to its tray and reopening through the application launcher displayed only
 the selected Sharing screen; Desktop settings also rendered normally.
-Screenshots and short recordings are retained with the task proof. Update rollback, reboot,
+The same unchanged native DEB then accepted a signed 7.1.0 candidate containing byte-identical
+native programs, new version metadata and a deliberately failing settings migration. The UI
+reported **Update failed. Your previous version is running.** The exact journal ended in
+`old-database-stopped`, `migrate-intent`, `rollback-intent`, `member-rolled-back`, `rolled-back`;
+7.0.0 remained selected and no pending pointer remained. Reopening Tasks visibly retained both
+planted items. The test-feed signing key was generated in memory; no production key was used.
+Screenshots and short recordings are retained with the task proof. Reboot,
 removal/reinstall and the current Fedora graphical repeat are still in progress. Fresh-owner
 Tasks and Today qualification remains blocked on the separate JS-457 bootstrap work.
 
