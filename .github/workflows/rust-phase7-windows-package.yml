@@ -59,7 +59,12 @@ jobs:
         with:
           components: rustfmt
       - name: Format only the changed Rust source (sibling modules carry older diffs and are ignored)
-        run: rustfmt +1.95.0 --check --edition 2021 rust-spike/shell/connect/src/main.rs 2>&1 | grep -A20 'src/main.rs' && exit 1 || true
+        run: |
+          out=$(rustfmt +1.95.0 --check --edition 2021 rust-spike/shell/connect/src/main.rs 2>&1 || true)
+          if echo "$out" | grep -q 'src/main.rs'; then
+            echo "$out" | grep -A20 'src/main.rs'
+            exit 1
+          fi
   windows_build:
     if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == ''
     runs-on: windows-latest

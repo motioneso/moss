@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This release build belongs in disposable CI' }
 foreach ($name in 'CARGO_TARGET_DIR', 'RUNNER_TEMP') { if (-not (Get-Item "env:$name" -ErrorAction SilentlyContinue)) { throw "$name must be set" } }
 $env:PYTHONDONTWRITEBYTECODE = '1'
-$env:CARGO_BUILD_JOBS = '1'
+$env:CARGO_BUILD_JOBS = '2'
 $env:CARGO_INCREMENTAL = '0'
 $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
 $env:RUSTUP_TOOLCHAIN = '1.95.0'

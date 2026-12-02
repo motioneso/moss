@@ -156,6 +156,11 @@ def main():
     try:
         gate(args)
     except GateFailure as failure:
+        for name in ("install.log", "uninstall.log"):
+            log = args.evidence / name
+            if log.is_file():
+                print(f"--- last lines of {name}", flush=True)
+                print("\n".join(log.read_text(errors="replace").splitlines()[-40:]), flush=True)
         print(f"GATE FAILED: {failure}", file=sys.stderr, flush=True)
         raise SystemExit(1)
 
@@ -236,7 +241,7 @@ def gate(args):
                         f"/LOG={args.evidence / 'uninstall.log'}"], env, 300, "uninstall.out", args.evidence)
     check(code == 0, f"uninstall step failed (exit {code if code is not None else 'timeout'})")
     # The uninstaller hands off to a temporary copy of itself, so its own exit is not the end.
-    wait_for(lambda: not launcher.exists() and not (install / "versions").exists(), 180,
+    wait_for(lambda: not install.exists() or not any(install.iterdir()), 180,
              "the uninstaller to remove the programs")
 
     step("everything removed, data kept")
