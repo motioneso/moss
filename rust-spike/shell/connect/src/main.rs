@@ -142,6 +142,8 @@ struct App {
     proxy: EventLoopProxy<UserEvent>,
     window: Window,
     connect: WebView,
+    /// Declared after `connect` so the web view drops before the profile it uses.
+    _home_profile: Option<Box<WebContext>>,
     server: Option<ServerView>,
     /// A page to land on once the named server opens.
     pending_link: Option<(String, String)>,
@@ -368,7 +370,23 @@ fn main() {
 
     let web = args.install.join("web");
     let ipc = proxy.clone();
-    let builder = WebViewBuilder::new()
+    // On Windows the web engine keeps its profile beside the program by default. That folder
+    // sits inside the install, so the profile goes under the data folder instead.
+    #[cfg(windows)]
+    let mut home_profile = store
+        .profile("moss-app-home")
+        .ok()
+        .map(|dir| Box::new(WebContext::new(Some(dir))));
+    #[cfg(not(windows))]
+    let home_profile: Option<Box<WebContext>> = None;
+    #[cfg(windows)]
+    let builder = match home_profile.as_mut() {
+        Some(profile) => WebViewBuilder::new_with_web_context(profile),
+        None => WebViewBuilder::new(),
+    };
+    #[cfg(not(windows))]
+    let builder = WebViewBuilder::new();
+    let builder = builder
         .with_clipboard(true)
         .with_custom_protocol(SCHEME.into(), move |_, request| asset(&web, request))
         .with_ipc_handler(move |request: Request<String>| {
@@ -419,6 +437,7 @@ fn main() {
         proxy,
         window,
         connect,
+        _home_profile: home_profile,
         server: None,
         pending_link: None,
         current: None,
