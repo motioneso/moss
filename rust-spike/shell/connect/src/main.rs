@@ -183,6 +183,12 @@ fn custody_code(error: &keystore::custody::CustodyError) -> &'static str {
     }
 }
 
+/// Builds the recovery-key problem screen and logs the cause to stderr.
+fn custody_failure(error: &keystore::custody::CustodyError) -> Value {
+    eprintln!("key custody problem: {error:?}");
+    json!({"screen": "recovery-key", "code": custody_code(error), "reason": error.reason()})
+}
+
 /// Sets up key custody for one instance. Ok(Some) holds the recovery words to show.
 /// Ok(None) means custody was already set up. Err holds the recovery-key problem screen.
 fn custody_setup(
@@ -212,9 +218,7 @@ fn custody_setup(
             keystore::custody::unwrap_with_master(&bundle, &master).map(|_| ())
         });
         if let Err(error) = opened {
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
         return Ok(None);
     }
@@ -225,14 +229,10 @@ fn custody_setup(
         // The desktop app is a desktop session, so it never offers a key file.
         SetupRoute::KeyFileChoice => {
             let error = keystore::custody::CustodyError::Unavailable("no key store".into());
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
         SetupRoute::Stop(error) => {
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
     }
     // An unlocked key store is not permission to display the owner's recovery sheet.
@@ -243,15 +243,11 @@ fn custody_setup(
     let prepared = match prepare_instance(folder, store.as_mut(), &service) {
         Ok(prepared) => prepared,
         Err(error) => {
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
     };
     if let Err(error) = keystore::custody::clear_key_file_choice(folder) {
-        return Err(
-            json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-        );
+        return Err(custody_failure(&error));
     }
     // Point the server settings at the bundle before the old file is deleted.
     // The old file still stands until the owner checks the words, so quitting
@@ -263,9 +259,7 @@ fn custody_setup(
     });
     if let Err(detail) = saved {
         let error = keystore::custody::CustodyError::Unavailable(detail);
-        return Err(
-            json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-        );
+        return Err(custody_failure(&error));
     }
     Ok(Some(PendingCustody {
         prepared,

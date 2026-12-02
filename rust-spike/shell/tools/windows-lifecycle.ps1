@@ -118,8 +118,14 @@ try {
         $buttonsOut = Join-Path $work 'buttons.out'; $buttonsErr = Join-Path $work 'buttons.err'
         $inner = Join-Path $PSScriptRoot 'windows-buttons-inner.ps1'
         & icacls $PSScriptRoot /grant ('*' + $user.SID.Value + ':(OI)(CI)RX') /Q | Out-Null
+        # The child would otherwise inherit the runner account's profile variables, and the key
+        # store would resolve into that account's folders.
+        $homeDir = Join-Path $env:SystemDrive "Users\$account"
+        $buttonsEnvironment = @{ TEMP = $temp; TMP = $temp; GITHUB_ACTIONS = 'true'; RUNNER_OS = 'Windows'
+            USERNAME = $account; USERPROFILE = $homeDir; HOMEDRIVE = $env:SystemDrive; HOMEPATH = "\Users\$account"
+            APPDATA = "$homeDir\AppData\Roaming"; LOCALAPPDATA = "$homeDir\AppData\Local" }
         $buttons = Start-Process -FilePath 'powershell.exe' -Credential $credential -LoadUserProfile -WorkingDirectory $work `
-            -Environment @{ TEMP = $temp; TMP = $temp; GITHUB_ACTIONS = 'true'; RUNNER_OS = 'Windows' } `
+            -Environment $buttonsEnvironment `
             -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $inner, '-Install', $install, '-Data', $buttonsData, '-Work', $work) `
             -RedirectStandardOutput $buttonsOut -RedirectStandardError $buttonsErr -PassThru
         $script:process = $buttons

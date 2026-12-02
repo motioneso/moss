@@ -34,6 +34,16 @@ if (-not $Install) { throw 'Give -Install or -Launcher' }
 
 function Log($text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) }
 
+# Key-store diagnostics, printed before the app starts so a key-store failure has a visible cause.
+try {
+    $shell = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+    Log ("account {0}, local app data folder {1}, registry entry {2}" -f [Environment]::UserName,
+        [Environment]::GetFolderPath('LocalApplicationData'), (Get-ItemProperty $shell -ErrorAction SilentlyContinue).'Local AppData')
+    Add-Type -AssemblyName System.Security
+    $probe = [Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2, 3), $null, 'CurrentUser')
+    Log "data protection for this account works ($($probe.Length) bytes)"
+} catch { Log "key-store diagnostics: $($_.Exception.Message)" }
+
 if ($Launcher) {
     $app = Start-Process -FilePath $Launcher -ArgumentList @('moss-app') `
         -RedirectStandardOutput (Join-Path $Work 'app.out') -RedirectStandardError (Join-Path $Work 'app.err') -PassThru
