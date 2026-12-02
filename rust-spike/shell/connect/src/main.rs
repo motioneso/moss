@@ -391,11 +391,12 @@ fn main() {
         .with_custom_protocol(SCHEME.into(), move |_, request| asset(&web, request))
         .with_ipc_handler(move |request: Request<String>| {
             // Only the app's own pages may send actions.
-            if request.uri().scheme_str() == Some(SCHEME) {
+            if request.uri().scheme_str() == Some(SCHEME) || is_app_page(&request.uri().to_string())
+            {
                 let _ = ipc.send_event(UserEvent::Ipc(request.into_body()));
             }
         })
-        .with_navigation_handler(|url| url.starts_with("moss-app://localhost/"))
+        .with_navigation_handler(|url| is_app_page(&url))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_url(HOME);
     let connect = build(builder, &window);
@@ -494,6 +495,31 @@ fn build(builder: WebViewBuilder, window: &Window) -> WebView {
     #[cfg(not(target_os = "linux"))]
     {
         builder.build(window).expect("webview")
+    }
+}
+
+/// True for a page this app serves itself. The Windows web engine cannot load a custom scheme, so
+/// there the same pages arrive as `http://moss-app.localhost/`.
+fn is_app_page(url: &str) -> bool {
+    url.starts_with("moss-app://localhost/")
+        || (cfg!(windows) && url.starts_with("http://moss-app.localhost/"))
+}
+
+#[cfg(test)]
+mod app_page_tests {
+    use super::is_app_page;
+
+    #[test]
+    fn only_the_apps_own_pages_count() {
+        assert!(is_app_page("moss-app://localhost/index.html"));
+        assert_eq!(
+            is_app_page("http://moss-app.localhost/index.html"),
+            cfg!(windows)
+        );
+        assert!(!is_app_page(
+            "http://moss-app.localhost.example.com/index.html"
+        ));
+        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
     }
 }
 
