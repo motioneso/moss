@@ -44,7 +44,9 @@ try {
     $home_dir = Join-Path $env:SystemDrive "Users\$account"
     $environment = @{ GITHUB_ACTIONS = 'true'; RUNNER_OS = 'Windows'; TEMP = $temp; TMP = $temp
         USERNAME = $account; USERPROFILE = $home_dir; HOMEDRIVE = $env:SystemDrive; HOMEPATH = "\Users\$account"
-        APPDATA = "$home_dir\AppData\Roaming"; LOCALAPPDATA = "$home_dir\AppData\Local" }
+        APPDATA = "$home_dir\AppData\Roaming"; LOCALAPPDATA = "$home_dir\AppData\Local"
+        # Windows asks this account for its password before the app makes the recovery key.
+        MOSS_PROOF_PASSWORD = $credential.GetNetworkCredential().Password }
     foreach ($negative in @($false, $true)) {
         $suffix = if ($negative) { 'negative' } else { 'positive' }
         $installer = if ($negative) { $control } else { $setup.FullName }

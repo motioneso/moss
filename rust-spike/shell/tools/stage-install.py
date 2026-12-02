@@ -82,6 +82,10 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
         if windows:
             # The Windows uninstaller is the installer's own; uninstall.py is POSIX-only.
             stage_windows_openssl(temporary, windows_openssl)
+            # PostgreSQL's extension build kit ships regression-test programs that Moss never
+            # runs. They import the Visual C++ runtime with no copy beside them.
+            for program in (temporary / "postgres/lib/pgxs/src/test").rglob("*.exe"):
+                program.unlink()
         else:
             shutil.copy2(Path(__file__).with_name("uninstall.py"), temporary / "uninstall.py")
         if server_runtime or desktop_runtime:

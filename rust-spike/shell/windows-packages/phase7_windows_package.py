@@ -255,6 +255,12 @@ def gate(args):
     print(f"longest installed path is {len(longest)} characters: {longest}", flush=True)
     check(len(longest) <= PATH_LIMIT, f"An installed path is {len(longest)} characters, over the {PATH_LIMIT} limit")
 
+    step("no installed program needs the Visual C++ runtime installed on the machine")
+    code, output = run([sys.executable, "-I", str(Path(__file__).resolve().with_name("runtime_imports.py")), str(install)],
+                       env, 300, "runtime-imports.out", args.evidence)
+    print((output or "")[-3000:], flush=True)
+    check(code == 0, "An installed program needs the Visual C++ runtime, which a clean Windows lacks")
+
     step("start the installed app and press the buttons")
     buttons_work = args.scratch / "buttons"
     buttons_work.mkdir()

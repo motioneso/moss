@@ -13,7 +13,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 FILES = ("build.py", "moss.iss.in", "uninstall-cleanup.ps1", "test_windows_packages.py",
-         "phase7_windows_package.py", "phase7-windows-package.ps1")
+         "phase7_windows_package.py", "phase7-windows-package.ps1", "ci-build.ps1", "runtime_imports.py")
 
 # (name, file, text to find, text to put in its place, test that must then fail)
 CONTROLS = [
@@ -50,6 +50,21 @@ CONTROLS = [
     ("gate notices a failed install", "phase7_windows_package.py",
      'raise GateFailure(f"install step failed', 'raise GateFailure(f"install step ok',
      "test_gate_refuses_administrator_and_checks_the_machine_wide_places"),
+    ("runtime import check", "runtime_imports.py",
+     "if RUNTIME.match(name) and name.casefold() not in shipped:", "if False:",
+     "test_program_needing_the_installed_runtime_is_reported"),
+    ("runtime copy must sit beside the program", "runtime_imports.py",
+     "for folder in (file.parent, file.parent.parent / \"bin\"):", "for folder in (file.parent.parent.parent,):",
+     "test_runtime_shipped_beside_the_program_or_in_its_sibling_bin_is_allowed"),
+    ("programs link the runtime in", "ci-build.ps1",
+     "$env:RUSTFLAGS = '-C target-feature=+crt-static'", "$env:RUSTFLAGS = '-C target-feature=-crt-static'",
+     "test_programs_are_linked_with_the_runtime_built_in_and_the_gate_reads_the_imports"),
+    ("gate reads the installed imports", "phase7_windows_package.py",
+     "runtime_imports.py", "runtime_imports_unused.py",
+     "test_programs_are_linked_with_the_runtime_built_in_and_the_gate_reads_the_imports"),
+    ("driver answers the password prompt", "phase7-windows-package.ps1",
+     "MOSS_PROOF_PASSWORD", "MOSS_PROOF_UNUSED",
+     "test_gate_hands_the_throwaway_account_password_to_the_driver"),
     ("control must fail the install", "phase7-windows-package.ps1",
      "-SimpleMatch 'install step failed'", "-SimpleMatch ''",
      "test_wrapper_requires_the_control_to_fail_at_the_install_step"),
@@ -63,6 +78,7 @@ def main():
             work = Path(temporary)
             for item in FILES:
                 shutil.copy2(HERE / item, work / item)
+            shutil.copy2(HERE.parent.parent / "bundled-db" / "tools" / "bundle_libraries.py", work / "bundle_libraries.py")
             text = (work / file).read_text()
             if anchor not in text:
                 failures.append(f"{name}: protection anchor not found in {file}")

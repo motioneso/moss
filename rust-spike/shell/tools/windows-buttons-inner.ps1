@@ -32,6 +32,7 @@ if ($Launcher) {
 }
 if (-not $Install) { throw 'Give -Install or -Launcher' }
 
+$script:promptsAnswered = 0
 function Log($text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) }
 
 # Key-store diagnostics, printed before the app starts so a key-store failure has a visible cause.
@@ -117,6 +118,34 @@ function Uia-Click($label) {
     $pattern.Invoke()
 }
 
+# Windows asks the signed-in account for its password before the app makes the recovery key. The
+# prompt is a real Windows window, so this types the throwaway test account's password into it and
+# presses OK, the way a person would. The password comes from MOSS_PROOF_PASSWORD and is never logged.
+function Answer-PasswordPrompt {
+    if (-not $env:MOSS_PROOF_PASSWORD) { return $false }
+    Load-Uia
+    $auto = [Windows.Automation.AutomationElement]
+    $tree = [Windows.Automation.TreeScope]
+    $isPassword = [Windows.Automation.PropertyCondition]::new($auto::IsPasswordProperty, $true)
+    $isButton = [Windows.Automation.PropertyCondition]::new($auto::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    foreach ($w in $auto::RootElement.FindAll($tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($w.Current.Name -notlike 'Moss*') { continue }
+        $box = $w.FindFirst($tree::Descendants, $isPassword)
+        if (-not $box) { continue }
+        $ok = @($w.FindAll($tree::Descendants, $isButton) | Where-Object { $_.Current.Name -eq 'OK' })[0]
+        if (-not $ok) { continue }
+        $value = $null
+        if (-not $box.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { throw 'the Windows password box cannot be filled through accessibility' }
+        $value.SetValue($env:MOSS_PROOF_PASSWORD)
+        $press = $null
+        if (-not $ok.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { throw "the Windows prompt's OK button cannot be pressed through accessibility" }
+        $press.Invoke()
+        Log "answered the Windows password prompt (window class $($w.Current.ClassName))"
+        return $true
+    }
+    return $false
+}
+
 function Connect-Page {
     $deadline = (Get-Date).AddSeconds($CdpSeconds)
     while ((Get-Date) -lt $deadline) {
@@ -154,6 +183,7 @@ function Wait-Screen($want, $seconds = 90) {
     for ($i = 0; $i -lt $seconds * 2; $i++) {
         $now = Screen
         if ($now -eq $want) { Log "screen: $want"; return }
+        if ($i % 4 -eq 3 -and $script:promptsAnswered -lt 3 -and (Answer-PasswordPrompt)) { $script:promptsAnswered++ }
         Start-Sleep -Milliseconds 500
     }
     $text = if ($script:mode -eq 'cdp') { Eval 'document.body ? document.body.innerText : ""' } else { 'buttons: ' + ((Uia-Names) -join ' | ') }

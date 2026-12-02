@@ -123,7 +123,9 @@ try {
         $homeDir = Join-Path $env:SystemDrive "Users\$account"
         $buttonsEnvironment = @{ TEMP = $temp; TMP = $temp; GITHUB_ACTIONS = 'true'; RUNNER_OS = 'Windows'
             USERNAME = $account; USERPROFILE = $homeDir; HOMEDRIVE = $env:SystemDrive; HOMEPATH = "\Users\$account"
-            APPDATA = "$homeDir\AppData\Roaming"; LOCALAPPDATA = "$homeDir\AppData\Local" }
+            APPDATA = "$homeDir\AppData\Roaming"; LOCALAPPDATA = "$homeDir\AppData\Local"
+            # Windows asks this account for its password before the app makes the recovery key.
+            MOSS_PROOF_PASSWORD = $credential.GetNetworkCredential().Password }
         $buttons = Start-Process -FilePath 'powershell.exe' -Credential $credential -LoadUserProfile -WorkingDirectory $work `
             -Environment $buttonsEnvironment `
             -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $inner, '-Install', $install, '-Data', $buttonsData, '-Work', $work) `

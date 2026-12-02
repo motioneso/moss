@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,6 +19,35 @@ HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("moss_win_build", HERE / "build.py")
 BUILD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILD)
+
+RSPEC = importlib.util.spec_from_file_location("moss_runtime_imports", HERE / "runtime_imports.py")
+RUNTIME = importlib.util.module_from_spec(RSPEC)
+RSPEC.loader.exec_module(RUNTIME)
+
+
+def pe_with_imports(names):
+    """A minimal 64-bit PE file whose import table names the given DLLs."""
+    data = bytearray(2048)
+    data[:2] = b"MZ"
+    put = lambda fmt, offset, *values: struct.pack_into("<" + fmt, data, offset, *values)
+    put("I", 0x3c, 0x80)
+    data[0x80:0x84] = b"PE\0\0"
+    put("H", 0x86, 1)
+    put("H", 0x94, 240)
+    optional = 0x98
+    put("H", optional, 0x20b)
+    put("Q", optional + 24, 0x400000)
+    put("I", optional + 60, 512)
+    directories = optional + 112
+    put("I", directories - 4, 16)
+    put("II", directories + 8, 0x1000, (len(names) + 1) * 20)
+    put("IIII", optional + 240 + 8, 1536, 0x1000, 1536, 512)
+    for i, name in enumerate(names):
+        name_at = 1024 + i * 128
+        put("IIIII", 512 + i * 20, 0, 0, 0, 0x1000 + name_at - 512, 0)
+        data[name_at:name_at + len(name) + 1] = name.encode("ascii") + b"\0"
+    return bytes(data)
+
 
 LICENCE = b"Apache License\nVersion 2.0, January 2004\n"
 
@@ -234,6 +264,68 @@ class WindowsPackageTests(unittest.TestCase):
             self.assertRegex(page, r'(^|\n)\s*"?%s"?: ' % re.escape(screen), f"the app has no screen {screen!r}")
         self.assertIn("Pass-RecoveryCheck", script)
         self.assertLess(script.index("Wait-Screen 'disk'"), script.index("Pass-RecoveryCheck\n    $first"))
+
+    def write_pe(self, name, imports):
+        target = self.root / "tree" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(pe_with_imports(imports))
+        return target
+
+    def test_program_needing_the_installed_runtime_is_reported(self):
+        self.write_pe("moss-app.exe", ["KERNEL32.dll", "VCRUNTIME140.dll", "api-ms-win-crt-runtime-l1-1-0.dll"])
+        self.write_pe("moss-db.exe", ["MSVCP140.dll"])
+        found = RUNTIME.missing_runtime(self.root / "tree")
+        self.assertEqual(found, [("moss-app.exe", "VCRUNTIME140.dll"), ("moss-db.exe", "MSVCP140.dll")])
+
+    def test_runtime_shipped_beside_the_program_or_in_its_sibling_bin_is_allowed(self):
+        self.write_pe("openssl/openssl.exe", ["VCRUNTIME140.dll", "VCRUNTIME140_1.dll"])
+        self.write_pe("openssl/vcruntime140.dll", ["KERNEL32.dll"])
+        self.write_pe("openssl/vcruntime140_1.dll", ["KERNEL32.dll"])
+        self.write_pe("postgres/bin/postgres.exe", ["MSVCP140.dll"])
+        self.write_pe("postgres/bin/msvcp140.dll", ["KERNEL32.dll"])
+        self.write_pe("postgres/lib/vector.dll", ["MSVCP140.dll"])
+        self.assertEqual(RUNTIME.missing_runtime(self.root / "tree"), [])
+
+    def test_a_runtime_copy_elsewhere_does_not_cover_a_program(self):
+        self.write_pe("moss-app.exe", ["VCRUNTIME140.dll"])
+        self.write_pe("openssl/vcruntime140.dll", ["KERNEL32.dll"])
+        self.assertEqual(RUNTIME.missing_runtime(self.root / "tree"), [("moss-app.exe", "VCRUNTIME140.dll")])
+
+    def test_windows_own_libraries_are_not_runtime_imports(self):
+        self.write_pe("moss-app.exe", ["KERNEL32.dll", "ucrtbase.dll", "api-ms-win-crt-stdio-l1-1-0.dll", "ws2_32.dll"])
+        self.assertEqual(RUNTIME.missing_runtime(self.root / "tree"), [])
+
+    def test_programs_are_linked_with_the_runtime_built_in_and_the_gate_reads_the_imports(self):
+        build = (HERE / "ci-build.ps1").read_text(encoding="utf-8")
+        flags = build.index("RUSTFLAGS = '-C target-feature=+crt-static'")
+        self.assertLess(build.index("Step 'programs'"), flags)
+        self.assertLess(flags, build.index("cargo build --locked --release --quiet -p moss-server"))
+        self.assertLess(build.index("-p bundled-db --bin moss-db"), build.index("Remove-Item Env:RUSTFLAGS"))
+        self.assertLess(build.index("Remove-Item Env:RUSTFLAGS"), build.index("Step 'stage and package'"))
+        self.assertLess(build.index("Step 'stage and package'"), build.index("runtime_imports.py"))
+        gate = (HERE / "phase7_windows_package.py").read_text(encoding="utf-8")
+        self.assertIn("runtime_imports.py", gate)
+        self.assertLess(gate.index("runtime_imports.py"), gate.index("start the installed app and press the buttons"))
+
+    def test_windows_staging_drops_postgres_regression_test_programs(self):
+        stage = (HERE.parent / "tools" / "stage-install.py").read_text(encoding="utf-8")
+        windows = stage.index("stage_windows_openssl(temporary, windows_openssl)")
+        drop = stage.index('postgres/lib/pgxs/src/test").rglob("*.exe")')
+        self.assertLess(windows, drop)
+        self.assertLess(drop, stage.index("install-manifest.json"))
+
+    def test_buttons_driver_answers_the_windows_password_prompt_without_logging_it(self):
+        script = (HERE.parent / "tools" / "windows-buttons-inner.ps1").read_text(encoding="utf-8")
+        self.assertIn("function Answer-PasswordPrompt", script)
+        self.assertIn("Answer-PasswordPrompt", script[script.index("function Wait-Screen"):])
+        self.assertEqual(re.findall(r"(?i)(?:Log|Write-Host|Write-Output)[^\n]*MOSS_PROOF_PASSWORD", script), [])
+        lifecycle = (HERE.parent / "tools" / "windows-lifecycle.ps1").read_text(encoding="utf-8")
+        self.assertIn("MOSS_PROOF_PASSWORD", lifecycle)
+
+    def test_gate_hands_the_throwaway_account_password_to_the_driver(self):
+        wrapper = (HERE / "phase7-windows-package.ps1").read_text(encoding="utf-8")
+        self.assertIn("MOSS_PROOF_PASSWORD = $credential.GetNetworkCredential().Password", wrapper)
+        self.assertNotRegex(wrapper, r"(?i)(Write-Host|Write-Output)[^\n]*MOSS_PROOF_PASSWORD")
 
     def test_wrapper_requires_the_control_to_fail_at_the_install_step(self):
         wrapper = (HERE / "phase7-windows-package.ps1").read_text(encoding="utf-8")

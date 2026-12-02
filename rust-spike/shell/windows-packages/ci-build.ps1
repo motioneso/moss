@@ -45,9 +45,15 @@ try {
     Copy-Item assets/index.html (Join-Path $web 'index.html')
 
     Step 'programs'
+    # A fresh Windows has no Visual C++ runtime, and the CI runner does. Linking the C runtime into
+    # each program keeps them starting on a clean machine. The import check in the package gate
+    # fails if any shipped program still asks for it.
+    $env:RUSTFLAGS = '-C target-feature=+crt-static'
     Native cargo build --locked --release --quiet -p moss-server -p moss-app -p moss-launcher
 } finally { Pop-Location }
-Native cargo build --locked --release --quiet --manifest-path (Join-Path $repo 'rust-spike/Cargo.toml') -p bundled-db --bin moss-db
+try {
+    Native cargo build --locked --release --quiet --manifest-path (Join-Path $repo 'rust-spike/Cargo.toml') -p bundled-db --bin moss-db
+} finally { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
 foreach ($name in 'moss-server', 'moss-app', 'moss-launcher', 'moss-db') {
     Copy-Item (Join-Path $target "release\$name.exe") $dist
 }
@@ -76,5 +82,7 @@ if (-not (Test-Path (Join-Path $openssl 'bin\openssl.exe'))) {
 
 Step 'stage and package'
 Native python (Join-Path $shell 'tools/stage-install.py') --dist $dist --postgres $pg --out $staged --windows --windows-openssl $openssl
+# Fails the build when any staged program needs the Visual C++ runtime installed on the machine.
+Native python -I (Join-Path $shell 'windows-packages/runtime_imports.py') $staged
 Native python (Join-Path $shell 'windows-packages/build.py') --staged $staged --version $Version --out $out
 Get-ChildItem $out | ForEach-Object { Write-Host ("{0}  {1:N0} bytes" -f $_.Name, $_.Length) }
