@@ -56,12 +56,15 @@ CONTROLS = [
     ("runtime copy must sit beside the program", "runtime_imports.py",
      "for folder in (file.parent, file.parent.parent / \"bin\"):", "for folder in (file.parent.parent.parent,):",
      "test_runtime_shipped_beside_the_program_or_in_its_sibling_bin_is_allowed"),
-    ("programs link the runtime in", "ci-build.ps1",
-     "$env:RUSTFLAGS = '-C target-feature=+crt-static'", "$env:RUSTFLAGS = '-C target-feature=-crt-static'",
-     "test_programs_are_linked_with_the_runtime_built_in_and_the_gate_reads_the_imports"),
+    ("runtime ships beside the programs", "../tools/stage-install.py",
+     "shutil.copy2(library, stage / library.name)", "shutil.copy2(library, stage / 'unused' / library.name)",
+     "test_windows_staging_puts_the_runtime_beside_the_programs_and_the_check_then_passes"),
+    ("build hands staging the runtime folder", "ci-build.ps1",
+     "--windows-runtime $runtime", "--windows-runtime-unused $runtime",
+     "test_programs_ship_the_redistributable_runtime_and_the_gate_reads_the_imports"),
     ("gate reads the installed imports", "phase7_windows_package.py",
      "runtime_imports.py", "runtime_imports_unused.py",
-     "test_programs_are_linked_with_the_runtime_built_in_and_the_gate_reads_the_imports"),
+     "test_programs_ship_the_redistributable_runtime_and_the_gate_reads_the_imports"),
     ("driver answers the password prompt", "phase7-windows-package.ps1",
      "MOSS_PROOF_PASSWORD", "MOSS_PROOF_UNUSED",
      "test_gate_hands_the_throwaway_account_password_to_the_driver"),
@@ -75,9 +78,14 @@ def main():
     failures = []
     for name, file, anchor, replacement, test in CONTROLS:
         with tempfile.TemporaryDirectory(prefix="moss-win-control-") as temporary:
-            work = Path(temporary)
+            # The tests find the staging script at ../tools, so the copy keeps that layout.
+            work = Path(temporary) / "windows-packages"
+            work.mkdir()
+            (Path(temporary) / "tools").mkdir()
             for item in FILES:
                 shutil.copy2(HERE / item, work / item)
+            for item in ("stage-install.py", "linux_runtime.py"):
+                shutil.copy2(HERE.parent / "tools" / item, Path(temporary) / "tools" / item)
             shutil.copy2(HERE.parent.parent / "bundled-db" / "tools" / "bundle_libraries.py", work / "bundle_libraries.py")
             text = (work / file).read_text()
             if anchor not in text:

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Fail when a shipped Windows program needs the Visual C++ runtime installed on the machine.
+"""Fail when a shipped Windows program imports a Visual C++ runtime DLL with no copy beside it.
 
 A fresh Windows has no VCRUNTIME140.dll, MSVCP140.dll and friends, while CI runners do, so a
 program that imports them runs in CI and fails on a clean machine. This reads each program's import
 table instead of running it. A runtime DLL is allowed only when a copy ships beside the program
-(or in the `bin` folder next to its folder, where a database extension is loaded from). The Rust
-programs link the C runtime in, so they import none. PostgreSQL and OpenSSL are source builds that
-ship their own copies.
+(or in the `bin` folder next to its folder, where a database extension is loaded from). The Moss
+programs ship Microsoft's redistributable copies in their own folder; PostgreSQL and OpenSSL ship
+their own beside them. The Universal C Runtime (api-ms-win-crt-*, ucrtbase.dll) is part of
+Windows 10 and later and is not checked.
 
 Usage: runtime_imports.py <folder>   (exit 1 and a list when anything is missing)
 """
@@ -53,10 +54,10 @@ def main(argv):
     scanned = sum(1 for p in root.rglob("*") if p.is_file() and p.suffix.lower() in (".exe", ".dll"))
     missing = missing_runtime(root)
     for path, name in missing:
-        print(f"NEEDS THE INSTALLED RUNTIME: {path} imports {name}", flush=True)
+        print(f"NO RUNTIME COPY BESIDE IT: {path} imports {name}", flush=True)
     if missing:
         return 1
-    print(f"no program or library in {root} needs the Visual C++ runtime installed ({scanned} files read)", flush=True)
+    print(f"every program and library in {root} finds every Visual C++ runtime DLL it imports beside it ({scanned} files read)", flush=True)
     return 0
 
 

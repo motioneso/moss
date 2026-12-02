@@ -11,6 +11,7 @@ import importlib.util
 import json
 import re
 import struct
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -295,17 +296,44 @@ class WindowsPackageTests(unittest.TestCase):
         self.write_pe("moss-app.exe", ["KERNEL32.dll", "ucrtbase.dll", "api-ms-win-crt-stdio-l1-1-0.dll", "ws2_32.dll"])
         self.assertEqual(RUNTIME.missing_runtime(self.root / "tree"), [])
 
-    def test_programs_are_linked_with_the_runtime_built_in_and_the_gate_reads_the_imports(self):
+    def test_programs_ship_the_redistributable_runtime_and_the_gate_reads_the_imports(self):
         build = (HERE / "ci-build.ps1").read_text(encoding="utf-8")
-        flags = build.index("RUSTFLAGS = '-C target-feature=+crt-static'")
-        self.assertLess(build.index("Step 'programs'"), flags)
-        self.assertLess(flags, build.index("cargo build --locked --release --quiet -p moss-server"))
-        self.assertLess(build.index("-p bundled-db --bin moss-db"), build.index("Remove-Item Env:RUSTFLAGS"))
-        self.assertLess(build.index("Remove-Item Env:RUSTFLAGS"), build.index("Step 'stage and package'"))
-        self.assertLess(build.index("Step 'stage and package'"), build.index("runtime_imports.py"))
+        self.assertNotIn("crt-static", build)
+        self.assertLess(build.index("Microsoft.VCRedistVersion.default.txt"), build.index("Step 'programs'"))
+        self.assertLess(build.index("Step 'stage and package'"), build.index("--windows-runtime $runtime"))
+        self.assertLess(build.index("--windows-runtime $runtime"), build.index("runtime_imports.py"))
         gate = (HERE / "phase7_windows_package.py").read_text(encoding="utf-8")
         self.assertIn("runtime_imports.py", gate)
         self.assertLess(gate.index("runtime_imports.py"), gate.index("start the installed app and press the buttons"))
+
+    def test_windows_staging_puts_the_runtime_beside_the_programs_and_the_check_then_passes(self):
+        spec = importlib.util.spec_from_file_location("moss_stage_install", HERE.parent / "tools" / "stage-install.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(HERE.parent / "tools"))
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.path.remove(str(HERE.parent / "tools"))
+        crt = self.root / "crt"
+        crt.mkdir()
+        for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "readme.txt"):
+            (crt / name).write_bytes(pe_with_imports(["KERNEL32.dll"]))
+        stage = self.root / "stage"
+        stage.mkdir()
+        module.stage_windows_runtime(stage, crt)
+        self.assertEqual(sorted(p.name for p in stage.iterdir()),
+                         ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"])
+        (stage / "moss-server.exe").write_bytes(pe_with_imports(["MSVCP140.dll", "VCRUNTIME140_1.dll"]))
+        self.assertEqual(RUNTIME.missing_runtime(stage), [])
+        (stage / "msvcp140.dll").unlink()
+        self.assertEqual(RUNTIME.missing_runtime(stage), [("moss-server.exe", "MSVCP140.dll")])
+
+    def test_windows_stage_without_the_runtime_folder_is_refused(self):
+        stage = (HERE.parent / "tools" / "stage-install.py").read_text(encoding="utf-8")
+        self.assertIn('raise ValueError("A Windows stage needs the Visual C++ runtime folder")', stage)
+        self.assertLess(stage.index("stage_windows_openssl(temporary, windows_openssl)"),
+                        stage.index("stage_windows_runtime(temporary, windows_runtime)"))
+        self.assertLess(stage.index("stage_windows_runtime(temporary, windows_runtime)"), stage.index("install-manifest.json"))
 
     def test_windows_staging_drops_postgres_regression_test_programs(self):
         stage = (HERE.parent / "tools" / "stage-install.py").read_text(encoding="utf-8")

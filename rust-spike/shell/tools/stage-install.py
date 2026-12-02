@@ -20,7 +20,7 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
           openssl: Path = Path("/usr/bin/openssl"),
           ca_bundle: Path = Path("/etc/ssl/certs/ca-certificates.crt"),
           desktop_runtime: bool = False, windows: bool = False,
-          windows_openssl: Path | None = None) -> None:
+          windows_openssl: Path | None = None, windows_runtime: Path | None = None) -> None:
     repo = Path(__file__).resolve().parents[3]
     exe = ".exe" if windows else ""
     if out.exists():
@@ -43,6 +43,10 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
         needed += ["share/extension/vector.control", "lib/vector.dll"]
         if windows_openssl is None:
             raise ValueError("A Windows stage needs the bundled OpenSSL folder")
+        if windows_runtime is None:
+            raise ValueError("A Windows stage needs the Visual C++ runtime folder")
+        if not (windows_runtime / "vcruntime140.dll").is_file():
+            raise ValueError("Incomplete Visual C++ runtime folder: vcruntime140.dll")
         for name in ("bin/openssl.exe", "LICENSE.txt", "SOURCE.txt"):
             if not (windows_openssl / name).is_file():
                 raise ValueError(f"Incomplete bundled OpenSSL: {name}")
@@ -82,6 +86,7 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
         if windows:
             # The Windows uninstaller is the installer's own; uninstall.py is POSIX-only.
             stage_windows_openssl(temporary, windows_openssl)
+            stage_windows_runtime(temporary, windows_runtime)
             # PostgreSQL's extension build kit ships regression-test programs that Moss never
             # runs. They import the Visual C++ runtime with no copy beside them.
             for program in (temporary / "postgres/lib/pgxs/src/test").rglob("*.exe"):
@@ -124,6 +129,17 @@ def stage_windows_openssl(stage: Path, source: Path) -> None:
     (target / "openssl.cnf").write_text("# Moss local certificate generation uses the default provider.\n")
 
 
+def stage_windows_runtime(stage: Path, source: Path) -> None:
+    """Place Microsoft's redistributable Visual C++ runtime DLLs beside the Moss programs.
+
+    A fresh Windows has no Visual C++ runtime, and the programs import it. The copy sits in the
+    same folder as moss-app, moss-server, moss-db and moss-launcher, so Windows loads it from
+    there. `source` is the x64 Microsoft.VC*.CRT folder of the Visual Studio build tools.
+    """
+    for library in sorted(source.glob("*.dll")):
+        shutil.copy2(library, stage / library.name)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("dist", "postgres", "out"):
@@ -136,13 +152,16 @@ def main() -> None:
                         help="Stage Windows programs (.exe) and the bundled OpenSSL; the default on Windows")
     parser.add_argument("--windows-openssl", type=Path,
                         help="Folder built by windows-packages/build-openssl.py")
+    parser.add_argument("--windows-runtime", type=Path,
+                        help="x64 Microsoft.VC*.CRT folder of the Visual Studio redistributable runtime")
     parser.add_argument("--openssl", type=Path, default=Path("/usr/bin/openssl"))
     parser.add_argument("--ca-bundle", type=Path, default=Path("/etc/ssl/certs/ca-certificates.crt"))
     args = parser.parse_args()
     stage(args.dist.resolve(), args.postgres.resolve(), args.out.resolve(),
           args.linux_server_runtime, args.openssl.resolve(), args.ca_bundle.resolve(),
           args.linux_desktop_runtime, args.windows,
-          args.windows_openssl.resolve() if args.windows_openssl else None)
+          args.windows_openssl.resolve() if args.windows_openssl else None,
+          args.windows_runtime.resolve() if args.windows_runtime else None)
     print("Staged unsigned Moss app, server, database supervisor, PostgreSQL and schema")
 
 
