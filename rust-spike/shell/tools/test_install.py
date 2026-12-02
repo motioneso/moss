@@ -79,6 +79,23 @@ class InstallTests(unittest.TestCase):
             uninstall(self.install)
         self.assertTrue((self.install / "moss-server").exists())
 
+    def test_uninstall_accepts_retained_update_build_metadata(self):
+        # Downloaded updates require build.json, including candidates kept after rollback.
+        (self.install / "moss-server").write_bytes(b"program")
+        metadata = self.install / "build.json"
+        metadata.write_text(json.dumps({"version": "7.1.0", "os": "linux", "arch": "x86_64"}))
+        self.inventory(["moss-server", "build.json"])
+        self.assertEqual(uninstall(self.install, validate_only=True), ["moss-server", "build.json"])
+        self.assertTrue(metadata.exists(), "Preflight must not remove retained update files")
+        original = metadata.read_bytes()
+        metadata.write_bytes(b"changed metadata")
+        with self.assertRaisesRegex(ValueError, "Install file changed"):
+            uninstall(self.install)
+        self.assertTrue((self.install / "moss-server").exists())
+        metadata.write_bytes(original)
+        self.assertEqual(uninstall(self.install), ["moss-server", "build.json"])
+        self.assertFalse(metadata.exists())
+
     def test_redirected_directory_refuses_without_touching_target(self):
         (self.install / "web").mkdir()
         (self.install / "web/index.html").write_bytes(b"page")

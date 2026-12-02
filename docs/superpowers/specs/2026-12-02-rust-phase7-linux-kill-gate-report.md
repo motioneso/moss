@@ -66,9 +66,33 @@ reported **Update failed. Your previous version is running.** The exact journal 
 `old-database-stopped`, `migrate-intent`, `rollback-intent`, `member-rolled-back`, `rolled-back`;
 7.0.0 remained selected and no pending pointer remained. Reopening Tasks visibly retained both
 planted items. The test-feed signing key was generated in memory; no production key was used.
-Screenshots and short recordings are retained with the task proof. Reboot,
-removal/reinstall and the current Fedora graphical repeat are still in progress. Fresh-owner
+The actual Ubuntu reboot, graphical owner login and reopened Tasks also retained both items.
+Screenshots and short recordings are retained with the task proof. Removal/reinstall and the
+current Fedora graphical repeat are still in progress. Fresh-owner
 Tasks and Today qualification remains blocked on the separate JS-457 bootstrap work.
+
+Fedora was independently reset and installed the exact current RPM through Firefox and Software.
+Restore refusal preserved its imported Ubuntu backup; approving the retry finished setup, and
+Tasks visibly retained **JS455 Ubuntu planted proof**. Sharing on its restored port returned HTTP
+200 from Ubuntu after real graphical approval. Approved Off and a later refused On both refused
+that same second-VM connection. Read-only firewall audits retained the unrelated SSH entry in
+both runtime and permanent state. One control reload plus one setup reload remained the total;
+Sharing performed no reload. Its native failing-update and reboot repeats are still running.
+
+The current Ubuntu package then failed actual graphical removal after administrator approval.
+The package log reports **Manifest contains a path outside the install namespaces**. Its retained
+7.1.0 rollback candidate inventories `build.json`; the uninstaller did not allow that file, although
+update extraction requires it. The repair accepts exactly that metadata filename while retaining
+all digest, path and running-process checks. A regression reproduces the preflight failure before
+the repair and passes after it, including refusal of changed metadata before program removal.
+All 16 staged-install tests, 29 native-package tests and 22 app-map tests pass. A local helper
+replacement is being rehearsed separately; this repair is not in the current native artifacts.
+
+The Fedora PR job in [run 46923708268](https://github.com/motioneso/moss/actions/runs/46923708268)
+failed on an external ONNX runtime archive download/extraction timeout. Both that job and the
+successful dispatched job used the same Fedora image digest and emitted the same nonfatal Rust
+installer home-directory warning; Rust installation succeeded in both. No download retry or
+home-directory workaround was added. The next push is held during the Actions outage.
 
 ## Fixed native package repeat
 

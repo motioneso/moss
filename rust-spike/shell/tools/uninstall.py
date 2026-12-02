@@ -75,6 +75,8 @@ def uninstall(root: Path, validate_only: bool = False) -> list[str]:
             "moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "moss-run", "uninstall.py",
             "postgres", "schema", "web", "runtime",
         }
+        # The updater requires this target metadata; rollback retains its candidate too.
+        allowed = allowed or name == "build.json"
         if not allowed or relative.is_absolute() or ".." in relative.parts or "\\" in name:
             raise ValueError("Manifest contains a path outside the install namespaces")
         path = root / relative
