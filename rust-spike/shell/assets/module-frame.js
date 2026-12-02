@@ -50,20 +50,12 @@ if (moduleId === "scratchpad") {
   });
 }
 async function request(method, path, body) {
-  const options = {
+  const response = await fetch(path, {
     method,
     credentials: "same-origin",
     headers: body === null ? {} : { "content-type": "application/json" },
     body: body === null ? undefined : JSON.stringify(body)
-  };
-  let response = await fetch(path, options);
-  // Several Today panels open together. Keep the host's admission limit, but let read-only
-  // requests wait briefly for its busy slots instead of leaving a fresh install on error cards.
-  for (let attempt = 0; method === "GET" && response.status === 429 && attempt < 20; attempt++) {
-    await response.body?.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    response = await fetch(path, options);
-  }
+  });
   // A story picture or site icon comes back as a data address so the sandboxed frame can show it.
   const type = response.headers.get("content-type") ?? "";
   if (response.ok && /^image\/[a-z0-9.+-]+$/i.test(type.split(";")[0].trim())) {
