@@ -12,7 +12,7 @@ out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=False)
 subprocess.run([sys.executable, str(root / 'rust-spike/module-publisher/tools/build_first_party.py'),
                 str(out / 'packages')], cwd=root, check=True)
-subprocess.run(['cargo', '+1.95.0', 'run', '--locked', '--manifest-path',
+subprocess.run(['cargo', '+1.95.0', 'run', '--release', '--locked', '--manifest-path',
                 str(root / 'rust-spike/module-publisher/Cargo.toml'), '--bin', 'moss', '--',
                 'release', str(out / 'packages'), str(out / 'release'), '--dry-run'],
                cwd=root, check=True)
