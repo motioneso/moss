@@ -5,6 +5,7 @@ Build the current native dist first; supply MOSS_NATIVE_DIST. No installer comma
 is used. The Linux package CI exercises the same assertions with the bundled Postgres.
 """
 import importlib.util
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -34,13 +35,27 @@ def private(path, value):
 
 port = subprocess.check_output(['devports', 'claim', 'js457-native-bundle'], text=True).strip()
 process = None
+
+
+@contextmanager
+def instance_folder():
+    with tempfile.TemporaryDirectory(prefix='js457-native-') as folder:
+        try:
+            yield folder
+        finally:
+            # Stop writers before TemporaryDirectory removes their instance files.
+            if process is not None and process.poll() is None:
+                process.terminate()
+                process.wait(timeout=30)
+
+
 proof = Path(os.environ['MOSS_NATIVE_BROWSER_PROOF']) if os.environ.get('MOSS_NATIVE_BROWSER_PROOF') else None
 diagnostics = None
 try:
     if os.environ.get('MOSS_NATIVE_DIAGNOSTICS'):
         diagnostics = open(os.environ['MOSS_NATIVE_DIAGNOSTICS'], 'x',
                            opener=lambda p, flags: os.open(p, flags, 0o600))
-    with tempfile.TemporaryDirectory(prefix='js457-native-') as temporary:
+    with instance_folder() as temporary:
         folder = Path(temporary)
         os.chmod(folder, 0o700)
         tls = folder / 'tls'

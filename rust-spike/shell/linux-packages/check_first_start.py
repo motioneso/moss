@@ -31,7 +31,19 @@ def check(gate, origin, client):
         assert screen['src'] and screen['title'], f'{module} screen is unavailable'
         with client.open(origin + screen['src'], timeout=60) as response:
             assert response.status == 200 and response.read(), f'{module} frame asset is unavailable'
-    assert isinstance(gate.request(origin, client, '/api/m/people/people')['people'], list)
-    gate.request(origin, client, '/api/today')
+    def module_data(path):
+        # Browser proof loads real module data concurrently. Respect the server's four
+        # dispatch slots instead of making the verification request a fifth caller.
+        available = time.monotonic() + 60
+        while True:
+            try:
+                return gate.request(origin, client, path)
+            except urllib.error.HTTPError as error:
+                if error.code != 429 or time.monotonic() >= available:
+                    raise
+                time.sleep(1)
+
+    assert isinstance(module_data('/api/m/people/people')['people'], list)
+    module_data('/api/today')
     print('PASS: fresh native owner has every required module; Tasks catalog, Today and People respond', flush=True)
     return sorted((m['id'], m['installedVersion']) for m in modules)
