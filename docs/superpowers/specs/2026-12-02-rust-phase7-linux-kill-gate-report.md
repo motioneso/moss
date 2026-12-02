@@ -37,6 +37,33 @@ They are not qualification of the repaired packages. Local app/helper replacemen
 are explicitly labelled rehearsals; terminal firewall preparation supplies a fixture, while
 the Sharing actions themselves use native graphical authorization.
 
+## Current native package repeat
+
+Both native package jobs in [CI run 46923527500](https://github.com/motioneso/moss/actions/runs/46923527500)
+succeeded on `108ea0b92b2fcd64bbdc9a29cc78886bfccea6a4`, including all five JS-455 product repairs.
+The existing fixed test release now also contains revision-suffixed assets; the older assets remain intact.
+The current DEB SHA-256 is `8b4f73e3c6df5998ef83d90991b35fd66a4287e5cc9a3c79b1987febc94624e8`;
+the current RPM SHA-256 is `cb9de5bd465da2bdb6fcde7abed11c0df06e0fdc9a4254a67adea960dd97e01f`.
+Neither includes JS-457. Scripted lifecycle completion remains pending.
+
+Ubuntu was reset to its clean desktop snapshot. Firefox downloaded the exact current DEB from
+the staged release, and App Center installed it after the unsigned-package confirmation and
+real graphical authentication. No local program replacement supplied this repeat. First-run
+Restore imported the verified Fedora archive. Refusing package-setup authorization preserved the
+backup and offered **Finish setup**; retrying and approving reached **Your Moss is ready**.
+The existing owner signed in, and Tasks visibly retained both **JS455 Fedora planted proof**
+and **JS455 Ubuntu planted proof**.
+
+Sharing approval reached the real graphical polkit prompt and gave HTTP 200 from the second VM.
+Approved Off removed the Moss rule and made that same VM time out. Refusing the next On prompt
+also left it blocked. Read-only audits found UFW active, the unrelated SSH rule and user data
+present throughout, and the Moss port and marker present only while sharing was On.
+Closing the native app to its tray and reopening through the application launcher displayed only
+the selected Sharing screen; Desktop settings also rendered normally.
+Screenshots and short recordings are retained with the task proof. Update rollback, reboot,
+removal/reinstall and the current Fedora graphical repeat are still in progress. Fresh-owner
+Tasks and Today qualification remains blocked on the separate JS-457 bootstrap work.
+
 ## Fixed native package repeat
 
 Both native package jobs in [CI run 46877469980](https://github.com/motioneso/moss/actions/runs/46877469980)
