@@ -31,6 +31,11 @@ This report covers unsigned Linux packages only; macOS and Windows are separate 
 | Reboot and graphical sign-in                                      | Pending      | Pending     |
 | Screenshots and short recording                                   | Pending      | Pending     |
 
+The Passed cells describe runs of the original staged native packages identified above.
+They are not qualification of the repaired packages. Local app/helper replacements below
+are explicitly labelled rehearsals; terminal firewall preparation supplies a fixture, while
+the Sharing actions themselves use native graphical authorization.
+
 ## Observations from the installed apps
 
 Both native packages were downloaded in the guest browser and installed with the distribution's
@@ -128,8 +133,26 @@ Additional focused checks passed: 15 install/uninstall contract tests, five desk
 tests, 22 app-map integrity tests and 47 CI deadline tests. The changed Rust file and app-map
 declaration passed formatting checks. The update regression was observed failing before the fix.
 
+Their commands were:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/tools -p test_install.py -v
+RUSTUP_HOME="$HOME/.rustup" CARGO_TARGET_DIR="/media/$USER/Downloads/unity-scratch/js-part18/cargo-target" cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app updates::tests -- --test-threads=1
+pnpm exec vitest run tests/unit/app-map-integrity.test.ts
+pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts
+```
+
+The first read-only Claude review of `365797e` found no blocker or major issue. Its minor
+notifier notes concern stopping background alerts before a visible-window refusal, surviving
+notifiers when the owner's service manager is unavailable, and deleted executable paths.
+Those edge cases remain outside the reproduced graphical removal repair. The report now
+distinguishes package provenance and lists the focused check commands, as requested.
+
 ## Not proven
 
 All pending rows above remain unproven. No Linux kill-gate pass is claimed.
 No production instance or live development database is part of this run.
 Real package signing, macOS, Windows and AppImage qualification are outside this Linux run.
+The unsigned packages contain no production update-feed configuration or pinned production
+public key. Update rehearsals use an explicitly installed throwaway test-feed configuration;
+automatic discovery of production releases is not proven. Real feed signing belongs to part 17b.
