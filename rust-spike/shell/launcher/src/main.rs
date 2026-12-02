@@ -2,15 +2,57 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use std::path::PathBuf;
 fn run() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(refusal) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| moss_launcher::translocation_refusal(&exe))
+    {
+        moss_launcher::notify_translocation();
+        return Err(refusal);
+    }
     let mut args = std::env::args_os().skip(1);
     let action = args
         .next()
         .ok_or("Choose a Moss program or service action")?;
-    let root = std::env::current_exe()
+    let exe_folder = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
         .ok_or("Missing launcher folder")?
         .to_owned();
+    // Inside Moss.app the launcher sits in Contents/MacOS while the program
+    // versions live in Contents/Resources/programs.
+    let root = if exe_folder.join("current").is_file() {
+        exe_folder.clone()
+    } else if exe_folder.join("../Resources/programs/current").is_file() {
+        exe_folder.join("../Resources/programs")
+    } else {
+        exe_folder
+    };
+    // Recover before resolving the instance folder: a crash can leave it between renames.
+    if (action == "service-run"
+        || action == "service-start"
+        || action == "moss-app"
+        || action == "moss-server")
+        && root.join("update-pending.json").exists()
+    {
+        let pending: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(root.join("update-pending.json"))
+                .map_err(|_| "app_update_recovery_needed")?,
+        )
+        .map_err(|_| "app_update_recovery_needed")?;
+        let updater = pending["updater"]
+            .as_str()
+            .ok_or("app_update_recovery_needed")?;
+        let status = std::process::Command::new(updater)
+            .arg("recover")
+            .arg(&root)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .map_err(|_| "app_update_recovery_needed")?;
+        if !status.success() {
+            return Err("app_update_recovery_needed: Keep both clusters and ask the owner to recover this server.".into());
+        }
+    }
     let install = if root.join("current").is_file() {
         moss_launcher::current(&root)?
     } else {
