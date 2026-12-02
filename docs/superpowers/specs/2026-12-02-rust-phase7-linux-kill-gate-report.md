@@ -37,6 +37,40 @@ They are not qualification of the repaired packages. Local app/helper replacemen
 are explicitly labelled rehearsals; terminal firewall preparation supplies a fixture, while
 the Sharing actions themselves use native graphical authorization.
 
+## Six-fix native package repeat
+
+Both native jobs in [run 46951257115](https://github.com/motioneso/moss/actions/runs/46951257115)
+passed on `1dd83539167210600fbfce435703d34c611909d8`, including all six Linux repairs.
+The revision-suffixed assets are in the existing fixed Linux test release. The DEB SHA-256 is
+`97c3175696c4e1d2db0cca83eb6fa1169a96af2b1744cd04fe75870d6cd67d50`; the RPM SHA-256 is
+`8045e3f1ab4f40b48115952e050f263c934b1c07230d30306bd315789553114c`.
+The scripted lifecycle jobs remain queued. These packages do not include JS-457.
+
+Both clean VMs installed those exact packages through their graphical software tools. Neither
+had Moss user data before first launch. Both restored the verified Fedora archive through
+first-run Restore: refusing graphical package-setup permission preserved the archive and offered
+**Finish setup**; approving the retry reached **Your Moss is ready**. The existing owner signed
+in and Tasks visibly retained both **JS455 Fedora planted proof** and **JS455 Ubuntu planted proof**.
+
+Each unchanged native installation then accepted its own signed 7.1.0 failure candidate. Every
+seed inventory digest was checked, all five native programs remained byte-identical to that OS's
+CI payload, and only version metadata, inventory and the deliberate failing migration changed.
+The production release CLI generated its throwaway signing key in memory. Both UIs reported
+**Update failed. Your previous version is running.** Both reopened Tasks with both planted items
+visible. Ubuntu's journal ended in `rolled-back`, selected 7.0.0 and had no pending pointer;
+Fedora's journal audit remains to be recorded.
+
+On Ubuntu, real graphical Sharing refusal blocked the ordinary Fedora user's connection.
+Approval returned HTTP 200; approved Off blocked it again. The active firewall retained the
+foreign SSH rule and user data, with no Moss port or marker after Off. Closing to the tray and
+reopening displayed only Sharing. Actual graphical removal after rollback completed using the
+unchanged native helper: the package was absent, user data and the foreign rule remained, and
+the Moss rule was absent. This qualifies the cleanup metadata repair in the native DEB.
+Fedora's final sharing/removal and Ubuntu's reinstall checks remain in progress.
+
+Neither VM's post-JS-457-merge first Tasks load after reboot is qualified yet. Earlier local
+combined-package first-load rehearsals below remain supporting evidence only.
+
 ## Current native package repeat
 
 Both native package jobs in [CI run 46923527500](https://github.com/motioneso/moss/actions/runs/46923527500)
