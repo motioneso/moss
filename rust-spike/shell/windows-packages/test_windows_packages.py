@@ -204,5 +204,22 @@ class WindowsPackageTests(unittest.TestCase):
                 BUILD.find_iscc()
 
 
+    def test_gate_refuses_administrator_and_checks_the_machine_wide_places(self):
+        gate = (HERE / "phase7_windows_package.py").read_text()
+        self.assertIn('check(not is_admin(),', gate)
+        self.assertIn("KEY_WOW64_64KEY", gate)
+        self.assertIn("KEY_WOW64_32KEY", gate)
+        self.assertIn("Program Files", gate)
+        self.assertIn('raise GateFailure(f"install step failed', gate)
+
+    def test_wrapper_requires_the_control_to_fail_at_the_install_step(self):
+        wrapper = (HERE / "phase7-windows-package.ps1").read_text()
+        self.assertIn("Moss-admin-control.exe", wrapper)
+        self.assertRegex(wrapper, r"\$expected = if \(\$negative\) \{ 1 \} else \{ 0 \}")
+        self.assertIn("-SimpleMatch 'install step failed'", wrapper)
+        self.assertIn("Add-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-545')", wrapper)
+        self.assertIn("GITHUB_ACTIONS", wrapper)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -262,6 +262,6 @@ try {
     if ($script:noPort -and -not $Strict) { Log 'WINDOWS APP BUTTONS PROOF: NOT RUN, the app window could not be driven'; $script:exitCode = 3 } else { $script:exitCode = 1; throw }
 } finally {
     if (-not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F | Out-Null }
-    Get-Process postgres, moss-server, moss-db -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Work*" } | Stop-Process -Force
+    Get-Process postgres, moss-server, moss-db -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Work*" -or $_.Path -like "$Install*" } | Stop-Process -Force
 }
 if ($script:exitCode) { exit $script:exitCode }

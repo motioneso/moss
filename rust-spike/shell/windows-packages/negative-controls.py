@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-FILES = ("build.py", "moss.iss.in", "uninstall-cleanup.ps1", "test_windows_packages.py")
+FILES = ("build.py", "moss.iss.in", "uninstall-cleanup.ps1", "test_windows_packages.py",
+         "phase7_windows_package.py", "phase7-windows-package.ps1")
 
 # (name, file, text to find, text to put in its place, test that must then fail)
 CONTROLS = [
@@ -43,6 +44,15 @@ CONTROLS = [
     ("cleanup scoped to the install folder", "uninstall-cleanup.ps1",
      ".StartsWith($prefix,", ".StartsWith('',",
      "test_cleanup_script_scopes_every_action_to_the_install_folder"),
+    ("gate refuses an administrator", "phase7_windows_package.py",
+     "check(not is_admin(),", "check(True,",
+     "test_gate_refuses_administrator_and_checks_the_machine_wide_places"),
+    ("gate notices a failed install", "phase7_windows_package.py",
+     'raise GateFailure(f"install step failed', 'raise GateFailure(f"install step ok',
+     "test_gate_refuses_administrator_and_checks_the_machine_wide_places"),
+    ("control must fail the install", "phase7-windows-package.ps1",
+     "-SimpleMatch 'install step failed'", "-SimpleMatch ''",
+     "test_wrapper_requires_the_control_to_fail_at_the_install_step"),
 ]
 
 

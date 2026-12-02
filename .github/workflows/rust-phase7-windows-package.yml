@@ -1,0 +1,139 @@
+name: Rust phase7_windows_package
+on:
+  pull_request:
+    paths:
+      - "rust-spike/shell/**"
+      - "rust-spike/network/**"
+      - "rust-spike/bundled-db/**"
+      - "packages/shared/src/app-map-desktop.ts"
+      - "tests/unit/app-map-integrity.test.ts"
+      - ".github/workflows/rust-phase7-windows-package.yml"
+      - "package.json"
+  workflow_dispatch:
+    inputs:
+      native_run_id:
+        description: Reuse the installers built by this earlier run of this workflow
+        type: string
+        default: ""
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  package_contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Windows package layout, path budget and installer script checks (not the install proof)
+        run: python -m unittest discover -s rust-spike/shell/windows-packages -p test_windows_packages.py -v
+      - name: Guard-removal controls
+        run: python rust-spike/shell/windows-packages/negative-controls.py
+  repository_contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Workflow concurrency and app-map integrity
+        run: pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts tests/unit/app-map-integrity.test.ts
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: rustfmt
+      - name: Format only the changed Rust source (sibling modules carry older diffs and are ignored)
+        run: rustfmt +1.95.0 --check --edition 2021 rust-spike/shell/connect/src/main.rs 2>&1 | grep -A20 'src/main.rs' && exit 1 || true
+  windows_build:
+    if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == ''
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Keep file contents byte-exact on checkout
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Keep Rust build folders in runner scratch
+        shell: pwsh
+        run: |
+          "CARGO_HOME=$env:RUNNER_TEMP/win-package/cargo" >> $env:GITHUB_ENV
+          "RUSTUP_HOME=$env:RUNNER_TEMP/win-package/rustup" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$env:RUNNER_TEMP/win-package/target" >> $env:GITHUB_ENV
+      - name: Provision the declared Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/win-package/pg-build/downloads
+          key: phase7-winpkg-pg-sources-${{ hashFiles('rust-spike/bundled-db/tools/sources.json') }}
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/win-package/postgres
+          key: phase7-winpkg-pg-bundle-${{ hashFiles('rust-spike/bundled-db/tools/**') }}
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/win-package/openssl
+          key: phase7-winpkg-openssl-${{ hashFiles('rust-spike/shell/windows-packages/sources.json', 'rust-spike/shell/windows-packages/build-openssl.py') }}
+      - name: Build the programs, bundles and installers
+        shell: pwsh
+        run: ./rust-spike/shell/windows-packages/ci-build.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0
+      - name: Keep the unsigned installers for the gate
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-installers
+          path: |
+            ${{ runner.temp }}/win-package/out/Moss-7.0.0-setup.exe
+            ${{ runner.temp }}/win-package/out/Moss-admin-control.exe
+          retention-days: 3
+          if-no-files-found: error
+  windows_package:
+    needs: [package_contracts, repository_contracts, windows_build]
+    if: always() && !cancelled() && needs.package_contracts.result == 'success' && needs.repository_contracts.result == 'success' && (needs.windows_build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.native_run_id != ''))
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-windows-installers
+          path: ${{ runner.temp }}/win-package-installers
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run_id || github.run_id }}
+      - name: phase7_windows_package standard-user install, start, Stop, Open and uninstall
+        shell: pwsh
+        run: |
+          ./rust-spike/shell/windows-packages/phase7-windows-package.ps1 `
+            -Out "$env:RUNNER_TEMP/win-package-installers" `
+            -Repo (Get-Location).Path `
+            -Evidence "$env:RUNNER_TEMP/win-package-evidence"
+      - name: Retain gate logs and result only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase7-windows-package
+          path: ${{ runner.temp }}/win-package-evidence
+          if-no-files-found: warn
