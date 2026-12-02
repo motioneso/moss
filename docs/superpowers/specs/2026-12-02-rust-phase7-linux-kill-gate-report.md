@@ -99,7 +99,11 @@ its installed files and update-fence protocol matched. The app now anchors the u
 existing local instance; the updater still prepares the entire shared-program cohort. A real
 plan regression failed with the original default-instance selection and passes with the repair,
 including refusal to invent a local target for a remote-only server list. Final native package
-qualification of this repair remains pending.
+qualification of this repair remains pending. In a local rehearsal, replacing only the app
+with the repair let the same signed candidate reach its deliberately failing migration. The UI
+reported `app_update_failed_rolled_back`; the real journal ended in `rolled-back`, the selector
+remained 7.0.0, no pending transaction remained, and the restored owner reopened Today. The
+native server, database and updater were retained. All twelve desktop library tests passed.
 
 A fresh Fedora repeat recorded firewalld D-Bus reload calls before setup: one explicit manual
 reload served as a positive control, and Moss installation added exactly one more. The count
