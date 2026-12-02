@@ -67,8 +67,8 @@ reported **Update failed. Your previous version is running.** The exact journal 
 7.0.0 remained selected and no pending pointer remained. Reopening Tasks visibly retained both
 planted items. The test-feed signing key was generated in memory; no production key was used.
 The actual Ubuntu reboot, graphical owner login and reopened Tasks also retained both items.
-Screenshots and short recordings are retained with the task proof. Removal/reinstall and the
-current Fedora graphical repeat are still in progress. Fresh-owner
+Screenshots and short recordings are retained with the task proof. Final native removal/reinstall
+qualification remains in progress. Fresh-owner
 Tasks and Today qualification remains blocked on the separate JS-457 bootstrap work.
 
 Fedora was independently reset and installed the exact current RPM through Firefox and Software.
@@ -101,11 +101,19 @@ remained, with no Moss port or marker. Graphical reinstall of the same DEB compl
 local helper rehearsal; the repair is not in the current native artifacts. After Start, Tasks
 visibly retained both planted items in the reinstalled Ubuntu app.
 
+The same local cleanup-helper replacement also completed actual Fedora graphical removal.
+A read-only audit reported the RPM absent, no own firewall definitions or assignments, both
+foreign SSH assignments retained, and user data present. Graphical reinstall of the same exact
+RPM and Start reopened the retained instance. Tasks again needed its explicit **Try again**,
+then visibly retained the original Ubuntu planted item. This remains local helper rehearsal,
+not qualification of a newly built native RPM.
+
 The Fedora PR job in [run 46923708268](https://github.com/motioneso/moss/actions/runs/46923708268)
 failed on an external ONNX runtime archive download/extraction timeout. Both that job and the
 successful dispatched job used the same Fedora image digest and emitted the same nonfatal Rust
 installer home-directory warning; Rust installation succeeded in both. No download retry or
-home-directory workaround was added. The next push is held during the Actions outage.
+home-directory workaround was added. The repair batch was held during the Actions outage, then
+pushed once recovery was confirmed; its native jobs are queued in run 46951257115.
 
 ### Known issue and required post-bootstrap repeat
 
