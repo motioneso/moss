@@ -844,11 +844,14 @@ pub fn load_when_ready(
     path: PathBuf,
     database: Database,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    instance: Option<PathBuf>,
 ) {
     use std::sync::atomic::Ordering;
     let mut said = false;
     while !stop.load(Ordering::Relaxed) {
-        match open(&path, database.clone()) {
+        match crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
+            .and_then(|()| open(&path, database.clone()))
+        {
             Ok(host) => {
                 *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
                 eprintln!("moss-server: module host is running");
