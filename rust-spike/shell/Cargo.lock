@@ -3797,14 +3797,14 @@ dependencies = [
  "chrono",
  "keystore",
  "moss-agents",
- "moss-backup",
- "moss-launcher",
  "moss-backtrack-host",
+ "moss-backup",
  "moss-calendar-host",
  "moss-connectors-host",
  "moss-email-host",
  "moss-integrations",
  "moss-integrations-host",
+ "moss-launcher",
  "moss-meetings-host",
  "moss-memory-host",
  "moss-module-host",
@@ -3817,6 +3817,7 @@ dependencies = [
  "moss-scratchpad-host",
  "moss-shell-contract",
  "moss-sports-host",
+ "portability",
  "safety-core",
  "serde",
  "serde_json",
@@ -3825,7 +3826,6 @@ dependencies = [
  "tower-http",
  "uuid",
  "vault",
- "portability",
 ]
 
 [[package]]

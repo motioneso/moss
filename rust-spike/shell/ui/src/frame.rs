@@ -495,6 +495,13 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                                 <button
                                     type="button"
                                     role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/settings/updates"); }
+                                >
+                                    "Updates"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
                                     on:click=move |_| { let _ = window().location().set_href("moss-app://servers"); }
                                 >
                                     "Switch server"

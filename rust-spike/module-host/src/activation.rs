@@ -108,7 +108,7 @@ impl Installer {
         let snapshot = match self.lifecycle.snapshot(id) {
             Ok(s) => s,
             Err(e) => {
-                self.lifecycle.resume_jobs(id)?;
+                self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))?;
                 return Err(e);
             }
         };

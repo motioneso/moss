@@ -213,6 +213,10 @@ try {
     await page.setViewportSize({ width: pixels, height: 1000 });
     const consoleErrors: string[] = [];
     page.on("pageerror", (error) => consoleErrors.push(error.message));
+    // The page logs why a review failed; print it so a CI failure names its cause.
+    page.on("console", (message) => {
+      if (message.type() === "error") console.log(`[${width} console] ${message.text()}`);
+    });
     const first = await review(page, width, "success");
     await fits(page);
     await page.screenshot({ path: join(out, `${width}-review.png`) });
