@@ -102,8 +102,8 @@ function Uia-Screen {
     $names = Uia-Names
     # Anything beyond the window's own title-bar buttons means the page itself is visible.
     if (@($names | Where-Object { $_ -notin 'Minimize', 'Maximize', 'Restore', 'Close' }).Count) { $script:sawPage = $true }
-    if (@($names | Where-Object { $_ -like 'Stop server*' }).Count) { return 'confirm-stop' }
-    if (@($names | Where-Object { $_ -eq 'Open' -or $_ -eq 'Stop' }).Count) { return 'servers' }
+    if ($names -contains 'Cancel' -and $names -contains 'Stop') { return 'confirm-stop' }
+    if (@($names | Where-Object { $_ -eq 'Open' -or $_ -eq 'Start' -or $_ -eq 'Stop' }).Count) { return 'servers' }
     if (@($names | Where-Object { $_ -like 'This computer*' }).Count) { return 'first-run' }
     return ''
 }
@@ -169,6 +169,35 @@ function Click($label) {
     }
     Log "clicked '$label'"
 }
+# First run shows the recovery words and asks for a few of them back. This reads the words off the
+# page, types the asked ones into the boxes with real text input, and presses Continue.
+function Pass-RecoveryCheck {
+    if ($script:mode -ne 'cdp') { throw 'the recovery-words screen can only be driven through the debugging port' }
+    $ready = $false
+    for ($i = 0; $i -lt 240 -and -not $ready; $i++) {
+        $ready = [bool](Eval "document.querySelectorAll('.connect-words li').length > 0 && document.querySelectorAll('[data-position]').length > 0")
+        if (-not $ready) { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not $ready) {
+        $text = Eval 'document.body ? document.body.innerText : ""'
+        throw "the recovery-words screen never showed its check boxes (screen '$(Screen)'): $text"
+    }
+    $words = @(Eval "[...document.querySelectorAll('.connect-words li')].map(li => li.textContent.replace(/^\d+\.\s*/, '').trim())")
+    $asked = @(Eval "[...document.querySelectorAll('[data-position]')].map(n => Number(n.dataset.position))")
+    foreach ($position in $asked) {
+        $focused = Eval "(() => { const n = document.querySelector('[data-position=`"$position`"]'); if (!n) return false; n.focus(); return document.activeElement === n; })()"
+        if (-not $focused) { throw "could not focus the box for word $position" }
+        $null = Cdp 'Input.insertText' @{ text = $words[$position - 1] }
+    }
+    Log "recovery check: typed $($asked.Count) of $($words.Count) words"
+    Click 'Continue'
+}
+# A stopped local server shows Start on the Servers screen, a running or remote one shows Open.
+function Click-Start {
+    $names = if ($script:mode -eq 'cdp') { @(Eval "[...document.querySelectorAll('button')].map(b => b.textContent.trim())") } else { @(Uia-Names) }
+    $label = if ($names -contains 'Start') { 'Start' } else { 'Open' }
+    Click $label
+}
 function Server-Pid {
     $file = Join-Path $folder 'running.json'
     if (-not (Test-Path $file)) { return $null }
@@ -207,28 +236,29 @@ try {
     Connect-Page
     Wait-Screen 'first-run' 120
     Click 'This computer'
+    Pass-RecoveryCheck
     $first = Wait-ServerUp
     Log "BUTTON 'This computer': set up and started the server, process $first"
 
     Show-Servers
     Click 'Stop'
     Wait-Screen 'confirm-stop'
-    Click 'Stop server'
+    Click 'Stop'
     Wait-ServerGone $first
-    Log "BUTTONS 'Stop' and 'Stop server': server $first and its database are gone"
+    Log "BUTTONS 'Stop' and its confirmation: server $first and its database are gone"
 
     Wait-Screen 'servers' 60
-    Click 'Open'
+    Click-Start
     $second = Wait-ServerUp
-    Log "BUTTON 'Open': the stopped server started again as process $second"
+    Log "BUTTON 'Start': the stopped server started again as process $second"
 
     Show-Servers
     Click 'Stop'
     Wait-Screen 'confirm-stop'
-    Click 'Stop server'
+    Click 'Stop'
     Wait-ServerGone $second
     Wait-Screen 'servers' 60
-    Click 'Open'
+    Click-Start
     $third = Wait-ServerUp
     if ($third -eq $second) { throw 'restart reused the old process' }
     Log "RESTART through the buttons: server $second replaced by $third"
@@ -236,10 +266,10 @@ try {
     Show-Servers
     Click 'Stop'
     Wait-Screen 'confirm-stop'
-    Click 'Stop server'
+    Click 'Stop'
     Wait-ServerGone $third
     $how = if ($script:mode -eq 'cdp') { 'real mouse events through the debugging port' } else { 'accessibility button presses (not a physical mouse)' }
-    Log "WINDOWS APP BUTTONS PROOF: This computer, Stop, Open and a restart all worked through the real window ($how)"
+    Log "WINDOWS APP BUTTONS PROOF: This computer, Stop, Start and a restart all worked through the real window ($how)"
     Log "BUTTON DRIVER: $($script:mode)"
 } catch {
     Log "FAILED: $($_.Exception.Message)"
