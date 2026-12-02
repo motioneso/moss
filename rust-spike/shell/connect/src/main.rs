@@ -638,6 +638,11 @@ impl App {
             UserEvent::Later(turn, event) => {
                 if turn == self.turn {
                     self.handle(*event);
+                } else {
+                    eprintln!(
+                        "setup: a late result was dropped (turn {turn}, now {})",
+                        self.turn
+                    );
                 }
             }
             UserEvent::CustodyReady(id) => {
@@ -743,6 +748,7 @@ impl App {
                 }
             }
             UserEvent::Disk(next, state) => {
+                eprintln!("setup: showing the disk screen");
                 self.after_disk = Some(next);
                 self.show(state);
             }
