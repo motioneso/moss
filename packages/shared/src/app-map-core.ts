@@ -76,7 +76,7 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - sign in and owner setup",
     description:
-      "The Rust app requires sign-in before private pages or API calls. Create the first administrator at /setup using a loopback address on the computer running Moss; setup closes after the owner exists. Passwords use the existing hash format. Browser sessions use Secure HttpOnly cookies and sign-in replies contain only public user fields. Sign-in is limited after repeated attempts; wait a minute before retrying. Further registration awaits the Rust People screens.",
+      "The Rust app requires sign-in before private pages or API calls. Create the first administrator at /setup using a loopback address on the computer running Moss; setup closes after the owner exists. A fresh native installation then installs its bundled required modules offline, including Tasks, Calendar, Notes and People, before their screens become available. Restarts and app updates preserve installed modules and data; optional modules stay cached until installed. Passwords use the existing hash format. Browser sessions use Secure HttpOnly cookies and sign-in replies contain only public user fields. Sign-in is limited after repeated attempts; wait a minute before retrying. Further registration awaits the Rust People screens.",
     path: "/sign-in",
     scope: "user"
   },

@@ -23,13 +23,13 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     if settings.admin_user_id.is_none() {
         let owner = runtime.block_on(async {
             let access = AccessContext::new(uuid::Uuid::nil(), "module-bootstrap-owner");
-            let cx = DataContext::open(&database, &access).await.map_err(anyhow::Error::msg)?;
+            let cx = DataContext::open(&database, &access).await.map_err(|_| anyhow::anyhow!("Cannot read the instance owner"))?;
             let row = cx.db().query_opt(
                 "SELECT id::text FROM app.list_all_users() WHERE is_bootstrap_owner AND is_instance_admin AND status = 'active'",
                 &[],
             ).await?.context("Create the owner account first")?;
             let owner: uuid::Uuid = row.get::<_, String>(0).parse()?;
-            cx.commit().await.map_err(anyhow::Error::msg)?;
+            cx.commit().await.map_err(|_| anyhow::anyhow!("Cannot finish the owner lookup"))?;
             Ok::<_, anyhow::Error>(owner)
         })?;
         crate::module_install::record_owner(path, owner)?;

@@ -7,7 +7,8 @@ Real installers, host deployment and production cutover remain Phase 7.
 ## Build and review
 
 From `~/Jarv1s`, set `RUSTUP_HOME` explicitly and use a task-owned `CARGO_TARGET_DIR`.
-Every Cargo invocation runs sequentially with two build jobs and debug information off.
+Every Cargo invocation runs sequentially with debug information off. Builds use two jobs by
+default; set `CARGO_BUILD_JOBS=1` on memory-limited machines.
 The declared Rust 1.95.0 toolchain needs `wasm32-unknown-unknown` and `wasm32-wasip2`.
 Python 3.11 or newer uses only its standard library. No globally installed Wasm CLI is needed;
 the existing component encoders and UI bindgen crates do that work.
@@ -98,8 +99,9 @@ the existing lifecycle. Optional packages enter the blob store without activatio
 The default set is exactly the manifests with `lifecycle.required: true`. Manifests without that
 field are optional. Every first-party package is carried in the bundle; Finance and Meals are
 optional, and Finance's lifecycle declaration now reflects that it is bundled. No module is
-made required by the release script. People still declares the existing `person-providers`
-dependency; bundling its bytes does not manufacture that missing package or bypass dependencies.
+made required by the release script. Tasks, Calendar, Notes, People, Email and Connectors declare
+their existing required status explicitly. `person-providers` is People's account KV mapping,
+not a module dependency; an absent provider remains a no-op.
 
 The file-only stand-in supports no-SQL/no-job fixtures:
 
@@ -115,6 +117,15 @@ refuses SQL and scheduled modules rather than pretending to install them. Phase 
 bundle contract while supplying real setup and installer UX. The Postgres branch is compiled,
 but this focused gate has not exercised it or installed every real first-party default.
 The published Linux executable is an unoptimized stand-in, not a production installer.
+
+Native `shell/build.sh` builds now embed this compiled contract in `moss-server`. Unsigned
+previews generate a signing key through the existing dry-run publisher; reviewed release builds
+can supply `MOSS_COMPILED_BUNDLE`. After local owner signup, the server records the real owner,
+uses the supervisor's one-shot installer login to prepare the host schema, and installs defaults
+through the real Postgres lifecycle before starting module workers. A catalog completion flag
+makes later starts and app updates leave installed versions, switches and data alone. Interrupted
+initialization resumes exact compiled digests; installations with an observed registry retain
+the normal registry path. Optional packages are cached without activation.
 
 Bootstrap cannot replace an existing module or run after any registry observation. Interrupted
 bootstrap resumes only an already active compiled digest signed by the same key. Once a registry

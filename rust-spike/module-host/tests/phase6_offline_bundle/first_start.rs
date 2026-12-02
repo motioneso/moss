@@ -1,0 +1,94 @@
+use super::*;
+use moss_module_host::bundle::{Bundle, BundleItem};
+
+#[test]
+fn first_start_resumes_then_restarts_and_app_updates_leave_the_catalog_alone() {
+    let data = tempfile::tempdir().unwrap();
+    let actor = uuid::Uuid::new_v4();
+    let access = AccessContext::new(actor, "first-start");
+    let state = Arc::new(Memory::default());
+    let installer = Installer::new(
+        data.path(),
+        state.clone(),
+        Arc::new(FileLifecycle::new(data.path(), BTreeSet::from([actor])).unwrap()),
+        Host::new(Limits::default()).unwrap(),
+        Arc::new(LocalPorts::new(data.path()).unwrap()),
+        "0.1.0".parse().unwrap(),
+        LegacyInventory::default(),
+    )
+    .unwrap();
+    let keys = common::Keys::new();
+    let public = common::Keys::public(&keys.publisher);
+    let mut manifest = common::manifest("1.0.0");
+    manifest.id = "tasks".into();
+    let bytes = moss_module_host::archive::pack(&common::files(&manifest)).unwrap();
+    let digest = trust::digest(&bytes);
+    let signature = common::Keys::sign(&keys.publisher, digest.as_bytes());
+    let item = BundleItem {
+        package: BundledPackage {
+            id: "tasks",
+            digest: &digest,
+            signature: &signature,
+        },
+        bytes: &bytes,
+        default: true,
+    };
+    // Crash after one activation, before recording completion.
+    installer
+        .install_bundled(&access, "moss", &public, &item.package, &bytes)
+        .unwrap();
+    let items = [item];
+    let bundle = Bundle {
+        registry: "moss",
+        first_party_key: &public,
+        packages: &items,
+    };
+    bundle.bootstrap_once(&installer, &access).unwrap();
+    assert!(state.load().unwrap().bundled_bootstrap_complete);
+    assert_eq!(state.load().unwrap().installed.len(), 1);
+    installer
+        .pin(&access, "tasks", Some("1.0.0".parse().unwrap()))
+        .unwrap();
+    installer
+        .call(
+            "tasks",
+            access.clone(),
+            "route",
+            r#"{"operation":"set","resource":"counter","parameters":{"count":7}}"#,
+        )
+        .unwrap();
+    let revision = state.load().unwrap().revision;
+    bundle.bootstrap_once(&installer, &access).unwrap();
+    // A different release's bundle must not replace or reinstall anything, even offline.
+    Bundle {
+        registry: "different-release",
+        first_party_key: "different-key",
+        packages: &[],
+    }
+    .bootstrap_once(&installer, &access)
+    .unwrap();
+    assert_eq!(state.load().unwrap().revision, revision);
+    assert_eq!(state.load().unwrap().installed["tasks"].digest, digest);
+    assert_eq!(
+        state.load().unwrap().installed["tasks"]
+            .pin
+            .as_ref()
+            .unwrap()
+            .to_string(),
+        "1.0.0"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(
+            &installer
+                .call(
+                    "tasks",
+                    access,
+                    "route",
+                    r#"{"operation":"get","resource":"counter","parameters":{}}"#
+                )
+                .unwrap()
+        )
+        .unwrap(),
+        serde_json::json!({"count":7})
+    );
+}

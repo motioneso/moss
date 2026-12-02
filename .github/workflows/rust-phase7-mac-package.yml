@@ -6,6 +6,12 @@ on:
       - "rust-spike/shell/launcher/**"
       - "rust-spike/shell/connect/src/main.rs"
       - "rust-spike/shell/tools/stage-install.py"
+      - "rust-spike/shell/tools/build-native-bundle.py"
+      - "rust-spike/shell/build.sh"
+      - "rust-spike/shell/app/**"
+      - "rust-spike/module-host/**"
+      - "rust-spike/module-publisher/**"
+      - "modules/**"
       - "rust-spike/bundled-db/tools/**"
       - "packages/shared/src/app-map-desktop.ts"
       - "tests/unit/app-map-integrity.test.ts"
@@ -53,7 +59,7 @@ jobs:
         run: pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts tests/unit/app-map-integrity.test.ts
   mac_package:
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       CARGO_BUILD_JOBS: "1"
@@ -69,7 +75,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@1.95.0
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,wasm32-wasip2
       - name: Record explicit rustup home
         shell: bash
         run: echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
