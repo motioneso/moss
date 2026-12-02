@@ -909,6 +909,18 @@ impl App {
                     });
                 }
             }
+            "restore-finish" if self.screen == "restore-setup" => {
+                if let Some(flow) = self.restore.clone() {
+                    self.show(json!({"screen":"restoring", "finishingSetup":true}));
+                    let turn = self.turn;
+                    let proxy = self.proxy.clone();
+                    self.runtime.spawn_blocking(move || {
+                        let state = flow.finish_setup();
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
+                    });
+                }
+            }
             "restore-open" if self.screen == "restore-done" => {
                 if let Some(flow) = self.restore.take() {
                     self.choose(format!(

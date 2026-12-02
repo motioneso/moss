@@ -37,6 +37,38 @@ They are not qualification of the repaired packages. Local app/helper replacemen
 are explicitly labelled rehearsals; terminal firewall preparation supplies a fixture, while
 the Sharing actions themselves use native graphical authorization.
 
+## Fixed native package repeat
+
+Both native package jobs in [CI run 46877469980](https://github.com/motioneso/moss/actions/runs/46877469980)
+succeeded on `5b32b7daa1511a60bad90284aa3a4eba7e8a5129`. The package and repository contract jobs also passed;
+the scripted lifecycle jobs were still queued when this repeat began. The exact unsigned packages
+are in the [fixed Linux test release](https://github.com/motioneso/moss/releases/tag/rust-phase7-linux-fixed-js455-20261202).
+The DEB SHA-256 is `feda37720d47f1b73d5fc216dd79ae2b37d1899327caff63044b43c6fca80bd5`;
+the RPM SHA-256 is `69f5cc32859e28a80e3da51f198b5cb21ad2a7b5ebeee3c29dbe72524f54b2ad`.
+Neither package includes JS-457.
+
+Fedora was reset to its clean desktop snapshot. Firefox downloaded that exact RPM from the staged
+release, and Software installed it after graphical authentication. Before first launch, a root
+read-only audit found no Moss service definitions or data, both existing SSH assignments present,
+and one monitored reload from the explicit positive control. First-run Restore accepted the
+verified Ubuntu planted archive and reported **Your Moss is ready**. The existing owner signed in;
+Tasks visibly retained **JS455 Ubuntu planted proof**. No replacement programs supplied this result.
+Today still displayed sample data and a loading error, so its post-JS-457 qualification remains open.
+
+This repeat exposed another package integration defect: restored instances skipped Linux's
+per-instance package preparation. The restored instance had no firewalld receipt or definition,
+and Sharing reported **Reinstall Moss or restart the firewall** without reaching polkit. The
+second VM was blocked; foreign SSH assignments remained and the reload count stayed at the control.
+A read-only VM assertion reproduced the absent service. The repair shares the new-server package
+setup hook with post-publication restore, using the restored destination's actual chosen port.
+Refused or failed setup keeps the restored data and offers **Finish setup** without repeating restore.
+The new regression failed before the repair and passes afterward; actual repaired-VM proof is pending.
+
+The missing preparation is Linux-only: the package helper is a no-op on macOS and Windows.
+All three platforms still start restored instances through `reach::local_or_start` and
+`moss_launcher::service::start`, which register the platform's sign-in service; Sharing handles
+its native firewall approval separately. This source inspection is not fresh macOS or Windows proof.
+
 ## Combined bootstrap rehearsal (before JS-457 merge)
 
 A separate scratch checkout combined this task at `5b32b7daa1511a60bad90284aa3a4eba7e8a5129`

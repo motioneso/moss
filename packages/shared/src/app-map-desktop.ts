@@ -12,7 +12,7 @@ export const DESKTOP_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Restore a backup on a new computer",
     description:
-      "Desktop first-run restore, opened from Restore a backup on the first-run screen (and from Restore last backup after a failed update). Choose a backup file, inspect its source computer, date, Moss version and accounts, see the new destination, enter the recovery words and Restore. Every archive chunk is checked before staging is created. The database, files and credentials are checked in staging before a new instance is published. Existing instances are retained. Restored master keys use this computer's OS key store. Sign in with the restored account afterwards. This entry point has no backups list and does not provide the Settings Backups restore dialog.",
+      "After first-run restore publishes its new destination, Linux native packages ask to prepare this instance for the computer before first start, including its firewalld service. A refused or failed setup retains the restored data, shows Your backup is restored and offers Finish setup to retry without restoring again; sharing stays off. Desktop first-run restore, opened from Restore a backup on the first-run screen (and from Restore last backup after a failed update). Choose a backup file, inspect its source computer, date, Moss version and accounts, see the new destination, enter the recovery words and Restore. Every archive chunk is checked before staging is created. The database, files and credentials are checked in staging before a new instance is published. Existing instances are retained. Restored master keys use this computer's OS key store. Sign in with the restored account afterwards. This entry point has no backups list and does not provide the Settings Backups restore dialog.",
     path: "moss-app://localhost/index.html",
     scope: "user"
   },
@@ -143,6 +143,14 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "prerequisite",
     remediationRef: "rust-app-restore",
     description: "Choose a new destination. An existing instance or key entry is never overwritten."
+  },
+  {
+    code: "app_restore_setup",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-app-restore",
+    description:
+      "The backup is restored but this computer's setup did not finish. The restored data is retained; Finish setup retries the computer's approval before sign-in."
   },
   {
     code: "app_restore_failed",
@@ -289,7 +297,7 @@ export const DESKTOP_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     id: "rust-app-restore",
     runtime: "rust",
     description:
-      "For wrong words, check all 24 words against the recovery sheet for this backup. For a damaged archive, choose another copy. Unlock the computer's key store if requested. Check free space and destination folder permissions before retrying. In Settings, Backups (/settings/backups), restore replaces the current server's data with a checked copy and retains the previous data. On a new computer, use Restore a backup in the desktop app: it creates a new instance, leaves existing instances available, then asks you to sign in with your restored account.",
+      "After restored-computer setup is refused or fails, choose Finish setup and approve the computer’s request; the restored data does not need to be restored again. For wrong words, check all 24 words against the recovery sheet for this backup. For a damaged archive, choose another copy. Unlock the computer's key store if requested. Check free space and destination folder permissions before retrying. In Settings, Backups (/settings/backups), restore replaces the current server's data with a checked copy and retains the previous data. On a new computer, use Restore a backup in the desktop app: it creates a new instance, leaves existing instances available, then asks you to sign in with your restored account.",
     scope: "system"
   },
   {
