@@ -55,9 +55,24 @@ An initial Save with no list did not submit; creating a list supplied the requir
 After an actual VM reboot, graphical login and reopening Moss, the same planted task remained
 visible in Tasks. Screenshots and a short recording are retained with the task evidence.
 
-This result does not prove backup restore or update rollback with the planted item, Fedora's
-bootstrap, or the later Today retry repair. The later candidate server `c6725aa87` is being
-packaged separately, so its Today behavior is not inferred from this earlier run.
+The same Ubuntu run created a backup and its Verify action showed Verified. A signed test
+feed then offered 7.1.0 with the current bundled modules and a deliberately failing settings
+migration (`SELECT 1 / 0`). Update now ended with **Update failed. Your previous version is
+running.** The real journal reached `migrate-intent`, then `member-rolled-back` and `rolled-back`;
+the selected version remained 7.0.0 without a pending update pointer. Reopening Tasks visibly
+showed the planted item intact. This remains a local combined-package rollback rehearsal.
+
+Fedora was then reset to its clean desktop snapshot and the intermediate native RPM was
+installed through Software with graphical authorization. Before first launch, a clearly marked
+local fixture replaced the seed app/server/web assets and package helper. It retained the native
+Fedora database and updater. The app was optimized from the combined source through JS-457
+`c6057424505863df732bd7512d58b549abce93cb`; the optimized product server was
+`c6725aa8759135a25f48bde14be0a39ead7fd1f4`. First-run Restore a backup selected the verified
+Ubuntu archive, accepted its recovery key privately and reported **Your Moss is ready**.
+The existing owner signed in. Today rendered **Nothing on the schedule yet**, and Tasks visibly
+listed **JS455 Ubuntu planted proof** in its original list. No database writes supplied the item.
+This proves the local restore rehearsal and the later Today candidate, not a final native RPM
+or fresh Fedora owner bootstrap. Screenshots and short recordings remain outside the repository.
 
 ## Observations from the installed apps
 
