@@ -55,6 +55,14 @@ verified Ubuntu planted archive and reported **Your Moss is ready**. The existin
 Tasks visibly retained **JS455 Ubuntu planted proof**. No replacement programs supplied this result.
 Today still displayed sample data and a loading error, so its post-JS-457 qualification remains open.
 
+The same unchanged native RPM then accepted a signed Fedora-native 7.1.0 candidate containing
+only the exact native seed plus a deliberately failing settings migration. The UI reported
+**Update failed. Your previous version is running.** The exact update journal ended in
+`old-database-stopped`, `migrate-intent`, `rollback-intent`, `member-rolled-back`, `rolled-back`;
+7.0.0 stayed selected and no pending pointer remained. Reopening Tasks visibly retained the
+same restored Ubuntu item. This qualifies that rollback path on the native package at
+`5b32b7daa`, independently of the later restore-setup repair and JS-457.
+
 This repeat exposed another package integration defect: restored instances skipped Linux's
 per-instance package preparation. The restored instance had no firewalld receipt or definition,
 and Sharing reported **Reinstall Moss or restart the firewall** without reaching polkit. The
