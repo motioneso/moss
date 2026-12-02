@@ -162,7 +162,9 @@ function Wait-Screen($want, $seconds = 90) {
 # A real pointer press and release at the middle of the button with this exact label.
 function Click($label) {
     if ($script:mode -eq 'uia') { Uia-Click $label; Log "pressed '$label' through accessibility"; return }
-    $box = Eval "(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(`"$label`")); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"
+    $find = "(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(`"$label`")); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"
+    $box = Eval $find
+    for ($i = 0; $i -lt 40 -and -not $box; $i++) { Start-Sleep -Milliseconds 500; $box = Eval $find }
     if (-not $box) { throw "no button labelled '$label' on screen '$(Screen)'" }
     foreach ($type in 'mouseMoved', 'mousePressed', 'mouseReleased') {
         $null = Cdp 'Input.dispatchMouseEvent' @{ type = $type; x = $box.x; y = $box.y; button = 'left'; clickCount = 1 }
@@ -194,9 +196,20 @@ function Pass-RecoveryCheck {
 }
 # A stopped local server shows Start on the Servers screen, a running or remote one shows Open.
 function Click-Start {
+    Wait-Settled
     $names = if ($script:mode -eq 'cdp') { @(Eval "[...document.querySelectorAll('button')].map(b => b.textContent.trim())") } else { @(Uia-Names) }
     $label = if ($names -contains 'Start') { 'Start' } else { 'Open' }
     Click $label
+}
+# The Servers screen first lists every server as Checking, then fills in Running or Stopped. Only a
+# running server has a Stop button, and a stopped one has Start, so wait for the final list.
+function Wait-Settled {
+    if ($script:mode -ne 'cdp') { Start-Sleep -Seconds 4; return }
+    for ($i = 0; $i -lt 60; $i++) {
+        if (-not (Eval "document.body ? document.body.innerText.includes('Checking') : true")) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    throw 'the Servers screen never finished checking the servers'
 }
 function Server-Pid {
     $file = Join-Path $folder 'running.json'
@@ -230,6 +243,7 @@ function Wait-ServerGone($oldPid, $seconds = 120) {
 function Show-Servers {
     '{"server":"none","path":null}' | Set-Content (Join-Path $Data 'open-request.json') -NoNewline
     Wait-Screen 'servers'
+    Wait-Settled
 }
 
 try {

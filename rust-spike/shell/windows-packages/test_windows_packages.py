@@ -9,6 +9,7 @@ standard user can use it. The phase7_windows_package gate proves those on window
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -221,6 +222,16 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertIn("$undriveable -and -not $Strict", script)
         self.assertIn("-and -not $script:sawPage", script)
         self.assertIn("$script:exitCode = 3", script)
+
+    def test_buttons_driver_only_names_buttons_and_screens_the_app_has(self):
+        script = (HERE.parent / "tools" / "windows-buttons-inner.ps1").read_text()
+        page = (HERE.parent / "connect" / "assets" / "connect.js").read_text()
+        labels = set(re.findall(r"\bClick '([^']+)'", script)) | {"Start", "Open"}
+        for label in labels:
+            self.assertRegex(page, r'(button\(|strong", \{\}, )"%s"' % re.escape(label), f"the app has no button {label!r}")
+        for screen in set(re.findall(r"Wait-Screen '([^']+)'", script)) | {"recovery-key"}:
+            self.assertRegex(page, r'(^|\n)\s*"?%s"?: ' % re.escape(screen), f"the app has no screen {screen!r}")
+        self.assertIn("Pass-RecoveryCheck", script)
 
     def test_wrapper_requires_the_control_to_fail_at_the_install_step(self):
         wrapper = (HERE / "phase7-windows-package.ps1").read_text()
