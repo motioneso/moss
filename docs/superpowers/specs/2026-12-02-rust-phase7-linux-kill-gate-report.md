@@ -81,6 +81,16 @@ version was running. The exact update journal ended in `migrate-intent`, `rollba
 Tasks visibly retained the same planted item. This is a local combined rehearsal, with native
 Fedora database and updater retained, rather than final RPM qualification.
 
+Fedora then UI-created **JS455 Fedora planted proof** and made a new backup whose Verify
+action showed Verified. The encrypted archive was copied without exposing its recovery key.
+Ubuntu was reset again and graphically installed an optimized combined DEB with SHA-256
+`58c2138ef6bb8862d76e7f14f7029acecb9abc37896840b210ea0165d20ac157`.
+It uses the same combined source through `c60574245`, optimized app/server and native Ubuntu
+database/updater. First-run Restore reported **Your Moss is ready**. After existing-owner sign-in,
+Today rendered the empty schedule and Tasks visibly listed both the Fedora and Ubuntu planted
+items. Both restore directions now pass as local combined rehearsals; final native packages
+and the post-merge repeat remain unqualified.
+
 ## Observations from the installed apps
 
 Both native packages were downloaded in the guest browser and installed with the distribution's
