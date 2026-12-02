@@ -77,7 +77,16 @@ Tasks visibly retained **JS455 Ubuntu planted proof**. Sharing on its restored p
 200 from Ubuntu after real graphical approval. Approved Off and a later refused On both refused
 that same second-VM connection. Read-only firewall audits retained the unrelated SSH entry in
 both runtime and permanent state. One control reload plus one setup reload remained the total;
-Sharing performed no reload. Its native failing-update and reboot repeats are still running.
+Sharing performed no reload. Its signed failing update also reports the previous version running,
+and the real journal confirms 7.0.0 selected, no pending pointer and `rolled-back`. However,
+opening Tasks after that rollback shows **Tasks could not load**. The error also appeared after
+an actual VM reboot, graphical login and app reopen. The screen's explicit **Try again** recovered,
+and the original planted task was visible. A separate fresh authenticated diagnostic returned
+HTTP 200 for all four Tasks read routes, both serially and in parallel, with the planted item
+present. Thus data retention is proven, but an error-free first Tasks load after rollback is not.
+The original failing read was not captured; no duplicate bridge change was added here while
+JS-457 owns bounded shared GET retries. The keyboard reload attempt did not establish a real
+WebView reload and is not counted as a retry.
 
 The current Ubuntu package then failed actual graphical removal after administrator approval.
 The package log reports **Manifest contains a path outside the install namespaces**. Its retained
@@ -85,14 +94,27 @@ The package log reports **Manifest contains a path outside the install namespace
 update extraction requires it. The repair accepts exactly that metadata filename while retaining
 all digest, path and running-process checks. A regression reproduces the preflight failure before
 the repair and passes after it, including refusal of changed metadata before program removal.
-All 16 staged-install tests, 29 native-package tests and 22 app-map tests pass. A local helper
-replacement is being rehearsed separately; this repair is not in the current native artifacts.
+All 16 staged-install tests, 29 native-package tests and 22 app-map tests pass. With only the
+root-owned cleanup helper replaced locally, the same actual graphical removal
+completed. The package query reported not installed; UFW, the foreign SSH rule and user data
+remained, with no Moss port or marker. Graphical reinstall of the same DEB completed. This is a
+local helper rehearsal; the repair is not in the current native artifacts. After Start, Tasks
+visibly retained both planted items in the reinstalled Ubuntu app.
 
 The Fedora PR job in [run 46923708268](https://github.com/motioneso/moss/actions/runs/46923708268)
 failed on an external ONNX runtime archive download/extraction timeout. Both that job and the
 successful dispatched job used the same Fedora image digest and emitted the same nonfatal Rust
 installer home-directory warning; Rust installation succeeded in both. No download retry or
 home-directory workaround was added. The next push is held during the Actions outage.
+
+### Known issue and required post-bootstrap repeat
+
+The first Tasks load after reboot can fail with rate-limit (429) responses from Moss's own
+server; **Try again** recovers. The current Fedora run records that load failure, 429s in its
+server log and successful recovery with the planted item. The exact original failing request
+was not captured. The post-JS-457-merge repeat must open Tasks on both VMs immediately after
+reboot and graphical login, with no **Try again**. If that repeat still needs the button, it is
+a separate product bug, not a passed first-load check.
 
 ## Fixed native package repeat
 
