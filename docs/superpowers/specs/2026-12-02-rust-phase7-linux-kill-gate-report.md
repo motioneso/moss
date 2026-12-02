@@ -95,6 +95,22 @@ then reinstalled the exact staged RPM after graphical approval. Moss found the r
 stopped; Start reopened Today, and Tasks visibly retained the same Ubuntu planted item.
 These removal and reinstall results retain the app-only rehearsal limit above.
 
+A clean Ubuntu reset also exercised the repair in a locally built combined DEB containing
+this task's optimized app at `1da6db942` and JS-457's optimized server at `c6725aa87`.
+The DEB SHA-256 was `1f2ced90d85e5a5e679191abd3fe28bd811faab65065f4bd318984a78809a88b`.
+App Center installed it through the real graphical permission prompt. First-run restore of the
+Fedora backup refused package setup, retained the restored data with **Finish setup**, and
+completed after retry and approval. Sign-in opened Tasks with both planted items visible.
+This is a local combined-package rehearsal, not qualification of a CI native package.
+
+Ubuntu's actual restored port was 7420; an initially prepared probe for 7421 was corrected
+before counting network results. With active UFW and an unrelated SSH rule, approved Sharing
+added Moss's own rule and Fedora received HTTP 200. Explicit approval of Off removed that rule,
+and Fedora timed out. Repeating On and refusing its real permission prompt also left Fedora
+blocked. UFW remained active, the unrelated SSH rule and restored user data remained, and no
+Moss rule remained after Off or refusal. These real second-VM checks qualify the local combined
+rehearsal only.
+
 The missing preparation is Linux-only: the package helper is a no-op on macOS and Windows.
 All three platforms still start restored instances through `reach::local_or_start` and
 `moss_launcher::service::start`, which register the platform's sign-in service; Sharing handles
