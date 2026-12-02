@@ -44,7 +44,8 @@ succeeded on `108ea0b92b2fcd64bbdc9a29cc78886bfccea6a4`, including all five JS-4
 The existing fixed test release now also contains revision-suffixed assets; the older assets remain intact.
 The current DEB SHA-256 is `8b4f73e3c6df5998ef83d90991b35fd66a4287e5cc9a3c79b1987febc94624e8`;
 the current RPM SHA-256 is `cb9de5bd465da2bdb6fcde7abed11c0df06e0fdc9a4254a67adea960dd97e01f`.
-Neither includes JS-457. Scripted lifecycle completion remains pending.
+Neither includes JS-457. Both scripted lifecycle jobs and that complete workflow succeeded;
+they predate the sixth repair for removal of a retained update candidate.
 
 Ubuntu was reset to its clean desktop snapshot. Firefox downloaded the exact current DEB from
 the staged release, and App Center installed it after the unsigned-package confirmation and
