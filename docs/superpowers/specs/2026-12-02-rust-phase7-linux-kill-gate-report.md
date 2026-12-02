@@ -27,7 +27,7 @@ This report covers unsigned Linux packages only; macOS and Windows are separate 
 | Real graphical sharing authorization: approve and refuse          | Passed       | Passed      |
 | Second-machine access while on; refusal and off deny access       | Passed       | Passed      |
 | Off and uninstall remove own rule, retain foreign rules           | Pending      | Pending     |
-| Install-time firewalld preload/reload; no runtime reload          | N/A          | Pending     |
+| Install-time firewalld preload/reload; no runtime reload          | N/A          | Passed      |
 | Reboot and graphical sign-in                                      | Pending      | Pending     |
 | Screenshots and short recording                                   | Pending      | Pending     |
 
@@ -65,8 +65,34 @@ Check for updates action incorrectly said Moss was up to date. A regression test
 that result before the fix and now passes: absent, empty or invalid configuration reports
 Could not check for updates and records a failed check without changing the selected version.
 Linux package staging now builds, copies and inventories the updater; uninstall recognizes it.
-These changes are checked locally but have not yet been qualified in a fresh installed package.
-No installed update rollback is claimed.
+A locally rebuilt Ubuntu package, using the repaired app and updater with the original native
+payload, now shows Could not check for updates, Retry and a failed Version-row check. This is
+an installed rehearsal, not qualification of a new CI release package.
+
+The same Ubuntu rehearsal accepted a signed test feed offering version 7.1.0. Update now
+downloaded and verified that candidate, made and restored its backup, then hit the deliberately
+failing migration. The UI reported Update failed. Your previous version is running, with
+`app_update_failed_rolled_back` in its details. The real journal ended in `rolled-back`, the
+selector returned to 7.0.0, and opening the server loaded Today again. There is no planted Tasks
+item, so this does not satisfy the full rollback row.
+
+A fresh Fedora repeat recorded firewalld D-Bus reload calls before setup: one explicit manual
+reload served as a positive control, and Moss installation added exactly one more. The count
+remained unchanged across refused Sharing, approved Sharing and Off. After Off, both runtime
+and permanent own-service assignments were absent; the foreign SSH service remained in both.
+
+Fedora graphical removal failed with RPM transaction code 5 after the window was closed.
+Package logs and a process-role probe showed that the background notifier still ran from the
+installed app executable. The remover stopped local services but then refused that notifier as
+though it were a visible window. The repair stops only this installation's ordinary-owner
+notifier using a pinned process handle before checking for remaining live windows. A real
+process regression failed before the repair and passes after it; visible-window and foreign
+notifier preservation also fail under their corresponding negative controls. Qualification in a
+rebuilt native package is still pending. In a local rehearsal, replacing only the installed
+root-owned bootstrap helper with this repair allowed the same graphical Software removal to
+complete. The package query then reported not installed; its firewalld definition and own
+runtime/permanent assignments were gone, foreign SSH remained, and the reload counter stayed
+at two. This helper replacement is not presented as a fresh native package run.
 
 During test instrumentation, pasting recovery confirmation with a GTK clipboard helper caused
 one Fedora WebKit crash. Ordinary keyboard entry completed confirmation on the fresh repeat run.
@@ -82,7 +108,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/linux
 PYTHONDONTWRITEBYTECODE=1 python3 rust-spike/shell/linux-packages/negative-controls.py
 ```
 
-After the updater repair, the first passed 28 package contract tests. The second observed the corresponding assertions
+After the updater and notifier repairs, the first passed 29 package contract tests. The second observed the corresponding assertions
 fail with installer guards removed. These checks do not prove graphical installation,
 authorization, backup, restore, update rollback or cross-machine access.
 

@@ -42,6 +42,51 @@ class PackageInputs(unittest.TestCase):
                       for name in self.names}
         (self.staged / 'install-manifest.json').write_text(json.dumps({'format': 1, 'signed': False, 'files': self.files}))
 
+    @unittest.skipUnless(sys.platform == 'linux' and os.getuid() != 0, 'Linux ordinary-owner removal')
+    def test_removal_stops_own_notifier_but_keeps_window_and_foreign_notifier(self):
+        bootstrap = load('bootstrap')
+        programs = self.root / 'programs'
+        version = programs / 'versions/7.0.0'
+        version.mkdir(parents=True)
+        executable = version / 'moss-app'
+        shutil.copy2('/bin/sh', executable)
+        (version / 'install-manifest.json').write_text(json.dumps({
+            'format': 1, 'files': {'moss-app': hashlib.sha256(executable.read_bytes()).hexdigest()}}))
+        (programs / 'current').write_text('7.0.0')
+        for name in ('notifier', 'window'):
+            (self.root / name).write_text('printf "ready\\n"\nread line\n')
+
+        def spawn(binary, role):
+            child = subprocess.Popen([str(binary), role, 'run'], cwd=self.root,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            self.addCleanup(lambda: child.poll() is None and child.kill())
+            self.addCleanup(child.stdin.close)
+            self.addCleanup(child.stdout.close)
+            self.assertEqual(child.stdout.readline(), b'ready\n')
+            return child
+
+        notifier = spawn(executable, 'notifier')
+        window = spawn(executable, 'window')
+        foreign_binary = self.root / 'foreign/moss-app'
+        foreign_binary.parent.mkdir()
+        shutil.copy2('/bin/sh', foreign_binary)
+        foreign = spawn(foreign_binary, 'notifier')
+        with mock.patch.object(bootstrap, 'programs', return_value=programs), \
+                mock.patch.object(bootstrap, 'HERE', HERE.parent / 'tools'):
+            with self.assertRaisesRegex(RuntimeError, 'Quit the Moss window'):
+                bootstrap.remove_programs()
+            self.assertIsNotNone(notifier.poll(), 'The background notifier must stop before the live-window guard')
+            self.assertIsNone(window.poll())
+            self.assertIsNone(foreign.poll(), 'A foreign installation notifier must keep running')
+            self.assertTrue(executable.exists())
+            window.terminate()
+            window.wait(timeout=5)
+            bootstrap.remove_programs()
+        self.assertFalse(executable.exists())
+        self.assertIsNone(foreign.poll())
+        foreign.terminate()
+        foreign.wait(timeout=5)
+
     def test_payload_copies_only_inventoried_programs(self):
         (self.staged / 'user-data').write_text('synthetic data that must not enter the package')
         package = self.root / 'package'
