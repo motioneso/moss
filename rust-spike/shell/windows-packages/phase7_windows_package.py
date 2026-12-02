@@ -51,6 +51,13 @@ def is_admin():
     return bool(ctypes.windll.shell32.IsUserAnAdmin())
 
 
+def account_name():
+    size = ctypes.c_uint32(257)
+    buffer = ctypes.create_unicode_buffer(size.value)
+    ctypes.windll.advapi32.GetUserNameW(buffer, ctypes.byref(size))
+    return buffer.value
+
+
 def sixty_character_home(scratch: Path) -> Path:
     """A folder under scratch whose full path is exactly 60 characters."""
     pad = USER_PATH_LENGTH - len(str(scratch)) - 1
@@ -191,6 +198,12 @@ def gate(args):
     step("running as a standard user")
     check(not is_admin(), "The gate is running as an administrator, so it proves nothing about elevation")
     print("not an administrator", flush=True)
+
+    name = account_name()
+    for variable in ("USERPROFILE", "APPDATA"):
+        check(Path(os.environ[variable]).parts[2:3] == (name,),
+              f"{variable} is {os.environ[variable]}, which is not the profile of account {name}")
+    print(f"account {name}, profile {os.environ['USERPROFILE']}", flush=True)
 
     home = sixty_character_home(args.scratch)
     local = home / "AppData" / "Local"
