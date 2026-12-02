@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Guard-removal controls for the Windows package builder.
+
+Each control copies the builder and its installer template into a scratch folder, removes
+one protection from the copy, and requires the matching contract test to fail. A test that
+still passes with its protection removed does not test that protection.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+FILES = ("build.py", "moss.iss.in", "uninstall-cleanup.ps1", "test_windows_packages.py")
+
+# (name, file, text to find, text to put in its place, test that must then fail)
+CONTROLS = [
+    ("digest check", "build.py",
+     "if hashlib.sha256(file.read_bytes()).hexdigest() != digest:", "if False:",
+     "test_tampered_file_and_signed_manifest_are_refused"),
+    ("stage inventory escape", "build.py",
+     'if Path(name).is_absolute() or ".." in Path(name).parts \\\n'
+     "                or not file.resolve().is_relative_to(staged.resolve()):",
+     "if False:", "test_manifest_cannot_name_a_file_outside_the_stage"),
+    ("openssl licence check", "build.py",
+     'if "Apache License" not in licence:', "if False:",
+     "test_licence_without_apache_text_is_refused"),
+    ("path budget", "build.py", "if longest > PATH_LIMIT:", "if False:",
+     "test_path_budget_fails_when_a_file_is_too_deep"),
+    ("installer asks for no elevation", "moss.iss.in",
+     "PrivilegesRequired=@PRIVILEGES@", "PrivilegesRequired=admin",
+     "test_script_installs_per_user_with_no_elevation_escape"),
+    ("no all-users switch", "moss.iss.in",
+     "UninstallDisplayName=Moss", "PrivilegesRequiredOverridesAllowed=dialog\nUninstallDisplayName=Moss",
+     "test_script_installs_per_user_with_no_elevation_escape"),
+    ("uninstall leaves the folder alone", "moss.iss.in",
+     'Type: dirifempty; Name: "{app}"', 'Type: filesandordirs; Name: "{app}"',
+     "test_script_never_deletes_the_data_folder_or_the_whole_install_folder"),
+    ("data folder overlap guard", "moss.iss.in",
+     "function PrepareToInstall", "function PrepareToInstallUnused",
+     "test_script_refuses_a_folder_holding_or_inside_the_data_folder"),
+    ("cleanup scoped to the install folder", "uninstall-cleanup.ps1",
+     ".StartsWith($prefix,", ".StartsWith('',",
+     "test_cleanup_script_scopes_every_action_to_the_install_folder"),
+]
+
+
+def main():
+    failures = []
+    for name, file, anchor, replacement, test in CONTROLS:
+        with tempfile.TemporaryDirectory(prefix="moss-win-control-") as temporary:
+            work = Path(temporary)
+            for item in FILES:
+                shutil.copy2(HERE / item, work / item)
+            text = (work / file).read_text()
+            if anchor not in text:
+                failures.append(f"{name}: protection anchor not found in {file}")
+                continue
+            (work / file).write_text(text.replace(anchor, replacement))
+            result = subprocess.run(
+                [sys.executable, "-B", "-m", "unittest",
+                 f"test_windows_packages.WindowsPackageTests.{test}"],
+                cwd=work, capture_output=True, text=True, timeout=120)
+            if result.returncode == 0:
+                failures.append(f"{name}: {test} passed with the protection removed")
+            else:
+                print(f"PASS negative control: removing {name} makes {test} fail")
+    if failures:
+        for failure in failures:
+            print(f"FAIL negative control: {failure}")
+        return 1
+    print("PASS phase7_windows_package negative controls")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
