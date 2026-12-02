@@ -121,26 +121,26 @@ function Uia-Click($label) {
 # Windows asks the signed-in account for its password before the app makes the recovery key. The
 # prompt is a real Windows window, so this types the throwaway test account's password into it and
 # presses OK, the way a person would. The password comes from MOSS_PROOF_PASSWORD and is never logged.
+# The Windows credential prompt is a plain dialog whose boxes expose no accessibility
+# patterns, so the box is filled and OK pressed with window messages. The password comes
+# from the environment and is never logged.
 function Answer-PasswordPrompt {
     if (-not $env:MOSS_PROOF_PASSWORD) { return $false }
     Load-Uia
+    if (-not ('MossWin32' -as [type])) {
+        Add-Type -Namespace '' -Name MossWin32 -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessage(System.IntPtr window, uint message, System.IntPtr wparam, string text); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr window, uint message, System.IntPtr wparam, System.IntPtr lparam);'
+    }
     $auto = [Windows.Automation.AutomationElement]
     $tree = [Windows.Automation.TreeScope]
-    $isPassword = [Windows.Automation.PropertyCondition]::new($auto::IsPasswordProperty, $true)
-    $isButton = [Windows.Automation.PropertyCondition]::new($auto::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     foreach ($w in $auto::RootElement.FindAll($tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
-        if ($w.Current.Name -notlike 'Moss*') { continue }
-        $box = $w.FindFirst($tree::Descendants, $isPassword)
-        if (-not $box) { continue }
-        $ok = @($w.FindAll($tree::Descendants, $isButton) | Where-Object { $_.Current.Name -eq 'OK' })[0]
-        if (-not $ok) { continue }
-        $value = $null
-        if (-not $box.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { throw 'the Windows password box cannot be filled through accessibility' }
-        $value.SetValue($env:MOSS_PROOF_PASSWORD)
-        $press = $null
-        if (-not $ok.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { throw "the Windows prompt's OK button cannot be pressed through accessibility" }
-        $press.Invoke()
-        Log "answered the Windows password prompt (window class $($w.Current.ClassName))"
+        if ($w.Current.Name -notlike 'Moss*' -or $w.Current.ClassName -ne '#32770') { continue }
+        $parts = @($w.FindAll($tree::Descendants, [Windows.Automation.Condition]::TrueCondition))
+        $box = @($parts | Where-Object { $_.Current.ClassName -eq 'Edit' -and $_.Current.AutomationId -eq '1005' })[0]
+        $ok = @($parts | Where-Object { $_.Current.ClassName -eq 'Button' -and $_.Current.AutomationId -eq '1' })[0]
+        if (-not $box -or -not $ok) { continue }
+        $null = [MossWin32]::SendMessage([IntPtr]$box.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, $env:MOSS_PROOF_PASSWORD)
+        $null = [MossWin32]::SendMessage([IntPtr]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        Log 'answered the Windows password prompt'
         return $true
     }
     return $false

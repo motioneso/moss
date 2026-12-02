@@ -319,6 +319,7 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertIn("function Answer-PasswordPrompt", script)
         self.assertIn("Answer-PasswordPrompt", script[script.index("function Wait-Screen"):])
         self.assertEqual(re.findall(r"(?i)(?:Log|Write-Host|Write-Output)[^\n]*MOSS_PROOF_PASSWORD", script), [])
+        self.assertIn("0x00F5", script)  # presses OK by window message; the prompt exposes no accessibility patterns
         lifecycle = (HERE.parent / "tools" / "windows-lifecycle.ps1").read_text(encoding="utf-8")
         self.assertIn("MOSS_PROOF_PASSWORD", lifecycle)
 
