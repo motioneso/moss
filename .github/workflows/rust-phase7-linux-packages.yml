@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - "rust-spike/shell/**"
+      - "rust-spike/update-switch/**"
+      - "rust-spike/app-update/**"
+      - "rust-spike/backup/**"
+      - "rust-spike/keystore/**"
+      - "rust-spike/portability/**"
+      - "rust-spike/Cargo.toml"
+      - "rust-spike/Cargo.lock"
       - "rust-spike/network/**"
       - "rust-spike/bundled-db/**"
       - "packages/shared/src/app-map-desktop.ts"

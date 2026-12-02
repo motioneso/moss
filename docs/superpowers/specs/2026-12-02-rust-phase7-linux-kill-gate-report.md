@@ -24,8 +24,8 @@ This report covers unsigned Linux packages only; macOS and Windows are separate 
 | Real disk-encryption status                                       | Passed: off  | Passed: off |
 | Verified backup and first-run restore onto a second fresh machine | Pending      | Pending     |
 | Failing N+1 migration; previous version and planted data survive  | Pending      | Pending     |
-| Real graphical sharing authorization: approve and refuse          | Pending      | Passed      |
-| Second-machine access while on; refusal and off deny access       | Pending      | Passed      |
+| Real graphical sharing authorization: approve and refuse          | Passed       | Passed      |
+| Second-machine access while on; refusal and off deny access       | Passed       | Passed      |
 | Off and uninstall remove own rule, retain foreign rules           | Pending      | Pending     |
 | Install-time firewalld preload/reload; no runtime reload          | N/A          | Pending     |
 | Reboot and graphical sign-in                                      | Pending      | Pending     |
@@ -42,7 +42,9 @@ prove a functioning personalized Today screen.
 Opening Tasks on both installations showed `/api/modules/catalog-view answered 503`, preventing
 creation of the real item needed for restore and rollback proof. The server's module application
 requires an owner recorded by module installation; desktop provisioning does not perform that
-bootstrap. No workaround through database writes is counted as click-only proof.
+bootstrap. No workaround through database writes is counted as click-only proof. The Coordinator assigned
+the cross-platform bootstrap repair to JS-457, outside this PR. Tasks must be checked again on
+both VMs after that repair merges.
 
 Fedora created a backup with Back up now and its Verify action showed Verified. It has no planted
 module item, so this does not satisfy the backup/restore row. Graphical sharing authorization was
@@ -51,8 +53,20 @@ VM failed before sharing and after refusal, returned HTTP 200 from the sign-in p
 and settling, and failed again after off. The first immediate probe after approval was too early
 and still failed; the settled probe and the screen agreed that sharing was on.
 
-The staged native payload also lacks `moss-update`; its build and staging scripts copy only the
-app, server, database supervisor and launcher. No installed update rollback is claimed.
+Ubuntu also created and verified a backup. Its first sharing cycle used the default inactive
+UFW configuration. For the active-firewall check, test preparation enabled UFW and added an
+unrelated marked TCP rule. Native Sharing was refused, approved, then turned off; an ordinary
+user process in the Fedora VM observed denial, HTTP 200, then denial. After off, UFW remained
+active with the unrelated rule and without the Moss port. The fixture preparation used a guest
+terminal; every Sharing authorization used the real graphical prompt.
+
+The original staged native payload lacks `moss-update` and update-feed configuration. Its real
+Check for updates action incorrectly said Moss was up to date. A regression test reproduced
+that result before the fix and now passes: absent, empty or invalid configuration reports
+Could not check for updates and records a failed check without changing the selected version.
+Linux package staging now builds, copies and inventories the updater; uninstall recognizes it.
+These changes are checked locally but have not yet been qualified in a fresh installed package.
+No installed update rollback is claimed.
 
 During test instrumentation, pasting recovery confirmation with a GTK clipboard helper caused
 one Fedora WebKit crash. Ordinary keyboard entry completed confirmation on the fresh repeat run.
@@ -68,9 +82,13 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/linux
 PYTHONDONTWRITEBYTECODE=1 python3 rust-spike/shell/linux-packages/negative-controls.py
 ```
 
-The first passed 27 package contract tests. The second observed the corresponding assertions
+After the updater repair, the first passed 28 package contract tests. The second observed the corresponding assertions
 fail with installer guards removed. These checks do not prove graphical installation,
 authorization, backup, restore, update rollback or cross-machine access.
+
+Additional focused checks passed: 15 install/uninstall contract tests, five desktop update unit
+tests, 22 app-map integrity tests and 47 CI deadline tests. The changed Rust file and app-map
+declaration passed formatting checks. The update regression was observed failing before the fix.
 
 ## Not proven
 

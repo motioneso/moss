@@ -58,7 +58,8 @@ After building real shell programs and the pinned PostgreSQL bundle, stage witho
 fixed-path desktop runtime:
 
 ```sh
-python3 rust-spike/shell/tools/stage-install.py --dist DIST --postgres POSTGRES --out STAGED
+cargo +1.95.0 build --locked --release --manifest-path rust-spike/update-switch/Cargo.toml
+python3 rust-spike/shell/tools/stage-install.py --dist DIST --postgres POSTGRES --updater "$CARGO_TARGET_DIR/release/moss-update" --out STAGED
 python3 rust-spike/shell/linux-packages/build.py --staged STAGED --version 7.0.0 --format deb --out OUT
 python3 rust-spike/shell/linux-packages/build.py --staged STAGED --version 7.0.0 --format rpm --out OUT
 ```
