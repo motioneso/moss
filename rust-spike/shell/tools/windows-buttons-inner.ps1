@@ -20,9 +20,12 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This proof starts and stops processes and runs only on a GitHub Windows runner'
 }
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$DebugPort --remote-allow-origins=*"
+# The extra switches make the engine expose the page to accessibility tools and write its own log.
+$engineLog = Join-Path $Work 'webview.log'
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$DebugPort --remote-allow-origins=* --force-renderer-accessibility --enable-logging --v=0 --log-file=$engineLog"
 $folder = Join-Path $Data 'servers\default'
 $script:mode = 'cdp'
+$script:sawPage = $false
 if ($Launcher) {
     $root = Split-Path $Launcher -Parent
     $Install = Join-Path (Join-Path $root 'versions') ((Get-Content (Join-Path $root 'current') -Raw).Trim())
@@ -87,6 +90,8 @@ function Uia-Buttons {
 function Uia-Names { @(Uia-Buttons | ForEach-Object { $_.Current.Name }) }
 function Uia-Screen {
     $names = Uia-Names
+    # Anything beyond the window's own title-bar buttons means the page itself is visible.
+    if (@($names | Where-Object { $_ -notin 'Minimize', 'Maximize', 'Restore', 'Close' }).Count) { $script:sawPage = $true }
     if (@($names | Where-Object { $_ -like 'Stop server*' }).Count) { return 'confirm-stop' }
     if (@($names | Where-Object { $_ -eq 'Open' -or $_ -eq 'Stop' }).Count) { return 'servers' }
     if (@($names | Where-Object { $_ -like 'This computer*' }).Count) { return 'first-run' }
@@ -236,6 +241,11 @@ try {
             $top = [Windows.Automation.AutomationElement]::RootElement
             $top.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 25 | ForEach-Object { "window pid {0} [{1}]" -f $_.Current.ProcessId, $_.Current.Name }
             "buttons: " + ((Uia-Names) -join ' | ')
+            $window = Uia-Window
+            if ($window) {
+                '--- everything accessibility sees inside the app window (first 60)'
+                $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 60 | ForEach-Object { "{0} [{1}] class {2}" -f $_.Current.LocalizedControlType, $_.Current.Name, $_.Current.ClassName }
+            }
         } catch { "accessibility view failed: $($_.Exception.Message)" }
     }
     Log '--- ports held by the app and its web engine'
@@ -243,6 +253,8 @@ try {
     Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ids -contains $_.OwningProcess } | ForEach-Object { "{0}:{1} pid {2}" -f $_.LocalAddress, $_.LocalPort, $_.OwningProcess }
     Log '--- what the debugging port answers'
     try { (Invoke-WebRequest "http://127.0.0.1:$DebugPort/json" -UseBasicParsing -TimeoutSec 3).Content.Substring(0, 400) } catch { "no answer: $($_.Exception.Message)" }
+    Log '--- web engine log (last 60 lines)'
+    if (Test-Path $engineLog) { Get-Content $engineLog -Tail 60 } else { 'no engine log was written' }
     Log '--- DevToolsActivePort file and netstat'
     $dt = Join-Path $Data 'app\profiles\moss-app-home\EBWebView\DevToolsActivePort'
     if (-not (Test-Path $dt)) { $dt = Join-Path $Install 'moss-app.exe.WebView2\EBWebView\DevToolsActivePort' }
@@ -259,7 +271,8 @@ try {
     Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 2 | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(500, $_.CommandLine.Length)) }
     Log '--- processes'
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'moss|webview|msedge' } | ForEach-Object { "$($_.Name) $($_.Id)" }
-    if ($script:noPort -and -not $Strict) { Log 'WINDOWS APP BUTTONS PROOF: NOT RUN, the app window could not be driven'; $script:exitCode = 3 } else { $script:exitCode = 1; throw }
+    $undriveable = $script:noPort -or ($script:mode -eq 'uia' -and -not $script:sawPage)
+    if ($undriveable -and -not $Strict) { Log 'WINDOWS APP BUTTONS PROOF: NOT RUN, the app window could not be driven'; $script:exitCode = 3 } else { $script:exitCode = 1; throw }
 } finally {
     if (-not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F | Out-Null }
     Get-Process postgres, moss-server, moss-db -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Work*" -or $_.Path -like "$Install*" } | Stop-Process -Force

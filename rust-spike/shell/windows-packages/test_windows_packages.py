@@ -216,6 +216,12 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertIn("USERPROFILE = $home_dir", (HERE / "phase7-windows-package.ps1").read_text())
         self.assertIn('"Programs"', gate)
 
+    def test_buttons_driver_stays_non_fatal_for_the_supervisor_and_fatal_when_strict(self):
+        script = (HERE.parent / "tools" / "windows-buttons-inner.ps1").read_text()
+        self.assertIn("$undriveable -and -not $Strict", script)
+        self.assertIn("-and -not $script:sawPage", script)
+        self.assertIn("$script:exitCode = 3", script)
+
     def test_wrapper_requires_the_control_to_fail_at_the_install_step(self):
         wrapper = (HERE / "phase7-windows-package.ps1").read_text()
         self.assertIn("Moss-admin-control.exe", wrapper)
