@@ -53,6 +53,14 @@ VM failed before sharing and after refusal, returned HTTP 200 from the sign-in p
 and settling, and failed again after off. The first immediate probe after approval was too early
 and still failed; the settled probe and the screen agreed that sharing was on.
 
+A further first-run restore rehearsal copied a verified Ubuntu backup to Fedora after resetting
+Fedora to its clean desktop snapshot and graphically reinstalling the original native RPM.
+Restore a backup opened the real file picker; the protected recovery key was entered privately.
+The app reported Your Moss is ready. The restored owner then signed in with the existing account
+and Today opened. The source was the locally rebuilt Ubuntu package, whose debug app reports
+version 0.0.0; this is a cross-distribution rehearsal, not a final release qualification or
+planted-item proof.
+
 Ubuntu also created and verified a backup. Its first sharing cycle used the default inactive
 UFW configuration. For the active-firewall check, test preparation enabled UFW and added an
 unrelated marked TCP rule. Native Sharing was refused, approved, then turned off; an ordinary
@@ -93,6 +101,10 @@ root-owned bootstrap helper with this repair allowed the same graphical Software
 complete. The package query then reported not installed; its firewalld definition and own
 runtime/permanent assignments were gone, foreign SSH remained, and the reload counter stayed
 at two. This helper replacement is not presented as a fresh native package run.
+
+The local Ubuntu rehearsal also completed Restart through the desktop menu, graphical OS
+sign-in after reboot, and launching Moss again. Its existing server opened Today. This does not
+qualify the final native release package's reboot row.
 
 During test instrumentation, pasting recovery confirmation with a GTK clipboard helper caused
 one Fedora WebKit crash. Ordinary keyboard entry completed confirmation on the fresh repeat run.
