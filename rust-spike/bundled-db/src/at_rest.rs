@@ -1089,10 +1089,13 @@ pub mod windows {
         }
         let mut command = Command::new("powershell.exe");
         command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        let started = std::time::Instant::now();
         let Some(out) = output_within(command, HELPER_LIMIT) else {
+            eprintln!("disk check: PowerShell gave no answer in {:?}", started.elapsed());
             POWERSHELL_STUCK.store(true, Ordering::SeqCst);
             return None;
         };
+        eprintln!("disk check: PowerShell answered in {:?}", started.elapsed());
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
 

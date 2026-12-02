@@ -248,6 +248,10 @@ function Show-Servers {
 
 try {
     Connect-Page
+    if ($script:mode -eq 'cdp') {
+        # Records every screen the app asks the page to show, and any error that stops one drawing.
+        $null = Eval "(() => { const original = window.moss.show; window.moss.show = (state) => { (window.__shows = window.__shows || []).push(state.screen); try { return original.call(window.moss, state); } catch (e) { (window.__errs = window.__errs || []).push(String((e && e.stack) || e)); throw e; } }; return true; })()"
+    }
     Wait-Screen 'first-run' 120
     Click 'This computer'
     # Setup ends on the disk-encryption notice, which has to be dismissed before the recovery words.
@@ -304,6 +308,10 @@ try {
                 $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 60 | ForEach-Object { "{0} [{1}] class {2}" -f $_.Current.LocalizedControlType, $_.Current.Name, $_.Current.ClassName }
             }
         } catch { "accessibility view failed: $($_.Exception.Message)" }
+    }
+    if ($script:mode -eq 'cdp') {
+        Log '--- screens the app asked the page to show, and drawing errors'
+        try { Eval 'JSON.stringify({ shows: window.__shows || null, errors: window.__errs || null })' } catch { "could not read them: $($_.Exception.Message)" }
     }
     Log '--- ports held by the app and its web engine'
     $ids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'moss|msedgewebview2' } | ForEach-Object { $_.Id })

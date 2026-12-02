@@ -1149,6 +1149,7 @@ impl App {
             .await;
             let event = match made {
                 Ok(Ok(())) => {
+                    eprintln!("setup: server folder made");
                     let folder = store.instance_folder(&name);
                     let result = custody_setup(&folder, &name).map(|pending| match pending {
                         Some(pending) => UserEvent::RecoveryPending(Box::new(pending)),
@@ -1156,10 +1157,12 @@ impl App {
                     });
                     match result {
                         Ok(next) => {
+                            eprintln!("setup: key custody done, checking disk encryption");
                             let found = {
                                 let folder = folder.clone();
                                 tokio::task::spawn_blocking(move || disk::check(&folder)).await
                             };
+                            eprintln!("setup: disk encryption check done");
                             let found = found.unwrap_or_else(|_| {
                                 disk::state(bundled_db::at_rest::Status::Unknown, false, "")
                             });
