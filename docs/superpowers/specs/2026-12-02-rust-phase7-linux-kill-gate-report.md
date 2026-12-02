@@ -136,6 +136,9 @@ behavior has not been qualified here. Replacing only the app binary in the local
 Ubuntu fixture and repeating that exact close/reopen sequence now leaves Today filling the
 window with no stale setup view. Desktop settings also opens normally. This is local binary
 replacement proof, not final native package qualification.
+After a real Ubuntu reboot and graphical login, the restored sign-in service was enabled
+and active with no restarts before opening the app. Opening Moss then Tasks visibly retained
+both planted items. This reboot repeat uses the same local combined fixture and repaired app.
 
 Display regression command (with the task-owned Cargo target):
 
