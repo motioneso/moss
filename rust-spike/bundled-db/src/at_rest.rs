@@ -627,6 +627,21 @@ pub mod linux {
 
     #[cfg(test)]
     mod tests {
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_outlives_its_limit_is_killed_and_gives_nothing() {
+        use std::time::{Duration, Instant};
+        let started = Instant::now();
+        let mut hung = std::process::Command::new("sleep");
+        hung.arg("30");
+        assert!(output_within(hung, Duration::from_millis(300)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
+        let mut quick = std::process::Command::new("echo");
+        quick.arg("done");
+        let out = output_within(quick, Duration::from_secs(10)).expect("a quick helper answers");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "done");
+    }
         use super::*;
 
         const PIPE: &str = "|/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E";
@@ -784,8 +799,18 @@ pub fn parse_swapusage(text: &str) -> Verdict {
 pub mod macos {
     use super::*;
     use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    /// Longest any one helper program may run. A new account's first PowerShell start is slow,
+    /// but a stuck one must not hold the first-run screen forever.
+    const HELPER_LIMIT: Duration = Duration::from_secs(20);
+
+    /// Set when a helper timed out, so the rest of the same report skips PowerShell.
+    static POWERSHELL_STUCK: AtomicBool = AtomicBool::new(false);
 
     pub fn report(paths: &[(String, PathBuf)]) -> Report {
+        POWERSHELL_STUCK.store(false, Ordering::SeqCst);
         let mut checks: Vec<Check> =
             paths.iter().map(|(item, path)| Check::new(item, Some(path), folder_verdict(path))).collect();
         let swap = match sysctl("vm.swapusage") {
@@ -1006,6 +1031,40 @@ pub fn windows_drive(path: &str) -> Option<String> {
     (letter.is_ascii_alphabetic() && chars.next() == Some(':')).then(|| format!("{}:", letter.to_ascii_uppercase()))
 }
 
+/// Runs a command and returns its output, or `None` if it fails to start or outlives `limit`.
+/// A command that outlives the limit is killed, so a stuck helper cannot freeze a screen.
+#[cfg(any(windows, test))]
+fn output_within(mut command: std::process::Command, limit: std::time::Duration) -> Option<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    }
+    let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // The reader threads end when the pipes close, so they are not joined here.
+                return None;
+            }
+        }
+    };
+    Some(std::process::Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+}
+
 /// Windows: BitLocker state per drive that holds a Moss folder, the paging file drives, and the
 /// crash dump setting. A standard account gets the shell's answer, and an administrator also
 /// gets the `manage-bde` answer, which wins when it is clear.
@@ -1025,10 +1084,15 @@ pub mod windows {
     }
 
     fn powershell(script: &str) -> Option<String> {
-        let out = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .output()
-            .ok()?;
+        if POWERSHELL_STUCK.load(Ordering::SeqCst) {
+            return None;
+        }
+        let mut command = Command::new("powershell.exe");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        let Some(out) = output_within(command, HELPER_LIMIT) else {
+            POWERSHELL_STUCK.store(true, Ordering::SeqCst);
+            return None;
+        };
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
 
@@ -1038,7 +1102,9 @@ pub mod windows {
         ))
         .map(|text| parse_shell_protection(&text))
         .unwrap_or_else(|| Verdict::unknown("PowerShell could not read the shell's BitLocker value".into()));
-        let admin = Command::new("manage-bde.exe").args(["-status", drive]).output().ok().map(|out| {
+        let mut bde = Command::new("manage-bde.exe");
+        bde.args(["-status", drive]);
+        let admin = output_within(bde, HELPER_LIMIT).map(|out| {
             let mut text = String::from_utf8_lossy(&out.stdout).to_string();
             text.push_str(&String::from_utf8_lossy(&out.stderr));
             parse_manage_bde(&text)
