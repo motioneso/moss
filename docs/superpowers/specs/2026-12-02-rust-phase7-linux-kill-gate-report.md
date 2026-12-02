@@ -70,7 +70,24 @@ second VM was blocked; foreign SSH assignments remained and the reload count sta
 A read-only VM assertion reproduced the absent service. The repair shares the new-server package
 setup hook with post-publication restore, using the restored destination's actual chosen port.
 Refused or failed setup keeps the restored data and offers **Finish setup** without repeating restore.
-The new regression failed before the repair and passes afterward; actual repaired-VM proof is pending.
+The new regression failed before the repair and passes afterward.
+
+A further clean Fedora reset installed the same native RPM, then replaced only `moss-app` with
+the optimized repair at `1da6db942` before first launch and updated that seed manifest's hash.
+The native server, database, updater and system helpers were unchanged; JS-457 was absent.
+This is a local app-only rehearsal, not qualification of the repaired native RPM. First-run
+restore reached the real package-setup polkit prompt. Refusal left **Your backup is restored**
+with **Finish setup**; retry and approval reached **Your Moss is ready** without restoring again.
+The original absent-service assertion now passed: receipt, definition, actual port and loaded
+service were present, with neither assignment enabled. The second VM remained blocked.
+
+Sharing reached its separate real graphical prompt. Refusal kept the second VM blocked;
+approval and the settled On state gave HTTP 200 from that VM. Turning Off also requested
+real graphical approval. An interrupted first Off prompt left the assignments behind and the
+cleanup assertion failed; repeating On then explicitly approving Off removed both runtime and
+permanent assignments and passed that same assertion. The second VM was blocked again.
+Foreign SSH assignments remained throughout. The monitored reload count stayed at two:
+one explicit positive control and exactly one package-setup reload, with no runtime reload.
 
 The missing preparation is Linux-only: the package helper is a no-op on macOS and Windows.
 All three platforms still start restored instances through `reach::local_or_start` and
