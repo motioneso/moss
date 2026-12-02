@@ -29,6 +29,12 @@ Edge builds include the stable history below plus the user-facing changes alread
 the current edge image. This section is intentionally build-bundled so it never advertises a
 feature that is not present in the image you are running.
 
+### 2026-12-02
+
+#### Added
+
+- **Admins are told about new module install requests.** Admins now get a notification when someone asks to install a module, and the phone install screen no longer wrongly says a package could not be checked. [PR #4538](https://github.com/motioneso/moss/pull/4538)
+
 ### 2026-11-30
 
 #### Added
