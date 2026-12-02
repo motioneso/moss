@@ -1,5 +1,9 @@
 # Tasks package changes
 
+## 0.1.8
+
+- Required modules are installed automatically after owner setup on a fresh native installation.
+
 ## 0.1.6
 
 - Extend the existing `getTaskReference` response with title, do time and effort, matching Calendar's existing saved-plan summary contract. No new call or permission; the caller's visibility still controls the read.

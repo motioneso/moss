@@ -1,5 +1,9 @@
 # People & Context
 
+## 0.1.1
+
+- Required modules are installed automatically after owner setup on a fresh native installation.
+
 ## 0.1.0
 
 Rust component and shared-frame People Settings checkpoint. Complete installed parity and physical-device qualification remain open.
