@@ -37,7 +37,10 @@ try {
         & icacls $path /grant ($sid + ':(OI)(CI)RX') /Q | Out-Null
     }
     $credential = [pscredential]::new("$env:COMPUTERNAME\$account", $password)
-    $environment = @{ GITHUB_ACTIONS = 'true'; RUNNER_OS = 'Windows' }
+    # The installer unpacks into TEMP, so the account gets a folder it can write.
+    $temp = Join-Path $work 'temp'
+    New-Item -ItemType Directory -Path $temp -Force | Out-Null
+    $environment = @{ GITHUB_ACTIONS = 'true'; RUNNER_OS = 'Windows'; TEMP = $temp; TMP = $temp }
     foreach ($negative in @($false, $true)) {
         $suffix = if ($negative) { 'negative' } else { 'positive' }
         $installer = if ($negative) { $control } else { $setup.FullName }

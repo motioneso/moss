@@ -185,6 +185,18 @@ def gate(args):
                        env, 300, "install.out", args.evidence)
     if code != 0:
         print((output or "")[-1500:], flush=True)
+        temp = Path(os.environ.get("TEMP", ""))
+        print(f"installer: {args.installer} exists={args.installer.is_file()} "
+              f"size={args.installer.stat().st_size if args.installer.is_file() else 0}", flush=True)
+        print(f"TEMP={temp} exists={temp.is_dir()} LOCALAPPDATA={local} exists={local.is_dir()}", flush=True)
+        try:
+            (temp / "gate-probe.txt").write_text("x")
+            print("TEMP is writable", flush=True)
+        except OSError as problem:
+            print(f"TEMP is not writable: {problem}", flush=True)
+        for log in sorted(temp.glob("Setup Log*.txt"))[-2:]:
+            print(f"--- {log.name}", flush=True)
+            print("\n".join(log.read_text(errors="replace").splitlines()[-40:]), flush=True)
         raise GateFailure(f"install step failed (exit {code if code is not None else 'timeout'})")
 
     step("nothing machine-wide, longest path under the limit")
