@@ -252,6 +252,14 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
       "No key store was found, or it did not answer. Check your key store, then try again. On a desktop session setup stops here and offers no key file."
   },
   {
+    code: "app_mac_translocated",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-app-mac-move-to-applications",
+    description:
+      "Moss was opened from a temporary translocated copy, so it refused to run. Move Moss to Applications and open it again."
+  },
+  {
     code: "app_too_old",
     runtime: "rust",
     class: "prerequisite",
@@ -261,6 +269,14 @@ export const DESKTOP_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const DESKTOP_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-app-mac-move-to-applications",
+    runtime: "rust",
+    description:
+      "Drag Moss into Applications, then open it from there. macOS ran the opened copy from a temporary translocated folder, and Moss refuses to run from that folder so its signed files and data stay in the installed place.",
+    path: "moss-app://localhost/index.html",
+    scope: "user"
+  },
   {
     id: "rust-app-docker-import",
     runtime: "rust",

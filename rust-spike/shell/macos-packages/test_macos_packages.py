@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Contract tests for the macOS package builder. They run on any OS.
+
+They use a fake staged release with Mach-O magic bytes. They prove the layout,
+the version selector, the package record and the refusal rules. They do not
+prove signing, launching or a database start. Those need a Mac and are proven
+by the phase7_mac_package gate on macos-latest.
+"""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import plistlib
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("moss_mac_build", HERE / "build.py")
+BUILD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(BUILD)
+
+MACHO = b"\xcf\xfa\xed\xfe" + b"\x00" * 64
+
+
+def fake_stage(root):
+    stage = root / "staged"
+    files = {}
+    def put(name, data=MACHO):
+        target = stage / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        files[name] = hashlib.sha256(data).hexdigest()
+    for name in BUILD.PROGRAMS:
+        put(name)
+    for name in BUILD.DB_PROGRAMS:
+        put(f"postgres/bin/{name}")
+    put("postgres/lib/postgresql/vector.dylib")
+    put("postgres/share/postgresql/extension/vector.control", b"comment = 'fake'\n")
+    put("web/index.html", b"<title>Moss</title>\n")
+    (stage / "install-manifest.json").write_text(
+        json.dumps({"format": 1, "signed": False, "files": files}) + "\n")
+    return stage
+
+
+class MacPackageTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="moss-mac-test-")
+        self.root = Path(self.temporary.name)
+        self.stage = fake_stage(self.root)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def build(self, version="7.0.0"):
+        out = self.root / "out"
+        app = BUILD.layout(out, self.stage, version)
+        return out, app
+
+    def test_layout_holds_launcher_selector_and_one_version(self):
+        _, app = self.build()
+        contents = app / "Contents"
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleExecutable"], "Moss")
+        self.assertEqual(info["CFBundleIdentifier"], "org.moss.Moss")
+        self.assertEqual(info["CFBundleShortVersionString"], "7.0.0")
+        macos = contents / "MacOS"
+        self.assertEqual((macos / "Moss").read_bytes(), MACHO)
+        programs = contents / "Resources/programs"
+        self.assertEqual((programs / "current").read_text().strip(), "7.0.0")
+        version = programs / "versions/7.0.0"
+        for name in BUILD.PROGRAMS:
+            self.assertTrue((version / name).is_file(), name)
+        for name in BUILD.DB_PROGRAMS:
+            self.assertTrue((version / f"postgres/bin/{name}").is_file(), name)
+        self.assertTrue((version / "web/index.html").is_file())
+        record = json.loads((contents / "Resources/package.json").read_text())
+        self.assertEqual(record["signing"], "adhoc")
+        self.assertFalse(record["signed"])
+        self.assertFalse(record["notarized"])
+        self.assertTrue(record["library_validation_disabled_for_database_programs"])
+        self.assertEqual(record["database_programs"], sorted(BUILD.DB_PROGRAMS))
+
+    def test_database_program_detection_is_scoped_to_postgres_bin(self):
+        _, app = self.build()
+        macos = app / "Contents/Resources/programs/versions/7.0.0"
+        self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/postgres"))
+        self.assertFalse(BUILD.is_database_program(app, macos / "moss-server"))
+        self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.dylib"))
+
+    def test_macho_listing_finds_programs_and_skips_web_files(self):
+        _, app = self.build()
+        names = {f.name for f in BUILD.macho_files(app)}
+        self.assertIn("moss-app", names)
+        self.assertIn("postgres", names)
+        self.assertNotIn("index.html", names)
+
+    def test_changed_staged_file_is_refused(self):
+        target = self.stage / "moss-server"
+        target.write_bytes(MACHO + b"changed")
+        with self.assertRaisesRegex(ValueError, "Stage digest mismatch"):
+            BUILD.layout(self.root / "out2", self.stage, "7.0.0")
+
+    def test_missing_database_tool_is_refused(self):
+        (self.stage / "postgres/bin/pg_dump").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing staged database program"):
+            BUILD.layout(self.root / "out3", self.stage, "7.0.0")
+
+    def test_inventory_escape_is_refused(self):
+        manifest = json.loads((self.stage / "install-manifest.json").read_text())
+        manifest["files"]["../escape"] = hashlib.sha256(MACHO).hexdigest()
+        (self.stage / "install-manifest.json").write_text(json.dumps(manifest) + "\n")
+        with self.assertRaisesRegex(ValueError, "leaves its program folder"):
+            BUILD.layout(self.root / "out4", self.stage, "7.0.0")
+
+
+if __name__ == "__main__":
+    unittest.main()

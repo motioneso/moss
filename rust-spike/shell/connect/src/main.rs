@@ -320,6 +320,15 @@ fn parse_args() -> Result<Args, String> {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if let Some(refusal) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| moss_launcher::translocation_refusal(&exe))
+    {
+        moss_launcher::notify_translocation();
+        eprintln!("moss-app: {refusal}");
+        std::process::exit(2);
+    }
     if std::env::args().nth(1).as_deref() == Some("notifier") {
         std::process::exit(notifier::command(std::env::args().skip(2).collect()));
     }
