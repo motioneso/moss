@@ -6,6 +6,9 @@ on:
       - "rust-spike/portability/**"
       - "rust-spike/shell/**"
       - "rust-spike/network/**"
+      - "rust-spike/module-host/**"
+      - "rust-spike/module-publisher/**"
+      - "modules/**"
       - ".github/workflows/rust-windows-supervisor.yml"
 # Superseded PR commits yield runners; other events get independent groups so
 # even pending main, nightly and manual runs cannot replace one another.
@@ -18,7 +21,7 @@ permissions:
 jobs:
   supervisor:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     env:
       CARGO_BUILD_JOBS: "1"
       CARGO_INCREMENTAL: "0"
@@ -35,7 +38,7 @@ jobs:
           "RUSTUP_HOME=$env:RUNNER_TEMP/rust-sup/rustup" >> $env:GITHUB_ENV
           "CARGO_TARGET_DIR=$env:RUNNER_TEMP/rust-sup/target" >> $env:GITHUB_ENV
       - name: Provision the declared Rust toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal
+        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown --target wasm32-wasip2
       - name: Build the database supervisor
         run: cargo +1.95.0 build --locked --manifest-path rust-spike/Cargo.toml -p bundled-db --bin moss-db
       - uses: actions/setup-python@v5
@@ -68,6 +71,9 @@ jobs:
           ./rust-spike/bundled-db/proof/windows/at-rest.ps1 -MossDb "$env:CARGO_TARGET_DIR\debug\moss-db.exe"
       - name: Build the server and the app's proof program
         run: |
+          python rust-spike/shell/tools/build-native-bundle.py "$env:RUNNER_TEMP/native-bundle"
+          if ($LASTEXITCODE -ne 0) { throw 'Native bundle build failed' }
+          $env:MOSS_COMPILED_BUNDLE = "$env:RUNNER_TEMP/native-bundle/release/compiled_bundle.rs"
           cargo +1.95.0 build --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-server -p moss-app
           cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app --no-run --message-format=json > $env:RUNNER_TEMP/app-build.jsonl
       - name: App sets up, starts, stops and restarts the whole local server as a standard user

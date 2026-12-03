@@ -25,10 +25,7 @@ use safety_core::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::{
-    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
     time::Duration,
@@ -137,16 +134,10 @@ impl EmbeddingConfig {
         let sealed = self
             .cipher
             .seal(&SecretFields::new().with("apiKey", Secret::new(key.to_owned())));
-        let temporary = self.file.with_extension("tmp");
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).truncate(true).write(true);
-        // Windows has no mode bits; the file inherits the data folder's access rules.
-        #[cfg(unix)]
-        options.mode(0o600);
-        let mut file = options.open(&temporary)?;
-        file.write_all(sealed.to_string().as_bytes())?;
-        file.sync_all()?;
-        std::fs::rename(temporary, &self.file)?;
+        // On Windows the database helper keeps the data folder open in a way that refuses a plain
+        // rename, so the shared writer (retry, then in-place fallback) does the replace.
+        moss_network::config::private_write(&self.file, sealed.to_string().as_bytes())
+            .map_err(anyhow::Error::msg)?;
         Ok(())
     }
 }

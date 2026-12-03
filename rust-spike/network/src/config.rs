@@ -194,33 +194,74 @@ pub fn private_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .map_err(|_| "Cannot save private configuration".to_owned())?;
         // Windows refuses to rename a file that is still open.
         drop(file);
-        // A scanner or indexer can hold the new file for a moment on Windows.
-        let mut tries = 0;
-        loop {
-            match fs::rename(&tmp, path) {
-                Ok(()) => break Ok(()),
-                Err(e) if cfg!(windows) && tries < 20 => {
-                    tries += 1;
-                    let _ = e;
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
-                // Windows can keep refusing to replace a file a scanner holds. Write in place,
-                // and keep the complete temporary copy if that write fails.
-                Err(e) if cfg!(windows) => {
-                    break fs::write(path, bytes).map_err(|w| {
-                        keep_tmp = true;
-                        format!("Cannot replace private configuration ({e}; {w})")
-                    });
-                }
-                Err(e) => break Err(format!("Cannot replace private configuration ({e})")),
+        replace(
+            &tmp,
+            path,
+            bytes,
+            cfg!(windows),
+            20,
+            std::time::Duration::from_millis(100),
+            || can_rename_in(parent),
+        )
+        .map_err(|(e, in_place)| match in_place {
+            Some(w) => {
+                keep_tmp = true;
+                format!("Cannot replace private configuration ({e}; {w})")
             }
-        }
+            None => format!("Cannot replace private configuration ({e})"),
+        })
     })();
     // Also covers the in-place fallback, which leaves the temporary copy behind.
     if !keep_tmp {
         let _ = fs::remove_file(tmp);
     }
     result
+}
+
+/// Moves the complete temporary file over `path`.
+///
+/// On Windows the move can be refused for two different reasons. A scanner or indexer can hold the
+/// new file for a moment, which a short retry rides out. The database helper can also keep a
+/// folder open in a way that refuses every rename inside it for as long as it runs, which no retry
+/// fixes. `folder_allows_rename` tells the two apart, so the second case writes in place at once
+/// instead of waiting out every retry. Returns the move error, plus the in-place error when the
+/// fallback also failed.
+fn replace(
+    tmp: &Path,
+    path: &Path,
+    bytes: &[u8],
+    windows: bool,
+    retries: u32,
+    delay: std::time::Duration,
+    folder_allows_rename: impl Fn() -> bool,
+) -> Result<(), (std::io::Error, Option<std::io::Error>)> {
+    let mut tries = 0;
+    loop {
+        match fs::rename(tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) if windows && tries < retries && (tries > 0 || folder_allows_rename()) => {
+                tries += 1;
+                let _ = e;
+                std::thread::sleep(delay);
+            }
+            // Write in place, and keep the complete temporary copy if that write fails.
+            Err(e) if windows => return fs::write(path, bytes).map_err(|w| (e, Some(w))),
+            Err(e) => return Err((e, None)),
+        }
+    }
+}
+
+/// Whether a file can be renamed inside `dir`. Answers true when the check itself cannot be made.
+fn can_rename_in(dir: &Path) -> bool {
+    let from = dir.join(format!(".moss-{}.probe", uuid::Uuid::new_v4()));
+    let to = from.with_extension("probe2");
+    if fs::write(&from, b"").is_err() {
+        return true;
+    }
+    let moved = fs::rename(&from, &to).is_ok();
+    let _ = fs::remove_file(&from);
+    let _ = fs::remove_file(&to);
+    moved
 }
 
 /// Secrets the module settings used to hold in plain text. They now come from
@@ -400,5 +441,106 @@ mod custody_tests {
         let locked = MemoryStore::new(FakeMode::Locked);
         let error = open_bundle_credentials(&raw, &locked, "svc", None).unwrap_err();
         assert!(error.starts_with("app_keystore_locked"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    fn scratch() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("moss-replace-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A non-empty folder at the target makes every rename fail, like a pinned Windows folder.
+    fn refused_target(dir: &Path) -> (PathBuf, PathBuf) {
+        let tmp = dir.join("new.tmp");
+        fs::write(&tmp, b"new").unwrap();
+        let target = dir.join("target");
+        fs::create_dir_all(target.join("blocker")).unwrap();
+        (tmp, target)
+    }
+
+    #[test]
+    fn a_pinned_folder_skips_the_retries() {
+        let dir = scratch();
+        let (tmp, target) = refused_target(&dir);
+        let asked = Cell::new(0);
+        let started = std::time::Instant::now();
+        // The in-place write onto a folder also fails, which proves the fallback ran.
+        let err = replace(
+            &tmp,
+            &target,
+            b"new",
+            true,
+            20,
+            Duration::from_millis(100),
+            || {
+                asked.set(asked.get() + 1);
+                false
+            },
+        )
+        .unwrap_err();
+        assert!(err.1.is_some(), "fell back to writing in place");
+        assert_eq!(asked.get(), 1);
+        assert!(started.elapsed() < Duration::from_millis(500));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_allows_renames_keeps_retrying() {
+        let dir = scratch();
+        let (tmp, target) = refused_target(&dir);
+        let asked = Cell::new(0);
+        let err = replace(
+            &tmp,
+            &target,
+            b"new",
+            true,
+            3,
+            Duration::from_millis(1),
+            || {
+                asked.set(asked.get() + 1);
+                true
+            },
+        )
+        .unwrap_err();
+        assert!(err.1.is_some());
+        assert_eq!(
+            asked.get(),
+            1,
+            "the folder is checked once, not on every retry"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn outside_windows_a_refused_move_is_an_error_with_no_fallback() {
+        let dir = scratch();
+        let (tmp, target) = refused_target(&dir);
+        let err = replace(
+            &tmp,
+            &target,
+            b"new",
+            false,
+            20,
+            Duration::from_millis(1),
+            || false,
+        )
+        .unwrap_err();
+        assert!(err.1.is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_normal_folder_allows_renames_and_the_check_leaves_nothing_behind() {
+        let dir = scratch();
+        assert!(can_rename_in(&dir));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

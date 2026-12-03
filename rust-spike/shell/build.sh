@@ -13,6 +13,18 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/../target/shell}"
 out="${1:-$CARGO_TARGET_DIR/dist}"
 web="$out/web"
 mkdir -p "$web"
+# Every native build carries the real default packages. Published releases can supply their
+# reviewed, signed compiled bundle; unsigned previews use a generated publisher key.
+bundle_scratch=""
+cleanup_bundle() { if [ -n "$bundle_scratch" ]; then rm -rf "$bundle_scratch"; fi; }
+trap cleanup_bundle EXIT
+if [ -z "${MOSS_COMPILED_BUNDLE:-}" ]; then
+  mkdir -p "$CARGO_TARGET_DIR"
+  bundle_scratch=$(mktemp -d "$CARGO_TARGET_DIR/native-bundle.XXXXXX")
+  python3 tools/build-native-bundle.py "$bundle_scratch/bundle"
+  export MOSS_COMPILED_BUNDLE="$bundle_scratch/bundle/release/compiled_bundle.rs"
+fi
+test -s "$MOSS_COMPILED_BUNDLE"
 (cd ../ui/bindgen && cargo build --release --quiet)
 cargo build --release --quiet -p moss-shell-ui --target wasm32-unknown-unknown
 "$CARGO_TARGET_DIR/release/ui-bindgen" \

@@ -71,6 +71,20 @@ fn main() {
         &serde_json::to_vec(&credentials).unwrap(),
     )
     .unwrap();
+    // Match the app's first-instance module settings. No admin exists until real signup.
+    private_write(
+        &folder.join("modules.json"),
+        &serde_json::to_vec(&serde_json::json!({
+            "data": folder.join("modules"),
+            "migrations_url": value["migrations_url"],
+            "producer_url": value["app_url"],
+            "worker_url": value["worker_url"],
+            "connector_key": value["connector_key"],
+            "notes_base": folder.join("notes")
+        }))
+        .unwrap(),
+    )
+    .unwrap();
     Config {
         listen: ([127, 0, 0, 1], port).into(),
         origins,

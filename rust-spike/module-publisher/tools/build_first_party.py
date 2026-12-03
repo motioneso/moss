@@ -19,7 +19,7 @@ for required in ("wasm32-unknown-unknown", "wasm32-wasip2"):
         raise SystemExit(f"Missing {required} standard library in the declared Rust 1.95.0 toolchain")
 OUT.mkdir(parents=True, exist_ok=False)
 BASE = os.environ.copy()
-BASE.update(CARGO_BUILD_JOBS="2", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0",
+BASE.update(CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "2"), CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0",
             CARGO_PROFILE_RELEASE_DEBUG="0", CARGO_INCREMENTAL="0")
 
 # RUSTC_WRAPPER is not part of Cargo's output fingerprint. Isolate its cache by

@@ -113,6 +113,7 @@ module data purge; aggregate quotas and automatic cleanup are not implemented.
 Trusted composition supplies the account KV resource `person-providers`, mapping each
 source kind to its declared provider module. It must declare the corresponding `api/call`
 resources and versioned dependencies; a guest cannot use this map to widen its grant.
+`person-providers` itself is a KV resource, not an installable module or required dependency.
 The provider implements `collectPersonSignals` with parameters
 `{sourceRefHash, sourceVersion?}` and result `{signals: PersonContextSignal[]}`. The same
 authenticated account reaches that API; no actor is taken from the command. Missing providers

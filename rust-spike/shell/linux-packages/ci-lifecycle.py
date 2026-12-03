@@ -165,6 +165,7 @@ class Account:
                         'password': secrets.token_urlsafe(32)}
         gate.request(origin, client, '/api/auth/sign-up/email', self.account)
         self.before = gate.request(origin, client, '/api/me')
+        self.modules_before = load('check_first_start').check(gate, origin, client)
         self.marker = secrets.token_bytes(32)
         marker = self.folder / 'package-gate-fixture'
         marker.write_bytes(self.marker)
@@ -209,6 +210,7 @@ class Account:
         gate.request(origin, client, '/api/auth/sign-in/email',
                      {'email': self.account['email'], 'password': self.account['password']})
         assert gate.request(origin, client, '/api/me') == self.before, 'reinstall lost the native owner'
+        assert load('check_first_start').check(gate, origin, client) == self.modules_before, 'reinstall changed bundled modules'
         assert (self.folder / 'package-gate-fixture').read_bytes() == self.marker, 'reinstall lost fixture'
         print('PASS: fresh authenticated sign-in and data survived reinstall', flush=True)
 

@@ -19,8 +19,11 @@ from linux_runtime import stage_runtime
 def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
           openssl: Path = Path("/usr/bin/openssl"),
           ca_bundle: Path = Path("/etc/ssl/certs/ca-certificates.crt"),
-          desktop_runtime: bool = False, updater: Path | None = None) -> None:
+          desktop_runtime: bool = False, windows: bool = False,
+          windows_openssl: Path | None = None, windows_runtime: Path | None = None,
+          updater: Path | None = None) -> None:
     repo = Path(__file__).resolve().parents[3]
+    exe = ".exe" if windows else ""
     if out.exists():
         raise ValueError("Output already exists; choose a new folder")
     # These paths are owned by the Phase 1 migration runner. Do not maintain a second list.
@@ -31,18 +34,37 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
         raise ValueError("Cannot read the database supervisor's schema layout")
     schema = re.findall(r'"([^"]+)"', folders[1]) + [bootstrap[1]]
     for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
-        if not (dist / name).is_file() or not os.access(dist / name, os.X_OK):
+        program = dist / (name + exe)
+        # Windows has no execute bit, so the suffix is the whole check there.
+        if not program.is_file() or not (windows or os.access(program, os.X_OK)):
             raise ValueError(f"Missing executable: {name}")
-    if updater is not None and (not updater.is_file() or not os.access(updater, os.X_OK)):
+    if updater is not None and (not updater.is_file() or not (windows or os.access(updater, os.X_OK))):
         raise ValueError("Missing executable: moss-update")
-    for name in ("bin/postgres", "bin/initdb", "bin/pg_ctl", "bin/pg_dump", "bin/pg_restore", "share/postgresql/extension/vector.control"):
+    if windows:
+        # The Windows bundle has no postgresql/ folder level and no core-dump guard module.
+        needed = [f"bin/{name}.exe" for name in ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore")]
+        needed += ["share/extension/vector.control", "lib/vector.dll"]
+        if windows_openssl is None:
+            raise ValueError("A Windows stage needs the bundled OpenSSL folder")
+        if windows_runtime is None:
+            raise ValueError("A Windows stage needs the Visual C++ runtime folder")
+        if not (windows_runtime / "vcruntime140.dll").is_file():
+            raise ValueError("Incomplete Visual C++ runtime folder: vcruntime140.dll")
+        for name in ("bin/openssl.exe", "LICENSE.txt", "SOURCE.txt"):
+            if not (windows_openssl / name).is_file():
+                raise ValueError(f"Incomplete bundled OpenSSL: {name}")
+    else:
+        needed = ["bin/postgres", "bin/initdb", "bin/pg_ctl", "bin/pg_dump", "bin/pg_restore",
+                  "share/postgresql/extension/vector.control"]
+    for name in needed:
         if not (postgres / name).is_file():
             raise ValueError(f"Incomplete Phase 1 PostgreSQL bundle: {name}")
-    # Loadable modules use .so on Linux and .dylib on macOS.
-    for module in ("vector", "moss_nodump"):
-        if not any((postgres / f"lib/postgresql/{module}{suffix}").is_file()
-                   for suffix in (".so", ".dylib")):
-            raise ValueError(f"Incomplete Phase 1 PostgreSQL bundle: lib/postgresql/{module}")
+    if not windows:
+        # Loadable modules use .so on Linux and .dylib on macOS.
+        for module in ("vector", "moss_nodump"):
+            if not any((postgres / f"lib/postgresql/{module}{suffix}").is_file()
+                       for suffix in (".so", ".dylib")):
+                raise ValueError(f"Incomplete Phase 1 PostgreSQL bundle: lib/postgresql/{module}")
     if not (dist / "web/index.html").is_file():
         raise ValueError("Missing built web assets")
     for folder in schema:
@@ -52,9 +74,9 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     temporary = Path(tempfile.mkdtemp(prefix=".moss-stage-", dir=out.parent))
     try:
         for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
-            shutil.copy2(dist / name, temporary / name)
+            shutil.copy2(dist / (name + exe), temporary / (name + exe))
         if updater is not None:
-            shutil.copy2(updater, temporary / "moss-update")
+            shutil.copy2(updater, temporary / ("moss-update" + exe))
         shutil.copytree(dist / "web", temporary / "web")
         shutil.copytree(postgres, temporary / "postgres", symlinks=True)
         for file in (temporary / "postgres").rglob("*"):
@@ -66,7 +88,16 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
             for file in sorted((repo / folder).iterdir()):
                 if file.is_file() and file.name.endswith((".sql", ".mjs")):
                     shutil.copy2(file, target / file.name)
-        shutil.copy2(Path(__file__).with_name("uninstall.py"), temporary / "uninstall.py")
+        if windows:
+            # The Windows uninstaller is the installer's own; uninstall.py is POSIX-only.
+            stage_windows_openssl(temporary, windows_openssl)
+            stage_windows_runtime(temporary, windows_runtime)
+            # PostgreSQL's extension build kit ships regression-test programs that Moss never
+            # runs. They import the Visual C++ runtime with no copy beside them.
+            for program in (temporary / "postgres/lib/pgxs/src/test").rglob("*.exe"):
+                program.unlink()
+        else:
+            shutil.copy2(Path(__file__).with_name("uninstall.py"), temporary / "uninstall.py")
         if server_runtime or desktop_runtime:
             stage_runtime(temporary, openssl, ca_bundle, desktop_runtime)
         # No source folders, instance data, credentials or toolchain caches are copied.
@@ -77,12 +108,41 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
                 if not resolved.is_relative_to(temporary.resolve()):
                     raise ValueError("PostgreSQL bundle has a link outside its install folder")
             if file.is_file():
-                entries[str(file.relative_to(temporary))] = hashlib.sha256(file.read_bytes()).hexdigest()
+                entries[file.relative_to(temporary).as_posix()] = hashlib.sha256(file.read_bytes()).hexdigest()
         (temporary / "install-manifest.json").write_text(json.dumps({"format": 1, "signed": False, "files": entries}, indent=2) + "\n")
         temporary.rename(out)
     finally:
         if temporary.exists():
             shutil.rmtree(temporary)
+
+
+def stage_windows_openssl(stage: Path, source: Path) -> None:
+    """Place the bundled OpenSSL, its Apache licence and its provenance note in <stage>/openssl.
+
+    `source` is the folder build-openssl.py produced. Only the program, its runtime
+    libraries, the licence and the source note are copied. The config file is Moss's own, so
+    the host's OpenSSL configuration and any OpenSSL on the search path play no part.
+    """
+    target = stage / "openssl"
+    target.mkdir()
+    shutil.copy2(source / "bin/openssl.exe", target / "openssl.exe")
+    for name in ("LICENSE.txt", "SOURCE.txt"):
+        shutil.copy2(source / name, target / name)
+    # Runtime libraries the program needs beside it (the Visual C++ runtime).
+    for library in sorted((source / "bin").glob("*.dll")):
+        shutil.copy2(library, target / library.name)
+    (target / "openssl.cnf").write_text("# Moss local certificate generation uses the default provider.\n")
+
+
+def stage_windows_runtime(stage: Path, source: Path) -> None:
+    """Place Microsoft's redistributable Visual C++ runtime DLLs beside the Moss programs.
+
+    A fresh Windows has no Visual C++ runtime, and the programs import it. The copy sits in the
+    same folder as moss-app, moss-server, moss-db and moss-launcher, so Windows loads it from
+    there. `source` is the x64 Microsoft.VC*.CRT folder of the Visual Studio build tools.
+    """
+    for library in sorted(source.glob("*.dll")):
+        shutil.copy2(library, stage / library.name)
 
 
 def main() -> None:
@@ -93,13 +153,22 @@ def main() -> None:
                         help="Include linked app/server ELF libraries and OpenSSL/CA files (not WebKit helpers/resources)")
     parser.add_argument("--linux-desktop-runtime", action="store_true",
                         help="Also stage WebKit fixed-path target-root payload, GIO TLS, schemas, MIME and fonts; not an installer")
+    parser.add_argument("--windows", action="store_true", default=os.name == "nt",
+                        help="Stage Windows programs (.exe) and the bundled OpenSSL; the default on Windows")
+    parser.add_argument("--windows-openssl", type=Path,
+                        help="Folder built by windows-packages/build-openssl.py")
+    parser.add_argument("--windows-runtime", type=Path,
+                        help="x64 Microsoft.VC*.CRT folder of the Visual Studio redistributable runtime")
     parser.add_argument("--openssl", type=Path, default=Path("/usr/bin/openssl"))
     parser.add_argument("--ca-bundle", type=Path, default=Path("/etc/ssl/certs/ca-certificates.crt"))
     parser.add_argument("--updater", type=Path, help="Include the built moss-update executable")
     args = parser.parse_args()
     stage(args.dist.resolve(), args.postgres.resolve(), args.out.resolve(),
           args.linux_server_runtime, args.openssl.resolve(), args.ca_bundle.resolve(),
-          args.linux_desktop_runtime, args.updater.resolve() if args.updater else None)
+          desktop_runtime=args.linux_desktop_runtime, windows=args.windows,
+          windows_openssl=args.windows_openssl.resolve() if args.windows_openssl else None,
+          windows_runtime=args.windows_runtime.resolve() if args.windows_runtime else None,
+          updater=args.updater.resolve() if args.updater else None)
     print("Staged unsigned Moss app, server, database supervisor, PostgreSQL and schema")
 
 
