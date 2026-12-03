@@ -154,6 +154,8 @@ struct App {
     proxy: EventLoopProxy<UserEvent>,
     window: Window,
     connect: WebView,
+    /// Declared after `connect` so the web view drops before the profile it uses.
+    _home_profile: Option<Box<WebContext>>,
     server: Option<ServerView>,
     /// A page to land on once the named server opens.
     pending_link: Option<(String, String)>,
@@ -198,6 +200,12 @@ fn custody_code(error: &keystore::custody::CustodyError) -> &'static str {
     }
 }
 
+/// Builds the recovery-key problem screen and logs the cause to stderr.
+fn custody_failure(error: &keystore::custody::CustodyError) -> Value {
+    eprintln!("key custody problem: {error:?}");
+    json!({"screen": "recovery-key", "code": custody_code(error), "reason": error.reason()})
+}
+
 /// Sets up key custody for one instance. Ok(Some) holds the recovery words to show.
 /// Ok(None) means custody was already set up. Err holds the recovery-key problem screen.
 fn custody_setup(
@@ -227,9 +235,7 @@ fn custody_setup(
             keystore::custody::unwrap_with_master(&bundle, &master).map(|_| ())
         });
         if let Err(error) = opened {
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
         return Ok(None);
     }
@@ -240,14 +246,10 @@ fn custody_setup(
         // The desktop app is a desktop session, so it never offers a key file.
         SetupRoute::KeyFileChoice => {
             let error = keystore::custody::CustodyError::Unavailable("no key store".into());
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
         SetupRoute::Stop(error) => {
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
     }
     // An unlocked key store is not permission to display the owner's recovery sheet.
@@ -258,15 +260,11 @@ fn custody_setup(
     let prepared = match prepare_instance(folder, store.as_mut(), &service) {
         Ok(prepared) => prepared,
         Err(error) => {
-            return Err(
-                json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-            );
+            return Err(custody_failure(&error));
         }
     };
     if let Err(error) = keystore::custody::clear_key_file_choice(folder) {
-        return Err(
-            json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-        );
+        return Err(custody_failure(&error));
     }
     // Point the server settings at the bundle before the old file is deleted.
     // The old file still stands until the owner checks the words, so quitting
@@ -278,9 +276,7 @@ fn custody_setup(
     });
     if let Err(detail) = saved {
         let error = keystore::custody::CustodyError::Unavailable(detail);
-        return Err(
-            json!({"screen": "recovery-key", "code": custody_code(&error), "reason": error.reason()}),
-        );
+        return Err(custody_failure(&error));
     }
     Ok(Some(PendingCustody {
         prepared,
@@ -385,16 +381,33 @@ fn main() {
 
     let web = args.install.join("web");
     let ipc = proxy.clone();
-    let builder = WebViewBuilder::new()
+    // On Windows the web engine keeps its profile beside the program by default. That folder
+    // sits inside the install, so the profile goes under the data folder instead.
+    #[cfg(windows)]
+    let mut home_profile = store
+        .profile("moss-app-home")
+        .ok()
+        .map(|dir| Box::new(WebContext::new(Some(dir))));
+    #[cfg(not(windows))]
+    let home_profile: Option<Box<WebContext>> = None;
+    #[cfg(windows)]
+    let builder = match home_profile.as_mut() {
+        Some(profile) => WebViewBuilder::new_with_web_context(profile),
+        None => WebViewBuilder::new(),
+    };
+    #[cfg(not(windows))]
+    let builder = WebViewBuilder::new();
+    let builder = builder
         .with_clipboard(true)
         .with_custom_protocol(SCHEME.into(), move |_, request| asset(&web, request))
         .with_ipc_handler(move |request: Request<String>| {
             // Only the app's own pages may send actions.
-            if request.uri().scheme_str() == Some(SCHEME) {
+            if request.uri().scheme_str() == Some(SCHEME) || is_app_page(&request.uri().to_string())
+            {
                 let _ = ipc.send_event(UserEvent::Ipc(request.into_body()));
             }
         })
-        .with_navigation_handler(|url| url.starts_with("moss-app://localhost/"))
+        .with_navigation_handler(|url| is_app_page(&url))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_url(HOME);
     let connect = build(builder, &window);
@@ -436,6 +449,7 @@ fn main() {
         proxy,
         window,
         connect,
+        _home_profile: home_profile,
         server: None,
         pending_link: None,
         current: None,
@@ -499,6 +513,31 @@ fn build(builder: WebViewBuilder, window: &Window) -> WebView {
     #[cfg(not(target_os = "linux"))]
     {
         builder.build(window).expect("webview")
+    }
+}
+
+/// True for a page this app serves itself. The Windows web engine cannot load a custom scheme, so
+/// there the same pages arrive as `http://moss-app.localhost/`.
+fn is_app_page(url: &str) -> bool {
+    url.starts_with("moss-app://localhost/")
+        || (cfg!(windows) && url.starts_with("http://moss-app.localhost/"))
+}
+
+#[cfg(test)]
+mod app_page_tests {
+    use super::is_app_page;
+
+    #[test]
+    fn only_the_apps_own_pages_count() {
+        assert!(is_app_page("moss-app://localhost/index.html"));
+        assert_eq!(
+            is_app_page("http://moss-app.localhost/index.html"),
+            cfg!(windows)
+        );
+        assert!(!is_app_page(
+            "http://moss-app.localhost.example.com/index.html"
+        ));
+        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
     }
 }
 
@@ -599,6 +638,11 @@ impl App {
             UserEvent::Later(turn, event) => {
                 if turn == self.turn {
                     self.handle(*event);
+                } else {
+                    eprintln!(
+                        "setup: a late result was dropped (turn {turn}, now {})",
+                        self.turn
+                    );
                 }
             }
             UserEvent::CustodyReady(id) => {
@@ -704,6 +748,7 @@ impl App {
                 }
             }
             UserEvent::Disk(next, state) => {
+                eprintln!("setup: showing the disk screen");
                 self.after_disk = Some(next);
                 self.show(state);
             }
@@ -1110,6 +1155,7 @@ impl App {
             .await;
             let event = match made {
                 Ok(Ok(())) => {
+                    eprintln!("setup: server folder made");
                     let folder = store.instance_folder(&name);
                     let result = custody_setup(&folder, &name).map(|pending| match pending {
                         Some(pending) => UserEvent::RecoveryPending(Box::new(pending)),
@@ -1117,10 +1163,12 @@ impl App {
                     });
                     match result {
                         Ok(next) => {
+                            eprintln!("setup: key custody done, checking disk encryption");
                             let found = {
                                 let folder = folder.clone();
                                 tokio::task::spawn_blocking(move || disk::check(&folder)).await
                             };
+                            eprintln!("setup: disk encryption check done");
                             let found = found.unwrap_or_else(|_| {
                                 disk::state(bundled_db::at_rest::Status::Unknown, false, "")
                             });
