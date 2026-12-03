@@ -287,3 +287,29 @@ After integration, **16 desktop library tests**, **8 launcher library tests**, *
 package negative controls passed. One inherited display-dependent desktop test remained ignored.
 The native desktop binary also passed `cargo check`. This is local integration evidence; the
 merged Windows installer and its remaining GUI journeys still require the final run.
+
+## Identity and module-path installer replay
+
+Actions run `47141330715` built the interim installer from
+`89b667c2900a40963c27aa09c978b375d32c382e`. Installer size: 55,503,772 bytes. SHA-256:
+`7311d90ffb4c5a45d5a1e9a21c1c380ae4db33c06977cab3a9802dae8b213a55`.
+This source includes the fresh-owner bundle bootstrap fix from `dcc686b2c`, as confirmed by
+Git ancestry; its remaining module failure cannot be attributed to omitting that change.
+
+The second VM was reset from a clean pre-Moss snapshot, including matching firmware and TPM
+state. Edge's uncommon-download warning and Unknown publisher were recorded, followed by the
+native per-user installation. Setup reported disk encryption Unknown. The real recovery export
+and three-word confirmation completed privately, and the disposable owner account was created.
+All recording stopped before recovery or password input.
+
+The actual Tasks page still displayed **SAMPLE DATA** and
+`/api/modules/catalog-view answered 503`. A screenshot records this failure. A read-only metadata
+probe found module settings with a recorded administrator and the module catalog table, but no
+activation row. The database-path correction alone has therefore not established working module
+startup. Subsequent process-level diagnosis is separate from GUI acceptance evidence. No healthy
+Tasks, planted-item backup or planted-item restore pass is claimed for this installer.
+
+The merged-source Windows workflow `47158055140` has passed the assigned-network setup identity,
+canonical database-path, restored-server update-target and captured-updater regression steps.
+Its installer build and final GUI replay remain pending. Cancelled Mac jobs that never obtained
+a runner are being rerun after their workflows finish; they are not recorded as product failures.
