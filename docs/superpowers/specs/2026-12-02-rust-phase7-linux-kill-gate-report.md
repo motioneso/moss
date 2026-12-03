@@ -57,8 +57,7 @@ seed inventory digest was checked, all five native programs remained byte-identi
 CI payload, and only version metadata, inventory and the deliberate failing migration changed.
 The production release CLI generated its throwaway signing key in memory. Both UIs reported
 **Update failed. Your previous version is running.** Both reopened Tasks with both planted items
-visible. Ubuntu's journal ended in `rolled-back`, selected 7.0.0 and had no pending pointer;
-Fedora's journal audit remains to be recorded.
+visible. Both journals ended in `rolled-back`, selected 7.0.0 and had no pending pointer.
 
 On Ubuntu, real graphical Sharing refusal blocked the ordinary Fedora user's connection.
 Approval returned HTTP 200; approved Off blocked it again. The active firewall retained the
@@ -66,7 +65,15 @@ foreign SSH rule and user data, with no Moss port or marker after Off. Closing t
 reopening displayed only Sharing. Actual graphical removal after rollback completed using the
 unchanged native helper: the package was absent, user data and the foreign rule remained, and
 the Moss rule was absent. This qualifies the cleanup metadata repair in the native DEB.
-Fedora's final sharing/removal and Ubuntu's reinstall checks remain in progress.
+Ubuntu's graphical reinstall reopened Tasks with both planted items intact.
+
+Fedora's real graphical Sharing refusal also blocked the Ubuntu VM; approval returned HTTP 200,
+and approved Off blocked it again. A monitored manual reload established a count of one before
+these runtime checks. The count remained one after sharing and actual graphical removal.
+Removal left no Moss service definition, runtime assignment, permanent assignment or selected
+program; it retained both foreign SSH assignments and user data. This qualifies the native RPM
+cleanup after a failed update without replacing its installed helper. Fedora's graphical
+reinstall also reopened Tasks with both planted items intact.
 
 Neither VM's post-JS-457-merge first Tasks load after reboot is qualified yet. Earlier local
 combined-package first-load rehearsals below remain supporting evidence only.
