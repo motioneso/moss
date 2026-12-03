@@ -25,14 +25,18 @@ The governing checklist is the Phase 7 plan, row 18 and its kill-gate section (D
   ISO size: 8,225,329,152 bytes.
 - ISO SHA-256: `bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38`.
 
-Both VMs now have saved provisioning state, matching disk checkpoints, TPM state and UEFI
-variables. The first checkpoint was successfully restored and Windows setup resumed; the second
-is being restored to continue its independent install. Disposable test credentials are stored privately
-for account setup. Neither has Moss installed. These are provisioning checkpoints, not completed acceptance snapshots.
+Both provisioning checkpoints were successfully restored. The first VM completed Windows setup,
+created a separate local test account verified to belong only to the standard Users group, and
+signed into that account. After a graceful shutdown, its clean pre-Moss disk snapshot was saved
+with matching UEFI and TPM state. The VM was reset to that snapshot for the first run. The second
+independent installation is completing Windows account setup. Disposable test credentials stay in
+private scratch storage; neither VM has Moss installed yet.
 
-A clean snapshot must be taken after Windows setup and before Moss is installed, then restored
-between runs. Host staging commands are preparation; Moss's acceptance steps must use the
-guest's graphical console. The second-machine tests, GUI evidence and recordings remain pending.
+The prepared guest configuration uses a private emulated Ethernet hub with a shared outbound
+network connection for the second-machine checks; guest connectivity remains to be verified.
+Host staging commands are preparation; Moss's acceptance steps use the
+guest's graphical console. Screenshots, recordings and the second-machine acceptance checks
+remain pending.
 
 ## Results
 
