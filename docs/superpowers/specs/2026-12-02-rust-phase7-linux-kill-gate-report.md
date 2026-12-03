@@ -23,7 +23,7 @@ This is the unsigned Linux run; macOS and Windows are separate tasks.
 - RPM SHA-256: `8045e3f1ab4f40b48115952e050f263c934b1c07230d30306bd315789553114c`.
 - Screenshots and real short recordings are under `/mnt/unity-nvme/scratch/js-part18/`.
   The single recipe proof is **Rust phase 7 part 18 (Linux): fresh-machine kill gate on Ubuntu
-  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 29.
+  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 30.
   Credentials and recovery words are excluded from published proof and this repository.
 
 ## Current native results
@@ -164,10 +164,24 @@ No foundation gate, production instance or live development database was used fo
 The first read-only Claude review of `365797e` found no blocker or major issue. Its minor
 notifier notes concern stopping alerts before a visible-window refusal, an unavailable owner
 service manager, and deleted executable paths. Those remain outside the reproduced graphical
-removal repair. Final read-only review is tracked on the task against the final evidence commit.
+removal repair. Final read-only review of `6c6ba4f4b` found one major documentation issue:
+the update map promised a successful feed check on every path, but a manual tray check without
+an eligible local server still reports up to date without checking. The map now limits that
+promise to an installed program with an existing local server. Runtime bytes are unchanged.
+Both allowed review rounds are used; the corrected commit requires another authorized review
+before ready.
+
+Minor review limits remain: quitting after refused restored-computer setup loses that window's
+Finish setup retry, and graphical reinstall does not recover that pending preparation. The real
+GTK parent-reveal regression passed locally but has no CI step that runs the ignored test.
+The release note was narrowed to the demonstrated setup, update-check and removal behavior.
+The requested evidence and cargo-target locations remain on the designated scratch disks;
+moving the cargo target under the home folder would violate this run's storage constraint.
 
 ## Not proven
 
+- Backup creation and verification on the final native payload: the restored, verified archive
+  was created during the explicitly local combined rehearsals. Native restore is proven.
 - Complete Linux kill-gate pass on either distribution: fresh-owner real Today and a single
   combined CI-built DEB/RPM containing JS-457 have not been qualified. The completed post-merge
   first-Tasks repeat used a local app/server/web overlay on the qualified native installation.
