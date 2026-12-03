@@ -50,7 +50,7 @@ warning. The first corrected installation also has a complete recording and a sh
 | Browser download, unsigned warning, per-user install            | Pass on both shipped-package VMs and the first corrected replay                                   |
 | This computer, owner, sign-in, Today                            | First corrected replay creates the owner and opens Today; real modules fail with catalog-view 503 |
 | Setup disk-encryption state                                     | First corrected replay reports Unknown                                                            |
-| Verified backup and first-run restore on a second fresh machine | Backup fails on the verbatim instance path; fix awaits installed replay                           |
+| Verified backup and first-run restore on a second fresh machine | Bundled replay creates a backup and marks it Verified; second-machine restore pending             |
 | Failing N+1 migration; old version and data retained            | Pending                                                                                           |
 | Real sign-out/sign-in and reboot logon task                     | Pass: one server starts with no desktop app                                                       |
 | Stop until Start                                                | Pass: remains stopped through sign-out/sign-in, then Start returns to Running                     |
@@ -198,3 +198,34 @@ uninstaller reported successful removal. The same read-only probe found no insta
 no server, no database processes and zero Moss-owned rules. The foreign rule and both unrelated
 block rules were still present. This cleanup pass belongs to the first corrected installer; it
 does not establish successful remote sign-in for the pending identity fix.
+
+## Bundled-package replay and module database boundary
+
+Actions run `47113261197` built the second corrected installer from branch source
+`88b517acb6a2a8a4cf5a56d70781626f797d1afb`; the CI checkout merge was
+`ced5b3183b029eec797012dc59ff423948ec7d3d`. Windows build and its canonical-backup-path
+regression passed. Installer size: 55,500,981 bytes. SHA-256:
+`fcd7b777662445be584867f3341384907bd96849a8f696e2e195375437cdfee7`.
+
+The second VM was reset to a clean pre-Moss snapshot with its private adapter configured.
+Edge again warned about the uncommon unsigned download; Keep allowed the native per-user
+installer to complete. A new installation recording was saved. Setup reported disk encryption
+Unknown, saved and confirmed a new recovery key privately, and created the disposable owner.
+Database initialization took 21,705 ms, startup 280 ms and migrations 10,502 ms.
+
+Today eventually rendered its labelled sample view, but the module catalog still returned 503.
+A read-only probe ran the installed database tool's module-install credential request with its
+output discarded: ordinary drive path exit **0**, canonical verbatim drive path exit **1**.
+The module admin helper passed the latter path, bypassing the launcher's existing conversion.
+It now reuses that conversion, which strips only the canonical drive prefix and leaves other
+namespaces subject to the database's checks. The Windows workflow also runs the existing
+canonical-drive/UNC regression. Local launcher library tests: **8 passed**; Windows package
+contracts: **41 passed**; app-map/workflow checks: **70 passed**. The installed module fix still
+awaits a new Windows build and real GUI replay.
+
+Independently, **Back up now** created an archive through the actual Backups screen, and
+clicking **Verify** changed its row to **Verified**. This proves the backup path correction on
+the bundled installer. It does not prove a planted module item, second-machine restore or update
+rollback. A read-only check of the unchanged setup identity found two trusted origins, one
+assigned private adapter address, and both adapter trust and certificate-name checks **false**.
+This is the installed before-control for the pending network identity fix.

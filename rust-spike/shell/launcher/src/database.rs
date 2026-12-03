@@ -21,7 +21,7 @@ static STARTED: std::sync::Mutex<Vec<Child>> = std::sync::Mutex::new(Vec::new())
 /// namespaces. The service canonicalizes its instance folder (adding `\\?\` on Windows),
 /// so remove only that canonical drive prefix before handing the path to moss-db. Its
 /// strict ancestor, reparse and private-object checks still run on the ordinary path.
-fn database_root(folder: &Path) -> PathBuf {
+pub fn database_root(folder: &Path) -> PathBuf {
     let root = folder.join(DATABASE_FOLDER);
     #[cfg(windows)]
     if matches!(
