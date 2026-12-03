@@ -36,24 +36,27 @@ shipped-package runs. Future corrected-package replays use 8 GiB per VM,
 within the approved limit. Disposable test
 credentials stay in private scratch storage.
 
-The prepared guest configuration uses a private emulated Ethernet hub with a shared outbound
-network connection for the second-machine checks; guest connectivity remains to be verified.
-Host staging commands are preparation; Moss's acceptance steps use the
-guest's graphical console. Installation screenshots from both VMs are saved. The first VM has a completed installer
-recording; the second recording covers the browser warning only. Remaining journeys and the
-second-machine acceptance checks are pending.
+The VM configuration separates each guest's internet adapter from the private virtual network
+used for the second-machine check. Both Windows installations have their own clean pre-Moss
+snapshot and matching firmware/TPM state. Host staging commands prepare public test fixtures;
+Moss acceptance steps use the guest's graphical console. The first shipped-package VM has a
+completed installation recording, while the second shipped-package recording covers its browser
+warning. The first corrected installation also has a complete recording and a short excerpt.
 
 ## Results
 
-| Check                                                                                | Result                                                                                         |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Browser download, unsigned warning, per-user install                                 | Pass on both VMs                                                                               |
-| This computer, owner, sign-in, Today                                                 | First VM fails at database setup; second reaches OS reauthentication; owner and Today unproven |
-| Setup disk-encryption state                                                          | Not run                                                                                        |
-| Verified backup; first-run restore on a second fresh machine; planted item           | Not run                                                                                        |
-| Deliberately failing N+1 migration; old version and data retained                    | Not run                                                                                        |
-| Real sign-out/sign-in and reboot logon task; Stop until Start                        | Not run                                                                                        |
-| Sharing elevation approved/refused; second-machine access; off and uninstall cleanup | Not run                                                                                        |
+| Check                                                           | Result                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Browser download, unsigned warning, per-user install            | Pass on both shipped-package VMs and the first corrected replay                                   |
+| This computer, owner, sign-in, Today                            | First corrected replay creates the owner and opens Today; real modules fail with catalog-view 503 |
+| Setup disk-encryption state                                     | First corrected replay reports Unknown                                                            |
+| Verified backup and first-run restore on a second fresh machine | Backup fails on the verbatim instance path; fix awaits installed replay                           |
+| Failing N+1 migration; old version and data retained            | Pending                                                                                           |
+| Real sign-out/sign-in and reboot logon task                     | Pass: one server starts with no desktop app                                                       |
+| Stop until Start                                                | Pass: remains stopped through sign-out/sign-in, then Start returns to Running                     |
+| Sharing refused/approved                                        | Pass: refused elevation keeps Off with an error; approved elevation shows On / Allowed            |
+| Second-machine access                                           | Fails with host_refused on the first corrected installer; identity fix awaits replay              |
+| Off and uninstall cleanup                                       | Pass: Moss-owned rule removed; unrelated rules remain; uninstall stops server and database        |
 
 The staged installer was downloaded through Edge on the reset first VM. Its uncommon-download
 warning was captured, including Defender SmartScreen's unknown-publisher message. After Keep
@@ -93,7 +96,7 @@ rollback behavior.
 
 The first corrected installer was built from `c88f2021dfaf3463356cb869dca63bc99146700f`
 by Actions run `47097819539`. Its Windows build, Windows contracts and repository contracts passed;
-other operating-system contract jobs were still queued when this checkpoint was recorded.
+all operating-system contract jobs subsequently passed.
 Installer size: 48,136,694 bytes. SHA-256:
 `b533cc30a4fd75f6a8d2af0538067a66ae1e0e688ffbc4448067cf8648a90c32`.
 
@@ -121,7 +124,7 @@ status probe succeeded with an ordinary drive path (exit 0), failed with its ver
 resolver used `absolute`, which preserves that prefix, although the Windows private-directory
 validator requires an ordinary drive path. The resolver now removes only a verbatim drive prefix,
 retaining the caller's path components for directory validation. A Windows regression checks
-canonical and ordinary spellings. Its Windows run and a successful GUI backup remain pending.
+canonical and ordinary spellings. The Windows path regression passed in Actions run `47113261197`; a successful GUI backup remains pending.
 
 ## Real Windows logon checks on the first corrected installer
 
@@ -135,8 +138,8 @@ app** and the logon task **Running**. Database startup took 15,414 ms and migrat
 These observations prove real logon startup rather than replaying the scheduled command.
 The owner then pressed **Stop** and confirmed it in Moss, signed out of Windows and signed
 back in. Before opening Moss, the probe found **no server, no database and no desktop app**;
-the logon task was **Disabled** with its enabled setting false. Pressing Start and the firewall
-journeys remain pending.
+the logon task was **Disabled** with its enabled setting false. Pressing **Start** returned the instance to **Running**, and **Open** reopened Today. The later
+Sharing and cleanup observations are recorded below.
 
 ## Local package checks
 
@@ -147,15 +150,14 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/windo
 PYTHONDONTWRITEBYTECODE=1 python3 rust-spike/shell/windows-packages/negative-controls.py
 ```
 
-Both commands exited **0**: 40 contract tests passed; all supplied guard-removal controls passed.
+Both commands exited **0**: the latest run passed **41 contract tests** and all supplied guard-removal controls.
 These Linux-hosted contract checks do not establish Windows install or desktop behavior.
 
 ## Not proven
 
 A healthy Today with real module data, verified backup and second-machine restore, failed-update
-rollback, Stop-until-Start, Sharing and cleanup. Owner creation and disk-encryption Unknown
-were observed in the first corrected replay; the newer bundle and path fixes await replay. The second-machine networking and remaining
-screenshots and recordings are pending. No real signing, signed-release validation, or final
+rollback, and successful remote sign-in on the corrected network identity. The newest bundle and
+path fixes still need the installed replay. No real signing, signed-release validation or final
 Windows exit-gate pass is claimed.
 
 ### Sharing replay and network identity
@@ -181,3 +183,16 @@ The regression fails before the fix and passes after it; all **12 desktop librar
 **70 app-map/workflow checks** pass locally. The Windows discovery check and the corrected
 installer’s actual two-machine Sharing replay are still pending. No remote-access pass is
 claimed from a local unit test or a firewall status label.
+
+### Sharing Off and uninstall cleanup
+
+After Sharing was turned Off through the real administrator prompt, a read-only Windows probe
+found zero Moss-owned firewall rules, one running server, and eleven database processes. A
+separate harmless foreign firewall rule and the two Windows-created desktop-app block rules
+remained. The second VM could no longer connect.
+
+The owner then uninstalled Moss through Windows Settings and its native uninstaller. The
+uninstaller reported successful removal. The same read-only probe found no installed launcher,
+no server, no database processes and zero Moss-owned rules. The foreign rule and both unrelated
+block rules were still present. This cleanup pass belongs to the first corrected installer; it
+does not establish successful remote sign-in for the pending identity fix.
