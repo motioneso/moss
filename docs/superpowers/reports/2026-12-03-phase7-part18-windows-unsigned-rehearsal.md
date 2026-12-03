@@ -2,9 +2,10 @@
 
 Task: JS-459. Gate: `phase7_kill_gate_windows (unsigned rehearsal)`.
 
-**In progress. No Windows kill-gate pass is claimed.** This is separate from the signed exit
-gate. Expected SmartScreen warnings are recorded, not treated as signing defects. The checklist
-is the [Phase 7 plan](../plans/2026-11-25-rust-phase7-plan.md), row 18 and the kill-gate section.
+**Unsigned Windows rehearsal completed.** The checklist passed across the package versions
+identified below; the corrected installer also passed the final planted-data journeys. This
+is separate from the signed exit gate. Expected SmartScreen warnings are recorded, not treated
+as signing defects. The checklist is the [Phase 7 plan](../plans/2026-11-25-rust-phase7-plan.md), row 18 and the kill-gate section.
 
 ## Machines and evidence
 
@@ -23,12 +24,14 @@ are labelled separately. Screenshots, recordings and command output are in the r
 `rust-phase-7-part-18-win-7491`, titled with this task's full title followed by **· Proof**.
 Small proof files are under `/mnt/unity-nvme/scratch/js-part18-win/`; large files and private
 fixtures stay outside the worktree. Recording stops before password or recovery input.
-The interim recovery file was removed before the corrected fresh run.
+The interim recovery file was removed before the corrected fresh run. The host copy of the
+corrected recovery file was deleted after the second-machine restore. Both VMs are shut down.
 
 ## Current results
 
-These results belong to the package versions named below. The remaining data journeys are
-being replayed on the module-flush-corrected installer.
+These results belong to the package versions named below. The module-flush-corrected installer
+was replayed from clean snapshots for setup, Tasks, verified backup, failed update and Restore
+with the planted task. Service, sharing and cleanup results retain their earlier provenance.
 
 | Check                                    | Observed result                                                                                                      |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -36,8 +39,8 @@ being replayed on the module-flush-corrected installer.
 | This computer, owner and sign-in         | Newest installer completes recovery confirmation and owner creation; Today opens and Tasks loads its real empty list |
 | Disk encryption                          | Setup explicitly reports Unknown                                                                                     |
 | Back up now and Verify                   | Newest installer saves a real task, creates a 28,675,338-byte archive and marks it Verified                          |
-| First-run Restore on a second fresh VM   | Your Moss is ready; existing owner can sign in; no planted module item yet                                           |
-| Failing update                           | Older build rolls back internally, but progress stays open; final failure message and planted-data retention pending |
+| First-run Restore on a second fresh VM   | Newest installer reaches Your Moss is ready; existing owner signs in and sees the planted task and description       |
+| Failing update                           | Newest installer shows the required failure message; 7.0.0 runs with the sentinel title and description intact       |
 | Real Windows sign-out/sign-in and reboot | Pass: Task Scheduler starts one server with no desktop app                                                           |
 | Stop until Start                         | Pass: Stop survives real Windows logon; Start returns to Running                                                     |
 | Sharing refused and approved             | Pass: refusal keeps Off with actionable error; approval shows On / Allowed                                           |
@@ -71,7 +74,7 @@ ancestry. Its Tasks failure therefore persists despite that fix.
 | Fresh identity names only loopback; second VM gets `host_refused`                      | Setup, Restore and Docker import share assigned-IPv4 discovery for certificate names and request policy; local pre-fix HTTP 421 regression, native Windows test and real two-VM sign-in pass                                                       |
 | Module credential request rejects canonical instance path                              | Reuse the launcher's database-root conversion; installed probe returns ordinary path exit 0 versus verbatim exit 1, with credential output discarded; native path regression passes                                                                |
 | Restored VM update targets missing default instance                                    | Select an existing open/last local server, then main's existing-local discovery. Plan regression fails before and passes after; native Windows test passes                                                                                         |
-| Update has rolled back and restarted the old server, but desktop progress remains open | Clear inherited Windows standard handles before updater children start; native capture test and guard-bypass control pass in run `47155800088`; final GUI replay pending                                                                           |
+| Update has rolled back and restarted the old server, but desktop progress remains open | Clear inherited Windows standard handles before updater children start; native capture test and guard-bypass control pass in run `47155800088`; final GUI shows the required failure message                                                       |
 | Interim module startup says Access is denied (OS error 5), with no activation row      | Flush writable staging before publishing read-only files; shared Windows flush uses read/write handles. Native control: read-only flush fails with code 5, read/write succeeds; local and native bundle tests pass, corrected GUI Tasks saves data |
 
 The Windows network proof now checks setup's actual identity instead of replacing its certificate
@@ -88,6 +91,26 @@ Windows rehearsal, and task, JS459 Windows restore sentinel, were saved through 
 now created a 28,675,338-byte archive and Verify marked it Verified. The archive was transferred
 unchanged to staging for the second fresh machine; its checksum is in the proof.
 
+The task-only 7.0.1 candidate uses those corrected installed programs plus a deliberately
+failing SQL migration. Actual Check for updates offered 7.0.1, and Update now completed with
+**Update failed. Your previous version is running.** Read-only metadata found `migrate-intent`,
+`rollback-intent`, `member-rolled-back` and `rolled-back`, active version 7.0.0, one server and
+no updater. Actual Servers → Open → Tasks showed the sentinel; opening its details confirmed
+both title and description unchanged. A real recording covers the offer, failure and return
+to Servers.
+
+On the second VM reset to its pre-Moss disk and matching UEFI/TPM snapshot, the corrected
+installer completed through Edge and the per-user installer. First-run Restore accepted the
+same archive and recovery key and reached **Your Moss is ready**. The existing owner signed
+in. Actual Tasks showed JS459 Windows restore sentinel in Windows rehearsal; opening details
+confirmed **Created in the corrected unsigned installer. Keep through restore and failed
+update.** No helper inserted that item on the restored machine. The source VM was already shut
+down during this check. Both machines were then shut down.
+
+The installed current pointer and Servers detail identify 7.0.0. The tray card and backup
+header still display the crate version 0.0.0; this cosmetic metadata discrepancy is recorded,
+not claimed fixed. Installer checksums identify the tested bytes.
+
 ## Observed GUI journeys
 
 The first corrected build completed recovery export and its three-word challenge privately,
@@ -98,13 +121,14 @@ server and database down across another logon; Start returned the server to Runn
 The bundled build created and verified a real backup through Backups. A second VM reset from its
 pre-Moss baseline installed the same package, selected that archive in first-run Restore and
 reached Your Moss is ready. The original owner signed in. Both machines still had unavailable
-modules, so this does not prove a restored planted item.
+modules in that earlier run; the corrected planted-item replay above supersedes this gap.
 
 On the restored machine, Update now immediately reported `app_update_recovery_needed`; its plan
 named a nonexistent default instance and created no journal. On the original machine, the same
 task-only 7.0.1 feed reached `migrate-intent`, `rollback-intent`, `member-rolled-back` and
 `rolled-back`. Version 7.0.0 and the old server were running afterward, but the desktop remained
-on Updating your data. Neither attempt proves the required final message or planted-data check.
+on Updating your data. Those earlier attempts did not prove the required final message or
+planted-data check; the corrected replay above does.
 
 For the new sharing replay, the interim identity-fixed server retained its disposable owner.
 The clean second VM installed the merged-source client. Off and a refused real elevation prompt
@@ -132,15 +156,17 @@ and backup-path regressions pass. Merged-source run `47158055140` passed its com
 build and installed package gate. Cancelled Mac jobs with no runner execution are rerun after
 their workflows finish; they are not classified as product failures. The corrected module-flush
 run `47185221193` passed all eight native Windows offline-bundle tests, installer creation and
-the installed package gate. Its fresh GUI replay is in progress.
+the installed package gate. Its fresh GUI replay passed the planted task, verified backup,
+failed-update final message and second-machine restore checks. The cross-platform module
+bundle comparison and macOS package workflow also pass on this product source.
 
 Main was merged with coordinator approval without rewriting history. Its `Updates::from_store`,
 update-check errors and Linux restore/setup behavior remain alongside this task's `for_server`
-selection and Windows app-map descriptions. Final read-only review remains pending.
+selection and Windows app-map descriptions. Read-only review results are tracked on the task.
 
 ## Not proven
 
-- A planted module item restored through first-run Restore on the second fresh VM.
-- The final failed-update message and retained planted data on the old cluster.
-- Completed GUI replay of the newest correction.
+- Service, sharing and uninstall repeated on the final module-flush build; their real GUI
+  results above use the explicitly identified earlier corrected builds.
+- The cosmetic 0.0.0 tray/backup label corrected to the installed package version.
 - Real signing, signed-release validation or the final signed Windows exit gate.
