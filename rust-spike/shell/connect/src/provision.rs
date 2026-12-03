@@ -237,39 +237,7 @@ fn prepare(store: &Store, install: &Path, folder: &Path) -> Result<(), Failure> 
         eprintln!("moss-app setup: network file: {e}");
         Failure::Other
     })?;
-    install_package_service(folder, port)
-}
-
-/// Finish the per-instance installer after its port is chosen, before the first server start.
-/// Development installs have no system package helper. Runtime sharing never calls it.
-fn install_package_service(folder: &Path, port: u16) -> Result<(), Failure> {
-    #[cfg(target_os = "linux")]
-    {
-        let helper = Path::new("/usr/libexec/moss-package-install");
-        if helper.is_file() {
-            let config = std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-                .ok_or(Failure::Other)?;
-            let status = std::process::Command::new("pkexec")
-                .arg(helper)
-                .arg("--instance")
-                .arg(folder)
-                .arg("--port")
-                .arg(port.to_string())
-                .arg("--config")
-                .arg(config)
-                .stdin(Stdio::null())
-                .status()
-                .map_err(|_| Failure::Other)?;
-            if !status.success() {
-                return Err(Failure::Other);
-            }
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (folder, port);
-    Ok(())
+    moss_app::package_service::install(folder, port).map_err(|_| Failure::Other)
 }
 
 #[cfg(test)]

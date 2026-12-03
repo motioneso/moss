@@ -108,6 +108,21 @@ pub struct Updates {
 }
 
 impl Updates {
+    /// Anchor a shared-program update in an existing local server, including a first-run restore.
+    pub fn from_store(
+        install: &Path,
+        store: &crate::store::Store,
+        servers: &crate::store::Servers,
+    ) -> Option<Self> {
+        store
+            .targets(servers)
+            .into_iter()
+            .find_map(|target| match target {
+                crate::store::Target::Local { folder, .. } => Self::new(install, &folder),
+                crate::store::Target::Remote(_) => None,
+            })
+    }
+
     /// An installed Moss keeps versions under a program folder. A copy run from a build
     /// folder has none, so no update is ever offered for it.
     pub fn new(install: &Path, instance: &Path) -> Option<Self> {
@@ -179,13 +194,13 @@ impl Updates {
     /// Asks the feed what it offers. Never stops or changes anything.
     pub fn check(&self) -> Value {
         let current = self.current();
-        let Some(config) = self.config() else {
-            return json!({"screen":"update-status","status":"none","current":current});
-        };
         let failed = |code: &str| {
             self.save_check(None, true);
             json!({"screen":"update-status","status":"error","current":current,
                    "code":code,"message":message(code)})
+        };
+        let Some(config) = self.config() else {
+            return failed("app_update_check_failed");
         };
         let Ok(plan) = self.plan(&config) else {
             return failed("app_update_check_failed");
@@ -363,8 +378,65 @@ mod tests {
     }
 
     #[test]
+    fn an_unconfigured_install_cannot_claim_it_is_current() {
+        let root = std::env::temp_dir().join(format!("moss-update-check-{}", uuid::Uuid::new_v4()));
+        let install = root.join("versions/7.0.0");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(root.join("current"), "7.0.0\n").unwrap();
+        let updates = Updates::new(&install, &root.join("instance")).unwrap();
+        for config in [None, Some("{}"), Some("not json")] {
+            if let Some(config) = config {
+                std::fs::write(root.join("update.json"), config).unwrap();
+            }
+            let checked = updates.check();
+            assert_eq!(checked["status"], "error");
+            assert_eq!(checked["code"], "app_update_check_failed");
+            assert_eq!(checked["message"], "Could not check for updates.");
+            assert_eq!(updates.version_row()["failed"], true);
+            assert_eq!(updates.current(), "7.0.0");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_build_folder_is_never_updatable() {
         assert!(Updates::new(Path::new("/x/target/debug"), Path::new("/y")).is_none());
         assert!(Updates::new(Path::new("/x/programs/versions/7.0.0"), Path::new("/y")).is_some());
+    }
+
+    #[test]
+    fn a_restored_local_server_is_the_update_plan_target() {
+        let root =
+            std::env::temp_dir().join(format!("moss-restored-update-{}", uuid::Uuid::new_v4()));
+        let install = root.join("programs/versions/7.0.0");
+        std::fs::create_dir_all(&install).unwrap();
+        let store = crate::store::Store::new(root.join("data"));
+        let restored = store.instance_folder("restored-proof");
+        std::fs::create_dir_all(&restored).unwrap();
+        std::fs::write(restored.join("network.json"), "{}").unwrap();
+        let servers = crate::store::Servers::default();
+        let updates = Updates::from_store(&install, &store, &servers).unwrap();
+        let plan = updates
+            .plan(&Config {
+                feed: "https://example.invalid/test".into(),
+                key_id: "fixture".into(),
+                public_key: "fixture-public-key".into(),
+                feed_ca: None,
+            })
+            .unwrap();
+        let plan: Value = serde_json::from_slice(&std::fs::read(plan).unwrap()).unwrap();
+        assert_eq!(plan["instance"], json!(restored));
+        std::fs::remove_file(restored.join("network.json")).unwrap();
+        let remote_only = crate::store::Servers {
+            last: Some("remote-proof".into()),
+            remotes: vec![crate::store::Remote {
+                id: "remote-proof".into(),
+                name: "Other computer".into(),
+                origin: "https://example.invalid".into(),
+                pin: String::new(),
+            }],
+        };
+        assert!(Updates::from_store(&install, &store, &remote_only).is_none());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

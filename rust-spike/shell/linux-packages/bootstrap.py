@@ -134,10 +134,52 @@ def user_remove(folder, mode='stop', *, offline=False):
     (folder / 'firewall.json').unlink(missing_ok=True)
 
 
+def stop_notifiers(root):
+    """Stop only this owner's headless notifier, with its process identity pinned."""
+    import select
+    import signal
+    for process in Path('/proc').iterdir():
+        if not process.name.isdecimal():
+            continue
+        descriptor = None
+        try:
+            descriptor = os.pidfd_open(int(process.name))
+            if process.stat().st_uid != os.getuid():
+                continue
+            executable = (process / 'exe').resolve(strict=True)
+            if executable.name != 'moss-app' or not executable.is_relative_to(root / 'versions'):
+                continue
+            # Read only the executable and two fixed role fields, never other arguments.
+            fields, field = [], bytearray()
+            with (process / 'cmdline').open('rb', buffering=0) as stream:
+                for _ in range(4096):
+                    byte = stream.read(1)
+                    if not byte:
+                        break
+                    if byte == b'\0':
+                        fields.append(bytes(field))
+                        field.clear()
+                        if len(fields) == 3:
+                            break
+                    else:
+                        field.extend(byte)
+            if fields[1:] != [b'notifier', b'run']:
+                continue
+            signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+            if not select.select([descriptor], [], [], 5)[0]:
+                raise RuntimeError('The Moss notifier did not stop; your data is retained')
+        except (ProcessLookupError, FileNotFoundError, PermissionError):
+            continue
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+
+
 def remove_programs():
     root = programs()
     if not root.exists():
         return
+    stop_notifiers(root.resolve())
     uninstaller = module('moss_program_uninstall', HERE / 'uninstall.py')
     if any(uninstaller.running_from(p, root.resolve()) for p in Path('/proc').iterdir() if p.name.isdecimal()):
         raise RuntimeError('Quit the Moss window before removing the package; your data is retained')

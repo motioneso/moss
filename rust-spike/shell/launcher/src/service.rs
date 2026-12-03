@@ -144,6 +144,9 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
         let mut command = Command::new(launcher);
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+        // A detached child inherits every inheritable handle, including a caller's output pipe,
+        // and would hold that pipe open for as long as the server runs.
+        stop_inheriting_std_handles();
         command
             .arg("service-run")
             .arg(folder)
@@ -153,6 +156,26 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
             .spawn()
             .map_err(|_| REMEDY)?;
         Ok(())
+    }
+}
+/// Marks this process's standard handles as not inheritable by child processes.
+#[cfg(windows)]
+pub(crate) fn stop_inheriting_std_handles() {
+    extern "system" {
+        fn GetStdHandle(which: u32) -> isize;
+        fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    // Standard input, output and error. Invalid or missing handles make the call fail harmlessly.
+    for which in [-10i32, -11, -12] {
+        // SAFETY: GetStdHandle only reads the process table, and SetHandleInformation rejects
+        // handles it does not own.
+        unsafe {
+            let handle = GetStdHandle(which as u32);
+            if handle != 0 && handle != -1 {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
     }
 }
 #[cfg(windows)]
@@ -368,8 +391,20 @@ impl Drop for DatabaseGuard<'_> {
     }
 }
 
+/// Asks the server to stop. A write the folder refuses is dropped, because the run loop asks
+/// again within 100 ms. An existing request is always replaced, since the server only deletes
+/// requests it can read and a stale or foreign one would otherwise block every later request.
+pub fn request_stop(folder: &Path, pid: u32) {
+    let _ = private_write(
+        &folder.join(moss_network::tls::STOP_FILE),
+        pid.to_string().as_bytes(),
+    );
+}
+
 /// Login action. The service, never the desktop app, brings the database back first.
 pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    stop_inheriting_std_handles();
     let folder = canonical(folder)?;
     let lock = service_lock(&folder)?;
     if !portability::file_lock::try_exclusive(&lock).map_err(|_| REMEDY)? {
@@ -420,10 +455,7 @@ pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
     let result = loop {
         if folder.join(STOPPED).exists() {
             if let Ok(running) = Running::read(&folder) {
-                private_write(
-                    &folder.join(moss_network::tls::STOP_FILE),
-                    running.pid.to_string().as_bytes(),
-                )?;
+                request_stop(&folder, running.pid);
             }
         }
         match child.try_wait() {

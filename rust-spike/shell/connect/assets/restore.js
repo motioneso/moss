@@ -71,22 +71,31 @@ function restoreScreen(s) {
   ];
 }
 
-function restoringScreen() {
+function restoringScreen(s) {
   return [
-    heading("Restoring your Moss"),
-    muted("Checking the backup and restoring to a new Moss on this computer…"),
+    heading(s.finishingSetup ? "Finishing setup" : "Restoring your Moss"),
+    muted(
+      s.finishingSetup
+        ? "Your computer may ask you to approve setup."
+        : "Checking the backup and restoring to a new Moss on this computer…"
+    ),
     el("p", { role: "status" }, "Keep Moss open until this finishes.")
   ];
 }
 
-function restoreDoneScreen() {
+function restoreDoneScreen(s) {
+  const pending = s.screen === "restore-setup";
   return [
-    heading("Your Moss is ready"),
-    muted("Your backup has been restored. Sign in with your existing Moss account."),
+    heading(pending ? "Your backup is restored" : "Your Moss is ready"),
+    pending
+      ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error)
+      : muted("Your backup has been restored. Sign in with your existing Moss account."),
     el(
       "div",
       { class: "connect-actions" },
-      button("Sign in", "primary", () => post({ do: "restore-open" }))
+      button(pending ? "Finish setup" : "Sign in", "primary", () =>
+        post({ do: pending ? "restore-finish" : "restore-open" })
+      )
     )
   ];
 }

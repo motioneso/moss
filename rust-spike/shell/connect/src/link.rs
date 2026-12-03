@@ -63,9 +63,15 @@ pub fn write_request(data: &Path, request: &Request) -> Result<(), String> {
 
 /// Reads and removes the waiting request, if any. A damaged or unsafe one is dropped.
 pub fn take_request(data: &Path) -> Option<Request> {
+    let request_path = data.join(REQUEST);
+    if !request_path.exists() {
+        return None;
+    }
     // Moving the file aside first means a newer request written meanwhile is never removed.
-    let path = data.join("open-request.taking");
-    std::fs::rename(data.join(REQUEST), &path).ok()?;
+    // On Windows the database helper keeps the data folder open without delete sharing, which
+    // refuses every rename inside it, so a refused move falls back to reading the file in place.
+    let aside = data.join("open-request.taking");
+    let path = if std::fs::rename(&request_path, &aside).is_ok() { aside } else { request_path };
     let bytes = private_read(&path);
     let age = std::fs::metadata(&path)
         .and_then(|m| m.modified())
@@ -133,6 +139,20 @@ mod tests {
         assert!(window_running(&dir));
         drop(first);
         assert!(!window_running(&dir));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn request_is_still_taken_when_the_folder_refuses_the_move_aside() {
+        let dir = folder();
+        // A non-empty folder under the aside name makes the rename fail, as Windows does while
+        // another process holds the data folder open without delete sharing.
+        std::fs::create_dir_all(dir.join("open-request.taking").join("blocker")).unwrap();
+        let ask = Request { server: Some("s1".into()), path: None };
+        write_request(&dir, &ask).unwrap();
+        assert_eq!(take_request(&dir), Some(ask));
+        assert!(!dir.join(REQUEST).exists());
+        assert_eq!(take_request(&dir), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
