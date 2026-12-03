@@ -73,7 +73,9 @@ these runtime checks. The count remained one after sharing and actual graphical 
 Removal left no Moss service definition, runtime assignment, permanent assignment or selected
 program; it retained both foreign SSH assignments and user data. This qualifies the native RPM
 cleanup after a failed update without replacing its installed helper. Fedora's graphical
-reinstall also reopened Tasks with both planted items intact.
+reinstall also reopened Tasks with both planted items intact. Its audit then reported one
+preloaded service definition with no runtime or permanent assignment and a reload count of
+two: exactly one new install-time reload, with both foreign SSH assignments still present.
 
 Neither VM's post-JS-457-merge first Tasks load after reboot is qualified yet. Earlier local
 combined-package first-load rehearsals below remain supporting evidence only.
