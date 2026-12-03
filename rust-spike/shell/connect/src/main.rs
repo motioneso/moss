@@ -17,6 +17,7 @@ mod restore_picker;
 use moss_app::docker_import::Flow as ImportFlow;
 use moss_app::restore::Flow as RestoreFlow;
 use moss_app::servers::row as server_row;
+use moss_app::view_visibility::set_visible as set_view_visible;
 use moss_app::{disk, updates};
 #[cfg(all(test, target_os = "linux"))]
 mod runtime_proof;
@@ -954,6 +955,18 @@ impl App {
                     });
                 }
             }
+            "restore-finish" if self.screen == "restore-setup" => {
+                if let Some(flow) = self.restore.clone() {
+                    self.show(json!({"screen":"restoring", "finishingSetup":true}));
+                    let turn = self.turn;
+                    let proxy = self.proxy.clone();
+                    self.runtime.spawn_blocking(move || {
+                        let state = flow.finish_setup();
+                        let _ = proxy
+                            .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
+                    });
+                }
+            }
             "restore-open" if self.screen == "restore-done" => {
                 if let Some(flow) = self.restore.take() {
                     self.choose(format!(
@@ -1431,9 +1444,9 @@ impl App {
             _ => None,
         };
         if let Some(server) = &self.server {
-            let _ = server.view.set_visible(false);
+            set_view_visible(&server.view, false);
         }
-        let _ = self.connect.set_visible(true);
+        set_view_visible(&self.connect, true);
         self.window.set_title("Moss");
         let _ = self
             .connect
@@ -1457,8 +1470,8 @@ impl App {
             return;
         }
         if let Some(server) = &self.server {
-            let _ = self.connect.set_visible(false);
-            let _ = server.view.set_visible(true);
+            set_view_visible(&self.connect, false);
+            set_view_visible(&server.view, true);
         }
     }
 

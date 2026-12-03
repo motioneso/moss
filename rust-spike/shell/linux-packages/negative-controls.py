@@ -83,6 +83,18 @@ def main():
     # after removing each guard in a disposable copy of the real helpers.
     source = (HERE / 'bootstrap.py').read_text()
     controls = [
+        ('notifier-role',
+         "            if fields[1:] != [b'notifier', b'run']:\n"
+         '                continue\n',
+         '',
+         'test_removal_stops_own_notifier_but_keeps_window_and_foreign_notifier',
+         'RuntimeError not raised'),
+        ('notifier-install-boundary',
+         "not executable.is_relative_to(root / 'versions')",
+         # Broaden only to the disposable test parent, never to real host processes.
+         'not executable.is_relative_to(root.parent)',
+         'test_removal_stops_own_notifier_but_keeps_window_and_foreign_notifier',
+         'A foreign installation notifier must keep running'),
         ('version-preflight',
          '    for version in versions:\n'
          '        uninstaller.uninstall(version, validate_only=True)\n',

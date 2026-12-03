@@ -156,9 +156,10 @@ These Linux-hosted contract checks do not establish Windows install or desktop b
 
 ## Not proven
 
-A healthy Today with real module data, verified backup and second-machine restore, failed-update
-rollback, and successful remote sign-in on the corrected network identity. The newest bundle and
-path fixes still need the installed replay. No real signing, signed-release validation or final
+A healthy Today with real module data, a planted item restored on the second machine, a completed
+failed-update message with retained planted data, and successful remote sign-in on the corrected
+network identity. Creating and verifying a backup and restoring the original account are proven
+below; these do not establish planted-item retention. The newest fixes still need installed replay. No real signing, signed-release validation or final
 Windows exit-gate pass is claimed.
 
 ### Sharing replay and network identity
@@ -267,4 +268,22 @@ The updater captured stderr through a pipe while restarting detached processes. 
 entry point now applies the launcher's existing standard-handle inheritance safeguard before
 starting any children. A Windows-only regression exercises a captured parent that exits while
 its child stays alive, with a guard-bypass control, and stops only that fixture child afterward.
-Windows regression and installed replay are pending.
+The initial PowerShell fixture exited too early to exercise capture. The corrected native
+test-executable fixture and its guard-bypass control passed on Windows in Actions run
+`47155800088`. Installed replay remains pending.
+
+## Integration with current main
+
+The coordinator approved merging main into this task branch without rewriting its history.
+Main's existing-local-server discovery remains available as `Updates::from_store`. The desktop's
+`for_server` first selects an existing open or last local server, then delegates to that discovery;
+it never targets a missing default instance. The regressions cover both restored-server paths,
+a different current local server, invalid and missing identifiers, and no existing local server.
+Main's update-check error reporting, Linux restored-instance setup, and related app-map text are
+retained alongside the Windows descriptions.
+
+After integration, **16 desktop library tests**, **8 launcher library tests**, **16 staging tests**,
+**41 Windows package contracts**, and **70 app-map/workflow checks** passed locally; the supplied
+package negative controls passed. One inherited display-dependent desktop test remained ignored.
+The native desktop binary also passed `cargo check`. This is local integration evidence; the
+merged Windows installer and its remaining GUI journeys still require the final run.

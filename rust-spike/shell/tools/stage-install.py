@@ -20,7 +20,8 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
           openssl: Path = Path("/usr/bin/openssl"),
           ca_bundle: Path = Path("/etc/ssl/certs/ca-certificates.crt"),
           desktop_runtime: bool = False, windows: bool = False,
-          windows_openssl: Path | None = None, windows_runtime: Path | None = None) -> None:
+          windows_openssl: Path | None = None, windows_runtime: Path | None = None,
+          updater: Path | None = None) -> None:
     repo = Path(__file__).resolve().parents[3]
     exe = ".exe" if windows else ""
     programs = ("moss-app", "moss-server", "moss-db", "moss-launcher")
@@ -40,6 +41,8 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
         # Windows has no execute bit, so the suffix is the whole check there.
         if not program.is_file() or not (windows or os.access(program, os.X_OK)):
             raise ValueError(f"Missing executable: {name}")
+    if updater is not None and (not updater.is_file() or not (windows or os.access(updater, os.X_OK))):
+        raise ValueError("Missing executable: moss-update")
     if windows:
         # The Windows bundle has no postgresql/ folder level and no core-dump guard module.
         needed = [f"bin/{name}.exe" for name in ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore")]
@@ -75,6 +78,8 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     try:
         for name in programs:
             shutil.copy2(dist / (name + exe), temporary / (name + exe))
+        if updater is not None:
+            shutil.copy2(updater, temporary / ("moss-update" + exe))
         shutil.copytree(dist / "web", temporary / "web")
         shutil.copytree(postgres, temporary / "postgres", symlinks=True)
         for file in (temporary / "postgres").rglob("*"):
@@ -159,12 +164,14 @@ def main() -> None:
                         help="x64 Microsoft.VC*.CRT folder of the Visual Studio redistributable runtime")
     parser.add_argument("--openssl", type=Path, default=Path("/usr/bin/openssl"))
     parser.add_argument("--ca-bundle", type=Path, default=Path("/etc/ssl/certs/ca-certificates.crt"))
+    parser.add_argument("--updater", type=Path, help="Include the built moss-update executable")
     args = parser.parse_args()
     stage(args.dist.resolve(), args.postgres.resolve(), args.out.resolve(),
           args.linux_server_runtime, args.openssl.resolve(), args.ca_bundle.resolve(),
-          args.linux_desktop_runtime, args.windows,
-          args.windows_openssl.resolve() if args.windows_openssl else None,
-          args.windows_runtime.resolve() if args.windows_runtime else None)
+          desktop_runtime=args.linux_desktop_runtime, windows=args.windows,
+          windows_openssl=args.windows_openssl.resolve() if args.windows_openssl else None,
+          windows_runtime=args.windows_runtime.resolve() if args.windows_runtime else None,
+          updater=args.updater.resolve() if args.updater else None)
     print("Staged unsigned Moss app, server, database supervisor, PostgreSQL and schema")
 
 

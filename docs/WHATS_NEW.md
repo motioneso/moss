@@ -29,6 +29,12 @@ Edge builds include the stable history below plus the user-facing changes alread
 the current edge image. This section is intentionally build-bundled so it never advertises a
 feature that is not present in the image you are running.
 
+### 2026-12-03
+
+#### Fixed
+
+- **More reliable Linux desktop setup and updates.** Restored servers can finish setup, update checks report missing settings, reopened windows show the right page, and removal keeps your data. [PR #4542](https://github.com/motioneso/moss/pull/4542)
+
 ### 2026-12-02
 
 #### Added

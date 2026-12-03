@@ -29,7 +29,8 @@ done
 rust-spike/shell/build.sh "$work/dist"
 cargo +1.95.0 build --locked --release --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --example instance-fixture
 cp "$CARGO_TARGET_DIR/release/examples/instance-fixture" "$work/out/instance-fixture"
-python3 rust-spike/shell/tools/stage-install.py --dist "$work/dist" --postgres "$pg_bundle" --out "$work/staged"
+cargo +1.95.0 build --locked --release --manifest-path rust-spike/update-switch/Cargo.toml
+python3 rust-spike/shell/tools/stage-install.py --updater "$CARGO_TARGET_DIR/release/moss-update" --dist "$work/dist" --postgres "$pg_bundle" --out "$work/staged"
 if [ "${MOSS_PACKAGE_DISTRO:?}" = fedora ]; then
   python3 rust-spike/shell/linux-packages/build.py --staged "$work/staged" --version 7.0.0 --format rpm --out "$work/out"
   rpm -qp --scripts "$work/out/"*.rpm
