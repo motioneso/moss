@@ -108,6 +108,25 @@ pub struct Updates {
 }
 
 impl Updates {
+    /// Updates follow the open local server, including a first-run restored instance.
+    /// With no open local server, use the last local choice, then the original default.
+    pub fn for_server(
+        install: &Path,
+        store: &crate::store::Store,
+        servers: &crate::store::Servers,
+        current: Option<&str>,
+    ) -> Option<Self> {
+        let instance = current
+            .into_iter()
+            .chain(servers.last.as_deref())
+            .find_map(|id| match store.find(servers, id) {
+                Some(crate::store::Target::Local { folder, .. }) => Some(folder),
+                _ => None,
+            })
+            .unwrap_or_else(|| store.instance_folder("default"));
+        Self::new(install, &instance)
+    }
+
     /// An installed Moss keeps versions under a program folder. A copy run from a build
     /// folder has none, so no update is ever offered for it.
     pub fn new(install: &Path, instance: &Path) -> Option<Self> {
@@ -319,6 +338,39 @@ impl Updates {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_server_update_plan_targets_the_restored_instance() {
+        let root =
+            std::env::temp_dir().join(format!("moss-update-target-{}", uuid::Uuid::new_v4()));
+        let install = root.join("programs/versions/7.0.0");
+        crate::store::private_dir(&root).unwrap();
+        std::fs::create_dir_all(&install).unwrap();
+        let store = crate::store::Store::new(root.join("data"));
+        let servers = crate::store::Servers {
+            last: Some("local:restored-fixture".into()),
+            remotes: Vec::new(),
+        };
+        let config = Config {
+            feed: "https://updates.example.invalid".into(),
+            key_id: "fixture".into(),
+            public_key: "public-key.txt".into(),
+            feed_ca: None,
+        };
+        for (current, expected) in [
+            (None, "restored-fixture"),
+            (Some("local:restored-fixture"), "restored-fixture"),
+            (Some("local:other"), "other"),
+            (Some("remote-fixture"), "restored-fixture"),
+            (Some("local:../outside"), "restored-fixture"),
+        ] {
+            let updater = Updates::for_server(&install, &store, &servers, current).unwrap();
+            let plan = updater.plan(&config).unwrap();
+            let value: Value = serde_json::from_slice(&private_read(&plan).unwrap()).unwrap();
+            assert_eq!(value["instance"], json!(store.instance_folder(expected)));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()

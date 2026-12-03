@@ -45,18 +45,18 @@ warning. The first corrected installation also has a complete recording and a sh
 
 ## Results
 
-| Check                                                           | Result                                                                                            |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Browser download, unsigned warning, per-user install            | Pass on both shipped-package VMs and the first corrected replay                                   |
-| This computer, owner, sign-in, Today                            | First corrected replay creates the owner and opens Today; real modules fail with catalog-view 503 |
-| Setup disk-encryption state                                     | First corrected replay reports Unknown                                                            |
-| Verified backup and first-run restore on a second fresh machine | Bundled replay creates a backup and marks it Verified; second-machine restore pending             |
-| Failing N+1 migration; old version and data retained            | Pending                                                                                           |
-| Real sign-out/sign-in and reboot logon task                     | Pass: one server starts with no desktop app                                                       |
-| Stop until Start                                                | Pass: remains stopped through sign-out/sign-in, then Start returns to Running                     |
-| Sharing refused/approved                                        | Pass: refused elevation keeps Off with an error; approved elevation shows On / Allowed            |
-| Second-machine access                                           | Fails with host_refused on the first corrected installer; identity fix awaits replay              |
-| Off and uninstall cleanup                                       | Pass: Moss-owned rule removed; unrelated rules remain; uninstall stops server and database        |
+| Check                                                           | Result                                                                                                                       |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Browser download, unsigned warning, per-user install            | Pass on both shipped-package VMs and the first corrected replay                                                              |
+| This computer, owner, sign-in, Today                            | First corrected replay creates the owner and opens Today; real modules fail with catalog-view 503                            |
+| Setup disk-encryption state                                     | First corrected replay reports Unknown                                                                                       |
+| Verified backup and first-run restore on a second fresh machine | Bundled replay marks the backup Verified; fresh second VM shows Your Moss is ready after Restore; planted-item check pending |
+| Failing N+1 migration; old version and data retained            | Pending                                                                                                                      |
+| Real sign-out/sign-in and reboot logon task                     | Pass: one server starts with no desktop app                                                                                  |
+| Stop until Start                                                | Pass: remains stopped through sign-out/sign-in, then Start returns to Running                                                |
+| Sharing refused/approved                                        | Pass: refused elevation keeps Off with an error; approved elevation shows On / Allowed                                       |
+| Second-machine access                                           | Fails with host_refused on the first corrected installer; identity fix awaits replay                                         |
+| Off and uninstall cleanup                                       | Pass: Moss-owned rule removed; unrelated rules remain; uninstall stops server and database                                   |
 
 The staged installer was downloaded through Edge on the reset first VM. Its uncommon-download
 warning was captured, including Defender SmartScreen's unknown-publisher message. After Keep
@@ -124,7 +124,8 @@ status probe succeeded with an ordinary drive path (exit 0), failed with its ver
 resolver used `absolute`, which preserves that prefix, although the Windows private-directory
 validator requires an ordinary drive path. The resolver now removes only a verbatim drive prefix,
 retaining the caller's path components for directory validation. A Windows regression checks
-canonical and ordinary spellings. The Windows path regression passed in Actions run `47113261197`; a successful GUI backup remains pending.
+canonical and ordinary spellings. The Windows path regression passed in Actions run `47113261197`;
+the later bundled replay successfully creates and verifies a backup, as recorded below.
 
 ## Real Windows logon checks on the first corrected installer
 
@@ -225,7 +226,29 @@ awaits a new Windows build and real GUI replay.
 
 Independently, **Back up now** created an archive through the actual Backups screen, and
 clicking **Verify** changed its row to **Verified**. This proves the backup path correction on
-the bundled installer. It does not prove a planted module item, second-machine restore or update
-rollback. A read-only check of the unchanged setup identity found two trusted origins, one
+the bundled installer. A read-only check of the unchanged setup identity found two trusted origins, one
 assigned private adapter address, and both adapter trust and certificate-name checks **false**.
 This is the installed before-control for the pending network identity fix.
+
+The first VM was then reset to its clean pre-Moss disk, firmware and TPM state and given
+8 GiB and four virtual CPUs. Edge downloaded the same bundled installer, the native per-user
+installation completed, and first-run **Restore a backup** selected the real verified archive.
+The recovery file moved privately between these disposable test machines, with all recording
+stopped before recovery input. Restore displayed **Your Moss is ready**. **Sign in** accepted the
+existing owner account and opened the same labelled sample Today view. The restored account
+is proven; a restored planted module item and update rollback remain unproven.
+
+## Restored-server update target
+
+On that restored VM, the native tray's **Check for updates** offered the real task-only signed
+test release, version 7.0.1. **Update now** immediately showed **Moss needs your help to finish the
+update.** with details `app_update_recovery_needed`. A read-only probe found that the generated
+update plan targeted a nonexistent `default` instance: no update journal was created, the active
+version remained 7.0.0, and the existing server and database were still running. This attempt did
+not reach the deliberately failing migration and is not a rollback pass.
+
+The desktop updater now selects the open local server, then the last local choice, with the
+original default as its fallback. A plan-generation regression reproduced `default` versus the
+expected restored instance before the fix and passed afterward, including a different open local
+server and an invalid traversal identifier. All **13 desktop library tests**, **41 Windows package
+contracts** and **70 app-map/workflow checks** passed locally. Installed replay remains pending.
