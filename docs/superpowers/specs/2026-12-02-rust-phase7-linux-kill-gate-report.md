@@ -15,13 +15,13 @@ This is the unsigned Linux run; macOS and Windows are separate tasks.
   [fixed Linux test release](https://github.com/motioneso/moss/releases/tag/rust-phase7-linux-fixed-js455-20261202),
   built from `1dd83539167210600fbfce435703d34c611909d8` by
   [run 46951257115](https://github.com/motioneso/moss/actions/runs/46951257115).
-  Both native builds and all four contract jobs passed; Fedora scripted lifecycle is running
-  and Ubuntu scripted lifecycle remains queued. These packages do not include JS-457.
+  Both native builds and all four contract jobs passed. Fedora scripted lifecycle passed;
+  Ubuntu scripted lifecycle is running. These packages do not include JS-457.
 - DEB SHA-256: `97c3175696c4e1d2db0cca83eb6fa1169a96af2b1744cd04fe75870d6cd67d50`.
 - RPM SHA-256: `8045e3f1ab4f40b48115952e050f263c934b1c07230d30306bd315789553114c`.
 - Screenshots and real short recordings are under `/mnt/unity-nvme/scratch/js-part18/`.
-  The single recipe proof is **Rust phase 7 part 18 (Linux half): kill gate runs on fresh Ubuntu
-  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 26.
+  The single recipe proof is **Rust phase 7 part 18 (Linux): fresh-machine kill gate on Ubuntu
+  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 27.
   Credentials and recovery words are excluded from published proof and this repository.
 
 ## Current native results
@@ -130,8 +130,8 @@ VMs, with no Try again. A repeat needing that button remains a product failure.
 
 Refreshed in this work: 16 staged-install tests, 29 native-package tests, 15 package negative
 controls, 22 app-map tests and 47 workflow-deadline tests passed. Report formatting and
-`git diff --check` passed. Earlier focused desktop library and real GTK display regressions
-passed; the current desktop update-test refresh is still running.
+`git diff --check` passed. The refreshed desktop library passed 13 tests (one display test
+ignored); the explicit real GTK display run then passed that remaining regression.
 
 Safe focused commands, from the task checkout of `~/Jarv1s`:
 
@@ -140,7 +140,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/tools
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/linux-packages -p test_packages.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 rust-spike/shell/linux-packages/negative-controls.py
 pnpm exec vitest run tests/unit/app-map-integrity.test.ts tests/unit/ci-phase-deadlines.test.ts
-RUSTUP_HOME="$HOME/.rustup" CARGO_TARGET_DIR="/media/$USER/Downloads/unity-scratch/js-part18/cargo-target" cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app -j 1 updates::tests -- --test-threads=1
+RUSTUP_HOME="$HOME/.rustup" CARGO_TARGET_DIR="/media/$USER/Downloads/unity-scratch/js-part18/cargo-target" cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app -j 1 --lib -- --test-threads=1
 RUSTUP_HOME="$HOME/.rustup" CARGO_TARGET_DIR="/media/$USER/Downloads/unity-scratch/js-part18/cargo-target" xvfb-run -a cargo +1.95.0 test --manifest-path rust-spike/shell/connect/Cargo.toml --lib view_visibility::tests::parent_reveal_preserves_the_selected_view -j 1 -- --ignored --test-threads=1
 ```
 
