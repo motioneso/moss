@@ -23,7 +23,7 @@ This is the unsigned Linux run; macOS and Windows are separate tasks.
 - RPM SHA-256: `8045e3f1ab4f40b48115952e050f263c934b1c07230d30306bd315789553114c`.
 - Screenshots and real short recordings are under `/mnt/unity-nvme/scratch/js-part18/`.
   The single recipe proof is **Rust phase 7 part 18 (Linux): fresh-machine kill gate on Ubuntu
-  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 30.
+  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 31.
   Credentials and recovery words are excluded from published proof and this repository.
 
 ## Current native results
@@ -168,8 +168,8 @@ removal repair. Final read-only review of `6c6ba4f4b` found one major documentat
 the update map promised a successful feed check on every path, but a manual tray check without
 an eligible local server still reports up to date without checking. The map now limits that
 promise to an installed program with an existing local server. Runtime bytes are unchanged.
-Both allowed review rounds are used; the corrected commit requires another authorized review
-before ready.
+The coordinator authorized a third review round for the corrected final commit. The review
+result is recorded on the task against that commit before ready.
 
 Minor review limits remain: quitting after refused restored-computer setup loses that window's
 Finish setup retry, and graphical reinstall does not recover that pending preparation. The real
