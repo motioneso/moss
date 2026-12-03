@@ -436,7 +436,11 @@ pub(crate) fn sync_tree(path: &std::path::Path) -> Result<()> {
         if kind.is_dir() {
             sync_tree(&entry.path())?;
         } else {
-            std::fs::File::open(entry.path())?.sync_all()?;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(cfg!(windows))
+                .open(entry.path())?
+                .sync_all()?;
         }
     }
     sync_directory(path)

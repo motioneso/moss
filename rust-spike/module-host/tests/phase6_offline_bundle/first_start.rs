@@ -77,6 +77,19 @@ fn first_start_resumes_then_restarts_and_app_updates_leave_the_catalog_alone() {
         )
         .unwrap();
     let revision = state.load().unwrap().revision;
+    // Reopen the installed, read-only packages with a new host, as the desktop
+    // does after restarting. User data and catalog choices must survive.
+    drop(installer);
+    let installer = Installer::new(
+        data.path(),
+        state.clone(),
+        Arc::new(FileLifecycle::new(data.path(), BTreeSet::from([actor])).unwrap()),
+        Host::new(Limits::default()).unwrap(),
+        Arc::new(LocalPorts::new(data.path()).unwrap()),
+        "0.1.0".parse().unwrap(),
+        LegacyInventory::default(),
+    )
+    .unwrap();
     bundle.bootstrap_once(&installer, &access).unwrap();
     // A different release's bundle must not replace or reinstall anything, even offline.
     Bundle {

@@ -499,6 +499,10 @@ impl Installer {
             }
             dir.write(parts.last().expect("file"), bytes)?;
         }
+        // Windows FlushFileBuffers needs a writable handle. Flush the private
+        // staging files before publishing them with the read-only attribute.
+        #[cfg(windows)]
+        crate::recovery::sync_tree(staging.path())?;
         let destination = self
             .root
             .subdir("installed")?
@@ -530,6 +534,7 @@ impl Installer {
             std::fs::rename(staging.path(), &final_path)?;
         }
         make_readonly(&final_path)?;
+        #[cfg(not(windows))]
         crate::recovery::sync_tree(&final_path)?;
         #[cfg(unix)]
         {

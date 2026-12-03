@@ -311,5 +311,30 @@ Tasks, planted-item backup or planted-item restore pass is claimed for this inst
 
 The merged-source Windows workflow `47158055140` has passed the assigned-network setup identity,
 canonical database-path, restored-server update-target and captured-updater regression steps.
-Its installer build and final GUI replay remain pending. Cancelled Mac jobs that never obtained
-a runner are being rerun after their workflows finish; they are not recorded as product failures.
+Its installer build and installed package gate passed; its GUI replay is still pending. Cancelled
+Mac jobs that never obtained a runner were rerun after their workflows finished; they are not
+recorded as product failures.
+
+## Windows module file flush boundary
+
+A separate process-level capture of the interim installer reached the exact bootstrap error
+`Module startup failed: Access is denied. (os error 5)`. No catalog activation row had committed.
+This capture classifies the startup error; it does not count as a healthy GUI run.
+
+The module lifecycle flush opened each file for reading before calling `sync_all`. A native
+Windows `FlushFileBuffers` control on a disposable public file failed with OS code **5** for
+a read-only handle and succeeded with OS code **0** for a read/write handle. The installer also
+made published files read-only before flushing them, so changing the handle alone is insufficient.
+
+Windows module installation now flushes the writable staging tree with read/write handles, then
+publishes the files and marks them read-only. Snapshot flushes use the same Windows handle
+correction. Other operating systems retain their previous flush order and access mode. The
+first-start bundle regression now reopens a new host before checking retained user data and
+catalog choices; the Windows package workflow runs the offline bundle suite natively after
+building the release programs.
+
+Local checks passed: **8 offline-bundle tests**, including fresh activation, updates and a real
+host reopen with retained data, and **1 lifecycle recovery test**. The **70 app-map/workflow
+checks**, **41 Windows package contracts**, supplied package negative controls, changed-file
+Rust formatting and Prettier checks also passed. The native Windows bundle regression and a
+corrected installed GUI replay remain pending.
