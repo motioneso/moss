@@ -75,6 +75,15 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
+### JS-455: one additional final review
+
+Both allowed Claude review rounds are used. Round two found an overbroad update-check map
+promise; the correction is committed and the app-map checks pass. The final corrected commit
+has no review, so the task cannot be marked ready under its brief.
+
+Options: authorize one additional read-only Claude review (recommended), or leave the task for
+manual review. Both VMs are shut down; the proof and results are preserved on PR #4542.
+
 ### JS-441: updating every local instance — resolved 2026-11-28
 
 Ben chose option 1: update every server properly. When the shared program version changes,
