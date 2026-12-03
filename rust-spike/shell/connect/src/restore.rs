@@ -44,6 +44,24 @@ impl Flow {
         state["error"] = json!(error.reason());
         state
     }
+    /// The archive is already published. A refused installer must retain it for retry,
+    /// rather than re-run restore into a now-nonempty destination or start it unprepared.
+    pub fn finish_setup(&self) -> Value {
+        self.finish_setup_with(crate::package_service::install)
+    }
+    fn finish_setup_with(&self, install: impl FnOnce(&Path, u16) -> Result<(), String>) -> Value {
+        let mut state = json!({"screen": "restore-done", "destination": self.destination,
+            "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy())});
+        if Config::read(&self.destination.join("network.json"))
+            .and_then(|config| install(&self.destination, config.listen.port()))
+            .is_err()
+        {
+            state["screen"] = json!("restore-setup");
+            state["code"] = json!("app_restore_setup");
+            state["error"] = json!("Your backup is restored, but this computer's setup did not finish. Choose Finish setup and approve the computer's request to try again.");
+        }
+        state
+    }
     pub fn run(&self, words: &[String], event: impl Fn(&str)) -> Value {
         let Some(path) = self.selected.as_ref() else {
             return self.problem(Failure::Damaged);
@@ -78,9 +96,12 @@ impl Flow {
             },
             event,
         ) {
-            Ok(report) => json!({"screen": "restore-done", "destination": self.destination,
-                "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy()),
-                "files": report.files, "rows": report.rows}),
+            Ok(report) => {
+                let mut state = self.finish_setup();
+                state["files"] = json!(report.files);
+                state["rows"] = json!(report.rows);
+                state
+            }
             Err(error) => self.problem(error),
         }
     }
@@ -160,6 +181,56 @@ fn rebase_module_paths(value: &mut Value, credentials: &Path, new: &Path) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_restore_prepares_its_own_port_and_can_retry_refused_setup() {
+        let root = std::env::temp_dir().join(format!("restore-setup-{}", uuid::Uuid::new_v4()));
+        let flow = Flow::new(&root, &root.join("programs"));
+        std::fs::create_dir_all(&flow.destination).unwrap();
+        Config {
+            listen: ([0, 0, 0, 0], 7421).into(),
+            origins: vec!["https://localhost:7421".into()],
+            sharing: false,
+            certificate: flow.destination.join("certificate.pem"),
+            private_key: flow.destination.join("key.pem"),
+            credentials: flow.destination.join("key-bundle.json"),
+        }
+        .write(&flow.destination.join("network.json"))
+        .unwrap();
+        let planted = flow.destination.join("retained-data");
+        std::fs::write(&planted, "planted restore data").unwrap();
+        let mut called = false;
+        let denied = flow.finish_setup_with(|folder, port| {
+            called = true;
+            assert_eq!(folder, flow.destination);
+            assert_eq!(port, 7421);
+            assert!(folder.join("network.json").is_file());
+            Err("authorization refused".into())
+        });
+        assert!(
+            called,
+            "restore must prepare the published instance before first start"
+        );
+        assert_eq!(denied["screen"], "restore-setup");
+        assert_eq!(denied["code"], "app_restore_setup");
+        assert_eq!(
+            std::fs::read_to_string(&planted).unwrap(),
+            "planted restore data"
+        );
+        let ready = flow.finish_setup_with(|folder, port| {
+            assert_eq!(folder, flow.destination);
+            assert_eq!(port, 7421);
+            Ok(())
+        });
+        assert_eq!(ready["screen"], "restore-done");
+        assert!(ready.get("error").is_none());
+        assert!(
+            !Config::read(&flow.destination.join("network.json"))
+                .unwrap()
+                .sharing
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn windows_and_unix_paths_only_rebase_known_module_path_fields() {

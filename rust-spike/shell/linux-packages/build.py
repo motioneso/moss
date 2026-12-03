@@ -48,7 +48,7 @@ def validate(staged):
     manifest = json.loads((staged / 'install-manifest.json').read_text())
     if manifest.get('format') != 1 or not isinstance(manifest.get('files'), dict):
         raise ValueError('Expected a staged install manifest')
-    for name in ('moss-app', 'moss-server', 'moss-db', 'moss-launcher'):
+    for name in ('moss-app', 'moss-server', 'moss-db', 'moss-launcher', 'moss-update'):
         if name not in manifest['files'] or not (staged / name).is_file():
             raise ValueError(f'Missing staged program: {name}')
     if (staged / 'runtime').exists():
