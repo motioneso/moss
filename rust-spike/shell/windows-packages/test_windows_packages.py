@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
 import struct
 import sys
 from pathlib import Path
@@ -234,22 +235,66 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertIn('Name: "{app}\\instances.lock"', section)
 
     def test_gate_run_returns_when_the_program_exits_even_if_a_child_keeps_its_output_open(self):
-        import subprocess
+        import os
+        import signal
         import time
         import types
         sys.modules.setdefault("winreg", types.ModuleType("winreg"))
         spec = importlib.util.spec_from_file_location("moss_gate", HERE / "phase7_windows_package.py")
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
-        child = ("import subprocess, sys; "
-                 "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); print('started')")
-        began = time.monotonic()
-        code, output = gate.run([sys.executable, "-c", child], dict(__import__("os").environ), 60)
-        self.assertLess(time.monotonic() - began, 15)
-        self.assertEqual(code, 0)
-        self.assertIn("started", output)
-        code, _ = gate.run([sys.executable, "-c", "import sys; sys.exit(3)"], dict(__import__("os").environ), 60)
-        self.assertEqual(code, 3)
+        scratch = Path(tempfile.mkdtemp(prefix="moss-gate-run-"))
+        pid_file = scratch / "child.pid"
+        # The long-lived child records its pid and runs from outside the source tree, so nothing
+        # it holds can block removing the tree this test runs from.
+        child = ("import os, subprocess, sys; "
+                 f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], cwd={str(scratch)!r}); "
+                 f"open({str(pid_file)!r}, 'w').write(str(p.pid)); print('started')")
+        here = os.getcwd()
+        os.chdir(scratch)
+        try:
+            began = time.monotonic()
+            code, output = gate.run([sys.executable, "-c", child], dict(os.environ), 60)
+            self.assertLess(time.monotonic() - began, 15)
+            self.assertEqual(code, 0)
+            self.assertIn("started", output)
+            code, _ = gate.run([sys.executable, "-c", "import sys; sys.exit(3)"], dict(os.environ), 60)
+            self.assertEqual(code, 3)
+        finally:
+            os.chdir(here)
+            if pid_file.exists():
+                pid = int(pid_file.read_text())
+                if os.name == "nt":
+                    import subprocess
+                    subprocess.run(["taskkill.exe", "/PID", str(pid), "/T", "/F"], capture_output=True)
+                else:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                # Wait until the child is gone so it holds nothing when the scratch folder goes.
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline and self.process_alive(pid):
+                    time.sleep(0.1)
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    @staticmethod
+    def process_alive(pid):
+        import os
+        if os.name == "nt":
+            import ctypes
+            handle = ctypes.windll.kernel32.OpenProcess(0x1000, 0, pid)
+            if not handle:
+                return False
+            code = ctypes.c_ulong()
+            ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return code.value == 259
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
 
     def test_path_budget_for_a_sixty_character_user_path(self):
         payload = self.payload()
