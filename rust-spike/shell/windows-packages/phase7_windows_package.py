@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 import winreg
 
@@ -68,18 +69,30 @@ def sixty_character_home(scratch: Path) -> Path:
 
 
 def run(args, env, timeout, log_name=None, evidence=None):
-    """Run a program to completion. A hang is a failure, and the process tree is killed."""
-    process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, errors="replace")
+    """Run a program to completion. A hang is a failure, and the process tree is killed.
+
+    Output goes to a file, never a pipe. A program that starts a long-lived child (the server)
+    hands that child its output handle, and a pipe reader would wait for the child to exit.
+    """
+    with tempfile.NamedTemporaryFile("wb", delete=False, suffix=".out") as sink:
+        sink_path = Path(sink.name)
+        process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=sink,
+                                   stderr=subprocess.STDOUT)
+        try:
+            process.wait(timeout=timeout)
+            code = process.returncode
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill.exe", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+            process.wait(timeout=60)
+            code = None
+    output = sink_path.read_bytes().decode("utf-8", errors="replace")
     try:
-        output, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        subprocess.run(["taskkill.exe", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
-        output, _ = process.communicate()
-        return None, output
-    if evidence and log_name:
-        (evidence / log_name).write_text(output or "")
-    return process.returncode, output
+        sink_path.unlink()
+    except OSError:
+        pass
+    if code is not None and evidence and log_name:
+        (evidence / log_name).write_text(output)
+    return code, output
 
 
 def processes_under(folder: Path):

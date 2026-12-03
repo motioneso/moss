@@ -223,6 +223,34 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertNotIn("HKLM", text)
         self.assertIn("unins*", text)
 
+    def test_cleanup_script_matches_paths_the_launcher_registers_in_extended_form(self):
+        text = (HERE / "uninstall-cleanup.ps1").read_text(encoding="utf-8")
+        self.assertEqual(text.count(".Replace('\\\\?\\', '')"), 2)
+
+    def test_uninstall_removes_the_instance_registry_beside_the_programs(self):
+        text = BUILD.script(self.payload(), self.root / "out", "7.0.0")
+        section = text.split("[UninstallDelete]")[1].split("[Code]")[0]
+        self.assertIn('Name: "{app}\\instances"', section)
+        self.assertIn('Name: "{app}\\instances.lock"', section)
+
+    def test_gate_run_returns_when_the_program_exits_even_if_a_child_keeps_its_output_open(self):
+        import subprocess
+        import time
+        import types
+        sys.modules.setdefault("winreg", types.ModuleType("winreg"))
+        spec = importlib.util.spec_from_file_location("moss_gate", HERE / "phase7_windows_package.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        child = ("import subprocess, sys; "
+                 "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); print('started')")
+        began = time.monotonic()
+        code, output = gate.run([sys.executable, "-c", child], dict(__import__("os").environ), 60)
+        self.assertLess(time.monotonic() - began, 15)
+        self.assertEqual(code, 0)
+        self.assertIn("started", output)
+        code, _ = gate.run([sys.executable, "-c", "import sys; sys.exit(3)"], dict(__import__("os").environ), 60)
+        self.assertEqual(code, 3)
+
     def test_path_budget_for_a_sixty_character_user_path(self):
         payload = self.payload()
         longest = BUILD.check_path_budget(payload)

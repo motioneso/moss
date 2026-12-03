@@ -42,6 +42,8 @@ Filename: "{app}\moss-launcher.exe"; Parameters: "moss-app"; Description: "Open 
 Type: filesandordirs; Name: "{app}\versions"
 Type: filesandordirs; Name: "{app}\.version-*"
 Type: files; Name: "{app}\current"
+Type: filesandordirs; Name: "{app}\instances"
+Type: files; Name: "{app}\instances.lock"
 Type: files; Name: "{app}\update-pending.json"
 Type: files; Name: "{app}\package.json"
 Type: files; Name: "{app}\uninstall-cleanup.ps1"

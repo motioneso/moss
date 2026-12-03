@@ -7,7 +7,8 @@ $prefix = $AppDir.TrimEnd('\') + '\'
 
 # Logon tasks that start a Moss server from this install.
 Get-ScheduledTask | Where-Object { $_.TaskName -like 'moss-server-*' } | ForEach-Object {
-    $mine = @($_.Actions | Where-Object { $_.Execute -and $_.Execute.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
+    # The launcher registers its own path in the extended form (\\?\C:\...), so compare without that prefix.
+    $mine = @($_.Actions | Where-Object { $_.Execute -and $_.Execute.Replace('\\?\', '').StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
     if ($mine.Count -gt 0) { Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false }
 }
 
@@ -16,7 +17,7 @@ $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $key = Get-Item $run
 if ($key) {
     foreach ($name in $key.GetValueNames()) {
-        if ($name -like 'Moss-*' -and ([string]$key.GetValue($name)).IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        if ($name -like 'Moss-*' -and ([string]$key.GetValue($name)).Replace('\\?\', '').IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
             Remove-ItemProperty -Path $run -Name $name
         }
     }
