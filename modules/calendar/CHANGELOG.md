@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.34.1
+
+- Required modules are installed automatically after owner setup on a fresh native installation.
+
 ## 0.34.0
 
 - Keep saved placements when refreshing after an interrupted review write; Calendar calls use the host-supported thirty-second call budget so multi-block reviews can finish.

@@ -4,7 +4,7 @@
   "name": "People & Context",
   "description": "People settings and legacy data component. Installed application and device qualification remain open.",
   "publisher": "Moss",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -86,9 +86,7 @@
     "getPerson": "0.1.0",
     "listEmailIdentityValues": "0.1.0"
   },
-  "requires": {
-    "person-providers": ">=1.0.0, <2.0.0"
-  },
+  "requires": {},
   "navigation": [],
   "settings": [
     {
@@ -300,5 +298,10 @@
       "path": "/people/notes-directories",
       "signIn": true
     }
-  ]
+  ],
+  "lifecycle": {
+    "required": true,
+    "bundled": true,
+    "removable": false
+  }
 }

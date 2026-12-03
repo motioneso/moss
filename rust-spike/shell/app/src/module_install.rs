@@ -14,6 +14,15 @@ use std::path::PathBuf;
 /// Environment variable carrying the elevated database URL for one install run.
 pub const INSTALL_URL_VARIABLE: &str = "MOSS_INSTALL_DATABASE_URL";
 
+/// Preserve the stored settings (including stripped custody fields) while recording the owner.
+/// The caller holds the instance installer lock.
+pub(crate) fn record_owner(file: &std::path::Path, owner: uuid::Uuid) -> Result<()> {
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&private_read(file).map_err(anyhow::Error::msg)?)?;
+    stored["admin_user_id"] = serde_json::json!(owner);
+    private_write(file, stored.to_string().as_bytes()).map_err(anyhow::Error::msg)
+}
+
 const USAGE: &str = "usage: moss-server install-module --instance DIR --registry-id ID \
 (--registry-folder DIR | --registry-url URL) --root-key KEY --first-party-key KEY \
 [--approve [--version V]| --list | --plan] [MODULE...]
@@ -369,10 +378,7 @@ fn run_selected(
     }
     let owner = runtime.block_on(prepare_database(&settings.migrations_url))?;
     // Record the owner so the server's host can open. The server may already be waiting.
-    let mut stored: serde_json::Value =
-        serde_json::from_slice(&private_read(&file).map_err(anyhow::Error::msg)?)?;
-    stored["admin_user_id"] = serde_json::json!(owner);
-    private_write(&file, stored.to_string().as_bytes()).map_err(anyhow::Error::msg)?;
+    record_owner(&file, owner)?;
     let mut settings = modules::read_settings(&file)?;
     if let Ok(url) = std::env::var(INSTALL_URL_VARIABLE) {
         settings.migrations_url = url;

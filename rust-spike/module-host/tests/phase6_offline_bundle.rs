@@ -275,6 +275,8 @@ fn optional_finance_and_meals_are_cached_without_activation() {
 
 #[path = "phase6_offline_bundle/published.rs"]
 mod published;
+#[path = "phase6_offline_bundle/first_start.rs"]
+mod first_start;
 #[test]
 fn expired_bundle_then_online_updates_obey_quiet_time_pin_and_added_access_rules() {
     use moss_module_host::registry::{Catalog, SeenRegistry, Source};

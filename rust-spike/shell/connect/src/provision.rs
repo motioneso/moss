@@ -319,7 +319,7 @@ fn run_credentials(install: &Path, folder: &Path) -> Result<(String, String), Fa
         "auth_secret": auth_secret,
         "connector_key": connector_key,
     });
-    // No admin account exists yet. The installer records it when the first module goes in.
+    // No admin exists yet. The server records the owner after signup and installs its bundle.
     let modules = serde_json::json!({
         "data": folder.join("modules"),
         "migrations_url": migrations_url,
