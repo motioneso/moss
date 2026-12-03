@@ -55,7 +55,7 @@ warning. The first corrected installation also has a complete recording and a sh
 | Real sign-out/sign-in and reboot logon task                     | Pass: one server starts with no desktop app                                                                                  |
 | Stop until Start                                                | Pass: remains stopped through sign-out/sign-in, then Start returns to Running                                                |
 | Sharing refused/approved                                        | Pass: refused elevation keeps Off with an error; approved elevation shows On / Allowed                                       |
-| Second-machine access                                           | Fails with host_refused on the first corrected installer; identity fix awaits replay                                         |
+| Second-machine access                                           | Pass on identity-fixed interim server: fingerprint confirmation and owner sign-in reach Today; Off cuts access               |
 | Off and uninstall cleanup                                       | Pass: Moss-owned rule removed; unrelated rules remain; uninstall stops server and database                                   |
 
 The staged installer was downloaded through Edge on the reset first VM. Its uncommon-download
@@ -338,3 +338,30 @@ host reopen with retained data, and **1 lifecycle recovery test**. The **70 app-
 checks**, **41 Windows package contracts**, supplied package negative controls, changed-file
 Rust formatting and Prettier checks also passed. The native Windows bundle regression and a
 corrected installed GUI replay remain pending.
+
+## Two-VM sharing replay after the identity fix
+
+The interim `89b667c29` server retained its disposable owner; a second VM was reset to its clean
+pre-Moss snapshot and installed the merged-source `760a18de1` client through Edge and the native
+per-user installer. Both packages predate the module file-flush correction.
+
+With Sharing **Off**, the client’s actual **Another computer** connection reported
+**Moss isn’t answering at this address**. Refusing the source VM’s real Windows elevation prompt
+kept Sharing Off and displayed **The firewall did not allow Moss. Try again.** The client still
+could not connect. Retrying and approving the prompt changed the source to **On / Allowed**.
+The client then displayed **Does this match?**; its complete certificate fingerprint matched
+the source’s Sharing screen. Clicking **It matches** and signing in with the existing disposable
+owner reached Today. Today remained labelled sample content because this interim server still
+has the separately diagnosed module startup failure.
+
+Turning Sharing Off through the real GUI and approving its Windows prompt changed the switch
+to Off. On the client, **Switch server → Open** then reported **Moss isn’t answering at this
+address**. This establishes remote sign-in while enabled and denied access after disabling;
+it does not establish healthy module data. The separate read-only firewall metadata fixture
+failed during this replay, so no new rule-count result is claimed. The earlier recorded Off and
+uninstall cleanup result remains separate.
+
+Three short recordings cover the clean client installation, refused elevation and certificate
+confirmation. All recording stopped before password input. Cropped screenshots show the refusal,
+On / Allowed, matching fingerprints, remote Today and the final Off/access-refused pair without
+private network addresses. Both VMs were sent a normal Windows shutdown after this active check.
