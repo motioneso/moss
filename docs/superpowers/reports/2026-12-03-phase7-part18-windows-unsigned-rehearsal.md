@@ -31,26 +31,29 @@ created a separate local test account verified to belong only to the standard Us
 signed into that account. After a graceful shutdown, its clean pre-Moss disk snapshot was saved
 with matching UEFI and TPM state. The VM was reset to that snapshot for the first run. The second
 independent installation also completed setup and standard-user sign-in; its clean snapshot was
-saved with matching UEFI and TPM state, and that VM is stopped until needed. Disposable test
+saved with matching UEFI and TPM state. Both VMs were reset from their clean baselines for the
+shipped-package runs and are now stopped. Future corrected-package replays use 8 GiB per VM,
+within the approved limit. Disposable test
 credentials stay in private scratch storage.
 
 The prepared guest configuration uses a private emulated Ethernet hub with a shared outbound
 network connection for the second-machine checks; guest connectivity remains to be verified.
 Host staging commands are preparation; Moss's acceptance steps use the
-guest's graphical console. The first installer recording and screenshots are saved; the remaining
-journeys and second-machine acceptance checks are pending.
+guest's graphical console. Installation screenshots from both VMs are saved. The first VM has a completed installer
+recording; the second recording covers the browser warning only. Remaining journeys and the
+second-machine acceptance checks are pending.
 
 ## Results
 
-| Check                                                                                | Result                 |
-| ------------------------------------------------------------------------------------ | ---------------------- |
-| Browser download, unsigned warning, per-user install                                 | Pass                   |
-| This computer, owner, sign-in, Today                                                 | Fail at database setup |
-| Setup disk-encryption state                                                          | Not run                |
-| Verified backup; first-run restore on a second fresh machine; planted item           | Not run                |
-| Deliberately failing N+1 migration; old version and data retained                    | Not run                |
-| Real sign-out/sign-in and reboot logon task; Stop until Start                        | Not run                |
-| Sharing elevation approved/refused; second-machine access; off and uninstall cleanup | Not run                |
+| Check                                                                                | Result                                                                                         |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Browser download, unsigned warning, per-user install                                 | Pass on both VMs                                                                               |
+| This computer, owner, sign-in, Today                                                 | First VM fails at database setup; second reaches OS reauthentication; owner and Today unproven |
+| Setup disk-encryption state                                                          | Not run                                                                                        |
+| Verified backup; first-run restore on a second fresh machine; planted item           | Not run                                                                                        |
+| Deliberately failing N+1 migration; old version and data retained                    | Not run                                                                                        |
+| Real sign-out/sign-in and reboot logon task; Stop until Start                        | Not run                                                                                        |
+| Sharing elevation approved/refused; second-machine access; off and uninstall cleanup | Not run                                                                                        |
 
 The staged installer was downloaded through Edge on the reset first VM. Its uncommon-download
 warning was captured, including Defender SmartScreen's unknown-publisher message. After Keep
@@ -65,6 +68,15 @@ is in the server’s folder.** The database log nevertheless recorded a `ready` 
 106,536 ms, startup 7,380 ms and migrations 136,761 ms, totaling 250,677 ms. The launcher’s
 180-second readiness ceiling expired first, then cleanup requested that the database stop.
 This run has not reached the owner, recovery key or disk-encryption screen.
+
+A separate clean run on the second VM did not reproduce that timeout. Its real database log
+reported initialization 21,528 ms, startup 411 ms and migrations 9,890 ms: 31,829 ms total.
+The same shipped installer completed through the GUI. A metadata-only check found
+`installedUpdater: false`. The native Windows password prompt initially appeared behind Moss;
+it was brought forward, and the disposable account password was entered privately. Further
+accessibility diagnostics did not establish a usable next screen. No recovery export or
+confirmation, owner account, Today, or disk-encryption result is claimed from that run.
+The differing startup timings are observations from these runs, not a performance comparison.
 
 The first database creation now has a ten-minute ceiling; ordinary database restarts retain their
 three-minute ceiling. Error events and child exit still fail immediately. A regression covering the
@@ -86,7 +98,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/windo
 PYTHONDONTWRITEBYTECODE=1 python3 rust-spike/shell/windows-packages/negative-controls.py
 ```
 
-Both commands exited **0**: 38 contract tests passed; all supplied guard-removal controls passed.
+Both commands exited **0**: 40 contract tests passed; all supplied guard-removal controls passed.
 These Linux-hosted contract checks do not establish Windows install or desktop behavior.
 
 ## Not proven
