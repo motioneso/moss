@@ -15,13 +15,13 @@ This is the unsigned Linux run; macOS and Windows are separate tasks.
   [fixed Linux test release](https://github.com/motioneso/moss/releases/tag/rust-phase7-linux-fixed-js455-20261202),
   built from `1dd83539167210600fbfce435703d34c611909d8` by
   [run 46951257115](https://github.com/motioneso/moss/actions/runs/46951257115).
-  Both native builds and all four contract jobs passed. Fedora scripted lifecycle passed;
-  Ubuntu scripted lifecycle is running. These packages do not include JS-457.
+  All eight jobs passed, including both native builds, all four contract jobs and both scripted
+  lifecycles. These packages do not include JS-457.
 - DEB SHA-256: `97c3175696c4e1d2db0cca83eb6fa1169a96af2b1744cd04fe75870d6cd67d50`.
 - RPM SHA-256: `8045e3f1ab4f40b48115952e050f263c934b1c07230d30306bd315789553114c`.
 - Screenshots and real short recordings are under `/mnt/unity-nvme/scratch/js-part18/`.
   The single recipe proof is **Rust phase 7 part 18 (Linux): fresh-machine kill gate on Ubuntu
-  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 27.
+  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 28.
   Credentials and recovery words are excluded from published proof and this repository.
 
 ## Current native results
@@ -154,7 +154,6 @@ removal repair. Final review round two remains pending until the final evidence 
 ## Not proven
 
 - Complete Linux kill-gate pass on either distribution, including the post-JS-457 first-load repeat.
-- Current package's final scripted lifecycle CI results; both native build jobs passed.
 - Production release discovery: unsigned previews have no production feed or pinned production key.
   Update checks here use an explicit throwaway test feed; real feed signing belongs to part 17b.
 - Real package signing, macOS, Windows and AppImage qualification, outside this Linux run.
