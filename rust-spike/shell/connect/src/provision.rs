@@ -199,10 +199,7 @@ fn prepare(store: &Store, install: &Path, folder: &Path) -> Result<(), Failure> 
         eprintln!("moss-app setup: no free port");
         Failure::Other
     })?;
-    let origins = vec![
-        format!("https://localhost:{port}"),
-        format!("https://127.0.0.1:{port}"),
-    ];
+    let origins = moss_app::ports::origins(port);
     let tls = folder.join("tls");
     local_certificate_with_command(&tls, &origins, crate::launch::command(install, "openssl"))
         .map_err(|e| {

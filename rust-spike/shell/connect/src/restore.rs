@@ -101,10 +101,7 @@ impl Flow {
         // TLS identity, firewall approval, background service, or sharing opt-in.
         let (port, _reservation) =
             crate::ports::reserve(self.destination.parent().unwrap()).ok_or("no local port")?;
-        let origins = vec![
-            format!("https://localhost:{port}"),
-            format!("https://127.0.0.1:{port}"),
-        ];
+        let origins = crate::ports::origins(port);
         let tls = stage.join("tls");
         if tls.exists() {
             std::fs::remove_dir_all(&tls).map_err(|_| "cannot replace old identity")?;

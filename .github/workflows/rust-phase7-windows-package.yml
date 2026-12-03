@@ -103,6 +103,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/win-package/openssl
           key: phase7-winpkg-openssl-${{ hashFiles('rust-spike/shell/windows-packages/sources.json', 'rust-spike/shell/windows-packages/build-openssl.py') }}
+      - name: Windows assigned network identity regression
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app --lib ports::tests -j 1 -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw "Windows network identity regression failed" }
       - name: Canonical Windows backup instance path regression
         run: cargo test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib resolves_canonical_windows_instance_to_an_ordinary_drive_path
       - name: Build the programs, bundles and installers

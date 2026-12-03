@@ -150,11 +150,26 @@ async fn windows_server_answers_on_the_network_address_only_when_sharing_is_on()
     let lan_origin = format!("https://{lan}:{port}");
     if phase == "off" {
         config.listen = std::net::SocketAddr::from(([0, 0, 0, 0], port));
-        config.origins = vec![
-            format!("https://localhost:{port}"),
-            format!("https://127.0.0.1:{port}"),
-            lan_origin.clone(),
-        ];
+        // Exercise the identity made by real setup. Replacing its origins here used to
+        // conceal that fresh installs named only loopback and could never be shared.
+        assert!(
+            config.origins.iter().any(|origin| {
+                url::Url::parse(origin)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_owned))
+                    == Some(lan.to_string())
+            }),
+            "fresh setup must name its assigned network address"
+        );
+        config.origins = config
+            .origins
+            .iter()
+            .map(|origin| {
+                let mut url = url::Url::parse(origin).unwrap();
+                url.set_port(Some(port)).unwrap();
+                url.origin().ascii_serialization()
+            })
+            .collect();
         // A certificate that names the network address, made with the install's own OpenSSL.
         let tls = folder.join("tls-lan");
         moss_network::tls::local_certificate_with_command(
