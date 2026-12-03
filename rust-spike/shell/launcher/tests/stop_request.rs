@@ -19,12 +19,17 @@ fn writes_the_server_pid() {
 }
 
 #[test]
-fn leaves_an_unread_request_alone() {
+fn replaces_a_request_the_server_cannot_read() {
     let dir = folder();
     let request = dir.join(moss_network::tls::STOP_FILE);
     std::fs::write(&request, "1").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&request, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
     request_stop(&dir, 4242);
-    assert_eq!(std::fs::read_to_string(&request).unwrap(), "1");
+    assert_eq!(std::fs::read_to_string(&request).unwrap(), "4242");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

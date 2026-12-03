@@ -391,13 +391,14 @@ impl Drop for DatabaseGuard<'_> {
     }
 }
 
-/// Asks the server to stop. A request the server has not read yet is left alone, and a write the
-/// folder refuses is dropped, because the run loop asks again within 100 ms.
+/// Asks the server to stop. A write the folder refuses is dropped, because the run loop asks
+/// again within 100 ms. An existing request is always replaced, since the server only deletes
+/// requests it can read and a stale or foreign one would otherwise block every later request.
 pub fn request_stop(folder: &Path, pid: u32) {
-    let request = folder.join(moss_network::tls::STOP_FILE);
-    if !request.exists() {
-        let _ = private_write(&request, pid.to_string().as_bytes());
-    }
+    let _ = private_write(
+        &folder.join(moss_network::tls::STOP_FILE),
+        pid.to_string().as_bytes(),
+    );
 }
 
 /// Login action. The service, never the desktop app, brings the database back first.
