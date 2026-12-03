@@ -26,9 +26,9 @@ The governing checklist is the Phase 7 plan, row 18 and its kill-gate section (D
 - ISO SHA-256: `bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38`.
 
 Both VMs now have saved provisioning state, matching disk checkpoints, TPM state and UEFI
-variables; both are stopped. The first reached Windows account preparation, while the second
-was still installing Windows. Account creation awaits a named disposable test password. Neither
-has Moss installed. These are provisioning checkpoints, not completed acceptance snapshots.
+variables. The first checkpoint was successfully restored and Windows setup resumed; the second
+is being restored to continue its independent install. Disposable test credentials are stored privately
+for account setup. Neither has Moss installed. These are provisioning checkpoints, not completed acceptance snapshots.
 
 A clean snapshot must be taken after Windows setup and before Moss is installed, then restored
 between runs. Host staging commands are preparation; Moss's acceptance steps must use the

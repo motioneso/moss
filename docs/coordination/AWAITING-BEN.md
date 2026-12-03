@@ -75,21 +75,6 @@ environment isolation, issue #1860) merged 2026-08-31T04:01:24Z. -->
 
 ## Open
 
-### JS-459: disposable Windows rehearsal credential
-
-The unsigned Windows rehearsal has its shipped installer and two saved VM provisioning
-checkpoints. Creating the local Windows test accounts and the Moss test owner needs a
-password. The named-secret vault has no credential for this task. This is a task-input request,
-not a missing Moss setting or a request for production or signing credentials.
-
-1. **Recommended:** provide a disposable test password as the named secret
-   `JS459_TEST_PASSWORD` through the masked secret card. The agent can use it without seeing it.
-2. Enter the test credentials yourself in the VM console when setup resumes.
-
-The guests and task servers are stopped while awaiting this input. No Moss GUI check has run;
-the task remains unready. Remove this entry when the credential is supplied or Ben chooses
-the manual route.
-
 ### JS-441: updating every local instance — resolved 2026-11-28
 
 Ben chose option 1: update every server properly. When the shared program version changes,
