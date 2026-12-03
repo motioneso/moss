@@ -23,25 +23,26 @@ are labelled separately. Screenshots, recordings and command output are in the r
 `rust-phase-7-part-18-win-7491`, titled with this task's full title followed by **· Proof**.
 Small proof files are under `/mnt/unity-nvme/scratch/js-part18-win/`; large files and private
 fixtures stay outside the worktree. Recording stops before password or recovery input.
-The interim recovery file has been removed from the host.
+The interim recovery file was removed before the corrected fresh run.
 
 ## Current results
 
-These results belong to the package versions named below; they are not a pass on the newest fix.
+These results belong to the package versions named below. The remaining data journeys are
+being replayed on the module-flush-corrected installer.
 
-| Check                                    | Observed result                                                                                                           |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Download and per-user installation       | Pass on both shipped-package VMs and corrected replays; Edge reports uncommon download and Unknown publisher              |
-| This computer, owner and sign-in         | Corrected setup completes recovery confirmation and owner creation; Today renders sample content, with module catalog 503 |
-| Disk encryption                          | Setup explicitly reports Unknown                                                                                          |
-| Back up now and Verify                   | Bundled build creates an archive and marks it Verified                                                                    |
-| First-run Restore on a second fresh VM   | Your Moss is ready; existing owner can sign in; no planted module item yet                                                |
-| Failing update                           | Older build rolls back internally, but progress stays open; final failure message and planted-data retention pending      |
-| Real Windows sign-out/sign-in and reboot | Pass: Task Scheduler starts one server with no desktop app                                                                |
-| Stop until Start                         | Pass: Stop survives real Windows logon; Start returns to Running                                                          |
-| Sharing refused and approved             | Pass: refusal keeps Off with actionable error; approval shows On / Allowed                                                |
-| Second-machine access                    | Pass on identity-fixed interim server: matching certificate code, owner sign-in and Today; reconnect fails after Off      |
-| Off and uninstall cleanup                | Earlier corrected build removes its own rule and stops server/database; foreign and unrelated rules remain                |
+| Check                                    | Observed result                                                                                                      |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Download and per-user installation       | Pass on both shipped-package VMs and corrected replays; Edge reports uncommon download and Unknown publisher         |
+| This computer, owner and sign-in         | Newest installer completes recovery confirmation and owner creation; Today opens and Tasks loads its real empty list |
+| Disk encryption                          | Setup explicitly reports Unknown                                                                                     |
+| Back up now and Verify                   | Newest installer saves a real task, creates a 28,675,338-byte archive and marks it Verified                          |
+| First-run Restore on a second fresh VM   | Your Moss is ready; existing owner can sign in; no planted module item yet                                           |
+| Failing update                           | Older build rolls back internally, but progress stays open; final failure message and planted-data retention pending |
+| Real Windows sign-out/sign-in and reboot | Pass: Task Scheduler starts one server with no desktop app                                                           |
+| Stop until Start                         | Pass: Stop survives real Windows logon; Start returns to Running                                                     |
+| Sharing refused and approved             | Pass: refusal keeps Off with actionable error; approval shows On / Allowed                                           |
+| Second-machine access                    | Pass on identity-fixed interim server: matching certificate code, owner sign-in and Today; reconnect fails after Off |
+| Off and uninstall cleanup                | Earlier corrected build removes its own rule and stops server/database; foreign and unrelated rules remain           |
 
 ## Package provenance
 
@@ -54,24 +55,24 @@ All installers are unsigned test builds. The initial JS-447 package was tested u
 | Bundled replay                      | Branch `88b517acb6a2a8a4cf5a56d70781626f797d1afb`, CI merge `ced5b3183b029eec797012dc59ff423948ec7d3d`; `47113261197` | 55,500,981 / `fcd7b777662445be584867f3341384907bd96849a8f696e2e195375437cdfee7`            |
 | Identity/module-path interim server | `89b667c2900a40963c27aa09c978b375d32c382e`; `47141330715`                                                             | 55,503,772 / `7311d90ffb4c5a45d5a1e9a21c1c380ae4db33c06977cab3a9802dae8b213a55`            |
 | Merged-source client                | `760a18de1a662afefd6e95223a9bc0383faa80ef`; `47158055140`                                                             | Installer build and installed package gate passed; used for the clean remote-client replay |
-| Module-flush correction             | `ebf68c5049530b6174aa91618b1a64c86ccf7e84`; `47185221193`                                                             | Native bundle regression, installer and GUI replay pending                                 |
+| Module-flush correction             | `ebf68c5049530b6174aa91618b1a64c86ccf7e84`; `47185221193`                                                             | 55,506,370 / `f63128548c92b35a21ca82d8495691e94905aef344688b17f415a517cbc46028`            |
 
 The interim source includes the Linux owner-setup bootstrap fix `dcc686b2c`, confirmed by Git
 ancestry. Its Tasks failure therefore persists despite that fix.
 
 ## Failures found and fixes
 
-| Real failure or package defect                                                         | Change and verification                                                                                                                                                                                                                               |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Initial database reached ready after 250,677 ms, beyond the 180-second deadline        | First creation allows 600 seconds; ordinary restarts keep 180. The observed-delay regression fails before and passes after                                                                                                                            |
-| Installed desktop updater absent                                                       | Build, stage and require `moss-update.exe`; two package regressions fail before and pass after                                                                                                                                                        |
-| Required first-party modules omitted from Windows server build                         | Embed the existing offline bundle and install both declared Wasm targets; package wiring regression fails before and passes after                                                                                                                     |
-| Back up now says the backups folder is not reachable                                   | Convert canonical verbatim drive paths before private-directory validation, retaining path components; Windows regression and real Verified backup pass                                                                                               |
-| Fresh identity names only loopback; second VM gets `host_refused`                      | Setup, Restore and Docker import share assigned-IPv4 discovery for certificate names and request policy; local pre-fix HTTP 421 regression, native Windows test and real two-VM sign-in pass                                                          |
-| Module credential request rejects canonical instance path                              | Reuse the launcher's database-root conversion; installed probe returns ordinary path exit 0 versus verbatim exit 1, with credential output discarded; native path regression passes                                                                   |
-| Restored VM update targets missing default instance                                    | Select an existing open/last local server, then main's existing-local discovery. Plan regression fails before and passes after; native Windows test passes                                                                                            |
-| Update has rolled back and restarted the old server, but desktop progress remains open | Clear inherited Windows standard handles before updater children start; native capture test and guard-bypass control pass in run `47155800088`; final GUI replay pending                                                                              |
-| Interim module startup says Access is denied (OS error 5), with no activation row      | Flush writable staging before publishing read-only files; shared Windows flush uses read/write handles. Native control: read-only flush fails with code 5, read/write succeeds; local bundle/recovery tests pass, corrected native/GUI replay pending |
+| Real failure or package defect                                                         | Change and verification                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial database reached ready after 250,677 ms, beyond the 180-second deadline        | First creation allows 600 seconds; ordinary restarts keep 180. The observed-delay regression fails before and passes after                                                                                                                         |
+| Installed desktop updater absent                                                       | Build, stage and require `moss-update.exe`; two package regressions fail before and pass after                                                                                                                                                     |
+| Required first-party modules omitted from Windows server build                         | Embed the existing offline bundle and install both declared Wasm targets; package wiring regression fails before and passes after                                                                                                                  |
+| Back up now says the backups folder is not reachable                                   | Convert canonical verbatim drive paths before private-directory validation, retaining path components; Windows regression and real Verified backup pass                                                                                            |
+| Fresh identity names only loopback; second VM gets `host_refused`                      | Setup, Restore and Docker import share assigned-IPv4 discovery for certificate names and request policy; local pre-fix HTTP 421 regression, native Windows test and real two-VM sign-in pass                                                       |
+| Module credential request rejects canonical instance path                              | Reuse the launcher's database-root conversion; installed probe returns ordinary path exit 0 versus verbatim exit 1, with credential output discarded; native path regression passes                                                                |
+| Restored VM update targets missing default instance                                    | Select an existing open/last local server, then main's existing-local discovery. Plan regression fails before and passes after; native Windows test passes                                                                                         |
+| Update has rolled back and restarted the old server, but desktop progress remains open | Clear inherited Windows standard handles before updater children start; native capture test and guard-bypass control pass in run `47155800088`; final GUI replay pending                                                                           |
+| Interim module startup says Access is denied (OS error 5), with no activation row      | Flush writable staging before publishing read-only files; shared Windows flush uses read/write handles. Native control: read-only flush fails with code 5, read/write succeeds; local and native bundle tests pass, corrected GUI Tasks saves data |
 
 The Windows network proof now checks setup's actual identity instead of replacing its certificate
 and trusted origins. It requires positive OpenSSL address-match text: the real mismatch control
@@ -80,6 +81,12 @@ also exited 0, so process exit alone was insufficient.
 Windows module-flush changes retain the prior Unix flush order and access mode. The first-start
 bundle test now drops and reopens a fresh host before checking retained data and catalog choices.
 The Windows workflow runs the offline bundle suite natively after the release build.
+
+On the module-flush-corrected fresh VM, recovery export, the three-word check and owner creation
+completed through the desktop. Today opened, and Tasks loaded its real empty list. A new list,
+Windows rehearsal, and task, JS459 Windows restore sentinel, were saved through Tasks. Back up
+now created a 28,675,338-byte archive and Verify marked it Verified. The archive was transferred
+unchanged to staging for the second fresh machine; its checksum is in the proof.
 
 ## Observed GUI journeys
 
@@ -124,7 +131,8 @@ The native Windows assigned-network, database-path, restored-update-target, capt
 and backup-path regressions pass. Merged-source run `47158055140` passed its complete installer
 build and installed package gate. Cancelled Mac jobs with no runner execution are rerun after
 their workflows finish; they are not classified as product failures. The corrected module-flush
-run is still building.
+run `47185221193` passed all eight native Windows offline-bundle tests, installer creation and
+the installed package gate. Its fresh GUI replay is in progress.
 
 Main was merged with coordinator approval without rewriting history. Its `Updates::from_store`,
 update-check errors and Linux restore/setup behavior remain alongside this task's `for_server`
@@ -132,8 +140,7 @@ selection and Windows app-map descriptions. Final read-only review remains pendi
 
 ## Not proven
 
-- Healthy Today/Tasks with real module data on the module-flush-corrected installer.
 - A planted module item restored through first-run Restore on the second fresh VM.
 - The final failed-update message and retained planted data on the old cluster.
-- Native Windows bundle tests and installed replay of the newest correction.
+- Completed GUI replay of the newest correction.
 - Real signing, signed-release validation or the final signed Windows exit gate.
