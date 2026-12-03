@@ -109,8 +109,8 @@ path-scoped commit is unsafe on a co-edited file, and the skill has the only saf
 
 ## Memory
 
-Use the `codebase-memory` skill for code structure questions (graph search, call traces, impact
-analysis) before making architectural claims.
+Answer code structure questions (callers, call traces, impact) with grep and bounded file reads
+before making architectural claims.
 
 Agent memory is Hindsight, shared by Claude Code and Codex. Memory is kept per project folder, and
 worktrees share the main checkout's memory. Each turn is saved automatically, and relevant memories
