@@ -123,6 +123,21 @@ validator requires an ordinary drive path. The resolver now removes only a verba
 retaining the caller's path components for directory validation. A Windows regression checks
 canonical and ordinary spellings. Its Windows run and a successful GUI backup remain pending.
 
+## Real Windows logon checks on the first corrected installer
+
+The owner signed out through Windows and signed back in. Before opening Moss, a read-only
+process and Task Scheduler probe found **one server, no desktop app**, with an enabled logon
+trigger and the task **Running**. The database log recorded a fresh startup (initialization 0 ms,
+startup 1,773 ms, migrations 714 ms).
+
+The same check after an actual Windows reboot and login again found **one server, no desktop
+app** and the logon task **Running**. Database startup took 15,414 ms and migrations 4,978 ms.
+These observations prove real logon startup rather than replaying the scheduled command.
+The owner then pressed **Stop** and confirmed it in Moss, signed out of Windows and signed
+back in. Before opening Moss, the probe found **no server, no database and no desktop app**;
+the logon task was **Disabled** with its enabled setting false. Pressing Start and the firewall
+journeys remain pending.
+
 ## Local package checks
 
 Run in `~/Jarv1s` on the task branch, without a database or production service:
@@ -138,7 +153,7 @@ These Linux-hosted contract checks do not establish Windows install or desktop b
 ## Not proven
 
 A healthy Today with real module data, verified backup and second-machine restore, failed-update
-rollback, real logon startup, Sharing and cleanup. Owner creation and disk-encryption Unknown
+rollback, Stop-until-Start, Sharing and cleanup. Owner creation and disk-encryption Unknown
 were observed in the first corrected replay; the newer bundle and path fixes await replay. The second-machine networking and remaining
 screenshots and recordings are pending. No real signing, signed-release validation, or final
 Windows exit-gate pass is claimed.
