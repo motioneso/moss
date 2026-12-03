@@ -103,6 +103,15 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertTrue((version / "install-manifest.json").is_file())
         self.assertEqual([p.name for p in (payload / "versions").iterdir()], ["7.0.0"])
 
+    def test_windows_build_embeds_the_offline_first_party_bundle(self):
+        build = (HERE / "ci-build.ps1").read_text(encoding="utf-8")
+        workflow = (HERE.parents[2] / ".github/workflows/rust-phase7-windows-package.yml").read_text()
+        self.assertIn("wasm32-wasip2", workflow)
+        self.assertLess(build.index("build-native-bundle.py"), build.index("Step 'programs'"))
+        self.assertLess(build.index("$env:MOSS_COMPILED_BUNDLE ="), build.index("Step 'programs'"))
+        self.assertIn("release/compiled_bundle.rs", build)
+        self.assertIn("Get-Item $env:MOSS_COMPILED_BUNDLE", build)
+
     def test_windows_release_requires_and_installs_the_desktop_updater(self):
         self.assertTrue((self.payload() / "versions/7.0.0/moss-update.exe").is_file())
         self.refuse("moss-update.exe")

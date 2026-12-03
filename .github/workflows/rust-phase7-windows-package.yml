@@ -5,7 +5,11 @@ on:
       - "rust-spike/shell/**"
       - "rust-spike/network/**"
       - "rust-spike/bundled-db/**"
+      - "rust-spike/backup/**"
       - "rust-spike/update-switch/**"
+      - "rust-spike/module-publisher/**"
+      - "rust-spike/module-host/**"
+      - "modules/**"
       - "packages/shared/src/app-map-desktop.ts"
       - "tests/unit/app-map-integrity.test.ts"
       - ".github/workflows/rust-phase7-windows-package.yml"
@@ -86,7 +90,7 @@ jobs:
           "RUSTUP_HOME=$env:RUNNER_TEMP/win-package/rustup" >> $env:GITHUB_ENV
           "CARGO_TARGET_DIR=$env:RUNNER_TEMP/win-package/target" >> $env:GITHUB_ENV
       - name: Provision the declared Rust toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
+        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown,wasm32-wasip2
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/win-package/pg-build/downloads
@@ -99,6 +103,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/win-package/openssl
           key: phase7-winpkg-openssl-${{ hashFiles('rust-spike/shell/windows-packages/sources.json', 'rust-spike/shell/windows-packages/build-openssl.py') }}
+      - name: Canonical Windows backup instance path regression
+        run: cargo test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib resolves_canonical_windows_instance_to_an_ordinary_drive_path
       - name: Build the programs, bundles and installers
         shell: pwsh
         run: ./rust-spike/shell/windows-packages/ci-build.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0

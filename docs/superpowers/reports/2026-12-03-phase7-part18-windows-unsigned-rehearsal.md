@@ -32,7 +32,7 @@ signed into that account. After a graceful shutdown, its clean pre-Moss disk sna
 with matching UEFI and TPM state. The VM was reset to that snapshot for the first run. The second
 independent installation also completed setup and standard-user sign-in; its clean snapshot was
 saved with matching UEFI and TPM state. Both VMs were reset from their clean baselines for the
-shipped-package runs and are now stopped. Future corrected-package replays use 8 GiB per VM,
+shipped-package runs. Future corrected-package replays use 8 GiB per VM,
 within the approved limit. Disposable test
 credentials stay in private scratch storage.
 
@@ -89,6 +89,40 @@ The pipeline now builds, stages and requires that executable. All 40 package con
 and the existing guard-removal controls pass. This does not yet establish installed update or
 rollback behavior.
 
+## First corrected-package replay
+
+The first corrected installer was built from `c88f2021dfaf3463356cb869dca63bc99146700f`
+by Actions run `47097819539`. Its Windows build, Windows contracts and repository contracts passed;
+other operating-system contract jobs were still queued when this checkpoint was recorded.
+Installer size: 48,136,694 bytes. SHA-256:
+`b533cc30a4fd75f6a8d2af0538067a66ae1e0e688ffbc4448067cf8648a90c32`.
+
+The second VM was reset again with its clean disk, firmware and TPM state, then assigned
+8 GiB and four virtual CPUs. Edge's unknown-publisher warning and the complete graphical
+installation were recorded. The installed updater is now present. **This computer** reached
+recovery setup after database initialization 20,509 ms, startup 363 ms and migrations 5,660 ms
+(26,532 ms total). Setup displayed disk encryption **Unknown**. The native firewall prompt was
+cancelled; Sharing subsequently showed **Off / Not asked yet**. The Windows password prompt
+was behind Edge; closing Edge exposed it, and OS reauthentication succeeded.
+
+The recovery file was saved through the native Save As dialog. No recovery words were captured
+in screenshots or recordings. The three challenge words were entered privately through the
+VM keyboard. Owner creation succeeded with a disposable account, and **Back to Today** opened
+Today. Today displayed sample content with unavailable sections; Tasks reported
+`/api/modules/catalog-view answered 503`. These are failures, not a healthy Today/module pass.
+The Windows builder omitted the offline first-party bundle that the native build normally embeds.
+The pipeline now invokes the existing bundle builder, supplies its generated source to the server
+build and installs both declared Wasm targets. The package regression failed before this wiring
+and passed afterward; a fresh installed replay is pending.
+
+**Back up now** failed with **The backups folder is not reachable**. A read-only installed database
+status probe succeeded with an ordinary drive path (exit 0), failed with its verbatim spelling
+(exit 1), and confirmed that the running server received a verbatim instance path. Backup's
+resolver used `absolute`, which preserves that prefix, although the Windows private-directory
+validator requires an ordinary drive path. The resolver now removes only a verbatim drive prefix,
+retaining the caller's path components for directory validation. A Windows regression checks
+canonical and ordinary spellings. Its Windows run and a successful GUI backup remain pending.
+
 ## Local package checks
 
 Run in `~/Jarv1s` on the task branch, without a database or production service:
@@ -103,7 +137,8 @@ These Linux-hosted contract checks do not establish Windows install or desktop b
 
 ## Not proven
 
-Owner setup, Today, disk-encryption display, backup and second-machine restore, failed-update
-rollback, real logon startup, Sharing and cleanup. The second-machine networking and remaining
+A healthy Today with real module data, verified backup and second-machine restore, failed-update
+rollback, real logon startup, Sharing and cleanup. Owner creation and disk-encryption Unknown
+were observed in the first corrected replay; the newer bundle and path fixes await replay. The second-machine networking and remaining
 screenshots and recordings are pending. No real signing, signed-release validation, or final
 Windows exit-gate pass is claimed.

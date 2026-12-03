@@ -184,7 +184,18 @@ pub fn resolve_instance(path: &Path) -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
         let _ = real;
-        std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))
+        let absolute = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        // absolute() preserves an incoming verbatim drive prefix. The desktop passes
+        // canonical instance paths, but PrivateDirectory accepts ordinary drive paths only.
+        // Keep the caller's components so the layout still detects junctions.
+        if matches!(absolute.components().next(), Some(std::path::Component::Prefix(prefix))
+            if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)))
+        {
+            use std::os::windows::ffi::{OsStrExt, OsStringExt};
+            let ordinary: Vec<u16> = absolute.as_os_str().encode_wide().skip(4).collect();
+            return Ok(PathBuf::from(std::ffi::OsString::from_wide(&ordinary)));
+        }
+        Ok(absolute)
     }
     #[cfg(not(windows))]
     Ok(real)
@@ -231,6 +242,24 @@ pub fn test_pause(marker: &Path, body: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn resolves_canonical_windows_instance_to_an_ordinary_drive_path() {
+        let root = tempfile::tempdir().unwrap();
+        let canonical = root.path().canonicalize().unwrap();
+        assert!(
+            matches!(canonical.components().next(), Some(std::path::Component::Prefix(p))
+            if matches!(p.kind(), std::path::Prefix::VerbatimDisk(_)))
+        );
+        let resolved = resolve_instance(&canonical).unwrap();
+        assert!(
+            matches!(resolved.components().next(), Some(std::path::Component::Prefix(p))
+            if matches!(p.kind(), std::path::Prefix::Disk(_)))
+        );
+        assert_eq!(resolved.canonicalize().unwrap(), canonical);
+        assert_eq!(resolve_instance(&resolved).unwrap(), resolved);
+    }
 
     #[test]
     fn dates_and_ids() {

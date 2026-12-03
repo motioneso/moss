@@ -40,6 +40,18 @@ $crt = @(Get-ChildItem (Join-Path $vs "VC\Redist\MSVC\$redistVersion\x64") -Dire
 if ($crt.Count -ne 1 -or -not (Test-Path (Join-Path $crt[0].FullName 'vcruntime140.dll'))) { throw 'Expected one x64 Visual C++ runtime in the Visual Studio redistributable folder' }
 $runtime = $crt[0].FullName
 
+# Match the native build's offline first-party bundle. An ordinary developer server may
+# omit it, but a fresh installed owner needs the required modules before opening Tasks.
+Step 'offline first-party bundle'
+if (-not $env:MOSS_COMPILED_BUNDLE) {
+    $bundle = Join-Path $Work 'native-bundle'
+    Native python (Join-Path $shell 'tools/build-native-bundle.py') $bundle
+    $env:MOSS_COMPILED_BUNDLE = Join-Path $bundle 'release/compiled_bundle.rs'
+}
+if ((Get-Item $env:MOSS_COMPILED_BUNDLE -ErrorAction Stop).Length -eq 0) {
+    throw 'The Windows release needs a nonempty compiled first-party bundle'
+}
+
 Step 'web build (wasm)'
 Push-Location (Join-Path $repo 'rust-spike/ui/bindgen'); try { Native cargo build --locked --release --quiet } finally { Pop-Location }
 Push-Location $shell
