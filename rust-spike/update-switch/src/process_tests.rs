@@ -4,19 +4,26 @@ use std::io::Read;
 use std::sync::mpsc;
 
 #[test]
+#[ignore = "subprocess fixture, invoked only by the captured updater"]
+fn restarted_child_fixture() {
+    assert!(std::env::var_os("MOSS_UPDATE_PIPE_FIXTURE").is_some());
+    std::thread::sleep(Duration::from_secs(30));
+}
+
+#[test]
 #[ignore = "subprocess fixture, invoked only by the capture regression"]
 fn captured_updater_fixture() {
     let marker = std::env::var_os("MOSS_UPDATE_PIPE_FIXTURE").expect("fixture marker");
     if std::env::var_os("MOSS_UPDATE_PIPE_CONTROL").is_none() {
         prepare_process();
     }
-    let mut command = Command::new("powershell.exe");
+    let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Start-Sleep -Seconds 30",
+            "--exact",
+            "process_tests::restarted_child_fixture",
+            "--ignored",
+            "--nocapture",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
