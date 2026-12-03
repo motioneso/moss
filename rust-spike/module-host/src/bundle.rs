@@ -83,6 +83,32 @@ pub struct Bundle<'a> {
     pub packages: &'a [BundleItem<'a>],
 }
 impl Bundle<'_> {
+    /// Native first start only. Persist completion in the same Postgres catalog as activation,
+    /// so restarts and app updates never reapply defaults or replace installed versions.
+    /// The caller serializes this with other instance installers.
+    pub fn bootstrap_once(&self, installer: &Installer, access: &AccessContext) -> Result<()> {
+        installer.admin(access)?;
+        let state = installer.catalog.load()?;
+        if state.bundled_bootstrap_complete || !state.registries.is_empty() {
+            return Ok(());
+        }
+        ensure!(
+            !self.packages.is_empty(),
+            "The native module bundle is missing"
+        );
+        self.bootstrap(installer, access)?;
+        let _fence = installer
+            .fence
+            .write()
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
+        let _disk = installer.disk_lock(true)?;
+        let mut state = installer.catalog.load()?;
+        let expected = state.revision;
+        state.bundled_bootstrap_complete = true;
+        state.revision += 1;
+        installer.catalog.commit(expected, &state)
+    }
+
     pub fn bootstrap(&self, installer: &Installer, access: &AccessContext) -> Result<()> {
         use std::collections::{BTreeMap, BTreeSet};
         installer.admin(access)?;

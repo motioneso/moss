@@ -22,6 +22,9 @@ use std::{
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct State {
     pub revision: u64,
+    /// Fresh-install defaults have finished. App updates must use registry policy thereafter.
+    #[serde(default)]
+    pub bundled_bootstrap_complete: bool,
     #[serde(default)]
     pub update_policy: crate::module_policy::UpdatePolicy,
     pub installed: BTreeMap<String, Installed>,

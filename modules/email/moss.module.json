@@ -4,7 +4,7 @@
   "name": "Email",
   "description": "Keeps the cached mail messages that Connectors fills in, and the Email settings for briefings, task capture and drafted replies. It never contacts a mail service.",
   "publisher": "Moss",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -225,5 +225,10 @@
       "scope": "user",
       "description": "Briefings, task capture and drafted replies for your mail. Briefings can also change the Include in briefings switch, and only for your own account."
     }
-  ]
+  ],
+  "lifecycle": {
+    "required": true,
+    "bundled": true,
+    "removable": false
+  }
 }

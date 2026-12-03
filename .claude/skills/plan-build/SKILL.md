@@ -36,7 +36,7 @@ earlier is the highest-leverage thing in this document.
 
 Start from the existing memories (`external-module-platform-seams`, `manifest-hash-kills-module-queues`,
 `module-ui-needs-tool-result-allowlist`) rather than re-deriving them, then verify anything they
-don't cover. Use the `codebase-memory` skill for structure queries.
+don't cover. Answer structure queries (callers, call traces, impact) with grep and bounded file reads.
 
 Grep for existing machinery before calling anything net-new — "big changes" here are routinely
 already half-built.

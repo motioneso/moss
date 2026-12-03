@@ -86,7 +86,20 @@ export function connectModuleFrame(
           )
             throw new Error();
           if (JSON.stringify(body).length > 1024 * 1024) throw new Error();
-          result = await request(method, url.pathname + url.search, body);
+          // Today opens several panels at once against the host's bounded dispatch slots.
+          // Retry busy reads here so both embedded sections and full screens can recover.
+          // Writes are never replayed, and navigating away revokes any waiting retry.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              result = await request(method, url.pathname + url.search, body);
+              break;
+            } catch (error) {
+              if (!live) return;
+              if (method !== "GET" || error?.status !== 429 || attempt >= 20) throw error;
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              if (!live) return;
+            }
+          }
           break;
         }
         case "theme":

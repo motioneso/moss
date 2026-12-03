@@ -44,7 +44,9 @@ const exemptFiles = new Set<string>([
   "external-modules/meals/jarvis.module.json",
   // The Rust Finance manifest declares every tool schema, route and app-map entry; the host
   // reads one file per module.
-  "modules/finance/moss.module.json"
+  "modules/finance/moss.module.json",
+  // The Tasks wire manifest now includes its required native-bundle lifecycle alongside tool schemas.
+  "modules/tasks/moss.module.json"
 ]);
 const checkedExtensions = new Set([
   ".css",

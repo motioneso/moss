@@ -38,14 +38,30 @@ pub struct ModuleNav {
 #[derive(serde::Deserialize)]
 struct ModuleNavList {
     links: Vec<ModuleNav>,
+    #[serde(default)]
+    bootstrapping: bool,
 }
 
 /// Installed modules' navigation. A failure means no module links, never a broken app.
 pub async fn module_navigation() -> Vec<ModuleNav> {
-    get::<ModuleNavList>("/api/modules/navigation")
-        .await
-        .map(|l| l.links)
-        .unwrap_or_default()
+    // Native first setup may still be installing defaults after signup. Keep the loading
+    // state until the host is ready, rather than permanently rendering an empty module list.
+    for _ in 0..180 {
+        let Ok(list) = get::<ModuleNavList>("/api/modules/navigation").await else {
+            return vec![];
+        };
+        if !list.bootstrapping {
+            return list.links;
+        }
+        let delay = js_sys::Promise::new(&mut |resolve, _| {
+            if let Some(window) = web_sys::window() {
+                let _ =
+                    window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 1000);
+            }
+        });
+        let _ = wasm_bindgen_futures::JsFuture::from(delay).await;
+    }
+    vec![]
 }
 
 pub async fn today() -> Result<TodayView, String> {

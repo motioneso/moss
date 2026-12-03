@@ -5,6 +5,9 @@ on:
       - "rust-spike/shell/**"
       - "rust-spike/network/**"
       - "rust-spike/bundled-db/**"
+      - "rust-spike/module-host/**"
+      - "rust-spike/module-publisher/**"
+      - "modules/**"
       - "packages/shared/src/app-map-desktop.ts"
       - ".github/workflows/rust-phase7-linux-packages.yml"
       - "package.json"
@@ -37,6 +40,8 @@ jobs:
           python-version: "3.12"
       - name: Package input, selector and installer policy checks (not GUI proof)
         run: python -m unittest discover -s rust-spike/shell/linux-packages -p test_packages.py -v
+      - name: Required bundle dependency closure
+        run: python -m unittest discover -s rust-spike/shell/tools -p test_first_party_bundle.py -v
       - name: Installer ownership guard-removal controls
         if: runner.os == 'Linux'
         run: python rust-spike/shell/linux-packages/negative-controls.py
@@ -73,7 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ${{ matrix.image }}
-    timeout-minutes: 120
+    timeout-minutes: 240
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       CARGO_BUILD_JOBS: "1"
@@ -95,7 +100,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.95.0
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,wasm32-wasip2
       - name: Record explicit rustup home
         shell: bash
         run: echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"

@@ -38,6 +38,7 @@ mod desktop_notices;
 mod integrations;
 mod module_admin;
 mod module_ai;
+mod module_bootstrap;
 mod module_catalog_view;
 mod module_embedding;
 mod module_install;
@@ -648,8 +649,9 @@ fn main() {
         let modules: modules::Slot = Arc::new(Mutex::new(None));
         let loader = modules_path.clone().map(|path| {
             let (slot, database, stop) = (modules.clone(), platform.app.clone(), stop.clone());
+            let instance = args.instance.clone();
             tokio::task::spawn_blocking(move || {
-                modules::load_when_ready(slot, path, database, stop)
+                modules::load_when_ready(slot, path, database, stop, instance)
             })
         });
         let admin = args

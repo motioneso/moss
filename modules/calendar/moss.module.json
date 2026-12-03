@@ -4,7 +4,7 @@
   "name": "Calendar",
   "description": "Calendar cached-event screens and draft tools; signed-in HTTPS Calendar pages; provider execution and full shell composition remain incomplete.",
   "publisher": "Moss",
-  "version": "0.34.0",
+  "version": "0.34.1",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "callLimitMs": 30000,
@@ -197,8 +197,12 @@
     "tasks": ">=0.1.6, <1.0.0"
   },
   "policyRoutes": {
-    "calendar_management": { "installTier": "always_confirm" },
-    "calendar_writeback": { "installTier": "ask_each_time" }
+    "calendar_management": {
+      "installTier": "always_confirm"
+    },
+    "calendar_writeback": {
+      "installTier": "ask_each_time"
+    }
   },
   "provides": {
     "listEvents": "1.0.0",
@@ -738,5 +742,10 @@
   ],
   "optionalRequires": {
     "connectors": ">=0.5.0, <1.0.0"
+  },
+  "lifecycle": {
+    "required": true,
+    "bundled": true,
+    "removable": false
   }
 }
