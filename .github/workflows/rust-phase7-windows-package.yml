@@ -5,6 +5,7 @@ on:
       - "rust-spike/shell/**"
       - "rust-spike/network/**"
       - "rust-spike/bundled-db/**"
+      - "rust-spike/update-switch/**"
       - "packages/shared/src/app-map-desktop.ts"
       - "tests/unit/app-map-integrity.test.ts"
       - ".github/workflows/rust-phase7-windows-package.yml"

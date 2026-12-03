@@ -20,7 +20,7 @@ The governing checklist is the Phase 7 plan, row 18 and its kill-gate section (D
 - The previously advertised Windows VM was absent from the designated scratch storage and
   libvirt inventory at takeover. Two separate QEMU/KVM VMs are being provisioned: the first with 6 GiB RAM and
   four virtual CPUs, the second with 4 GiB RAM and two virtual CPUs. Each has UEFI, TPM 2.0
-  and its own 90 GiB sparse disk. Both use independent Windows installations; neither has Moss installed.
+  and its own 90 GiB sparse disk. Both use independent Windows installations with clean snapshots taken before Moss was installed.
 - Media: Windows 11 Enterprise evaluation, x86-64, downloaded from Microsoft's
   [evaluation download page](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise).
   ISO size: 8,225,329,152 bytes.
@@ -42,21 +42,40 @@ journeys and second-machine acceptance checks are pending.
 
 ## Results
 
-| Check                                                                                | Result  |
-| ------------------------------------------------------------------------------------ | ------- |
-| Browser download, unsigned warning, per-user install                                 | Pass    |
-| This computer, owner, sign-in, Today                                                 | Not run |
-| Setup disk-encryption state                                                          | Not run |
-| Verified backup; first-run restore on a second fresh machine; planted item           | Not run |
-| Deliberately failing N+1 migration; old version and data retained                    | Not run |
-| Real sign-out/sign-in and reboot logon task; Stop until Start                        | Not run |
-| Sharing elevation approved/refused; second-machine access; off and uninstall cleanup | Not run |
+| Check                                                                                | Result                 |
+| ------------------------------------------------------------------------------------ | ---------------------- |
+| Browser download, unsigned warning, per-user install                                 | Pass                   |
+| This computer, owner, sign-in, Today                                                 | Fail at database setup |
+| Setup disk-encryption state                                                          | Not run                |
+| Verified backup; first-run restore on a second fresh machine; planted item           | Not run                |
+| Deliberately failing N+1 migration; old version and data retained                    | Not run                |
+| Real sign-out/sign-in and reboot logon task; Stop until Start                        | Not run                |
+| Sharing elevation approved/refused; second-machine access; off and uninstall cleanup | Not run                |
 
 The staged installer was downloaded through Edge on the reset first VM. Its uncommon-download
 warning was captured, including Defender SmartScreen's unknown-publisher message. After Keep
 anyway, the graphical installer completed in the standard user's Programs folder without an
 elevation prompt. An operator input race initially placed a browser URL in the destination field;
 the installer rejected it. The verified default destination was restored before installation.
+
+## First-run failure and fixes in progress
+
+Selecting **This computer** in the shipped package showed **The database did not start. Its log
+is in the server’s folder.** The database log nevertheless recorded a `ready` event: initialization
+106,536 ms, startup 7,380 ms and migrations 136,761 ms, totaling 250,677 ms. The launcher’s
+180-second readiness ceiling expired first, then cleanup requested that the database stop.
+This run has not reached the owner, recovery key or disk-encryption screen.
+
+The first database creation now has a ten-minute ceiling; ordinary database restarts retain their
+three-minute ceiling. Error events and child exit still fail immediately. A regression covering the
+observed 251-second cold start failed with the old allowance and passed with the new one.
+This is local policy verification; a corrected fresh-VM replay is still required.
+
+Inspection also found that the Windows build and staging lists omitted `moss-update.exe`, which
+the desktop update flow requires. Two new package tests reproduced the omission before the fix.
+The pipeline now builds, stages and requires that executable. All 40 package contract tests pass,
+and the existing guard-removal controls pass. This does not yet establish installed update or
+rollback behavior.
 
 ## Local package checks
 

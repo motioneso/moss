@@ -23,6 +23,9 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
           windows_openssl: Path | None = None, windows_runtime: Path | None = None) -> None:
     repo = Path(__file__).resolve().parents[3]
     exe = ".exe" if windows else ""
+    programs = ("moss-app", "moss-server", "moss-db", "moss-launcher")
+    if windows:
+        programs += ("moss-update",)
     if out.exists():
         raise ValueError("Output already exists; choose a new folder")
     # These paths are owned by the Phase 1 migration runner. Do not maintain a second list.
@@ -32,7 +35,7 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     if not folders or not bootstrap:
         raise ValueError("Cannot read the database supervisor's schema layout")
     schema = re.findall(r'"([^"]+)"', folders[1]) + [bootstrap[1]]
-    for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
+    for name in programs:
         program = dist / (name + exe)
         # Windows has no execute bit, so the suffix is the whole check there.
         if not program.is_file() or not (windows or os.access(program, os.X_OK)):
@@ -70,7 +73,7 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=".moss-stage-", dir=out.parent))
     try:
-        for name in ("moss-app", "moss-server", "moss-db", "moss-launcher"):
+        for name in programs:
             shutil.copy2(dist / (name + exe), temporary / (name + exe))
         shutil.copytree(dist / "web", temporary / "web")
         shutil.copytree(postgres, temporary / "postgres", symlinks=True)
