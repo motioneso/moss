@@ -15,7 +15,8 @@ The governing checklist is the Phase 7 plan, row 18 and its kill-gate section (D
   results describe the recorded package source commit, not the complete current main branch.
 - Installer size: 46,008,418 bytes.
 - Installer SHA-256: `7287cc9e348bb10f556f62bdd15889f0b235f0ebc06b9f050e8299fdb75754ad`.
-- The PE certificate table is empty (host inspection); guest SmartScreen behavior is not yet observed.
+- The PE certificate table is empty (host inspection). Edge Defender SmartScreen reported an
+  uncommon download and **Publisher: Unknown**; the explicit Keep anyway action allowed the run.
 - The previously advertised Windows VM was absent from the designated scratch storage and
   libvirt inventory at takeover. Two separate QEMU/KVM VMs are being provisioned: the first with 6 GiB RAM and
   four virtual CPUs, the second with 4 GiB RAM and two virtual CPUs. Each has UEFI, TPM 2.0
@@ -29,26 +30,33 @@ Both provisioning checkpoints were successfully restored. The first VM completed
 created a separate local test account verified to belong only to the standard Users group, and
 signed into that account. After a graceful shutdown, its clean pre-Moss disk snapshot was saved
 with matching UEFI and TPM state. The VM was reset to that snapshot for the first run. The second
-independent installation is completing Windows account setup. Disposable test credentials stay in
-private scratch storage; neither VM has Moss installed yet.
+independent installation also completed setup and standard-user sign-in; its clean snapshot was
+saved with matching UEFI and TPM state, and that VM is stopped until needed. Disposable test
+credentials stay in private scratch storage.
 
 The prepared guest configuration uses a private emulated Ethernet hub with a shared outbound
 network connection for the second-machine checks; guest connectivity remains to be verified.
 Host staging commands are preparation; Moss's acceptance steps use the
-guest's graphical console. Screenshots, recordings and the second-machine acceptance checks
-remain pending.
+guest's graphical console. The first installer recording and screenshots are saved; the remaining
+journeys and second-machine acceptance checks are pending.
 
 ## Results
 
 | Check                                                                                | Result  |
 | ------------------------------------------------------------------------------------ | ------- |
-| Browser download, unsigned warning, per-user install                                 | Not run |
+| Browser download, unsigned warning, per-user install                                 | Pass    |
 | This computer, owner, sign-in, Today                                                 | Not run |
 | Setup disk-encryption state                                                          | Not run |
 | Verified backup; first-run restore on a second fresh machine; planted item           | Not run |
 | Deliberately failing N+1 migration; old version and data retained                    | Not run |
 | Real sign-out/sign-in and reboot logon task; Stop until Start                        | Not run |
 | Sharing elevation approved/refused; second-machine access; off and uninstall cleanup | Not run |
+
+The staged installer was downloaded through Edge on the reset first VM. Its uncommon-download
+warning was captured, including Defender SmartScreen's unknown-publisher message. After Keep
+anyway, the graphical installer completed in the standard user's Programs folder without an
+elevation prompt. An operator input race initially placed a browser URL in the destination field;
+the installer rejected it. The verified default destination was restored before installation.
 
 ## Local package checks
 
@@ -64,6 +72,7 @@ These Linux-hosted contract checks do not establish Windows install or desktop b
 
 ## Not proven
 
-Every GUI result above, clean-snapshot resets, second-machine restore and networking, and the
-required screenshots and recording. No real signing, signed-release validation, or final
+Owner setup, Today, disk-encryption display, backup and second-machine restore, failed-update
+rollback, real logon startup, Sharing and cleanup. The second-machine networking and remaining
+screenshots and recordings are pending. No real signing, signed-release validation, or final
 Windows exit-gate pass is claimed.
