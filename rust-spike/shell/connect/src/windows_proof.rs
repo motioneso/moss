@@ -170,16 +170,19 @@ async fn windows_server_answers_on_the_network_address_only_when_sharing_is_on()
                 url.origin().ascii_serialization()
             })
             .collect();
-        // A certificate that names the network address, made with the install's own OpenSSL.
-        let tls = folder.join("tls-lan");
-        moss_network::tls::local_certificate_with_command(
-            &tls,
-            &config.origins,
-            crate::launch::command(&install, "openssl"),
-        )
-        .expect("certificate for the network address");
-        config.certificate = tls.join("certificate.pem");
-        config.private_key = tls.join("key.pem");
+        // Keep setup's actual certificate, and check its SAN rather than replacing
+        // the identity in the fixture. OpenSSL returns success even for a mismatch,
+        // so the positive match text is required as well as a successful command.
+        let checked = crate::launch::command(&install, "openssl")
+            .args(["x509", "-noout", "-checkip", &lan.to_string(), "-in"])
+            .arg(&config.certificate)
+            .output()
+            .expect("inspect setup certificate");
+        assert!(
+            checked.status.success()
+                && String::from_utf8_lossy(&checked.stdout).contains("does match certificate"),
+            "fresh setup certificate must name its assigned network address"
+        );
         config.sharing = false;
         config.write(&config_path).unwrap();
     }
