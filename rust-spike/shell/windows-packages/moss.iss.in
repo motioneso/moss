@@ -24,6 +24,7 @@ RestartApplications=no
 
 [Files]
 Source: "moss-launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "current"; DestDir: "{app}"; Flags: ignoreversion
 Source: "package.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-cleanup.ps1"; DestDir: "{app}"; Flags: ignoreversion

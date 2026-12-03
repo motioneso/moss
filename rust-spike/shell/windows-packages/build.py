@@ -78,6 +78,10 @@ def layout(root, staged, version):
     # The stable launcher sits at the root beside `current`. An update adds a version beside
     # this one and moves `current`; the launcher itself is never replaced while it runs.
     shutil.copy2(staged / "moss-launcher.exe", payload / "moss-launcher.exe")
+    # The launcher imports the Visual C++ runtime, which a clean Windows lacks, so the redistributable
+    # copies the stage holds beside the programs also sit beside the launcher.
+    for library in sorted(staged.glob("*.dll")):
+        shutil.copy2(library, payload / library.name)
     (payload / "current").write_text(version + "\n")
     shutil.copy2(HERE / "uninstall-cleanup.ps1", payload / "uninstall-cleanup.ps1")
     record = {

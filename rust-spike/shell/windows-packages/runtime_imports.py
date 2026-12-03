@@ -18,6 +18,9 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 RUNTIME = re.compile(r"^(vcruntime|msvcp|msvcr|concrt|vcomp|vccorlib)\d+(_\d+)?d?\.dll$", re.I)
+# Inno Setup's own uninstaller (unins000.exe) sits in the install folder. It is not built by Moss, is
+# not a standard PE import layout the reader accepts, and names no Visual C++ runtime DLL.
+INSTALLER_UNINSTALLER = re.compile(r"^unins\d{3}\.exe$", re.I)
 
 
 def _pe_imports():
@@ -36,6 +39,8 @@ def missing_runtime(root: Path):
     for file in sorted(Path(root).rglob("*")):
         if not file.is_file() or file.suffix.lower() not in (".exe", ".dll"):
             continue
+        if file.parent == Path(root) and INSTALLER_UNINSTALLER.match(file.name):
+            continue
         shipped = set()
         for folder in (file.parent, file.parent.parent / "bin"):
             if folder.is_dir():
@@ -52,7 +57,12 @@ def main(argv):
         return 2
     root = Path(argv[1])
     scanned = sum(1 for p in root.rglob("*") if p.is_file() and p.suffix.lower() in (".exe", ".dll"))
-    missing = missing_runtime(root)
+    try:
+        missing = missing_runtime(root)
+    except ValueError as error:
+        # A program the reader cannot parse is never waved through.
+        print(f"CANNOT READ A PROGRAM'S IMPORTS: {error}", flush=True)
+        return 1
     for path, name in missing:
         print(f"NO RUNTIME COPY BESIDE IT: {path} imports {name}", flush=True)
     if missing:

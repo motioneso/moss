@@ -68,6 +68,7 @@ def fake_stage(root):
     for name in BUILD.DB_PROGRAMS:
         put(f"postgres/bin/{name}")
     put("postgres/lib/vector.dll")
+    put("vcruntime140.dll")
     put("postgres/share/extension/vector.control", b"comment = 'fake'\n")
     put("openssl/openssl.exe")
     put("openssl/openssl.cnf", b"# default provider\n")
@@ -100,6 +101,13 @@ class WindowsPackageTests(unittest.TestCase):
             self.assertTrue((version / name).is_file())
         self.assertTrue((version / "install-manifest.json").is_file())
         self.assertEqual([p.name for p in (payload / "versions").iterdir()], ["7.0.0"])
+
+    def test_the_root_launcher_gets_the_runtime_beside_it_and_the_installer_installs_it(self):
+        payload = self.payload()
+        self.assertTrue((payload / "vcruntime140.dll").is_file())
+        self.assertTrue((payload / "versions/7.0.0/vcruntime140.dll").is_file())
+        script = (HERE / "moss.iss.in").read_text(encoding="utf-8")
+        self.assertIn('Source: "*.dll"; DestDir: "{app}"; Flags: ignoreversion', script)
 
     def test_bundled_openssl_ships_with_licence_and_source_note(self):
         version = self.payload() / "versions/7.0.0/openssl"
@@ -291,6 +299,21 @@ class WindowsPackageTests(unittest.TestCase):
         self.write_pe("moss-app.exe", ["VCRUNTIME140.dll"])
         self.write_pe("openssl/vcruntime140.dll", ["KERNEL32.dll"])
         self.assertEqual(RUNTIME.missing_runtime(self.root / "tree"), [("moss-app.exe", "VCRUNTIME140.dll")])
+
+    def test_the_installers_own_uninstaller_is_skipped_but_other_unreadable_files_fail(self):
+        self.write_pe("moss-launcher.exe", ["KERNEL32.dll"])
+        (self.root / "tree" / "unins000.exe").write_bytes(b"MZ" + b"\0" * 200)
+        self.write_pe("tool.exe", ["KERNEL32.dll"])
+        (self.root / "tree" / "tool.exe").write_bytes(b"MZ" + b"\0" * 200)
+        with self.assertRaises(ValueError):
+            RUNTIME.missing_runtime(self.root / "tree")
+        (self.root / "tree" / "tool.exe").unlink()
+        self.assertEqual(RUNTIME.missing_runtime(self.root / "tree"), [])
+        # Only the installer's own uninstaller at the install folder is skipped.
+        (self.root / "tree" / "versions").mkdir()
+        (self.root / "tree" / "versions" / "unins000.exe").write_bytes(b"MZ" + b"\0" * 200)
+        with self.assertRaises(ValueError):
+            RUNTIME.missing_runtime(self.root / "tree")
 
     def test_windows_own_libraries_are_not_runtime_imports(self):
         self.write_pe("moss-app.exe", ["KERNEL32.dll", "ucrtbase.dll", "api-ms-win-crt-stdio-l1-1-0.dll", "ws2_32.dll"])
