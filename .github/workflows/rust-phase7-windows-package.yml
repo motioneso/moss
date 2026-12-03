@@ -115,6 +115,8 @@ jobs:
         run: cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --lib database::path_tests
       - name: Restored server update target regression
         run: cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app --lib updates::tests::restored_server_update_plan_targets_the_restored_instance
+      - name: Windows updater capture regression and control
+        run: cargo test --locked --manifest-path rust-spike/update-switch/Cargo.toml --bin moss-update process_tests::updater_capture_finishes_while_a_restarted_child_is_alive -j 1 -- --test-threads=1
       - name: Canonical Windows backup instance path regression
         run: cargo test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib resolves_canonical_windows_instance_to_an_ordinary_drive_path
       - name: Build the programs, bundles and installers

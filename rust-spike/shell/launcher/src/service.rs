@@ -160,7 +160,7 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
 }
 /// Marks this process's standard handles as not inheritable by child processes.
 #[cfg(windows)]
-pub(crate) fn stop_inheriting_std_handles() {
+pub fn stop_inheriting_std_handles() {
     extern "system" {
         fn GetStdHandle(which: u32) -> isize;
         fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;

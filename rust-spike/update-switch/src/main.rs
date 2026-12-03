@@ -2,6 +2,8 @@
 mod download;
 mod generation;
 mod journal;
+#[cfg(all(test, windows))]
+mod process_tests;
 mod recovery;
 use anyhow::{ensure, Context, Result};
 use bundled_db::{
@@ -420,7 +422,15 @@ fn check_inner(plan: Apply) -> Result<()> {
     println!("{}", json!({"version":artifact.version}));
     Ok(())
 }
+#[cfg(windows)]
+fn prepare_process() {
+    // A restarted database or service must not keep the desktop's updater capture pipe open.
+    moss_launcher::service::stop_inheriting_std_handles();
+}
+
 fn main() {
+    #[cfg(windows)]
+    prepare_process();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let done = (|| -> Result<()> {
         bundled_db::procs::protect_from_crash_dumps()?;

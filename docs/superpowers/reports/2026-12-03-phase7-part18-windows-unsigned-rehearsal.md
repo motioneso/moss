@@ -51,7 +51,7 @@ warning. The first corrected installation also has a complete recording and a sh
 | This computer, owner, sign-in, Today                            | First corrected replay creates the owner and opens Today; real modules fail with catalog-view 503                            |
 | Setup disk-encryption state                                     | First corrected replay reports Unknown                                                                                       |
 | Verified backup and first-run restore on a second fresh machine | Bundled replay marks the backup Verified; fresh second VM shows Your Moss is ready after Restore; planted-item check pending |
-| Failing N+1 migration; old version and data retained            | Pending                                                                                                                      |
+| Failing N+1 migration; old version and data retained            | Bundled replay returns to old server internally but desktop progress remains stuck; final message and planted data pending   |
 | Real sign-out/sign-in and reboot logon task                     | Pass: one server starts with no desktop app                                                                                  |
 | Stop until Start                                                | Pass: remains stopped through sign-out/sign-in, then Start returns to Running                                                |
 | Sharing refused/approved                                        | Pass: refused elevation keeps Off with an error; approved elevation shows On / Allowed                                       |
@@ -252,3 +252,19 @@ original default as its fallback. A plan-generation regression reproduced `defau
 expected restored instance before the fix and passed afterward, including a different open local
 server and an invalid traversal identifier. All **13 desktop library tests**, **41 Windows package
 contracts** and **70 app-map/workflow checks** passed locally. Installed replay remains pending.
+
+## Update completion capture
+
+The original bundled-package VM then exercised the same test release from its default instance.
+The actual desktop progress reached **Updating your data**. Fixed-name journal checkpoints
+recorded `migrate-intent`, `rollback-intent`, `member-rolled-back` and `rolled-back`; the selected
+version remained 7.0.0, one server and ten database processes were running, and the updater process
+had exited. The desktop nevertheless continued showing progress. No successful failure message
+or planted-data retention is claimed from this run. A later diagnostic Stop through the real tray
+returned to Servers, which showed version 7.0.0, Stopped, and a Verified backup.
+
+The updater captured stderr through a pipe while restarting detached processes. Its Windows
+entry point now applies the launcher's existing standard-handle inheritance safeguard before
+starting any children. A Windows-only regression exercises a captured parent that exits while
+its child stays alive, with a guard-bypass control, and stops only that fixture child afterward.
+Windows regression and installed replay are pending.
