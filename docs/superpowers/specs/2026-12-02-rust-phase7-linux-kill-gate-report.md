@@ -1,8 +1,10 @@
 # Rust phase 7 Linux kill gate (JS-455)
 
-Status: in progress. Neither distribution has passed the complete `phase7_kill_gate_linux`.
+Status: the native lifecycle checks and requested post-JS-457 reboot repeat are complete.
 Both six-fix native packages pass restore, planted-data rollback, sharing and graphical
-removal/reinstall. The post-JS-457-merge first Tasks load after reboot remains required.
+removal/reinstall. Both post-merge local runtimes load Tasks first time after reboot.
+This is bounded Linux evidence, not a complete release-package `phase7_kill_gate_linux` pass:
+fresh-owner real Today and a single combined CI package remain unqualified.
 This is the unsigned Linux run; macOS and Windows are separate tasks.
 
 ## Machines, packages and evidence
@@ -21,7 +23,7 @@ This is the unsigned Linux run; macOS and Windows are separate tasks.
 - RPM SHA-256: `8045e3f1ab4f40b48115952e050f263c934b1c07230d30306bd315789553114c`.
 - Screenshots and real short recordings are under `/mnt/unity-nvme/scratch/js-part18/`.
   The single recipe proof is **Rust phase 7 part 18 (Linux): fresh-machine kill gate on Ubuntu
-  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 28.
+  and Fedora VMs · Proof**, artifact `rust-phase-7-part-18-lin-cc8d`, version 29.
   Credentials and recovery words are excluded from published proof and this repository.
 
 ## Current native results
@@ -38,12 +40,13 @@ This is the unsigned Linux run; macOS and Windows are separate tasks.
 | Off and graphical removal erase own rules, retain foreign rules and data         | Passed                            | Passed                            |
 | Graphical reinstall reopens both planted tasks                                   | Passed                            | Passed                            |
 | Installer preloads service; exactly one install-time reload; runtime adds none   | N/A                               | Passed on native reinstall        |
-| First Tasks after reboot on post-JS-457-merge package, without Try again         | Pending                           | Pending                           |
+| First Tasks after reboot on post-JS-457 local runtime, without Try again         | Passed                            | Passed                            |
 | Screenshots and short real recordings                                            | Retained                          | Retained                          |
 
-These current results use the unchanged native payloads and installed cleanup helpers. Test-feed
-configuration and firewall control fixtures are explicit instrumentation; product install,
-restore, update, permission and removal actions use the graphical console.
+The native lifecycle rows use the unchanged CI payloads and installed cleanup helpers; the
+post-merge reboot row uses the local runtime described below. Test-feed configuration and
+firewall control fixtures are explicit instrumentation; product install, restore, update,
+permission and removal actions use the graphical console.
 
 Both final native installations restored the same verified encrypted Fedora archive, SHA-256
 `fafc1e9b1c12b5b63fb082bedc3b143f3b707e95d967c32f8605d6e5c4316e14`.
@@ -102,7 +105,7 @@ Each repair has a reproduced failing regression and a passing repaired check.
    `build.json`. Cleanup accepts that exact inventory filename while preserving digest, path and
    running-process checks. Changed metadata still refuses before deletion.
 
-## Earlier supporting proof and remaining dependency
+## Earlier supporting proof and post-merge repeat
 
 Earlier native packages from [successful run 46923527500](https://github.com/motioneso/moss/actions/runs/46923527500)
 proved both scripted lifecycles and actual reboot, graphical login and retained planted data.
@@ -123,8 +126,20 @@ passed as local rehearsals. A later clean Ubuntu combined DEB and a Fedora serve
 replacement also loaded Tasks first time after actual reboot, without Try again, retaining their
 planted items. These contain local replacements and are not final native or post-merge proof.
 
-After JS-457 merges, repeat first Tasks immediately after reboot and graphical login on both
-VMs, with no Try again. A repeat needing that button remains a product failure.
+After JS-457 merged as `dcc686b2c8f51942177d5f624eac3c6a49134826`, the production build script
+rebuilt app, server and web from main plus this branch's six fixes. The clean combined source
+tree was `b2ec533cbecb987a49de2dd37814a6e381e01f61`. This was a local runtime overlay on each
+retained native installation, preserving its native database, updater and installer helpers;
+it was not a new CI DEB/RPM installation. All 26 replaced files matched the revised inventory.
+The app SHA-256 was `e440391570e9901811bee32088c1509663845cae22904a50d985bc590c424567`;
+the server SHA-256 was `2d89aa63b021b574e02f478e8dc20b3b25e68cfde01733ee5c4d5f4a3f9f4619`.
+
+Each VM then actually rebooted, completed graphical OS login and opened Moss on Today.
+The first Tasks click loaded **Tasks are up to date** without Try again, retaining both planted
+items. Each 40-second recording covers that first navigation and the retained items; `ffprobe`
+validated both files. Ubuntu ran first and was shut down before Fedora started; Fedora was
+shut down immediately after its recording. Both are off. Today still displayed sample data,
+so this repeat does not qualify real Today or a fresh-owner journey.
 
 ## Checks and review
 
@@ -149,11 +164,13 @@ No foundation gate, production instance or live development database was used fo
 The first read-only Claude review of `365797e` found no blocker or major issue. Its minor
 notifier notes concern stopping alerts before a visible-window refusal, an unavailable owner
 service manager, and deleted executable paths. Those remain outside the reproduced graphical
-removal repair. Final review round two remains pending until the final evidence commit.
+removal repair. Final read-only review is tracked on the task against the final evidence commit.
 
 ## Not proven
 
-- Complete Linux kill-gate pass on either distribution, including the post-JS-457 first-load repeat.
+- Complete Linux kill-gate pass on either distribution: fresh-owner real Today and a single
+  combined CI-built DEB/RPM containing JS-457 have not been qualified. The completed post-merge
+  first-Tasks repeat used a local app/server/web overlay on the qualified native installation.
 - Production release discovery: unsigned previews have no production feed or pinned production key.
   Update checks here use an explicit throwaway test feed; real feed signing belongs to part 17b.
 - Real package signing, macOS, Windows and AppImage qualification, outside this Linux run.
