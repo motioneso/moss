@@ -224,6 +224,8 @@ def start_attempts(name):
     before = stub_starts(d)
     results = {}
     results["service-start"] = sh(INSTALL / "moss-launcher", "service-start", d, check=False).returncode
+    # A login start finds no stop marker, so the check in the run action is what must refuse.
+    (d / "service-stopped").unlink(missing_ok=True)
     run = sh("timeout", "5", INSTALL / "moss-launcher", "service-run", d, check=False)
     results["service-run"] = run.returncode
     results["service-run-says"] = (run.stderr + run.stdout).decode(errors="replace").strip()[-160:]
