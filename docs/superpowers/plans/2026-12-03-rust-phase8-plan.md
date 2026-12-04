@@ -257,3 +257,26 @@ retention floor comes from port plan 4.1 and 4.3.
   address, E4 unsigned Mac and Windows runs count for the prod move, E5 prod moves only once the
   update feed key exists, E6 (a): the move notice is dropped from the TypeScript app and ships
   with the public Rust release (port plan 4.1 amended).
+- 2026-12-04 (Part 2): the importer writes one record per old queue job and schedule into its own
+  `moss_import` schema, keyed by source installation (`docker-project:<project>`) and source job
+  ID, and never writes the old queue tables. A separate release step
+  (`platform/jobs/src/import.rs`) hands ready records to the Rust queue after activation, using
+  the source job ID as the idempotency key. Server startup does not call it yet.
+- 2026-12-04 (Part 2): the old queue has no generic domain receipt, so a completion receipt means a
+  completed job with the same queue name, non-null singleton key, start time and payload. The old
+  app reuses singleton keys across separate runs, so the key alone is not a receipt. The old queue
+  forbids a pending and a finished job in the same time slot, so the slot is not compared.
+- 2026-12-04 (Part 2): a queue is idempotent only when `phase8-classification.json` says so;
+  undeclared means non-idempotent. A non-idempotent job that has started, retried or is not in
+  `created` needs reconciliation and never reaches the Rust queue. A never-started `created`
+  non-idempotent job runs once after activation.
+- 2026-12-04 (Part 2): only ready records keep their payload; every other record stores none.
+  Per-kind checking of ready payloads, and passing the old retry limit, delay and backoff to the
+  Rust queue, belong to the server's release resolver. The records keep them. A second import never
+  refreshes an existing record, so a job that changed state between two backups of one
+  installation is not re-evaluated; Part 3a's single-writer fence is what prevents that case.
+- 2026-12-04 (Part 2): the receipt rule only fires when the pending job and its finished twin share
+  an explicit start time, so a never-started non-idempotent job whose twin started at a slightly
+  different time is released and can run a second time. That direction is the safer failure than
+  suppressing real work, and Part 3a's single-writer fence is the guard for it. Jobs with no
+  payload never match a receipt.

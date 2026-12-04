@@ -345,9 +345,15 @@ pub(super) fn restore(
         .map_err(|_| Error::Database("restored connection"))?;
     let mut report = reconcile(&mut client, &manifest, &mut audit)?;
     // Validate historical migration hashes, then run the existing offline migration engine.
-    // This never starts a source pg-boss consumer or copies jobs to the Rust queue.
+    // This never starts a source pg-boss consumer or enqueues anything in the Rust queue.
     bundled_db::migrate::run(repo, &cluster.layout, &endpoint)
         .map_err(|_| Error::Database("offline migrations"))?;
+    let installation = manifest["sourceIdentity"]["project"]
+        .as_str()
+        .ok_or(Error::Damaged)?
+        .to_owned();
+    report["pendingWork"] =
+        super::pending::map(&mut client, &format!("docker-project:{installation}"))?;
     report["pathMappings"] = plan.remap_paths(&mut client, &manifest, destination)?;
     if plan.shared_os_user {
         // Each imported account sees the notice when it first signs in.

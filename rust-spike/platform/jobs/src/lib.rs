@@ -8,6 +8,7 @@ use tokio::sync::Mutex;
 use tokio_postgres::{Client, NoTls, Transaction};
 use uuid::Uuid;
 
+pub mod import;
 pub const MIGRATION: &str = include_str!("../sql/0001_queue.sql");
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
