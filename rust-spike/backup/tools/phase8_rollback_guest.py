@@ -415,7 +415,7 @@ def main():
     elif c == "digest-after-stop":
         digest_after_stop(load())
     elif c == "remove-service":
-        sh(INSTALL / "moss-launcher", "service-remove", dest(n))
+        sh(INSTALL / "moss-launcher", "service-remove", dest(n), check=False)
     elif c == "digest":
         print(old_digest(load()))
     elif c == "refence":
