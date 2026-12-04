@@ -154,6 +154,10 @@ def keyring():
     unit.write_text("[Service]\nExecStart=/bin/sh -c 'echo p8r-throwaway-keyring | exec gnome-keyring-daemon --foreground --unlock --components=secrets'\n"
                     "Restart=always\n[Install]\nWantedBy=default.target\n")
     sh("systemctl", "--user", "daemon-reload")
+    sh("systemctl", "--user", "stop", "p8r-keyring.service", check=False)
+    # A locked daemon started by D-Bus would answer first; replace it with the unlocked one.
+    sh("pkill", "-x", "gnome-keyring-d", check=False)
+    time.sleep(1)
     sh("systemctl", "--user", "enable", "--now", "p8r-keyring.service")
     time.sleep(3)
 
