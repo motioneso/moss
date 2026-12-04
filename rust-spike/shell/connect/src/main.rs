@@ -867,13 +867,10 @@ impl App {
                     self.pending_import_path.clone(),
                     self.docker_import.as_mut(),
                 ) {
-                    if let Some(chosen) = message.get("destinations") {
-                        if let Err(reason) = flow.set_destinations(chosen) {
-                            let state = flow.refusal(reason);
-                            self.show(state);
-                            return;
-                        }
-                    }
+                    // A rejected name still re-reads the export, so the screen keeps its facts.
+                    let rejected = message
+                        .get("destinations")
+                        .and_then(|chosen| flow.set_destinations(chosen).err());
                     let mut words: Vec<String> = text("words")
                         .split_whitespace()
                         .map(str::to_owned)
@@ -888,7 +885,10 @@ impl App {
                     let turn = self.turn;
                     let proxy = self.proxy.clone();
                     self.runtime.spawn_blocking(move || {
-                        let state = flow.check(path, &words);
+                        let mut state = flow.check(path, &words);
+                        if let Some(reason) = rejected {
+                            state = ImportFlow::with_refusal(state, reason);
+                        }
                         let _ = proxy
                             .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
                     });

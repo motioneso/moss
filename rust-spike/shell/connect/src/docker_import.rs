@@ -205,9 +205,13 @@ impl Flow {
     }
 
     /// The screen as it stands, with a message about the owner's folder choices.
-    pub fn refusal(&self, reason: &str) -> Value {
-        let mut state = self.state();
+    /// Marks a check result as refused because a folder name was rejected. The facts stay so
+    /// the folder editor survives, but Move stays off until a check with good names succeeds.
+    pub fn with_refusal(mut state: Value, reason: &str) -> Value {
         state["error"] = json!(reason);
+        if state["facts"].is_object() {
+            state["facts"]["canStage"] = json!(false);
+        }
         state
     }
 

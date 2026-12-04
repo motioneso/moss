@@ -56,6 +56,12 @@ try {
   await check();
   await page.locator('[role="alert"]').first().waitFor();
   assert.deepEqual(await listing(), [], "a clashing folder name writes no destination");
+  await page.getByRole("textbox", { name: "Folder name for /data/vaults" }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Move", exact: true }).isDisabled(),
+    true,
+    "a refused name keeps the folders on screen and Move off"
+  );
   await shot("2-clashing-name-refused");
 
   // Choose names, check again, and Move waits for that check.

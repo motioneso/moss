@@ -139,7 +139,7 @@ function importScreen(s) {
       ? el("p", { class: "connect-muted", role: "note" }, facts.sharedInstallNotice)
       : "",
     facts ? el("p", { class: "connect-muted" }, "Every account moves together.") : "",
-    facts && facts.canStage === false
+    facts && facts.canStage === false && !s.error
       ? el(
           "p",
           { class: "connect-error", role: "alert" },

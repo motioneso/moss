@@ -81,12 +81,9 @@ async fn action(
                 words = app.words.lock().unwrap().clone();
             }
             *app.words.lock().unwrap() = words.clone();
-            if let Some(chosen) = value.get("destinations") {
-                let refused = app.flow.lock().unwrap().set_destinations(chosen);
-                if let Err(reason) = refused {
-                    return Json(app.flow.lock().unwrap().refusal(reason)).into_response();
-                }
-            }
+            let rejected = value
+                .get("destinations")
+                .and_then(|chosen| app.flow.lock().unwrap().set_destinations(chosen).err());
             let path = app.data.join(
                 app.flow.lock().unwrap().state()["file"]
                     .as_str()
@@ -97,6 +94,10 @@ async fn action(
                 tokio::task::spawn_blocking(move || app2.flow.lock().unwrap().check(path, &words))
                     .await
                     .unwrap();
+            let result = match rejected {
+                Some(reason) => Flow::with_refusal(result, reason),
+                None => result,
+            };
             Json(result).into_response()
         }
         "import-move" => {
