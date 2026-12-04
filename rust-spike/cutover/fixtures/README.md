@@ -17,10 +17,10 @@ base URL; the receipt records the model the server selected.
 ## Run on a fresh VM
 
 ```
-python3 -I rust-spike/cutover/fixtures/phase8_fixtures_linux.py --vm USER@HOST --tunnel --out DIR
+python3 -I rust-spike/cutover/fixtures/phase8_fixtures_linux.py --vm USER@HOST --tunnel --out DIR --model-port N --push-port N
 ```
 
-`--tunnel` keeps the fixtures on loopback and carries the VM's calls over an SSH reverse tunnel, so
-the host firewall needs no change. Without it, pass `--bind ADDR` for an address the VM reaches.
+Claim both ports with `devports claim` first. `--tunnel` keeps the fixtures on loopback and carries the VM's calls over an SSH reverse tunnel, so
+the host firewall needs no change. Without it, pass `--bind ADDR` for an address the VM reaches (not exercised in the VM proof).
 The run does three smoke calls: both up (pass), model stopped (only the model call fails), push
 stopped (only the push call fails). Exit 0 only when all three behave so.

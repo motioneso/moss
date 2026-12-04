@@ -22,8 +22,8 @@ class Fixtures(unittest.TestCase):
     def test_smoke_passes_against_both_and_records_receipts(self):
         m, ms, murl = run('model')
         p, ps, purl = run('push')
-        self.addCleanup(m.shutdown)
-        self.addCleanup(p.shutdown)
+        self.addCleanup(lambda s=m: (s.shutdown(), s.server_close()))
+        self.addCleanup(lambda s=p: (s.shutdown(), s.server_close()))
         self.assertEqual(len(smoke.smoke_model(murl, 'aa')['receipts']), 2)
         self.assertEqual(len(smoke.smoke_push(purl, 'aa')['receipts']), 1)
         self.assertEqual([r['tool_call'] for r in ms.items], [None, 'smoke_tool'])
@@ -38,14 +38,14 @@ class Fixtures(unittest.TestCase):
 
     def test_tool_call_only_when_the_tool_is_offered(self):
         m, ms, murl = run('model')
-        self.addCleanup(m.shutdown)
+        self.addCleanup(lambda s=m: (s.shutdown(), s.server_close()))
         _, r = smoke.call('POST', murl + '/v1/chat/completions',
                           {'model': 'x', 'messages': [{'role': 'user', 'content': 'CALL_TOOL smoke_tool {}'}]})
         self.assertNotIn('tool_calls', r['choices'][0]['message'])
 
     def test_negative_control_push_peer_rejects_other_paths(self):
         p, _, purl = run('push')
-        self.addCleanup(p.shutdown)
+        self.addCleanup(lambda s=p: (s.shutdown(), s.server_close()))
         with self.assertRaises(urllib.error.HTTPError):
             smoke.call('POST', purl + '/elsewhere', {})
 

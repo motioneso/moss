@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """phase8_fixtures_linux: start the model fixture and push peer, smoke-call them from a fresh VM.
 
-  phase8_fixtures_linux.py --vm USER@HOST --bind ADDR --out DIR [--tunnel] [--model-port N] [--push-port N]
+  phase8_fixtures_linux.py --vm USER@HOST --out DIR --model-port N --push-port N [--tunnel | --bind ADDR]
 
 ADDR is the host address the VM reaches (passed in, never stored in the repo). With --tunnel
 the fixtures listen on loopback only and an SSH reverse tunnel carries the VM's calls to them,
-so no host firewall change is needed and the VM calls 127.0.0.1. Three smoke
+so no host firewall change is needed and the VM calls 127.0.0.1. Ports come from `devports claim` (shared dev range), never picked by hand. Three smoke
 runs are recorded. Both up must pass. With the model fixture stopped the model call must fail
 and the push call must pass. With the push peer stopped the reverse. Exit 0 only when all
 three behave so. Both fixtures are stopped and the receipts file is kept in DIR.
@@ -27,8 +27,13 @@ def start(kind, bind, port, receipts):
                           '--port', str(port), '--receipts', str(receipts)])
     end = time.monotonic() + 10
     while time.monotonic() < end:
+        if p.poll() is not None:
+            raise RuntimeError(f'{kind} fixture exited at start (port busy?)')
         try:
             urllib.request.urlopen(f'http://{bind}:{port}/health', timeout=1).read()
+            time.sleep(0.3)
+            if p.poll() is not None:
+                raise RuntimeError(f'{kind} fixture exited at start (port busy?)')
             return p
         except OSError:
             time.sleep(0.2)
@@ -57,8 +62,8 @@ def main():
     ap.add_argument('--bind', default='127.0.0.1')
     ap.add_argument('--tunnel', action='store_true')
     ap.add_argument('--out', required=True)
-    ap.add_argument('--model-port', type=int, default=5391)
-    ap.add_argument('--push-port', type=int, default=5392)
+    ap.add_argument('--model-port', type=int, required=True)
+    ap.add_argument('--push-port', type=int, required=True)
     o = ap.parse_args()
     out = Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -74,9 +79,13 @@ def main():
                                    '-R', f'{o.model_port}:127.0.0.1:{o.model_port}',
                                    '-R', f'{o.push_port}:127.0.0.1:{o.push_port}', o.vm], stdin=subprocess.DEVNULL)
         time.sleep(2)
-    procs = {'model': start('model', o.bind, o.model_port, mrec), 'push': start('push', o.bind, o.push_port, prec)}
+    procs = {}
     runs = {}
     try:
+        if tunnel and tunnel.poll() is not None:
+            raise RuntimeError('ssh tunnel did not stay up')
+        procs['model'] = start('model', o.bind, o.model_port, mrec)
+        procs['push'] = start('push', o.bind, o.push_port, prec)
         runs['both-up'] = smoke(o.vm, guest_addr, o.model_port, o.push_port)
         stop(procs.pop('model'))
         runs['model-stopped'] = smoke(o.vm, guest_addr, o.model_port, o.push_port)

@@ -17,7 +17,7 @@ Both:
   GET  /health
   GET  /receipts              all receipts as a JSON list
 
-A receipt holds a sequence number, the kind, the path, the model and tool names for the model
+A receipt holds a run id (one per process start), a sequence number, the kind, the path, the model and tool names for the model
 fixture, and a SHA-256 of the body. Message text is never stored.
 """
 import argparse
@@ -36,10 +36,11 @@ class State:
         self.path = path
         self.lock = threading.Lock()
         self.items = []
+        self.run = int(time.time() * 1000)
 
     def record(self, **fields):
         with self.lock:
-            rec = {'seq': len(self.items) + 1, 'kind': self.kind, 'at': round(time.time(), 3), **fields}
+            rec = {'run': self.run, 'seq': len(self.items) + 1, 'kind': self.kind, 'at': round(time.time(), 3), **fields}
             self.items.append(rec)
             if self.path:
                 with open(self.path, 'a') as f:
