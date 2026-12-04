@@ -35,6 +35,22 @@ fn run() -> Result<Value, String> {
         moss_backup::docker::check_fence(&receipt)?;
         return Ok(json!({"fenced":true}));
     }
+    if args.len() == 2 && args[0] == "check-one-writer" {
+        let receipt = std::fs::read(&args[1]).map_err(|_| "Cannot read the fence receipt")?;
+        let receipt: Value =
+            serde_json::from_slice(&receipt).map_err(|_| "Cannot parse the fence receipt")?;
+        let ids = moss_backup::docker::check_fence(&receipt);
+        let report = moss_backup::one_writer::report(&receipt)?;
+        if ids.is_err() || report["ok"] != true {
+            println!(
+                "{}",
+                json!({"ok":false,"code":"one_writer_refused","report":report,
+                "reason":ids.err().or_else(|| moss_backup::one_writer::check(&receipt).err())})
+            );
+            std::process::exit(2);
+        }
+        return Ok(report);
+    }
     if args.first().map(String::as_str) == Some("inventory") {
         return inventory(&args[1..]);
     }
