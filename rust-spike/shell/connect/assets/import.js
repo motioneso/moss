@@ -1,4 +1,4 @@
-/* global el, heading, muted, button, post, window */
+/* global el, heading, muted, button, post, window, document */
 "use strict";
 
 // Approved M7 Move from Docker. Every fact renders from the server-side import report.
@@ -40,6 +40,51 @@ function factsList(facts) {
   return list;
 }
 
+// One row per captured folder. Folders that move to Moss take a name chosen here; inactive
+// ones keep their own place and only show where they came from.
+function folderRows(s, inputs) {
+  const rows = [];
+  for (const folder of s.folders || []) {
+    const id = `import-folder-${rows.length}`;
+    if (folder.fixed) {
+      rows.push(
+        el(
+          "div",
+          { class: "jds-field" },
+          el("span", { class: "jds-label" }, folder.from),
+          muted(`Kept inactive in preserved/${folder.root}`)
+        )
+      );
+      continue;
+    }
+    const input = el("input", {
+      class: "jds-input",
+      id,
+      type: "text",
+      value: folder.name,
+      autocomplete: "off",
+      spellcheck: "false",
+      "aria-label": `Folder name for ${folder.from}`
+    });
+    inputs[folder.root] = input;
+    input.addEventListener("input", () => {
+      // An unchecked name is never applied, so Move waits for the next check.
+      const stale = document.querySelector("[data-move]");
+      if (stale) stale.disabled = true;
+    });
+    rows.push(
+      el(
+        "div",
+        { class: "jds-field" },
+        el("label", { class: "jds-label", for: id }, folder.from),
+        input,
+        muted("Moves into vault/ under this name.")
+      )
+    );
+  }
+  return rows;
+}
+
 function importScreen(s) {
   const words = el("textarea", {
     class: "jds-textarea",
@@ -51,14 +96,19 @@ function importScreen(s) {
     spellcheck: "false"
   });
   const facts = s.facts && s.facts.accounts !== undefined ? s.facts : null;
+  const inputs = {};
+  const folders = facts ? folderRows(s, inputs) : [];
   const check = button("Check export", "primary", () => {
     const value = words.value;
     words.value = "";
-    post({ do: "import-check", words: value });
+    const destinations = {};
+    for (const [root, input] of Object.entries(inputs)) destinations[root] = input.value;
+    post({ do: "import-check", words: value, destinations });
   });
   check.disabled = !s.file;
   const move = button("Move", "primary", () => post({ do: "import-move" }));
   move.disabled = !facts || facts.canStage === false;
+  move.setAttribute("data-move", "");
   const choose = button("Choose file", "secondary", () => {
     if (window.mossImportChoose) window.mossImportChoose();
     else post({ do: "import-pick" });
@@ -82,6 +132,12 @@ function importScreen(s) {
     s.error ? el("p", { class: "connect-error", role: "alert", "data-code": s.code }, s.error) : "",
     el("p", { class: "jds-eyebrow" }, "2 · Check"),
     facts ? factsList(facts) : muted("Choose an export file."),
+    folders.length ? el("p", { class: "jds-eyebrow" }, "Folders") : "",
+    ...folders,
+    folders.length ? muted("Change a name, then choose Check export again.") : "",
+    facts && facts.sharedInstallNotice
+      ? el("p", { class: "connect-muted", role: "note" }, facts.sharedInstallNotice)
+      : "",
     facts ? el("p", { class: "connect-muted" }, "Every account moves together.") : "",
     facts && facts.canStage === false
       ? el(

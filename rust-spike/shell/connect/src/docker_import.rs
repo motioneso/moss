@@ -1,9 +1,14 @@
 //! M7 Move from Docker. Call preflight, stage, show the reconciliation, then activate.
 //! Leaving this flow never removes the durable consumer fence in the destination.
-use moss_backup::import::{self, Error, Placement, Plan};
+use moss_backup::import::{self, default_destination, Error, PathColumn, Placement, Plan};
 use moss_network::config::Config;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// Folder settings that hold a path on the old computer, one entry per module folder
+/// setting. Shipped inside this program, so an archive can never add to it.
+const PATH_COLUMNS: &str = include_str!("../path-columns.json");
 
 #[derive(Clone)]
 pub struct Flow {
@@ -11,6 +16,8 @@ pub struct Flow {
     install: PathBuf,
     selected: Option<PathBuf>,
     inspection: Option<Value>,
+    /// The owner's destination name for each captured root, under `vault/`.
+    choices: BTreeMap<String, String>,
 }
 
 fn code(error: &Error) -> &'static str {
@@ -64,7 +71,101 @@ impl Flow {
             install: std::path::absolute(install).unwrap_or_else(|_| install.into()),
             selected: None,
             inspection: None,
+            choices: BTreeMap::new(),
         }
+    }
+
+    /// Records the owner's destination name for each captured folder. A name is one folder
+    /// under `vault/`; two folders cannot share one. Inactive folders are not choosable.
+    pub fn set_destinations(&mut self, chosen: &Value) -> Result<(), &'static str> {
+        let Some(chosen) = chosen.as_object() else {
+            return Ok(());
+        };
+        let mut next = BTreeMap::new();
+        for (root, name) in chosen {
+            let name = name.as_str().unwrap_or_default().trim();
+            let valid = !name.is_empty()
+                && name.len() <= 64
+                && !name.starts_with('.')
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+            if !valid {
+                return Err("Folder names use letters, numbers, dots, dashes and underscores.");
+            }
+            if next.values().any(|n: &String| n.eq_ignore_ascii_case(name)) {
+                return Err("Each folder needs its own name.");
+            }
+            next.insert(root.clone(), name.to_owned());
+        }
+        self.choices = next;
+        Ok(())
+    }
+
+    /// Whether every account on this install shares one computer account. Installs say
+    /// otherwise in `account-mode.json`; none does today.
+    fn shared_os_user(&self) -> bool {
+        std::fs::read(self.install.join("account-mode.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|mode| mode["sharedOsUser"].as_bool())
+            .unwrap_or(true)
+    }
+
+    fn path_columns() -> Vec<PathColumn> {
+        let list: Vec<Value> = serde_json::from_str(PATH_COLUMNS).unwrap_or_default();
+        list.iter()
+            .filter_map(|c| {
+                Some(PathColumn {
+                    schema: c["schema"].as_str()?.into(),
+                    table: c["table"].as_str()?.into(),
+                    column: c["column"].as_str()?.into(),
+                    json_path: Vec::new(),
+                    json_string: c["jsonString"].as_bool().unwrap_or(false),
+                    only_where: c["onlyWhere"]["column"]
+                        .as_str()
+                        .zip(c["onlyWhere"]["value"].as_str())
+                        .map(|(a, b)| (a.to_owned(), b.to_owned())),
+                })
+            })
+            .collect()
+    }
+
+    /// One row per captured folder with the destination it will land in.
+    fn folders(&self) -> Value {
+        let mounts = self
+            .inspection
+            .as_ref()
+            .and_then(|facts| facts["mounts"].as_array().cloned())
+            .unwrap_or_default();
+        Value::Array(
+            mounts
+                .iter()
+                .filter_map(|m| {
+                    let root = m["archive"].as_str()?;
+                    let fixed = m["disposition"] == "preserved-inactive";
+                    let name = self.choices.get(root).cloned().unwrap_or_else(|| {
+                        default_destination(root, m)
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or(root)
+                            .to_owned()
+                    });
+                    Some(json!({"root": root, "from": m["target"], "name": name, "fixed": fixed}))
+                })
+                .collect(),
+        )
+    }
+
+    /// Only chosen folders are named. The rest take their default at check and at move.
+    fn placements(&self) -> Vec<Placement> {
+        self.choices
+            .iter()
+            .map(|(root, name)| Placement {
+                archive_root: root.clone(),
+                destination: format!("vault/{name}"),
+            })
+            .collect()
     }
 
     fn plan(&self) -> Plan {
@@ -77,18 +178,17 @@ impl Flow {
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
                 .unwrap_or_default(),
-            placements: vec![Placement {
-                archive_root: "vault".into(),
-                destination: "vault/private".into(),
-            }],
+            placements: self.placements(),
             renames: Default::default(),
-            path_columns: Vec::new(),
-            shared_os_user: false,
+            path_columns: Self::path_columns(),
+            shared_os_user: self.shared_os_user(),
+            default_missing: true,
         }
     }
 
     pub fn state(&self) -> Value {
         json!({"screen": "docker-import", "facts": self.inspection.clone().unwrap_or(Value::Null),
+            "folders": self.folders(),
             "file": self.selected.as_ref().map(|p| p.file_name().unwrap().to_string_lossy())})
     }
 
@@ -101,6 +201,13 @@ impl Flow {
             Error::Unsupported => "This export needs a newer Moss.",
             _ => error.reason(),
         });
+        state
+    }
+
+    /// The screen as it stands, with a message about the owner's folder choices.
+    pub fn refusal(&self, reason: &str) -> Value {
+        let mut state = self.state();
+        state["error"] = json!(reason);
         state
     }
 

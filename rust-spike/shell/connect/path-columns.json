@@ -1,0 +1,18 @@
+[
+  {
+    "module": "notes",
+    "schema": "app",
+    "table": "preferences",
+    "column": "value_json",
+    "jsonString": true,
+    "onlyWhere": { "column": "key", "value": "notes-source-path" }
+  },
+  {
+    "module": "people",
+    "schema": "app",
+    "table": "preferences",
+    "column": "value_json",
+    "jsonString": true,
+    "onlyWhere": { "column": "key", "value": "people-notes-folder" }
+  }
+]

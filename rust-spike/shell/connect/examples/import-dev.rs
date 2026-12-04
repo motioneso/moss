@@ -71,13 +71,22 @@ async fn action(
             Json(json!({"screen":"first-run"})).into_response()
         }
         "import-check" => {
-            let words: Vec<String> = value["words"]
+            let mut words: Vec<String> = value["words"]
                 .as_str()
                 .unwrap_or("")
                 .split_whitespace()
                 .map(str::to_owned)
                 .collect();
+            if words.is_empty() {
+                words = app.words.lock().unwrap().clone();
+            }
             *app.words.lock().unwrap() = words.clone();
+            if let Some(chosen) = value.get("destinations") {
+                let refused = app.flow.lock().unwrap().set_destinations(chosen);
+                if let Err(reason) = refused {
+                    return Json(app.flow.lock().unwrap().refusal(reason)).into_response();
+                }
+            }
             let path = app.data.join(
                 app.flow.lock().unwrap().state()["file"]
                     .as_str()

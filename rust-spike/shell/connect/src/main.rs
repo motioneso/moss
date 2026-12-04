@@ -867,10 +867,21 @@ impl App {
                     self.pending_import_path.clone(),
                     self.docker_import.as_mut(),
                 ) {
-                    let words: Vec<String> = text("words")
+                    if let Some(chosen) = message.get("destinations") {
+                        if let Err(reason) = flow.set_destinations(chosen) {
+                            let state = flow.refusal(reason);
+                            self.show(state);
+                            return;
+                        }
+                    }
+                    let mut words: Vec<String> = text("words")
                         .split_whitespace()
                         .map(str::to_owned)
                         .collect();
+                    // Checking again after choosing folders reuses the words already typed.
+                    if words.is_empty() {
+                        words = self.pending_import_words.clone();
+                    }
                     self.pending_import_words = words.clone();
                     // Checking reads the whole export, so it runs off the window thread.
                     let mut flow = flow.clone();
