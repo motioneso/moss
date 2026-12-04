@@ -213,14 +213,23 @@ def run_bin(binary, *args):
     sys.exit(0 if r.returncode == 0 else 3)
 
 
+def stub_starts(d):
+    f = d / "stub-starts"
+    return len(f.read_text().splitlines()) if f.exists() else 0
+
+
 def start_attempts(name):
-    """Every way to start the retired instance. Prints which of them left Rust running."""
+    """Every way to start the retired instance. Reports how many times the server program was started."""
     d = dest(name)
+    before = stub_starts(d)
     results = {}
     results["service-start"] = sh(INSTALL / "moss-launcher", "service-start", d, check=False).returncode
-    results["service-run"] = sh("timeout", "5", INSTALL / "moss-launcher", "service-run", d, check=False).returncode
-    results["systemctl-start"] = sh("sh", "-c", "systemctl --user start moss-server-*.service", check=False).returncode
+    run = sh("timeout", "5", INSTALL / "moss-launcher", "service-run", d, check=False)
+    results["service-run"] = run.returncode
+    results["service-run-says"] = (run.stderr + run.stdout).decode(errors="replace").strip()[-160:]
+    sh("sh", "-c", "systemctl --user start 'moss-server-*.service'", check=False)
     time.sleep(3)
+    results["serverStarts"] = stub_starts(d) - before
     results["rustRunning"] = rust_running(name)
     print(json.dumps(results), flush=True)
 

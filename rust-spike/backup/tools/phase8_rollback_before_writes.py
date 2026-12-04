@@ -204,7 +204,9 @@ def guard(vm):
     expect(st["retired"] and st["units"] == 0 and not st["rustRunning"], f"Rust is retired, stopped and unregistered: {st}")
     attempts = vm.js("start-attempts", "b")
     say(f"  start attempts: {attempts}")
-    expect(not attempts["rustRunning"] and all(v for k, v in attempts.items() if k != "rustRunning"), "no way of starting the retired instance works")
+    expect(not attempts["rustRunning"] and attempts["serverStarts"] == 0 and attempts["service-start"] != 0
+           and "app_import_rolled_back" in attempts["service-run-says"],
+           "service-start, service-run and the unit all fail; the server program is never started and the run names the rollback")
     # Changed old rows or vault: release refuses and the old side stays stopped.
     vm.guest("tamper-row")
     refused(vm, "release over changed old rows", "release_data_changed", "release", "b", "--bin", good)
@@ -225,7 +227,7 @@ def guard(vm):
     st = vm.js("status", "b")
     expect(st["oldWritersRunning"] == 2 and not st["rustRunning"] and st["units"] == 0, f"after reboot only the old side runs: {st}")
     attempts = vm.js("start-attempts", "b")
-    expect(not attempts["rustRunning"], "after reboot the retired instance still cannot start")
+    expect(not attempts["rustRunning"] and attempts["serverStarts"] == 0, "after reboot the retired instance still cannot start")
     rep = vm.js("sampler-report")
     expect(rep["violations"] == 0 and rep["rustSeen"] and rep["oldSeen"], f"the sampler saw each side alone and never both: {rep}")
     # Old TypeScript runner on a copy holding the real Rust ledger rows.
@@ -247,7 +249,7 @@ def controls(vm):
     succeeded(vm, "retire of a clean instance", "retire", "c", "--bin", bin_ + "moss-docker-export")
     use_launcher(vm, "moss-launcher-cut")
     attempts = vm.js("start-attempts", "c")
-    expect(attempts["rustRunning"], f"control A (launcher check cut): the retired instance starts again: {attempts}")
+    expect(attempts["rustRunning"] or attempts["serverStarts"] > 0, f"control A (launcher check cut): the retired instance starts again: {attempts}")
     vm.guest("stop-service", "c")
     use_launcher(vm, "moss-launcher")
     # D1: row digest compare cut. Release starts the old app over changed old rows.
