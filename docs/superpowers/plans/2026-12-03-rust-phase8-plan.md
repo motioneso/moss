@@ -251,3 +251,9 @@ retention floor comes from port plan 4.1 and 4.3.
   stopped, on a recovery copy, never on the original.
 - 2026-12-04: the exporter's manifest carries no path columns (`docker.rs:461`). The import screen
   takes them from a classified list shipped with the Rust install.
+- 2026-12-04: Ben ruled E1 to E6 all option (a). E1 (a): rollback after writes keeps Rust as a
+  separate branch and the port plan's phase 8 kill gate is amended to the data rules' two cases
+  (done in the port plan, 4.3 and Phase 8). Part 4c is dropped. E2 same computer, E3 keep the
+  address, E4 unsigned Mac and Windows runs count for the prod move, E5 prod moves only once the
+  update feed key exists, E6 (a): the move notice is dropped from the TypeScript app and ships
+  with the public Rust release (port plan 4.1 amended).
