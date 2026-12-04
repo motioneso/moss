@@ -299,7 +299,7 @@ def run_restore(make_client, row, bid, words, acct):
             op = data.get('operation') if isinstance(data, dict) else None
             if op and op.get('code'):
                 return row.set(FAIL, 'restore ended with an error')
-            if st == 200 and not op or (op and op.get('step') == 'done'):
+            if st == 200 and op and op.get('step') == 'done':
                 break
         except (OSError, ValueError):
             continue
