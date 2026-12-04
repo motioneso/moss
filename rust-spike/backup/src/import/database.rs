@@ -349,6 +349,17 @@ pub(super) fn restore(
     bundled_db::migrate::run(repo, &cluster.layout, &endpoint)
         .map_err(|_| Error::Database("offline migrations"))?;
     report["pathMappings"] = plan.remap_paths(&mut client, &manifest, destination)?;
+    if plan.shared_os_user {
+        // Each imported account sees the notice when it first signs in.
+        report["sharedInstallNotices"] = json!(client
+            .execute(
+                "INSERT INTO app.notifications(id, recipient_user_id, title, body, event_key)
+                 SELECT gen_random_uuid(), id, 'Shared computer account', $1, 'moss.shared-install'
+                   FROM app.users",
+                &[&super::SHARED_NOTICE],
+            )
+            .map_err(|_| Error::Database("shared-account notice"))?);
+    }
     for role in bundled_db::RUNTIME_ROLES.into_iter().chain([SUPERUSER]) {
         let secret = secrets::existing(&cluster.layout, role)
             .map_err(|_| Error::Database("native role credential"))?;

@@ -17,6 +17,7 @@ fn plan() -> Plan {
         renames: BTreeMap::new(),
         path_columns: vec![],
         shared_os_user: true,
+        default_missing: false,
     }
 }
 

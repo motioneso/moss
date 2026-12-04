@@ -102,8 +102,11 @@ fn plan(source: &Path, scratch: &Path, repo: &Path) -> Result<Plan, String> {
             table: "paths".into(),
             column: "location".into(),
             json_path: vec![],
+            json_string: false,
+            only_where: None,
         }],
         shared_os_user: true,
+        default_missing: false,
     })
 }
 
