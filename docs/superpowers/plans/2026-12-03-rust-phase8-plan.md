@@ -49,6 +49,9 @@ closes it on the final packages.
 - Windows (`2026-12-03-phase7-part18-windows-unsigned-rehearsal.md:167`): service, sharing and
   uninstall repeated on the final build.
 
+Correction (JS-466): "a fresh owner opening real Today" is not a re-run. No phase built real Today;
+parts 6j and 6k do. See Parity gaps.
+
 ## Stock-take
 
 Paths are repository-relative. A citation anchors the seam; it does not claim a fresh pass.
@@ -126,8 +129,8 @@ Platform order is Linux, then Windows, then macOS, because the Mac depends on Be
 | 5 / M Keep the address and clients            | Same-computer takeover of the old port and addresses after the fence check. Service worker replacement. Client inventory: phone browser, installed web app, push, Trail Marker, the Android delivery app, Meetings companions. Each gets works, signs in again, or re-pairs.                                                                                              | 3a; E3                   | Now       | E3                                                                           | `phase8_address_takeover`: a phone-sized browser that installed the old web app and its worker loads Rust pages after the move with no stale page; an unsent draft typed before the move survives; an upload interrupted at the move resumes and the stored bytes match; a push sent after the replacement reaches the pre-move subscription under the same signing identity; a companion reconnects after its session expires. A takeover with an unfenced source refuses. Fails if any of these is lost silently.                                                        | Updated Sharing and remote-access entries |
 | 5b / M Import screen inputs                   | The import screen offers a placement per captured root and a linked-folder choice, applies the shipped classified path-column list, and sets the shared-account flag from the install's account mode.                                                                                                                                                                     | Phase 7 part 16c         | Now       | Mockup if a new control is needed                                            | `phase8_import_screen_inputs` through the real screen: an archive with a second captured root and two accounts imports; a planted stored folder setting resolves to the destination the owner picked; the shared-account notice shows before approval and to each imported account at first sign-in. Fails on a placement error or a setting still pointing at the Docker path.                                                                                                                                                                                            | Import screen entries                     |
 | 6a / M Parity runner, Linux                   | `rust-spike/cutover/parity`: sign-in, chat with tools, one read and one write per module, one job per job kind, backup created and verified on the final package, restore on a second VM, a fresh owner opening real Today, phone access over sharing. Runs on fresh Ubuntu 24.04 and Fedora VMs with the combined CI-built packages.                                     | 1; phase 7 part 13       | Now       | Test accounts for kinds with no fixture                                      | `phase8_parity_linux`: every generated row passes. A job kind with no fixture and no approved test account leaves the gate incomplete; nothing defers to prod. Fails if the generated list has fewer job kinds than the manifests.                                                                                                                                                                                                                                                                                                                                         | None                                      |
-| 6b / S Parity, Windows                        | The same runner on the Windows 11 VM, standard user, final package.                                                                                                                                                                                                                                                                                                       | 6a; phase 7 part 15      | Now       | No                                                                           | `phase8_parity_windows`. Also repeats service, sharing and uninstall on the final build.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | None                                      |
-| 6c / S Parity, macOS                          | A Mac run sheet for the runner, then Ben's run in the macOS VM on his MacBook.                                                                                                                                                                                                                                                                                            | 6a; phase 7 part 18 Mac  | After Mac | Yes: MacBook run                                                             | `phase8_parity_mac`. Unsigned counts for the prod move gate (E4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | None                                      |
+| 6b / S Parity, Windows                        | The same runner on the Windows 11 VM, standard user, final package.                                                                                                                                                                                                                                                                                                       | 6o; phase 7 part 15      | Now       | No                                                                           | `phase8_parity_windows`. Also repeats service, sharing and uninstall on the final build.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | None                                      |
+| 6c / S Parity, macOS                          | A Mac run sheet for the runner, then Ben's run in the macOS VM on his MacBook.                                                                                                                                                                                                                                                                                            | 6o; phase 7 part 18 Mac  | After Mac | Yes: MacBook run                                                             | `phase8_parity_mac`. Unsigned counts for the prod move gate (E4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | None                                      |
 | 7 / S Rehearsal copy                          | The outbound probe proved on a synthetic VM first. A rehearsal backup and reference inventory of prod at one capture point. Then an isolated-network VM with the local model fixture and receipt-recording test peers, a throwaway stack on prod's exact image ID, the rehearsal backup restored into it, prod's keys added privately.                                    | 1                        | Now       | Yes: approve the read-only prod inventory and copying prod's backup and keys | `phase8_rehearsal_copy`: the synthetic VM's probe succeeds, then the rehearsal VM's probe fails; the copy matches the prod reference inventory on image ID, roles, mounts, captured roots, counts and per-root file digests. A missing role, or a populated vault replaced by an empty folder in a test run, fails it. Proof is counts and digests only.                                                                                                                                                                                                                   | None                                      |
 | 8 / M Rehearsal                               | On the copy: exporter, import through the real app screen, reconciliation, activation, moved-copy checks on real data, a second computer through the app, all rollback cases, reboots. Run twice from a fresh copy; the second run times each step to size prod's downtime.                                                                                               | 2, 3b, 4a, 4b, 5, 5b, 7  | Now       | Yes: sign in once on the copy; read the report                               | `phase8_rehearsal`: real-data row and file digests match; every account signs in, or completes a recovery the account owner controls, and old sessions either carry over or are all revoked; one read per module, chat with tools through the local model fixture, and one job per kind on the isolated copy, each outbound kind completing against a test peer that records its receipt; a second VM adds the moved server through the app, compares the certificate code and opens Today; every rollback case passes. Fails on any unmatched digest or stranded account. | None                                      |
 | 9 / S Runbook and go                          | Prod runbook, with prod-specific values kept outside the repository. Readiness check: kill gate, decisions, feed key, a verified independent backup off the box.                                                                                                                                                                                                          | 6a-c, 8; phase 7 part 19 | After 19  | Yes: approve the window                                                      | Report only. Coordinator records the kill gate result. Ben approves or picks a fix plan.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | None                                      |
@@ -148,6 +151,188 @@ folder, into the repository or into an artifact.
 the owner approves deleting them, and never before the 4.1 support window ends: two supported
 Rust releases and 90 days after the Rust release, whichever is later (port plan 421-427 and
 460-461). Before any deletion, an independent recovery copy is restored and verified.
+
+## Parity gaps (JS-466)
+
+Part 6a (PR 4553, `rust-spike/cutover/parity`) ran on fresh Ubuntu and Fedora with the CI-built
+packages: 27 pass, 15 fail, 83 incomplete, identical in both pairings. This section sorts the 98
+failing and incomplete rows by cause and adds the parts that close them. Runner code is cited by
+path on PR 4553, because the branch is not on `main` yet.
+
+### Gap table
+
+Rows: F = fail, I = incomplete. Every row id appears in exactly one line; the counts add to 15 F
+and 83 I. The 78 job rows are listed by kind in the appendix below.
+
+| Finding                                                    | Rows               | Cause class                                | Owning part      | Size      | Proof that closes it                                                                                                            | Needs Ben                     |
+| ---------------------------------------------------------- | ------------------ | ------------------------------------------ | ---------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Optional modules cannot install (HTTP 400, no registry)    | 12 F               | Real product gap                           | 6f (new)         | M         | `phase8_install_bundled`: on a fresh install with no registry, each of the six optional modules installs, then reads and writes | E7                            |
+| Chat gives sample replies only                             | 1 F                | Real product gap                           | 6g, 6h, 6i (new) | S + M + M | `chat-tools` row: a real tool call records a row through the packaged runner                                                    | 6g mockups; outside account A |
+| A fresh owner's Today shows sample data                    | 1 F                | Real product gap                           | 6j, 6k (new)     | S + M     | `today-real` row, rewritten by 6j to match what real Today reads                                                                | 6j look check                 |
+| People write returns HTTP 500                              | 1 F                | Runner or test-setup gap                   | 6l (new)         | S         | `module:people:write` passes after the runner chooses a notes folder and a People folder                                        | No                            |
+| Restore on a second VM not driven                          | 1 I                | Runner or test-setup gap                   | 6m (new)         | M         | `restore-second-vm` passes through the desktop app's restore screen on the second VM                                            | No                            |
+| Phone sharing needs the system permission prompt           | 1 I                | Runner or test-setup gap                   | 6m (new)         | M         | `phone-sharing` passes: sharing turned on through the server, the second VM reaches the server                                  | No                            |
+| Notes, connectors and web writes have no safe write        | 3 I                | Runner or test-setup gap                   | 6l (new)         | S         | The three write rows pass against a test notes folder, the mail stand-in and a local test page                                  | No                            |
+| No way to start or watch a job from outside                | 78 I               | One shared missing piece                   | 6d, 6e (new)     | S + M     | Every job row reaches a pass or fail from the job status route                                                                  | E8                            |
+| Model-backed and push job kinds lack fixtures on fresh VMs | (21 + 4 of the 78) | One shared missing piece                   | 6n (new)         | M         | The 25 rows pass against the local model fixture and the receipt-recording push peer                                            | No                            |
+| Six kinds no fixture covers                                | (6 of the 78)      | Needs an outside service, or a new fixture | 6n (new)         | (in 6n)   | Each of the six passes against a new local fixture, or Ben approves a test account                                              | Outside accounts B-C          |
+
+The last two lines are subsets of the 78 job rows, so they add no rows to the totals.
+
+### What each cause is
+
+**Optional modules (12 F).** Install asks for a registry and answers 400 when the server has
+none (`module_admin.rs:250-255`, `module_sources.rs:62-66`). The module catalog fails the same way
+on a fresh install (`module_management.rs:50-56`, HTTP 422), so the owner sees it on screen too.
+The package already carries the six optional modules: the release compiles them into the bundle
+(`module-publisher/src/release.rs:227-233`, `:267-279`) and first start writes their bytes into
+the package cache (`module-host/src/bundle.rs:170-182`), but only default items are installed
+(`bundle.rs:139-143`, `:184-206`). The registry spec promised the missing step: optional modules
+"are bundled but not installed until someone asks" (registry design spec line 402). No production
+registry has been published (phase 6 exit report line 82). This is the shared cause of all 12
+rows, not 12 bugs.
+
+**Chat (1 F).** The server uses the real chat path only when started with `--runner`
+(`shell/app/src/main.rs:78-92`, `:255`); otherwise it answers from sample data. No launcher or
+package passes the flag or ships `moss-runner`. No owner route or screen writes the AI provider
+and model tables; only tests insert them (`module-host/tests/meetings_server.rs:633`), while
+`module_ai.rs` reads them. Agent sign-in does not exist (phase 3 report, not-proven list). Port
+plan 3.5 and phase 3 owned chat, and the phase 3 report disclosed these gaps honestly. The wrong
+claim is this plan's chat seam, which assumed a fresh install could chat on the CLI subscription.
+
+**Today (1 F).** `/api/today` always returns sample data, even with the runner
+(`runner_data.rs:385-392`). The Rust Today screen shows real calendar, commitments and briefings
+sections (`shell/ui/src/today.rs:42-49`) around a sample greeting, timeline and quick actions. The
+old Today has no single endpoint: about 46 files under `apps/web/src/today` compose the day plan,
+briefings, evening planning, goals and feeds from module routes. Port plan phase 4 owned Today;
+the phase 4a and 4b reports labelled it sample data. No later phase built it. This plan's
+inherited "fresh owner opening real Today" item treated it as a re-run, which was wrong: it needs
+a short spec and a build. The runner's check (a planted task must appear in `/api/today`) assumes
+a design nobody chose, so 6j rewrites it.
+
+**People write (1 F).** Inferred from code, not reproduced. The Rust create path reads and writes
+the People folder with no folder check (`modules/people/src/notes_service.rs:155-172`) and the
+route maps any error to 500 (`routes.rs:33-34`, `:98-100`). The old app does the same: create with
+no folder throws an unmapped error (`packages/people/src/routes.ts:78-87`, `:327-345`) that the
+central handler turns into 500 (`apps/api/src/error-handling.ts:197-203`). The port is faithful;
+the runner never chose a notes folder and a People folder inside it. 6l fixes the setup. Making
+create answer 400 "People notes folder is unavailable", as refresh already does
+(`notes_service.rs:250-255`), is an optional small fix in the same part.
+
+**Restore and sharing (2 I).** Phase 7 part 18 proved both on real desktops (Linux report lines
+36 and 51-55, Windows report lines 42 and 102-107). New-computer restore exists only in the desktop
+app (`shell/connect/src/restore.rs`, `--entry restore` at `shell/connect/src/main.rs:306`); the
+`moss-backup` tool has backup and verify only (`backup/src/bin/moss-backup.rs:73-82`), and the
+server route restores only that machine's own backups. Phase 7 drove the app's restore screen
+with `rust-spike/backup/tools/restore-browser.mjs`. Sharing goes through `PUT /api/network`
+(`network/src/web.rs:92`), whose firewall step asks for permission through `pkexec`
+(`network/src/firewall.rs:1404`); phase 7 used `shell/tools/phase7_sharing_firewall.py` with the
+firewall change as explicit test setup. The runner did not reuse either.
+
+**Notes, connectors and web writes (3 I).** Each module has a write the runner skipped
+(`parity_core.py` WRITES table). Notes: `PUT /notes-source` with a test folder. Connectors:
+`POST /imap/test-connection` or add an account against the mail stand-in (`rust-spike/standins`).
+Web research: `POST /read` needs a page to read; a local test page works only if the module
+allows a test address, which 6l checks first.
+
+**Jobs (78 I).** The Rust queue has no HTTP route that lists or starts a job
+(`platform/jobs/sql/0001_queue.sql`; worker start in `module-host/src/worker.rs`). Its row policy
+already lets the app read its own job rows, so a read-only owner status route fits the existing
+rules. Most manifest kinds declare no trigger, so each needs a named way to start it: a module
+route (for example connectors sync), its schedule, or a planted event. The 38 TypeScript host
+queues carry `rust: []` in the classification data, which part 1 authored by reading, not by
+running. Spot greps found no Rust code for reminders, push delivery, workflow steps, scheduled
+reads, the user export build or the upgrade check. The other 32 were not checked one by one. Port
+plan 3.3 promised a test comparing every schedule with the old list; it was not built.
+
+### Install fork (E7)
+
+The brief offered two options; a third fits the spec better.
+
+| Option                                                | For                                                                                          | Against                                                                                                                       |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| (a) Ship a default registry in the package            | The end state for updates and third-party modules                                            | Needs a published, signed production registry, which does not exist; a fresh install offline still cannot add finance         |
+| (b) Point the test machine at a test registry         | No product change; phase 6 already proved registry installs                                  | Hides the gap: a real owner still cannot install finance; the parity row would pass on a setup no user has                    |
+| (c) Install an optional module from the bundled cache | Keeps the spec's promise; works offline; bytes and signatures already checked at first start | Crosses a line `bundle.rs:17-19` draws on purpose (bundled installs only before any registry is seen); needs a spec amendment |
+
+Recommendation: (c). An admin can install a cached optional first-party module while no registry
+is configured, through the normal review screen, with the same checks bootstrap runs
+(`bundle.rs:117-135`). Once a registry is configured, normal registry policy applies, as today.
+The registry spec 4.6 gets an amendment line in the same PR. Default if Ben does not answer: (c).
+
+### New parts
+
+They slot between 6a and 6b. 6b and 6c wait for 6o, because the same gaps would fail on Windows
+and macOS and the run would only repeat 6a's result.
+
+| Part / size                                | Builds                                                                                                                                                                                                                                          | Depends on                     | Needs Ben                         | Named proof and why a broken build fails it                                                                                                                                                                       | App-map additions                       |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 6d / S Job kind dispositions               | For each of the 78 kinds: its Rust counterpart, how it starts (route, schedule or event) and which fixture it needs. Each host kind is ported (named), dropped (needs E8) or missing (opens a fix). The port plan 3.3 schedule comparison test. | 6a                             | E8 for any drop                   | `phase8_job_dispositions`: fails if any TypeScript queue or schedule has no Rust counterpart and no recorded drop ruling. Observed failing with one planted unmapped queue.                                       | None                                    |
+| 6e / M Owner job status route              | A read-only owner route listing the caller's recent job runs by kind and outcome, under the existing job row policy. Runner job rows start each kind by its 6d trigger and read the outcome here.                                               | 6d                             | No                                | Runner job rows: each started kind shows a finished run. A second account sees none of the first account's runs. Fails if a failed job reads as passed (planted failing handler).                                 | Job status entry if shown on a screen   |
+| 6f / M Install bundled optional modules    | Option E7 (c): admin install of a cached optional first-party module with no registry configured; the catalog lists cached modules instead of failing. Registry spec amendment.                                                                 | 6a; E7                         | E7                                | `phase8_install_bundled` on a fresh VM with the network blocked: finance, meals, meetings, news, sports and wellness install through the real screen, then read and write. A tampered cached package must refuse. | Module catalog and install entries      |
+| 6g / S Spec: chat setup on a fresh install | Spec with mockups: choosing an AI provider and model, agent sign-in for the CLI subscription, and how the packaged server starts the chat runner.                                                                                               | 6a                             | Yes: mockups                      | Spec approved. No code.                                                                                                                                                                                           | Listed in the spec                      |
+| 6h / M Package and start the chat runner   | The packages ship `moss-runner` and start the server with the runner as a supervised service.                                                                                                                                                   | 6g                             | No                                | `chat-tools` row on a fresh VM with the model fixture: the tool call writes its row. Fails if the server still answers from sample data (the reply carries no recorded tool call).                                | None                                    |
+| 6i / M AI model settings and agent sign-in | The screens from 6g, writing the provider and model tables through the owner's own access.                                                                                                                                                      | 6g                             | No                                | Through the real screen: a configured model drives a module AI job and chat. A second account cannot read the first one's provider secret. Fails if the tables are still only test-seeded.                        | Model settings and sign-in entries      |
+| 6j / S Spec: real Today                    | Which Today blocks port and what each reads, taken from the old Today; the rewritten `today-real` check.                                                                                                                                        | 6a                             | Yes: look check                   | Spec approved. No code.                                                                                                                                                                                           | Listed in the spec                      |
+| 6k / M Real Today                          | The blocks from 6j, replacing the sample greeting, timeline and quick actions. The spec may split this into two parts.                                                                                                                          | 6j                             | No                                | `today-real` as rewritten by 6j, through the real screen. Fails if any block still renders sample text.                                                                                                           | Today entries                           |
+| 6l / S Runner setup writes                 | The runner chooses a test notes folder and a People folder, adds a mail stand-in account and serves a local test page; adds the notes, connectors and web writes. Optional: People create answers 400 with no folder.                           | 6a                             | No                                | The four write rows pass. Removing the folder setup makes the People write fail again.                                                                                                                            | None (optional fix: People error entry) |
+| 6m / M Runner restore and sharing          | Restore on the second VM through the desktop restore screen, reusing `restore-browser.mjs`. Sharing with a test-VM permission rule as explicit setup, then a probe from the second VM.                                                          | 6a                             | No                                | `restore-second-vm` and `phone-sharing` pass. A wrong recovery phrase must fail restore; sharing off must fail the probe.                                                                                         | None                                    |
+| 6n / M Fixtures on fresh-install VMs       | The local model fixture and the push test peer from part 7, available to the fresh-install VMs; new local fixtures for news feeds, the release check, meeting recording import and capture upkeep, where 6d confirms they are needed.           | 6d                             | Only for an outside account below | The 25 model and push rows and the six uncovered rows pass. Stopping a fixture must fail its rows.                                                                                                                | None                                    |
+| 6o / S Linux parity rerun                  | 6a's runner on fresh Ubuntu and Fedora with the new packages.                                                                                                                                                                                   | 6e, 6f, 6h, 6i, 6k, 6l, 6m, 6n | No                                | `phase8_parity_linux`: every row passes. This closes 6a.                                                                                                                                                          | None                                    |
+
+Parts 6d, 6f, 6g, 6j, 6l and 6m can start at once. Part 7's model fixture work moves into 6n, so
+part 7 reuses it.
+
+### Outside accounts and services
+
+No account was created. These would need Ben's approval if a local fixture cannot stand in:
+
+- A. A CLI subscription sign-in on the test VMs, if chat on fresh installs must use the real
+  subscription as the chat seam says, rather than the model fixture.
+- B. A transcription service for meeting recording import, and the meeting capture companion app.
+- C. Public news feeds and Reddit, and the public code host for the upgrade check. These need no
+  account but reach the outside network; 6n's default is local fixtures.
+
+### Appendix: the 78 job rows
+
+Fixture classes come from the classification data (`rust-spike/backup/data/phase8-classification.json`).
+
+| Group                | Manifest kinds | Host queues | Total |
+| -------------------- | -------------- | ----------- | ----- |
+| No outside service   | 17             | 20          | 37    |
+| Model fixture        | 12             | 9           | 21    |
+| Stand-in exists      | 7              | 3           | 10    |
+| Push test peer       | 0              | 4           | 4     |
+| No fixture covers it | 4              | 2           | 6     |
+| Total                | 40             | 38          | 78    |
+
+- No outside service, manifest: backtrack.upkeep; calendar-cache-evict-event; connectors
+  calendar-monitor, email-monitor, email-refresh-sweep, google-sync-sweep;
+  meetings.recording-notice; memory.vault-ingest-sweep, memory.vault-ingest-tick; notes.sync,
+  notes.sync-tick; people person-index, sync-person-memory; tasks-deferred-status,
+  tasks-recurrence; wellness-export, wellness-medication-reminder.
+- No outside service, host: ai-purge-activity-detail, ai-purge-audit-log, chat.archive-day,
+  chat.purge-classifier-shadow-records, chat.scheduled-read, chat.scheduled-read-bookkeeping,
+  connectors.email-refresh-dispatch, diagnostics.log_purge, export.build, export.cleanup,
+  goals-memory-sync, goals-memory-sync-reconcile, notifications.push.summary,
+  platform.module-control, proactive-scan-source, rls-probe, system.focus-judgment-purge,
+  system.upgrade-notify, workflow.step.deadletter, workflow.step.execute.
+- Model fixture, manifest: backtrack.index; briefings-run, briefings-run-now;
+  commitments-email-judgement, commitments-extraction; meals-log-estimate, meals-meal-job,
+  meals-plan-day; meetings.recording-memory, meetings.stop-summary; memory.reembed-step,
+  memory.vault-ingest-nudge.
+- Model fixture, host: chat.embed-turn, chat.extract-facts, chat.heartbeat-beat,
+  chat.heartbeat-sweep, chat.summarize-conversation, chat.voice-request,
+  integrations.classifier-prepare, integrations.classifier-sort, notifications.digest.compose.
+- Stand-in, manifest: connectors email-refresh-google, email-refresh-imap, google-sync,
+  imap-sync, outlook-calendar; finance.connect-poll, finance.sync-run.
+- Stand-in, host: calendar.day-plan-apply, connectors.email-refresh-account,
+  connectors.google-sync-continuation.
+- Push test peer, host: chat.deliver-reminder, chat.heartbeat-notify, chat.notify-reminder,
+  notifications.push.deliver.
+- No fixture, manifest: meetings.capture-maintenance, meetings.recording-import, news-refresh,
+  news-revalidate.
+- No fixture, host: module-build, system.upgrade-check.
 
 ## Kill gate (Phase 8 exit, before prod moves)
 
@@ -209,6 +394,8 @@ trailing `echo`.
 | E4  | Are unsigned Mac and Windows runs enough to move prod | (a) Yes, for phase 7 part 19 and phase 8 part 6c; signed runs repeat before any public release. (b) Wait for Apple and Windows signing.                                                                                                                                                                    | (b) ties the prod move to signing enrollment                                                                                   | 9              | (a)            |
 | E5  | Prod moves only once the app update feed key exists   | (a) Yes, so prod can take signed updates from day one. (b) No; update prod by reinstalling packages by hand.                                                                                                                                                                                               | (a) one sitting for Ben (phase 7 D4)                                                                                           | 10             | (a)            |
 | E6  | The 4.1 move notice for Docker installs               | (a) Amend 4.1 for phase 8: no notice now, because prod is the only known install; it ships before the public Rust release. (b) Add it to the TypeScript app and package the exporter now.                                                                                                                  | (b) breaks the TypeScript freeze                                                                                               | Phase 9 timing | (a)            |
+| E7  | How optional modules install on a fresh install       | (a) Ship a default registry. (b) Test machines use a test registry. (c) Install from the bundled cache while no registry is set; default (c). See Parity gaps, Install fork.                                                                                                                               |                                                                                                                                |                |                |
+| E8  | Host job kinds dropped on purpose                     | Part 6d lists any TypeScript job kind with no Rust counterpart that should stay dropped; each drop amends kill gate item 2.                                                                                                                                                                                |                                                                                                                                |                |                |
 
 **Why E1 (a) over (b).** The case for a converter is real: Ben uses prod daily, and after a
 rollback any week of Rust writes would be missing from the old app. It loses here for three
@@ -225,8 +412,8 @@ retention floor comes from port plan 4.1 and 4.3.
 
 ## Open questions
 
-- Which job kinds need an outside service that no fixture provider covers. Owner: part 1
-  builder; Ben approves a test account or a new fixture for each before part 6a closes.
+- Which job kinds need an outside service that no fixture provider covers. Owner: part 6d; part 6n builds
+  the fixtures. Ben approves a test account for any kind no fixture covers before part 6o closes.
 - Prod's exact image version, installed modules and external supervisors. Owner: part 7, from the
   read-only prod inventory, kept private.
 - Downtime for the prod move. Owner: part 8 second run.
@@ -280,3 +467,12 @@ retention floor comes from port plan 4.1 and 4.3.
   different time is released and can run a second time. That direction is the safer failure than
   suppressing real work, and Part 3a's single-writer fence is the guard for it. Jobs with no
   payload never match a receipt.
+- 2026-12-04 (JS-466): the 12 optional-install failures share one cause. Install needs a
+  registry (`module_admin.rs:250-255`) though the package already caches the six optional modules
+  (`bundle.rs:170-182`). Decision E7; part 6f.
+- 2026-12-04 (JS-466): the People write 500 matches the old app, which also returns 500 for create
+  with no folder (`packages/people/src/routes.ts:78-87`). The runner skipped choosing the folder.
+- 2026-12-04 (JS-466): no phase built real Today (`runner_data.rs:385-392`), an AI model settings
+  screen, or agent sign-in; the port plan 3.3 schedule comparison test was not built. Parts 6d, 6g
+  to 6k.
+- 2026-12-04 (JS-466): 6b and 6c wait for the Linux rerun (6o).
