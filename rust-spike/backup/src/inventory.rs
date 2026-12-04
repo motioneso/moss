@@ -561,6 +561,7 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
                     }
                     Err(reason) => {
                         root["measured"] = json!(false);
+                        cl.flag("capturedRootNotMeasured", &label);
                         root["reason"] = json!(reason);
                     }
                 }
