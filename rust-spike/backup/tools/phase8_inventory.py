@@ -68,6 +68,13 @@ class Inventory(Stack):
         env = {**os.environ, "PATH": f"{faults}{os.pathsep}{os.environ['PATH']}"}
         return command([BIN, "inventory", "--config", config], env=env, check=False)
 
+    def plant(self, sql):
+        # Planted statements carry no secrets, so their psql errors are safe to show.
+        r = command(["docker", "exec", "-i", self.container("postgres"), "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "jarv1s"],
+                    data=sql.encode(), check=False)
+        if r.returncode:
+            raise RuntimeError("planting failed: " + r.stderr.decode()[:300])
+
     def state(self):
         out = {}
         for c in self.compose("ps", "-aq").stdout.decode().split():
@@ -154,15 +161,15 @@ class Inventory(Stack):
 
         refuses("mount", "mount", {**plan, "mounts": plan["mounts"][:1] + plan["mounts"][2:]})
         refuses("plan mount", "planMountNotOnSource", {**plan, "mounts": [*plan["mounts"], {"container": app, "target": "/nowhere", "disposition": "reconstructed", "reason": "x"}]})
-        self.sql("CREATE SCHEMA planted; CREATE TABLE planted.unknown_table(x int);")
+        self.plant("CREATE SCHEMA planted; CREATE TABLE planted.unknown_table(x int);")
         refuses("table", "table")
-        self.sql("DROP SCHEMA planted CASCADE;")
-        self.sql("SELECT pgboss.create_queue('planted.unknown-queue', '{}'::json);")
+        self.plant("DROP SCHEMA planted CASCADE;")
+        self.plant("CREATE TEMP TABLE q AS SELECT * FROM pgboss.queue LIMIT 1; UPDATE q SET name = 'planted.unknown-queue'; INSERT INTO pgboss.queue SELECT * FROM q;")
         refuses("job kind", "jobKind")
-        self.sql("SELECT pgboss.delete_queue('planted.unknown-queue');")
-        self.sql("CREATE ROLE planted_role;")
+        self.plant("DELETE FROM pgboss.queue WHERE name = 'planted.unknown-queue';")
+        self.plant("CREATE ROLE planted_role;")
         refuses("role", "role")
-        self.sql("DROP ROLE planted_role;")
+        self.plant("DROP ROLE planted_role;")
         refuses("module", "module", {**plan, "moduleDispositions": []})
         sidecar = "p8-sidecar-" + uuid.uuid4().hex[:8]
         command(["docker", "run", "-d", "--name", sidecar, "--label", f"com.docker.compose.project={self.project}",
