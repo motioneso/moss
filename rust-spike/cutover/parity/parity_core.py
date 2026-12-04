@@ -223,6 +223,19 @@ def report(rows):
             'counts': {s: sum(1 for r in rows if r.status == s) for s in (PASS, FAIL, INCOMPLETE)}}
 
 
+def run_sharing(row):
+    """Turning sharing on needs the operating system's own permission prompt, which no
+    headless guest can answer. Phase 7 proved it on a real desktop. This row stays open."""
+    return row.set(INCOMPLETE, 'sharing needs the OS permission prompt; not driven on a headless guest')
+
+
+def run_chat(client, row):
+    """Chat with tools passes only on a recorded tool call and the row it wrote."""
+    # The packaged server starts without a chat runner and the package ships no AI provider,
+    # so a tool call cannot be recorded. This is a package gap, reported as a failure.
+    return row.set(FAIL, 'the package ships no chat runner or AI provider, so chat only gives sample replies')
+
+
 def run_backup(client, rows):
     """Create then verify a backup through the app's own backup route."""
     by = {r.id: r for r in rows}

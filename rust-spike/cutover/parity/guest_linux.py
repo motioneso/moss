@@ -74,11 +74,28 @@ def run(args):
     core.run_all(origin, ca, acct, rows)
     client = core.Client(origin, ca)
     client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
-    core.run_backup(client, rows)
+    core.run_chat(client, {r.id: r for r in rows}['chat-tools'])
+    core.run_sharing({r.id: r for r in rows}['phone-sharing'])
+    bid = core.run_backup(client, rows)
+    (Path(args.out).parent / 'backup-id').write_text(bid or '')
     Path(args.out).write_text(json.dumps(core.report(rows), indent=1))
     rep = core.report(rows)
     print(json.dumps(rep['counts']), rep['verdict'])
     return core.EXIT[rep['verdict']]
+
+
+def restore(args):
+    """Second machine. Sign up its fresh owner, then restore the copied backup."""
+    origin = json.loads((FOLDER / 'running.json').read_text())['origin']
+    c = core.Client(origin, FOLDER / 'tls/certificate.pem')
+    acct = {'name': 'Second', 'email': 'second@example.test', 'password': secrets.token_urlsafe(24)}
+    c.call('POST', '/api/auth/sign-up/email', acct)
+    row = core.Row('restore-second-vm', 'backup', 'restore')
+    words = Path(args.words).read_text().strip()
+    core.run_restore(c, row, args.id, words)
+    Path(args.out).write_text(json.dumps(row.as_json()))
+    print(row.status, row.reason)
+    return core.EXIT[row.status]
 
 
 if __name__ == '__main__':
@@ -86,5 +103,6 @@ if __name__ == '__main__':
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('setup'); a.add_argument('--package', required=True); a.add_argument('--fixture', required=True)
     b = sub.add_parser('run'); b.add_argument('--out', required=True)
+    c = sub.add_parser('restore'); c.add_argument('--id', required=True); c.add_argument('--words', required=True); c.add_argument('--out', required=True)
     args = ap.parse_args()
-    sys.exit(setup(args) or 0 if args.cmd == 'setup' else run(args))
+    sys.exit({'setup': lambda a: setup(a) or 0, 'run': run, 'restore': restore}[args.cmd](args))
