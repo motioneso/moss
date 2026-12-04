@@ -56,8 +56,9 @@ POLKIT_RULE = Path('/etc/polkit-1/rules.d/49-moss-test-vm.rules')
 
 def allow_test_prompts():
     """Test-VM setup. No person can answer the system permission prompt on a headless guest,
-    so this rule pre-approves exactly two prompts for this one account: the package install
-    helper, and elevated programs run from this account's own Moss program folder."""
+    so this rule pre-approves two prompts for this one account: the package install helper, and
+    elevated programs under this account's own Moss program folder. Throwaway VMs only. That
+    folder is writable by the account, so the rule is effectively root for it."""
     user, programs = os.environ.get('USER') or HOME.name, str(LIB / 'versions') + '/'
     rule = ('polkit.addRule(function (action, subject) {\n'
             f'  if (subject.user !== "{user}") return polkit.Result.NOT_HANDLED;\n'

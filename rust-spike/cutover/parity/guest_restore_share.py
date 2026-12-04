@@ -109,9 +109,13 @@ def b_restore(args):
             assert time.monotonic() < end, 'restore screen server never started'
             time.sleep(1)
         config = {'origin': f'https://127.0.0.1:{app_port}', 'data': str(data), 'trace': str(trace),
-                  'archive': str(archive), 'damaged': str(damaged), 'words': words,
+                  'archive': str(archive), 'words': words,
                   'sourceName': f'Moss on {args.source_name}', 'name': acct['name'],
                   'email': acct['email'], 'password': acct['password'], 'proof': str(proof)}
+        if not args.wrong_words:
+            # The damaged-archive step needs the right words. The wrong-words run skips it so the
+            # run can only fail at the final restore.
+            config['damaged'] = str(damaged)
         result = subprocess.run(['node', str(WORK / 'restore-browser.mjs')], input=json.dumps(config),
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500,
                                 env=gl.ENV)

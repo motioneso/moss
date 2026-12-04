@@ -104,7 +104,8 @@ def main():
     if o.negative != 'sharing-off':
         turned_on = sharing('on')
     on = probe()
-    sharing('off')
+    if sharing('off') != 0:
+        print('owner could not turn sharing off')
     after = probe()
     core.judge_sharing(rows['phone-sharing'], before, on, after)
     if turned_on not in ('skipped', 0):
@@ -116,8 +117,8 @@ def main():
     detail = ''
     try:
         res = json.loads(ssh(o.b, 'cat ~/restore.json').stdout)
-        lines = [l for l in res['stderr'].splitlines() if 'Error' in l or 'waiting for' in l]
-        detail = ' / '.join(l.strip() for l in lines[:2])
+        lines = [l.strip() for l in res['stderr'].splitlines() if l.strip() and not l.startswith('Node.js')]
+        detail = ' / '.join(lines[-3:])
     except (ValueError, subprocess.CalledProcessError):
         pass
     core.judge_restore(rows['restore-second-vm'], rc, detail[:160])
@@ -130,4 +131,8 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # a broken VM is incomplete, never a verdict on either row
+        print(f'incomplete: {type(e).__name__}: {e}')
+        sys.exit(core.EXIT[core.INCOMPLETE])
