@@ -281,18 +281,36 @@ def run_backup(client, rows):
     return bid
 
 
-def run_restore(client, row, bid, words):
-    """Restore on a second machine. Words go straight into the request, never logged."""
-    s, body = client.call('POST', '/api/backups/restore', {'id': bid, 'words': words}, timeout=900)
+def run_restore(make_client, row, bid, words, acct):
+    """Restore on a second machine, then sign in as the first machine's owner and read its data.
+
+    make_client rebuilds the client from the instance folder, because a restore may
+    restart the server or replace its certificate. Words go only into the request."""
+    c = make_client()
+    s, body = c.call('POST', '/api/backups/restore', {'id': bid, 'words': words}, timeout=900)
     if s not in (200, 202):
         return row.set(FAIL, f'restore returned HTTP {s}')
     end = time.monotonic() + 900
     while time.monotonic() < end:
-        _, st = client.call('GET', '/api/backups')
-        op = st.get('operation') if isinstance(st, dict) else None
-        if op and op.get('state') in ('done', 'complete', 'completed'):
-            return row.set(PASS)
-        if op and op.get('state') in ('failed', 'error'):
-            return row.set(FAIL, f"restore ended {op.get('state')}")
         time.sleep(5)
-    return row.set(FAIL, 'restore did not finish in time')
+        try:
+            c = make_client()
+            st, data = c.call('GET', '/api/backups')
+            op = data.get('operation') if isinstance(data, dict) else None
+            if op and op.get('code'):
+                return row.set(FAIL, 'restore ended with an error')
+            if st == 200 and not op or (op and op.get('step') == 'done'):
+                break
+        except (OSError, ValueError):
+            continue
+    else:
+        return row.set(FAIL, 'restore did not finish in time')
+    c = make_client()
+    s, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    if s != 200:
+        return row.set(FAIL, f'first machine owner could not sign in after restore (HTTP {s})')
+    s, data = c.call('GET', '/api/m/tasks/tasks')
+    titles = [t.get('title') for t in data.get('tasks', [])] if isinstance(data, dict) else []
+    if 'parity task' not in titles:
+        return row.set(FAIL, 'restored data does not contain the task written on the first machine')
+    return row.set(PASS)

@@ -64,7 +64,9 @@ def main():
                        f'ssh {" ".join(SSH)} {o.b} "tar -C {folder} -xf -"', shell=True, check=True)
         subprocess.run(f'ssh {" ".join(SSH)} {o.a} "cat ~/.moss-parity-words" | '
                        f'ssh {" ".join(SSH)} {o.b} "umask 077; cat > ~/.moss-parity-words-a"', shell=True, check=True)
-        res = guest(o.b, f'restore --id {bid} --words ~/.moss-parity-words-a --out ~/restore.json')
+        subprocess.run(f'ssh {" ".join(SSH)} {o.a} "cat ~/.moss-parity-account" | '
+                       f'ssh {" ".join(SSH)} {o.b} "umask 077; cat > ~/.moss-parity-account-a"', shell=True, check=True)
+        res = guest(o.b, f'restore --id {bid} --words ~/.moss-parity-words-a --account ~/.moss-parity-account-a --out ~/restore.json')
         row = json.loads(ssh(o.b, 'cat ~/restore.json').stdout)
         for r in results['rows']:
             if r['id'] == 'restore-second-vm':
