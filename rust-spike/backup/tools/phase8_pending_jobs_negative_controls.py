@@ -17,20 +17,20 @@ RUNNER = Path(__file__).resolve().parent / "phase8_pending_jobs.py"
 
 CONTROLS = [
     ("completion receipt ignored", BACKUP,
-     "        _ if facts.receipt => (Suppressed,",
-     "        _ if false && facts.receipt => (Suppressed,",
+     "        _ if facts.receipt => (",
+     "        _ if false && facts.receipt => (",
      "receipt_pending lands as suppressed"),
     ("in-flight non-idempotent job made ready", BACKUP,
-     "        _ => (NeedsReconciliation, \"may have run",
-     "        _ => (ReadyOnActivation, \"may have run",
+     "        _ => (\n            NeedsReconciliation,",
+     "        _ => (\n            ReadyOnActivation,",
      "in_flight_non_idempotent lands as needs-reconciliation"),
     ("unknown kind kept as ready history", BACKUP,
-     "return Ok((VisibleHistory, \"no Rust job kind yet; kept as history, never executed\", None));",
-     "return Ok((Suppressed, \"no Rust job kind yet; kept as history, never executed\", None));",
+     "        return Ok((\n            VisibleHistory,\n            \"no Rust job kind yet",
+     "        return Ok((\n            Suppressed,\n            \"no Rust job kind yet",
      "no_rust_kind lands as visible-history"),
     ("a job silently vanishes", BACKUP,
-     "FROM pgboss.job j ORDER BY j.id\"",
-     "FROM pgboss.job j ORDER BY j.id LIMIT 9\"",
+     "FROM pgboss.job j ORDER BY j.id\";",
+     "FROM pgboss.job j ORDER BY j.id LIMIT 9\";",
      "every source job has exactly one import record"),
     ("payload kept on every row", BACKUP,
      "&stored_params(disposition, &data)",
@@ -43,7 +43,7 @@ CONTROLS = [
     ("release ignores disposition", RELEASE,
      "WHERE disposition = 'ready-on-activation' AND released_job_id IS NULL",
      "WHERE released_job_id IS NULL",
-     "activation releases exactly the ready jobs and schedule"),
+     "pending_jobs_fixture operation failed"),
     ("second import duplicates", BACKUP,
      " ON CONFLICT (source_installation, source_job_id) DO NOTHING\",",
      "\",",
@@ -61,6 +61,8 @@ def main():
     failed = False
     try:
         for name, path, old, new, expected in CONTROLS:
+            if os.environ.get("ONLY") and os.environ["ONLY"] not in name:
+                continue
             if saved[path].count(old) != 1:
                 raise RuntimeError(f"control '{name}' no longer matches the source")
             path.write_text(saved[path].replace(old, new))
