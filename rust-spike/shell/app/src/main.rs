@@ -725,9 +725,11 @@ fn main() {
         let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
             let folder = fence_folder.clone();
             async move {
-                if portability::update_fence::check(&folder).is_err() {
+                if let Err(refused) = portability::update_fence::check(&folder) {
+                    let message = refused.to_string();
+                    let code = if message.starts_with("app_import_rolled_back") { "app_import_rolled_back" } else { "app_update_in_progress" };
                     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                        "error": "app_update_in_progress", "message": portability::update_fence::ERROR
+                        "error": code, "message": message
                     }))).into_response();
                 }
                 next.run(request).await

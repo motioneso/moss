@@ -45,7 +45,7 @@ impl Docker {
             .ok_or_else(|| "Docker returned no source container".into())
     }
 
-    fn stream<T>(
+    pub(crate) fn stream<T>(
         &self,
         args: &[&str],
         operation: &str,
@@ -90,7 +90,7 @@ impl Docker {
 
     // Read canonical rows in bounded chunks rather than returning private row values to the
     // host process's diagnostics. This inventory is taken after all writers have been fenced.
-    fn row_digests(&self, id: &str, db: &str, tables: &Value) -> Result<Value, String> {
+    pub(crate) fn row_digests(&self, id: &str, db: &str, tables: &Value) -> Result<Value, String> {
         use sha2::{Digest, Sha256};
         let mut out = serde_json::Map::new();
         for table in tables
@@ -205,7 +205,7 @@ fn check_receipt_containers(receipt: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn receipt_write(path: &Path, receipt: &Value, first: bool) -> Result<(), String> {
+pub(crate) fn receipt_write(path: &Path, receipt: &Value, first: bool) -> Result<(), String> {
     let tmp = path.with_extension("fence-writing");
     let dest = if first { path } else { &tmp };
     let mut file = crate::create_private_file(dest)
@@ -360,7 +360,7 @@ pub fn export(
         return Err("The plan contains a mount not found on the source".into());
     }
     let receipt_path = output.with_extension("fence.json");
-    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory)});
+    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),"networkAliases":i["NetworkSettings"]["Networks"].as_object().map(|o|o.iter().map(|(k,v)|(k.clone(),v["Aliases"].clone())).collect::<serde_json::Map<_,_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory)});
     // Reserve both files before changing the source. No plaintext dump or copied vault on disk.
     let file = crate::create_private_file(output)
         .map_err(|_| "Choose a new archive path in an existing private directory")?;
@@ -478,6 +478,19 @@ pub fn export(
             .and_then(|_| out.get_ref().sync_all())
             .map_err(|_| "Cannot persist the encrypted archive")?;
         check_fence(&receipt)?;
+        // The sidecar (not the archive copy) also records what the old data looked like, so a
+        // rollback can prove the old app starts on unchanged data.
+        let mut mount_digests = Vec::new();
+        for m in mounts {
+            if m["disposition"] == "reconstructed" {
+                continue;
+            }
+            let container = inventory.iter().find(|i| i["exportName"] == m["container"]).unwrap();
+            let target = text(m, "target")?;
+            mount_digests.push(json!({"container":id(container),"target":target,"digest":mount_digest(id(container), target)?}));
+        }
+        receipt["originalDigest"] = json!({"database":database,"databaseContainer":db_id,"tables":catalog["tables"],"rowDigests":catalog["rowDigests"],"mounts":mount_digests});
+        receipt_write(&receipt_path, &receipt, false)?;
         show_words(&recovery)?;
         Ok(
             json!({"backupId":backup_id,"fenced":true,"fenceReceipt":receipt_path,"files":files.len(),"accountsCount":manifest["accountsCount"]}),
@@ -506,6 +519,37 @@ fn stream_entry<W: Write>(
         .end_entry()
         .map_err(|_| "Cannot finish the database entry")?;
     Ok(json!({"size":size,"sha256":sha256}))
+}
+
+/// One digest over every file under a mount (relative path and content hash), read with
+/// `docker cp`, which works on stopped containers.
+pub(crate) fn mount_digest(container: &str, target: &str) -> Result<Value, String> {
+    use sha2::{Digest, Sha256};
+    Docker.stream(&["cp", &format!("{container}:{target}"), "-"], "read a source mount", |input| {
+        let mut tar = tar::Archive::new(input);
+        let mut files = std::collections::BTreeMap::new();
+        for entry in tar.entries().map_err(|_| "Cannot read the source mount archive")? {
+            let mut entry = entry.map_err(|_| "Cannot read a source mount entry")?;
+            if !entry.header().entry_type().is_file() {
+                continue;
+            }
+            let path = entry.path().map_err(|_| "A source path is not portable")?;
+            let name = path.to_str().ok_or("A source path is not UTF-8")?.to_owned();
+            let (_, relative) = name.split_once('/').unwrap_or((&name, ""));
+            let relative = relative.to_owned();
+            let (_, sha) = archive::copy_hashed(&mut entry, &mut io::sink()).map_err(|_| "Cannot read a source file")?;
+            files.insert(relative, sha);
+        }
+        io::copy(tar.into_inner(), &mut io::sink()).map_err(|_| "Cannot finish reading the source mount")?;
+        let mut hash = Sha256::new();
+        for (name, sha) in &files {
+            hash.update(name.as_bytes());
+            hash.update([0]);
+            hash.update(sha.as_bytes());
+            hash.update(b"\n");
+        }
+        Ok(json!({"files":files.len(),"sha256":hex::encode(hash.finalize())}))
+    })
 }
 
 fn capture_mount<W: Write>(

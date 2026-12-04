@@ -12,6 +12,7 @@ pub mod inventory;
 pub mod ledger;
 pub mod one_writer;
 pub mod restore;
+pub mod rollback;
 pub mod retention;
 pub mod settings;
 
