@@ -263,9 +263,15 @@ retention floor comes from port plan 4.1 and 4.3.
   (`platform/jobs/src/import.rs`) hands ready records to the Rust queue after activation, using
   the source job ID as the idempotency key. Server startup does not call it yet.
 - 2026-12-04 (Part 2): the old queue has no generic domain receipt, so a completion receipt means a
-  completed job with the same queue name and the same non-null singleton key. The old queue
+  completed job with the same queue name, non-null singleton key, start time and payload. The old
+  app reuses singleton keys across separate runs, so the key alone is not a receipt. The old queue
   forbids a pending and a finished job in the same time slot, so the slot is not compared.
 - 2026-12-04 (Part 2): a queue is idempotent only when `phase8-classification.json` says so;
   undeclared means non-idempotent. A non-idempotent job that has started, retried or is not in
   `created` needs reconciliation and never reaches the Rust queue. A never-started `created`
   non-idempotent job runs once after activation.
+- 2026-12-04 (Part 2): only ready records keep their payload; every other record stores none.
+  Per-kind checking of ready payloads, and passing the old retry limit, delay and backoff to the
+  Rust queue, belong to the server's release resolver. The records keep them. A second import never
+  refreshes an existing record, so a job that changed state between two backups of one
+  installation is not re-evaluated; Part 3a's single-writer fence is what prevents that case.

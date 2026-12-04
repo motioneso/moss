@@ -22,6 +22,7 @@ PLATFORM_TARGET = Path(os.environ.get("PLATFORM_CARGO_TARGET_DIR", REPO / "rust-
 RELEASE = PLATFORM_TARGET / "debug/examples/pending_jobs_fixture"
 INSTALLATION = "docker-project:phase8-pending-proof"
 JOBS_SQL = REPO / "rust-spike/platform/jobs/sql/0001_queue.sql"
+SECRET = "planted-secret-" + uuid.uuid4().hex
 PASSWORD = "scratch-" + uuid.uuid4().hex
 
 ENV = {**os.environ, "CARGO_BUILD_JOBS": "4", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_INCREMENTAL": "0"}
@@ -62,8 +63,11 @@ class Proof:
             "in_flight_non_idempotent": ("finance.sync-run", "active", ", retry_count=1, started_on=now()"),
             "unstarted_non_idempotent": ("finance.connect-poll", "created", ""),
             "retry_non_idempotent": ("briefings-run", "retry", ", retry_count=1"),
-            "receipt_pending": ("news.refresh", "created", ", singleton_key='slot-1'"),
-            "receipt_completed": ("news.refresh", "completed", ", singleton_key='slot-1', completed_on=now()"),
+            "receipt_pending": ("news.refresh", "created", ", singleton_key='slot-1', start_after='2026-12-01 10:00+00'"),
+            "receipt_completed": ("news.refresh", "completed", ", singleton_key='slot-1', start_after='2026-12-01 10:00+00', completed_on=now()"),
+            "reused_key_pending": ("finance.connect-poll", "created", ", singleton_key='manual-1', start_after='2026-12-02 10:00+00'"),
+            "reused_key_completed": ("finance.connect-poll", "completed", ", singleton_key='manual-1', start_after='2026-11-25 10:00+00', completed_on=now()"),
+            "secret_in_history": ("notes.sync", "failed", ""),
             "completed_plain": ("tasks-deferred-status", "completed", ", completed_on=now()"),
             "failed": ("notes.sync", "failed", ""),
             "no_rust_kind": ("chat.notify-reminder", "created", ""),
@@ -80,6 +84,7 @@ class Proof:
             self.ids[label] = job
             statements.append(f"INSERT INTO pgboss.job(id, name, data, state) VALUES ('{job}', '{queue}', {actor}, '{state}');"
                               + (f"UPDATE pgboss.job SET id=id{extras} WHERE id='{job}';" if extras else ""))
+        statements.append(f"UPDATE pgboss.job SET data = data || '{{\"token\":\"{SECRET}\"}}' WHERE id='{self.ids['secret_in_history']}';")
         planted = command(["docker", "exec", "-i", s.container("postgres"), "psql", "-XAt", "-v", "ON_ERROR_STOP=1",
                            "-U", "postgres", "-d", "jarv1s"], data="\n".join(statements).encode(), check=False)
         if planted.returncode:  # planted rows hold no secrets, so the diagnostic is safe to show
@@ -131,10 +136,13 @@ class Proof:
         expected = {"pending_idempotent": "ready-on-activation", "unstarted_non_idempotent": "ready-on-activation",
                     "in_flight_non_idempotent": "needs-reconciliation", "retry_non_idempotent": "needs-reconciliation",
                     "receipt_pending": "suppressed", "receipt_completed": "suppressed", "completed_plain": "suppressed",
-                    "failed": "visible-history", "no_rust_kind": "visible-history", "unknown_kind": "visible-history"}
+                    "failed": "visible-history", "reused_key_pending": "ready-on-activation", "reused_key_completed": "suppressed", "secret_in_history": "visible-history", "no_rust_kind": "visible-history", "unknown_kind": "visible-history"}
         for label, want in expected.items():
             got = self.disposition(label)
             expect(got == want, f"{label} lands as {want}")
+        kept = self.psql(self.db, "SELECT count(*) FROM moss_import.pending_jobs WHERE disposition <> 'ready-on-activation' AND params::text <> 'null'")
+        expect(kept == "0" and SECRET not in self.psql(self.db, "SELECT params::text FROM moss_import.pending_jobs UNION ALL SELECT params::text FROM moss_import.schedules")
+               and SECRET not in first.stdout.decode(), "only jobs that will run keep a payload; a planted secret in a history row is stored nowhere")
         source_schedules = int(self.psql(self.db, "SELECT count(*) FROM pgboss.schedule"))
         by = report["schedules"]["byDisposition"]
         expect(report["schedules"]["total"] == source_schedules == sum(by.values()),
@@ -153,15 +161,15 @@ class Proof:
         ready = int(self.psql(self.db, "SELECT count(*) FROM moss_import.pending_jobs WHERE disposition='ready-on-activation'"))
         env = self.fixture_env()
         released = json.loads(command([RELEASE, "release"], env=env).stdout)
-        expect(released["enqueued"] == ready == 2 and released["schedules"] == 1, "activation releases exactly the ready jobs and schedule")
+        expect(released["enqueued"] == ready == 3 and released["schedules"] == 1, "activation releases exactly the ready jobs and schedule")
         self.psql(self.db, "UPDATE moss_import.pending_jobs SET released_job_id = NULL")
         again = json.loads(command([RELEASE, "release"], env=env).stdout)
         expect(again["enqueued"] == 0 and again["alreadyReleased"] == ready
                and int(self.psql(self.db, "SELECT count(*) FROM moss_queue.jobs")) == ready, "releasing again adds no duplicate job")
         worked = json.loads(command([RELEASE, "work"], env=env).stdout)
-        expect(worked["runs"] == ready and sorted(worked["kinds"]) == ["finance.finance-connect-poll", "notes.notes-sync"], "the real worker ran each ready job exactly once and nothing else")
+        expect(worked["runs"] == ready and sorted(worked["kinds"]) == ["finance.finance-connect-poll", "finance.finance-connect-poll", "notes.notes-sync"], "the real worker ran each ready job exactly once and nothing else")
         attempts = self.psql(self.db, "SELECT queue||':'||attempts||':'||state FROM moss_queue.jobs ORDER BY queue")
-        expect(attempts.splitlines() == ["finance.finance-connect-poll:1:completed", "notes.notes-sync:1:completed"],
+        expect(attempts.splitlines() == ["finance.finance-connect-poll:1:completed", "finance.finance-connect-poll:1:completed", "notes.notes-sync:1:completed"],
                "each released job shows one start and completed")
         expect(json.loads(command([RELEASE, "work"], env=env).stdout)["runs"] == 0, "a second worker pass runs nothing")
         expect(self.psql(self.db, "SELECT count(*) FROM moss_queue.jobs WHERE queue LIKE 'briefings%' OR queue LIKE 'chat%' OR queue LIKE 'planted%'") == "0",

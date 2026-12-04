@@ -161,7 +161,7 @@ pub fn decide(
 const JOBS: &str = "SELECT j.id::text, j.name, j.state::text, coalesce(j.data::text, 'null'), j.retry_limit, j.retry_count, \
     j.retry_delay, j.retry_backoff, j.start_after::text, j.singleton_key, j.started_on IS NOT NULL, \
     (j.singleton_key IS NOT NULL AND EXISTS (SELECT 1 FROM pgboss.job c WHERE c.name = j.name \
-       AND c.singleton_key = j.singleton_key \
+       AND c.singleton_key = j.singleton_key AND c.start_after = j.start_after AND c.data = j.data \
        AND c.state = 'completed' AND c.id <> j.id)), \
     EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = j.data->>'actorUserId') \
     FROM pgboss.job j ORDER BY j.id";
@@ -170,6 +170,15 @@ const SCHEDULES: &str =
     "SELECT s.name, s.key, s.cron, s.timezone, coalesce(s.data::text, 'null'), \
     EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = s.data->>'actorUserId') \
     FROM pgboss.schedule s ORDER BY s.name, s.key";
+
+/// Only rows that will run keep their payload. Everything else keeps no content at all.
+fn stored_params<T: Into<ParamsGate>>(gate: T, data: &str) -> String {
+    if gate.into().0 { params(data).to_string() } else { "null".to_string() }
+}
+
+struct ParamsGate(bool);
+impl From<bool> for ParamsGate { fn from(b: bool) -> Self { Self(b) } }
+impl From<Disposition> for ParamsGate { fn from(d: Disposition) -> Self { Self(d == Disposition::ReadyOnActivation) } }
 
 fn params(data: &str) -> Value {
     let mut value: Value = serde_json::from_str(data).unwrap_or(Value::Null);
@@ -216,7 +225,7 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
                  ON CONFLICT (source_installation, source_job_id) DO NOTHING",
                 &[
                     &installation, &id, &queue, &state, &disposition.as_str(), &reason, &rust, &data,
-                    &params(&data).to_string(), &row.get::<_, Option<String>>(8),
+                    &stored_params(disposition, &data), &row.get::<_, Option<String>>(8),
                     &row.get::<_, Option<i32>>(4), &retry_count, &row.get::<_, Option<i32>>(6),
                     &row.get::<_, Option<bool>>(7), &row.get::<_, Option<String>>(9),
                 ],
@@ -260,7 +269,7 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
                  ON CONFLICT (source_installation, source_name, source_key) DO NOTHING",
                 &[
                     &installation, &name, &key, &row.get::<_, String>(2), &row.get::<_, Option<String>>(3),
-                    &disposition, &reason, &kind, &data, &params(&data).to_string(),
+                    &disposition, &reason, &kind, &data, &stored_params(disposition == "ready-on-activation", &data),
                 ],
             )
             .map_err(fail)?;
