@@ -164,6 +164,13 @@ class Inventory(Stack):
         self.plant("CREATE SCHEMA planted; CREATE TABLE planted.unknown_table(x int);")
         refuses("table", "table")
         self.plant("DROP SCHEMA planted CASCADE;")
+        self.plant("CREATE TABLE app.legacy_import(x int);")
+        refuses("core-schema table", "table")
+        self.plant("DROP TABLE app.legacy_import;")
+        queue = "CREATE TEMP TABLE q AS SELECT * FROM pgboss.queue LIMIT 1; UPDATE q SET name = '%s'; INSERT INTO pgboss.queue SELECT * FROM q;"
+        self.plant(queue % "fixture-unavailable.legacy-refresh")
+        refuses("installed-module queue with no job", "jobKind")
+        self.plant("DELETE FROM pgboss.queue WHERE name = 'fixture-unavailable.legacy-refresh';")
         self.plant("CREATE TEMP TABLE q AS SELECT * FROM pgboss.queue LIMIT 1; UPDATE q SET name = 'planted.unknown-queue'; INSERT INTO pgboss.queue SELECT * FROM q;")
         refuses("job kind", "jobKind")
         self.plant("DELETE FROM pgboss.queue WHERE name = 'planted.unknown-queue';")

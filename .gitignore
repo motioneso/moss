@@ -69,3 +69,4 @@ scratchpad/
 # any gate run from inside a worktree that contains them.
 .claude/boot-*.txt
 docs/coordination/boot-*.txt
+__pycache__/

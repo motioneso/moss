@@ -188,7 +188,7 @@ impl Classifier {
     fn plan_rule(&self, list: &str, key: &str, name: &str) -> Option<String> {
         self.plan[list].as_array()?.iter().find_map(|rule| {
             (rule[key] == name
-                && rule["disposition"].as_str().is_some()
+                && rule["disposition"].as_str().is_some_and(|d| !d.is_empty())
                 && rule["reason"].as_str().is_some_and(|r| !r.is_empty()))
             .then(|| format!("operator:{}", rule["disposition"].as_str().unwrap()))
         })
@@ -614,13 +614,19 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
             "pgboss" => Some("queue-ledger-preserved-inactive".into()),
             "app" => match module_for_table(table, &prefixes) {
                 Some(module) => Some(match cl.module_disposition(module).as_deref() {
-                    Some("not-ported-preserved-inactive") => {
+                    Some(d) if d.contains("preserved-inactive") => {
                         "module-not-ported-preserved-inactive".to_owned()
                     }
                     Some(_) => "module-transferred".to_owned(),
                     None => "module-unknown".to_owned(),
                 }),
-                None => Some("core-transferred".into()),
+                None => {
+                    if strings(&cl.data["coreTables"]).iter().any(|c| c == table) {
+                        Some("core-transferred".into())
+                    } else {
+                        cl.plan_rule("tableDispositions", "table", &format!("app.{table}"))
+                    }
+                }
             },
             other => cl.plan_rule("tableDispositions", "schema", other),
         };
@@ -689,6 +695,9 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
         {
             let key = format!("{module}:{rest}");
             let target = manifest_kinds.get(&key);
+            if target.is_none() && cl.plan_rule("queueDispositions", "queue", name).is_none() {
+                cl.flag("jobKind", name);
+            }
             json!({"queue":name,"disposition":"module-queue","rust":if target.is_some() {json!([key])} else {json!([])},
                 "outside":target.map(|t| t["outside"].clone()).unwrap_or(Value::Null),
                 "fixture":target.map(|t| t["fixture"].clone()).unwrap_or(Value::Null),
