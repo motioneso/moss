@@ -7,10 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::{json, Map, Value};
+
+use crate::host;
 
 const CLASSIFICATION: &str = include_str!("../data/phase8-classification.json");
 
@@ -199,100 +200,6 @@ impl Classifier {
     }
 }
 
-fn host_terms(containers: &[Value], project: &str) -> Vec<(String, &'static str)> {
-    let mut terms = vec![(project.to_owned(), "project-name")];
-    for c in containers {
-        let labels = &c["Config"]["Labels"];
-        for (key, why) in [
-            ("com.docker.compose.project.config_files", "compose-file"),
-            ("com.docker.compose.project.working_dir", "compose-folder"),
-        ] {
-            if let Some(v) = labels[key].as_str().filter(|v| !v.is_empty()) {
-                for part in v.split(',') {
-                    terms.push((part.to_owned(), why));
-                }
-            }
-        }
-        if let Some(name) = c["Name"].as_str().map(|n| n.trim_start_matches('/')) {
-            if name.len() >= 6 {
-                terms.push((name.to_owned(), "container-name"));
-            }
-        }
-    }
-    terms
-}
-
-fn match_terms(body: &str, terms: &[(String, &'static str)]) -> Vec<&'static str> {
-    if !body.contains("docker") {
-        return vec![];
-    }
-    let mut why: BTreeSet<&'static str> = BTreeSet::new();
-    for (term, reason) in terms {
-        if body.contains(term.as_str()) {
-            why.insert(reason);
-        }
-    }
-    why.into_iter().collect()
-}
-
-fn read_bounded(path: &Path) -> Result<String, ()> {
-    use std::io::Read;
-    let mut buf = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(65536).read_to_end(&mut buf))
-        .map_err(|_| ())?;
-    Ok(String::from_utf8_lossy(&buf).into_owned())
-}
-
-struct Scan<'a> {
-    terms: &'a [(String, &'static str)],
-    found: Vec<Value>,
-    not_covered: Vec<Value>,
-}
-
-impl Scan<'_> {
-    fn dir(&mut self, label: &str, dir: &Path, source: &str, suffixes: &[&str]) {
-        let entries = match std::fs::read_dir(dir) {
-            Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(_) => {
-                self.not_covered
-                    .push(json!({"what":source,"where":label,"reason":"cannot read; not checked"}));
-                return;
-            }
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !path.is_file()
-                || !(suffixes.is_empty() || suffixes.iter().any(|s| name.ends_with(s)))
-            {
-                continue;
-            }
-            let Ok(body) = read_bounded(&path) else {
-                self.not_covered.push(json!({"what":source,"where":label,"reason":"a file cannot be read; not checked"}));
-                continue;
-            };
-            let why = match_terms(&body, self.terms);
-            if why.is_empty() {
-                continue;
-            }
-            // Enabled means a `*.wants` folder beside the unit links to it.
-            let enabled = std::fs::read_dir(dir)
-                .map(|d| {
-                    d.flatten().any(|w| {
-                        w.file_name().to_string_lossy().ends_with(".wants")
-                            && w.path().join(&name).exists()
-                    })
-                })
-                .unwrap_or(false);
-            self.found.push(
-                json!({"source":source,"name":name,"where":label,"matched":why,"enabled":enabled}),
-            );
-        }
-    }
-}
-
 fn host_report(
     plan: &Value,
     containers: &[Value],
@@ -300,120 +207,20 @@ fn host_report(
     bind_roots: &[String],
     self_pid: u32,
 ) -> Value {
-    let terms = host_terms(containers, project);
-    let home = std::env::var("HOME").unwrap_or_default();
-    let mut units: Vec<(String, PathBuf)> = match plan["hostUnitDirs"].as_array() {
-        Some(list) => strings(&json!(list))
-            .into_iter()
-            .map(|p| ("operator folder".to_owned(), PathBuf::from(p)))
-            .collect(),
-        None => {
-            let mut v = vec![
-                (
-                    "/etc/systemd/system".to_owned(),
-                    PathBuf::from("/etc/systemd/system"),
-                ),
-                (
-                    "/run/systemd/system".to_owned(),
-                    PathBuf::from("/run/systemd/system"),
-                ),
-                (
-                    "/etc/systemd/user".to_owned(),
-                    PathBuf::from("/etc/systemd/user"),
-                ),
-            ];
-            if !home.is_empty() {
-                v.push((
-                    "user systemd folder".to_owned(),
-                    Path::new(&home).join(".config/systemd/user"),
-                ));
-            }
-            v
-        }
-    };
-    units.dedup();
-    let mut scan = Scan {
-        terms: &terms,
-        found: vec![],
-        not_covered: vec![],
-    };
-    for (label, dir) in &units {
-        scan.dir(label, dir, "systemd unit", &[".service", ".timer"]);
-    }
-    let cron: Vec<(String, PathBuf)> = match plan["hostCronPaths"].as_array() {
-        Some(list) => strings(&json!(list))
-            .into_iter()
-            .map(|p| ("operator folder".to_owned(), PathBuf::from(p)))
-            .collect(),
-        None => [
-            "/etc/cron.d",
-            "/etc/cron.hourly",
-            "/etc/cron.daily",
-            "/etc/cron.weekly",
-            "/etc/cron.monthly",
-            "/var/spool/cron",
-            "/var/spool/cron/crontabs",
-        ]
-        .iter()
-        .map(|p| (p.to_string(), PathBuf::from(p)))
-        .collect(),
-    };
-    for (label, dir) in &cron {
-        scan.dir(label, dir, "cron entry", &[]);
-    }
-    if plan["hostCronPaths"].is_null() {
-        match read_bounded(Path::new("/etc/crontab")) {
-            Ok(body) => {
-                let why = match_terms(&body, &terms);
-                if !why.is_empty() {
-                    scan.found.push(json!({"source":"cron entry","name":"crontab","where":"/etc/crontab","matched":why,"enabled":true}));
-                }
-            }
-            Err(()) => scan.not_covered.push(json!({"what":"cron entry","where":"/etc/crontab","reason":"cannot read; not checked"})),
-        }
-        scan.not_covered.push(json!({"what":"cron entry","where":"other users' crontabs","reason":"readable only as root; confirm by hand"}));
-    }
-    // Open files under bind-mounted roots, read from /proc. Container processes show container
-    // paths there, so only host processes can match a host path.
+    let terms = host::terms(containers, project, bind_roots);
+    let list = |key: &str| plan[key].as_array().map(|_| strings(&plan[key]));
+    let (found, mut not_covered) = host::supervisors(
+        &terms,
+        list("hostUnitDirs").as_ref(),
+        list("hostCronPaths").as_ref(),
+    );
     let proc_root = plan["procRoot"].as_str().unwrap_or("/proc");
-    let mut writers: BTreeMap<String, u64> = BTreeMap::new();
-    let mut unreadable = 0u64;
-    if !bind_roots.is_empty() {
-        for entry in std::fs::read_dir(proc_root).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Ok(pid) = name.parse::<u32>() else {
-                continue;
-            };
-            if pid == self_pid {
-                continue;
-            }
-            let fds = match std::fs::read_dir(entry.path().join("fd")) {
-                Ok(f) => f,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    unreadable += 1;
-                    continue;
-                }
-            };
-            let hits = fds
-                .flatten()
-                .filter_map(|f| std::fs::read_link(f.path()).ok())
-                .filter(|t| bind_roots.iter().any(|r| t.starts_with(r)))
-                .count() as u64;
-            if hits > 0 {
-                let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-                *writers
-                    .entry(format!("{} (pid {pid})", comm.trim()))
-                    .or_default() += hits;
-            }
-        }
-    }
-    let mut not_covered = scan.not_covered.clone();
+    let (writers, unreadable) = host::open_writers(proc_root, bind_roots, self_pid);
     if unreadable > 0 {
         not_covered.push(json!({"what":"host processes with open files","where":format!("{unreadable} processes"),"reason":"owned by another user; run as root to cover them"}));
     }
-    json!({"units":scan.found.iter().filter(|f| f["source"] == "systemd unit").collect::<Vec<_>>(),
-        "cron":scan.found.iter().filter(|f| f["source"] == "cron entry").collect::<Vec<_>>(),
+    json!({"units":found.iter().filter(|f| f["source"] == "systemd unit").collect::<Vec<_>>(),
+        "cron":found.iter().filter(|f| f["source"] == "cron entry").collect::<Vec<_>>(),
         "openFileProcesses":writers.iter().map(|(p, n)| json!({"process":p,"openFiles":n})).collect::<Vec<_>>(),
         "notCovered":not_covered})
 }
@@ -787,7 +594,7 @@ mod tests {
     #[test]
     fn classification_covers_every_manifest_job_and_module() {
         let data: Value = serde_json::from_str(CLASSIFICATION).unwrap();
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
         let (mut kinds, mut ids) = (BTreeSet::new(), BTreeSet::new());
         for dir in std::fs::read_dir(root).unwrap().flatten() {
             let Ok(body) = std::fs::read(dir.path().join("moss.module.json")) else {

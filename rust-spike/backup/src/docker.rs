@@ -33,7 +33,7 @@ impl Docker {
         Ok(out.stdout)
     }
 
-    fn inspect(&self, id: &str) -> Result<Value, String> {
+    pub(crate) fn inspect(&self, id: &str) -> Result<Value, String> {
         let bytes = self.output(
             &["inspect", "--type", "container", id],
             "inspect a source container",
@@ -159,19 +159,25 @@ fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
         .ok_or_else(|| format!("The export plan needs a {key} list"))
 }
 
-fn id(info: &Value) -> &str {
+pub(crate) fn id(info: &Value) -> &str {
     info["Id"].as_str().unwrap_or("")
 }
 
-fn stopped(info: &Value) -> bool {
+pub(crate) fn stopped(info: &Value) -> bool {
     info["State"]["Running"] == false
         && info["State"]["Restarting"] == false
         && info["HostConfig"]["RestartPolicy"]["Name"] == "no"
 }
 
-/// Checks live identities and restart policies, so an importer need not trust the saved receipt.
-/// This checks Docker state only: an external supervisor must also stay disabled by the operator.
+/// Checks live state, so an importer need not trust the saved receipt: the receipt's container
+/// identities and restart policies, then the one-writer guard (project membership, containers
+/// mounting source volumes, host processes holding source files, external supervisors).
 pub fn check_fence(receipt: &Value) -> Result<(), String> {
+    check_receipt_containers(receipt)?;
+    crate::one_writer::check(receipt)
+}
+
+fn check_receipt_containers(receipt: &Value) -> Result<(), String> {
     if receipt["kind"] != "moss-docker-fence"
         || receipt["version"] != 1
         || receipt["stage"] != "fenced"
@@ -354,7 +360,7 @@ pub fn export(
         return Err("The plan contains a mount not found on the source".into());
     }
     let receipt_path = output.with_extension("fence.json");
-    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()})).collect::<Vec<_>>()});
+    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory)});
     // Reserve both files before changing the source. No plaintext dump or copied vault on disk.
     let file = crate::create_private_file(output)
         .map_err(|_| "Choose a new archive path in an existing private directory")?;
@@ -426,7 +432,7 @@ pub fn export(
             "stop the source database after its dump",
         )?;
         receipt["stage"] = json!("fenced");
-        check_fence(&receipt)?;
+        check_receipt_containers(&receipt)?;
         receipt_write(&receipt_path, &receipt, false)?;
         let mut files = Vec::new();
         for m in mounts {
