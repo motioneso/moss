@@ -146,10 +146,11 @@ def shutil_rm(path):
 def import_instance(name):
     d = dest(name)
     keyhome = ROOT / "keyhome"
+    # A keyring from an earlier run was locked with another password; the throwaway one is fixed.
+    sh("rm", "-rf", keyhome, check=False)
     (keyhome / ".local/share/keyrings").mkdir(parents=True, exist_ok=True)
     (keyhome / ".local/share/keyrings/default").write_text("login")
-    import secrets
-    script = (f'printf "%s" {secrets.token_urlsafe(32)} | gnome-keyring-daemon --unlock --components=secrets >/dev/null; '
+    script = (f'printf "%s" p8r-throwaway-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null; '
               f'exec {BIN}/docker-import-fixture import {ROOT}/src {d} {PG} {REPO}')
     env = {**ENV, "HOME": str(keyhome)}
     r = sh("dbus-run-session", "--", "sh", "-c", script, check=False, env=env)
