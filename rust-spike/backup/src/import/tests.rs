@@ -334,3 +334,53 @@ fn uncertain_activation_cannot_be_retried() {
         Err(Error::Activation)
     ));
 }
+
+#[test]
+fn unchosen_roots_take_their_default_only_when_defaults_are_allowed() {
+    let transferred = json!({"archive":"extra","disposition":"transferred"});
+    let inactive = json!({"archive":"cache","disposition":"preserved-inactive"});
+    let mut plan = plan();
+    plan.placements.clear();
+    // Control: without the default flag a missing placement is a placement error.
+    assert!(matches!(
+        plan.destination_of("extra", &transferred),
+        Err(Error::Placement)
+    ));
+    plan.default_missing = true;
+    assert_eq!(
+        plan.destination_of("extra", &transferred).unwrap(),
+        "vault/extra"
+    );
+    assert_eq!(
+        plan.destination_of("vault", &json!({"archive":"vault"}))
+            .unwrap(),
+        "vault/private"
+    );
+    assert_eq!(
+        plan.destination_of("cache", &inactive).unwrap(),
+        "preserved/cache"
+    );
+}
+
+#[test]
+fn an_owner_choice_beats_the_default_and_two_choices_for_one_root_are_refused() {
+    let mount = json!({"archive":"extra","disposition":"transferred"});
+    let mut plan = plan();
+    plan.default_missing = true;
+    plan.placements = vec![Placement {
+        archive_root: "extra".into(),
+        destination: "vault/Archive".into(),
+    }];
+    assert_eq!(
+        plan.destination_of("extra", &mount).unwrap(),
+        "vault/Archive"
+    );
+    plan.placements.push(Placement {
+        archive_root: "extra".into(),
+        destination: "vault/Other".into(),
+    });
+    assert!(matches!(
+        plan.destination_of("extra", &mount),
+        Err(Error::Placement)
+    ));
+}

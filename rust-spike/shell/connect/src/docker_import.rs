@@ -347,3 +347,51 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
     }
     .write(&stage.join("network.json"))
 }
+
+#[cfg(test)]
+mod path_column_tests {
+    use super::*;
+
+    fn listed_keys() -> Vec<String> {
+        let list: Vec<Value> = serde_json::from_str(PATH_COLUMNS).expect("shipped list parses");
+        list.iter()
+            .map(|c| {
+                c["onlyWhere"]["value"]
+                    .as_str()
+                    .expect("every entry names its setting key")
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shipped_list_is_not_empty_and_builds_columns() {
+        assert!(!listed_keys().is_empty());
+    }
+
+    /// Every folder setting the modules declare must have a path-column entry, so a new
+    /// folder setting cannot ship without its stored value being rewritten on import.
+    #[test]
+    fn every_declared_folder_setting_is_listed() {
+        let keys = listed_keys();
+        let source = include_str!("../../app/src/modules.rs");
+        let mut declared = Vec::new();
+        // Only literals used as a stored preference key count. Other names that merely end
+        // in "-folder" (such as a module's folder id) are not stored settings.
+        let key_lines = ["preference_key:", "preference:", "path_key:", "key:", "vec![\""];
+        for line in source.lines().filter(|l| key_lines.iter().any(|k| l.contains(k))) {
+            for quoted in line.split('"').skip(1).step_by(2) {
+                let folder_like = quoted.ends_with("-path") || quoted.ends_with("-folder");
+                if folder_like && quoted.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+                    declared.push(quoted.to_owned());
+                }
+            }
+        }
+        declared.sort();
+        declared.dedup();
+        assert!(!declared.is_empty(), "the scan must find the declared settings");
+        for key in &declared {
+            assert!(keys.contains(key), "folder setting {key} has no path-column entry");
+        }
+    }
+}
