@@ -320,6 +320,77 @@ and macOS and the run would only repeat 6a's result. 6b also waits for 6k.
 
 Parts 6d, 6f, 6g, 6h, 6l and 6o can start at once; 6n starts once E9 is ruled.
 
+### Job dispositions (6d)
+
+Part 6d is inventory only. `rust-spike/cutover/parity/phase8-job-dispositions.json` holds one row
+for each of the 78 kinds: its Rust counterpart, how it starts, the data to plant, its fixture and the
+result its row checks. It was written by reading the code, and the 6e, 6r and 6s rows confirm each
+entry by running it. `phase8_job_dispositions.py` keeps it honest (see below).
+
+| Disposition | Count | Meaning                                                                                                             |
+| ----------- | ----- | ------------------------------------------------------------------------------------------------------------------- |
+| Ported      | 44    | 40 manifest kinds, plus 4 host kinds that Rust folded into a named kind or crate                                    |
+| Missing     | 34    | No Rust counterpart found. Each has its own part below                                                              |
+| Dropped     | 0     | Only Ben can rule a drop (E8). The checklist reads `phase8-e8-rulings.json`; no row leaves it until a drop is ruled |
+
+Findings that change the plan:
+
+- The 78 miss queues the TypeScript source declares. Finance has 10 write queues beyond its two
+  kinds, and the archived Job Search module has 10 queues and 2 schedules. They are listed as
+  extra TypeScript queues in the data file and carry E8-7 and E8-8.
+- `integrations.classifier-prepare` is declared in Rust but nothing queues or handles it.
+  `proactive-scan-source` is queued by Rust but nothing consumes it.
+- Of the 38 host queues, 4 have a Rust counterpart (the two email refresh steps, the Google
+  sync continuation, and the classifier sort). The other 34 do not.
+- The packaged server has no way to list its own job kinds. The guest passes the kinds its
+  shipped manifests declare, or a file given with `--server-kinds`. 6e's job status route lets the
+  guest ask the running server instead.
+- Port plan 3.3 schedule comparison: `phase8_job_schedules.py` compares every TypeScript cron
+  with the Rust cron for the same kind. Eleven TypeScript schedules have no Rust one (nine host schedules and two Job Search ones, listed in
+  `phase8-job-schedules.json`); each belongs to a missing port above.
+
+#### Missing job ports
+
+Every part here needs a fixture from 6h or 6i, and proves through the 6e framework (6r for model
+and push kinds). Size follows complexity: S needs no fixture, M needs one.
+
+| Part / size | Builds the Rust counterpart of                                          | Proof fixture | E8   |
+| ----------- | ----------------------------------------------------------------------- | ------------- | ---- |
+| 6u01 / S    | `ai-purge-activity-detail`: the row is gone and newer rows stay         | none          |      |
+| 6u02 / S    | `ai-purge-audit-log`: the row is gone and newer rows stay               | none          |      |
+| 6u03 / M    | `calendar.day-plan-apply`: the event exists at the calendar service     | standin       |      |
+| 6u04 / S    | `chat.archive-day`: the day has an archive row                          | none          |      |
+| 6u05 / M    | `chat.deliver-reminder`: the push peer records one receipt              | push          |      |
+| 6u06 / M    | `chat.embed-turn`: the turn has an embedding row                        | model         |      |
+| 6u07 / M    | `chat.extract-facts`: a memory fact row                                 | model         |      |
+| 6u08 / M    | `chat.heartbeat-beat`: a heartbeat entry row from the model             | model         |      |
+| 6u09 / M    | `chat.heartbeat-notify`: the push peer records one receipt              | push          |      |
+| 6u10 / M    | `chat.heartbeat-sweep`: a beat job queued for the owner                 | model         |      |
+| 6u11 / M    | `chat.notify-reminder`: a notification row for the reminder             | push          |      |
+| 6u12 / S    | `chat.purge-classifier-shadow-records`: the record is gone              | none          | E8-3 |
+| 6u13 / M    | `chat.scheduled-read`: a report row from the model                      | model         |      |
+| 6u14 / S    | `chat.scheduled-read-bookkeeping`: its next-run stamp moves             | none          |      |
+| 6u15 / M    | `chat.summarize-conversation`: a summary row                            | model         |      |
+| 6u16 / M    | `chat.voice-request`: a reply row from the model                        | model         |      |
+| 6u17 / S    | `diagnostics.log_purge`: the row is gone and newer rows stay            | none          |      |
+| 6u18 / S    | `export.build`: an export file listing both                             | none          | E8-4 |
+| 6u19 / S    | `export.cleanup`: the file is gone                                      | none          | E8-4 |
+| 6u20 / S    | `goals-memory-sync`: a memory row for the goal                          | none          |      |
+| 6u21 / S    | `goals-memory-sync-reconcile`: the row exists afterwards                | none          |      |
+| 6u22 / M    | `integrations.classifier-prepare`: the connection is ready to sort      | model         |      |
+| 6u23 / M    | `module-build`: a built package                                         | uncovered     | E8-1 |
+| 6u24 / M    | `notifications.digest.compose`: a digest row summarising both           | model         |      |
+| 6u25 / M    | `notifications.push.deliver`: the push peer records one receipt         | push          |      |
+| 6u26 / M    | `notifications.push.summary`: the push peer records one summary receipt | push          |      |
+| 6u27 / S    | `platform.module-control`: the module changes state                     | none          | E8-1 |
+| 6u28 / S    | `proactive-scan-source`: a card row on Today                            | none          |      |
+| 6u29 / S    | `rls-probe`: the probe reports the row rules hold                       | none          | E8-2 |
+| 6u30 / S    | `system.focus-judgment-purge`: the row is gone                          | none          |      |
+| 6u31 / M    | `system.upgrade-check`: an upgrade record naming that version           | uncovered     | E8-5 |
+| 6u32 / S    | `system.upgrade-notify`: a notification row                             | none          | E8-5 |
+| 6u33 / S    | `workflow.step.deadletter`: a dead-letter row                           | none          | E8-6 |
+| 6u34 / S    | `workflow.step.execute`: the step shows its result                      | none          | E8-6 |
+
 ### Outside accounts and services
 
 No account was created. These would need Ben's approval if a local fixture cannot stand in:
@@ -435,6 +506,17 @@ trailing `echo`.
 | E8  | Host job kinds dropped on purpose                     | Part 6d lists any TypeScript job kind with no Rust counterpart that should stay dropped; each drop amends kill gate item 2.                                                                                                                                                                                |                                                                                                                                |                |                |
 | E9  | How stand-in-backed rows prove on the final package   | (a) Test accounts: mailbox, Google, Plaid sandbox. (b) Run those rows on a debug build of the same commit; the gate records it. Recommended (a) for mail, (b) for Google and Plaid; default (b). See Parity gaps, E9.                                                                                      |                                                                                                                                |                |                |
 
+**E8 questions (from part 6d).** Each lists a TypeScript job kind with no Rust counterpart. Part 6d decides none of them; the proposal is only a starting point.
+
+- **E8-1** (`module-build`, `platform.module-control`). The Rust server installs modules through its catalog and registry, not through a build queue or a control queue. Drop these two TypeScript kinds? Proposal: Drop. Basis: module_install.rs and module_admin.rs handle install, enable and removal without a queue.
+- **E8-2** (`rls-probe`). The TypeScript server runs a row-rule probe through the queue. Rust tests the same rules in its own suites. Drop the runtime probe? Proposal: Drop. Basis: The Rust row rules are tested in platform/harness; the probe has no owner-visible result.
+- **E8-3** (`chat.purge-classifier-shadow-records`). The TypeScript source already names this queue retired. Drop it? Proposal: Drop. Basis: RETIRED_CHAT_PURGE_SHADOW_RECORDS_QUEUE in packages/chat/src/jobs.ts.
+- **E8-4** (`export.build`, `export.cleanup`). Owners can export their data today. Rust has full backups but no per-owner export. Keep it and build it, or rely on backups? Proposal: Keep and build, each as its own part. Basis: A drop would remove an owner-facing feature.
+- **E8-5** (`system.upgrade-check`, `system.upgrade-notify`). The desktop app checks for updates at launch (shell/connect/src/main.rs:479). Does that replace the scheduled check and its notice? Proposal: Drop both if the launch check covers a server that runs with no app open; otherwise build. Basis: A headless server never runs the launch check.
+- **E8-6** (`workflow.step.execute`, `workflow.step.deadletter`). The workflow engine has no Rust counterpart and the project rules say not to build one casually. Drop these two kinds? Proposal: Drop. Basis: CLAUDE.md scope guardrails list a workflow engine as not to be built.
+- **E8-7** (`finance.categorize-apply`, `finance.budget-apply`, `finance.share-apply` and more). Ten TypeScript finance write queues are outside the 78. Rust finance has two job kinds. If each write now happens inside its request, drop the ten as job kinds? Proposal: Drop, after 6e shows each write works through the real screen. Basis: Rust finance manifest lists only finance.sync-run and finance.connect-poll as jobs.
+- **E8-8** (`job-search.crawl-run`, `job-search.crawl-sweep`, `job-search.match-state` and more). Job Search was archived on 2026-10-21 and is not in the Rust port list. Drop its ten queues and two schedules? Proposal: Drop. Basis: Job Search is in neither the ported nor the kept-inactive module list.
+
 **Why E1 (a) over (b).** The case for a converter is real: Ben uses prod daily, and after a
 rollback any week of Rust writes would be missing from the old app. It loses here for three
 reasons. The schemas, vault layout, job queues and stored keys differ, so the converter needs its
@@ -529,3 +611,9 @@ retention floor comes from port plan 4.1 and 4.3.
 - 2026-12-04 (JS-466 review 2): the 78 job rows were never attempted by the runner, and News
   already has a trigger (`POST /refresh`); the jobs gap is mainly the runner's. Three kinds part 1
   filed as needing no outside service do reach out: push summary, scheduled read, vault sweep.
+- 2026-12-04 (JS-468, part 6d): dispositions for the 78 job kinds are in
+  `rust-spike/cutover/parity/phase8-job-dispositions.json`. 44 are ported and 34 are missing, each
+  with its own part (6u01 to 6u34). The source also names 20 queues outside the 78 (Finance 10, Job
+  Search 10), now E8-7 and E8-8. The checklist reads Ben's drop rulings from
+  `phase8-e8-rulings.json` and the guest passes the shipped kinds to the runner. Drops proposed: E8-1
+  to E8-8, none decided.
