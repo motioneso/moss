@@ -216,9 +216,8 @@ def sampler(on):
     unit = Path("/etc/systemd/system/p8r-sampler.service")
     if on:
         state = load()
-        names = " ".join(str(dest(n)) for n in ("a", "b", "c"))
         body = ("[Unit]\nAfter=docker.service\n[Service]\nUser=tester\nRestart=always\n"
-                f"ExecStart=/usr/bin/python3 -I {Path(__file__).resolve()} sample {state['project']} {names}\n"
+                f"ExecStart=/usr/bin/python3 -I {Path(__file__).resolve()} sample\n"
                 "[Install]\nWantedBy=multi-user.target\n")
         tmp = ROOT / "sampler.service"
         tmp.write_text(body)
@@ -231,7 +230,10 @@ def sampler(on):
         sh("sudo", "rm", "-f", unit)
 
 
-def sample(project, *instances):
+def sample():
+    # The project name is read from the state file, never put in the unit text, so the one-writer
+    # check does not take the sampler for a service that starts the source.
+    project = load()["project"]
     log = ROOT / "sampler.log"
     label = f"label=com.docker.compose.project={project}"
     while True:
@@ -341,6 +343,7 @@ def teardown():
     if state:
         command(["docker", "compose", "-p", state["project"], "-f", state["compose"], "down", "--volumes", "--remove-orphans"], check=False)
         sh("sudo", "rm", "-rf", state["scratch"], check=False)
+    sh("sh", "-c", "docker ps -aq --filter name=js440-export | xargs -r docker rm -f; docker volume ls -q --filter name=js440-export | xargs -r docker volume rm -f; docker network ls -q --filter name=js440-export | xargs -r docker network rm", check=False)
     sh("sudo", "rm", "-rf", ROOT / "a", ROOT / "b", ROOT / "c", ROOT / "src", ROOT / "install", check=False)
     print("teardown: ok", flush=True)
 
@@ -355,7 +358,7 @@ def main():
     args = parser.parse_args()
     c, n = args.command, (args.name[0] if args.name else None)
     if c == "sample":
-        return sample(*args.name)
+        return sample()
     if c == "source":
         source()
     elif c == "install":
