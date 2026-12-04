@@ -57,6 +57,8 @@ class Stack:
             if key.startswith(("JARVIS_", "MOSS_", "PG")):
                 del self.env[key]
         self.port = None
+        # Extra host:container bind mounts for the app and worker (phase 8 inventory proof).
+        self.extra_volumes = []
         self.images_before = set(command(["docker", "image", "ls", "-q", "--no-trunc"]).stdout.split())
         self.image_ids = set()
         self.secrets = [secrets.token_hex(32) for _ in range(9)]
@@ -112,9 +114,9 @@ class Stack:
             "postgres": {"image": "pgvector/pgvector:pg17", "environment": {"POSTGRES_DB": "jarv1s", "POSTGRES_PASSWORD": self.secrets[0]},
                          "restart": "always", "volumes": ["database:/var/lib/postgresql/data"]},
             "app": {"image": image, "command": ["node", "dist/server.js"], "environment": runtime,
-                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults"]},
+                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes]},
             "worker": {"image": image, "command": ["node", "dist/worker.js"], "environment": runtime,
-                       "restart": "always", "volumes": ["vault:/data/vaults"]},
+                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes]},
             "migrate": {"image": image, "command": ["node_modules/.bin/tsx", "scripts/migrate.ts"],
                         "environment": runtime, "profiles": ["ops"]}},
                   "volumes": {"database": {}, "vault": {}}}

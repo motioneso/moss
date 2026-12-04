@@ -422,8 +422,9 @@ The detailed rules live in the companion doc. This section fixes the shape.
 
 - Their Docker install keeps running the last TypeScript release. Nothing changes under them.
 - That release gets security fixes only, for at least two supported Rust releases and 90 days
-  after the Rust release ships, whichever is later (decision 7.9). The app shows a notice when the
-  move is available.
+  after the Rust release ships, whichever is later (decision 7.9). The notice in the TypeScript
+  app is dropped (amended 2026-12-04, phase 8 decision E6 a): the TypeScript app stays frozen, and
+  the move notice ships with the public Rust release instead.
 - The Rust release never upgrades a TypeScript install by itself. Moving is a step the owner starts.
 
 ### 4.2 How data moves
@@ -453,10 +454,12 @@ destination runs every agent as one OS user, the import screen shows the shared-
 - **Default rollback.** Stop Rust and restart the original TypeScript install on its untouched
   database and vault. Every write made in Rust is lost from that install. The Rust copy is kept
   separately, so nothing is destroyed.
-- **Keeping writes made in Rust.** Only through a reverse converter that has its own tests, and
-  that prints a report of everything it cannot carry back. Additive schema alone does not make the
-  live database safe for TypeScript, because values, queue ownership, ciphertext and vault formats
-  can still differ. Moss never advertises an automatic, lossless downgrade.
+- **Rollback after Rust accepted writes (amended 2026-12-04, phase 8 decision E1 a).** No reverse
+  converter is built. Rust is frozen and its full data is kept as a separate branch, with a list of
+  the records the old app will not have. Outside effects are reconciled while every old container
+  is stopped, then the old app starts on a recovery copy of the original, never on the original.
+  Moss never advertises an automatic, lossless downgrade, because values, queue ownership,
+  ciphertext and vault formats differ.
 - **Snapshot lifetime.** The frozen snapshot and the original install stay until the owner
   approves deleting them, and never before the 4.1 support window ends.
 - **Old runner and new rows.** Both TypeScript runners loop over files on disk and ignore applied
@@ -601,12 +604,13 @@ The full parity checklist runs in Phase 8, once modules exist.
 
 ### Phase 8: cutover (M)
 
-- Rehearse the 4.2 move and both 4.3 rollbacks on a copy of real data, then move Ben's prod.
+- Rehearse the 4.2 move and both rollback cases (before Rust writes, and after Rust accepted
+  writes, as amended in 4.3) on a copy of real data, then move Ben's prod.
 - Run the full parity checklist on a fresh install on each OS: sign-in, chat with tools, one read
   and one write per module, one job per queue kind, backup and restore, and phone access.
 - A second computer connects to the moved server through the app (JS-90).
 
-**Kill gate.** The rehearsal passes both rollbacks, and the full parity checklist passes on each
+**Kill gate.** The rehearsal passes both rollback cases, and the full parity checklist passes on each
 OS. If either fails, prod does not move.
 
 ### Phase 9: retire TypeScript (S)
