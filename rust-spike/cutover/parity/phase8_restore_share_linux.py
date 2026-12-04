@@ -9,7 +9,7 @@ test setup (guest_linux.allow_test_prompts). Addresses and keys come from argume
   phase8_restore_share_linux.py --a USER@HOST --b USER@HOST --ip-a ADDR --package PKG \\
       --fixture BIN --restore-dev BIN --out DIR [--negative wrong-words|sharing-off]
 
---negative wrong-words  the final restore uses wrong recovery words; restore-second-vm must fail.
+--negative wrong-words  the final restore uses recovery words with two swapped; restore-second-vm must fail.
 --negative sharing-off  sharing is never turned on; phone-sharing must fail.
 Exit 0 both pass, 1 any fail, 3 otherwise incomplete.
 """
@@ -116,7 +116,8 @@ def main():
     detail = ''
     try:
         res = json.loads(ssh(o.b, 'cat ~/restore.json').stdout)
-        detail = res['stderr'].strip().splitlines()[-1] if res['stderr'].strip() else ''
+        lines = [l for l in res['stderr'].splitlines() if 'Error' in l or 'waiting for' in l]
+        detail = ' / '.join(l.strip() for l in lines[:2])
     except (ValueError, subprocess.CalledProcessError):
         pass
     core.judge_restore(rows['restore-second-vm'], rc, detail[:160])

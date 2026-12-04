@@ -89,7 +89,9 @@ def b_restore(args):
     damaged.write_bytes(raw)
     words = (HOME / '.moss-parity-words-a').read_text().split()
     if args.wrong_words:
-        words = words[::-1]
+        # Two words swapped. The screen test still sends its own reversed set first.
+        words[0], words[-1] = words[-1], words[0]
+        assert words != (HOME / '.moss-parity-words-a').read_text().split()
     acct = json.loads((HOME / '.moss-parity-account-a').read_text())
     app_port, server_port = 5301, 5302
     trace = HOME / 'restore.trace'
