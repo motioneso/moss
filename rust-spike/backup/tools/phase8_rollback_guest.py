@@ -349,22 +349,26 @@ def oldrunner(mismatch):
                 row[k] = "0" * len(str(row[k]))
     psql = ["docker", "exec", "-i", db, "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres"]
     sh(*psql, "-d", "postgres", "-c", "DROP DATABASE IF EXISTS copy_rust")
+    cfg = json.loads(Path(state["compose"]).read_text())
+    url = cfg["services"]["migrate"]["environment"]["JARVIS_MIGRATION_DATABASE_URL"].replace("/jarv1s", "/copy_rust")
+    owner = url.split("://", 1)[1].split(":", 1)[0]
     sh(*psql, "-d", "postgres", "-c", "CREATE DATABASE copy_rust")
-    dump = sh("docker", "exec", db, "pg_dump", "-U", "postgres", "-d", "jarv1s", "--no-owner", "--no-privileges").stdout
+    dump = sh("docker", "exec", db, "pg_dump", "-U", "postgres", "-d", "jarv1s").stdout
     sh(*psql, "-d", "copy_rust", data=dump)
     load_sql = ("TRUNCATE app.schema_migrations; TRUNCATE app.module_schema_migrations; "
                 "INSERT INTO app.schema_migrations SELECT * FROM jsonb_populate_recordset(null::app.schema_migrations, $j${}$j$::jsonb); "
                 "INSERT INTO app.module_schema_migrations SELECT * FROM jsonb_populate_recordset(null::app.module_schema_migrations, $j${}$j$::jsonb);"
                 ).format(json.dumps(ledger_rows["core"]), json.dumps(ledger_rows["module"]))
     sh(*psql, "-d", "copy_rust", data=load_sql.encode())
-    cfg = json.loads(Path(state["compose"]).read_text())
-    url = cfg["services"]["migrate"]["environment"]["JARVIS_MIGRATION_DATABASE_URL"].replace("/jarv1s", "/copy_rust")
+    # The dump keeps owners and grants, so the migration role owns the copy as it owns the real database.
+    sh(*psql, "-d", "postgres", "-c", f'ALTER DATABASE copy_rust OWNER TO "{owner}"')
     r = sh("docker", "compose", "-p", project, "-f", state["compose"], "--profile", "ops", "run", "--rm",
            "-e", f"JARVIS_MIGRATION_DATABASE_URL={url}", "migrate", check=False)
     text = (r.stdout + r.stderr).decode(errors="replace")
     sh(*psql, "-d", "postgres", "-c", "DROP DATABASE copy_rust", check=False)
     print(json.dumps({"exit": r.returncode, "changedMessage": "has changed after being applied" in text,
-                      "coreRows": len(ledger_rows["core"]), "moduleRows": len(ledger_rows["module"])}), flush=True)
+                      "coreRows": len(ledger_rows["core"]), "moduleRows": len(ledger_rows["module"]),
+                      "tail": text[-600:]}), flush=True)
 
 
 def teardown():
