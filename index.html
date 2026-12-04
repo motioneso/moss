@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Moss weekly — Week of November 16, 2026</title>
-<meta name="description" content="Moss's new app gains Finance, Meals, Sports, News, Wellness and Meetings screens, and Today learns to show your briefing, goals and follow-ups.">
+<title>Moss weekly — Week of November 30, 2026</title>
+<meta name="description" content="Backups and recovery for desktop Moss, a way to move over from Docker, install packages for Mac, Windows and Linux, and a stack of setup fixes.">
 <link rel="stylesheet" href="weekly.css">
 </head>
 <body>
@@ -12,26 +12,26 @@
 <header class="masthead">
   <div class="shell">
     <span class="wordmark">Moss weekly</span>
-    <span class="issue">Issue #46</span>
+    <span class="issue">Issue #47</span>
   </div>
 </header>
 
 <main class="shell">
 
   <div class="lede">
-    <h1>Week of November 16, 2026</h1>
-    <p>This was a big week for the new Moss app. Most of the pages you already know arrived there, and Today got a lot more useful. Two small fixes are at the bottom.</p>
+    <h1>Week of November 30, 2026</h1>
+    <p>This was a desktop week. Moss running on your own computer learned to back itself up, restore onto a new machine, and take in an existing Docker setup. The rest of the week went on making first-time setup on Windows and Linux less fussy, with fixes at the bottom as usual.</p>
   </div>
 
   <section class="hero">
     <div>
       <p class="eyebrow">This week's headline</p>
-      <h2>Today now works through your morning briefing with you</h2>
+      <h2>Backups and recovery</h2>
     </div>
     <div class="hero-body">
-      <p>Today now lists the things your morning briefing flagged for you, so you can accept or dismiss each suggested task right there. Emails that still need a look get their own catch-up list, where you can add a follow-up task or dismiss each one, and undo either.</p>
-      <p>Today also tells you plainly whether your morning briefing is switched off, running, failed or still due, instead of showing placeholder text.</p>
-      <p class="refs"><a href="https://github.com/motioneso/moss/pull/4421">PR&nbsp;#4421</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4426">PR&nbsp;#4426</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4410">PR&nbsp;#4410</a></p>
+      <p>Admins now have a Backups page in Settings. You can make a backup, check that it is sound, pin the ones you want to keep, pick the folder it goes to and set a daily schedule. The desktop app also walks you through saving your recovery words, asking for your computer's password first and then letting you copy, print or save them.</p>
+      <p>Those words matter if your computer ever doesn't. On a new machine, choose a backup file, enter your recovery words, and Moss restores everything and lets you sign in with your old account. Wrong words or a damaged file stop the restore with a plain reason, and the original copy of Moss is left running untouched.</p>
+      <p class="refs"><a href="https://github.com/motioneso/moss/pull/4522">PR&nbsp;#4522</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4516">PR&nbsp;#4516</a></p>
     </div>
   </section>
 
@@ -40,59 +40,19 @@
     <hr class="hr">
     <div class="items">
       <article class="item">
-        <h4>Finance screens in the new app</h4>
-        <p>See your budget, transactions and accounts, assign money and sort transactions. A bank that needs you to sign in again shows a Reconnect button. Finance also has a start page that works without a bank connection, plus reports, upcoming bills and settings.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4362">PR&nbsp;#4362</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4369">PR&nbsp;#4369</a></p>
+        <h4>Move from Docker</h4>
+        <p>Already running Moss in Docker? The desktop app can now bring it over to this computer. Pick the export file, enter its key words, and Moss shows a checked report of accounts, size and anything that won't come across yet before it moves a thing.</p>
+        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4520">PR&nbsp;#4520</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4526">PR&nbsp;#4526</a></p>
       </article>
       <article class="item">
-        <h4>Meals screen and household pages</h4>
-        <p>The Meals page shows your meal plan, shopping list, pantry and staples, and works on your phone. There is also a household list, a daily log and a settings page.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4360">PR&nbsp;#4360</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4368">PR&nbsp;#4368</a></p>
+        <h4>Install packages for every computer</h4>
+        <p>Desktop Moss now comes as a disk image for Mac, an installer for Windows that needs no administrator rights, and packages for Linux. Uninstalling the app keeps your data where it is.</p>
+        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4521">PR&nbsp;#4521</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4529">PR&nbsp;#4529</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4539">PR&nbsp;#4539</a></p>
       </article>
       <article class="item">
-        <h4>Sports screen and settings</h4>
-        <p>The Sports page shows live scores, your followed teams, standings and team news. In Sports settings you choose the teams and leagues you follow, your news sources and your standings leagues.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4345">PR&nbsp;#4345</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4348">PR&nbsp;#4348</a></p>
-      </article>
-      <article class="item">
-        <h4>News screen and settings</h4>
-        <p>News has a screen and a Today widget in the new app. News settings cover your sources, topics, excluded publishers and story preferences.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4343">PR&nbsp;#4343</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4355">PR&nbsp;#4355</a></p>
-      </article>
-      <article class="item">
-        <h4>Wellness screens</h4>
-        <p>Wellness shows your medicines, mood check-ins and trends on desktop and phone. Wellness settings let you choose whether your assistant may read your wellness data.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4339">PR&nbsp;#4339</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4340">PR&nbsp;#4340</a></p>
-      </article>
-      <article class="item">
-        <h4>Weather settings and forecast</h4>
-        <p>Choose Fahrenheit or Celsius, set your place by location or search, see the hourly forecast, and see the current weather at the top of Today.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4341">PR&nbsp;#4341</a></p>
-      </article>
-      <article class="item">
-        <h4>Briefings screens</h4>
-        <p>Read your morning and evening briefings and change when they are prepared, including on your phone.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4349">PR&nbsp;#4349</a></p>
-      </article>
-      <article class="item">
-        <h4>Manage linked devices in Meetings</h4>
-        <p>See, rename and unlink the Macs and phones linked to Meetings, and approve a new device from a simple question on screen.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4387">PR&nbsp;#4387</a></p>
-      </article>
-      <article class="item">
-        <h4>A scratchpad beside chat</h4>
-        <p>Keep notes beside chat or in a full phone screen, with automatic saving, a personal shortcut, and a choice to reload when another tab changes your note.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4379">PR&nbsp;#4379</a></p>
-      </article>
-      <article class="item">
-        <h4>Goals and commitments on Today</h4>
-        <p>Today shows your active long-term goals. You can also review things you said you would do, then accept, reject or snooze each suggestion.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4376">PR&nbsp;#4376</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4378">PR&nbsp;#4378</a></p>
-      </article>
-      <article class="item">
-        <h4>Email and calendar switches for Briefings</h4>
-        <p>Briefings settings let you turn the email and calendar signals on or off, and the change shows on the Email and Calendar settings too.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4428">PR&nbsp;#4428</a></p>
+        <h4>Install requests reach admins</h4>
+        <p>When someone asks to install a module, admins now get a notification instead of having to go looking.</p>
+        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4538">PR&nbsp;#4538</a></p>
       </article>
     </div>
   </section>
@@ -102,9 +62,9 @@
     <hr class="hr">
     <div class="items">
       <article class="item">
-        <h4>Your saved plan on Today</h4>
-        <p>Today shows your saved schedule and lets you read the task-block review on a computer or phone.</p>
-        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4425">PR&nbsp;#4425</a></p>
+        <h4>Safer updates</h4>
+        <p>Moss checks that an update is genuine before it stops anything, takes a copy of each server before switching, and steps back to the old version on its own if an update fails partway through.</p>
+        <p class="refs"><a href="https://github.com/motioneso/moss/pull/4517">PR&nbsp;#4517</a><span class="sep">·</span><a href="https://github.com/motioneso/moss/pull/4519">PR&nbsp;#4519</a></p>
       </article>
     </div>
   </section>
@@ -113,8 +73,11 @@
     <h3>Fixed</h3>
     <hr class="hr">
     <ul class="fixes">
-      <li>Bank sync now finishes reading the next page after the bank changes data mid-read, so transactions are no longer left out. <a href="https://github.com/motioneso/moss/pull/4364">#4364</a></li>
-      <li>Removing Meetings with its data now forgets linked devices, so they must be linked again after reinstalling. <a href="https://github.com/motioneso/moss/pull/4375">#4375</a></li>
+      <li>Fresh desktop installs set up Tasks, Today and People automatically, so they work as soon as your account exists. <a href="https://github.com/motioneso/moss/pull/4543">#4543</a></li>
+      <li>Windows installs now include everything they need, give first-time setup more room to finish, and handle backups, updates and sharing addresses properly. <a href="https://github.com/motioneso/moss/pull/4545">#4545</a></li>
+      <li>On Linux, restored servers finish setup, update checks say what's missing, reopened windows land on the right page, and removing the app keeps your data. <a href="https://github.com/motioneso/moss/pull/4542">#4542</a></li>
+      <li>The Sharing page no longer gets stuck on old or paused firewall rules, and offers a button to open your firewall settings when a change fails. <a href="https://github.com/motioneso/moss/pull/4511">#4511</a></li>
+      <li>The phone install screen no longer wrongly says a package could not be checked. <a href="https://github.com/motioneso/moss/pull/4538">#4538</a></li>
     </ul>
   </section>
 

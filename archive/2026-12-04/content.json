@@ -1,0 +1,94 @@
+{
+  "issue": 47,
+  "slug": "2026-12-04",
+  "weekOf": "November 30, 2026",
+  "summary": "Backups and recovery for desktop Moss, a way to move over from Docker, install packages for Mac, Windows and Linux, and a stack of setup fixes.",
+  "intro": "This was a desktop week. Moss running on your own computer learned to back itself up, restore onto a new machine, and take in an existing Docker setup. The rest of the week went on making first-time setup on Windows and Linux less fussy, with fixes at the bottom as usual.",
+  "headline": {
+    "title": "Backups and recovery",
+    "body": [
+      "Admins now have a Backups page in Settings. You can make a backup, check that it is sound, pin the ones you want to keep, pick the folder it goes to and set a daily schedule. The desktop app also walks you through saving your recovery words, asking for your computer's password first and then letting you copy, print or save them.",
+      "Those words matter if your computer ever doesn't. On a new machine, choose a backup file, enter your recovery words, and Moss restores everything and lets you sign in with your old account. Wrong words or a damaged file stop the restore with a plain reason, and the original copy of Moss is left running untouched."
+    ],
+    "prs": [
+      4522,
+      4516
+    ]
+  },
+  "sections": [
+    {
+      "title": "New",
+      "items": [
+        {
+          "title": "Move from Docker",
+          "body": "Already running Moss in Docker? The desktop app can now bring it over to this computer. Pick the export file, enter its key words, and Moss shows a checked report of accounts, size and anything that won't come across yet before it moves a thing.",
+          "prs": [
+            4520,
+            4526
+          ]
+        },
+        {
+          "title": "Install packages for every computer",
+          "body": "Desktop Moss now comes as a disk image for Mac, an installer for Windows that needs no administrator rights, and packages for Linux. Uninstalling the app keeps your data where it is.",
+          "prs": [
+            4521,
+            4529,
+            4539
+          ]
+        },
+        {
+          "title": "Install requests reach admins",
+          "body": "When someone asks to install a module, admins now get a notification instead of having to go looking.",
+          "prs": [
+            4538
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Improved",
+      "items": [
+        {
+          "title": "Safer updates",
+          "body": "Moss checks that an update is genuine before it stops anything, takes a copy of each server before switching, and steps back to the old version on its own if an update fails partway through.",
+          "prs": [
+            4517,
+            4519
+          ]
+        }
+      ]
+    }
+  ],
+  "fixes": [
+    {
+      "text": "Fresh desktop installs set up Tasks, Today and People automatically, so they work as soon as your account exists.",
+      "prs": [
+        4543
+      ]
+    },
+    {
+      "text": "Windows installs now include everything they need, give first-time setup more room to finish, and handle backups, updates and sharing addresses properly.",
+      "prs": [
+        4545
+      ]
+    },
+    {
+      "text": "On Linux, restored servers finish setup, update checks say what's missing, reopened windows land on the right page, and removing the app keeps your data.",
+      "prs": [
+        4542
+      ]
+    },
+    {
+      "text": "The Sharing page no longer gets stuck on old or paused firewall rules, and offers a button to open your firewall settings when a change fails.",
+      "prs": [
+        4511
+      ]
+    },
+    {
+      "text": "The phone install screen no longer wrongly says a package could not be checked.",
+      "prs": [
+        4538
+      ]
+    }
+  ]
+}
