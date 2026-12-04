@@ -114,7 +114,7 @@ def restore(args):
     row = core.Row('restore-second-vm', 'backup', 'restore')
     words = Path(args.words).read_text().strip()
     acct = json.loads(Path(args.account).read_text())
-    core.run_restore(make, row, args.id, words, acct)
+    core.run_restore(make, row, args.id, words, acct, own)
     Path(args.out).write_text(json.dumps(row.as_json()))
     print(row.status, row.reason)
     return core.EXIT[row.status]
