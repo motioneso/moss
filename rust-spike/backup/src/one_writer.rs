@@ -49,7 +49,11 @@ pub fn record(project: &str, plan: &Value, containers: &[Value]) -> Value {
 fn holds_data(path: &str) -> bool {
     const SYSTEM: [&str; 7] = ["/etc", "/run", "/var/run", "/dev", "/proc", "/sys", "/usr"];
     let p = std::path::Path::new(path);
-    path != "/" && !path.ends_with(".sock") && !SYSTEM.iter().any(|s| p.starts_with(s))
+    // External drives mount under /run/media and /run/mnt, and they can hold a vault.
+    let removable = p.starts_with("/run/media") || p.starts_with("/run/mnt");
+    path != "/"
+        && !path.ends_with(".sock")
+        && (removable || !SYSTEM.iter().any(|s| p.starts_with(s)))
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -63,14 +67,22 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 fn mounts_source(info: &Value, volumes: &BTreeSet<String>, roots: &[String]) -> bool {
-    info["Mounts"].as_array().into_iter().flatten().any(|m| {
-        m["Name"].as_str().is_some_and(|n| volumes.contains(n))
-            || m["Source"].as_str().is_some_and(|s| {
-                roots.iter().any(|r| {
-                    std::path::Path::new(s).starts_with(r) || std::path::Path::new(r).starts_with(s)
+    // A read-only mount cannot write the source, so monitoring agents that mount `/` read-only
+    // do not block a move.
+    info["Mounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["RW"] != false)
+        .any(|m| {
+            m["Name"].as_str().is_some_and(|n| volumes.contains(n))
+                || m["Source"].as_str().is_some_and(|s| {
+                    roots.iter().any(|r| {
+                        std::path::Path::new(s).starts_with(r)
+                            || std::path::Path::new(r).starts_with(s)
+                    })
                 })
-            })
-    })
+        })
 }
 
 /// `{"ok", "refusals", "notCovered"}`. `Err` means the check itself could not run.
@@ -200,6 +212,14 @@ mod tests {
             &volumes,
             &roots
         ));
+        assert!(!mounts_source(
+            &mount(json!({"Source":"/","RW":false})),
+            &volumes,
+            &roots
+        ));
+        assert!(holds_data("/run/media/ben/vault"));
+        assert!(!holds_data("/run/docker.sock"));
+        assert!(!holds_data("/run/user/1000"));
         assert!(!mounts_source(
             &mount(json!({"Name":"other","Source":"/var/other"})),
             &volumes,
