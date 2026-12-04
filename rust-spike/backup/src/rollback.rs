@@ -81,10 +81,34 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Row digests of the live Rust database, in the same canonical form the import verified.
-fn current_digests(instance: &Path, pg: &Path, tables: &Value) -> Result<Value, String> {
+/// Canonical row digests of the listed tables (keys like `schema.table`) on an open connection.
+pub(crate) fn table_digests(client: &mut postgres::Client, tables: &Value) -> Result<Value, String> {
     use postgres::fallible_iterator::FallibleIterator;
     use sha2::{Digest, Sha256};
+    let mut out = serde_json::Map::new();
+    for key in tables.as_object().ok_or("baseline")?.keys() {
+        let (schema, name) = key.split_once('.').ok_or("baseline")?;
+        let query = format!(
+            "SELECT to_jsonb(t)::text FROM {}.{} t ORDER BY to_jsonb(t)::text COLLATE \"C\"",
+            crate::quote_ident(schema),
+            crate::quote_ident(name)
+        );
+        let mut hash = Sha256::new();
+        let mut count = 0u64;
+        let mut rows = client.query_raw(&query, std::iter::empty::<&str>()).map_err(|_| "row read")?;
+        while let Some(row) = rows.next().map_err(|_| "row read")? {
+            let text: String = row.try_get(0).map_err(|_| "row read")?;
+            hash.update(text.as_bytes());
+            hash.update(b"\n");
+            count += 1;
+        }
+        out.insert(key.clone(), json!({"rows":count,"sha256":hex::encode(hash.finalize())}));
+    }
+    Ok(Value::Object(out))
+}
+
+/// Row digests of the live Rust database, in the same canonical form the import verified.
+fn current_digests(instance: &Path, pg: &Path, tables: &Value) -> Result<Value, String> {
     let bundle = Bundle::new(pg)?;
     let layout = Layout::open(&instance.join("database")).map_err(|_| "Cannot open the database folder")?;
     let _lock = cluster::lock(&layout)?;
@@ -98,26 +122,7 @@ fn current_digests(instance: &Path, pg: &Path, tables: &Value) -> Result<Value, 
         client
             .batch_execute("SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET extra_float_digits = 3")
             .map_err(|_| "session")?;
-        let mut out = serde_json::Map::new();
-        for key in tables.as_object().ok_or("baseline")?.keys() {
-            let (schema, name) = key.split_once('.').ok_or("baseline")?;
-            let query = format!(
-                "SELECT to_jsonb(t)::text FROM {}.{} t ORDER BY to_jsonb(t)::text COLLATE \"C\"",
-                crate::quote_ident(schema),
-                crate::quote_ident(name)
-            );
-            let mut hash = Sha256::new();
-            let mut count = 0u64;
-            let mut rows = client.query_raw(&query, std::iter::empty::<&str>()).map_err(|_| "row read")?;
-            while let Some(row) = rows.next().map_err(|_| "row read")? {
-                let text: String = row.try_get(0).map_err(|_| "row read")?;
-                hash.update(text.as_bytes());
-                hash.update(b"\n");
-                count += 1;
-            }
-            out.insert(key.clone(), json!({"rows":count,"sha256":hex::encode(hash.finalize())}));
-        }
-        Ok(Value::Object(out))
+        table_digests(&mut client, tables)
     })();
     let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
     let value = read.map_err(|e| format!("Cannot read the Rust data: {e}"))?;
@@ -144,7 +149,7 @@ pub fn retire(instance: &Path, install: &Path) -> Result<Value, String> {
     if state["state"] != "active" {
         return Err(refuse("rollback_not_active", "Only an activated import can be rolled back."));
     }
-    let baseline = state["reconciliation"]["verified"]["tables"].clone();
+    let baseline = state["reconciliation"]["verified"]["importedTables"].clone();
     if !baseline.is_object() {
         return Err(refuse("rollback_no_baseline", "The import left no verified data record, so writes cannot be ruled out."));
     }
@@ -168,7 +173,11 @@ pub fn retire(instance: &Path, install: &Path) -> Result<Value, String> {
     if !wrote.is_empty() {
         return Err(refuse(
             "rollback_rust_wrote",
-            &format!("Rust changed {} table(s) after the import; use the after-writes rollback instead.", wrote.len()),
+            &format!(
+                "Rust changed {} table(s) after the import ({}); use the after-writes rollback instead.",
+                wrote.len(),
+                wrote.iter().take(6).cloned().collect::<Vec<_>>().join(", ")
+            ),
         ));
     }
     let marker = json!({"kind":"moss-instance-retired","version":1,"service":service_name(instance)?,
