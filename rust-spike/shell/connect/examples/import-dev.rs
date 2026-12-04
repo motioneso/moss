@@ -71,13 +71,19 @@ async fn action(
             Json(json!({"screen":"first-run"})).into_response()
         }
         "import-check" => {
-            let words: Vec<String> = value["words"]
+            let mut words: Vec<String> = value["words"]
                 .as_str()
                 .unwrap_or("")
                 .split_whitespace()
                 .map(str::to_owned)
                 .collect();
+            if words.is_empty() {
+                words = app.words.lock().unwrap().clone();
+            }
             *app.words.lock().unwrap() = words.clone();
+            let rejected = value
+                .get("destinations")
+                .and_then(|chosen| app.flow.lock().unwrap().set_destinations(chosen).err());
             let path = app.data.join(
                 app.flow.lock().unwrap().state()["file"]
                     .as_str()
@@ -88,6 +94,10 @@ async fn action(
                 tokio::task::spawn_blocking(move || app2.flow.lock().unwrap().check(path, &words))
                     .await
                     .unwrap();
+            let result = match rejected {
+                Some(reason) => Flow::with_refusal(result, reason),
+                None => result,
+            };
             Json(result).into_response()
         }
         "import-move" => {

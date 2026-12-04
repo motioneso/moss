@@ -21,6 +21,25 @@ and its native configuration/startup adapter. There is no import route or screen
    The report records preserved module rows; runtime disablement remains the adapter's contract,
    rather than a verified rewrite of those rows. Explicit renames of inactive mount files must
    also stay under `preserved/`.
+
+## Screen inputs (part 5b)
+
+- Placements. The screen shows one name field per captured mount that moves. A root the owner
+  does not name takes its default: `vault/private` for root `vault`, `vault/<root>` for other
+  transferred roots and `preserved/<root>` for inactive ones (`Plan::default_missing`). Names
+  are validated in the shell (`Flow::set_destinations`); two roots may not share a name.
+- Path columns. The classified list ships in `shell/connect/path-columns.json`. The module
+  manifests cannot carry it, so a test fails when a folder setting key in
+  `shell/app/src/modules.rs` has no entry. Entries with `jsonString` rewrite a jsonb string
+  value, and `onlyWhere` restricts the rewrite to one key.
+- Shared account. The notice shows on the check screen before approval. Staging also inserts a
+  `moss.shared-install` notification for every imported account. `account-mode.json` in the
+  install folder may set `sharedOsUser` to false; with no file the notice is on, because the
+  shipped installs share one computer account.
+- Proof. `tools/phase8_import_screen_inputs.py` drives the real screen against a throwaway
+  Docker stack with a second captured folder and two accounts, then reads the imported database
+  with `docker-import-fixture settings`.
+
 3. Show `reconciliation` and the inactive-item dispositions. Merely leaving this flow does not
    remove the existing consumer fence. Original Docker data and the encrypted archive remain
    available; the importer never deletes them.

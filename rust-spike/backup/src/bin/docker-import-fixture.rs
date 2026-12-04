@@ -102,8 +102,11 @@ fn plan(source: &Path, scratch: &Path, repo: &Path) -> Result<Plan, String> {
             table: "paths".into(),
             column: "location".into(),
             json_path: vec![],
+            json_string: false,
+            only_where: None,
         }],
         shared_os_user: true,
+        default_missing: false,
     })
 }
 
@@ -324,6 +327,48 @@ fn approve(destination: &Path) -> Result<(), String> {
         },
     )
     .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Starts the imported install's database alone and prints the folder settings and the
+/// shared-account notices as JSON, so the screen proof can read what the owner's choices became.
+fn settings(destination: &Path, pg: &Path) -> Result<(), String> {
+    let bundle = Bundle::new(pg)?;
+    let layout =
+        Layout::create(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let read: Result<serde_json::Value, String> = (|| {
+        let mut db = connect(destination)?;
+        let preferences = db
+            .query(
+                "SELECT owner_user_id::text, key, value_json::text FROM app.preferences ORDER BY 1,2",
+                &[],
+            )
+            .map_err(|_| "preferences read")?
+            .iter()
+            .map(|r| json!({"owner": r.get::<_, String>(0), "key": r.get::<_, String>(1), "value": r.get::<_, String>(2)}))
+            .collect::<Vec<_>>();
+        let notices = db
+            .query(
+                "SELECT recipient_user_id::text, title, body FROM app.notifications WHERE event_key='moss.shared-install' ORDER BY 1",
+                &[],
+            )
+            .map_err(|_| "notices read")?
+            .iter()
+            .map(|r| json!({"recipient": r.get::<_, String>(0), "title": r.get::<_, String>(1), "body": r.get::<_, String>(2)}))
+            .collect::<Vec<_>>();
+        Ok(json!({"preferences": preferences, "notices": notices}))
+    })();
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    let value = read?;
+    stopped?;
+    println!("{value}");
     Ok(())
 }
 
@@ -726,6 +771,7 @@ fn main() {
         }
         Some("worker") if args.len() == 2 => worker(Path::new(&args[1])),
         Some("approve") if args.len() == 2 => approve(Path::new(&args[1])),
+        Some("settings") if args.len() == 3 => settings(Path::new(&args[1]), Path::new(&args[2])),
         Some("prove") if args.len() == 5 => prove(
             Path::new(&args[1]),
             Path::new(&args[2]),

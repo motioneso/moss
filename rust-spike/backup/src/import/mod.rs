@@ -17,6 +17,9 @@ use keystore::custody::{self, OsKeyStore};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+/// Shown before approval and to each imported account at its first sign-in.
+pub const SHARED_NOTICE: &str = "People on this Moss share one computer account. Computer-account access can reach all imported accounts' local data.";
+
 pub const REPORT: &str = "import-reconciliation.json";
 pub const STATE: &str = "import-state.json";
 
@@ -89,6 +92,22 @@ pub struct PathColumn {
     pub table: String,
     pub column: String,
     pub json_path: Vec<String>,
+    /// The column holds a JSON string, such as a stored folder setting, not text.
+    pub json_string: bool,
+    /// Only rows whose named column equals the value are rewritten.
+    pub only_where: Option<(String, String)>,
+}
+
+/// Where a root lands when the owner has not chosen. Inactive mounts always rest in
+/// `preserved/`. A root named `vault` keeps the long-standing `vault/private` destination.
+pub fn default_destination(root: &str, mount: &Value) -> String {
+    if mount["disposition"] == "preserved-inactive" {
+        return format!("preserved/{root}");
+    }
+    match root {
+        "vault" => "vault/private".to_owned(),
+        _ => format!("vault/{root}"),
+    }
 }
 
 #[derive(Clone)]
@@ -101,8 +120,26 @@ pub struct Plan {
     pub renames: BTreeMap<String, String>,
     pub path_columns: Vec<PathColumn>,
     pub shared_os_user: bool,
+    /// A captured root with no placement gets the default for its kind instead of an error.
+    /// Only the first check uses this, to learn the roots before the owner chooses.
+    pub default_missing: bool,
 }
 impl Plan {
+    /// The destination for one captured root. A root the plan does not name is an error
+    /// unless `default_missing` asks for the default of its kind.
+    fn destination_of(&self, root: &str, mount: &Value) -> Result<String, Error> {
+        let choices: Vec<_> = self
+            .placements
+            .iter()
+            .filter(|p| p.archive_root == root)
+            .collect();
+        match choices.len() {
+            1 => Ok(choices[0].destination.clone()),
+            0 if self.default_missing => Ok(default_destination(root, mount)),
+            _ => Err(Error::Placement),
+        }
+    }
+
     fn place(&self, original: &str, manifest: &Value) -> Result<String, Error> {
         let mounts = manifest["mounts"].as_array().ok_or(Error::Damaged)?;
         let mut matching = mounts.iter().filter(|m| {
@@ -115,17 +152,9 @@ impl Plan {
             return Err(Error::Placement);
         }
         let root = mount["archive"].as_str().ok_or(Error::Placement)?;
-        let choices: Vec<_> = self
-            .placements
-            .iter()
-            .filter(|p| p.archive_root == root)
-            .collect();
-        if choices.len() != 1 {
-            return Err(Error::Placement);
-        }
-        let placement = choices[0];
+        let destination = self.destination_of(root, mount)?;
         let target = self.renames.get(original).cloned().unwrap_or_else(|| {
-            format!("{}/{}", placement.destination, &original[root.len() + 1..])
+            format!("{destination}/{}", &original[root.len() + 1..])
         });
         if mount["disposition"] == "preserved-inactive" && !target.starts_with("preserved/") {
             return Err(Error::Placement);
@@ -146,17 +175,10 @@ impl Plan {
             }
             let root = mount["archive"].as_str().ok_or(Error::Placement)?;
             let source = mount["target"].as_str().ok_or(Error::Placement)?;
-            let placement = self
-                .placements
-                .iter()
-                .find(|p| p.archive_root == root)
-                .ok_or(Error::Placement)?;
+            let placed = self.destination_of(root, mount)?;
             mappings.push((
                 source.to_owned(),
-                destination
-                    .join(&placement.destination)
-                    .to_string_lossy()
-                    .into_owned(),
+                destination.join(&placed).to_string_lossy().into_owned(),
             ));
             for (old, new) in &self.renames {
                 if let Some(relative) = old.strip_prefix(&format!("{root}/")) {
@@ -184,26 +206,50 @@ impl Plan {
                 crate::quote_ident(&column.table)
             );
             let field = crate::quote_ident(&column.column);
-            let expression = if column.json_path.is_empty() {
+            let scalar = column.json_path.is_empty() && column.json_string;
+            let expression = if scalar {
+                format!("({field}#>>'{{}}')")
+            } else if column.json_path.is_empty() {
                 field.clone()
             } else {
                 format!("({field}::jsonb #>> $3::text[])")
             };
+            let guard = match (&column.only_where, scalar) {
+                (Some((name, _)), true) => format!(
+                    " AND {}=$3::text AND jsonb_typeof({field})='string'",
+                    crate::quote_ident(name)
+                ),
+                (Some((name, _)), false) => {
+                    let n = if column.json_path.is_empty() { 3 } else { 4 };
+                    format!(" AND {}=${n}::text", crate::quote_ident(name))
+                }
+                (None, true) => format!(" AND jsonb_typeof({field})='string'"),
+                (None, false) => String::new(),
+            };
             for (old, new) in &mappings {
                 let replaced =
                     format!("($2::text || substring({expression} from length($1::text)+1))");
-                let assigned = if column.json_path.is_empty() {
+                let assigned = if scalar {
+                    format!("to_jsonb({replaced})")
+                } else if column.json_path.is_empty() {
                     replaced
                 } else {
                     format!("jsonb_set({field}::jsonb, $3::text[], to_jsonb({replaced}), false)")
                 };
-                let query = format!("UPDATE {table} SET {field}={assigned} WHERE {expression}=$1::text OR left({expression},length($1::text)+1)=$1::text || '/'");
-                let params: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    if column.json_path.is_empty() {
-                        vec![old, new]
-                    } else {
-                        vec![old, new, &column.json_path]
-                    };
+                let query = format!("UPDATE {table} SET {field}={assigned} WHERE ({expression}=$1::text OR left({expression},length($1::text)+1)=$1::text || '/'){guard}");
+                let mut params: Vec<&(dyn postgres::types::ToSql + Sync)> = vec![old, new];
+                if scalar {
+                    if let Some((_, value)) = &column.only_where {
+                        params.push(value);
+                    }
+                } else {
+                    if !column.json_path.is_empty() {
+                        params.push(&column.json_path);
+                    }
+                    if let Some((_, value)) = &column.only_where {
+                        params.push(value);
+                    }
+                }
                 changed += client
                     .execute(&query, &params)
                     .map_err(|_| Error::Placement)?;
@@ -263,7 +309,7 @@ pub fn preflight(
         "filenameCollisions":scan.collisions,"unportableFilenames":scan.incompatible_names,
         "unportableCredentials":scan.manifest["credentialsNotCarried"],"credentialPortability":scan.manifest["credentialPortability"],
         "mounts":scan.manifest["mounts"],"placements":scan.mapped,"sourceManifestDigest":scan.digest(),
-        "sharedInstallNotice":if plan.shared_os_user { "People on this Moss share one computer account. Computer-account access can reach all imported accounts' local data." } else { "" },
+        "sharedInstallNotice":if plan.shared_os_user { SHARED_NOTICE } else { "" },
         "canStage":scan.collisions.is_empty() && scan.incompatible_names.is_empty()});
     Ok(Inspection { report, scan })
 }
