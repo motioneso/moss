@@ -73,10 +73,7 @@ try {
     "an unchecked name keeps Move off"
   );
   await check();
-  await page.waitForFunction(() => {
-    const move = document.querySelector("[data-move]");
-    return move && !move.disabled;
-  });
+  await page.locator("[data-move]:not([disabled])").waitFor();
   assert.equal(
     await page.getByRole("textbox", { name: "Folder name for /data/extra" }).inputValue(),
     "Archive"
