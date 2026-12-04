@@ -147,7 +147,8 @@ def import_instance(name):
     keyhome = ROOT / "keyhome"
     (keyhome / ".local/share/keyrings").mkdir(parents=True, exist_ok=True)
     (keyhome / ".local/share/keyrings/default").write_text("login")
-    script = ('printf "%s" "$(python3 -c \\"import secrets;print(secrets.token_urlsafe(32))\\")" | gnome-keyring-daemon --unlock --components=secrets >/dev/null; '
+    import secrets
+    script = (f'printf "%s" {secrets.token_urlsafe(32)} | gnome-keyring-daemon --unlock --components=secrets >/dev/null; '
               f'exec {BIN}/docker-import-fixture import {ROOT}/src {d} {PG} {REPO}')
     env = {**ENV, "HOME": str(keyhome)}
     r = sh("dbus-run-session", "--", "sh", "-c", script, check=False, env=env)
