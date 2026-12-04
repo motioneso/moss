@@ -177,7 +177,6 @@ def rust_running(name):
 
 
 def unit_state(name):
-    from hashlib import sha1  # noqa: F401  (name comes from the launcher; ask systemd instead)
     out = sh("systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "moss-server-*.service", check=False).stdout.decode()
     files = sh("systemctl", "--user", "list-unit-files", "--no-legend", "moss-server-*.service", check=False).stdout.decode()
     return out.strip(), files.strip()
@@ -232,18 +231,14 @@ def sampler(on):
 
 def sample(project, *instances):
     log = ROOT / "sampler.log"
+    label = f"label=com.docker.compose.project={project}"
     while True:
-        both = False
         try:
-            rust = any(sh("pgrep", "-f", f"update-consumers.lock", check=False).returncode == 0 for _ in [0]) or \
-                sh("pgrep", "-f", "moss-server --instance", check=False).returncode == 0
-            old = sh("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
-                     "--filter", "label=com.docker.compose.service=app", check=False).stdout.split() or \
-                sh("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
-                   "--filter", "label=com.docker.compose.service=worker", check=False).stdout.split()
-            both = bool(rust and old)
+            rust = sh("pgrep", "-f", "flock -s .*update-consumers.lock", check=False).returncode == 0
+            old = bool(sh("docker", "ps", "-q", "--filter", label, "--filter", "label=com.docker.compose.service=app", check=False).stdout.split()
+                       or sh("docker", "ps", "-q", "--filter", label, "--filter", "label=com.docker.compose.service=worker", check=False).stdout.split())
             with log.open("a") as f:
-                f.write(f"{int(time.time())} rust={int(bool(rust))} old={int(bool(old))}{' VIOLATION' if both else ''}\n")
+                f.write(f"{int(time.time())} rust={int(rust)} old={int(old)}{' VIOLATION' if rust and old else ''}\n")
         except Exception:
             pass
         time.sleep(0.5)
@@ -260,6 +255,31 @@ def sampler_report():
 def tamper(state, on):
     cmd = "echo x > /v/p8-tamper" if on else "rm -f /v/p8-tamper"
     sh("docker", "run", "--rm", "--entrypoint", "sh", "-v", f"{state['project']}_vault:/v", state["image"], "-c", cmd)
+
+
+def tamper_row(state, on):
+    db = state["ids"][2]
+    started = sh("docker", "inspect", "-f", "{{.State.Running}}", db).stdout.strip() == b"true"
+    if not started:
+        sh("docker", "start", db)
+        for _ in range(30):
+            if sh("docker", "exec", db, "pg_isready", "-U", "postgres", check=False).returncode == 0:
+                break
+            time.sleep(1)
+    sign = "+" if on else "-"
+    sh("docker", "exec", db, "psql", "-XAt", "-U", "postgres", "-d", "jarv1s", "-c",
+       f"UPDATE app.users SET created_at = created_at {sign} interval '1 second'")
+    if not started:
+        sh("docker", "stop", db)
+
+
+def digest_after_stop(state):
+    """Stop the old app and worker so the data is quiet, compare with the pre-export digest, start them again."""
+    app, worker = state["ids"][:2]
+    sh("docker", "stop", app, worker)
+    now = old_digest(state)
+    sh("docker", "start", app, worker)
+    print(json.dumps({"equal": now == state["digest"], "now": now, "saved": state["digest"]}), flush=True)
 
 
 def refence(state):
@@ -334,9 +354,15 @@ def main():
     c, n = args.command, (args.name[0] if args.name else None)
     if c == "sample":
         return sample(*args.name)
-    {"source": source, "install": install, "teardown": teardown, "sampler-report": sampler_report}.get(c, lambda: None)() \
-        if c in ("source", "install", "teardown", "sampler-report") else None
-    if c == "import":
+    if c == "source":
+        source()
+    elif c == "install":
+        install()
+    elif c == "teardown":
+        teardown()
+    elif c == "sampler-report":
+        sampler_report()
+    elif c == "import":
         import_instance(n)
     elif c == "activate":
         activate(n)
@@ -366,6 +392,14 @@ def main():
         ledger(n)
     elif c == "oldrunner":
         oldrunner(args.mismatch)
+    elif c == "tamper-row":
+        tamper_row(load(), True)
+    elif c == "untamper-row":
+        tamper_row(load(), False)
+    elif c == "digest-after-stop":
+        digest_after_stop(load())
+    elif c == "remove-service":
+        sh(INSTALL / "moss-launcher", "service-remove", dest(n))
     elif c == "digest":
         print(old_digest(load()))
     elif c == "refence":
