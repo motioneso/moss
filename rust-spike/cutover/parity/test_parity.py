@@ -94,5 +94,42 @@ class Today(unittest.TestCase):
         self.assertEqual(row.status, 'pass')
 
 
+class Signin(unittest.TestCase):
+    def client(self, wrong, signed_out_today=401):
+        class C:
+            def call(_, method, path, body=None, timeout=60):
+                if path == '/api/today':
+                    return signed_out_today, {}
+                if path.endswith('sign-in/email') and body['password'].endswith('x'):
+                    return wrong, {}
+                return 200, {}
+        return C()
+
+    def run_row(self, **kw):
+        row = core.Row('signin', 'auth', 't')
+        core.run_signin(self.client(**kw), row, {'email': 'a@example.test', 'password': 'pw'})
+        return row.status
+
+    def test_good_flow_passes(self):
+        self.assertEqual(self.run_row(wrong=401), 'pass')
+
+    def test_negative_control_wrong_password_accepted_fails(self):
+        self.assertEqual(self.run_row(wrong=200), 'fail')
+
+    def test_negative_control_server_error_is_not_a_refusal(self):
+        self.assertEqual(self.run_row(wrong=500), 'fail')
+
+    def test_negative_control_session_survives_sign_out_fails(self):
+        self.assertEqual(self.run_row(wrong=401, signed_out_today=200), 'fail')
+
+    def test_negative_control_broken_task_create_fails_today(self):
+        class C(FakeClient):
+            def call(self, method, path, body=None, timeout=60):
+                return (500, {}) if method == 'POST' else (200, {})
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(C(None), row)
+        self.assertEqual(row.status, 'fail')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -157,7 +157,9 @@ READS = {
 
 def install_optional(client, mods):
     """Optional modules install through the same consent route the app uses."""
-    _, cat = client.call('GET', '/api/modules/catalog-view')
+    st, cat = client.call('GET', '/api/modules/catalog-view')
+    if st != 200 or not isinstance(cat, dict) or 'modules' not in cat:
+        return {m: f'catalog returned HTTP {st}' for m in mods}
     have = {m['id'] for m in cat['modules'] if m['installedVersion'] and m['enabled']}
     errors = {}
     for mid in sorted(set(mods) - have):
@@ -171,13 +173,14 @@ def install_optional(client, mods):
 def run_signin(client, row, acct):
     s, _ = client.call('POST', '/api/auth/sign-up/email', acct)
     if s != 200:
-        s, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
-    if s != 200:
         return row.set(FAIL, f'sign-up returned HTTP {s}')
     client.call('POST', '/api/auth/sign-out', {})
+    after, _ = client.call('GET', '/api/today')
+    if after == 200:
+        return row.set(FAIL, 'a signed-out session could still read Today')
     bad, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password'] + 'x'})
-    if bad == 200:
-        return row.set(FAIL, 'a wrong password was accepted')
+    if bad not in (400, 401, 403):
+        return row.set(FAIL, f'a wrong password got HTTP {bad}, not a refusal')
     good, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     return row.set(PASS) if good == 200 else row.set(FAIL, f'sign-in returned HTTP {good}')
 
@@ -207,7 +210,9 @@ def run_module(client, rows, mid):
 def run_today(client, row):
     """Sample Today carries a made-up greeting. Real Today must show a task planted here."""
     marker = 'parity-' + secrets.token_hex(4)
-    client.call('POST', '/api/m/tasks/tasks', {'title': marker})
+    made, _ = client.call('POST', '/api/m/tasks/tasks', {'title': marker})
+    if made not in (200, 201):
+        return row.set(FAIL, f'creating the task returned HTTP {made}')
     s, body = client.call('GET', '/api/today')
     text = json.dumps(body)
     if s != 200:
@@ -231,7 +236,16 @@ def run_all(origin, ca_file, acct, rows=None, installed=None):
     rows = rows or build_checklist()
     by = {r.id: r for r in rows}
     c = Client(origin, ca_file)
-    run_signin(c, by['signin'], acct)
+    try:
+        run_signin(c, by['signin'], acct)
+    except Exception as e:
+        by['signin'].set(FAIL, f'sign-in check crashed: {e}')
+    if by['signin'].status != PASS:
+        for r in rows:
+            if r.status == INCOMPLETE and r.id.startswith(('module:', 'today-real')):
+                r.set(INCOMPLETE, 'not run because sign-in failed')
+        run_jobs(rows)
+        return rows
     c.wait('/api/modules/catalog-view', deadline=300)
     wanted = {r.id.split(':')[1] for r in rows if r.id.startswith('module:')}
     errors = install_optional(c, {m: v for m, v in manifests().items() if m in wanted})
@@ -240,8 +254,16 @@ def run_all(origin, ca_file, acct, rows=None, installed=None):
             if r.id.startswith(f'module:{mid}:'):
                 r.set(FAIL, f'install through consent route returned {err}')
     for mid in sorted({r.id.split(':')[1] for r in rows if r.id.startswith('module:')}):
-        run_module(c, rows, mid)
-    run_today(c, by['today-real'])
+        try:
+            run_module(c, rows, mid)
+        except Exception as e:
+            for r in rows:
+                if r.id.startswith(f'module:{mid}:') and r.status != FAIL:
+                    r.set(FAIL, f'check crashed: {e}')
+    try:
+        run_today(c, by['today-real'])
+    except Exception as e:
+        by['today-real'].set(FAIL, f'check crashed: {e}')
     run_jobs(rows)
     return rows
 
