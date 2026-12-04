@@ -5,12 +5,12 @@ checklist item. No responses are intercepted or faked.
 
 ## Parts
 
-| File                      | Job                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------- |
-| `parity_core.py`          | OS-independent rows. Needs only an origin, a CA cert file and an account.    |
-| `guest_linux.py`          | Linux guest driver: install, key store, start the service, run the core.     |
-| `phase8_parity_linux.py`  | Host orchestrator for two fresh VMs (`phase8_parity_linux` in the plan).      |
-| `test_parity.py`          | Unit tests with negative controls (`pnpm test:rust-phase8-parity`).          |
+| File                     | Job                                                                       |
+| ------------------------ | ------------------------------------------------------------------------- |
+| `parity_core.py`         | OS-independent rows. Needs only an origin, a CA cert file and an account. |
+| `guest_linux.py`         | Linux guest driver: install, key store, start the service, run the core.  |
+| `phase8_parity_linux.py` | Host orchestrator for two fresh VMs (`phase8_parity_linux` in the plan).  |
+| `test_parity.py`         | Unit tests with negative controls (`pnpm test:rust-phase8-parity`).       |
 
 Parts 6b (Windows) and 6c (Mac) add their own guest driver and orchestrator and import
 `parity_core` unchanged.
