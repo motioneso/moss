@@ -7,17 +7,19 @@ const ID: &str = "11111111-1111-4111-8111-111111111111";
 #[derive(Default)]
 struct NoFolder {
     calls: RefCell<Vec<String>>,
-    inserted: RefCell<Vec<Value>>,
+    tables: RefCell<Vec<String>>,
 }
 impl Host for NoFolder {
-    fn call(&self, port: &str, operation: &str, _: &str, parameters: Value) -> Result<Value> {
+    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
         self.calls.borrow_mut().push(format!("{port}.{operation}"));
         match (port, operation) {
             ("vault", "notes.status") => Ok(json!({"available": false})),
             ("context", "uuid") => Ok(json!({"id": ID})),
             ("context", "read") => Ok(json!({"now": "2026-12-04T00:00:00.000Z"})),
             ("db", "query") => {
-                self.inserted.borrow_mut().push(parameters.clone());
+                self.tables
+                    .borrow_mut()
+                    .push(format!("{resource} {parameters}"));
                 Ok(json!([{"id": ID, "display_name": "Parity Person", "status": "active"}]))
             }
             // Any other vault call is the failure a fresh install hit (HTTP 500).
@@ -32,13 +34,17 @@ fn create_without_a_people_folder_records_the_person_and_skips_notes() {
     let host = NoFolder::default();
     let input = CreateNote {
         display_name: "Parity Person".into(),
-        aliases: vec![],
-        emails: vec![],
+        aliases: vec!["PP".into()],
+        emails: vec!["pp@example.com".into()],
         phones: vec![],
     };
     let result = NotesService::new(&host).create_for_route(&input).unwrap();
     assert_eq!(result["person"]["id"], ID);
     assert_eq!(result["notePath"], Value::Null);
-    assert_eq!(host.inserted.borrow().len(), 1);
+    // The person row and both contact values are stored.
+    let queries = host.tables.borrow().join("\n");
+    assert!(queries.contains("Parity Person"), "{queries}");
+    assert!(queries.contains("pp@example.com"), "{queries}");
+    assert!(queries.contains("\"PP\""), "{queries}");
     assert!(!host.calls.borrow().iter().any(|c| c.starts_with("vault.notes.read")));
 }
