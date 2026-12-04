@@ -275,3 +275,8 @@ retention floor comes from port plan 4.1 and 4.3.
   Rust queue, belong to the server's release resolver. The records keep them. A second import never
   refreshes an existing record, so a job that changed state between two backups of one
   installation is not re-evaluated; Part 3a's single-writer fence is what prevents that case.
+- 2026-12-04 (Part 2): the receipt rule only fires when the pending job and its finished twin share
+  an explicit start time, so a never-started non-idempotent job whose twin started at a slightly
+  different time is released and can run a second time. That direction is the safer failure than
+  suppressing real work, and Part 3a's single-writer fence is the guard for it. Jobs with no
+  payload never match a receipt.
