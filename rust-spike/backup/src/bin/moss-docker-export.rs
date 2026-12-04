@@ -5,6 +5,21 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
+/// `inventory --config plan.json`: read-only, needs no terminal, output file or confirmation flag.
+fn inventory(args: &[String]) -> Result<Value, String> {
+    if args.len() != 2 || args[0] != "--config" {
+        return Err("usage: moss-docker-export inventory --config plan.json".into());
+    }
+    let data = std::fs::read(&args[1]).map_err(|_| "Cannot read the inventory plan")?;
+    let plan = serde_json::from_slice(&data).map_err(|_| "Cannot parse the inventory plan")?;
+    let report = moss_backup::inventory::inventory(&plan)?;
+    if report["unclassified"].as_array().is_some_and(|u| !u.is_empty()) {
+        println!("{}", json!({"ok":false,"code":"inventory_unclassified","report":report}));
+        std::process::exit(2);
+    }
+    Ok(report)
+}
+
 fn run() -> Result<Value, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() == 2 && args[0] == "check-fence" {
@@ -13,6 +28,9 @@ fn run() -> Result<Value, String> {
             serde_json::from_slice(&receipt).map_err(|_| "Cannot parse the fence receipt")?;
         moss_backup::docker::check_fence(&receipt)?;
         return Ok(json!({"fenced":true}));
+    }
+    if args.first().map(String::as_str) == Some("inventory") {
+        return inventory(&args[1..]);
     }
     let mut config = None;
     let mut output = None;

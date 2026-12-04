@@ -1,0 +1,638 @@
+{
+ "kind": "moss-phase8-classification",
+ "version": 1,
+ "modules": {
+  "ported": [
+   "backtrack",
+   "briefings",
+   "calendar",
+   "commitments",
+   "connectors",
+   "email",
+   "finance",
+   "goals",
+   "meals",
+   "meetings",
+   "memory",
+   "news",
+   "notes",
+   "people",
+   "scratchpad",
+   "sports",
+   "tasks",
+   "weather",
+   "web",
+   "wellness"
+  ],
+  "preservedInactive": [
+   "workshop",
+   "food"
+  ]
+ },
+ "roles": [
+  "postgres",
+  "jarvis_migration_owner",
+  "jarvis_app_runtime",
+  "jarvis_worker_runtime",
+  "jarvis_auth_runtime"
+ ],
+ "schemas": {
+  "app": "core and module tables, transferred and verified by the importer",
+  "pgboss": "queue ledger, preserved inactive; part 2 maps pending jobs"
+ },
+ "internalQueuePrefixes": [
+  "__pgboss__"
+ ],
+ "queues": {
+  "ai-purge-activity-detail": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "ai-purge-audit-log": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "backtrack.index": {
+   "rust": [
+    "backtrack:backtrack.index"
+   ],
+   "outside": "embedding model",
+   "fixture": "planned-model-fixture"
+  },
+  "backtrack.upkeep": {
+   "rust": [
+    "backtrack:backtrack.upkeep"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "briefings-run": {
+   "rust": [
+    "briefings:briefings-run"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "calendar.cache-evict-event": {
+   "rust": [
+    "calendar:calendar-cache-evict-event"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "calendar.day-plan-apply": {
+   "rust": [],
+   "outside": "Google calendar API",
+   "fixture": "standin"
+  },
+  "chat.archive-day": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "chat.deliver-reminder": {
+   "rust": [],
+   "outside": "web push service",
+   "fixture": "planned-test-peer"
+  },
+  "chat.embed-turn": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "chat.extract-facts": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "chat.heartbeat-beat": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "chat.heartbeat-notify": {
+   "rust": [],
+   "outside": "web push service",
+   "fixture": "planned-test-peer"
+  },
+  "chat.heartbeat-sweep": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "chat.notify-reminder": {
+   "rust": [],
+   "outside": "web push service",
+   "fixture": "planned-test-peer"
+  },
+  "chat.purge-classifier-shadow-records": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "chat.scheduled-read": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "chat.scheduled-read-bookkeeping": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "chat.summarize-conversation": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "chat.voice-request": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "commitment-email-judgement": {
+   "rust": [
+    "commitments:commitments-email-judgement"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "commitment-extraction": {
+   "rust": [
+    "commitments:commitments-extraction"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "connectors.calendar-monitor": {
+   "rust": [
+    "connectors:calendar-monitor"
+   ],
+   "outside": "none (reads synced calendar)",
+   "fixture": "none-needed"
+  },
+  "connectors.email-monitor": {
+   "rust": [
+    "connectors:email-monitor"
+   ],
+   "outside": "none (reads synced mail)",
+   "fixture": "none-needed"
+  },
+  "connectors.email-refresh-account": {
+   "rust": [],
+   "outside": "Google token endpoint or IMAP server",
+   "fixture": "standin"
+  },
+  "connectors.email-refresh-dispatch": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "connectors.email-refresh-sweep": {
+   "rust": [
+    "connectors:email-refresh-sweep"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "connectors.google-sync": {
+   "rust": [
+    "connectors:google-sync"
+   ],
+   "outside": "Google APIs",
+   "fixture": "standin"
+  },
+  "connectors.google-sync-continuation": {
+   "rust": [],
+   "outside": "Google APIs",
+   "fixture": "standin"
+  },
+  "connectors.google-sync-sweep": {
+   "rust": [
+    "connectors:google-sync-sweep"
+   ],
+   "outside": "none (reads sync state)",
+   "fixture": "none-needed"
+  },
+  "connectors.imap-sync": {
+   "rust": [
+    "connectors:imap-sync"
+   ],
+   "outside": "IMAP mail server",
+   "fixture": "standin"
+  },
+  "connectors.outlook-calendar": {
+   "rust": [
+    "connectors:outlook-calendar"
+   ],
+   "outside": "Outlook calendar API",
+   "fixture": "standin"
+  },
+  "diagnostics.log_purge": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "export.build": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "export.cleanup": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "finance.connect-poll": {
+   "rust": [
+    "finance:finance.connect-poll"
+   ],
+   "outside": "Plaid",
+   "fixture": "standin"
+  },
+  "finance.sync-run": {
+   "rust": [
+    "finance:finance.sync-run"
+   ],
+   "outside": "Plaid",
+   "fixture": "standin"
+  },
+  "goals-memory-sync": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "goals-memory-sync-reconcile": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "integrations.classifier-prepare": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "integrations.classifier-sort": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meals-log-estimate": {
+   "rust": [
+    "meals:meals-log-estimate"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meals-meal-job": {
+   "rust": [
+    "meals:meals-meal-job"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meals-plan-day": {
+   "rust": [
+    "meals:meals-plan-day"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meetings.capture-maintenance": {
+   "rust": [
+    "meetings:meetings.capture-maintenance"
+   ],
+   "outside": "meeting capture companion app",
+   "fixture": "uncovered"
+  },
+  "meetings.recording-import": {
+   "rust": [
+    "meetings:meetings.recording-import"
+   ],
+   "outside": "transcription service",
+   "fixture": "uncovered"
+  },
+  "meetings.recording-notice": {
+   "rust": [
+    "meetings:meetings.recording-notice"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "meetings.stop-summary": {
+   "rust": [
+    "meetings:meetings.stop-summary"
+   ],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "memory.vault-ingest-nudge": {
+   "rust": [
+    "memory:memory.vault-ingest-nudge"
+   ],
+   "outside": "embedding model",
+   "fixture": "planned-model-fixture"
+  },
+  "memory.vault-ingest-sweep": {
+   "rust": [
+    "memory:memory.vault-ingest-sweep"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "memory.vault-ingest-tick": {
+   "rust": [
+    "memory:memory.vault-ingest-tick"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "module-build": {
+   "rust": [],
+   "outside": "module package source (unverified)",
+   "fixture": "uncovered"
+  },
+  "news.refresh": {
+   "rust": [
+    "news:news-refresh"
+   ],
+   "outside": "public web feeds and Reddit",
+   "fixture": "uncovered"
+  },
+  "news.revalidate": {
+   "rust": [
+    "news:news-revalidate"
+   ],
+   "outside": "public web feeds",
+   "fixture": "uncovered"
+  },
+  "notes.sync": {
+   "rust": [
+    "notes:notes.sync"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "notifications.digest.compose": {
+   "rust": [],
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "notifications.push.deliver": {
+   "rust": [],
+   "outside": "web push service",
+   "fixture": "planned-test-peer"
+  },
+  "notifications.push.summary": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "person-index": {
+   "rust": [
+    "people:person-index"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "platform.module-control": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "proactive-scan-source": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "rls-probe": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "sync-person-memory": {
+   "rust": [
+    "people:sync-person-memory"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "system.focus-judgment-purge": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "system.upgrade-check": {
+   "rust": [],
+   "outside": "release check against the public code host",
+   "fixture": "uncovered"
+  },
+  "system.upgrade-notify": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "tasks-deferred-status": {
+   "rust": [
+    "tasks:tasks-deferred-status"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "tasks-recurrence-materialize": {
+   "rust": [
+    "tasks:tasks-recurrence"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "wellness-export": {
+   "rust": [
+    "wellness:wellness-export"
+   ],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "wellness-medication-reminder": {
+   "rust": [
+    "wellness:wellness-medication-reminder"
+   ],
+   "outside": "none (in-app reminder)",
+   "fixture": "none-needed"
+  },
+  "workflow.step.deadletter": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "workflow.step.execute": {
+   "rust": [],
+   "outside": "none",
+   "fixture": "none-needed"
+  }
+ },
+ "manifestKinds": {
+  "backtrack:backtrack.index": {
+   "outside": "embedding model",
+   "fixture": "planned-model-fixture"
+  },
+  "backtrack:backtrack.upkeep": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "briefings:briefings-run": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "briefings:briefings-run-now": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "calendar:calendar-cache-evict-event": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "commitments:commitments-email-judgement": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "commitments:commitments-extraction": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "connectors:calendar-monitor": {
+   "outside": "none (reads synced calendar)",
+   "fixture": "none-needed"
+  },
+  "connectors:email-monitor": {
+   "outside": "none (reads synced mail)",
+   "fixture": "none-needed"
+  },
+  "connectors:email-refresh-google": {
+   "outside": "Google token endpoint",
+   "fixture": "standin"
+  },
+  "connectors:email-refresh-imap": {
+   "outside": "IMAP mail server",
+   "fixture": "standin"
+  },
+  "connectors:email-refresh-sweep": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "connectors:google-sync": {
+   "outside": "Google APIs",
+   "fixture": "standin"
+  },
+  "connectors:google-sync-sweep": {
+   "outside": "none (reads sync state)",
+   "fixture": "none-needed"
+  },
+  "connectors:imap-sync": {
+   "outside": "IMAP mail server",
+   "fixture": "standin"
+  },
+  "connectors:outlook-calendar": {
+   "outside": "Outlook calendar API",
+   "fixture": "standin"
+  },
+  "finance:finance.connect-poll": {
+   "outside": "Plaid",
+   "fixture": "standin"
+  },
+  "finance:finance.sync-run": {
+   "outside": "Plaid",
+   "fixture": "standin"
+  },
+  "meals:meals-log-estimate": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meals:meals-meal-job": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meals:meals-plan-day": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meetings:meetings.capture-maintenance": {
+   "outside": "meeting capture companion app",
+   "fixture": "uncovered"
+  },
+  "meetings:meetings.recording-import": {
+   "outside": "transcription service",
+   "fixture": "uncovered"
+  },
+  "meetings:meetings.recording-memory": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "meetings:meetings.recording-notice": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "meetings:meetings.stop-summary": {
+   "outside": "model provider",
+   "fixture": "planned-model-fixture"
+  },
+  "memory:memory.reembed-step": {
+   "outside": "embedding model",
+   "fixture": "planned-model-fixture"
+  },
+  "memory:memory.vault-ingest-nudge": {
+   "outside": "embedding model",
+   "fixture": "planned-model-fixture"
+  },
+  "memory:memory.vault-ingest-sweep": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "memory:memory.vault-ingest-tick": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "news:news-refresh": {
+   "outside": "public web feeds and Reddit",
+   "fixture": "uncovered"
+  },
+  "news:news-revalidate": {
+   "outside": "public web feeds",
+   "fixture": "uncovered"
+  },
+  "notes:notes.sync": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "notes:notes.sync-tick": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "people:person-index": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "people:sync-person-memory": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "tasks:tasks-deferred-status": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "tasks:tasks-recurrence": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "wellness:wellness-export": {
+   "outside": "none",
+   "fixture": "none-needed"
+  },
+  "wellness:wellness-medication-reminder": {
+   "outside": "none (in-app reminder)",
+   "fixture": "none-needed"
+  }
+ }
+}
