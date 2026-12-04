@@ -64,8 +64,8 @@ impl ReadOnlyDocker {
 
     fn inspect(&mut self, id: &str) -> Result<Value, String> {
         let bytes = self.run(&["inspect", "--type", "container", id])?;
-        let list: Value =
-            serde_json::from_slice(&bytes).map_err(|_| "Docker returned an unreadable inventory")?;
+        let list: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| "Docker returned an unreadable inventory")?;
         list.get(0)
             .cloned()
             .ok_or_else(|| "Docker returned no container".into())
@@ -110,12 +110,10 @@ impl ReadOnlyDocker {
     /// Counts entries under `target` without reading any file content or printing names.
     fn tally(&mut self, container: &str, target: &str) -> Result<Value, String> {
         self.verbs.insert("exec");
-        let mut child = Self::command(&[
-            "exec", container, "find", target, "-printf", "%y %s\\n",
-        ])
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|_| "Docker is unavailable")?;
+        let mut child = Self::command(&["exec", container, "find", target, "-printf", "%y %s\\n"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| "Docker is unavailable")?;
         let (mut files, mut bytes, mut links, mut special) = (0u64, 0u64, 0u64, 0u64);
         for line in BufReader::new(child.stdout.take().unwrap()).lines() {
             let line = line.map_err(|_| "Cannot read a mount listing")?;
@@ -146,7 +144,11 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
 
 fn strings(v: &Value) -> Vec<String> {
     v.as_array()
-        .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -167,10 +169,16 @@ struct Classifier {
 
 impl Classifier {
     fn module_disposition(&self, module: &str) -> Option<String> {
-        if strings(&self.data["modules"]["ported"]).iter().any(|m| m == module) {
+        if strings(&self.data["modules"]["ported"])
+            .iter()
+            .any(|m| m == module)
+        {
             return Some("ported".into());
         }
-        if strings(&self.data["modules"]["preservedInactive"]).iter().any(|m| m == module) {
+        if strings(&self.data["modules"]["preservedInactive"])
+            .iter()
+            .any(|m| m == module)
+        {
             return Some("not-ported-preserved-inactive".into());
         }
         self.plan_rule("moduleDispositions", "module", module)
@@ -248,14 +256,17 @@ impl Scan<'_> {
             Ok(e) => e,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
             Err(_) => {
-                self.not_covered.push(json!({"what":source,"where":label,"reason":"cannot read; not checked"}));
+                self.not_covered
+                    .push(json!({"what":source,"where":label,"reason":"cannot read; not checked"}));
                 return;
             }
         };
         for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !path.is_file() || !(suffixes.is_empty() || suffixes.iter().any(|s| name.ends_with(s))) {
+            if !path.is_file()
+                || !(suffixes.is_empty() || suffixes.iter().any(|s| name.ends_with(s)))
+            {
                 continue;
             }
             let Ok(body) = read_bounded(&path) else {
@@ -275,39 +286,77 @@ impl Scan<'_> {
                     })
                 })
                 .unwrap_or(false);
-            self.found.push(json!({"source":source,"name":name,"where":label,"matched":why,"enabled":enabled}));
+            self.found.push(
+                json!({"source":source,"name":name,"where":label,"matched":why,"enabled":enabled}),
+            );
         }
     }
 }
 
-fn host_report(plan: &Value, containers: &[Value], project: &str, bind_roots: &[String], self_pid: u32) -> Value {
+fn host_report(
+    plan: &Value,
+    containers: &[Value],
+    project: &str,
+    bind_roots: &[String],
+    self_pid: u32,
+) -> Value {
     let terms = host_terms(containers, project);
     let home = std::env::var("HOME").unwrap_or_default();
     let mut units: Vec<(String, PathBuf)> = match plan["hostUnitDirs"].as_array() {
-        Some(list) => strings(&json!(list)).into_iter().map(|p| ("operator folder".to_owned(), PathBuf::from(p))).collect(),
+        Some(list) => strings(&json!(list))
+            .into_iter()
+            .map(|p| ("operator folder".to_owned(), PathBuf::from(p)))
+            .collect(),
         None => {
             let mut v = vec![
-                ("/etc/systemd/system".to_owned(), PathBuf::from("/etc/systemd/system")),
-                ("/run/systemd/system".to_owned(), PathBuf::from("/run/systemd/system")),
-                ("/etc/systemd/user".to_owned(), PathBuf::from("/etc/systemd/user")),
+                (
+                    "/etc/systemd/system".to_owned(),
+                    PathBuf::from("/etc/systemd/system"),
+                ),
+                (
+                    "/run/systemd/system".to_owned(),
+                    PathBuf::from("/run/systemd/system"),
+                ),
+                (
+                    "/etc/systemd/user".to_owned(),
+                    PathBuf::from("/etc/systemd/user"),
+                ),
             ];
             if !home.is_empty() {
-                v.push(("user systemd folder".to_owned(), Path::new(&home).join(".config/systemd/user")));
+                v.push((
+                    "user systemd folder".to_owned(),
+                    Path::new(&home).join(".config/systemd/user"),
+                ));
             }
             v
         }
     };
     units.dedup();
-    let mut scan = Scan { terms: &terms, found: vec![], not_covered: vec![] };
+    let mut scan = Scan {
+        terms: &terms,
+        found: vec![],
+        not_covered: vec![],
+    };
     for (label, dir) in &units {
         scan.dir(label, dir, "systemd unit", &[".service", ".timer"]);
     }
     let cron: Vec<(String, PathBuf)> = match plan["hostCronPaths"].as_array() {
-        Some(list) => strings(&json!(list)).into_iter().map(|p| ("operator folder".to_owned(), PathBuf::from(p))).collect(),
-        None => ["/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly", "/etc/cron.monthly", "/var/spool/cron", "/var/spool/cron/crontabs"]
-            .iter()
-            .map(|p| (p.to_string(), PathBuf::from(p)))
+        Some(list) => strings(&json!(list))
+            .into_iter()
+            .map(|p| ("operator folder".to_owned(), PathBuf::from(p)))
             .collect(),
+        None => [
+            "/etc/cron.d",
+            "/etc/cron.hourly",
+            "/etc/cron.daily",
+            "/etc/cron.weekly",
+            "/etc/cron.monthly",
+            "/var/spool/cron",
+            "/var/spool/cron/crontabs",
+        ]
+        .iter()
+        .map(|p| (p.to_string(), PathBuf::from(p)))
+        .collect(),
     };
     for (label, dir) in &cron {
         scan.dir(label, dir, "cron entry", &[]);
@@ -332,7 +381,9 @@ fn host_report(plan: &Value, containers: &[Value], project: &str, bind_roots: &[
     if !bind_roots.is_empty() {
         for entry in std::fs::read_dir(proc_root).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Ok(pid) = name.parse::<u32>() else { continue };
+            let Ok(pid) = name.parse::<u32>() else {
+                continue;
+            };
             if pid == self_pid {
                 continue;
             }
@@ -351,7 +402,9 @@ fn host_report(plan: &Value, containers: &[Value], project: &str, bind_roots: &[
                 .count() as u64;
             if hits > 0 {
                 let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-                *writers.entry(format!("{} (pid {pid})", comm.trim())).or_default() += hits;
+                *writers
+                    .entry(format!("{} (pid {pid})", comm.trim()))
+                    .or_default() += hits;
             }
         }
     }
@@ -369,21 +422,37 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
     if !cfg!(target_os = "linux") {
         return Err("The Docker inventory runs on a Linux Docker host".into());
     }
-    let data: Value =
-        serde_json::from_str(CLASSIFICATION).map_err(|_| "The shipped classification is damaged")?;
+    let data: Value = serde_json::from_str(CLASSIFICATION)
+        .map_err(|_| "The shipped classification is damaged")?;
     let project = text(plan, "project")?;
     let database = text(plan, "database")?;
     let postgres = text(plan, "postgres")?;
-    let mut docker = ReadOnlyDocker { verbs: BTreeSet::new() };
-    let mut cl = Classifier { data, plan: plan.clone(), unclassified: vec![] };
+    let mut docker = ReadOnlyDocker {
+        verbs: BTreeSet::new(),
+    };
+    let mut cl = Classifier {
+        data,
+        plan: plan.clone(),
+        unclassified: vec![],
+    };
 
     // Containers: everything in the project, plus anything the plan names.
-    let listed = docker.run(&["ps", "-aq", "--no-trunc", "--filter", &format!("label=com.docker.compose.project={project}")])?;
+    let listed = docker.run(&[
+        "ps",
+        "-aq",
+        "--no-trunc",
+        "--filter",
+        &format!("label=com.docker.compose.project={project}"),
+    ])?;
     let mut infos: Vec<Value> = Vec::new();
     let mut seen = BTreeSet::new();
     let mut planned: Vec<String> = strings(&plan["writers"]);
     planned.push(postgres.to_owned());
-    for name in planned.iter().map(String::as_str).chain(String::from_utf8_lossy(&listed).lines()) {
+    for name in planned
+        .iter()
+        .map(String::as_str)
+        .chain(String::from_utf8_lossy(&listed).lines())
+    {
         let info = docker.inspect(name)?;
         if info["Config"]["Labels"]["com.docker.compose.project"] != project {
             return Err("A named container does not belong to the Compose project".into());
@@ -392,7 +461,10 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
             infos.push(info);
         }
     }
-    let db_id = docker.inspect(postgres)?["Id"].as_str().unwrap_or("").to_owned();
+    let db_id = docker.inspect(postgres)?["Id"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
     let is_listed = |info: &Value| {
         let id = info["Id"].as_str().unwrap_or("");
         let name = info["Name"].as_str().unwrap_or("").trim_start_matches('/');
@@ -402,10 +474,18 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
     // Mounts: every persistent mount needs one plan entry, exactly as the exporter requires.
     let plan_mounts = plan["mounts"].as_array().cloned().unwrap_or_default();
     let mut used = BTreeSet::new();
-    let (mut containers_out, mut mounts_out, mut roots_out, mut bind_roots) = (vec![], vec![], vec![], vec![]);
+    let (mut containers_out, mut mounts_out, mut roots_out, mut bind_roots) =
+        (vec![], vec![], vec![], vec![]);
     for info in &infos {
-        let name = info["Name"].as_str().unwrap_or("").trim_start_matches('/').to_owned();
-        let service = info["Config"]["Labels"]["com.docker.compose.service"].as_str().unwrap_or(&name).to_owned();
+        let name = info["Name"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start_matches('/')
+            .to_owned();
+        let service = info["Config"]["Labels"]["com.docker.compose.service"]
+            .as_str()
+            .unwrap_or(&name)
+            .to_owned();
         let running = info["State"]["Running"] == true;
         if !is_listed(info) {
             cl.flag("container", &service);
@@ -428,17 +508,27 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
                     mounts_out.push(json!({"container":service,"target":target,"type":kind,"disposition":"database-dump"}));
                 } else {
                     cl.flag("mount", &label);
-                    mounts_out.push(json!({"container":service,"target":target,"type":kind,"disposition":null}));
+                    mounts_out.push(
+                        json!({"container":service,"target":target,"type":kind,"disposition":null}),
+                    );
                 }
                 continue;
             }
-            let found: Vec<_> = plan_mounts.iter().enumerate().filter(|(_, m)| {
-                m["target"] == target.as_str()
-                    && (m["container"] == name.as_str() || m["container"] == info["Id"] || m["container"] == service.as_str())
-            }).collect();
+            let found: Vec<_> = plan_mounts
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| {
+                    m["target"] == target.as_str()
+                        && (m["container"] == name.as_str()
+                            || m["container"] == info["Id"]
+                            || m["container"] == service.as_str())
+                })
+                .collect();
             if found.len() != 1 {
                 cl.flag("mount", &label);
-                mounts_out.push(json!({"container":service,"target":target,"type":kind,"disposition":null}));
+                mounts_out.push(
+                    json!({"container":service,"target":target,"type":kind,"disposition":null}),
+                );
                 continue;
             }
             let (index, m) = found[0];
@@ -449,7 +539,9 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
             {
                 cl.flag("mount", &label);
             }
-            mounts_out.push(json!({"container":service,"target":target,"type":kind,"disposition":disposition}));
+            mounts_out.push(
+                json!({"container":service,"target":target,"type":kind,"disposition":disposition}),
+            );
             if disposition == "transferred" || disposition == "preserved-inactive" {
                 let tally = if running {
                     docker.tally(info["Id"].as_str().unwrap_or(""), &target)
@@ -478,7 +570,14 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
     }
     for (i, m) in plan_mounts.iter().enumerate() {
         if !used.contains(&i) {
-            cl.flag("planMountNotOnSource", &format!("{}:{}", m["container"].as_str().unwrap_or("?"), m["target"].as_str().unwrap_or("?")));
+            cl.flag(
+                "planMountNotOnSource",
+                &format!(
+                    "{}:{}",
+                    m["container"].as_str().unwrap_or("?"),
+                    m["target"].as_str().unwrap_or("?")
+                ),
+            );
         }
     }
 
@@ -515,7 +614,9 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
             "pgboss" => Some("queue-ledger-preserved-inactive".into()),
             "app" => match module_for_table(table, &prefixes) {
                 Some(module) => Some(match cl.module_disposition(module).as_deref() {
-                    Some("not-ported-preserved-inactive") => "module-not-ported-preserved-inactive".to_owned(),
+                    Some("not-ported-preserved-inactive") => {
+                        "module-not-ported-preserved-inactive".to_owned()
+                    }
                     Some(_) => "module-transferred".to_owned(),
                     None => "module-unknown".to_owned(),
                 }),
@@ -527,8 +628,12 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
             Some(d) if d != "module-unknown" => {}
             _ => cl.flag("table", &format!("{schema}.{table}")),
         }
-        *by_disposition.entry(disposition.clone().unwrap_or_else(|| "UNCLASSIFIED".into())).or_default() += 1;
-        tables_out.push(json!({"table":format!("{schema}.{table}"),"rows":t["rows"],"disposition":disposition}));
+        *by_disposition
+            .entry(disposition.clone().unwrap_or_else(|| "UNCLASSIFIED".into()))
+            .or_default() += 1;
+        tables_out.push(
+            json!({"table":format!("{schema}.{table}"),"rows":t["rows"],"disposition":disposition}),
+        );
     }
     let roles_out: Vec<Value> = snap["roles"].as_array().cloned().unwrap_or_default().into_iter().map(|r| {
         let name = r["name"].as_str().unwrap_or("").to_owned();
@@ -548,21 +653,40 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
             }
         }
     }
-    let manifest_kinds = cl.data["manifestKinds"].as_object().cloned().unwrap_or_default();
+    let manifest_kinds = cl.data["manifestKinds"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let internal = strings(&cl.data["internalQueuePrefixes"]);
     let mut kinds_out = vec![];
     for name in &names {
         let mut states = Map::new();
-        for job in snap["jobs"].as_array().into_iter().flatten().filter(|j| j["name"] == name.as_str()) {
-            states.insert(job["state"].as_str().unwrap_or("").to_owned(), job["count"].clone());
+        for job in snap["jobs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|j| j["name"] == name.as_str())
+        {
+            states.insert(
+                job["state"].as_str().unwrap_or("").to_owned(),
+                job["count"].clone(),
+            );
         }
-        let schedules = snap["schedules"].as_array().into_iter().flatten().filter(|s| s["name"] == name.as_str()).count();
+        let schedules = snap["schedules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["name"] == name.as_str())
+            .count();
         let entry = cl.data["queues"].get(name.as_str()).cloned();
         let row = if let Some(e) = entry {
             json!({"queue":name,"disposition":"known","rust":e["rust"],"outside":e["outside"],"fixture":e["fixture"]})
         } else if internal.iter().any(|p| name.starts_with(p)) {
             json!({"queue":name,"disposition":"internal","rust":[],"outside":"none","fixture":"none-needed"})
-        } else if let Some((module, rest)) = name.split_once('.').filter(|(m, _)| module_ids.contains(*m)) {
+        } else if let Some((module, rest)) = name
+            .split_once('.')
+            .filter(|(m, _)| module_ids.contains(*m))
+        {
             let key = format!("{module}:{rest}");
             let target = manifest_kinds.get(&key);
             json!({"queue":name,"disposition":"module-queue","rust":if target.is_some() {json!([key])} else {json!([])},
@@ -587,12 +711,23 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
         let (module, key) = k.split_once(':').unwrap_or((k, ""));
         json!({"kind":k,"module":module,"key":key,"outside":v["outside"],"fixture":v["fixture"],"seenOnSource":present.contains(k)})
     }).collect();
-    let host_kinds: Vec<Value> = cl.data["queues"].as_object().into_iter().flatten()
+    let host_kinds: Vec<Value> = cl.data["queues"]
+        .as_object()
+        .into_iter()
+        .flatten()
         .filter(|(_, v)| v["rust"].as_array().is_some_and(|a| a.is_empty()))
-        .map(|(n, v)| json!({"queue":n,"outside":v["outside"],"fixture":v["fixture"]})).collect();
-    let uncovered: Vec<Value> = checklist_kinds.iter().chain(host_kinds.iter())
-        .filter(|k| k["fixture"] == "uncovered").map(|k| k.clone()).collect();
-    let installed_ported: Vec<&str> = modules.iter().filter_map(|m| m["module"].as_str()).collect();
+        .map(|(n, v)| json!({"queue":n,"outside":v["outside"],"fixture":v["fixture"]}))
+        .collect();
+    let uncovered: Vec<Value> = checklist_kinds
+        .iter()
+        .chain(host_kinds.iter())
+        .filter(|k| k["fixture"] == "uncovered")
+        .cloned()
+        .collect();
+    let installed_ported: Vec<&str> = modules
+        .iter()
+        .filter_map(|m| m["module"].as_str())
+        .collect();
     let ported = strings(&cl.data["modules"]["ported"]);
 
     let host = host_report(plan, &infos, project, &bind_roots, std::process::id());
@@ -617,8 +752,12 @@ mod tests {
 
     #[test]
     fn the_inventory_refuses_every_mutating_docker_verb() {
-        let mut d = ReadOnlyDocker { verbs: BTreeSet::new() };
-        for verb in ["stop", "update", "start", "kill", "rm", "network", "cp", "run", "exec", "restart"] {
+        let mut d = ReadOnlyDocker {
+            verbs: BTreeSet::new(),
+        };
+        for verb in [
+            "stop", "update", "start", "kill", "rm", "network", "cp", "run", "exec", "restart",
+        ] {
             assert!(d.run(&[verb, "x"]).is_err(), "{verb}");
         }
         assert!(d.verbs.is_empty());
@@ -626,7 +765,10 @@ mod tests {
 
     #[test]
     fn the_longest_table_prefix_wins() {
-        let p = vec![("a_".to_owned(), "short".to_owned()), ("a_b_".to_owned(), "long".to_owned())];
+        let p = vec![
+            ("a_".to_owned(), "short".to_owned()),
+            ("a_b_".to_owned(), "long".to_owned()),
+        ];
         assert_eq!(module_for_table("a_b_t", &p), Some("long"));
         assert_eq!(module_for_table("zzz", &p), None);
     }
@@ -638,7 +780,9 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
         let (mut kinds, mut ids) = (BTreeSet::new(), BTreeSet::new());
         for dir in std::fs::read_dir(root).unwrap().flatten() {
-            let Ok(body) = std::fs::read(dir.path().join("moss.module.json")) else { continue };
+            let Ok(body) = std::fs::read(dir.path().join("moss.module.json")) else {
+                continue;
+            };
             let m: Value = serde_json::from_slice(&body).unwrap();
             let id = m["id"].as_str().unwrap().to_owned();
             for job in m["jobs"].as_object().into_iter().flatten() {
@@ -646,9 +790,17 @@ mod tests {
             }
             ids.insert(id);
         }
-        let shipped: BTreeSet<String> = data["manifestKinds"].as_object().unwrap().keys().cloned().collect();
+        let shipped: BTreeSet<String> = data["manifestKinds"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         assert_eq!(kinds, shipped);
-        assert_eq!(ids, strings(&data["modules"]["ported"]).into_iter().collect());
+        assert_eq!(
+            ids,
+            strings(&data["modules"]["ported"]).into_iter().collect()
+        );
         for (queue, entry) in data["queues"].as_object().unwrap() {
             for target in strings(&entry["rust"]) {
                 assert!(shipped.contains(&target), "{queue} -> {target}");

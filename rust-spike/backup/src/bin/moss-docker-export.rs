@@ -13,8 +13,14 @@ fn inventory(args: &[String]) -> Result<Value, String> {
     let data = std::fs::read(&args[1]).map_err(|_| "Cannot read the inventory plan")?;
     let plan = serde_json::from_slice(&data).map_err(|_| "Cannot parse the inventory plan")?;
     let report = moss_backup::inventory::inventory(&plan)?;
-    if report["unclassified"].as_array().is_some_and(|u| !u.is_empty()) {
-        println!("{}", json!({"ok":false,"code":"inventory_unclassified","report":report}));
+    if report["unclassified"]
+        .as_array()
+        .is_some_and(|u| !u.is_empty())
+    {
+        println!(
+            "{}",
+            json!({"ok":false,"code":"inventory_unclassified","report":report})
+        );
         std::process::exit(2);
     }
     Ok(report)

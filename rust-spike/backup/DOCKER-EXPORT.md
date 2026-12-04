@@ -111,6 +111,43 @@ moss-docker-export check-fence move.fence.json
 
 Never trust a sidecar receipt without comparing it to the authenticated archive inventory.
 
+## Inventory (phase 8, part 1)
+
+```bash
+moss-docker-export inventory --config plan.json
+```
+
+Read-only by construction. The command can run only Docker `inspect`, `ps`, and two fixed `exec`
+shapes (a REPEATABLE READ READ ONLY snapshot through `psql`, and a `find -printf` size tally). Any
+other Docker verb is refused in code, and nothing is stopped, started, written or fenced.
+
+Plan keys: `project`, `database`, `postgres`, `writers`, `mounts` (same shape as the export plan),
+plus optional `hostUnitDirs`, `hostCronPaths`, `procRoot`, and operator rules `moduleDispositions`,
+`tableDispositions`, `roleDispositions`, `queueDispositions`. Each rule is
+`{key, disposition, reason}` and the reason is required.
+
+Output (JSON on stdout): containers, mounts, captured roots (file counts and bytes only), database
+counts per table, migration ledgers, modules, roles, pg-boss job kinds with job counts per state,
+schedules, host units and cron entries that start the project, host processes holding files open
+under bind-mounted roots, and `parityChecklist`, the source for the phase 8 parity checklist.
+Account counts appear; emails, names, file names, item text and secrets never do.
+
+Every table, module, role, job kind, mount and container gets a disposition (transferred, preserved
+inactive, reconstructed, or a plan rule). Anything left over is listed under `unclassified`, and the
+command prints `inventory_unclassified` and exits 2. The classification data lives in
+`data/phase8-classification.json`; a unit test fails when a module manifest job kind or module is
+missing from it.
+
+What it does not cover: host places the account cannot read are listed under `host.notCovered`;
+classification of job kinds comes from manifests and code reading, not from running each kind.
+
+Proof, with negative controls that break the inventory and require the proof to fail:
+
+```bash
+RUSTUP_HOME="$HOME/.rustup" pnpm test:rust-phase8-inventory
+python3 rust-spike/backup/tools/phase8_inventory_negative_controls.py
+```
+
 ## Executable proof
 
 ```bash
