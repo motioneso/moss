@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """phase8_fixtures_linux: start the model fixture and push peer, smoke-call them from a fresh VM.
 
-  phase8_fixtures_linux.py --vm USER@HOST --bind ADDR --out DIR [--model-port N] [--push-port N]
+  phase8_fixtures_linux.py --vm USER@HOST --bind ADDR --out DIR [--tunnel] [--model-port N] [--push-port N]
 
-ADDR is the host address the VM reaches (passed in, never stored in the repo). Three smoke
+ADDR is the host address the VM reaches (passed in, never stored in the repo). With --tunnel
+the fixtures listen on loopback only and an SSH reverse tunnel carries the VM's calls to them,
+so no host firewall change is needed and the VM calls 127.0.0.1. Three smoke
 runs are recorded. Both up must pass. With the model fixture stopped the model call must fail
 and the push call must pass. With the push peer stopped the reverse. Exit 0 only when all
 three behave so. Both fixtures are stopped and the receipts file is kept in DIR.
@@ -52,7 +54,8 @@ def smoke(vm, bind, mport, pport):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--vm', required=True)
-    ap.add_argument('--bind', required=True)
+    ap.add_argument('--bind', default='127.0.0.1')
+    ap.add_argument('--tunnel', action='store_true')
     ap.add_argument('--out', required=True)
     ap.add_argument('--model-port', type=int, default=5391)
     ap.add_argument('--push-port', type=int, default=5392)
@@ -63,18 +66,28 @@ def main():
     mrec, prec = out / 'model-receipts.jsonl', out / 'push-receipts.jsonl'
     for f in (mrec, prec):
         f.write_text('')
+    tunnel = None
+    guest_addr = o.bind
+    if o.tunnel:
+        o.bind, guest_addr = '127.0.0.1', '127.0.0.1'
+        tunnel = subprocess.Popen(['ssh', *SSH, '-N', '-o', 'ExitOnForwardFailure=yes',
+                                   '-R', f'{o.model_port}:127.0.0.1:{o.model_port}',
+                                   '-R', f'{o.push_port}:127.0.0.1:{o.push_port}', o.vm], stdin=subprocess.DEVNULL)
+        time.sleep(2)
     procs = {'model': start('model', o.bind, o.model_port, mrec), 'push': start('push', o.bind, o.push_port, prec)}
     runs = {}
     try:
-        runs['both-up'] = smoke(o.vm, o.bind, o.model_port, o.push_port)
+        runs['both-up'] = smoke(o.vm, guest_addr, o.model_port, o.push_port)
         stop(procs.pop('model'))
-        runs['model-stopped'] = smoke(o.vm, o.bind, o.model_port, o.push_port)
+        runs['model-stopped'] = smoke(o.vm, guest_addr, o.model_port, o.push_port)
         procs['model'] = start('model', o.bind, o.model_port, mrec)
         stop(procs.pop('push'))
-        runs['push-stopped'] = smoke(o.vm, o.bind, o.model_port, o.push_port)
+        runs['push-stopped'] = smoke(o.vm, guest_addr, o.model_port, o.push_port)
     finally:
         for p in procs.values():
             stop(p)
+        if tunnel:
+            stop(tunnel)
     def failed(r, key):
         return any(e.startswith(key + ':') for e in r['errors'])
     checks = {
