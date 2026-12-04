@@ -186,24 +186,13 @@ fn container_ids(receipt: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Restarts the old app. Order: verify, restore networking and restart policies, start only the
-/// database, compare its data with the export digest, then start the app and worker. A failure
+/// Restarts the old app. Order: verify Rust is retired, start only the database (still restart=no
+/// and off the network), compare its data with the export digest, then restore restart policies
+/// and networking, then start the app and worker. A failure
 /// before the last step leaves the old side stopped, so at most one side can ever write.
 pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     // 1. Rust must be retired with no writes, and not running or registered.
-    let marker = read_json(&instance.join(update_fence::RETIRED))
-        .map_err(|_| refuse("release_not_retired", "Retire the Rust instance first."))?;
-    if marker["kind"] != "moss-instance-retired" || marker["writes"] != false {
-        return Err(refuse("release_not_retired", "The retired mark does not show a write-free instance."));
-    }
-    if !unregistered(instance)? {
-        return Err(refuse("release_rust_registered", "The Rust service is still registered."));
-    }
-    let consumers = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
-        .open(instance.join(update_fence::CONSUMERS)).map_err(|_| "Cannot open the consumer lock")?;
-    if !portability::file_lock::try_exclusive(&consumers).map_err(|_| "lock")? {
-        return Err(refuse("release_rust_running", "The Rust instance is still running."));
-    }
+    require_retired(instance)?;
     // 2. The receipt must still describe a fully fenced old source.
     let mut receipt = read_json(receipt_path)?;
     let resuming = receipt["stage"] == "releasing";
@@ -219,7 +208,14 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     docker::receipt_write(receipt_path, &receipt, false)?;
     let ids = container_ids(&receipt);
     let db_id = original["databaseContainer"].as_str().ok_or("receipt database")?.to_owned();
-    // 3. Restart policies, then networking for the database only.
+    // 3. Database alone with restart=no and no network, then compare before anything else changes.
+    Docker.output(&["start", &db_id], "start the old database")?;
+    let verdict = verify_original(&original, &db_id);
+    if let Err(e) = verdict {
+        let _ = Docker.output(&["stop", "--time", "30", &db_id], "stop the old database");
+        return Err(refuse("release_data_changed", &e));
+    }
+    // 4. Only after the data matches: restart policies, then networking for the database.
     for c in receipt["containers"].as_array().into_iter().flatten() {
         let policy = &c["restartBefore"];
         let name = policy["Name"].as_str().unwrap_or("no");
@@ -248,13 +244,6 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
             reconnected.insert(network.to_owned());
         }
     }
-    // 4. Database alone, then compare before any writer starts.
-    Docker.output(&["start", &db_id], "start the old database")?;
-    let verdict = verify_original(&original, &db_id);
-    if let Err(e) = verdict {
-        let _ = Docker.output(&["stop", "--time", "30", &db_id], "stop the old database");
-        return Err(refuse("release_data_changed", &e));
-    }
     // 5. Writers.
     for container in ids.iter().filter(|c| **c != db_id) {
         Docker.output(&["start", container], "start an old app or worker")?;
@@ -263,6 +252,24 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     docker::receipt_write(receipt_path, &receipt, false)?;
     Ok(json!({"released":true,"containers":ids.len(),"networks":reconnected.len(),
         "dataMatches":true}))
+}
+
+/// Refuses unless the retired mark shows a write-free instance that is neither registered nor running.
+fn require_retired(instance: &Path) -> Result<(), String> {
+    let marker = read_json(&instance.join(update_fence::RETIRED))
+        .map_err(|_| refuse("release_not_retired", "Retire the Rust instance first."))?;
+    if marker["kind"] != "moss-instance-retired" || marker["writes"] != false {
+        return Err(refuse("release_not_retired", "The retired mark does not show a write-free instance."));
+    }
+    if !unregistered(instance)? {
+        return Err(refuse("release_rust_registered", "The Rust service is still registered."));
+    }
+    let consumers = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(instance.join(update_fence::CONSUMERS)).map_err(|_| "Cannot open the consumer lock")?;
+    if !portability::file_lock::try_exclusive(&consumers).map_err(|_| "lock")? {
+        return Err(refuse("release_rust_running", "The Rust instance is still running."));
+    }
+    Ok(())
 }
 
 fn id_of(c: &Value) -> &str {

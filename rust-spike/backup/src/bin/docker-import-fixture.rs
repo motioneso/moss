@@ -429,6 +429,30 @@ fn rust_write(destination: &Path, pg: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `ledger DEST PG`: starts the Rust database alone and prints both migration ledgers as JSON,
+/// so the old TypeScript runner can be tried against the real rows Rust left behind.
+fn ledger(destination: &Path, pg: &Path) -> Result<(), String> {
+    let bundle = Bundle::new(pg)?;
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) { Listen::SocketOnly } else { Listen::Loopback(None) };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let read = connect(destination).and_then(|mut db| {
+        let one = |db: &mut postgres::Client, sql: &str| -> Result<String, String> {
+            Ok(db.query_one(sql, &[]).map_err(|_| "ledger read")?.get::<_, String>(0))
+        };
+        Ok(json!({
+            "core": serde_json::from_str::<serde_json::Value>(&one(&mut db, "SELECT coalesce(jsonb_agg(t ORDER BY t.version),'[]')::text FROM app.schema_migrations t")?).map_err(|_| "ledger")?,
+            "module": serde_json::from_str::<serde_json::Value>(&one(&mut db, "SELECT coalesce(jsonb_agg(t ORDER BY t.module_id,t.version),'[]')::text FROM app.module_schema_migrations t")?).map_err(|_| "ledger")?,
+        }))
+    });
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    let value = read?;
+    stopped?;
+    println!("{value}");
+    Ok(())
+}
+
 fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), String> {
     moss_backup::create_private_dir(scratch).map_err(|_| "scratch")?;
     let bundle = Bundle::new(pg)?;
@@ -831,6 +855,7 @@ fn main() {
         Some("settings") if args.len() == 3 => settings(Path::new(&args[1]), Path::new(&args[2])),
         Some("import") if args.len() == 5 => import_only(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
         Some("activate-service") if args.len() == 3 => activate_service(Path::new(&args[1]), Path::new(&args[2])),
+        Some("ledger") if args.len() == 3 => ledger(Path::new(&args[1]), Path::new(&args[2])),
         Some("rust-write") if args.len() == 3 => rust_write(Path::new(&args[1]), Path::new(&args[2])),
         Some("prove") if args.len() == 5 => prove(
             Path::new(&args[1]),
