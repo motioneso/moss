@@ -38,7 +38,21 @@ def install_package(pkg):
         sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', pkg)
 
 
+def reset():
+    """Back to a fresh install: stop the service, drop the instance and the key store."""
+    try:
+        version = (LIB / 'current').read_text().strip()
+        sh(LIB / 'versions' / version / 'moss-launcher', 'service-stop', FOLDER, check=False)
+    except OSError:
+        pass
+    sh('pkill', 'gnome-keyring-d', check=False)
+    time.sleep(2)
+    sh('rm', '-rf', FOLDER, HOME / '.local/share/keyrings', HOME / '.moss-parity-words',
+       HOME / '.moss-parity-account', HOME / 'results.json', HOME / 'backup-id')
+
+
 def setup(args):
+    reset()
     install_package(args.package)
     sh('xvfb-run', '-a', 'timeout', '45', '/usr/bin/moss', check=False)
     version = (LIB / 'current').read_text().strip()
