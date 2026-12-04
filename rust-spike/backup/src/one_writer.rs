@@ -18,7 +18,9 @@ pub fn record(project: &str, plan: &Value, containers: &[Value]) -> Value {
     let (mut volumes, mut binds, mut roots) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for c in containers {
         for m in c["Mounts"].as_array().into_iter().flatten() {
-            let source = m["Source"].as_str().filter(|s| !s.is_empty());
+            let source = m["Source"]
+                .as_str()
+                .filter(|s| !s.is_empty() && (m["Type"] == "volume" || holds_data(s)));
             match m["Type"].as_str() {
                 Some("volume") => {
                     if let Some(name) = m["Name"].as_str() {
@@ -40,6 +42,14 @@ pub fn record(project: &str, plan: &Value, containers: &[Value]) -> Value {
         .collect();
     json!({"project":project,"volumes":volumes,"roots":roots,"terms":terms,
         "unitDirs":plan["hostUnitDirs"],"cronPaths":plan["hostCronPaths"]})
+}
+
+/// System paths, sockets and the filesystem root are shared by many containers and do not
+/// hold the source's data, so they are not treated as source folders.
+fn holds_data(path: &str) -> bool {
+    const SYSTEM: [&str; 7] = ["/etc", "/run", "/var/run", "/dev", "/proc", "/sys", "/usr"];
+    let p = std::path::Path::new(path);
+    path != "/" && !path.ends_with(".sock") && !SYSTEM.iter().any(|s| p.starts_with(s))
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -74,7 +84,7 @@ pub fn report(receipt: &Value) -> Result<Value, String> {
         project,
         guard["volumes"].as_array(),
         guard["roots"].as_array(),
-        guard["terms"].as_array(),
+        guard["terms"].as_array().filter(|t| !t.is_empty()),
     ) else {
         return Err("This fence receipt has no one-writer record. Export the source again.".into());
     };

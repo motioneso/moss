@@ -110,19 +110,39 @@ impl Scan<'_> {
             }
             // Enabled means a `*.wants` folder beside the unit links to it.
             let enabled = cron
-                || std::fs::read_dir(dir)
-                    .map(|d| {
-                        d.flatten().any(|w| {
-                            w.file_name().to_string_lossy().ends_with(".wants")
-                                && w.path().join(&name).exists()
-                        })
-                    })
-                    .unwrap_or(false);
+                || [dir, Path::new("/etc/systemd/system")]
+                    .iter()
+                    .any(|d| linked(d, &name));
             self.found.push(
                 json!({"source":source,"name":name,"where":label,"matched":why,"enabled":enabled}),
             );
         }
     }
+}
+
+/// True when a `*.wants` folder in `dir` links the unit, its timer, or (for a template) an instance.
+fn linked(dir: &Path, name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let template = name
+        .split_once("@.")
+        .map(|(p, ext)| (format!("{p}@"), format!(".{ext}")));
+    let timer = format!("{stem}.timer");
+    std::fs::read_dir(dir).is_ok_and(|d| {
+        d.flatten()
+            .filter(|w| w.file_name().to_string_lossy().ends_with(".wants"))
+            .any(|w| {
+                w.path().join(name).exists()
+                    || (name.ends_with(".service") && w.path().join(&timer).exists())
+                    || template.as_ref().is_some_and(|(pre, ext)| {
+                        std::fs::read_dir(w.path()).is_ok_and(|e| {
+                            e.flatten().any(|l| {
+                                let n = l.file_name().to_string_lossy().into_owned();
+                                n.starts_with(pre) && n.ends_with(ext.as_str())
+                            })
+                        })
+                    })
+            })
+    })
 }
 
 fn paths(list: Option<&Vec<String>>, defaults: &[&str]) -> Vec<(String, PathBuf)> {
@@ -152,6 +172,8 @@ pub fn supervisors(
             "/etc/systemd/system",
             "/run/systemd/system",
             "/etc/systemd/user",
+            "/usr/lib/systemd/system",
+            "/lib/systemd/system",
         ],
     );
     if unit_dirs.is_none() && !home.is_empty() {
@@ -240,4 +262,23 @@ pub fn open_writers(
         }
     }
     (writers, unreadable)
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::linked;
+
+    #[test]
+    fn timer_and_template_links_count_as_enabled() {
+        let dir = std::env::temp_dir().join(format!("moss-linked-{}", std::process::id()));
+        let wants = dir.join("timers.target.wants");
+        std::fs::create_dir_all(&wants).unwrap();
+        std::fs::write(dir.join("job.timer"), "").unwrap();
+        std::fs::write(wants.join("job.timer"), "").unwrap();
+        std::fs::write(wants.join("w@a.service"), "").unwrap();
+        assert!(linked(&dir, "job.service"));
+        assert!(linked(&dir, "w@.service"));
+        assert!(!linked(&dir, "other.service"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
