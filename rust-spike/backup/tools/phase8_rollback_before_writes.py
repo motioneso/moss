@@ -253,6 +253,7 @@ def controls(vm):
     attempts = vm.js("start-attempts", "c")
     expect(attempts["rustRunning"] or attempts["serverStarts"] > 0, f"control A (launcher check cut): the retired instance starts again: {attempts}")
     vm.guest("stop-service", "c")
+    vm.guest("remove-service", "c")
     use_launcher(vm, "moss-launcher")
     # D1: row digest compare cut. Release starts the old app over changed old rows.
     vm.guest("tamper-row")
