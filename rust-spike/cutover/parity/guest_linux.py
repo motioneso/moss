@@ -1,0 +1,90 @@
+"""Linux guest driver for phase8_parity_linux. Mirrors the package CI lifecycle.
+
+setup  installs the package, opens the app once under a virtual screen so first launch
+       installs the programs, creates the instance with the CI fixture, moves its keys
+       into an unlocked key store the way a desktop login does, and starts the service.
+run    drives the shared core against the running server and writes a results file.
+"""
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import parity_core as core  # noqa: E402
+
+HOME = Path.home()
+FOLDER = HOME / '.local/share/moss/servers/default'
+LIB = HOME / '.local/lib/moss'
+ENV = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+
+
+def sh(*cmd, check=True, timeout=900, stdin=None, env=ENV):
+    return subprocess.run([str(c) for c in cmd], check=check, timeout=timeout, env=env,
+                          input=stdin, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def install_package(pkg):
+    osr = Path('/etc/os-release').read_text()
+    if re.search(r'^ID=("?)(ubuntu|debian)', osr, re.M):
+        sh('sudo', 'apt-get', 'update')
+        sh('sudo', 'apt-get', 'install', '-y', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
+    else:
+        sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', pkg)
+
+
+def setup(args):
+    install_package(args.package)
+    sh('xvfb-run', '-a', 'timeout', '45', '/usr/bin/moss', check=False)
+    version = (LIB / 'current').read_text().strip()
+    program = LIB / 'versions' / version
+    FOLDER.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sh(args.fixture, program, FOLDER, '5199')
+    sh('sudo', 'env', f'PKEXEC_UID={os.getuid()}', '/usr/libexec/moss-package-install',
+       '--instance', FOLDER, '--port', '5199', '--config', HOME / '.config')
+    # A desktop login leaves an unlocked key store. This does the same for a headless guest.
+    keyring_pw = secrets.token_hex(8)
+    subprocess.run('gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1',
+                   shell=True, input=keyring_pw + '\n', text=True, env=ENV)
+    words = HOME / '.moss-parity-words'
+    old = os.umask(0o077)
+    out = sh(program / 'moss-server', 'migrate-keys', '--instance', FOLDER, stdin='SAVED\n', timeout=900).stdout
+    os.umask(old)
+    # Recovery words stay in this guest. The file is mode 600 and never printed.
+    words.write_text(out.splitlines()[1].strip() + '\n')
+    words.chmod(0o600)
+    sh(program / 'moss-launcher', 'service-start', FOLDER)
+    end = time.monotonic() + 240
+    while not (FOLDER / 'running.json').is_file():
+        assert time.monotonic() < end, 'server never wrote running.json'
+        time.sleep(2)
+    print('setup done')
+
+
+def run(args):
+    origin = json.loads((FOLDER / 'running.json').read_text())['origin']
+    ca = FOLDER / 'tls/certificate.pem'
+    acct = {'name': 'Parity', 'email': 'parity@example.test', 'password': secrets.token_urlsafe(24)}
+    rows = core.build_checklist()
+    core.run_all(origin, ca, acct, rows)
+    client = core.Client(origin, ca)
+    client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    core.run_backup(client, rows)
+    Path(args.out).write_text(json.dumps(core.report(rows), indent=1))
+    rep = core.report(rows)
+    print(json.dumps(rep['counts']), rep['verdict'])
+    return core.EXIT[rep['verdict']]
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('setup'); a.add_argument('--package', required=True); a.add_argument('--fixture', required=True)
+    b = sub.add_parser('run'); b.add_argument('--out', required=True)
+    args = ap.parse_args()
+    sys.exit(setup(args) or 0 if args.cmd == 'setup' else run(args))

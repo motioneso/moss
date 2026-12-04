@@ -1,0 +1,257 @@
+"""Phase 8 parity runner core. Stdlib only, so every guest OS can run it unchanged.
+
+The core knows one thing about the machine under test, an HTTPS origin plus the CA
+certificate that signs it. Installing, starting and restoring live in per-OS drivers.
+Each row ends pass, fail or incomplete. A row that cannot be proven here is
+incomplete with a reason. Nothing is faked and no response is rewritten.
+"""
+import http.cookiejar
+import json
+import secrets
+import ssl
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PASS, FAIL, INCOMPLETE = 'pass', 'fail', 'incomplete'
+EXIT = {PASS: 0, FAIL: 1, INCOMPLETE: 3}
+ROOT = Path(__file__).resolve().parents[3]
+CLASSIFICATION = ROOT / 'rust-spike/backup/data/phase8-classification.json'
+
+# Chat and job kinds need an outside service or a model this package does not ship.
+FIXTURE_REASON = {
+    'planned-model-fixture': 'needs the model fixture planned for phase 8 part 7',
+    'planned-test-peer': 'needs the test peer planned for phase 8 part 7',
+    'uncovered': 'needs an outside service and no fixture exists',
+}
+
+
+class Row:
+    def __init__(self, rid, section, title):
+        self.id, self.section, self.title = rid, section, title
+        self.status, self.reason = INCOMPLETE, 'not run'
+
+    def set(self, status, reason=''):
+        self.status, self.reason = status, reason
+        return self
+
+    def as_json(self):
+        return {'id': self.id, 'section': self.section, 'title': self.title,
+                'status': self.status, 'reason': self.reason}
+
+
+def manifests(root=ROOT):
+    return {m['id']: m for p in sorted((root / 'modules').glob('*/moss.module.json'))
+            for m in [json.loads(p.read_text())]}
+
+
+def build_checklist(root=ROOT, classification=None, server_kinds=None):
+    """Rows come from the manifests and the shared classification, never a hand list."""
+    cl = classification or json.loads(CLASSIFICATION.read_text())
+    mods = manifests(root)
+    ported = set(cl['modules']['ported'])
+    rows = [Row('signin', 'access', 'Owner signs up, signs out and signs back in; a wrong password is refused'),
+            Row('chat-tools', 'chat', 'Chat calls a tool and the row it wrote is there'),
+            Row('today-real', 'today', 'A fresh owner sees real Today data, not the sample'),
+            Row('backup-create', 'backup', 'Backup is created on the final package'),
+            Row('backup-verify', 'backup', 'The new backup verifies'),
+            Row('restore-second-vm', 'backup', 'The backup restores on a second fresh machine'),
+            Row('phone-sharing', 'access', 'A second machine reaches the app once sharing is on')]
+    for mid in sorted(mods):
+        if mid in ported or mods[mid].get('lifecycle', {}).get('required'):
+            rows += [Row(f'module:{mid}:read', 'modules', f'{mid}: one read'),
+                     Row(f'module:{mid}:write', 'modules', f'{mid}: one write')]
+    kinds = {}
+    for mid, m in mods.items():
+        for key in m.get('jobs', {}):
+            kinds[f'{mid}:{key}'] = cl['manifestKinds'].get(f'{mid}:{key}', {'fixture': 'unclassified'})
+    for key, meta in cl['manifestKinds'].items():
+        kinds.setdefault(key, meta)
+    for key in sorted(kinds):
+        rows.append(Row(f'job:{key}', 'jobs', f'job kind {key}'))
+    for name, meta in sorted(cl['queues'].items()):
+        if not meta.get('rust'):
+            rows.append(Row(f'job:host:{name}', 'jobs', f'host job kind {name}'))
+    for r in rows:
+        if r.id.startswith('job:'):
+            key = r.id[4:]
+            meta = kinds.get(key) or cl['queues'].get(key.removeprefix('host:'), {})
+            r.fixture = meta.get('fixture', 'unclassified')
+    ids = [r.id for r in rows]
+    assert len(ids) == len(set(ids)), 'duplicate checklist rows'
+    if server_kinds is not None:
+        missing = sorted(set(server_kinds) - {r.id[4:] for r in rows if r.id.startswith('job:')})
+        assert not missing, f'server reports job kinds with no row: {missing}'
+    return rows
+
+
+def verdict(rows):
+    statuses = {r.status for r in rows}
+    return FAIL if FAIL in statuses else INCOMPLETE if INCOMPLETE in statuses else PASS
+
+
+def uncovered_rows(rows):
+    return [r for r in rows if getattr(r, 'fixture', None) == 'uncovered']
+
+
+class Client:
+    """HTTPS client that trusts one CA file. Same-origin header like the browser sends."""
+
+    def __init__(self, origin, ca_file):
+        self.origin = origin
+        ctx = ssl.create_default_context(cafile=str(ca_file))
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx),
+                                                  urllib.request.HTTPCookieProcessor(self.jar))
+
+    def call(self, method, path, body=None, timeout=60):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.origin + path, data=data, method=method,
+                                     headers={'Origin': self.origin, 'Content-Type': 'application/json'})
+        try:
+            with self.opener.open(req, timeout=timeout) as r:
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw[:1] in (b'{', b'[') else raw.decode(errors='replace'))
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw)
+            except ValueError:
+                return e.code, raw.decode(errors='replace')
+
+    def wait(self, path, ok=(200,), deadline=240):
+        end = time.monotonic() + deadline
+        while True:
+            status, body = self.call('GET', path)
+            if status in ok:
+                return body
+            if time.monotonic() > end:
+                raise AssertionError(f'{path} stayed at HTTP {status} for {deadline}s')
+            time.sleep(2)
+
+
+# One real read and one real write per module. Bodies were found by calling the packaged server.
+WRITES = {
+    'tasks': ('POST', '/tasks', {'title': 'parity task'}),
+    'goals': ('POST', '/goals', {'title': 'parity goal', 'desiredOutcome': 'done'}),
+    'memory': ('POST', '/memories', {'text': 'parity memory'}),
+    'briefings': ('POST', '/definitions', {'title': 'parity briefing'}),
+    'weather': ('PUT', '/unit', {'unit': 'metric'}),
+    'people': ('POST', '/people', {'displayName': 'Parity Person'}),
+}
+READS = {
+    'backtrack': '/status', 'briefings': '/definitions', 'calendar': '/events',
+    'commitments': '/candidates', 'connectors': '/providers', 'email': '/messages',
+    'finance': '/finance/accounts', 'goals': '/goals', 'meetings': '/records',
+    'memory': '/dashboard', 'news': '/overview', 'notes': '/notes-source', 'people': '/people',
+    'scratchpad': '/note', 'sports': '/follows', 'tasks': '/tasks', 'weather': '/forecast',
+    'web': '/status', 'wellness': '/wellness/checkins',
+}
+
+
+def run_signin(client, row, acct):
+    s, _ = client.call('POST', '/api/auth/sign-up/email', acct)
+    if s != 200:
+        return row.set(FAIL, f'sign-up returned HTTP {s}')
+    client.call('POST', '/api/auth/sign-out', {})
+    bad, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password'] + 'x'})
+    if bad == 200:
+        return row.set(FAIL, 'a wrong password was accepted')
+    good, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    return row.set(PASS) if good == 200 else row.set(FAIL, f'sign-in returned HTTP {good}')
+
+
+def run_module(client, rows, mid):
+    base = f'/api/m/{mid}'
+    by = {r.id: r for r in rows}
+    read, write = by.get(f'module:{mid}:read'), by.get(f'module:{mid}:write')
+    if read is not None:
+        path = READS.get(mid)
+        if path is None:
+            read.set(INCOMPLETE, 'no plain read route in the manifest')
+        else:
+            s, _ = client.call('GET', base + path)
+            read.set(PASS if s == 200 else FAIL, '' if s == 200 else f'HTTP {s}')
+    if write is not None:
+        spec = WRITES.get(mid)
+        if spec is None:
+            write.set(INCOMPLETE, 'no write body worked out for this module yet')
+        else:
+            s, _ = client.call(spec[0], base + spec[1], spec[2])
+            write.set(PASS if s in (200, 201) else FAIL, '' if s in (200, 201) else f'HTTP {s}')
+
+
+def run_today(client, row):
+    """Sample Today carries a made-up greeting. Real Today must show a task planted here."""
+    marker = 'parity-' + secrets.token_hex(4)
+    client.call('POST', '/api/m/tasks/tasks', {'title': marker})
+    s, body = client.call('GET', '/api/today')
+    text = json.dumps(body)
+    if s != 200:
+        return row.set(FAIL, f'Today returned HTTP {s}')
+    if marker in text:
+        return row.set(PASS)
+    return row.set(FAIL, 'Today did not show a task just created, so it is not reading real data')
+
+
+def run_jobs(rows):
+    for r in rows:
+        if not r.id.startswith('job:'):
+            continue
+        if r.fixture in FIXTURE_REASON:
+            r.set(INCOMPLETE, FIXTURE_REASON[r.fixture])
+        else:
+            r.set(INCOMPLETE, 'the product has no way to enqueue or watch this kind from outside yet')
+
+
+def run_all(origin, ca_file, acct, rows=None, installed=None):
+    rows = rows or build_checklist()
+    by = {r.id: r for r in rows}
+    c = Client(origin, ca_file)
+    run_signin(c, by['signin'], acct)
+    c.wait('/api/modules/catalog-view', deadline=300)
+    for mid in sorted({r.id.split(':')[1] for r in rows if r.id.startswith('module:')}):
+        run_module(c, rows, mid)
+    run_today(c, by['today-real'])
+    run_jobs(rows)
+    return rows
+
+
+def report(rows):
+    return {'verdict': verdict(rows), 'rows': [r.as_json() for r in rows],
+            'counts': {s: sum(1 for r in rows if r.status == s) for s in (PASS, FAIL, INCOMPLETE)}}
+
+
+def run_backup(client, rows):
+    """Create then verify a backup through the app's own backup route."""
+    by = {r.id: r for r in rows}
+    s, body = client.call('POST', '/api/backups', {'action': 'backup'}, timeout=600)
+    if s != 200 or not body.get('backups'):
+        msg = body.get('message') if isinstance(body, dict) else body
+        by['backup-create'].set(FAIL, f'HTTP {s}: {msg}')
+        by['backup-verify'].set(INCOMPLETE, 'no backup to verify')
+        return None
+    bid = body['backups'][0]['id']
+    by['backup-create'].set(PASS)
+    s, body = client.call('POST', '/api/backups', {'action': 'verify', 'id': bid}, timeout=900)
+    ok = s == 200 and any(b['id'] == bid and b['verified'] for b in body.get('backups', []))
+    by['backup-verify'].set(PASS if ok else FAIL, '' if ok else f'HTTP {s}')
+    return bid
+
+
+def run_restore(client, row, bid, words):
+    """Restore on a second machine. Words go straight into the request, never logged."""
+    s, body = client.call('POST', '/api/backups/restore', {'id': bid, 'words': words}, timeout=900)
+    if s not in (200, 202):
+        return row.set(FAIL, f'restore returned HTTP {s}')
+    end = time.monotonic() + 900
+    while time.monotonic() < end:
+        _, st = client.call('GET', '/api/backups')
+        op = st.get('operation') if isinstance(st, dict) else None
+        if op and op.get('state') in ('done', 'complete', 'completed'):
+            return row.set(PASS)
+        if op and op.get('state') in ('failed', 'error'):
+            return row.set(FAIL, f"restore ended {op.get('state')}")
+        time.sleep(5)
+    return row.set(FAIL, 'restore did not finish in time')
