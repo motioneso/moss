@@ -33,6 +33,7 @@ feature that is not present in the image you are running.
 
 #### Fixed
 
+- **More reliable Windows setup, backups, updates and sharing.** Windows installs include the required modules and updater, allow more time for first setup, finish saving module files, handle backup and restored-server paths correctly, finish update progress, and prepare secure addresses for sharing. [PR #4545](https://github.com/motioneso/moss/pull/4545)
 - **More reliable Linux desktop setup and updates.** Restored servers can finish setup, update checks report missing settings, reopened windows show the right page, and removal keeps your data. [PR #4542](https://github.com/motioneso/moss/pull/4542)
 
 ### 2026-12-02
