@@ -35,7 +35,7 @@
   ],
   "schemas": {
     "app": "core and module tables, transferred and verified by the importer",
-    "pgboss": "queue ledger, preserved inactive; part 2 maps pending jobs"
+    "pgboss": "queue ledger, preserved as protected history; pending jobs get one import record each"
   },
   "internalQueuePrefixes": ["__pgboss__"],
   "queues": {
@@ -50,11 +50,13 @@
       "fixture": "none-needed"
     },
     "backtrack.index": {
+      "idempotent": true,
       "rust": ["backtrack:backtrack.index"],
       "outside": "embedding model",
       "fixture": "planned-model-fixture"
     },
     "backtrack.upkeep": {
+      "idempotent": true,
       "rust": ["backtrack:backtrack.upkeep"],
       "outside": "none",
       "fixture": "none-needed"
@@ -65,6 +67,7 @@
       "fixture": "planned-model-fixture"
     },
     "calendar.cache-evict-event": {
+      "idempotent": true,
       "rust": ["calendar:calendar-cache-evict-event"],
       "outside": "none",
       "fixture": "none-needed"
@@ -150,11 +153,13 @@
       "fixture": "planned-model-fixture"
     },
     "connectors.calendar-monitor": {
+      "idempotent": true,
       "rust": ["connectors:calendar-monitor"],
       "outside": "none (reads synced calendar)",
       "fixture": "none-needed"
     },
     "connectors.email-monitor": {
+      "idempotent": true,
       "rust": ["connectors:email-monitor"],
       "outside": "none (reads synced mail)",
       "fixture": "none-needed"
@@ -170,11 +175,13 @@
       "fixture": "none-needed"
     },
     "connectors.email-refresh-sweep": {
+      "idempotent": true,
       "rust": ["connectors:email-refresh-sweep"],
       "outside": "none",
       "fixture": "none-needed"
     },
     "connectors.google-sync": {
+      "idempotent": true,
       "rust": ["connectors:google-sync"],
       "outside": "Google APIs",
       "fixture": "standin"
@@ -185,16 +192,19 @@
       "fixture": "standin"
     },
     "connectors.google-sync-sweep": {
+      "idempotent": true,
       "rust": ["connectors:google-sync-sweep"],
       "outside": "none (reads sync state)",
       "fixture": "none-needed"
     },
     "connectors.imap-sync": {
+      "idempotent": true,
       "rust": ["connectors:imap-sync"],
       "outside": "IMAP mail server",
       "fixture": "standin"
     },
     "connectors.outlook-calendar": {
+      "idempotent": true,
       "rust": ["connectors:outlook-calendar"],
       "outside": "Outlook calendar API",
       "fixture": "standin"
@@ -280,16 +290,19 @@
       "fixture": "planned-model-fixture"
     },
     "memory.vault-ingest-nudge": {
+      "idempotent": true,
       "rust": ["memory:memory.vault-ingest-nudge"],
       "outside": "embedding model",
       "fixture": "planned-model-fixture"
     },
     "memory.vault-ingest-sweep": {
+      "idempotent": true,
       "rust": ["memory:memory.vault-ingest-sweep"],
       "outside": "none",
       "fixture": "none-needed"
     },
     "memory.vault-ingest-tick": {
+      "idempotent": true,
       "rust": ["memory:memory.vault-ingest-tick"],
       "outside": "none",
       "fixture": "none-needed"
@@ -300,16 +313,19 @@
       "fixture": "uncovered"
     },
     "news.refresh": {
+      "idempotent": true,
       "rust": ["news:news-refresh"],
       "outside": "public web feeds and Reddit",
       "fixture": "uncovered"
     },
     "news.revalidate": {
+      "idempotent": true,
       "rust": ["news:news-revalidate"],
       "outside": "public web feeds",
       "fixture": "uncovered"
     },
     "notes.sync": {
+      "idempotent": true,
       "rust": ["notes:notes.sync"],
       "outside": "none",
       "fixture": "none-needed"
@@ -330,6 +346,7 @@
       "fixture": "none-needed"
     },
     "person-index": {
+      "idempotent": true,
       "rust": ["people:person-index"],
       "outside": "none",
       "fixture": "none-needed"
@@ -350,6 +367,7 @@
       "fixture": "none-needed"
     },
     "sync-person-memory": {
+      "idempotent": true,
       "rust": ["people:sync-person-memory"],
       "outside": "none",
       "fixture": "none-needed"
@@ -370,6 +388,7 @@
       "fixture": "none-needed"
     },
     "tasks-deferred-status": {
+      "idempotent": true,
       "rust": ["tasks:tasks-deferred-status"],
       "outside": "none",
       "fixture": "none-needed"

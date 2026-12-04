@@ -4,6 +4,7 @@ mod activation;
 mod archive;
 mod credentials;
 mod database;
+pub mod pending;
 
 pub use activation::{activate, reconciliation};
 
@@ -370,7 +371,7 @@ pub fn stage(
         write_json(&stage.join(custody::BUNDLE_FILE), &wrapped)?;
         let reconciliation = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":hex::encode(rand::random::<[u8;16]>()),
             "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
-            "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"preserved inactive; no Node consumer or automatic retry",
+            "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"kept as protected history; one import record per source job; no Node consumer, no automatic retry; see pendingWork",
                 "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported module rows preserved; the native adapter must keep unavailable modules inactive and enable only qualified packages",
                 "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
             "requiresInactiveAcknowledgement":true,"workersStarted":false});
