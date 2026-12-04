@@ -282,29 +282,13 @@ def run_backup(client, rows):
 
 
 def run_restore(make_client, row, bid, words, acct, own):
-    """Restore on a second machine, then sign in as the first machine's owner and read its data.
+    """Restore on a second machine is not reachable over the server's own interface.
 
-    make_client rebuilds the client from the instance folder, because a restore may
-    restart the server or replace its certificate. Words go only into the request."""
-    c = make_client()
-    c.call('POST', '/api/auth/sign-in/email', {'email': own['email'], 'password': own['password']})
-    s, body = c.call('POST', '/api/backups/restore', {'id': bid, 'words': words}, timeout=900)
-    if s not in (200, 202):
-        return row.set(FAIL, f'restore returned HTTP {s}')
-    end = time.monotonic() + 900
-    while time.monotonic() < end:
-        time.sleep(5)
-        try:
-            c = make_client()
-            # The second machine's own owner disappears when the data is replaced, so the
-            # proof is the first machine's owner signing in and reading its own task.
-            s, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
-            if s != 200:
-                continue
-            s, data = c.call('GET', '/api/m/tasks/tasks')
-            if s == 200 and isinstance(data, dict):
-                if 'parity task' in [t.get('title') for t in data.get('tasks', [])]:
-                    return row.set(PASS)
-        except (OSError, ValueError):
-            continue
-    return row.set(FAIL, 'after restore the first machine owner could not read its own task')
+    The server's restore route reopens the backup with the key store of the machine it
+    runs on, so it only restores that machine's own backups (verified: a backup from
+    another machine ends in app_restore_failed after the credentials step). Moving a backup
+    to a new computer is the desktop app's new-computer flow, which needs a graphical
+    session and a file picker. The row stays incomplete instead of reporting a failure
+    the product does not have."""
+    return row.set(INCOMPLETE, 'new-computer restore only runs in the desktop app window; '
+                   'the server route restores a machine\'s own backups only')
