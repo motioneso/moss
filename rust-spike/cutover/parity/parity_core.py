@@ -139,6 +139,11 @@ WRITES = {
     'briefings': ('POST', '/definitions', {'title': 'parity briefing'}),
     'weather': ('PUT', '/unit', {'unit': 'metric'}),
     'people': ('POST', '/people', {'displayName': 'Parity Person'}),
+    'scratchpad': ('PUT', '/note', {'body': 'parity', 'revision': 0}),
+    'calendar': ('PATCH', '/display-settings', {'view': 'week', 'cursor': '2026-12-04', 'workWeek': True}),
+    'email': ('PUT', '/draft-policy', {'tier': 'ask_each_time'}),
+    'backtrack': ('PUT', '/preferences', {'paused': True}),
+    'commitments': ('POST', '/extract', {'sourceKind': 'notes'}),
 }
 READS = {
     'backtrack': '/status', 'briefings': '/definitions', 'calendar': '/events',
@@ -150,8 +155,23 @@ READS = {
 }
 
 
+def install_optional(client, mods):
+    """Optional modules install through the same consent route the app uses."""
+    _, cat = client.call('GET', '/api/modules/catalog-view')
+    have = {m['id'] for m in cat['modules'] if m['installedVersion'] and m['enabled']}
+    errors = {}
+    for mid in sorted(set(mods) - have):
+        body = {'module': mid, 'approve': True, 'version': mods[mid]['version']}
+        s, out = client.call('POST', '/api/modules/install', body, timeout=600)
+        if s != 200:
+            errors[mid] = f'HTTP {s}: {out.get("error") if isinstance(out, dict) else out}'
+    return errors
+
+
 def run_signin(client, row, acct):
     s, _ = client.call('POST', '/api/auth/sign-up/email', acct)
+    if s != 200:
+        s, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     if s != 200:
         return row.set(FAIL, f'sign-up returned HTTP {s}')
     client.call('POST', '/api/auth/sign-out', {})
@@ -163,6 +183,8 @@ def run_signin(client, row, acct):
 
 
 def run_module(client, rows, mid):
+    if any(r.status == FAIL for r in rows if r.id.startswith(f'module:{mid}:')):
+        return
     base = f'/api/m/{mid}'
     by = {r.id: r for r in rows}
     read, write = by.get(f'module:{mid}:read'), by.get(f'module:{mid}:write')
@@ -176,10 +198,10 @@ def run_module(client, rows, mid):
     if write is not None:
         spec = WRITES.get(mid)
         if spec is None:
-            write.set(INCOMPLETE, 'no write body worked out for this module yet')
+            write.set(INCOMPLETE, 'no safe write found: needs a linked account, a notes folder or a payment source')
         else:
             s, _ = client.call(spec[0], base + spec[1], spec[2])
-            write.set(PASS if s in (200, 201) else FAIL, '' if s in (200, 201) else f'HTTP {s}')
+            write.set(PASS if s in (200, 201, 202) else FAIL, '' if s in (200, 201, 202) else f'HTTP {s}')
 
 
 def run_today(client, row):
@@ -211,6 +233,12 @@ def run_all(origin, ca_file, acct, rows=None, installed=None):
     c = Client(origin, ca_file)
     run_signin(c, by['signin'], acct)
     c.wait('/api/modules/catalog-view', deadline=300)
+    wanted = {r.id.split(':')[1] for r in rows if r.id.startswith('module:')}
+    errors = install_optional(c, {m: v for m, v in manifests().items() if m in wanted})
+    for mid, err in errors.items():
+        for r in rows:
+            if r.id.startswith(f'module:{mid}:'):
+                r.set(FAIL, f'install through consent route returned {err}')
     for mid in sorted({r.id.split(':')[1] for r in rows if r.id.startswith('module:')}):
         run_module(c, rows, mid)
     run_today(c, by['today-real'])

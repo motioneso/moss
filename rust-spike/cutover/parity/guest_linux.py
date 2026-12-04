@@ -69,7 +69,13 @@ def setup(args):
 def run(args):
     origin = json.loads((FOLDER / 'running.json').read_text())['origin']
     ca = FOLDER / 'tls/certificate.pem'
-    acct = {'name': 'Parity', 'email': 'parity@example.test', 'password': secrets.token_urlsafe(24)}
+    saved = HOME / '.moss-parity-account'
+    if saved.is_file():
+        acct = json.loads(saved.read_text())
+    else:
+        acct = {'name': 'Parity', 'email': 'parity@example.test', 'password': secrets.token_urlsafe(24)}
+        saved.write_text(json.dumps(acct))
+        saved.chmod(0o600)
     rows = core.build_checklist()
     core.run_all(origin, ca, acct, rows)
     client = core.Client(origin, ca)
