@@ -5,6 +5,14 @@ on:
       - "rust-spike/shell/**"
       - "rust-spike/network/**"
       - "rust-spike/bundled-db/**"
+      - "rust-spike/backup/**"
+      - "rust-spike/update-switch/**"
+      - "rust-spike/module-publisher/**"
+      - "rust-spike/module-host/**"
+      - "rust-spike/module-ui/**"
+      - "rust-spike/ui/**"
+      - "rust-spike/portability/**"
+      - "modules/**"
       - "packages/shared/src/app-map-desktop.ts"
       - "tests/unit/app-map-integrity.test.ts"
       - ".github/workflows/rust-phase7-windows-package.yml"
@@ -85,7 +93,7 @@ jobs:
           "RUSTUP_HOME=$env:RUNNER_TEMP/win-package/rustup" >> $env:GITHUB_ENV
           "CARGO_TARGET_DIR=$env:RUNNER_TEMP/win-package/target" >> $env:GITHUB_ENV
       - name: Provision the declared Rust toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
+        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown,wasm32-wasip2
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/win-package/pg-build/downloads
@@ -98,9 +106,24 @@ jobs:
         with:
           path: ${{ runner.temp }}/win-package/openssl
           key: phase7-winpkg-openssl-${{ hashFiles('rust-spike/shell/windows-packages/sources.json', 'rust-spike/shell/windows-packages/build-openssl.py') }}
+      - name: Windows assigned network identity regression
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app --lib ports::tests -j 1 -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw "Windows network identity regression failed" }
+      - name: Canonical Windows module database path regression
+        run: cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --lib database::path_tests
+      - name: Restored server update target regression
+        run: cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-app --lib updates::tests::restored_server_update_plan_targets_the_restored_instance
+      - name: Windows updater capture regression and control
+        run: cargo test --locked --manifest-path rust-spike/update-switch/Cargo.toml --bin moss-update process_tests::updater_capture_finishes_while_a_restarted_child_is_alive -j 1 -- --test-threads=1
+      - name: Canonical Windows backup instance path regression
+        run: cargo test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib resolves_canonical_windows_instance_to_an_ordinary_drive_path
       - name: Build the programs, bundles and installers
         shell: pwsh
         run: ./rust-spike/shell/windows-packages/ci-build.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0
+      - name: Windows offline module activation, updates and restart regression
+        run: cargo test --locked --release --manifest-path rust-spike/module-host/Cargo.toml --test phase6_offline_bundle -j 1 -- --test-threads=1
       - name: Keep the unsigned installers for the gate
         uses: actions/upload-artifact@v4
         with:

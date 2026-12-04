@@ -5,6 +5,9 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 pub const DATABASE_FOLDER: &str = "database";
 const READY_TIMEOUT: Duration = Duration::from_secs(180);
+// A fresh Windows VM needed over four minutes for initdb and the first migrations.
+// Keep ordinary restarts bounded separately from this one-time database creation.
+const FIRST_START_READY_TIMEOUT: Duration = Duration::from_secs(600);
 #[derive(Debug)]
 pub enum Failure {
     Other,
@@ -18,7 +21,7 @@ static STARTED: std::sync::Mutex<Vec<Child>> = std::sync::Mutex::new(Vec::new())
 /// namespaces. The service canonicalizes its instance folder (adding `\\?\` on Windows),
 /// so remove only that canonical drive prefix before handing the path to moss-db. Its
 /// strict ancestor, reparse and private-object checks still run on the ordinary path.
-fn database_root(folder: &Path) -> PathBuf {
+pub fn database_root(folder: &Path) -> PathBuf {
     let root = folder.join(DATABASE_FOLDER);
     #[cfg(windows)]
     if matches!(
@@ -120,20 +123,36 @@ fn ensure_database_inner(
     let last = started.len() - 1;
     let clock = Instant::now();
     loop {
-        match read_event(&log_path).as_deref() {
-            Some("ready") => return Ok(()),
-            Some("error") => return Err(Failure::DatabaseFailed),
-            _ => {}
-        }
-        if matches!(started[last].try_wait(), Ok(Some(_)))
-            && read_event(&log_path).as_deref() != Some("ready")
-        {
-            return Err(Failure::DatabaseFailed);
-        }
-        if clock.elapsed() > READY_TIMEOUT {
-            return Err(Failure::DatabaseFailed);
+        let exited = matches!(started[last].try_wait(), Ok(Some(_)));
+        if let Some(result) = startup_result(
+            read_event(&log_path).as_deref(),
+            exited,
+            clock.elapsed(),
+            create,
+        ) {
+            return result;
         }
         std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// A ready event wins even when the child exits between the process and log reads.
+fn startup_result(
+    event: Option<&str>,
+    exited: bool,
+    elapsed: Duration,
+    create: bool,
+) -> Option<Result<(), Failure>> {
+    let timeout = if create {
+        FIRST_START_READY_TIMEOUT
+    } else {
+        READY_TIMEOUT
+    };
+    match event {
+        Some("ready") => Some(Ok(())),
+        Some("error") => Some(Err(Failure::DatabaseFailed)),
+        _ if exited || elapsed > timeout => Some(Err(Failure::DatabaseFailed)),
+        _ => None,
     }
 }
 
@@ -196,6 +215,43 @@ pub fn stop_database(install: &Path, folder: &Path) -> Result<(), Failure> {
         .success()
         .then_some(())
         .ok_or(Failure::DatabaseFailed)
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[test]
+    fn first_start_waits_for_cold_cluster_initialization_and_migrations() {
+        // The fresh Windows VM needed 106s for initdb, 8s to start and 137s to migrate.
+        let cold_start = Duration::from_secs(251);
+        assert!(startup_result(None, false, cold_start, true).is_none());
+        assert!(startup_result(Some("ready"), false, cold_start, true)
+            .unwrap()
+            .is_ok());
+    }
+
+    #[test]
+    fn startup_still_bounds_hangs_and_reports_child_failures_immediately() {
+        for create in [false, true] {
+            assert!(
+                startup_result(None, false, Duration::from_secs(601), create)
+                    .unwrap()
+                    .is_err()
+            );
+            for (event, exited) in [(Some("error"), false), (None, true)] {
+                assert!(startup_result(event, exited, Duration::ZERO, create)
+                    .unwrap()
+                    .is_err());
+            }
+        }
+        assert!(startup_result(None, false, Duration::from_secs(181), false)
+            .unwrap()
+            .is_err());
+        assert!(startup_result(Some("ready"), true, Duration::ZERO, true)
+            .unwrap()
+            .is_ok());
+    }
 }
 
 #[cfg(all(test, windows))]

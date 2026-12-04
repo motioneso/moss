@@ -1206,7 +1206,12 @@ impl App {
     }
 
     fn updater(&self) -> Option<updates::Updates> {
-        updates::Updates::from_store(&self.install, &self.store, &self.servers)
+        updates::Updates::for_server(
+            &self.install,
+            &self.store,
+            &self.servers,
+            self.current.as_deref(),
+        )
     }
 
     /// Asks the feed what it offers. A silent check says nothing unless a release is ready.
