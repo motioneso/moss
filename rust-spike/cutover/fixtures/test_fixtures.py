@@ -1,0 +1,54 @@
+"""Loopback tests for the fixtures and the smoke calls. No VM. Includes negative controls."""
+import json
+import sys
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixtures  # noqa: E402
+import smoke_guest as smoke  # noqa: E402
+
+
+def run(kind):
+    srv, state = fixtures.serve(kind, '127.0.0.1', 0, '')
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, state, f'http://127.0.0.1:{srv.server_address[1]}'
+
+
+class Fixtures(unittest.TestCase):
+    def test_smoke_passes_against_both_and_records_receipts(self):
+        m, ms, murl = run('model')
+        p, ps, purl = run('push')
+        self.addCleanup(lambda s=m: (s.shutdown(), s.server_close()))
+        self.addCleanup(lambda s=p: (s.shutdown(), s.server_close()))
+        self.assertEqual(len(smoke.smoke_model(murl, 'aa')['receipts']), 2)
+        self.assertEqual(len(smoke.smoke_push(purl, 'aa')['receipts']), 1)
+        self.assertEqual([r['tool_call'] for r in ms.items], [None, 'smoke_tool'])
+        self.assertTrue(all('messages' not in r and 'content' not in r for r in ms.items))
+
+    def test_negative_control_stopped_fixture_fails_the_smoke_call(self):
+        m, _, murl = run('model')
+        m.shutdown()
+        m.server_close()
+        with self.assertRaises(OSError):
+            smoke.smoke_model(murl, 'bb')
+
+    def test_tool_call_only_when_the_tool_is_offered(self):
+        m, ms, murl = run('model')
+        self.addCleanup(lambda s=m: (s.shutdown(), s.server_close()))
+        _, r = smoke.call('POST', murl + '/v1/chat/completions',
+                          {'model': 'x', 'messages': [{'role': 'user', 'content': 'CALL_TOOL smoke_tool {}'}]})
+        self.assertNotIn('tool_calls', r['choices'][0]['message'])
+
+    def test_negative_control_push_peer_rejects_other_paths(self):
+        p, _, purl = run('push')
+        self.addCleanup(lambda s=p: (s.shutdown(), s.server_close()))
+        with self.assertRaises(urllib.error.HTTPError):
+            smoke.call('POST', purl + '/elsewhere', {})
+
+
+if __name__ == '__main__':
+    unittest.main()
