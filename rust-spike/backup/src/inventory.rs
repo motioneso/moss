@@ -612,7 +612,7 @@ pub fn inventory(plan: &Value) -> Result<Value, String> {
         let schema = t["schema"].as_str().unwrap_or("");
         let table = t["table"].as_str().unwrap_or("");
         let disposition: Option<String> = match schema {
-            "pgboss" => Some("queue-ledger-preserved-inactive".into()),
+            "pgboss" => Some("queue-ledger-preserved-with-import-records".into()),
             "app" => match module_for_table(table, &prefixes) {
                 Some(module) => Some(match cl.module_disposition(module).as_deref() {
                     Some(d) if d.contains("preserved-inactive") => {

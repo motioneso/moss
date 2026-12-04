@@ -93,7 +93,8 @@ pub async fn release_ready(
         .await
         .map_err(database)?;
     for row in schedules {
-        let (installation, name, key): (String, String, String) = (row.get(0), row.get(1), row.get(2));
+        let (installation, name, key): (String, String, String) =
+            (row.get(0), row.get(1), row.get(2));
         let (cron, timezone): (String, Option<String>) = (row.get(3), row.get(4));
         let ready = Ready {
             source_job_id: Uuid::nil(),
@@ -113,7 +114,15 @@ pub async fn release_ready(
         );
         let actor = Actor::from_authenticated_session(ready.actor_user_id, Uuid::new_v4());
         queue
-            .schedule(actor, id, &queue_name, payload, &cron, timezone.as_deref().unwrap_or("UTC"), now)
+            .schedule(
+                actor,
+                id,
+                &queue_name,
+                payload,
+                &cron,
+                timezone.as_deref().unwrap_or("UTC"),
+                now,
+            )
             .await?;
         admin
             .execute(

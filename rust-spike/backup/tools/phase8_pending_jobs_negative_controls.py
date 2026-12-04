@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Negative controls for phase8_pending_jobs: remove one guard at a time and require the proof to fail.
+
+Each control edits the source, runs the full proof (which rebuilds both binaries), and checks that the
+run exits non-zero with the expected assertion as its last line. Sources are restored in finally.
+No bypass switch ships in the product code.
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+BACKUP = REPO / "rust-spike/backup/src/import/pending.rs"
+RELEASE = REPO / "rust-spike/platform/jobs/src/import.rs"
+RUNNER = Path(__file__).resolve().parent / "phase8_pending_jobs.py"
+
+CONTROLS = [
+    ("completion receipt ignored", BACKUP,
+     "        _ if facts.receipt => (Suppressed,",
+     "        _ if false && facts.receipt => (Suppressed,",
+     "receipt_pending lands as suppressed"),
+    ("in-flight non-idempotent job made ready", BACKUP,
+     "        _ => (NeedsReconciliation, \"may have run",
+     "        _ => (ReadyOnActivation, \"may have run",
+     "in_flight_non_idempotent lands as needs-reconciliation"),
+    ("unknown kind kept as ready history", BACKUP,
+     "return Ok((VisibleHistory, \"no Rust job kind yet; kept as history, never executed\", None));",
+     "return Ok((Suppressed, \"no Rust job kind yet; kept as history, never executed\", None));",
+     "no_rust_kind lands as visible-history"),
+    ("a job silently vanishes", BACKUP,
+     "FROM pgboss.job j ORDER BY j.id\"",
+     "FROM pgboss.job j ORDER BY j.id LIMIT 9\"",
+     "every source job has exactly one import record"),
+    ("second import duplicates", BACKUP,
+     " ON CONFLICT (source_installation, source_job_id) DO NOTHING\",",
+     "\",",
+     ""),
+    ("release uses a fresh key each time", RELEASE,
+     ".enqueue(actor, &name, payload, ready.source_job_id, at)",
+     ".enqueue(actor, &name, payload, Uuid::new_v4(), at)",
+     "releasing again adds no duplicate job"),
+]
+
+
+def main():
+    scratch = sys.argv[1:] and ["--scratch", sys.argv[1]] or []
+    saved = {p: p.read_text() for p in {c[1] for c in CONTROLS}}
+    failed = False
+    try:
+        for name, path, old, new, expected in CONTROLS:
+            if saved[path].count(old) != 1:
+                raise RuntimeError(f"control '{name}' no longer matches the source")
+            path.write_text(saved[path].replace(old, new))
+            run = subprocess.run([sys.executable, "-I", str(RUNNER), *scratch], capture_output=True, text=True, env=os.environ)
+            path.write_text(saved[path])
+            lines = (run.stdout + run.stderr).strip().splitlines()
+            last = lines[-1] if lines else ""
+            caught = run.returncode != 0 and expected in last
+            print(f"{'ok' if caught else 'NOT CAUGHT'}: control '{name}' makes the proof fail (exit {run.returncode}); last line: {last[:160]}", flush=True)
+            failed |= not caught
+    finally:
+        for path, text in saved.items():
+            path.write_text(text)
+    if failed:
+        sys.exit(1)
+    print("phase8_pending_jobs_negative_controls: PASS; sources restored", flush=True)
+
+
+if __name__ == "__main__":
+    main()

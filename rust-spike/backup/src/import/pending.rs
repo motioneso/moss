@@ -67,7 +67,10 @@ impl Classification {
             .iter()
             .filter_map(|p| p.as_str().map(str::to_owned))
             .collect();
-        Ok(Self { queues, internal_prefixes })
+        Ok(Self {
+            queues,
+            internal_prefixes,
+        })
     }
 }
 
@@ -101,23 +104,57 @@ pub fn decide(
         return Ok((VisibleHistory, "old queue system job; never executed", None));
     }
     let Some(kind) = class.queues.get(facts.queue) else {
-        return Ok((VisibleHistory, "unknown job kind; kept as history, never executed", None));
+        return Ok((
+            VisibleHistory,
+            "unknown job kind; kept as history, never executed",
+            None,
+        ));
     };
     let Some(rust) = kind.rust.clone() else {
-        return Ok((VisibleHistory, "no Rust job kind yet; kept as history, never executed", None));
+        return Ok((
+            VisibleHistory,
+            "no Rust job kind yet; kept as history, never executed",
+            None,
+        ));
     };
     let some = Some(rust);
     Ok(match facts.state {
-        "completed" if facts.receipt => (Suppressed, "completed in the old app; completion receipt found", some),
+        "completed" if facts.receipt => (
+            Suppressed,
+            "completed in the old app; completion receipt found",
+            some,
+        ),
         "completed" => (Suppressed, "completed in the old app", some),
-        "cancelled" | "failed" => (VisibleHistory, "ended in the old app without completing; kept as history", some),
-        _ if facts.receipt => (Suppressed, "completion receipt found; the work already happened", some),
-        _ if kind.idempotent && facts.actor => (ReadyOnActivation, "safe to repeat; runs once after activation", some),
-        _ if kind.idempotent => (VisibleHistory, "no owner account for this job; kept as history", None),
-        "created" if facts.retry_count == 0 && !facts.started && facts.actor => {
-            (ReadyOnActivation, "never started in the old app; runs once after activation", some)
-        }
-        _ => (NeedsReconciliation, "may have run in the old app and cannot safely repeat; owner decision needed", some),
+        "cancelled" | "failed" => (
+            VisibleHistory,
+            "ended in the old app without completing; kept as history",
+            some,
+        ),
+        _ if facts.receipt => (
+            Suppressed,
+            "completion receipt found; the work already happened",
+            some,
+        ),
+        _ if kind.idempotent && facts.actor => (
+            ReadyOnActivation,
+            "safe to repeat; runs once after activation",
+            some,
+        ),
+        _ if kind.idempotent => (
+            VisibleHistory,
+            "no owner account for this job; kept as history",
+            None,
+        ),
+        "created" if facts.retry_count == 0 && !facts.started && facts.actor => (
+            ReadyOnActivation,
+            "never started in the old app; runs once after activation",
+            some,
+        ),
+        _ => (
+            NeedsReconciliation,
+            "may have run in the old app and cannot safely repeat; owner decision needed",
+            some,
+        ),
     })
 }
 
@@ -129,7 +166,8 @@ const JOBS: &str = "SELECT j.id::text, j.name, j.state::text, coalesce(j.data::t
     EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = j.data->>'actorUserId') \
     FROM pgboss.job j ORDER BY j.id";
 
-const SCHEDULES: &str = "SELECT s.name, s.key, s.cron, s.timezone, coalesce(s.data::text, 'null'), \
+const SCHEDULES: &str =
+    "SELECT s.name, s.key, s.cron, s.timezone, coalesce(s.data::text, 'null'), \
     EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = s.data->>'actorUserId') \
     FROM pgboss.schedule s ORDER BY s.name, s.key";
 
@@ -200,9 +238,18 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
         let actor: bool = row.get(5);
         let kind = class.queues.get(&name).and_then(|k| k.rust.clone());
         let (disposition, reason) = match (&kind, actor) {
-            (Some(_), true) => ("ready-on-activation", "recurring schedule; recreated after activation"),
-            (Some(_), false) => ("visible-history", "no owner account for this schedule; kept as history"),
-            (None, _) => ("visible-history", "no Rust job kind; kept as history, never scheduled"),
+            (Some(_), true) => (
+                "ready-on-activation",
+                "recurring schedule; recreated after activation",
+            ),
+            (Some(_), false) => (
+                "visible-history",
+                "no owner account for this schedule; kept as history",
+            ),
+            (None, _) => (
+                "visible-history",
+                "no Rust job kind; kept as history, never scheduled",
+            ),
         };
         let key: String = row.get(1);
         let inserted = tx
@@ -229,4 +276,67 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
         "needsReconciliation": reconcile.iter().map(|(q, n)| json!({"queue": q, "jobs": n})).collect::<Vec<_>>(),
         "schedules": {"total": sched_total, "newRecords": sched_created, "byDisposition": sched_by},
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts<'a>(queue: &'a str, state: &'a str) -> Facts<'a> {
+        Facts {
+            queue,
+            state,
+            retry_count: 0,
+            started: false,
+            receipt: false,
+            actor: true,
+        }
+    }
+
+    fn disposition(f: &Facts) -> Disposition {
+        decide(&Classification::shipped().unwrap(), f).unwrap().0
+    }
+
+    #[test]
+    fn idempotent_pending_work_is_ready() {
+        assert_eq!(
+            disposition(&facts("notes.sync", "created")),
+            Disposition::ReadyOnActivation
+        );
+    }
+
+    #[test]
+    fn started_or_retried_non_idempotent_work_needs_reconciliation() {
+        let mut active = facts("finance.sync-run", "active");
+        active.started = true;
+        active.retry_count = 1;
+        assert_eq!(disposition(&active), Disposition::NeedsReconciliation);
+        let mut retry = facts("finance.sync-run", "retry");
+        retry.retry_count = 1;
+        assert_eq!(disposition(&retry), Disposition::NeedsReconciliation);
+    }
+
+    #[test]
+    fn a_receipt_suppresses_pending_work() {
+        let mut f = facts("news.refresh", "created");
+        f.receipt = true;
+        assert_eq!(disposition(&f), Disposition::Suppressed);
+    }
+
+    #[test]
+    fn unknown_queue_is_history() {
+        assert_eq!(
+            disposition(&facts("planted.unknown-queue", "created")),
+            Disposition::VisibleHistory
+        );
+    }
+
+    #[test]
+    fn unknown_state_stops_the_import() {
+        assert!(decide(
+            &Classification::shipped().unwrap(),
+            &facts("notes.sync", "mystery")
+        )
+        .is_err());
+    }
 }

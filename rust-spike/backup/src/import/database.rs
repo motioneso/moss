@@ -352,7 +352,8 @@ pub(super) fn restore(
         .as_str()
         .ok_or(Error::Damaged)?
         .to_owned();
-    report["pendingWork"] = super::pending::map(&mut client, &format!("docker-project:{installation}"))?;
+    report["pendingWork"] =
+        super::pending::map(&mut client, &format!("docker-project:{installation}"))?;
     report["pathMappings"] = plan.remap_paths(&mut client, &manifest, destination)?;
     for role in bundled_db::RUNTIME_ROLES.into_iter().chain([SUPERUSER]) {
         let secret = secrets::existing(&cluster.layout, role)
