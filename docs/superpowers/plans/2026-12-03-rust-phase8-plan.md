@@ -242,8 +242,9 @@ retention floor comes from port plan 4.1 and 4.3.
 - 2026-12-03: a moved instance starts private on a new port and certificate
   (`docker_import.rs:221-242`). Part 5 adds the same-computer takeover.
 - 2026-12-04: the fence check covers receipt container IDs only (`docker.rs:172-198`); external
-  supervisors rest on operator confirmation. Part 3a adds live project, volume and supervisor
-  checks.
+  supervisors rest on operator confirmation. Part 3a (built) adds live project, volume, host-process
+  and supervisor checks to `check_fence`, which activation calls. The release fence is part 3b and
+  reuses `check_fence`; it is not built in 3a.
 - 2026-12-04: the import screen sends a fixed one-vault plan (`docker_import.rs:69-87`). Part 5b
   builds it from the manifest.
 - 2026-12-04: the old app container starts its worker together with the API

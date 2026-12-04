@@ -69,7 +69,7 @@ fn check_files(destination: &Path, report: &Value) -> Result<(), Error> {
 
 /// `verify_source` must check the authenticated fence's full container identities against
 /// live Docker state on the source host (use `docker::check_fence` on that host), including
-/// stopped/no-restart. It must also check the operator's external-supervisor fence. A saved
+/// stopped/no-restart; `check_fence` also runs the live one-writer checks. A saved
 /// receipt alone is not evidence. Remote transport is owned by the local installation flow.
 /// `start` calls the existing single-instance supervisor and waits for its ready acknowledgement;
 /// it must not spawn independent worker cohorts. This function calls it at most once, across
