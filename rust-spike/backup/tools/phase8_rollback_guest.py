@@ -95,6 +95,7 @@ def source():
     if result.returncode:
         raise RuntimeError("export refused: " + json.loads(result.stdout).get("error", "unknown"))
     src = ROOT / "src"
+    shutil_rm(src)
     src.mkdir()
     (src / "move.mossbak").write_bytes(archive.read_bytes())
     (src / "words").write_bytes(words)
