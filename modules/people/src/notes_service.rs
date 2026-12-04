@@ -17,6 +17,9 @@ const UNAVAILABLE: &str = "People notes folder is unavailable";
 #[cfg(test)]
 #[path = "tests/note_scan/mod.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/create_without_folder/mod.rs"]
+mod create_without_folder_tests;
 #[derive(Deserialize)]
 struct CurrentNote {
     path: String,
@@ -170,6 +173,26 @@ impl<'a, H: Host + ?Sized> NotesService<'a, H> {
             .ok_or_else(|| Error::new("Invalid canonical People note"))?;
         let person = self.project(&selected.path, &parsed)?;
         Ok(json!({"person":person,"notePath":selected.path}))
+    }
+    /// A new account has no People folder yet. Creating then records the person without a
+    /// note, as update and archive do, so the write succeeds and the folder can be chosen later.
+    pub fn create_for_route(&self, input: &CreateNote) -> Result<Value> {
+        if self.folder_available()? {
+            return self.create(input);
+        }
+        let id = self.host.call("context", "uuid", "new", json!({}))?["id"]
+            .as_str()
+            .ok_or_else(|| Error::new("Missing host-generated person ID"))?
+            .to_owned();
+        let person = self.repo.project_person(&PersonProjection {
+            id: &id,
+            display_name: &input.display_name,
+            relationship: None,
+            context: None,
+            status: "active",
+            confidence: 1.0,
+        })?;
+        Ok(json!({"person":person,"notePath":Value::Null}))
     }
     pub fn update(&self, id: &str, patch: &UpdateNote) -> Result<Value> {
         let (current, content) = self.prepare_update(id, patch)?;
