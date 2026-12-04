@@ -173,12 +173,24 @@ const SCHEDULES: &str =
 
 /// Only rows that will run keep their payload. Everything else keeps no content at all.
 fn stored_params<T: Into<ParamsGate>>(gate: T, data: &str) -> String {
-    if gate.into().0 { params(data).to_string() } else { "null".to_string() }
+    if gate.into().0 {
+        params(data).to_string()
+    } else {
+        "null".to_string()
+    }
 }
 
 struct ParamsGate(bool);
-impl From<bool> for ParamsGate { fn from(b: bool) -> Self { Self(b) } }
-impl From<Disposition> for ParamsGate { fn from(d: Disposition) -> Self { Self(d == Disposition::ReadyOnActivation) } }
+impl From<bool> for ParamsGate {
+    fn from(b: bool) -> Self {
+        Self(b)
+    }
+}
+impl From<Disposition> for ParamsGate {
+    fn from(d: Disposition) -> Self {
+        Self(d == Disposition::ReadyOnActivation)
+    }
+}
 
 fn params(data: &str) -> Value {
     let mut value: Value = serde_json::from_str(data).unwrap_or(Value::Null);
