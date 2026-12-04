@@ -97,8 +97,11 @@ def check(root, server_kinds=None, rulings=None):
                 bad.append(f'{k}: build part {part} is shared with {parts[part]}')
             else:
                 parts[part] = k
-                if f'| {part} ' not in plan:
+                line = next((l for l in plan.split('\n') if l.startswith(f'| {part} ')), None)
+                if line is None:
                     bad.append(f'{k}: build part {part} is not in the plan')
+                elif f'`{k}`' not in line:
+                    bad.append(f'{k}: build part {part} row does not name the kind')
         elif r.get('disposition') == 'dropped':
             if r.get('e8') not in drops:
                 bad.append(f'{k}: dropped without a drop ruling from Ben')

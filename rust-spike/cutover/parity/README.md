@@ -22,7 +22,7 @@ Parts 6b (Windows) and 6c (Mac) add their own guest driver and orchestrator and 
 ## Checklist
 
 The checklist comes from the module manifests and `rust-spike/backup/data/phase8-classification.json`.
-A server job kind with no row fails the run. The Linux guest passes the kinds its shipped manifests declare, or a file given with `--server-kinds`. Rows: sign-in, chat with tools, one read and one
+A server job kind with no row fails the run. The Linux guest passes the kinds its shipped manifests declare, or a file given with `--server-kinds`. Known gap: the driver does not yet fetch the running server's own kinds (host queues included), so a real run cannot catch a kind added only on the server. The 6e status route supplies that list, and the driver must then pass it. The ported rows only prove the kind is declared, not that the Rust handler does the same work. Rows: sign-in, chat with tools, one read and one
 write per module, one row per job kind, backup create and verify, restore on a second machine,
 real Today, phone access over sharing.
 
