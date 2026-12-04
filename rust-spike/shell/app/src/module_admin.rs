@@ -18,7 +18,6 @@ use std::{
 };
 
 pub const REGISTRY_FILE: &str = "registry.json";
-const DATABASE_FOLDER: &str = "database";
 
 pub struct Admin {
     pub(crate) refresh_report: std::sync::Mutex<Option<crate::module_refresh::Report>>,
@@ -148,7 +147,7 @@ pub(crate) fn elevated_url(instance: &Path) -> Result<String, &'static str> {
     };
     let output = supervisor
         .args(["credentials", "--module-install", "--root"])
-        .arg(instance.join(DATABASE_FOLDER))
+        .arg(moss_launcher::database::database_root(instance))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()

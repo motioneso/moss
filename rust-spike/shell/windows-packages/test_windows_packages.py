@@ -103,6 +103,54 @@ class WindowsPackageTests(unittest.TestCase):
         self.assertTrue((version / "install-manifest.json").is_file())
         self.assertEqual([p.name for p in (payload / "versions").iterdir()], ["7.0.0"])
 
+    def test_windows_build_embeds_the_offline_first_party_bundle(self):
+        build = (HERE / "ci-build.ps1").read_text(encoding="utf-8")
+        workflow = (HERE.parents[2] / ".github/workflows/rust-phase7-windows-package.yml").read_text()
+        self.assertIn("wasm32-wasip2", workflow)
+        self.assertLess(build.index("build-native-bundle.py"), build.index("Step 'programs'"))
+        self.assertLess(build.index("$env:MOSS_COMPILED_BUNDLE ="), build.index("Step 'programs'"))
+        self.assertIn("release/compiled_bundle.rs", build)
+        self.assertIn("Get-Item $env:MOSS_COMPILED_BUNDLE", build)
+
+    def test_windows_release_requires_and_installs_the_desktop_updater(self):
+        self.assertTrue((self.payload() / "versions/7.0.0/moss-update.exe").is_file())
+        self.refuse("moss-update.exe")
+
+    def test_windows_stage_copies_the_updater_and_refuses_its_absence(self):
+        spec = importlib.util.spec_from_file_location("moss_stage_install", HERE.parent / "tools" / "stage-install.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(HERE.parent / "tools"))
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.path.remove(str(HERE.parent / "tools"))
+        dist, pg, openssl, crt = [self.root / name for name in ("dist", "pg", "openssl", "crt")]
+        for folder in (dist, pg, openssl, crt):
+            folder.mkdir()
+        for name in ("moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update"):
+            (dist / (name + ".exe")).write_bytes(b"program")
+        (dist / "web").mkdir()
+        (dist / "web/index.html").write_text("page")
+        for name in (*[f"bin/{n}" for n in BUILD.DB_PROGRAMS],
+                     "lib/vector.dll", "share/extension/vector.control"):
+            target = pg / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"database fixture")
+        (openssl / "bin").mkdir()
+        (openssl / "bin/openssl.exe").write_bytes(b"program")
+        (openssl / "LICENSE.txt").write_bytes(LICENCE)
+        (openssl / "SOURCE.txt").write_text("OpenSSL test fixture")
+        (crt / "vcruntime140.dll").write_bytes(b"runtime fixture")
+        staged = self.root / "complete-stage"
+        module.stage(dist, pg, staged, windows=True, windows_openssl=openssl, windows_runtime=crt)
+        self.assertEqual((staged / "moss-update.exe").read_bytes(), b"program")
+        BUILD.validate(staged)
+        (dist / "moss-update.exe").unlink()
+        refused = self.root / "incomplete-stage"
+        with self.assertRaisesRegex(ValueError, "Missing executable: moss-update"):
+            module.stage(dist, pg, refused, windows=True, windows_openssl=openssl, windows_runtime=crt)
+        self.assertFalse(refused.exists())
+
     def test_the_root_launcher_gets_the_runtime_beside_it_and_the_installer_installs_it(self):
         payload = self.payload()
         self.assertTrue((payload / "vcruntime140.dll").is_file())
