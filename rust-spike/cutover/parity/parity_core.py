@@ -18,6 +18,9 @@ PASS, FAIL, INCOMPLETE = 'pass', 'fail', 'incomplete'
 EXIT = {PASS: 0, FAIL: 1, INCOMPLETE: 3}
 ROOT = Path(__file__).resolve().parents[3]
 CLASSIFICATION = ROOT / 'rust-spike/backup/data/phase8-classification.json'
+HERE = Path(__file__).resolve().parent
+DISPOSITIONS = HERE / 'phase8-job-dispositions.json'
+E8_RULINGS = HERE / 'phase8-e8-rulings.json'
 
 # Chat and job kinds need an outside service or a model this package does not ship.
 FIXTURE_REASON = {
@@ -46,9 +49,31 @@ def manifests(root=ROOT):
             for m in [json.loads(p.read_text())]}
 
 
-def build_checklist(root=ROOT, classification=None, server_kinds=None):
-    """Rows come from the manifests and the shared classification, never a hand list."""
+def load_dispositions(path=DISPOSITIONS):
+    return json.loads(Path(path).read_text())['rows'] if Path(path).is_file() else {}
+
+
+def dropped_by_ruling(dispositions=None, rulings=None):
+    """Job row keys Ben ruled dropped under E8. A drop with no ruling stays on the checklist."""
+    rows = load_dispositions() if dispositions is None else dispositions
+    given = (json.loads(E8_RULINGS.read_text()) if E8_RULINGS.is_file() else {'rulings': {}}) if rulings is None else rulings
+    drops = {k for k, v in given.get('rulings', {}).items() if v.get('decision') == 'drop'}
+    return {key for key, r in rows.items() if r.get('e8') in drops}
+
+
+def packaged_job_kinds(root=ROOT):
+    """Job kinds the shipped manifests declare, in checklist row-id form."""
+    return sorted(f'{mid}:{key}' for mid, m in manifests(root).items() for key in m.get('jobs', {}))
+
+
+def build_checklist(root=ROOT, classification=None, server_kinds=None, dispositions=None, rulings=None):
+    """Rows come from the manifests and the shared classification, never a hand list.
+
+    Host kinds Ben ruled dropped under E8 leave the list. Nothing else does.
+    """
     cl = classification or json.loads(CLASSIFICATION.read_text())
+    disp = load_dispositions() if dispositions is None else dispositions
+    dropped = dropped_by_ruling(disp, rulings)
     mods = manifests(root)
     ported = set(cl['modules']['ported'])
     rows = [Row('signin', 'access', 'Owner signs up, signs out and signs back in; a wrong password is refused'),
@@ -71,13 +96,14 @@ def build_checklist(root=ROOT, classification=None, server_kinds=None):
     for key in sorted(kinds):
         rows.append(Row(f'job:{key}', 'jobs', f'job kind {key}'))
     for name, meta in sorted(cl['queues'].items()):
-        if not meta.get('rust'):
+        if not meta.get('rust') and name not in dropped:
             rows.append(Row(f'job:host:{name}', 'jobs', f'host job kind {name}'))
     for r in rows:
         if r.id.startswith('job:'):
             key = r.id[4:]
             meta = kinds.get(key) or cl['queues'].get(key.removeprefix('host:'), {})
             r.fixture = meta.get('fixture', 'unclassified')
+            r.disposition = disp.get(key.removeprefix('host:') if key.startswith('host:') else key, {})
     ids = [r.id for r in rows]
     assert len(ids) == len(set(ids)), 'duplicate checklist rows'
     if server_kinds is not None:
@@ -226,7 +252,10 @@ def run_jobs(rows):
     for r in rows:
         if not r.id.startswith('job:'):
             continue
-        if r.fixture in FIXTURE_REASON:
+        d = getattr(r, 'disposition', {})
+        if d.get('disposition') == 'missing':
+            r.set(INCOMPLETE, f"no Rust counterpart yet (build part {d.get('buildPart')})")
+        elif r.fixture in FIXTURE_REASON:
             r.set(INCOMPLETE, FIXTURE_REASON[r.fixture])
         else:
             r.set(INCOMPLETE, 'the product has no way to enqueue or watch this kind from outside yet')
