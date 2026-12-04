@@ -23,6 +23,7 @@ def control(original, name):
         modified = modified.replace('if !stopped(&Docker.inspect(id(info))?) {',
                                     'if Docker.inspect(id(info))?["State"]["Running"] != false {')
         modified = modified.replace("        check_fence(&receipt)?;\n", "")
+        modified = modified.replace("        check_receipt_containers(&receipt)?;\n", "")
         assert modified != original and "turn off a source container restart policy" not in modified
         return modified, "reboot-condition replay leaves old app and worker stopped with persisted restart=no"
     anchor = "        show_words(&recovery)?;\n"
