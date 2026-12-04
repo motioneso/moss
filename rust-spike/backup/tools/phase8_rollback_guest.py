@@ -136,6 +136,7 @@ def install():
     (INSTALL / "moss-server").chmod(0o755)
     (INSTALL / "postgres").symlink_to(PG)
     (INSTALL / "schema").symlink_to(REPO)
+    keyring()
     print("install: ok", flush=True)
 
 
@@ -143,17 +144,22 @@ def shutil_rm(path):
     sh("rm", "-rf", path, check=False)
 
 
+def keyring():
+    """A key store that outlives one command: the import writes the key, the systemd user unit reads it."""
+    home = Path.home()
+    (home / ".local/share/keyrings").mkdir(parents=True, exist_ok=True)
+    (home / ".local/share/keyrings/default").write_text("login")
+    unit = home / ".config/systemd/user/p8r-keyring.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Service]\nExecStart=/bin/sh -c 'echo p8r-throwaway-keyring | exec gnome-keyring-daemon --foreground --unlock --components=secrets'\n"
+                    "Restart=always\n[Install]\nWantedBy=default.target\n")
+    sh("systemctl", "--user", "daemon-reload")
+    sh("systemctl", "--user", "enable", "--now", "p8r-keyring.service")
+    time.sleep(3)
+
+
 def import_instance(name):
-    d = dest(name)
-    keyhome = ROOT / "keyhome"
-    # A keyring from an earlier run was locked with another password; the throwaway one is fixed.
-    sh("rm", "-rf", keyhome, check=False)
-    (keyhome / ".local/share/keyrings").mkdir(parents=True, exist_ok=True)
-    (keyhome / ".local/share/keyrings/default").write_text("login")
-    script = (f'printf "%s" p8r-throwaway-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null; '
-              f'exec {BIN}/docker-import-fixture import {ROOT}/src {d} {PG} {REPO}')
-    env = {**ENV, "HOME": str(keyhome)}
-    r = sh("dbus-run-session", "--", "sh", "-c", script, check=False, env=env)
+    r = sh("env", "PHASE7_IMPORT_FREE_BYTES=10000000000", BIN / "docker-import-fixture", "import", ROOT / "src", dest(name), PG, REPO, check=False)
     if r.returncode:
         print(r.stderr.decode()[-800:], file=sys.stderr)
         raise RuntimeError("import failed")
