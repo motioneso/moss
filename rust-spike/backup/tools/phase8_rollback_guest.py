@@ -301,13 +301,20 @@ def tamper_row(state, on):
         sh("docker", "stop", db)
 
 
-def digest_after_stop(state):
-    """Stop the old app and worker so the data is quiet, compare with the pre-export digest, start them again."""
+def digest_now(state, stop_writers):
+    """Independent digest. With stop_writers the old app and worker are stopped first and started again."""
     app, worker = state["ids"][:2]
-    sh("docker", "stop", app, worker)
+    if stop_writers:
+        sh("docker", "stop", app, worker)
     now = old_digest(state)
-    sh("docker", "start", app, worker)
-    print(json.dumps({"equal": now == state["digest"], "now": now, "saved": state["digest"]}), flush=True)
+    if stop_writers:
+        sh("docker", "start", app, worker)
+    saved = state["digest"]
+    # Parts are table counts | the users table | vault files. Once the old app runs it may add rows
+    # of its own, so after a release only the users table and the vault are compared.
+    parts = lambda d: d.split("|")  # noqa: E731
+    equal = now == saved if not stop_writers else parts(now)[1:] == parts(saved)[1:]
+    print(json.dumps({"equal": equal, "now": now, "saved": saved}), flush=True)
 
 
 def refence(state):
@@ -426,7 +433,9 @@ def main():
     elif c == "untamper-row":
         tamper_row(load(), False)
     elif c == "digest-after-stop":
-        digest_after_stop(load())
+        digest_now(load(), True)
+    elif c == "digest-quiet":
+        digest_now(load(), False)
     elif c == "remove-service":
         sh(INSTALL / "moss-launcher", "service-remove", dest(n), check=False)
     elif c == "digest":
