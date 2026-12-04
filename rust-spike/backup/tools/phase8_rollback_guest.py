@@ -147,8 +147,6 @@ def shutil_rm(path):
 def keyring():
     """A key store that outlives one command: the import writes the key, the systemd user unit reads it."""
     home = Path.home()
-    (home / ".local/share/keyrings").mkdir(parents=True, exist_ok=True)
-    (home / ".local/share/keyrings/default").write_text("login")
     unit = home / ".config/systemd/user/p8r-keyring.service"
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text("[Service]\nExecStart=/bin/sh -c 'echo p8r-throwaway-keyring | exec gnome-keyring-daemon --foreground --unlock --components=secrets'\n"
@@ -158,6 +156,10 @@ def keyring():
     # A locked daemon started by D-Bus would answer first; replace it with the unlocked one.
     sh("pkill", "-x", "gnome-keyring-d", check=False)
     time.sleep(1)
+    # Instance names repeat between runs, and the import refuses a name that already has a key.
+    sh("rm", "-rf", home / ".local/share/keyrings")
+    (home / ".local/share/keyrings").mkdir(parents=True)
+    (home / ".local/share/keyrings/default").write_text("login")
     sh("systemctl", "--user", "enable", "--now", "p8r-keyring.service")
     time.sleep(3)
 
