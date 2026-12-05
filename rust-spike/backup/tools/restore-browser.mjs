@@ -7,7 +7,10 @@ import path from "node:path";
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const config = JSON.parse(input);
-const browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
+const browser = await chromium.launch({
+  channel: process.env.PW_CHANNEL || undefined,
+  args: ["--no-sandbox", "--force-prefers-reduced-motion"]
+});
 try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,

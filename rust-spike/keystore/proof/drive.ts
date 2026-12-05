@@ -274,7 +274,7 @@ function raw(
   });
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
 const running: ChildProcess[] = [];
 
