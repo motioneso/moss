@@ -43,7 +43,7 @@ CUTS = {
     "share-original": [
         ('            let new = format!("moss-recovery-{suffix}-{}", volume_map.len());\n'
          '            Docker.output(&["volume", "create", &new], "create a recovery volume")?;\n'
-         '            created.push(new.clone());\n', "            let new = vol.clone();\n"),
+         '            created.push(new.clone());\n', "            let new = vol.clone();\n            created.push(new.clone());\n            created.clear();\n"),
         ("    for (source, new) in &volume_map {", "    for (source, new) in volume_map.iter().filter(|_| false) {")],
     "restart-always": [('    state["stage"] = json!("prepared");',
                         '    for k in ["app", "worker"] {\n        Docker.output(&["update", "--restart=always", &name(k)], "x")?;\n'
