@@ -267,7 +267,8 @@ def controls(vm):
     expect(late["ok"], f"control B (read-only setting cut): a write after the freeze lands: {late}")
     # C: launcher marker check cut. The frozen instance starts again.
     planted_instance(vm, "e")
-    succeeded(vm, "freeze", "freeze", "e", "--bin", bin_ + "moss-docker-export")
+    # The read-only database also stops a start, so this control freezes without it and cuts the launcher check alone.
+    succeeded(vm, "freeze without the read-only setting", "freeze", "e", "--bin", bin_ + "moss-docker-export-readonly")
     use_launcher(vm, "moss-launcher-cut")
     attempts = vm.js("start-attempts", "e")
     expect(attempts["rustRunning"] or attempts["serverStarts"] > 0, f"control C (launcher check cut): the frozen instance starts again: {attempts}")
