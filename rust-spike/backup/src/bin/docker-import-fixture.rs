@@ -444,8 +444,16 @@ fn rust_write(destination: &Path, pg: &Path) -> Result<(), String> {
     };
     let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
     let wrote = connect(destination).and_then(|mut db| {
-        db.batch_execute("UPDATE import_proof.worker_canary SET requests=requests+1")
-            .map_err(|_| "write".to_owned())
+        db.batch_execute(
+            "UPDATE import_proof.worker_canary SET requests=requests+1; \
+             CREATE SCHEMA rw_notes; CREATE TABLE rw_notes.items(id text PRIMARY KEY, body text); \
+             INSERT INTO rw_notes.items VALUES ('note-1','a'),('note-2','b'); \
+             CREATE SCHEMA rw_tasks; CREATE TABLE rw_tasks.items(id text PRIMARY KEY, body text); \
+             INSERT INTO rw_tasks.items VALUES ('task-1','c'); \
+             CREATE SCHEMA rw_goals; CREATE TABLE rw_goals.items(id text PRIMARY KEY, body text); \
+             INSERT INTO rw_goals.items VALUES ('goal-1','d'),('goal-2','e'),('goal-3','f')",
+        )
+        .map_err(|_| "write".to_owned())
     });
     let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
     wrote?;

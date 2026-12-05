@@ -71,6 +71,26 @@ fn run() -> Result<Value, String> {
             Path::new(install.ok_or("--install is required")?),
         );
     }
+    // `freeze-instance` and `verify-branch` take the same options as `retire-instance`.
+    if matches!(args.first().map(String::as_str), Some("freeze-instance" | "verify-branch"))
+        && args.len() == 5
+    {
+        let (mut instance, mut install) = (None, None);
+        for pair in args[1..].chunks(2) {
+            match pair[0].as_str() {
+                "--instance" => instance = Some(pair[1].as_str()),
+                "--install" => install = Some(pair[1].as_str()),
+                _ => return Err(format!("usage: moss-docker-export {} --instance F --install I", args[0])),
+            }
+        }
+        let instance = Path::new(instance.ok_or("--instance is required")?);
+        let install = Path::new(install.ok_or("--install is required")?);
+        return if args[0] == "freeze-instance" {
+            moss_backup::branch::freeze(instance, install)
+        } else {
+            moss_backup::branch::verify_branch(instance, install)
+        };
+    }
     if args.first().map(String::as_str) == Some("release-fence") {
         if args.len() != 4 || args[2] != "--instance" {
             return Err("usage: moss-docker-export release-fence receipt.json --instance F".into());
