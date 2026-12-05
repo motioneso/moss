@@ -465,6 +465,8 @@ fn supply_module_secrets_from_args() -> Result<(), String> {
     modules::set_module_secrets(modules::ModuleSecrets {
         connector_key: secrets.connector_key,
         ai_key: secrets.ai_key,
+        ai_key_id: secrets.ai_key_id,
+        ai_keys_retired: secrets.ai_keys_retired,
         producer_url: secrets.producer_url,
         migrations_url: secrets.migrations_url,
         worker_url: secrets.worker_url,
@@ -634,6 +636,8 @@ fn main() {
             modules::set_module_secrets(modules::ModuleSecrets {
                 connector_key: secrets.connector_key,
                 ai_key: secrets.ai_key,
+                ai_key_id: secrets.ai_key_id,
+                ai_keys_retired: secrets.ai_keys_retired,
                 producer_url: secrets.producer_url,
                 migrations_url: secrets.migrations_url,
                 worker_url: secrets.worker_url,
