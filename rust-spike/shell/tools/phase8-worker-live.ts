@@ -184,7 +184,7 @@ try {
   }
   const result = after!;
   const swapped = () => {
-    assert(result.who === "rust moss", "the Rust page did not load");
+    assert(result.who === "rust moss", `the Rust page did not load: ${JSON.stringify(result)}`);
     assert(
       result.icon.includes("RUST SERVER ICON") && result.caches.length === 0,
       "the old worker is still serving its cache"
