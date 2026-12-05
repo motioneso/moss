@@ -405,6 +405,15 @@ pub fn freeze(instance: &Path, install: &Path) -> Result<Value, String> {
     }
     let _locks = rollback::stop_and_lock(instance, install)?;
     let (list, backup) = with_database(instance, install, |client, bundle| {
+        // An earlier attempt that stopped after the read-only setting would make this backup
+        // unrestorable, so the setting is cleared before the backup and set again after it.
+        client
+            .batch_execute(&format!(
+                "SET default_transaction_read_only = off; \
+                 ALTER DATABASE {} RESET default_transaction_read_only",
+                crate::quote_ident(APP_DATABASE)
+            ))
+            .map_err(|_| "clear the read-only setting")?;
         let list = list_written(client)?;
         if list["total"]["added"] == 0
             && list["total"]["changed"] == 0
@@ -438,8 +447,8 @@ pub fn freeze(instance: &Path, install: &Path) -> Result<Value, String> {
         }
         crate::ledger::set_pinned(instance, &done.id, true)?;
         // New sessions start read-only. This is a second guard. The service removal, the held
-        // locks and the retired marker are what keep Rust from starting. A retry after a crash
-        // here inherits the setting, so this session turns it off before the ALTER.
+        // locks and the retired marker are what keep Rust from starting. This session turns
+        // its own setting off before the ALTER.
         client
             .batch_execute(&format!(
                 "SET default_transaction_read_only = off; \
