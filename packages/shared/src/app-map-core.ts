@@ -818,7 +818,7 @@ export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
     id: "rust-trusted-address",
     runtime: "rust",
     description:
-      "Open Moss at a configured HTTPS address. On the host, sign in as an administrator and enable sharing for other devices. Complete first-owner setup through a loopback address.",
+      "Open Moss at a configured HTTPS address. On the host, sign in as an administrator and enable sharing for other devices. Complete first-owner setup through a loopback address. After Move from Docker on the same computer, the old http address redirects to the https address; sign in again there.",
     path: "/settings/sharing",
     scope: "admin"
   },

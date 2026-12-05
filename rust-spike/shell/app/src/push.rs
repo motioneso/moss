@@ -36,6 +36,10 @@ fn open(cipher: &JsonSecretCipher, sealed: &Value) -> Option<serde_json::Map<Str
 /// endpoint host is exactly `<host>` to a stand-in on this machine. Anything but plain http
 /// on a loopback address is ignored.
 fn test_peer(host: &str) -> Option<String> {
+    // Refused in a release build, like the other test-only settings.
+    if !cfg!(debug_assertions) {
+        return None;
+    }
     let setting = std::env::var("MOSS_TEST_ONLY_PUSH_PEER").ok()?;
     let (peer_host, target) = setting.split_once('=')?;
     let ok = peer_host == host

@@ -116,8 +116,8 @@ computer. It never records hosts, keys or credentials.
 | Installed web app behind an https front | Works, signs in again. |
 | Browser pushes made before the move | Work when the install holds the old key (single key id only); the owner's saved devices keep their subscription. |
 | Plain http address (browser, installed app, saved drafts) | Redirected to the https address. Drafts and any installed app tied to the http origin stay behind; the https address starts fresh and the owner signs in again. |
-| Trail Marker | Signs in again at the https address (Rust-side test; not driven end to end). |
-| Android delivery app, Meetings companions | Re-pair or sign in again after the session ends (Rust-side test; not driven end to end). |
+| Trail Marker | Signs in again at the https address (read from code; not driven). |
+| Android delivery app, Meetings companions | Re-pair or sign in again after the session ends (read from code; not driven). |
 
 Chat drafts from the old page (storage key `moss.chatDrafts`, per account) carry over when the
 origin is unchanged, including the old per-thread slot.
