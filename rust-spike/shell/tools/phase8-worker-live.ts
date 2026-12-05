@@ -125,10 +125,14 @@ try {
   });
   const page = await context.newPage();
   await page.goto(`${origin}/`);
-  await page.waitForFunction(async () => {
-    const r = await navigator.serviceWorker.getRegistration();
-    return r?.active?.state === "activated";
-  });
+  for (let attempt = 0; ; attempt++) {
+    assert(attempt < 100, "the old worker never activated");
+    const state = await page.evaluate(
+      async () => (await navigator.serviceWorker.getRegistration())?.active?.state
+    );
+    if (state === "activated") break;
+    await delay(100);
+  }
   await page.evaluate((record) => localStorage.setItem("moss.chatDrafts", record), draftRecord);
   const before = await page.evaluate(async () => ({
     caches: await caches.keys(),
