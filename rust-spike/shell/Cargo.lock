@@ -3774,6 +3774,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "moss-push"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "moss-scratchpad-host"
 version = "0.1.0"
 dependencies = [
@@ -3814,10 +3824,12 @@ dependencies = [
  "moss-platform-contracts",
  "moss-platform-jobs",
  "moss-platform-routing",
+ "moss-push",
  "moss-scratchpad-host",
  "moss-shell-contract",
  "moss-sports-host",
  "portability",
+ "reqwest",
  "safety-core",
  "serde",
  "serde_json",

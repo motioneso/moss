@@ -460,6 +460,78 @@ mod takeover_tests {
 }
 
 #[cfg(test)]
+mod takeover_vm_proof {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// Run only by the phase8_address_takeover proof inside its VM, against a real fence receipt.
+    /// `PHASE8_RECEIPT` names the receipt and `PHASE8_EXPECT` is `refuse` or `take`.
+    #[test]
+    #[ignore]
+    fn phase8_takeover_uses_the_live_fence_and_serves_the_old_port() {
+        let receipt: Value = serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_RECEIPT").unwrap()).unwrap()).unwrap();
+        let root = std::env::temp_dir().join(format!("phase8-takeover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("data");
+        std::fs::create_dir_all(dest.join("tls")).unwrap();
+        let first = Config {
+            listen: ([127, 0, 0, 1], 9).into(),
+            origins: vec!["https://127.0.0.1:9".into()],
+            sharing: false,
+            redirect_plain_http: false,
+            certificate: dest.join("tls/certificate.pem"),
+            private_key: dest.join("tls/key.pem"),
+            credentials: dest.join("credentials.json"),
+        };
+        first.write(&dest.join("network.json")).unwrap();
+        let before = std::fs::read(dest.join("network.json")).unwrap();
+        let result = take_over(&dest, &root, &receipt);
+        if std::env::var("PHASE8_EXPECT").unwrap() == "refuse" {
+            let reason = result.expect_err("an unfenced source must refuse");
+            assert!(!reason.contains("still listening"), "refused for the wrong reason: {reason}");
+            assert_eq!(std::fs::read(dest.join("network.json")).unwrap(), before);
+            println!("PHASE8 refused: {reason}");
+            return;
+        }
+        result.expect("a fenced source is taken over");
+        let config = Config::read(&dest.join("network.json")).unwrap();
+        assert!(config.redirect_plain_http && !config.sharing);
+        let port = config.listen.port();
+        let acceptor = moss_network::tls::acceptor(&config.certificate, &config.private_key).unwrap();
+        let origin = config.origins[0].clone();
+        let redirect = config.redirect_plain_http;
+        std::thread::spawn(move || {
+            tokio::runtime::Runtime::new().unwrap().block_on(async move {
+                let (mut listening, _switch) = moss_network::tls::Listening::bind(config.listen, config.sharing).await.unwrap();
+                if redirect {
+                    listening = listening.redirect_plain_http(config.origins.clone());
+                }
+                let app = axum::Router::new().route("/ping", axum::routing::get(|| async { "pong" }));
+                let _ = moss_network::tls::serve_switched(listening, acceptor, app, None).await;
+            });
+        });
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(8))).unwrap();
+        let host = origin.trim_start_matches("https://").to_owned();
+        stream.write_all(format!("GET /sign-in HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+        let mut plain = String::new();
+        let _ = stream.read_to_string(&mut plain);
+        assert!(plain.starts_with("HTTP/1.1 308 ") && plain.contains(&format!("Location: {origin}/sign-in")), "{plain}");
+        let mut client = std::process::Command::new("openssl")
+            .args(["s_client", "-quiet", "-connect", &format!("127.0.0.1:{port}"), "-CAfile"])
+            .arg(dest.join("tls/certificate.pem"))
+            .args(["-servername", host.split(':').next().unwrap()])
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
+            .spawn().unwrap();
+        client.stdin.as_mut().unwrap().write_all(format!("GET /ping HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let out = client.wait_with_output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("pong"));
+        println!("PHASE8 took over port {port}: https serves, plain http gets only a redirect");
+    }
+}
+
+#[cfg(test)]
 mod path_column_tests {
     use super::*;
 
