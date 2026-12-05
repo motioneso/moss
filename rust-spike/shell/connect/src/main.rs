@@ -867,17 +867,28 @@ impl App {
                     self.pending_import_path.clone(),
                     self.docker_import.as_mut(),
                 ) {
-                    let words: Vec<String> = text("words")
+                    // A rejected name still re-reads the export, so the screen keeps its facts.
+                    let rejected = message
+                        .get("destinations")
+                        .and_then(|chosen| flow.set_destinations(chosen).err());
+                    let mut words: Vec<String> = text("words")
                         .split_whitespace()
                         .map(str::to_owned)
                         .collect();
+                    // Checking again after choosing folders reuses the words already typed.
+                    if words.is_empty() {
+                        words = self.pending_import_words.clone();
+                    }
                     self.pending_import_words = words.clone();
                     // Checking reads the whole export, so it runs off the window thread.
                     let mut flow = flow.clone();
                     let turn = self.turn;
                     let proxy = self.proxy.clone();
                     self.runtime.spawn_blocking(move || {
-                        let state = flow.check(path, &words);
+                        let mut state = flow.check(path, &words);
+                        if let Some(reason) = rejected {
+                            state = ImportFlow::with_refusal(state, reason);
+                        }
                         let _ = proxy
                             .send_event(UserEvent::Later(turn, Box::new(UserEvent::Show(state))));
                     });

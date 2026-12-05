@@ -3,6 +3,7 @@
 ## 0.1.1
 
 - Required modules are installed automatically after owner setup on a fresh native installation.
+- Adding a person before a notes folder is chosen now succeeds instead of returning an error.
 
 ## 0.1.0
 
