@@ -25,7 +25,8 @@ const LEDGERS: [&str; 2] = ["app.schema_migrations", "app.module_schema_migratio
 
 /// Same stable name the launcher gives the instance's service (FNV-1a over the folder path).
 fn service_name(instance: &Path) -> Result<String, String> {
-    let folder = std::fs::canonicalize(instance).map_err(|_| "Cannot resolve the instance folder")?;
+    let folder =
+        std::fs::canonicalize(instance).map_err(|_| "Cannot resolve the instance folder")?;
     let mut hash = 0xcbf29ce484222325u64;
     for byte in folder.to_string_lossy().as_bytes() {
         hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
@@ -40,10 +41,17 @@ fn unregistered(instance: &Path) -> Result<bool, String> {
         return Ok(true);
     }
     let out = std::process::Command::new("systemctl")
-        .args(["--user", "show", &format!("{}.service", service_name(instance)?), "--property=LoadState"])
+        .args([
+            "--user",
+            "show",
+            &format!("{}.service", service_name(instance)?),
+            "--property=LoadState",
+        ])
         .output()
         .map_err(|_| "Cannot ask the service manager")?;
-    Ok(String::from_utf8_lossy(&out.stdout).lines().any(|l| l == "LoadState=not-found"))
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|l| l == "LoadState=not-found"))
 }
 
 /// Removes the service through the installed launcher, the same path the app uses.
@@ -54,7 +62,14 @@ fn remove_service(install: &Path, instance: &Path) -> Result<(), String> {
         .stdin(std::process::Stdio::null())
         .status()
         .map_err(|_| "Cannot run the Moss launcher")?;
-    if status.success() { Ok(()) } else { Err(refuse("rollback_service_present", "The launcher could not remove the Rust service.")) }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(refuse(
+            "rollback_service_present",
+            "The launcher could not remove the Rust service.",
+        ))
+    }
 }
 
 fn refuse(code: &str, why: &str) -> String {
@@ -81,8 +96,31 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Every ordinary table in the database outside the system schemas, as `schema.table` keys.
+/// Includes tables Rust created itself, so a write there counts too.
+pub(crate) fn all_tables(client: &mut postgres::Client) -> Result<Value, String> {
+    let rows = client
+        .query(
+            "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+             WHERE c.relkind IN ('r','p') AND NOT c.relispartition \
+             AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' \
+             ORDER BY 1, 2",
+            &[],
+        )
+        .map_err(|_| "table list")?;
+    let mut out = serde_json::Map::new();
+    for row in rows {
+        let (schema, name): (String, String) = (row.get(0), row.get(1));
+        out.insert(format!("{schema}.{name}"), Value::Null);
+    }
+    Ok(Value::Object(out))
+}
+
 /// Canonical row digests of the listed tables (keys like `schema.table`) on an open connection.
-pub(crate) fn table_digests(client: &mut postgres::Client, tables: &Value) -> Result<Value, String> {
+pub(crate) fn table_digests(
+    client: &mut postgres::Client,
+    tables: &Value,
+) -> Result<Value, String> {
     use postgres::fallible_iterator::FallibleIterator;
     use sha2::{Digest, Sha256};
     let mut out = serde_json::Map::new();
@@ -95,14 +133,19 @@ pub(crate) fn table_digests(client: &mut postgres::Client, tables: &Value) -> Re
         );
         let mut hash = Sha256::new();
         let mut count = 0u64;
-        let mut rows = client.query_raw(&query, std::iter::empty::<&str>()).map_err(|_| "row read")?;
+        let mut rows = client
+            .query_raw(&query, std::iter::empty::<&str>())
+            .map_err(|_| "row read")?;
         while let Some(row) = rows.next().map_err(|_| "row read")? {
             let text: String = row.try_get(0).map_err(|_| "row read")?;
             hash.update(text.as_bytes());
             hash.update(b"\n");
             count += 1;
         }
-        out.insert(key.clone(), json!({"rows":count,"sha256":hex::encode(hash.finalize())}));
+        out.insert(
+            key.clone(),
+            json!({"rows":count,"sha256":hex::encode(hash.finalize())}),
+        );
     }
     Ok(Value::Object(out))
 }
@@ -110,17 +153,27 @@ pub(crate) fn table_digests(client: &mut postgres::Client, tables: &Value) -> Re
 /// Row digests of the live Rust database, in the same canonical form the import verified.
 fn current_digests(instance: &Path, pg: &Path, tables: &Value) -> Result<Value, String> {
     let bundle = Bundle::new(pg)?;
-    let layout = Layout::open(&instance.join("database")).map_err(|_| "Cannot open the database folder")?;
+    let layout =
+        Layout::open(&instance.join("database")).map_err(|_| "Cannot open the database folder")?;
     let _lock = cluster::lock(&layout)?;
-    let listen = if cfg!(unix) { Listen::SocketOnly } else { Listen::Loopback(None) };
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
     let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
     let read: Result<Value, String> = (|| {
         let state = cluster::read_state(&layout)?;
-        let endpoint = cluster::Endpoint::from_json(&state["endpoint"], &layout.run).ok_or("endpoint")?;
+        let endpoint =
+            cluster::Endpoint::from_json(&state["endpoint"], &layout.run).ok_or("endpoint")?;
         let password = secrets::existing(&layout, SUPERUSER).map_err(|_| "credential")?;
-        let mut client = endpoint.connect(SUPERUSER, &password, APP_DATABASE).map_err(|_| "connection")?;
+        let mut client = endpoint
+            .connect(SUPERUSER, &password, APP_DATABASE)
+            .map_err(|_| "connection")?;
         client
-            .batch_execute("SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET extra_float_digits = 3")
+            .batch_execute(
+                "SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET extra_float_digits = 3",
+            )
             .map_err(|_| "session")?;
         table_digests(&mut client, tables)
     })();
@@ -147,25 +200,42 @@ fn changed(baseline: &Value, now: &Value) -> Vec<String> {
 pub fn retire(instance: &Path, install: &Path) -> Result<Value, String> {
     let state = crate::import::reconciliation(instance).map_err(|e| e.to_string())?;
     if state["state"] != "active" {
-        return Err(refuse("rollback_not_active", "Only an activated import can be rolled back."));
+        return Err(refuse(
+            "rollback_not_active",
+            "Only an activated import can be rolled back.",
+        ));
     }
     let baseline = state["reconciliation"]["verified"]["importedTables"].clone();
     if !baseline.is_object() {
-        return Err(refuse("rollback_no_baseline", "The import left no verified data record, so writes cannot be ruled out."));
+        return Err(refuse(
+            "rollback_no_baseline",
+            "The import left no verified data record, so writes cannot be ruled out.",
+        ));
     }
     remove_service(install, instance)?;
     if !unregistered(instance)? {
-        return Err(refuse("rollback_service_present", "The Rust service is still registered."));
+        return Err(refuse(
+            "rollback_service_present",
+            "The Rust service is still registered.",
+        ));
     }
     // Hold both locks for the whole check. A running server holds the shared consumer lock.
     let open = |name: &str| {
-        std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(instance.join(name))
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(instance.join(name))
     };
     let service_lock = open("service.lock").map_err(|_| "Cannot open the service lock")?;
     let consumers = open(update_fence::CONSUMERS).map_err(|_| "Cannot open the consumer lock")?;
     for lock in [&service_lock, &consumers] {
         if !portability::file_lock::try_exclusive(lock).map_err(|_| "lock")? {
-            return Err(refuse("rollback_instance_running", "The Rust instance is still running."));
+            return Err(refuse(
+                "rollback_instance_running",
+                "The Rust instance is still running.",
+            ));
         }
     }
     let now = current_digests(instance, &install.join("postgres"), &baseline)?;
@@ -212,11 +282,17 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     receipt["stage"] = json!("releasing");
     let original = receipt["originalDigest"].clone();
     if !original.is_object() {
-        return Err(refuse("release_no_digest", "The receipt has no record of the old data."));
+        return Err(refuse(
+            "release_no_digest",
+            "The receipt has no record of the old data.",
+        ));
     }
     docker::receipt_write(receipt_path, &receipt, false)?;
     let ids = container_ids(&receipt);
-    let db_id = original["databaseContainer"].as_str().ok_or("receipt database")?.to_owned();
+    let db_id = original["databaseContainer"]
+        .as_str()
+        .ok_or("receipt database")?
+        .to_owned();
     // 3. Database alone with restart=no and no network, then compare before anything else changes.
     Docker.output(&["start", &db_id], "start the old database")?;
     let verdict = verify_original(&original, &db_id);
@@ -232,7 +308,10 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
             ("on-failure", Some(n)) if n > 0 => format!("on-failure:{n}"),
             (n, _) => n.to_owned(),
         };
-        Docker.output(&["update", &format!("--restart={spec}"), id_of(c)], "restore a container restart policy")?;
+        Docker.output(
+            &["update", &format!("--restart={spec}"), id_of(c)],
+            "restore a container restart policy",
+        )?;
     }
     let short = &db_id[..12.min(db_id.len())];
     let mut reconnected = BTreeSet::new();
@@ -240,9 +319,19 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
         if id_of(c) != db_id {
             continue;
         }
-        for network in c["networksBefore"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for network in c["networksBefore"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             let mut args = vec!["network".to_owned(), "connect".to_owned()];
-            for alias in c["networkAliases"][network].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            for alias in c["networkAliases"][network]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
                 if alias != short {
                     args.extend(["--alias".to_owned(), alias.to_owned()]);
                 }
@@ -259,8 +348,10 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     }
     receipt["stage"] = json!("released");
     docker::receipt_write(receipt_path, &receipt, false)?;
-    Ok(json!({"released":true,"containers":ids.len(),"networks":reconnected.len(),
-        "dataMatches":true}))
+    Ok(
+        json!({"released":true,"containers":ids.len(),"networks":reconnected.len(),
+        "dataMatches":true}),
+    )
 }
 
 /// Refuses unless the retired mark shows a write-free instance that is neither registered nor running.
@@ -268,15 +359,29 @@ fn require_retired(instance: &Path) -> Result<(), String> {
     let marker = read_json(&instance.join(update_fence::RETIRED))
         .map_err(|_| refuse("release_not_retired", "Retire the Rust instance first."))?;
     if marker["kind"] != "moss-instance-retired" || marker["writes"] != false {
-        return Err(refuse("release_not_retired", "The retired mark does not show a write-free instance."));
+        return Err(refuse(
+            "release_not_retired",
+            "The retired mark does not show a write-free instance.",
+        ));
     }
     if !unregistered(instance)? {
-        return Err(refuse("release_rust_registered", "The Rust service is still registered."));
+        return Err(refuse(
+            "release_rust_registered",
+            "The Rust service is still registered.",
+        ));
     }
-    let consumers = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
-        .open(instance.join(update_fence::CONSUMERS)).map_err(|_| "Cannot open the consumer lock")?;
+    let consumers = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(instance.join(update_fence::CONSUMERS))
+        .map_err(|_| "Cannot open the consumer lock")?;
     if !portability::file_lock::try_exclusive(&consumers).map_err(|_| "lock")? {
-        return Err(refuse("release_rust_running", "The Rust instance is still running."));
+        return Err(refuse(
+            "release_rust_running",
+            "The Rust instance is still running.",
+        ));
     }
     Ok(())
 }
@@ -300,7 +405,10 @@ fn verify_original(original: &Value, db_id: &str) -> Result<(), String> {
         return Err("The old database rows differ from the export.".into());
     }
     for m in original["mounts"].as_array().into_iter().flatten() {
-        let now = docker::mount_digest(m["container"].as_str().unwrap_or(""), m["target"].as_str().unwrap_or(""))?;
+        let now = docker::mount_digest(
+            m["container"].as_str().unwrap_or(""),
+            m["target"].as_str().unwrap_or(""),
+        )?;
         if now != m["digest"] {
             return Err("The old vault files differ from the export.".into());
         }

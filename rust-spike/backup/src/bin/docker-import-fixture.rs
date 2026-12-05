@@ -334,8 +334,7 @@ fn approve(destination: &Path) -> Result<(), String> {
 /// shared-account notices as JSON, so the screen proof can read what the owner's choices became.
 fn settings(destination: &Path, pg: &Path) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
-    let layout =
-        Layout::create(&destination.join("database")).map_err(|_| "destination layout")?;
+    let layout = Layout::create(&destination.join("database")).map_err(|_| "destination layout")?;
     let _lock = cluster::lock(&layout)?;
     let listen = if cfg!(unix) {
         Listen::SocketOnly
@@ -380,10 +379,24 @@ fn import_only(source: &Path, destination: &Path, pg: &Path, repo: &Path) -> Res
     let words = words(source)?;
     let archive = source.join("move.mossbak");
     let mut store = private_store();
-    expect(store.probe().is_ok(), "native key store is available before import")?;
-    let facts = import::preflight(&archive, &words, destination, &plan).map_err(|e| e.to_string())?;
-    let imported = import::stage(&archive, &words, destination, &plan, &facts, &bundle, repo, store.as_mut(), |_, _| Ok(()))
-        .map_err(|e| e.to_string())?;
+    expect(
+        store.probe().is_ok(),
+        "native key store is available before import",
+    )?;
+    let facts =
+        import::preflight(&archive, &words, destination, &plan).map_err(|e| e.to_string())?;
+    let imported = import::stage(
+        &archive,
+        &words,
+        destination,
+        &plan,
+        &facts,
+        &bundle,
+        repo,
+        store.as_mut(),
+        |_, _| Ok(()),
+    )
+    .map_err(|e| e.to_string())?;
     println!("{}", json!({"approvalDigest": imported["approvalDigest"]}));
     Ok(())
 }
@@ -392,7 +405,10 @@ fn import_only(source: &Path, destination: &Path, pg: &Path, repo: &Path) -> Res
 /// the instance through the installed launcher's service (a real systemd unit on Linux).
 fn activate_service(destination: &Path, install: &Path) -> Result<(), String> {
     let value = import::reconciliation(destination).map_err(|e| e.to_string())?;
-    let digest = value["approvalDigest"].as_str().ok_or("approval digest")?.to_owned();
+    let digest = value["approvalDigest"]
+        .as_str()
+        .ok_or("approval digest")?
+        .to_owned();
     import::activate(
         destination,
         &digest,
@@ -405,7 +421,11 @@ fn activate_service(destination: &Path, install: &Path) -> Result<(), String> {
                 .stdin(Stdio::null())
                 .status()
                 .map_err(|_| "launcher")?;
-            if status.success() { Ok(()) } else { Err("service start".into()) }
+            if status.success() {
+                Ok(())
+            } else {
+                Err("service start".into())
+            }
         },
     )
     .map_err(|e| e.to_string())?;
@@ -417,7 +437,11 @@ fn rust_write(destination: &Path, pg: &Path) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
     let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
     let _lock = cluster::lock(&layout)?;
-    let listen = if cfg!(unix) { Listen::SocketOnly } else { Listen::Loopback(None) };
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
     let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
     let wrote = connect(destination).and_then(|mut db| {
         db.batch_execute("UPDATE import_proof.worker_canary SET requests=requests+1")
@@ -435,7 +459,11 @@ fn ledger(destination: &Path, pg: &Path) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
     let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
     let _lock = cluster::lock(&layout)?;
-    let listen = if cfg!(unix) { Listen::SocketOnly } else { Listen::Loopback(None) };
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
     let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
     let read = connect(destination).and_then(|mut db| {
         let one = |db: &mut postgres::Client, sql: &str| -> Result<String, String> {
@@ -853,10 +881,19 @@ fn main() {
         Some("worker") if args.len() == 2 => worker(Path::new(&args[1])),
         Some("approve") if args.len() == 2 => approve(Path::new(&args[1])),
         Some("settings") if args.len() == 3 => settings(Path::new(&args[1]), Path::new(&args[2])),
-        Some("import") if args.len() == 5 => import_only(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
-        Some("activate-service") if args.len() == 3 => activate_service(Path::new(&args[1]), Path::new(&args[2])),
+        Some("import") if args.len() == 5 => import_only(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+        ),
+        Some("activate-service") if args.len() == 3 => {
+            activate_service(Path::new(&args[1]), Path::new(&args[2]))
+        }
         Some("ledger") if args.len() == 3 => ledger(Path::new(&args[1]), Path::new(&args[2])),
-        Some("rust-write") if args.len() == 3 => rust_write(Path::new(&args[1]), Path::new(&args[2])),
+        Some("rust-write") if args.len() == 3 => {
+            rust_write(Path::new(&args[1]), Path::new(&args[2]))
+        }
         Some("prove") if args.len() == 5 => prove(
             Path::new(&args[1]),
             Path::new(&args[2]),

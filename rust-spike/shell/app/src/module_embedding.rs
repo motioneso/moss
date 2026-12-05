@@ -13,8 +13,8 @@ use axum::{
     Extension, Json, Router,
 };
 use moss_module_host::ai::{
-    valid_endpoint_url, EmbeddingActivity, EmbeddingCall, EmbeddingEndpoint, EmbeddingStore, OnDeviceEmbedder,
-    DEFAULT_EMBEDDING_MODEL, NOT_SET_UP,
+    valid_endpoint_url, EmbeddingActivity, EmbeddingCall, EmbeddingEndpoint, EmbeddingStore,
+    OnDeviceEmbedder, DEFAULT_EMBEDDING_MODEL, NOT_SET_UP,
 };
 use moss_on_device::{OnDevice, Status};
 use moss_platform_contracts::Actor;
@@ -69,13 +69,22 @@ pub struct EmbeddingConfig {
 }
 
 impl EmbeddingConfig {
-    pub fn new(database: Database, connector_key: &str, data: &Path, server_endpoint: bool) -> Result<Self> {
+    pub fn new(
+        database: Database,
+        connector_key: &str,
+        data: &Path,
+        server_endpoint: bool,
+    ) -> Result<Self> {
         Ok(Self {
             device: shared_device(data),
             server_endpoint,
             database,
             cipher: SecretCipher::connectors(
-                &[("JARVIS_CONNECTOR_SECRET_KEY".into(), connector_key.to_owned())].into(),
+                &[(
+                    "JARVIS_CONNECTOR_SECRET_KEY".into(),
+                    connector_key.to_owned(),
+                )]
+                .into(),
             )
             .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?,
             file: data.join(CREDENTIAL_FILE),
@@ -88,7 +97,9 @@ impl EmbeddingConfig {
     }
 
     async fn read(&self, access: &AccessContext) -> Result<Stored> {
-        let cx = DataContext::open(&self.database, access).await.map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+        let cx = DataContext::open(&self.database, access)
+            .await
+            .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
         let rows = cx
             .db()
             .query(
@@ -96,7 +107,9 @@ impl EmbeddingConfig {
                 &[&vec![PROVIDER, MODEL, URL, VERSION]],
             )
             .await?;
-        cx.commit().await.map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+        cx.commit()
+            .await
+            .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
         let mut stored = Stored::default();
         for row in rows {
             let value = row.get::<_, Value>(1).as_str().map(str::to_owned);
@@ -175,8 +188,9 @@ impl EmbeddingStore for SettingsEmbeddings {
             .read(&AccessContext::new(actor.user_id(), "module-embedding"))
             .await
             .map_err(|_| anyhow::anyhow!(NOT_SET_UP))?;
-        Ok(uses_device(&stored, self.fallback.is_some())
-            .then(|| Arc::new(DeviceEmbedder(self.settings.device.clone())) as Arc<dyn OnDeviceEmbedder>))
+        Ok(uses_device(&stored, self.fallback.is_some()).then(|| {
+            Arc::new(DeviceEmbedder(self.settings.device.clone())) as Arc<dyn OnDeviceEmbedder>
+        }))
     }
 
     async fn for_actor(&self, actor: Actor) -> Result<EmbeddingEndpoint> {
@@ -252,7 +266,12 @@ fn say(status: StatusCode, message: &str) -> Response {
 }
 
 async fn require_admin(settings: &EmbeddingConfig, access: &AccessContext) -> Result<(), Response> {
-    let refuse = || say(StatusCode::FORBIDDEN, "Only the instance owner can set up embeddings");
+    let refuse = || {
+        say(
+            StatusCode::FORBIDDEN,
+            "Only the instance owner can set up embeddings",
+        )
+    };
     let cx = DataContext::open(&settings.database, access)
         .await
         .map_err(|_| refuse())?;
@@ -272,10 +291,7 @@ async fn require_admin(settings: &EmbeddingConfig, access: &AccessContext) -> Re
 
 pub fn routes(settings: Arc<EmbeddingConfig>) -> Router {
     Router::new()
-        .route(
-            "/api/m/memory/embedding",
-            get(show).put(save),
-        )
+        .route("/api/m/memory/embedding", get(show).put(save))
         .route("/api/m/memory/embedding/download", post(download))
         .with_state(settings)
 }
@@ -288,7 +304,10 @@ async fn show(
         return refused;
     }
     let Ok(stored) = settings.read(&access).await else {
-        return say(StatusCode::SERVICE_UNAVAILABLE, "Embedding settings are unavailable");
+        return say(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Embedding settings are unavailable",
+        );
     };
     let set = stored.provider.as_deref() == Some(ENDPOINT) && stored.url.is_some();
     let device = uses_device(&stored, settings.has_server_endpoint());
@@ -328,7 +347,11 @@ struct Save {
 fn device_status(device: &OnDevice) -> Value {
     match device.status() {
         Status::NotDownloaded => json!({"state": "notDownloaded"}),
-        Status::Downloading { done, total, waiting } => json!({
+        Status::Downloading {
+            done,
+            total,
+            waiting,
+        } => json!({
             "state": "downloading",
             "percent": if total == 0 { 0 } else { done.saturating_mul(100) / total },
             "waiting": waiting,
@@ -367,11 +390,17 @@ async fn save(
     }
     let url = plain(&input.url, 2048);
     if input.on_device && input.url.as_deref().is_some_and(|u| !u.trim().is_empty()) {
-        return say(StatusCode::BAD_REQUEST, "Choose either this device or an address, not both");
+        return say(
+            StatusCode::BAD_REQUEST,
+            "Choose either this device or an address, not both",
+        );
     }
     if let Some(url) = &url {
         if !valid_endpoint_url(url) {
-            return say(StatusCode::BAD_REQUEST, "Enter a web address that starts with http or https");
+            return say(
+                StatusCode::BAD_REQUEST,
+                "Enter a web address that starts with http or https",
+            );
         }
         if !input.confirm_off_device {
             return say(
@@ -380,14 +409,24 @@ async fn save(
             );
         }
     } else if input.url.as_deref().is_some_and(|u| !u.trim().is_empty()) {
-        return say(StatusCode::BAD_REQUEST, "Enter a web address that starts with http or https");
+        return say(
+            StatusCode::BAD_REQUEST,
+            "Enter a web address that starts with http or https",
+        );
     }
     let model = plain(&input.model, 200);
     let version = plain(&input.version, 64);
     if (input.model.as_deref().is_some_and(|m| !m.trim().is_empty()) && model.is_none())
-        || (input.version.as_deref().is_some_and(|m| !m.trim().is_empty()) && version.is_none())
+        || (input
+            .version
+            .as_deref()
+            .is_some_and(|m| !m.trim().is_empty())
+            && version.is_none())
     {
-        return say(StatusCode::BAD_REQUEST, "The model name or version is not valid");
+        return say(
+            StatusCode::BAD_REQUEST,
+            "The model name or version is not valid",
+        );
     }
     let key = input.api_key.as_deref().map(str::trim);
     if key.is_some_and(|k| k.len() > 4096 || k.chars().any(char::is_control)) {
@@ -395,7 +434,10 @@ async fn save(
     }
     if let Some(new) = &url {
         let Ok(saved) = settings.read(&access).await else {
-            return say(StatusCode::SERVICE_UNAVAILABLE, "Embedding settings are unavailable");
+            return say(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Embedding settings are unavailable",
+            );
         };
         if key.is_none() && settings.file.is_file() && saved.url.as_ref() != Some(new) {
             return say(
@@ -429,23 +471,27 @@ async fn save(
         for (key, value) in values {
             let key: &str = key;
             match value {
-                Some(value) => cx
-                    .db()
-                    .execute(
-                        "INSERT INTO app.instance_settings (key, value, updated_by_user_id) \
+                Some(value) => {
+                    cx.db()
+                        .execute(
+                            "INSERT INTO app.instance_settings (key, value, updated_by_user_id) \
                          VALUES ($1, to_jsonb($2::text), $3) \
                          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, \
                            updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()",
-                        &[&key, &value, &access.actor_user_id()],
-                    )
-                    .await?,
-                None => cx
-                    .db()
-                    .execute("DELETE FROM app.instance_settings WHERE key = $1", &[&key])
-                    .await?,
+                            &[&key, &value, &access.actor_user_id()],
+                        )
+                        .await?
+                }
+                None => {
+                    cx.db()
+                        .execute("DELETE FROM app.instance_settings WHERE key = $1", &[&key])
+                        .await?
+                }
             };
         }
-        cx.commit().await.map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+        cx.commit()
+            .await
+            .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
         Ok(())
     }
     .await;
@@ -454,6 +500,9 @@ async fn save(
     }
     match result {
         Ok(()) => show(State(settings), Extension(access)).await,
-        Err(_) => say(StatusCode::SERVICE_UNAVAILABLE, "The embedding settings could not be saved"),
+        Err(_) => say(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The embedding settings could not be saved",
+        ),
     }
 }

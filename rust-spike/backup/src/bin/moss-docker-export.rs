@@ -59,7 +59,11 @@ fn run() -> Result<Value, String> {
             match pair[0].as_str() {
                 "--instance" => instance = Some(pair[1].as_str()),
                 "--install" => install = Some(pair[1].as_str()),
-                _ => return Err("usage: moss-docker-export retire-instance --instance F --install I".into()),
+                _ => {
+                    return Err(
+                        "usage: moss-docker-export retire-instance --instance F --install I".into(),
+                    )
+                }
             }
         }
         return moss_backup::rollback::retire(

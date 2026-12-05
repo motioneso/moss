@@ -485,7 +485,10 @@ pub fn export(
             if m["disposition"] == "reconstructed" {
                 continue;
             }
-            let container = inventory.iter().find(|i| i["exportName"] == m["container"]).unwrap();
+            let container = inventory
+                .iter()
+                .find(|i| i["exportName"] == m["container"])
+                .unwrap();
             let target = text(m, "target")?;
             mount_digests.push(json!({"container":id(container),"target":target,"digest":mount_digest(id(container), target)?}));
         }
@@ -525,31 +528,43 @@ fn stream_entry<W: Write>(
 /// `docker cp`, which works on stopped containers.
 pub(crate) fn mount_digest(container: &str, target: &str) -> Result<Value, String> {
     use sha2::{Digest, Sha256};
-    Docker.stream(&["cp", &format!("{container}:{target}"), "-"], "read a source mount", |input| {
-        let mut tar = tar::Archive::new(input);
-        let mut files = std::collections::BTreeMap::new();
-        for entry in tar.entries().map_err(|_| "Cannot read the source mount archive")? {
-            let mut entry = entry.map_err(|_| "Cannot read a source mount entry")?;
-            if !entry.header().entry_type().is_file() {
-                continue;
+    Docker.stream(
+        &["cp", &format!("{container}:{target}"), "-"],
+        "read a source mount",
+        |input| {
+            let mut tar = tar::Archive::new(input);
+            let mut files = std::collections::BTreeMap::new();
+            for entry in tar
+                .entries()
+                .map_err(|_| "Cannot read the source mount archive")?
+            {
+                let mut entry = entry.map_err(|_| "Cannot read a source mount entry")?;
+                if !entry.header().entry_type().is_file() {
+                    continue;
+                }
+                let path = entry.path().map_err(|_| "A source path is not portable")?;
+                let name = path
+                    .to_str()
+                    .ok_or("A source path is not UTF-8")?
+                    .to_owned();
+                let (_, relative) = name.split_once('/').unwrap_or((&name, ""));
+                let relative = relative.to_owned();
+                let (_, sha) = archive::copy_hashed(&mut entry, &mut io::sink())
+                    .map_err(|_| "Cannot read a source file")?;
+                files.insert(relative, sha);
             }
-            let path = entry.path().map_err(|_| "A source path is not portable")?;
-            let name = path.to_str().ok_or("A source path is not UTF-8")?.to_owned();
-            let (_, relative) = name.split_once('/').unwrap_or((&name, ""));
-            let relative = relative.to_owned();
-            let (_, sha) = archive::copy_hashed(&mut entry, &mut io::sink()).map_err(|_| "Cannot read a source file")?;
-            files.insert(relative, sha);
-        }
-        io::copy(tar.into_inner(), &mut io::sink()).map_err(|_| "Cannot finish reading the source mount")?;
-        let mut hash = Sha256::new();
-        for (name, sha) in &files {
-            hash.update(name.as_bytes());
-            hash.update([0]);
-            hash.update(sha.as_bytes());
-            hash.update(b"\n");
-        }
-        Ok(json!({"files":files.len(),"sha256":hex::encode(hash.finalize())}))
-    })
+            io::copy(tar.into_inner(), &mut io::sink())
+                .map_err(|_| "Cannot finish reading the source mount")?;
+            let mut hash = Sha256::new();
+            for (name, sha) in &files {
+                hash.update(name.as_bytes());
+                hash.update([0]);
+                hash.update(sha.as_bytes());
+                hash.update(b"\n");
+            }
+            Ok(json!({"files":files.len(),"sha256":hex::encode(hash.finalize())}))
+        },
+    )
 }
 
 fn capture_mount<W: Write>(
