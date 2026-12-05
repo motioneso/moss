@@ -219,6 +219,7 @@ def controls(vm):
     rc, line, err = last(vm, "prepare", "a", "--bin", BIN + "moss-docker-export-share-original", check=False)
     expect(rc == 0, f"control share-original: prepare shares the original volumes: {line[:120]}")
     rc, line, err = last(vm, "accept", "a", "--bin", BIN + "moss-docker-export-share-original", check=False)
+    say(f"  share-original accept: rc={rc} {line[:200]} {err[-300:]}")
     vm.guest("reset-recovery", "a")
     expect(vm.guest("digest").stdout.decode().strip() != saved, "control share-original: the original data changed (the independent digest differs)")
 
