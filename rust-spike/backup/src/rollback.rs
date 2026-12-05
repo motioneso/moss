@@ -201,7 +201,10 @@ pub(crate) fn stop_and_lock(
     instance: &Path,
     install: &Path,
 ) -> Result<[std::fs::File; 2], String> {
-    remove_service(install, instance)?;
+    // A refused earlier attempt already removed the service; removing it twice must not fail.
+    if !unregistered(instance)? {
+        remove_service(install, instance)?;
+    }
     if !unregistered(instance)? {
         return Err(refuse(
             "rollback_service_present",
