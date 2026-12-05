@@ -365,7 +365,7 @@ pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<
     moss_backup::docker::check_fence(receipt)?;
     let plan = moss_backup::takeover::plan(receipt)?;
     // Only a free port can be taken. Anything still listening there is a second server.
-    std::net::TcpListener::bind(([0, 0, 0, 0], plan.port))
+    std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, plan.port))
         .map_err(|_| "Something is still listening on the old port; stop it before moving".to_owned())?;
     let tls = destination.join("tls");
     let old = destination.join("tls.previous");
