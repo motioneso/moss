@@ -86,8 +86,10 @@ def build_checklist(root=ROOT, classification=None, server_kinds=None, dispositi
             Row('phone-sharing', 'access', 'A second machine reaches the app once sharing is on')]
     for mid in sorted(mods):
         if mid in ported or mods[mid].get('lifecycle', {}).get('required'):
+            # Web research writes nothing, so its second row is a read of one stable public page.
+            second = f'{mid}: one read of a stable public page (read-only)' if mid == 'web' else f'{mid}: one write'
             rows += [Row(f'module:{mid}:read', 'modules', f'{mid}: one read'),
-                     Row(f'module:{mid}:write', 'modules', f'{mid}: one write')]
+                     Row(f'module:{mid}:write', 'modules', second)]
     kinds = {}
     for mid, m in mods.items():
         for key in m.get('jobs', {}):
@@ -329,6 +331,79 @@ def run_module(client, rows, mid):
             write.set(PASS if s in (200, 201, 202) else FAIL, '' if s in (200, 201, 202) else f'HTTP {s}')
 
 
+# Part 6n. Three rows need setup only the guest can do: a notes folder inside the account's
+# notes root, a mail account on the GreenMail test server, and a public page to read. Each row
+# stays incomplete when no setup was given, and fails when the setup was given and the product
+# does not honour it.
+WEB_PAGE = 'https://example.com/'
+WEB_PHRASE = 'Example Domain'
+MAIL_PROVIDER = 'imap-proton'
+
+
+def run_notes_write(client, row, folder):
+    """Point the notes source at a test folder, then read the saved choice back."""
+    if not folder:
+        return row.set(INCOMPLETE, 'no test notes folder was set up')
+    s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': folder})
+    if s != 200:
+        return row.set(FAIL, f'saving the notes folder returned HTTP {s}: {_reason(out)}')
+    s, back = client.call('GET', '/api/m/notes/notes-source')
+    got = back.get('path') if isinstance(back, dict) else None
+    if s != 200 or got != folder:
+        return row.set(FAIL, f'the notes folder was accepted but read back as {got!r} (HTTP {s})')
+    row.set(PASS)
+
+
+def run_mail_write(client, row, mail):
+    """Add a mail account by login, then find it in the account list with no password in it."""
+    if not mail:
+        return row.set(INCOMPLETE, 'no mail test account was set up')
+    login = {'providerId': MAIL_PROVIDER, 'username': mail['username'], 'password': mail['password']}
+    s, out = client.call('POST', '/api/m/connectors/imap/connect', login)
+    if s != 201:
+        return row.set(FAIL, f'adding the mail account returned HTTP {s}: {_reason(out)}')
+    made = (out.get('account') or {}).get('id') if isinstance(out, dict) else None
+    s, back = client.call('GET', '/api/m/connectors/accounts')
+    if s != 200 or not isinstance(back, dict):
+        return row.set(FAIL, f'listing accounts returned HTTP {s}')
+    if mail['password'] in json.dumps(back) or mail['password'] in json.dumps(out):
+        return row.set(FAIL, 'the mail password came back in an answer')
+    found = [a for a in back.get('accounts', []) if a.get('id') == made]
+    if not made or not found:
+        return row.set(FAIL, 'the account was accepted but the account list does not show it')
+    if found[0].get('providerId') != MAIL_PROVIDER or found[0].get('status') != 'active' or not found[0].get('hasSecret'):
+        return row.set(FAIL, 'the listed account is not an active mail account with a saved login')
+    row.set(PASS)
+
+
+def run_web_read(client, row, url=WEB_PAGE, phrase=WEB_PHRASE):
+    """A read-only row. The page text must hold a known phrase, because a refused page is still HTTP 200."""
+    s, out = client.call('POST', '/api/m/web/read', {'urls': [url]}, timeout=90)
+    if s != 200 or not isinstance(out, dict):
+        return row.set(FAIL, f'reading the page returned HTTP {s}: {_reason(out)}')
+    skipped = [d for d in out.get('trace', {}).get('documents', []) if d.get('status') == 'skipped']
+    if skipped:
+        return row.set(FAIL, f"the page was not read: {skipped[0].get('reason')}")
+    if phrase not in json.dumps(out.get('documents', [])):
+        return row.set(FAIL, 'the page came back without its known text')
+    row.set(PASS)
+
+
+def run_setup_writes(client, rows, setup):
+    """Runs the three rows. `setup` has optional notes_dir, mail {username, password}, web_url."""
+    by = {r.id: r for r in rows}
+    steps = (('module:notes:write', lambda r: run_notes_write(client, r, setup.get('notes_dir'))),
+             ('module:connectors:write', lambda r: run_mail_write(client, r, setup.get('mail'))),
+             ('module:web:write', lambda r: run_web_read(client, r, setup.get('web_url') or WEB_PAGE)))
+    for rid, step in steps:
+        if rid not in by:
+            continue
+        try:
+            step(by[rid])
+        except Exception as e:
+            by[rid].set(FAIL, f'check crashed: {e}')
+
+
 def run_today(client, row):
     """Sample Today carries a made-up greeting. Real Today must show a task planted here."""
     marker = 'parity-' + secrets.token_hex(4)
@@ -357,7 +432,7 @@ def run_jobs(rows):
             r.set(INCOMPLETE, 'the product has no way to enqueue or watch this kind from outside yet')
 
 
-def run_all(origin, ca_file, acct, rows=None, installed=None):
+def run_all(origin, ca_file, acct, rows=None, installed=None, setup=None):
     rows = rows or build_checklist()
     by = {r.id: r for r in rows}
     c = Client(origin, ca_file)
@@ -385,6 +460,8 @@ def run_all(origin, ca_file, acct, rows=None, installed=None):
             for r in rows:
                 if r.id.startswith(f'module:{mid}:') and r.status != FAIL:
                     r.set(FAIL, f'check crashed: {e}')
+    if setup:
+        run_setup_writes(c, rows, setup)
     try:
         run_today(c, by['today-real'])
     except Exception as e:
