@@ -360,6 +360,11 @@ pub fn set_module_secrets(secrets: ModuleSecrets) {
     let _ = MODULE_SECRETS.set(secrets);
 }
 
+/// The AI secret that opens carried credential envelopes, if the install holds one.
+pub fn ai_secret() -> Option<String> {
+    MODULE_SECRETS.get().and_then(|s| s.ai_key.clone())
+}
+
 pub fn read_settings(path: &Path) -> Result<Settings> {
     let mut settings: Settings = serde_json::from_slice(
         &moss_network::config::private_read(path).map_err(anyhow::Error::msg)?,

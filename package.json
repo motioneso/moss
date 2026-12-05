@@ -6,6 +6,8 @@
   "type": "module",
   "packageManager": "pnpm@10.6.2",
   "scripts": {
+    "test:rust-phase8-address-takeover": "python3 rust-spike/backup/tools/phase8_address_takeover.py",
+    "test:rust-phase8-worker-swap": "bash rust-spike/shell/tools/phase8-worker-gate.sh",
     "test:rust-phase7-update-rollback": "python3 rust-spike/update-switch/tools/phase7_update_rollback.py",
     "test:rust-phase7-linux-packages": "python3 rust-spike/shell/linux-packages/phase7_linux_packages.py",
     "test:rust-phase7-app-screens": "python3 rust-spike/update-switch/tools/phase7_app_screens.py",

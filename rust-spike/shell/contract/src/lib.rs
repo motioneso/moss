@@ -14,6 +14,10 @@ pub struct Account {
     /// True for an instance admin. Screens use it to word hints for admins and members.
     #[serde(default)]
     pub is_admin: bool,
+    /// The signed-in user's id. The chat draft is stored under it so a draft typed on the
+    /// old web app still shows after the server moves.
+    #[serde(default)]
+    pub owner_id: String,
 }
 
 /// One entry in the main navigation.

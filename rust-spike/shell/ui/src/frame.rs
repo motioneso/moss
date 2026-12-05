@@ -605,6 +605,7 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                     </main>
                     <ChatDrawer
                         assistant_name=shell.assistant_name.clone()
+                        owner_id=shell.account.owner_id.clone()
                         open=chat_open
                         docked=dock_chat
                         expanded=expanded

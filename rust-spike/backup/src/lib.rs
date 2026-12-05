@@ -17,6 +17,7 @@ pub mod restore;
 pub mod retention;
 pub mod rollback;
 pub mod settings;
+pub mod takeover;
 
 use std::path::{Path, PathBuf};
 

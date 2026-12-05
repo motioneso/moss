@@ -258,10 +258,13 @@ function importResultScreen(s) {
   return children;
 }
 
-function importDoneScreen() {
+function importDoneScreen(s) {
   return [
     heading("This Moss is active"),
     muted("Your Docker Moss has moved. Sign in with your existing Moss account."),
+    ...(s.sharingReminder
+      ? [muted("Phones and other computers can reach Moss again once you turn on Sharing in Moss settings.")]
+      : []),
     el(
       "div",
       { class: "connect-actions" },
