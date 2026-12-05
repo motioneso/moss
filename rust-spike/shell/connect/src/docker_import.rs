@@ -308,19 +308,23 @@ impl Flow {
             &self.destination,
             digest,
             true,
-            |fence| {
-                moss_backup::docker::check_fence(fence)?;
-                take_over(&self.destination, &self.install, fence)
-            },
+            |fence| take_over(&self.destination, &self.install, fence),
             start,
         ) {
             Ok(result) => {
                 json!({"screen": "docker-import-done",
                     "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy()),
-                    "started": result["started"]})
+                    "started": result["started"],
+                    "sharingReminder": self.was_shared()})
             }
             Err(error) => self.problem_on_result(error),
         }
+    }
+
+    /// True when the old Docker port was open to other devices. Sharing stays off after the
+    /// move, so the done screen tells the owner to turn it on.
+    fn was_shared(&self) -> bool {
+        self.destination.join(TAKEOVER_NOTE).is_file()
     }
 
     pub fn reconciliation(&self) -> Value {
@@ -364,8 +368,18 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
 pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<(), String> {
     moss_backup::docker::check_fence(receipt)?;
     let plan = moss_backup::takeover::plan(receipt)?;
-    apply_takeover(destination, install, plan)
+    let shared = plan.was_shared;
+    apply_takeover(destination, install, plan)?;
+    // The done screen reads this note; it holds no address or secret.
+    if shared {
+        std::fs::write(destination.join(TAKEOVER_NOTE), "old port was open to other devices\n")
+            .map_err(|_| "cannot record the sharing reminder".to_owned())?;
+    }
+    Ok(())
 }
+
+/// Present only when the old Docker port was open to other devices.
+const TAKEOVER_NOTE: &str = "takeover-was-shared";
 
 /// Writes the new address once the fence is proven. A failure leaves the old files in place.
 fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeover::Plan) -> Result<(), String> {
