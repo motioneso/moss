@@ -190,6 +190,33 @@ fn run(
         .args(modules)
         .env(crate::module_install::INSTALL_URL_VARIABLE, url)
         .stdin(Stdio::null());
+    collect(command)
+}
+
+/// Installs a reviewed cached module through the same one-shot child, with no registry.
+pub(crate) fn run_bundled(
+    instance: &Path,
+    operation: &str,
+    module: &str,
+    actor: &str,
+) -> Result<String, String> {
+    let url = elevated_url(instance).map_err(str::to_owned)?;
+    let exe = std::env::current_exe().map_err(|_| "Cannot find the installer".to_owned())?;
+    let mut command = Command::new(exe);
+    command
+        .arg("install-module")
+        .arg("--bundled")
+        .arg("--instance")
+        .arg(instance)
+        .args(["--actor", actor])
+        .args(["--operation", operation])
+        .arg(module)
+        .env(crate::module_install::INSTALL_URL_VARIABLE, url)
+        .stdin(Stdio::null());
+    collect(command)
+}
+
+fn collect(mut command: Command) -> Result<String, String> {
     let output = command
         .output()
         .map_err(|_| "Cannot start the installer".to_owned())?;

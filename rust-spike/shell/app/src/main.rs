@@ -39,6 +39,7 @@ mod integrations;
 mod module_admin;
 mod module_ai;
 mod module_bootstrap;
+mod module_bundled;
 mod module_catalog_view;
 mod module_embedding;
 mod module_install;

@@ -13,6 +13,11 @@ mod compiled {
     include!(concat!(env!("OUT_DIR"), "/compiled_bundle.rs"));
 }
 
+/// The release-compiled bundle. Empty on developer builds.
+pub(crate) fn release() -> moss_module_host::bundle::Bundle<'static> {
+    compiled::release()
+}
+
 pub fn has_bundle() -> bool {
     !compiled::release().packages.is_empty()
 }
