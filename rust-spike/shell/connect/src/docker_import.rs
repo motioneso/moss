@@ -390,8 +390,8 @@ fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeove
     let current = Config::read(&file)?;
     let tls = destination.join("tls");
     let old = destination.join("tls.previous");
-    let _ = std::fs::remove_dir_all(&old);
     if tls.exists() {
+        let _ = std::fs::remove_dir_all(&old);
         std::fs::rename(&tls, &old).map_err(|_| "cannot replace old identity")?;
     }
     let command = moss_launcher::runtime::command(install, "openssl");

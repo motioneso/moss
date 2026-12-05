@@ -83,7 +83,7 @@ pub(crate) async fn deliver(secret: &str, public_key: &str, sealed_key: &Value, 
         .and_then(|v| v.get("privateKey").and_then(Value::as_str).map(str::to_string))
         .ok_or_else(|| ApiError::http(503, "The push signing key could not be opened"))?;
     let vapid = moss_push::Vapid { public_key: public_key.to_string(), private_key };
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(15)).build().map_err(|e| ApiError::Internal(e.to_string()))?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let message = json!({"title": "Moss", "body": "Test notification", "url": "/"}).to_string();
     let (mut sent, mut skipped) = (0u32, 0u32);
@@ -113,7 +113,7 @@ pub(crate) async fn deliver(secret: &str, public_key: &str, sealed_key: &Value, 
                 skipped += 1;
             }
             Err(e) => {
-                eprintln!("push could not be delivered: {e}");
+                eprintln!("push could not be delivered: {}", e.without_url());
                 skipped += 1;
             }
         }
