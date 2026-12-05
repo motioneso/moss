@@ -68,3 +68,20 @@ Sharing probe from B: refused while off, answered (page plus a real sign-in) aft
 turns sharing on through the server, refused after it is turned off. Exit 0 both pass, 1 any
 fail. The negative flags must exit 1: `wrong-words` fails restore, `sharing-off` fails the probe.
 Not covered: the packaged app window itself (the screen runs from `restore-dev`), Fedora, Windows, Mac.
+
+## Install the bundled optional modules (part 6f)
+
+`phase8_install_bundled_linux.py` runs one scenario on a fresh instance of the real package, with the
+outbound network blocked after install and a failed outbound request recorded. The owner installs
+finance, meals, meetings, news, sports and wellness through the real install screen
+(`install-bundled-browser.mjs`), then each module's read and write probe runs with read-back.
+
+```
+python3 -I rust-spike/cutover/parity/phase8_install_bundled_linux.py --vm USER@HOST [--port N] \
+  --package DEB --fixture BIN --out DIR --scenario clean|tamper|history \
+  [--digest SHA256 --tampered-module ID] [--registry-folder DIR --registry-id ID --registry-root-key KEY]
+```
+
+`tamper` changes one cached package first and expects that module to be refused while the other five
+install. `history` adds, confirms, refreshes and removes a registry first and expects every module to be
+refused. Exit 0 pass, 1 fail, 3 incomplete.
