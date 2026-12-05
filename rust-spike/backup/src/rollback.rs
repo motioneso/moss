@@ -406,7 +406,7 @@ fn id_of(c: &Value) -> &str {
     c["id"].as_str().unwrap_or("")
 }
 
-fn verify_original(original: &Value, db_id: &str) -> Result<(), String> {
+pub(crate) fn verify_original(original: &Value, db_id: &str) -> Result<(), String> {
     let database = original["database"].as_str().ok_or("receipt database")?;
     // The database may need a moment to accept connections after `docker start`.
     let mut now = Err(String::new());

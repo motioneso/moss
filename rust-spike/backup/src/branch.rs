@@ -336,7 +336,7 @@ fn cross_check(
 }
 
 /// Starts the Rust database alone and runs `work` on it, then stops it.
-fn with_database<T>(
+pub(crate) fn with_database<T>(
     instance: &Path,
     install: &Path,
     work: impl FnOnce(&mut postgres::Client, &Bundle) -> Result<T, String>,
