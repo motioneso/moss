@@ -372,6 +372,8 @@ pub(super) fn restore(
         .map_err(|_| Error::Database("imported data record"))?;
     report["importedTables"] = crate::rollback::table_digests(&mut client, &every_table)
         .map_err(|_| Error::Database("imported data record"))?;
+    crate::branch::record_baseline(&mut client)
+        .map_err(|_| Error::Database("imported row record"))?;
     for role in bundled_db::RUNTIME_ROLES.into_iter().chain([SUPERUSER]) {
         let secret = secrets::existing(&cluster.layout, role)
             .map_err(|_| Error::Database("native role credential"))?;

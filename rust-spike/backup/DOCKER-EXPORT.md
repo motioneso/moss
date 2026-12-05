@@ -172,12 +172,40 @@ row digests and vault file digests with the `originalDigest` in the receipt side
 refuses with `release_data_changed` and the old side stays stopped. Only then does it restore restart
 policies, reconnect networks (aliases come from `networkAliases`) and start the old app and worker.
 
-Not covered: a rollback after Rust took writes, and tables the import baseline does not list.
+Not covered: restarting the old app after Rust took writes (part 4b) and converting Rust writes back (part 4c).
 
 Proof, in a task-owned VM, with one cut protection per control:
 
 ```bash
 python3 rust-spike/backup/tools/phase8_rollback_before_writes.py --vm <vm-folder>
+```
+
+## Rollback after Rust took writes (phase 8, part 4a)
+
+```bash
+moss-docker-export freeze-instance --instance <rust-instance-folder> --install <install-folder>
+moss-docker-export verify-branch --instance <rust-instance-folder> --install <install-folder>
+```
+
+The import stores one hash per imported row in `moss_rollback.baseline_rows` inside the Rust database.
+`freeze-instance` removes the service, takes the exclusive locks, lists every record added, changed or
+removed since the import (per module and table, by record ID), and refuses with `rollback_no_writes`
+when there are none (use `retire-instance`) or `rollback_list_mismatch` when the list disagrees with
+the import's table digests. It then takes a backup, restores it into a scratch cluster, checks that the
+copy shows the same list (`rollback_branch_differs` otherwise), pins the backup, sets the database
+read-only and writes `rollback-branch.json` and an `instance-retired` marker with `writes: true`.
+Side-effect receipts live in the pinned backup's database. Printed output holds counts only. The record
+IDs stay in `rollback-branch.json` and appear in the import report under `rollbackBranch`, which the
+launcher's import screen renders.
+
+`verify-branch` restores the pinned backup on its own and checks it shows the recorded list. After a
+freeze every start path refuses, and a direct write to the database is refused as read-only.
+`release-fence` refuses with `release_rust_wrote` for such an instance.
+
+Proof, in a task-owned VM, with one cut protection per control:
+
+```bash
+python3 rust-spike/backup/tools/phase8_rollback_after_writes.py --vm <vm-folder>
 ```
 
 Image cleanup: keep the old images and volumes. Images need a tag in `~/.config/docker-image-prune/keep`

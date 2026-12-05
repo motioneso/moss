@@ -172,6 +172,44 @@ function importingScreen() {
   ];
 }
 
+// Records Rust wrote after the move. The old app will not have them. Counts per module, then the
+// record IDs per table. Row content is never shown.
+function rollbackList(branch) {
+  const list = branch.list || {};
+  const total = list.total || {};
+  const box = el(
+    "section",
+    { class: "connect-report", "data-rollback-list": "true" },
+    el(
+      "p",
+      { role: "status" },
+      `Rolled back after writes. Kept as a separate copy (backup ${branch.backup?.id ?? "—"}). The old app will not have ${total.added ?? 0} new, ${total.changed ?? 0} changed and ${total.removed ?? 0} removed records.`
+    )
+  );
+  for (const module of list.modules || []) {
+    const part = el(
+      "details",
+      {},
+      el(
+        "summary",
+        {},
+        `${module.module}: ${module.added} new, ${module.changed} changed, ${module.removed} removed`
+      )
+    );
+    for (const [table, kinds] of Object.entries(module.tables || {})) {
+      for (const [label, ids] of [
+        ["New", kinds.added],
+        ["Changed", kinds.changed],
+        ["Removed", kinds.removed]
+      ]) {
+        if (ids && ids.length) part.append(el("p", {}, `${table} ${label.toLowerCase()}: ${ids.join(", ")}`));
+      }
+    }
+    box.append(part);
+  }
+  return box;
+}
+
 function importResultScreen(s) {
   const report = s.reconciliation || {};
   const verified = report.verified || {};
@@ -207,6 +245,7 @@ function importResultScreen(s) {
         `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nInactive: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
       )
     );
+    if (s.rollbackBranch) children.push(rollbackList(s.rollbackBranch));
   }
   children.push(
     el(

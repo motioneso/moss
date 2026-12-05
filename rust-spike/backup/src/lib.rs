@@ -2,6 +2,7 @@
 //! drill that proves a backup opens and restores before it counts as verified.
 
 pub mod archive;
+pub mod branch;
 pub mod capture;
 pub mod docker;
 pub mod drill;
