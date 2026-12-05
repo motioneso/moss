@@ -191,7 +191,7 @@ def _uuid():
 OPTIONAL = ('finance', 'meals', 'meetings', 'news', 'sports', 'wellness')
 PROBES = {
     'finance': {'write': ('POST', '/finance/manual/accounts',
-                          lambda m: {'operationId': _uuid(), 'name': m, 'accountType': 'checking', 'openingBalanceCents': 0}),
+                          lambda m: {'operationId': _uuid(), 'name': m, 'accountType': 'checking', 'openingBalanceCents': 0, 'isoCurrency': 'USD'}),
                 'back': ('GET', '/finance/accounts', None), 'read': ('GET', '/finance/accounts', None)},
     'meals': {'write': ('POST', '/meals/screen/tool',
                         lambda m: {'tool': 'meals.household.save', 'parameters': {'name': m}}),
@@ -199,15 +199,15 @@ PROBES = {
               'read': ('POST', '/meals/screen/tool', lambda m: {'tool': 'meals.kitchen.get', 'parameters': {}})},
     'meetings': {'write': ('POST', '/records', lambda m: {'requestKey': _uuid(), 'title': m}),
                  'back': ('GET', '/records', None), 'read': ('GET', '/records', None)},
-    'news': {'write': ('POST', '/prefs', lambda m: {'kind': 'topic', 'key': m}),
+    'news': {'write': ('POST', '/prefs', lambda m: {'kind': 'topic', 'key': 'science'}),
              'back': ('GET', '/prefs', None), 'read': ('GET', '/prefs', None)},
     'sports': {'write': ('POST', '/follows', lambda m: {'competitionKey': 'nfl'}),
                'back': ('GET', '/follows', None), 'read': ('GET', '/follows', None)},
     'wellness': {'write': ('POST', '/wellness/checkins', lambda m: {'feelingCore': 'happy', 'note': m}),
                  'back': ('GET', '/wellness/checkins', None), 'read': ('GET', '/wellness/checkins', None)},
 }
-# Sports follows hold a team key, not free text, so its read-back looks for this key instead of a marker.
-BACK_NEEDLE = {'sports': 'nfl'}
+# Sports follows and news topics hold a fixed key, not free text, so the read-back looks for that key. A repeat write returns the existing row, so these two only prove the write on a fresh instance.
+BACK_NEEDLE = {'sports': 'nfl', 'news': 'science'}
 
 
 def _spec_call(client, base, spec, marker):

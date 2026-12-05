@@ -25,10 +25,12 @@ import parity_core as core  # noqa: E402
 
 SSH = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
-BLOCK = ('sudo nft -f - <<EOF\n'
-         'table inet moss_block { chain out { type filter hook output priority 0; policy accept;\n'
-         '  oif lo accept\n  ct state established,related accept\n  ip daddr 10.0.0.0/8 accept\n  drop } }\n'
-         'EOF')
+BLOCK = ("sudo nft add table inet moss_block && "
+         "sudo nft 'add chain inet moss_block out { type filter hook output priority 0; policy accept; }' && "
+         "sudo nft add rule inet moss_block out oif lo accept && "
+         "sudo nft add rule inet moss_block out ct state established,related accept && "
+         "sudo nft add rule inet moss_block out ip daddr 10.0.0.0/8 accept && "
+         "sudo nft add rule inet moss_block out drop")
 
 
 class Vm:
@@ -46,7 +48,7 @@ class Vm:
         self.ssh('mkdir -p ~/p/rust-spike/cutover/parity')
         for f in HERE.glob('*.py'):
             self.scp(f, '~/p/rust-spike/cutover/parity/')
-        self.scp(HERE / 'install-bundled-browser.mjs', '~/p/rust-spike/cutover/parity/')
+        self.scp(HERE / 'install-bundled-browser.mjs', '~/')
         for src in files:
             self.scp(src, '~/p/')
 
@@ -71,6 +73,10 @@ def main():
 
     vm.push([pkg, o.fixture])
     vm.ssh('chmod +x ~/p/' + Path(o.fixture).name)
+    # Every run installs the same version number, so a program folder left by an earlier run would be reused.
+    vm.ssh('F=~/.local/share/moss/servers/default; L=~/.local/lib/moss; V=$(cat $L/current 2>/dev/null); '
+           '[ -n "$V" ] && $L/versions/$V/moss-launcher service-stop $F; sudo nft delete table inet moss_block 2>/dev/null; '
+           'sudo dpkg -r moss-launcher; rm -rf $L ~/.local/share/moss ~/.config/systemd/user/moss-server-*.service; true', check=False)
     r = vm.ssh(f'cd ~/p && {GUEST}guest_linux.py setup --package ~/p/{pkg.name} --fixture ~/p/{Path(o.fixture).name} --test-rule', check=False)
     assert r.returncode == 0, f'setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
     r = vm.ssh(f'{GUEST}guest_install_bundled.py owner', check=False)

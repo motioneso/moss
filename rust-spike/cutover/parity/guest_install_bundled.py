@@ -43,15 +43,18 @@ def owner(_):
     assert s == 200, f'sign-up returned HTTP {s}: {body}'
     ACCOUNT.write_text(json.dumps(acct))
     ACCOUNT.chmod(0o600)
-    print('owner created')
+    s = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})[0]
+    assert s == 200, f'sign-in returned HTTP {s}'
+    c.wait('/api/modules/catalog-view', deadline=900)
+    print('owner created, modules ready')
 
 
 def browser(args):
     _, origin = client()
     env = dict(__import__('os').environ, NODE_PATH=str(HOME / 'node_modules'), BUNDLE_SOURCE=args.source)
     out = HOME / f'browser-{args.cmd}.json'
-    r = subprocess.run(['node', str(HERE / 'install-bundled-browser.mjs'), origin, str(ACCOUNT), str(out), args.cmd, *args.modules],
-                       env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=HERE)
+    r = subprocess.run(['node', str(HOME / 'install-bundled-browser.mjs'), origin, str(ACCOUNT), str(out), args.cmd, *args.modules],
+                       env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=HOME)
     print(r.stdout[-1500:])
     return r.returncode
 
@@ -91,7 +94,7 @@ def registry(args):
 
 
 def tamper(args):
-    blob = FOLDER / 'blobs/sha256' / args.digest
+    blob = FOLDER / 'modules/modules/blobs/sha256' / args.digest
     assert blob.is_file(), f'no cached package {blob}'
     with blob.open('ab') as f:
         f.write(b'\0')
