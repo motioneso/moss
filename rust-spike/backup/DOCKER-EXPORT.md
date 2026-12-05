@@ -208,6 +208,28 @@ Proof, in a task-owned VM, with one cut protection per control:
 python3 rust-spike/backup/tools/phase8_rollback_after_writes.py --vm <vm-folder>
 ```
 
+## Rollback reconciliation (part 4b)
+
+After a rollback with Rust writes, the old app never starts on the original data. `reconcile-prepare`
+leaves every old container stopped, clones the database and vault volumes into a recovery copy
+(`moss-recovery-<id>-db|app|worker`, own network, restart policy `no`) and checks the copy's row and
+mount digests against the original. It prints counts only (`jobsCompletedInRust`, `jobsHeldForOwner`,
+`connectorsToReconnect`, `jobsOpenInCopy`) and keeps the plan, with its digest, in a private state file.
+
+`reconcile-accept --digest <digest>` is the owner's acceptance. In one transaction on the copy it marks
+jobs Rust completed as completed, holds jobs whose outcome is uncertain until the owner decides, and
+sets connectors whose refresh token rotated in Rust to `error` so they are listed for reconnect. It reads
+the marks back, then starts the app and worker clones with the original restart policies. A reboot
+before acceptance starts no old container.
+
+Proof, in a task-owned VM, with one cut protection per control (skip mark, skip pause, skip hold, share
+the original volumes, restart always). A fake Google peer on the VM records every request, so the proof
+sees whether a stale token or a finished send reaches it.
+
+```bash
+python3 rust-spike/backup/tools/phase8_rollback_reconcile.py --vm <vm-folder>
+```
+
 Image cleanup: keep the old images and volumes. Images need a tag in `~/.config/docker-image-prune/keep`
 or the label `keep-from-prune=true`.
 
