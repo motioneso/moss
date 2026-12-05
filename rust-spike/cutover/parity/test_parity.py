@@ -1,0 +1,158 @@
+"""Unit tests and negative controls for the parity runner core. No network, no VM."""
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import parity_core as core  # noqa: E402
+
+
+class Checklist(unittest.TestCase):
+    def test_every_manifest_module_and_job_kind_has_a_row(self):
+        rows = {r.id for r in core.build_checklist()}
+        for mid, m in core.manifests().items():
+            if mid in ('workshop', 'food'):
+                continue
+            for key in m.get('jobs', {}):
+                self.assertIn(f'job:{mid}:{key}', rows)
+
+    def test_uncovered_kinds_are_the_six_the_inventory_names(self):
+        ids = {r.id for r in core.uncovered_rows(core.build_checklist())}
+        self.assertEqual(ids, {
+            'job:news:news-refresh', 'job:news:news-revalidate',
+            'job:meetings:meetings.recording-import', 'job:meetings:meetings.capture-maintenance',
+            'job:host:module-build', 'job:host:system.upgrade-check'})
+
+    def test_negative_control_server_kind_without_a_row_fails_the_run(self):
+        with self.assertRaises(AssertionError):
+            core.build_checklist(server_kinds=['tasks:a-kind-nobody-listed'])
+
+    def test_negative_control_dropping_a_kind_from_the_data_drops_its_row(self):
+        cl = json.loads(core.CLASSIFICATION.read_text())
+        full = {r.id for r in core.build_checklist(classification=cl)}
+        smaller = copy.deepcopy(cl)
+        del smaller['manifestKinds']['news:news-refresh']
+        kinds_in_manifest = {f'{m}:{k}' for m, mm in core.manifests().items() for k in mm.get('jobs', {})}
+        self.assertIn('news:news-refresh', kinds_in_manifest)
+        # The manifest still declares it, so the row survives and is flagged unclassified.
+        rows = {r.id: r for r in core.build_checklist(classification=smaller)}
+        self.assertIn('job:news:news-refresh', rows)
+        self.assertEqual(rows['job:news:news-refresh'].fixture, 'unclassified')
+        self.assertEqual(full, set(rows))
+
+
+class Verdict(unittest.TestCase):
+    def rows(self, *statuses):
+        out = []
+        for i, s in enumerate(statuses):
+            r = core.Row(str(i), 's', 't')
+            r.set(s)
+            out.append(r)
+        return out
+
+    def test_exit_codes_are_distinct_and_fail_dominates(self):
+        self.assertEqual(core.verdict(self.rows('pass', 'pass')), 'pass')
+        self.assertEqual(core.verdict(self.rows('pass', 'incomplete')), 'incomplete')
+        self.assertEqual(core.verdict(self.rows('incomplete', 'fail')), 'fail')
+        self.assertEqual(len(set(core.EXIT.values())), 3)
+
+    def test_unrun_rows_are_incomplete_never_pass(self):
+        self.assertEqual(core.verdict(core.build_checklist()), 'incomplete')
+
+
+class FakeClient:
+    """Stands in for the HTTP client in logic tests only. Live proof never uses it."""
+
+    def __init__(self, today):
+        self.today = today
+
+    def call(self, method, path, body=None, timeout=60):
+        if path == '/api/today':
+            return 200, self.today(body)
+        return 201, {}
+
+
+class Today(unittest.TestCase):
+    def test_negative_control_sample_today_fails(self):
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(lambda b: {'greeting': 'Good afternoon, Sam'}), row)
+        self.assertEqual(row.status, 'fail')
+
+    def test_today_that_shows_the_planted_task_passes(self):
+        row = core.Row('today-real', 'today', 't')
+        seen = {}
+
+        class C(FakeClient):
+            def call(self, method, path, body=None, timeout=60):
+                if method == 'POST':
+                    seen['t'] = body['title']
+                    return 201, {}
+                return 200, {'tasks': [seen['t']]}
+        core.run_today(C(None), row)
+        self.assertEqual(row.status, 'pass')
+
+
+class Signin(unittest.TestCase):
+    def client(self, wrong, signed_out_today=401):
+        class C:
+            def call(_, method, path, body=None, timeout=60):
+                if path == '/api/today':
+                    return signed_out_today, {}
+                if path.endswith('sign-in/email') and body['password'].endswith('x'):
+                    return wrong, {}
+                return 200, {}
+        return C()
+
+    def run_row(self, **kw):
+        row = core.Row('signin', 'auth', 't')
+        core.run_signin(self.client(**kw), row, {'email': 'a@example.test', 'password': 'pw'})
+        return row.status
+
+    def test_good_flow_passes(self):
+        self.assertEqual(self.run_row(wrong=401), 'pass')
+
+    def test_negative_control_wrong_password_accepted_fails(self):
+        self.assertEqual(self.run_row(wrong=200), 'fail')
+
+    def test_negative_control_server_error_is_not_a_refusal(self):
+        self.assertEqual(self.run_row(wrong=500), 'fail')
+
+    def test_negative_control_session_survives_sign_out_fails(self):
+        self.assertEqual(self.run_row(wrong=401, signed_out_today=200), 'fail')
+
+    def test_negative_control_broken_task_create_fails_today(self):
+        class C(FakeClient):
+            def call(self, method, path, body=None, timeout=60):
+                return (500, {}) if method == 'POST' else (200, {})
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(C(None), row)
+        self.assertEqual(row.status, 'fail')
+
+
+class RestoreAndSharing(unittest.TestCase):
+    A, R = (core.ANSWERED, ''), (core.REFUSED, 'x')
+
+    def sharing(self, *probes):
+        row = core.Row('phone-sharing', 'access', 't')
+        return core.judge_sharing(row, *probes).status
+
+    def test_sharing_passes_refused_answered_refused(self):
+        self.assertEqual(self.sharing(self.R, self.A, self.R), 'pass')
+
+    def test_negative_control_sharing_never_on_fails(self):
+        self.assertEqual(self.sharing(self.R, self.R, self.R), 'fail')
+
+    def test_reachable_while_off_fails(self):
+        self.assertEqual(self.sharing(self.A, self.A, self.R), 'fail')
+        self.assertEqual(self.sharing(self.R, self.A, self.A), 'fail')
+
+    def test_restore_follows_the_screen_run_exit(self):
+        row = core.Row('restore-second-vm', 'backup', 't')
+        self.assertEqual(core.judge_restore(row, 0).status, 'pass')
+        self.assertEqual(core.judge_restore(row, 1, 'timeout').status, 'fail')
+
+
+if __name__ == '__main__':
+    unittest.main()

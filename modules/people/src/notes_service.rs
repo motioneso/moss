@@ -17,6 +17,9 @@ const UNAVAILABLE: &str = "People notes folder is unavailable";
 #[cfg(test)]
 #[path = "tests/note_scan/mod.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/create_without_folder/mod.rs"]
+mod create_without_folder_tests;
 #[derive(Deserialize)]
 struct CurrentNote {
     path: String,
@@ -152,11 +155,14 @@ impl<'a, H: Host + ?Sized> NotesService<'a, H> {
         }
         Ok(person)
     }
-    pub fn create(&self, input: &CreateNote) -> Result<Value> {
-        let id = self.host.call("context", "uuid", "new", json!({}))?["id"]
+    fn new_id(&self) -> Result<String> {
+        Ok(self.host.call("context", "uuid", "new", json!({}))?["id"]
             .as_str()
             .ok_or_else(|| Error::new("Missing host-generated person ID"))?
-            .to_owned();
+            .to_owned())
+    }
+    pub fn create(&self, input: &CreateNote) -> Result<Value> {
+        let id = self.new_id()?;
         let content = note_edits::create_note(&id, input);
         let names = note_edits::destination_names(&input.display_name, &id);
         // Read both destinations before choosing; an existing empty file is occupied.
@@ -170,6 +176,21 @@ impl<'a, H: Host + ?Sized> NotesService<'a, H> {
             .ok_or_else(|| Error::new("Invalid canonical People note"))?;
         let person = self.project(&selected.path, &parsed)?;
         Ok(json!({"person":person,"notePath":selected.path}))
+    }
+    /// A new account has no People folder yet. Creating then records the person and its
+    /// aliases and emails without writing a note, as update and archive do, so the write
+    /// succeeds and the folder can be chosen later.
+    pub fn create_for_route(&self, input: &CreateNote) -> Result<Value> {
+        if self.folder_available()? {
+            return self.create(input);
+        }
+        let id = self.new_id()?;
+        let content = note_edits::create_note(&id, input);
+        let parsed = parse_people_note(&content)
+            .ok_or_else(|| Error::new("Invalid canonical People note"))?;
+        let path = &note_edits::destination_names(&input.display_name, &id)[0];
+        let person = self.project(path, &parsed)?;
+        Ok(json!({"person":person,"notePath":Value::Null}))
     }
     pub fn update(&self, id: &str, patch: &UpdateNote) -> Result<Value> {
         let (current, content) = self.prepare_update(id, patch)?;

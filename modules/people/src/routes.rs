@@ -96,7 +96,7 @@ fn execute(host: &impl Host, request: &RouteRequest) -> Result<Response> {
             json!({"person":repo.split_identity(&args.identity_id,args.target_person_id.as_deref(),args.new_person_display_name.as_deref())?})
         }
         ("POST", "/people") => {
-            notes.create(&serde_json::from_value::<CreateNote>(request.body.clone())?)?
+            notes.create_for_route(&serde_json::from_value::<CreateNote>(request.body.clone())?)?
         }
         ("POST", "/people/notes/refresh") => match notes.refresh_for_route()? {
             Some(value) => value,
