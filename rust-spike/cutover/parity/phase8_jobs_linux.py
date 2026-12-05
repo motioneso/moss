@@ -41,7 +41,7 @@ def main():
     for n in ('vm', 'package', 'fixture', 'out'):
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--port', default='22')
-    ap.add_argument('--negative', choices=('wrong-task',))
+    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
     ap.add_argument('--skip-setup', action='store_true')
     o = ap.parse_args()
     out = Path(o.out)
@@ -81,6 +81,10 @@ def main():
     elif not o.negative:
         verdict = core.PASS if by[WANTED]['status'] == core.PASS and iso == core.PASS else core.FAIL
         note = ''
+    elif o.negative == 'guard-removed':
+        right = by[WANTED]['status'] == core.PASS and iso == core.FAIL
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed the isolation check' if right else 'control did not fail as expected'
     else:
         row = by[WANTED]
         right = row['status'] == core.FAIL and 'result is missing' in row['reason'] and iso == core.PASS

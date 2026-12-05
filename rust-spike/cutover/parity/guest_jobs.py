@@ -10,6 +10,7 @@ changed, so the run completes but its result is missing and the row must fail.
 import argparse
 import json
 import secrets
+import uuid
 import sys
 from pathlib import Path
 
@@ -52,21 +53,7 @@ def rows(args):
         core.JOB_ROWS['job:tasks:tasks-deferred-status'] = wrong
     core.run_jobs(checklist, c, {})
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]
-    # A second account must see none of the first account's runs.
-    mine = core.job_runs(c)
-    second = core.Client(c.origin, client_ca())
-    acct2 = {'name': 'Other', 'email': 'other@example.test', 'password': secrets.token_urlsafe(24)}
-    s, body = second.call('POST', '/api/auth/sign-up/email', acct2)
-    if s != 200:
-        s, body = second.call('POST', '/api/auth/sign-in/email', acct2)
-    if s != 200:
-        out['isolation'] = {'status': core.INCOMPLETE, 'reason': f'could not create a second account: HTTP {s}'}
-    else:
-        theirs = core.job_runs(second)
-        leaked = {r['id'] for r in theirs} & {r['id'] for r in mine}
-        ok = bool(mine) and not leaked and not theirs
-        out['isolation'] = {'status': core.PASS if ok else core.FAIL, 'ownerRuns': len(mine), 'otherRuns': len(theirs),
-                            'reason': '' if ok else f'other account sees {len(theirs)} runs, {len(leaked)} of the owner\'s'}
+    out['isolation'] = isolation(c, args.negative == 'guard-removed')
     Path(args.out).write_text(json.dumps(out, indent=1))
     for r in out['rows']:
         print(r['id'], r['status'], r['reason'])
@@ -74,6 +61,48 @@ def rows(args):
     print('isolation', out['isolation'])
     bad = any(r['status'] == core.FAIL for r in out['rows']) or out['isolation']['status'] == core.FAIL or isinstance(out['kinds'], str)
     return 1 if bad else 0
+
+
+PG = Path.home() / '.local/lib/moss/versions/7.0.0/postgres/bin/psql'
+PG_ENV = {'PGHOST': str(FOLDER_DB := Path.home() / '.local/share/moss/servers/default/database/run'), 'PGUSER': 'moss_admin'}
+
+
+def psql(sql, role=None, actor=None):
+    """Runs SQL as the database admin on the guest. The test setup lets the admin in over the local socket."""
+    import os
+    import subprocess
+    pre = ''
+    if role:
+        pre = f"SET ROLE {role}; SELECT set_config('app.actor_user_id','{actor or ''}',false);"
+    r = subprocess.run([str(PG), '-d', 'moss', '-Atq', '-c', pre + sql], capture_output=True, text=True,
+                       env={**os.environ, **PG_ENV})
+    assert r.returncode == 0, f'psql failed: {r.stderr[-300:]}'
+    lines = r.stdout.splitlines()
+    return [x for x in (lines[1:] if role else lines) if x]
+
+
+def isolation(c, guard_removed=False):
+    """Plants one run owned by another actor. The owner's route must not list it. The same table read without
+    the row guard (admin) must show it, and the guard read as that other actor must show only it."""
+    mine = core.job_runs(c)
+    other = str(uuid.uuid4())
+    planted = str(uuid.uuid4())
+    psql("INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts,"
+         " retry_limit, retry_delay_seconds, retry_backoff, lease_seconds)"
+         f" SELECT '{planted}', '{other}', queue, gen_random_uuid(), payload, 'completed', run_at, 1,"
+         " retry_limit, retry_delay_seconds, retry_backoff, lease_seconds FROM moss_queue.jobs LIMIT 1")
+    try:
+        via_route = [{'id': i} for i in psql('SELECT id FROM moss_queue.jobs')] if guard_removed else core.job_runs(c)
+        all_rows = int(psql('SELECT count(*) FROM moss_queue.jobs')[0])
+        as_other = psql('SELECT id FROM moss_queue.jobs', 'jarvis_app_runtime', other)
+        as_owner = psql('SELECT id FROM moss_queue.jobs', 'jarvis_app_runtime', '')
+        ok = (planted not in {r['id'] for r in via_route} and len(via_route) == len(mine)
+              and all_rows == len(mine) + 1 and as_other == [planted] and as_owner == [])
+        return {'status': core.PASS if ok else core.FAIL, 'ownerRuns': len(mine), 'routeAfterPlant': len(via_route),
+                'rowsWithoutGuard': all_rows, 'otherActorSees': len(as_other),
+                'reason': '' if ok else f'route {len(via_route)} vs owner {len(mine)}; admin sees {all_rows}; other actor sees {as_other}'}
+    finally:
+        psql(f"DELETE FROM moss_queue.jobs WHERE id='{planted}'")
 
 
 def client_ca():
@@ -91,6 +120,6 @@ if __name__ == '__main__':
     sub.add_parser('owner')
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
-    p.add_argument('--negative', choices=('wrong-task',))
+    p.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
     a = ap.parse_args()
     sys.exit({'owner': owner, 'rows': rows}[a.cmd](a))
