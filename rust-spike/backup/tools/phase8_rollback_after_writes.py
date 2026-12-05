@@ -3,7 +3,7 @@
 
 Drives a task-owned Ubuntu VM (created for this task, never shared) over SSH. Inside it a throwaway
 published-image Docker stack is exported, imported and activated. Then Rust takes writes in three
-modules (plus one changed row), and:
+modules (plus one edited row), and:
   - an instance with no writes is not frozen
   - freeze pins a verified backup, lists every written record, and stops all starts
   - the pinned backup restores on its own and shows the same list
@@ -235,7 +235,8 @@ def guard(vm):
            f"the branch backup is pinned and restored with the same list: {record['backup']['id']}")
     mods = {m["module"]: m for m in record["list"]["modules"]}
     expect({"rw_notes", "rw_tasks", "rw_goals"} <= set(mods) and mods["rw_goals"]["added"] == 3 and mods["rw_notes"]["added"] == 2
-           and mods["import_proof"]["changed"] == 1, f"counts per module are exact: { {k: (v['added'], v['changed']) for k, v in mods.items()} }")
+           and (mods["import_proof"]["added"], mods["import_proof"]["removed"]) == (1, 1),
+           f"counts per module are exact (an edited row of a table with no key shows as one removed and one added): { {k: (v['added'], v['changed'], v['removed']) for k, v in mods.items()} }")
     report = vm.js("report", "b")["rollbackBranch"]
     expect(report and report["backup"]["pinned"] and report["list"]["total"]["added"] >= 6, "the import report carries the rollback list")
     succeeded(vm, "restoring the pinned branch on its own", "verify-branch", "b", "--bin", good)
