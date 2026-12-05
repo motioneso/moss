@@ -907,11 +907,9 @@ fn main() {
         Some("late-write") if args.len() == 3 => {
             rust_write(Path::new(&args[1]), Path::new(&args[2]), true)
         }
-        Some("report") if args.len() == 2 => {
-            import::reconciliation(Path::new(&args[1]))
-                .map(|value| println!("{}", json!({"rollbackBranch": value["rollbackBranch"]})))
-                .map_err(|e| e.to_string())
-        }
+        Some("report") if args.len() == 2 => import::reconciliation(Path::new(&args[1]))
+            .map(|value| println!("{}", json!({"rollbackBranch": value["rollbackBranch"]})))
+            .map_err(|e| e.to_string()),
         Some("prove") if args.len() == 5 => prove(
             Path::new(&args[1]),
             Path::new(&args[2]),

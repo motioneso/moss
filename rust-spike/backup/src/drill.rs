@@ -149,6 +149,7 @@ pub fn restore_for_update(
     Ok(report)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drill(
     instance: &Path,
     bundle: &Bundle,
@@ -222,6 +223,7 @@ fn drill(
 
 /// Shared database/file restore and manifest checks. Roles stay unable to log in until
 /// the caller's final check succeeds. The cluster is always stopped before returning.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn materialize<R: Read>(
     reader: &mut ArchiveReader<R>,
     bundle: &Bundle,

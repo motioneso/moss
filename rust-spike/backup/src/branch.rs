@@ -29,7 +29,9 @@ const ID_CAP: usize = 20_000;
 
 fn session(client: &mut postgres::Client) -> Result<(), String> {
     client
-        .batch_execute("SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET extra_float_digits = 3")
+        .batch_execute(
+            "SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET extra_float_digits = 3",
+        )
         .map_err(|_| "session".into())
 }
 
@@ -166,7 +168,10 @@ pub(crate) fn list_written(client: &mut postgres::Client) -> Result<Value, Strin
         .get::<_, bool>(0)
     {
         client
-            .query("SELECT table_prefix, module_id FROM app.module_installs", &[])
+            .query(
+                "SELECT table_prefix, module_id FROM app.module_installs",
+                &[],
+            )
             .map_err(|_| "module list")?
             .iter()
             .map(|r| (r.get(0), r.get(1)))
@@ -272,7 +277,13 @@ fn cross_check(
         .as_array()
         .into_iter()
         .flatten()
-        .flat_map(|m| m["tables"].as_object().into_iter().flatten().map(|(k, _)| k.clone()))
+        .flat_map(|m| {
+            m["tables"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, _)| k.clone())
+        })
         .filter(|k| baseline.get(k.as_str()).is_some())
         .collect();
     // Tables Rust created have no import digest, so each one's row count must equal what the
@@ -356,8 +367,10 @@ pub fn freeze(instance: &Path, install: &Path) -> Result<Value, String> {
     let state = crate::import::reconciliation(instance).map_err(|e| e.to_string())?;
     if let Some(existing) = record(instance) {
         if instance.join(update_fence::RETIRED).exists() {
-            return Ok(json!({"frozen":true,"alreadyFrozen":true,"backup":existing["backup"],
-                "list":summary(&existing["list"])}));
+            return Ok(
+                json!({"frozen":true,"alreadyFrozen":true,"backup":existing["backup"],
+                "list":summary(&existing["list"])}),
+            );
         }
     } else if instance.join(update_fence::RETIRED).exists() {
         return Err(refuse(
@@ -381,7 +394,10 @@ pub fn freeze(instance: &Path, install: &Path) -> Result<Value, String> {
     let _locks = rollback::stop_and_lock(instance, install)?;
     let (list, backup) = with_database(instance, install, |client, bundle| {
         let list = list_written(client)?;
-        if list["total"]["added"] == 0 && list["total"]["changed"] == 0 && list["total"]["removed"] == 0 {
+        if list["total"]["added"] == 0
+            && list["total"]["changed"] == 0
+            && list["total"]["removed"] == 0
+        {
             return Err(refuse(
                 "rollback_no_writes",
                 "Rust has no writes since the import. Use retire-instance instead.",
@@ -434,9 +450,15 @@ pub fn freeze(instance: &Path, install: &Path) -> Result<Value, String> {
 /// Restores the pinned branch on its own and checks it shows exactly the recorded list.
 pub fn verify_branch(instance: &Path, install: &Path) -> Result<Value, String> {
     let branch = record(instance).ok_or_else(|| {
-        refuse("branch_missing", "This instance has no after-writes rollback record.")
+        refuse(
+            "branch_missing",
+            "This instance has no after-writes rollback record.",
+        )
     })?;
-    let id = branch["backup"]["id"].as_str().ok_or("branch record")?.to_owned();
+    let id = branch["backup"]["id"]
+        .as_str()
+        .ok_or("branch record")?
+        .to_owned();
     let bundle = Bundle::new(&install.join("postgres"))?;
     let mut shown = None;
     crate::drill::verify_inspecting(
@@ -457,4 +479,29 @@ pub fn verify_branch(instance: &Path, install: &Path) -> Result<Value, String> {
         ));
     }
     Ok(json!({"verified":true,"backup":id,"list":summary(&branch["list"])}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn longest_prefix_names_the_module() {
+        let prefixes = vec![
+            ("notes_".to_owned(), "notes".to_owned()),
+            ("notes_archive_".to_owned(), "archive".to_owned()),
+        ];
+        assert_eq!(module_of("app.notes_item", &prefixes), "notes");
+        assert_eq!(module_of("app.notes_archive_item", &prefixes), "archive");
+        assert_eq!(module_of("app.users", &prefixes), "core");
+        assert_eq!(module_of("rw_goals.items", &prefixes), "rw_goals");
+    }
+
+    #[test]
+    fn summary_drops_record_ids() {
+        let list = json!({"total":{"added":1,"changed":0,"removed":0},
+            "modules":[{"module":"m","added":1,"changed":0,"removed":0,
+                "tables":{"m.t":{"added":["secret-id"]}}}]});
+        assert!(!summary(&list).to_string().contains("secret-id"));
+    }
 }

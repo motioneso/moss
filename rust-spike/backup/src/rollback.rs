@@ -194,13 +194,9 @@ fn changed(baseline: &Value, now: &Value) -> Vec<String> {
         .collect()
 }
 
-
 /// Removes the Rust service, then holds the service lock and the consumer lock exclusively, so
 /// no server can start while the caller works. The locks release when the files drop.
-pub(crate) fn stop_and_lock(
-    instance: &Path,
-    install: &Path,
-) -> Result<[std::fs::File; 2], String> {
+pub(crate) fn stop_and_lock(instance: &Path, install: &Path) -> Result<[std::fs::File; 2], String> {
     // A refused earlier attempt already removed the service; removing it twice must not fail.
     if !unregistered(instance)? {
         remove_service(install, instance)?;
