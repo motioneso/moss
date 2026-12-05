@@ -14,6 +14,7 @@ use crate::{api, icons};
 #[component]
 pub fn ChatDrawer(
     assistant_name: String,
+    #[prop(into)] owner_id: String,
     open: RwSignal<bool>,
     #[prop(into)] docked: Signal<bool>,
     #[prop(into)] expanded: Signal<bool>,
@@ -26,7 +27,8 @@ pub fn ChatDrawer(
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);
     let waiting = RwSignal::new(false);
-    let draft = RwSignal::new(String::new());
+    let draft = RwSignal::new(drafts::load(&owner_id));
+    let owner = StoredValue::new(owner_id);
     let input_ref = NodeRef::<html::Textarea>::new();
     let body_ref = NodeRef::<html::Div>::new();
     let last_pending_approval = StoredValue::new(None::<String>);
@@ -107,6 +109,7 @@ pub fn ChatDrawer(
             return;
         }
         draft.set(String::new());
+        drafts::save(&owner.get_value(), "");
         send_error.set(None);
         waiting.set(true);
         messages.update(|m| {
@@ -251,7 +254,11 @@ pub fn ChatDrawer(
                             rows="1"
                             node_ref=input_ref
                             prop:value=move || draft.get()
-                            on:input=move |event| draft.set(event_target_value(&event))
+                            on:input=move |event| {
+                                let text = event_target_value(&event);
+                                drafts::save(&owner.get_value(), &text);
+                                draft.set(text);
+                            }
                             on:keydown=move |event: ev::KeyboardEvent| {
                                 if event.key() == "Enter" && !event.shift_key() && !event.is_composing() {
                                     event.prevent_default();
@@ -333,5 +340,58 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
             </div>
         }
         .into_any(),
+    }
+}
+
+/// The unsent drawer message, kept in the browser under the key the old web app used so a
+/// draft typed before the server moved is still there afterwards.
+mod drafts {
+    use serde_json::{json, Map, Value};
+
+    const KEY: &str = "moss.chatDrafts";
+    const MAIN: &str = "__main__";
+
+    fn storage() -> Option<web_sys::Storage> {
+        web_sys::window()?.local_storage().ok().flatten()
+    }
+
+    fn read(owner: &str) -> Map<String, Value> {
+        let stored = storage().and_then(|s| s.get_item(KEY).ok().flatten());
+        let Some(Value::Object(mut record)) = stored.and_then(|t| serde_json::from_str(&t).ok()) else {
+            return Map::new();
+        };
+        if record.get("ownerId").and_then(Value::as_str) != Some(owner) {
+            return Map::new();
+        }
+        match record.remove("drafts") {
+            Some(Value::Object(drafts)) => drafts,
+            _ => Map::new(),
+        }
+    }
+
+    pub fn load(owner: &str) -> String {
+        if owner.is_empty() {
+            return String::new();
+        }
+        read(owner).get(MAIN).and_then(Value::as_str).unwrap_or_default().to_owned()
+    }
+
+    pub fn save(owner: &str, text: &str) {
+        let Some(storage) = storage() else { return };
+        if owner.is_empty() {
+            return;
+        }
+        let mut drafts = read(owner);
+        if text.is_empty() {
+            drafts.remove(MAIN);
+        } else {
+            drafts.insert(MAIN.to_owned(), Value::String(text.to_owned()));
+        }
+        drafts.retain(|_, v| v.as_str().is_some_and(|t| !t.is_empty()));
+        if drafts.is_empty() {
+            let _ = storage.remove_item(KEY);
+        } else {
+            let _ = storage.set_item(KEY, &json!({ "ownerId": owner, "drafts": drafts }).to_string());
+        }
     }
 }

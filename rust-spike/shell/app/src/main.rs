@@ -112,6 +112,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 let mut shell = d.for_actor(&access).shell();
                 shell.account.display_name = row.get(0);
                 shell.account.is_admin = row.get(1);
+                shell.account.owner_id = access.actor_user_id().to_string();
                 if d.can_install_modules {
                     shell.nav.push(moss_shell_contract::NavSection {
                         label: Some("Settings".into()),
@@ -148,6 +149,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         )
         .route("/api/m/meetings/link/attempt", post(companion::attempt))
         .route("/api/m/meetings/link/decide", post(companion::decide))
+        .route("/service-worker.js", get(service_worker))
         .route("/api/companion/heartbeat", post(companion::heartbeat))
         .route("/api/companion/device", axum::routing::patch(companion::rename))
         .route("/api/companion/logout", post(companion::logout))
@@ -196,6 +198,17 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 .fallback((move |uri: Uri| app_page(uri, index.clone())).into_service()),
         )
         .with_state(data)
+}
+
+async fn service_worker() -> Response {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/javascript"),
+            (axum::http::header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../assets/service-worker.js"),
+    )
+        .into_response()
 }
 
 fn chat_error(error: ChatError) -> Response {
