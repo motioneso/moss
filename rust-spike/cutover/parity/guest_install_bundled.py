@@ -76,6 +76,11 @@ def rows(args):
 
 
 def registry(args):
+    # Test setup: this registry names Moss's own first-party key as its publisher, and the host only
+    # accepts that when it has first-party authority on file. A real host gets this at provisioning.
+    key = FOLDER / 'registry-first-party-key.json'
+    key.write_text(json.dumps(args.root_key))
+    key.chmod(0o600)
     c, _ = signed_in()
     s, added = c.call('POST', '/api/modules/registries', {'registry': {'id': args.id, 'folder': args.folder, 'rootKey': args.root_key}})
     print('add', s, json.dumps(added)[:300])

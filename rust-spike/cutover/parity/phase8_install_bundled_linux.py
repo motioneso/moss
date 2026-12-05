@@ -62,6 +62,7 @@ def main():
     ap.add_argument('--registry-folder')
     ap.add_argument('--registry-id')
     ap.add_argument('--registry-root-key')
+    ap.add_argument('--registry-fingerprint')
     ap.add_argument('--tampered-module', default='news')
     o = ap.parse_args()
     out = Path(o.out)
@@ -97,8 +98,10 @@ def main():
         expect_install = [m for m in mods if m != o.tampered_module]
         expect_refuse = [o.tampered_module]
     elif o.scenario == 'history':
-        r = vm.ssh(f'{GUEST}guest_install_bundled.py registry --id {o.registry_id} --folder {o.registry_folder} '
-                   f'--root-key {o.registry_root_key}', check=False)
+        subprocess.run(f'tar -C {o.registry_folder} -cf - . | ssh {" ".join(SSH)} -p {o.port} {o.vm} '
+                       '"rm -rf ~/registry; mkdir ~/registry; tar -C ~/registry -xf -"', shell=True, check=True)
+        r = vm.ssh(f'{GUEST}guest_install_bundled.py registry --id {o.registry_id} --folder /home/gate/registry '
+                   f'--root-key {o.registry_root_key} --fingerprint {o.registry_fingerprint}', check=False)
         (out / 'registry-cycle.txt').write_text(r.stdout + r.stderr)
         assert r.returncode == 0, f'registry cycle failed: {r.stdout[-300:]}'
         expect_install, expect_refuse = [], list(mods)
