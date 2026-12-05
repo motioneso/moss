@@ -469,6 +469,58 @@ fn rust_write(destination: &Path, pg: &Path, mode: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `rust-plant DEST PG ENVELOPE SEND UNSURE USER`: what Rust did after activation. It finished the
+/// send job, is part-way through the other one, and rotated one user's connector secret.
+fn rust_plant(args: &[String]) -> Result<(), String> {
+    let (destination, pg) = (Path::new(&args[0]), Path::new(&args[1]));
+    let envelope = fs::read_to_string(&args[2]).map_err(|_| "envelope file")?;
+    let (send, unsure, user) = (args[3].as_str(), args[4].as_str(), args[5].as_str());
+    let bundle = Bundle::new(pg)?;
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) { Listen::SocketOnly } else { Listen::Loopback(None) };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let wrote = connect(destination).and_then(|mut db| {
+        db.batch_execute(
+            "CREATE SCHEMA IF NOT EXISTS moss_queue; \
+             CREATE TABLE IF NOT EXISTS moss_queue.jobs (id uuid PRIMARY KEY, actor_user_id uuid NOT NULL, queue text NOT NULL, \
+              idempotency_key uuid NOT NULL, payload jsonb NOT NULL, state text NOT NULL DEFAULT 'pending', run_at timestamptz NOT NULL, \
+              attempts integer NOT NULL DEFAULT 0, retry_limit integer NOT NULL, retry_delay_seconds integer NOT NULL, \
+              retry_backoff boolean NOT NULL, lease_seconds integer NOT NULL, lease_until timestamptz, lease_token uuid, failure_code text, \
+              UNIQUE (actor_user_id, queue, idempotency_key))",
+        )
+        .map_err(|_| "queue table")?;
+        for (job, state) in [(send, "completed"), (unsure, "running")] {
+            let n = db
+                .execute(
+                    "INSERT INTO moss_queue.jobs(id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, \
+                     retry_limit, retry_delay_seconds, retry_backoff, lease_seconds) \
+                     SELECT gen_random_uuid(), actor_user_id, 'sync', source_job_id, '{}'::jsonb, $2::text, now(), 1, 3, 30, false, 60 \
+                     FROM moss_import.pending_jobs WHERE source_job_id = $1::text::uuid AND actor_user_id IS NOT NULL",
+                    &[&job, &state],
+                )
+                .map_err(|_| "queue row")?;
+            if n != 1 {
+                return Err(format!("the import recorded no job {job}"));
+            }
+        }
+        let n = db
+            .execute(
+                "UPDATE app.connector_accounts SET encrypted_secret = $1::text::jsonb WHERE owner_user_id = $2::text::uuid",
+                &[&envelope.trim(), &user],
+            )
+            .map_err(|_| "rotate secret")?;
+        if n != 1 {
+            return Err("no connector account to rotate".into());
+        }
+        Ok(())
+    });
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    wrote?;
+    stopped?;
+    Ok(())
+}
+
 /// `ledger DEST PG`: starts the Rust database alone and prints both migration ledgers as JSON,
 /// so the old TypeScript runner can be tried against the real rows Rust left behind.
 fn ledger(destination: &Path, pg: &Path) -> Result<(), String> {
@@ -907,6 +959,7 @@ fn main() {
             activate_service(Path::new(&args[1]), Path::new(&args[2]))
         }
         Some("ledger") if args.len() == 3 => ledger(Path::new(&args[1]), Path::new(&args[2])),
+        Some("rust-plant") if args.len() == 7 => rust_plant(&args[1..]),
         Some("rust-write") if args.len() == 3 => {
             rust_write(Path::new(&args[1]), Path::new(&args[2]), "writes")
         }

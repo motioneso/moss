@@ -98,6 +98,36 @@ fn run() -> Result<Value, String> {
             moss_backup::branch::verify_branch(instance, install)
         };
     }
+    // `reconcile-prepare RECEIPT --instance F --install I` builds the recovery copy.
+    // `reconcile-accept RECEIPT --instance F --install I --digest D` marks it and starts the app.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("reconcile-prepare" | "reconcile-accept")
+    ) {
+        let usage = format!(
+            "usage: moss-docker-export {} RECEIPT --instance F --install I{}",
+            args[0],
+            if args[0] == "reconcile-accept" { " --digest D" } else { "" }
+        );
+        let (mut instance, mut install, mut digest) = (None, None, None);
+        for pair in args.get(2..).unwrap_or(&[]).chunks(2) {
+            let value = pair.get(1).map(String::as_str);
+            match pair[0].as_str() {
+                "--instance" => instance = value,
+                "--install" => install = value,
+                "--digest" => digest = value,
+                _ => return Err(usage),
+            }
+        }
+        let receipt = Path::new(args.get(1).ok_or(usage.clone())?);
+        let instance = Path::new(instance.ok_or(usage.clone())?);
+        let install = Path::new(install.ok_or(usage.clone())?);
+        return if args[0] == "reconcile-prepare" {
+            moss_backup::reconcile::prepare(receipt, instance, install)
+        } else {
+            moss_backup::reconcile::accept(receipt, instance, install, digest.ok_or(usage)?)
+        };
+    }
     if args.first().map(String::as_str) == Some("release-fence") {
         if args.len() != 4 || args[2] != "--instance" {
             return Err("usage: moss-docker-export release-fence receipt.json --instance F".into());

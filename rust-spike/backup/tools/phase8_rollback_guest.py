@@ -123,11 +123,15 @@ def old_digest(state):
     rows = sh("docker", "exec", db, "psql", "-XAt", "-U", "postgres", "-d", "jarv1s", "-c", sql).stdout.decode().strip()
     data = sh("docker", "exec", db, "psql", "-XAt", "-U", "postgres", "-d", "jarv1s", "-c",
               "SELECT md5(string_agg(t::text, E'\\n' ORDER BY t::text)) FROM app.users t").stdout.decode().strip()
+    # Row counts miss in-place changes, so hash job states and connector states too.
+    states = sh("docker", "exec", db, "psql", "-XAt", "-U", "postgres", "-d", "jarv1s", "-c",
+                "SELECT coalesce((SELECT md5(string_agg(id::text||state::text, ',' ORDER BY id::text)) FROM pgboss.job), '')||'/'||"
+                "coalesce((SELECT md5(string_agg(id::text||status::text, ',' ORDER BY id::text)) FROM app.connector_accounts), '')").stdout.decode().strip()
     vault = sh("sh", "-c", f"docker run --rm --entrypoint sh -v {state['project']}_vault:/v {state['image']} -c "
                            "'cd /v && find . -type f | sort | xargs md5sum | md5sum'").stdout.decode().strip()
     if not started:
         sh("docker", "stop", db)
-    return f"{rows}|{data}|{vault}"
+    return f"{rows}|{data}|{states}|{vault}"
 
 
 def install():
