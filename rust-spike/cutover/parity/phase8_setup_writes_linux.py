@@ -25,6 +25,10 @@ import parity_core as core  # noqa: E402
 
 SSH = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
+# Each control must fail its own row for its own reason, with the other two rows passing.
+EXPECT = {'no-notes-folder': ('module:notes:write', 'does not exist'),
+          'wrong-mail-password': ('module:connectors:write', 'rejected'),
+          'private-address': ('module:web:write', 'blocked')}
 WANTED = ('module:notes:write', 'module:connectors:write', 'module:web:write')
 
 
@@ -81,8 +85,12 @@ def main():
 
     tunnel = vm.tunnel(o.mail_imap_port, o.mail_smtp_port)
     try:
-        time.sleep(3)
-        assert tunnel.poll() is None, 'the mail tunnel did not start'
+        end = time.monotonic() + 30
+        while vm.ssh('timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/1143"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the mail tunnel did not come up'
+            time.sleep(1)
+        # An earlier run's results must never be read as this run's.
+        vm.ssh('rm -f ~/rows.json')
         flag = f' --negative {o.negative}' if o.negative else ''
         r = vm.ssh(f'{GUEST}guest_setup_writes.py rows --out ~/rows.json{flag}', check=False)
     finally:
@@ -91,12 +99,22 @@ def main():
     got = vm.ssh('cat ~/rows.json', check=False)
     rows = json.loads(got.stdout) if got.returncode == 0 else []
     (out / 'rows.json').write_text(json.dumps(rows, indent=1))
-    statuses = {x['id']: x['status'] for x in rows}
-    ok = sorted(statuses) == sorted(WANTED) and all(s == core.PASS for s in statuses.values())
-    verdict = core.PASS if ok else core.FAIL if r.returncode == 1 else core.INCOMPLETE
-    (out / 'results.json').write_text(json.dumps({'negative': o.negative, 'verdict': verdict, 'rows': rows}, indent=1))
+    by = {x['id']: x for x in rows}
+    complete = r.returncode in (0, 1) and sorted(by) == sorted(WANTED)
+    note = ''
+    if not complete:
+        verdict = core.INCOMPLETE
+    elif not o.negative:
+        verdict = core.PASS if all(x['status'] == core.PASS for x in rows) else core.FAIL
+    else:
+        target, word = EXPECT[o.negative]
+        right = by[target]['status'] == core.FAIL and word in by[target]['reason'] and \
+            all(x['status'] == core.PASS for k, x in by.items() if k != target)
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed its own row for its own reason' if right else 'control did not fail as expected'
+    (out / 'results.json').write_text(json.dumps({'negative': o.negative, 'verdict': verdict, 'note': note, 'rows': rows}, indent=1))
     print(r.stdout.strip())
-    print(verdict)
+    print(verdict, note)
     return core.EXIT[verdict]
 
 

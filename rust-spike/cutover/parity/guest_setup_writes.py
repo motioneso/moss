@@ -35,8 +35,9 @@ def owner(_):
     acct = {'name': 'Parity', 'email': 'parity@example.test', 'password': secrets.token_urlsafe(24)}
     s, body = c.call('POST', '/api/auth/sign-up/email', acct)
     assert s == 200, f'sign-up returned HTTP {s}: {body}'
+    old = __import__('os').umask(0o077)
     ACCOUNT.write_text(json.dumps(acct))
-    ACCOUNT.chmod(0o600)
+    __import__('os').umask(old)
     c.wait('/api/modules/catalog-view', deadline=900)
     print('owner created')
     return 0

@@ -344,6 +344,12 @@ def run_notes_write(client, row, folder):
     """Point the notes source at a test folder, then read the saved choice back."""
     if not folder:
         return row.set(INCOMPLETE, 'no test notes folder was set up')
+    # A saved choice equal to the test folder would make the read-back pass without a save, so clear it first.
+    s, now = client.call('GET', '/api/m/notes/notes-source')
+    if s == 200 and isinstance(now, dict) and now.get('path') == folder:
+        s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': None})
+        if s != 200:
+            return row.set(FAIL, f'clearing the saved notes folder returned HTTP {s}: {_reason(out)}')
     s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': folder})
     if s != 200:
         return row.set(FAIL, f'saving the notes folder returned HTTP {s}: {_reason(out)}')
