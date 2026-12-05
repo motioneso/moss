@@ -169,12 +169,12 @@ fn registry_history_closes_the_door_even_after_the_registry_is_removed() {
             moss_module_host::registry::Source::Folder(registry.path().into()),
             &common::Keys::public(&f.keys.root),
             &common::Keys::public(&f.keys.root),
-            "added-registry",
+            "sample-registry",
         )
         .unwrap();
     assert!(!f.installer.bundled_offer(&f.access(), &f.entry()).unwrap());
     assert!(refusal(f.install()).contains("Use the registry after its first refresh"));
-    f.installer.remove_registry(&f.access(), "added-registry").unwrap();
+    f.installer.remove_registry(&f.access(), "sample-registry").unwrap();
     assert!(!f.installer.bundled_install_open(&f.access()).unwrap());
     assert!(!f.installer.bundled_offer(&f.access(), &f.entry()).unwrap());
     assert!(refusal(f.install()).contains("Use the registry after its first refresh"));
