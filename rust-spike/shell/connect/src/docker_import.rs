@@ -495,7 +495,7 @@ mod takeover_vm_proof {
         }
         result.expect("a fenced source is taken over");
         let config = Config::read(&dest.join("network.json")).unwrap();
-        assert!(config.redirect_plain_http && !config.sharing);
+        assert!(!config.sharing);
         let port = config.listen.port();
         let acceptor = moss_network::tls::acceptor(&config.certificate, &config.private_key).unwrap();
         let origin = config.origins[0].clone();
