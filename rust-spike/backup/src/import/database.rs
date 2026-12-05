@@ -366,6 +366,12 @@ pub(super) fn restore(
             )
             .map_err(|_| Error::Database("shared-account notice"))?);
     }
+    // The import's own steps (path remapping, notices) are part of the data Rust starts from.
+    // Rollback compares against this record, so only later writes count.
+    let every_table = crate::rollback::all_tables(&mut client)
+        .map_err(|_| Error::Database("imported data record"))?;
+    report["importedTables"] = crate::rollback::table_digests(&mut client, &every_table)
+        .map_err(|_| Error::Database("imported data record"))?;
     for role in bundled_db::RUNTIME_ROLES.into_iter().chain([SUPERUSER]) {
         let secret = secrets::existing(&cluster.layout, role)
             .map_err(|_| Error::Database("native role credential"))?;

@@ -154,6 +154,35 @@ RUSTUP_HOME="$HOME/.rustup" pnpm test:rust-phase8-inventory
 python3 rust-spike/backup/tools/phase8_inventory_negative_controls.py
 ```
 
+## Rollback before any Rust write (phase 8, part 3b)
+
+```bash
+moss-docker-export retire-instance --instance <rust-instance-folder> --install <install-folder>
+moss-docker-export release-fence <receipt>.fence.json --instance <rust-instance-folder>
+```
+
+`retire-instance` needs an `active` import. It removes the Rust service, takes its exclusive locks,
+starts the Rust database alone and compares every imported table with the digests taken at the end
+of the import. Any difference refuses with `rollback_rust_wrote` and names up to six tables. Otherwise
+it writes `instance-retired` in the instance folder. From then on the launcher, the server and the
+one-writer checks refuse to start with `app_import_rolled_back`.
+
+`release-fence` refuses unless the instance is retired. It starts the old database alone and compares
+row digests and vault file digests with the `originalDigest` in the receipt sidecar. A difference
+refuses with `release_data_changed` and the old side stays stopped. Only then does it restore restart
+policies, reconnect networks (aliases come from `networkAliases`) and start the old app and worker.
+
+Not covered: a rollback after Rust took writes, and tables the import baseline does not list.
+
+Proof, in a task-owned VM, with one cut protection per control:
+
+```bash
+python3 rust-spike/backup/tools/phase8_rollback_before_writes.py --vm <vm-folder>
+```
+
+Image cleanup: keep the old images and volumes. Images need a tag in `~/.config/docker-image-prune/keep`
+or the label `keep-from-prune=true`.
+
 ## Executable proof
 
 ```bash
