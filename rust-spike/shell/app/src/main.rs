@@ -27,6 +27,7 @@ use tower_http::services::ServeDir;
 
 mod backup_restore;
 mod backups;
+mod push;
 mod chat_approvals;
 mod chat_completed;
 mod chat_tools;
@@ -150,6 +151,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/api/m/meetings/link/attempt", post(companion::attempt))
         .route("/api/m/meetings/link/decide", post(companion::decide))
         .route("/service-worker.js", get(service_worker))
+        .route("/api/notifications/push/test", post(push::send_test))
         .route("/api/companion/heartbeat", post(companion::heartbeat))
         .route("/api/companion/device", axum::routing::patch(companion::rename))
         .route("/api/companion/logout", post(companion::logout))
