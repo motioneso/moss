@@ -44,5 +44,27 @@ python3 -I rust-spike/cutover/parity/phase8_parity_linux.py --a USER@HOST --b US
   --package-a PKG --package-b PKG --fixture-a BIN --fixture-b BIN --out DIR
 ```
 
+Part 6o adds `phase8_restore_share_linux.py` (restore-second-vm and phone-sharing) and `guest_restore_share.py`; see below.
+
 Run it twice, swapping the machines, for the two Linux pairings. Recovery words travel between
 the guests through a pipe and never reach the host disk or the results file.
+
+## Restore and sharing on two VMs (part 6o)
+
+Machine A gets the package, an instance and a backup. Machine B gets the package with no
+instance, plus node and a browser. B runs `restore-browser.mjs` against the real restore flow
+(`restore-dev`, built with `cargo +1.95.0 build --locked -p moss-app --example restore-dev`).
+That checks wrong words are refused, a damaged archive is refused, then restores and signs in.
+
+```
+python3 -I rust-spike/cutover/parity/phase8_restore_share_linux.py --a USER@HOST --b USER@HOST \
+  --ip-a ADDR --package DEB --fixture BIN --restore-dev BIN --out DIR [--negative wrong-words|sharing-off]
+```
+
+Explicit test setup, both machines: a polkit rule that pre-approves the package install prompt
+and elevated programs from the account's own Moss folder. On A: listen on all interfaces, name
+A's address as an origin, regenerate its certificate for that address, turn the firewall on.
+Sharing probe from B: refused while off, answered (page plus a real sign-in) after the owner
+turns sharing on through the server, refused after it is turned off. Exit 0 both pass, 1 any
+fail. The negative flags must exit 1: `wrong-words` fails restore, `sharing-off` fails the probe.
+Not covered: the packaged app window itself (the screen runs from `restore-dev`), Fedora, Windows, Mac.

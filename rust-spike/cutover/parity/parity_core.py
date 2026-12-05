@@ -343,3 +343,47 @@ def run_restore(make_client, row, bid, words, acct, own):
     the product does not have."""
     return row.set(INCOMPLETE, 'new-computer restore only runs in the desktop app window; '
                    'the server route restores a machine\'s own backups only')
+
+
+# Part 6o: the focused restore and sharing rows.
+
+ANSWERED, REFUSED = 'answered', 'refused'
+
+
+def probe(origin, ca_file, acct, timeout=6):
+    """What a second machine sees. ANSWERED only when the server serves its sign-in page and
+    then lets the real account in. Any refusal, timeout or error page is REFUSED."""
+    client = Client(origin, ca_file)
+    try:
+        status, _ = client.call('GET', '/sign-in', timeout=timeout)
+        if status != 200:
+            return REFUSED, f'sign-in page returned HTTP {status}'
+        status, _ = client.call('POST', '/api/auth/sign-in/email', acct, timeout=timeout)
+        if status != 200:
+            return REFUSED, f'sign-in returned HTTP {status}'
+        status, body = client.call('GET', '/api/me', timeout=timeout)
+        if status == 200 and isinstance(body, dict) and body.get('user', {}).get('email') == acct['email']:
+            return ANSWERED, ''
+        return REFUSED, f'/api/me returned HTTP {status}'
+    except (OSError, ssl.SSLError, ValueError) as e:
+        return REFUSED, type(e).__name__
+
+
+def judge_sharing(row, off_before, on, off_after):
+    """Pass only when sharing off is refused, on is answered and off again is refused.
+    Each argument is the (state, detail) pair from probe."""
+    if off_before[0] != REFUSED:
+        return row.set(FAIL, 'a second machine reached the server before sharing was turned on')
+    if on[0] != ANSWERED:
+        return row.set(FAIL, f'a second machine could not reach the server with sharing on: {on[1]}')
+    if off_after[0] != REFUSED:
+        return row.set(FAIL, 'a second machine still reached the server after sharing was turned off')
+    return row.set(PASS)
+
+
+def judge_restore(row, returncode, detail=''):
+    """The desktop restore screen run ends 0 only after it refused wrong words and then
+    restored and signed in. Anything else is a failure."""
+    if returncode == 0:
+        return row.set(PASS)
+    return row.set(FAIL, f'restore screen run exited {returncode}: {detail}'.rstrip(': '))

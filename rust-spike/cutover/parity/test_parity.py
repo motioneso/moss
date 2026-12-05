@@ -131,5 +131,28 @@ class Signin(unittest.TestCase):
         self.assertEqual(row.status, 'fail')
 
 
+class RestoreAndSharing(unittest.TestCase):
+    A, R = (core.ANSWERED, ''), (core.REFUSED, 'x')
+
+    def sharing(self, *probes):
+        row = core.Row('phone-sharing', 'access', 't')
+        return core.judge_sharing(row, *probes).status
+
+    def test_sharing_passes_refused_answered_refused(self):
+        self.assertEqual(self.sharing(self.R, self.A, self.R), 'pass')
+
+    def test_negative_control_sharing_never_on_fails(self):
+        self.assertEqual(self.sharing(self.R, self.R, self.R), 'fail')
+
+    def test_reachable_while_off_fails(self):
+        self.assertEqual(self.sharing(self.A, self.A, self.R), 'fail')
+        self.assertEqual(self.sharing(self.R, self.A, self.A), 'fail')
+
+    def test_restore_follows_the_screen_run_exit(self):
+        row = core.Row('restore-second-vm', 'backup', 't')
+        self.assertEqual(core.judge_restore(row, 0).status, 'pass')
+        self.assertEqual(core.judge_restore(row, 1, 'timeout').status, 'fail')
+
+
 if __name__ == '__main__':
     unittest.main()
