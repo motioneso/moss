@@ -433,7 +433,7 @@ fn activate_service(destination: &Path, install: &Path) -> Result<(), String> {
 }
 
 /// `rust-write DEST`: one accepted write on the Rust side, for the rollback negative case.
-fn rust_write(destination: &Path, pg: &Path, late: bool) -> Result<(), String> {
+fn rust_write(destination: &Path, pg: &Path, mode: &str) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
     let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
     let _lock = cluster::lock(&layout)?;
@@ -444,8 +444,12 @@ fn rust_write(destination: &Path, pg: &Path, late: bool) -> Result<(), String> {
     };
     let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
     let wrote = connect(destination).and_then(|mut db| {
-        let sql = if late {
+        let sql = if mode == "late" {
             "INSERT INTO rw_notes.items VALUES ('late-1','z')"
+        } else if mode == "drop" {
+            "DROP TABLE import_proof.paths"
+        } else if mode == "half-freeze" {
+            "ALTER DATABASE jarv1s SET default_transaction_read_only = on"
         } else {
             "UPDATE import_proof.worker_canary SET requests=requests+1; \
              CREATE SCHEMA rw_notes; CREATE TABLE rw_notes.items(id text PRIMARY KEY, body text); \
@@ -902,11 +906,16 @@ fn main() {
         }
         Some("ledger") if args.len() == 3 => ledger(Path::new(&args[1]), Path::new(&args[2])),
         Some("rust-write") if args.len() == 3 => {
-            rust_write(Path::new(&args[1]), Path::new(&args[2]), false)
+            rust_write(Path::new(&args[1]), Path::new(&args[2]), "writes")
         }
         Some("late-write") if args.len() == 3 => {
-            rust_write(Path::new(&args[1]), Path::new(&args[2]), true)
+            rust_write(Path::new(&args[1]), Path::new(&args[2]), "late")
         }
+        Some(mode @ ("drop-table" | "half-freeze")) if args.len() == 3 => rust_write(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            mode.trim_end_matches("-table"),
+        ),
         Some("report") if args.len() == 2 => import::reconciliation(Path::new(&args[1]))
             .map(|value| println!("{}", json!({"rollbackBranch": value["rollbackBranch"]})))
             .map_err(|e| e.to_string()),

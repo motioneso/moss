@@ -265,12 +265,24 @@ fn cross_check(
     baseline: &Value,
     list: &Value,
 ) -> Result<(), String> {
-    let digests = rollback::table_digests(client, baseline)?;
+    // A table Rust dropped has no digest and counts as moved.
+    let present: BTreeSet<String> = tracked(client)?.into_iter().collect();
+    let existing: serde_json::Map<String, Value> = baseline
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| present.contains(k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let digests = rollback::table_digests(client, &Value::Object(existing))?;
     let moved: BTreeSet<String> = baseline
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(k, v)| !LEDGERS.contains(&k.as_str()) && digests.get(k.as_str()) != Some(*v))
+        .filter(|(k, v)| {
+            let empty_and_gone = !present.contains(k.as_str()) && v["rows"] == 0;
+            !LEDGERS.contains(&k.as_str()) && !empty_and_gone && digests.get(k.as_str()) != Some(*v)
+        })
         .map(|(k, _)| k.clone())
         .collect();
     let listed: BTreeSet<String> = list["modules"]
@@ -425,10 +437,13 @@ pub fn freeze(instance: &Path, install: &Path) -> Result<Value, String> {
             ));
         }
         crate::ledger::set_pinned(instance, &done.id, true)?;
-        // Any later writer that reaches the database is refused, even past the retired mark.
+        // New sessions start read-only. This is a second guard. The service removal, the held
+        // locks and the retired marker are what keep Rust from starting. A retry after a crash
+        // here inherits the setting, so this session turns it off before the ALTER.
         client
             .batch_execute(&format!(
-                "ALTER DATABASE {} SET default_transaction_read_only = on",
+                "SET default_transaction_read_only = off; \
+                 ALTER DATABASE {} SET default_transaction_read_only = on",
                 crate::quote_ident(APP_DATABASE)
             ))
             .map_err(|_| "freeze the database")?;

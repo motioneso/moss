@@ -418,6 +418,9 @@ def main():
     elif c == "late-write":
         r = sh(BIN / "docker-import-fixture", "late-write", dest(n), PG, check=False)
         print(json.dumps({"ok": r.returncode == 0, "err": r.stderr.decode()[-200:]}), flush=True)
+    elif c in ("drop-table", "half-freeze"):
+        sh(BIN / "docker-import-fixture", c, dest(n), PG)
+        print(c + ": ok", flush=True)
     elif c == "freeze":
         run_bin(args.bin, "freeze-instance", "--instance", dest(n), "--install", INSTALL)
     elif c == "verify-branch":

@@ -249,6 +249,17 @@ def guard(vm):
     expect(not late["ok"], f"a write made after the freeze is refused: {late}")
     refused(vm, "release of a frozen instance that took writes", "release_rust_wrote", "release", "b", "--bin", good)
     succeeded(vm, "freeze again is idempotent", "freeze", "b", "--bin", good)
+    # A table Rust dropped is listed as removed rows and does not block the freeze.
+    planted_instance(vm, "g")
+    vm.guest("drop-table", "g")
+    succeeded(vm, "freeze after Rust dropped an imported table", "freeze", "g", "--bin", good)
+    record, ids = recorded(vm, "g")
+    expect(any(t["tableDropped"] for m in record["list"]["modules"] for t in m["tables"].values()),
+           "the dropped table is listed with its rows as removed")
+    # A freeze that died after the database turned read-only can be run again.
+    planted_instance(vm, "h")
+    vm.guest("half-freeze", "h")
+    succeeded(vm, "freeze retried over a database already read-only", "freeze", "h", "--bin", good)
 
 
 def controls(vm):
