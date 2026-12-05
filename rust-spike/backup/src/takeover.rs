@@ -19,10 +19,12 @@ const ORIGIN_SETTINGS: [&str; 4] = [
 
 /// What the exporter keeps in the receipt: published host ports and trusted origins.
 pub fn record(containers: &[Value]) -> Value {
-    let (mut ports, mut origins) = (BTreeSet::new(), BTreeSet::new());
+    let (mut ports, mut origins, mut shared) = (BTreeSet::new(), BTreeSet::new(), false);
     for c in containers {
         for bindings in c["HostConfig"]["PortBindings"].as_object().into_iter().flat_map(|m| m.values()) {
             for b in bindings.as_array().into_iter().flatten() {
+                let host = b["HostIp"].as_str().unwrap_or_default();
+                shared |= !matches!(host, "127.0.0.1" | "::1");
                 if let Some(port) = b["HostPort"].as_str().and_then(|p| p.parse::<u16>().ok()) {
                     ports.insert(port);
                 }
@@ -35,7 +37,7 @@ pub fn record(containers: &[Value]) -> Value {
             }
         }
     }
-    json!({"ports": ports, "origins": origins})
+    json!({"ports": ports, "origins": origins, "shared": shared})
 }
 
 /// The moved server's listening port, https origins and the origins that were plain http.
@@ -47,6 +49,9 @@ pub struct Plan {
     pub plain: Vec<String>,
     /// Old origins that were already https, normally an owner's front that now points here.
     pub fronted: Vec<String>,
+    /// True when the old port was open to other devices. Sharing stays off after the move
+    /// until the owner switches it on, so other devices reconnect only after that.
+    pub was_shared: bool,
 }
 
 fn split(origin: &str) -> Option<(&str, &str, Option<u16>)> {
@@ -94,7 +99,7 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
     for host in ["localhost", "127.0.0.1"] {
         origins.insert(format!("https://{host}:{port}"));
     }
-    Ok(Plan { port, origins: origins.into_iter().collect(), plain, fronted })
+    Ok(Plan { port, origins: origins.into_iter().collect(), plain, fronted, was_shared: address["shared"].as_bool().unwrap_or(false) })
 }
 
 #[cfg(test)]
@@ -109,7 +114,7 @@ mod tests {
     #[test]
     fn records_ports_and_origins_but_no_other_settings() {
         let found = record(&[app(), json!({"HostConfig":{"PortBindings":{}},"Config":{"Env":["POSTGRES_PASSWORD=x"]}})]);
-        assert_eq!(found, json!({"ports":[1533],"origins":["http://moss.lan:1533","https://moss.example.org"]}));
+        assert_eq!(found, json!({"ports":[1533],"origins":["http://moss.lan:1533","https://moss.example.org"],"shared":true}));
         assert!(!found.to_string().contains("never-recorded"));
     }
 

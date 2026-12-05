@@ -344,7 +344,9 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
 }
 
 /// The unsent drawer message, kept in the browser under the key the old web app used so a
-/// draft typed before the server moved is still there afterwards.
+/// draft typed before the server moved is still there afterwards. The old app files the
+/// main conversation's draft under that conversation's id, so the one such entry is the
+/// draft this drawer shows. With none or several it falls back to the unselected slot.
 mod drafts {
     use serde_json::{json, Map, Value};
 
@@ -369,11 +371,23 @@ mod drafts {
         }
     }
 
+    pub(super) fn slot(drafts: &Map<String, Value>) -> String {
+        if drafts.contains_key(MAIN) {
+            return MAIN.to_owned();
+        }
+        let mut threads = drafts.keys().filter(|k| !k.starts_with("__"));
+        match (threads.next(), threads.next()) {
+            (Some(only), None) => only.clone(),
+            _ => MAIN.to_owned(),
+        }
+    }
+
     pub fn load(owner: &str) -> String {
         if owner.is_empty() {
             return String::new();
         }
-        read(owner).get(MAIN).and_then(Value::as_str).unwrap_or_default().to_owned()
+        let drafts = read(owner);
+        drafts.get(&slot(&drafts)).and_then(Value::as_str).unwrap_or_default().to_owned()
     }
 
     pub fn save(owner: &str, text: &str) {
@@ -382,10 +396,11 @@ mod drafts {
             return;
         }
         let mut drafts = read(owner);
+        let slot = slot(&drafts);
         if text.is_empty() {
-            drafts.remove(MAIN);
+            drafts.remove(&slot);
         } else {
-            drafts.insert(MAIN.to_owned(), Value::String(text.to_owned()));
+            drafts.insert(slot, Value::String(text.to_owned()));
         }
         drafts.retain(|_, v| v.as_str().is_some_and(|t| !t.is_empty()));
         if drafts.is_empty() {

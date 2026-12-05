@@ -364,9 +364,16 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
 pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<(), String> {
     moss_backup::docker::check_fence(receipt)?;
     let plan = moss_backup::takeover::plan(receipt)?;
+    apply_takeover(destination, install, plan)
+}
+
+/// Writes the new address once the fence is proven. A failure leaves the old files in place.
+fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeover::Plan) -> Result<(), String> {
     // Only a free port can be taken. Anything still listening there is a second server.
     std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, plan.port))
         .map_err(|_| "Something is still listening on the old port; stop it before moving".to_owned())?;
+    let file = destination.join("network.json");
+    let current = Config::read(&file)?;
     let tls = destination.join("tls");
     let old = destination.join("tls.previous");
     let _ = std::fs::remove_dir_all(&old);
@@ -380,16 +387,62 @@ pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<
         let _ = std::fs::rename(&old, &tls);
         return Err(reason);
     }
-    let _ = std::fs::remove_dir_all(&old);
-    let file = destination.join("network.json");
-    let current = Config::read(&file)?;
-    Config {
+    let config = Config {
         listen: ([0, 0, 0, 0], plan.port).into(),
         origins: plan.origins,
         redirect_plain_http: true,
         ..current
+    };
+    if let Err(reason) = config.write(&file) {
+        let _ = std::fs::remove_dir_all(&tls);
+        let _ = std::fs::rename(&old, &tls);
+        return Err(reason);
     }
-    .write(&file)
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+#[cfg(test)]
+mod takeover_tests {
+    use super::*;
+
+    fn plan() -> moss_backup::takeover::Plan {
+        moss_backup::takeover::plan(&serde_json::json!({"address":{"ports":[0],"origins":[]}})).expect("plan")
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("takeover-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tls")).unwrap();
+        std::fs::write(dir.join("tls/marker"), "old").unwrap();
+        std::fs::write(dir.join("network.json"), "old-config").unwrap();
+        dir
+    }
+
+    /// A source that cannot be proven fenced changes nothing.
+    #[test]
+    fn unfenced_source_refuses_and_changes_nothing() {
+        let dir = folder("unfenced");
+        let receipt = serde_json::json!({"format":"moss-docker-fence","address":{"ports":[48123],"origins":[]}});
+        let error = take_over(&dir, std::path::Path::new("/nonexistent"), &receipt).unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join("network.json")).unwrap(), "old-config");
+        assert_eq!(std::fs::read_to_string(dir.join("tls/marker")).unwrap(), "old");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A config that cannot be read changes nothing, certificate included.
+    #[test]
+    fn unreadable_config_leaves_identity_and_config_alone() {
+        let dir = folder("cert");
+        let mut plan = plan();
+        plan.port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let result = apply_takeover(&dir, std::path::Path::new("/nonexistent"), plan);
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("tls/marker")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(dir.join("network.json")).unwrap(), "old-config");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
