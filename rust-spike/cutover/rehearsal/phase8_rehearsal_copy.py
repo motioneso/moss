@@ -87,7 +87,10 @@ def main():
         probes.append(("before any data", r["reached"]))
         expect(not r["reached"], "rehearsal VM (no way out): the probe reaches nothing, before any prod data is loaded")
 
-        # --- images, exact IDs
+        # --- images, exact IDs. The classic image store keeps an image's ID equal to its config digest, as on prod's host.
+        vm.run("sudo", "sh", "-c", 'echo \'{"features": {"containerd-snapshotter": false}}\' > /etc/docker/daemon.json && systemctl restart docker')
+        expect(docker(guest, "info", "--format", "{{.DriverStatus}}").stdout.decode().count("containerd") == 0,
+               "the VM's Docker uses the classic image store")
         for who in ("app", "db"):
             vm.stream_in(data / "images" / f"{who}.tar", "docker", "load")
         want = {k: ref["containers"][k]["image"] for k in ("app", "db")}
@@ -169,7 +172,7 @@ def main():
         result["controls"] = {"missingRoleFails": True, "emptyVaultFails": True, "emptyVaultDifferences": len(bad)}
 
         # --- test peers over a tunnel: receipts recorded, still no way out
-        vm.put(HERE.parent / "fixtures" / "smoke_guest.py", "smoke_guest.py")
+        vm.put(HERE.parent / "fixtures" / "smoke_guest.py", f"{GUEST}/smoke_guest.py")
         mrec, prec = out / "model-receipts.jsonl", out / "push-receipts.jsonl"
         mrec.write_text("")
         prec.write_text("")
@@ -182,14 +185,14 @@ def main():
             expect(tunnel.poll() is None, "the tunnel to the test peers is up")
             procs["model"] = fx.start("model", "127.0.0.1", o.model_port, mrec)
             procs["push"] = fx.start("push", "127.0.0.1", o.push_port, prec)
-            cmd = f"python3 ~/smoke_guest.py --model http://127.0.0.1:{o.model_port} --push http://127.0.0.1:{o.push_port} --out ~/smoke.json"
-            res = vm.run(cmd, check=False)
+            cmd = ["python3", f"{GUEST}/smoke_guest.py", "--model", f"http://127.0.0.1:{o.model_port}", "--push", f"http://127.0.0.1:{o.push_port}", "--out", f"{GUEST}/smoke.json"]
+            res = vm.run(*cmd, check=False)
             smoke = json.loads(res.stdout.decode().strip().splitlines()[-1])
             expect(res.returncode == 0 and smoke["model"] and smoke["push"], "both test peers answer the VM")
             n_model, n_push = len(mrec.read_text().splitlines()), len(prec.read_text().splitlines())
             expect(n_model >= 1 and n_push >= 1, f"each test peer recorded a receipt ({n_model} model, {n_push} push)")
             fx.stop(procs.pop("model"))
-            res = vm.run(cmd, check=False)
+            res = vm.run(*cmd, check=False)
             smoke2 = json.loads(res.stdout.decode().strip().splitlines()[-1])
             expect(any(e.startswith("model:") for e in smoke2["errors"]) and smoke2["push"], "control: stopping the model peer fails the model call only")
             result["peers"] = {"modelReceipts": n_model, "pushReceipts": n_push}

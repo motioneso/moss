@@ -14,7 +14,8 @@ import tempfile
 ROOT_SCRIPT = r"""
 cd /r || exit 3
 { find . -type f -print0 | sort -z | xargs -0 -r sha256sum;
-  find . -printf '%y %s %U %G %m %P -> %l\n' | sort; } > /tmp/listing
+  find . ! -type d -printf '%y %s %U %G %m %P -> %l\n' | sort;
+  find . -type d -printf 'd %U %G %m %P\n' | sort; } > /tmp/listing
 files=$(find . -type f | wc -l)
 bytes=$(find . -type f -printf '%s\n' | awk '{s+=$1} END {printf "%.0f", s+0}')
 printf '{"files": %s, "bytes": %s, "digest": "%s"}\n' "$files" "$bytes" "$(sha256sum < /tmp/listing | cut -d' ' -f1)"
@@ -22,7 +23,6 @@ printf '{"files": %s, "bytes": %s, "digest": "%s"}\n' "$files" "$bytes" "$(sha25
 
 FACTS_SQL = r"""
 select json_build_object(
-  'roles', (select coalesce(json_agg(rolname order by rolname), '[]') from pg_roles where rolname !~ '^pg_'),
   'extensions', (select coalesce(json_agg(extname order by extname), '[]') from pg_extension),
   'tables', (select coalesce(json_object_agg(t, c order by t), '{}') from (
       select format('%I.%I', table_schema, table_name) as t,
@@ -30,8 +30,7 @@ select json_build_object(
       from information_schema.tables
       where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema')) x),
   'jobs', (case when to_regclass('pgboss.job') is null then '{}'::json else
-      (select coalesce(json_object_agg(k, c order by k), '{}') from (
-         select name || '/' || state::text as k, count(*) as c from pgboss.job group by 1) j) end)
+      (xpath('/row/j/text()', query_to_xml('select coalesce(json_object_agg(k, c), ''{}'')::text as j from (select name || ''/'' || state::text as k, count(*) as c from pgboss.job group by 1) x', false, true, '')))[1]::text::json end)
 );
 """
 
@@ -66,15 +65,20 @@ def root_facts(runner, helper_image, source):
 
 
 def db_facts(runner, container):
-    """Roles, extensions, row count per table and job count per kind and state from a running database container."""
-    sh = ('db=$(psql -XAt -U postgres -d postgres -c "select datname from pg_database where not datistemplate '
-          'and datname <> \'postgres\' order by 1"); [ "$(echo "$db" | wc -l)" = 1 ] || { echo "databases: $db" >&2; exit 4; }; '
-          'psql -XAt -U postgres -d "$db" -v ON_ERROR_STOP=1 -f /dev/stdin')
-    with tempfile.TemporaryFile() as f:
-        f.write(FACTS_SQL.encode())
-        f.seek(0)
-        r = runner.run(["docker", "exec", "-i", container, "sh", "-c", sh], stdin=f)
-    return json.loads(r.stdout.decode().strip().splitlines()[-1])
+    """Cluster roles, and per database: extensions, row count per table, job count per kind and state."""
+    def psql(db, f=None, c=None):
+        args = ["docker", "exec", "-i", container, "psql", "-XAt", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1"]
+        return runner.run(args + (["-c", c] if c else ["-f", "/dev/stdin"]), stdin=f).stdout.decode().strip()
+
+    names = psql("postgres", c="select datname from pg_database where not datistemplate and datname <> 'postgres' order by 1").split()
+    out = {"roles": json.loads(psql("postgres", c="select coalesce(json_agg(rolname order by rolname), '[]') from pg_roles where rolname !~ '^pg_'")),
+           "databases": {}}
+    for name in names:
+        with tempfile.TemporaryFile() as f:
+            f.write(FACTS_SQL.encode())
+            f.seek(0)
+            out["databases"][name] = json.loads(psql(name, f=f).splitlines()[-1])
+    return out
 
 
 def container_facts(runner, container):
@@ -100,9 +104,12 @@ def compare(reference, copy):
         check(f"image id ({who})", reference["containers"][who]["image"] == copy["containers"][who]["image"])
         check(f"mounts ({who})", reference["containers"][who]["mounts"] == copy["containers"][who]["mounts"])
     check("roles", reference["db"]["roles"] == copy["db"]["roles"])
-    check("extensions", reference["db"]["extensions"] == copy["db"]["extensions"])
-    check("table row counts", reference["db"]["tables"] == copy["db"]["tables"])
-    check("job counts", reference["db"]["jobs"] == copy["db"]["jobs"])
+    check("database set", sorted(reference["db"]["databases"]) == sorted(copy["db"]["databases"]))
+    for n in sorted(set(reference["db"]["databases"]) & set(copy["db"]["databases"])):
+        r, c = reference["db"]["databases"][n], copy["db"]["databases"][n]
+        check("extensions", r["extensions"] == c["extensions"])
+        check("table row counts", r["tables"] == c["tables"])
+        check("job counts", r["jobs"] == c["jobs"])
     check("captured root set", sorted(reference["roots"]) == sorted(copy["roots"]))
     for name in sorted(set(reference["roots"]) & set(copy["roots"])):
         check(f"root {name} file count", reference["roots"][name]["files"] == copy["roots"][name]["files"])
@@ -113,12 +120,14 @@ def compare(reference, copy):
 
 def summary(inv):
     """Counts and digests only. Safe to log and to put in the proof."""
-    tables = inv["db"]["tables"]
+    dbs = inv["db"]["databases"]
+    tables = {f"{d}/{t}": c for d, v in sorted(dbs.items()) for t, c in v["tables"].items()}
+    jobs = {f"{d}/{k}": c for d, v in sorted(dbs.items()) for k, c in v["jobs"].items()}
     return {
         "imageIdDigest": hashlib.sha256(inv["containers"]["app"]["image"].encode()).hexdigest()[:16],
-        "mounts": len(inv["containers"]["app"]["mounts"]) , "dbMounts": len(inv["containers"]["db"]["mounts"]),
-        "roles": len(inv["db"]["roles"]), "rolesDigest": digest(inv["db"]["roles"])[:16],
+        "mounts": len(inv["containers"]["app"]["mounts"]), "dbMounts": len(inv["containers"]["db"]["mounts"]),
+        "databases": len(dbs), "roles": len(inv["db"]["roles"]), "rolesDigest": digest(inv["db"]["roles"])[:16],
         "tables": len(tables), "rows": sum(tables.values()), "tablesDigest": digest(tables)[:16],
-        "jobKinds": len({k.rsplit("/", 1)[0] for k in inv["db"]["jobs"]}), "jobs": sum(inv["db"]["jobs"].values()),
+        "jobKinds": len({k.rsplit("/", 1)[0] for k in jobs}), "jobs": sum(jobs.values()), "jobsDigest": digest(jobs)[:16],
         "roots": {n: {"files": r["files"], "bytes": r["bytes"], "digest": r["digest"][:16]} for n, r in sorted(inv["roots"].items())},
     }
