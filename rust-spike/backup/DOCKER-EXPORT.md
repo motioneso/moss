@@ -61,7 +61,13 @@ external-root mappings are inside the encrypted manifest. Import must map owners
 
 Before confirming `externalSupervisorsDisabled`, disable host systemd/cron/Compose watchers and
 external vault writers. Docker restart policies cannot prevent an outside service or operator from
-explicitly starting a container. This flag records operator confirmation, not an OS service audit.
+explicitly starting a container. The flag records operator confirmation. Activation does not rely
+on it: `docker::check_fence` also checks live state on the source host. It refuses a new container
+in the source Compose project, a container mounting a source volume or bind-mounted folder, a
+host process with a file open under a bind-mounted root, and an enabled systemd unit or cron
+entry that names the project, its containers or its roots. The receipt's `guard` record holds the
+projects, roots and terms it checks. Host processes owned by other users may be unreadable and
+are reported as not covered. `moss-docker-export check-one-writer <receipt>` prints the report.
 Writable-layer state outside mounted roots is not captured: first move any persistent unmounted
 files into explicitly inventoried mounts.
 

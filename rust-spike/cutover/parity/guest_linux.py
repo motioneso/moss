@@ -1,0 +1,181 @@
+"""Linux guest driver for phase8_parity_linux. Mirrors the package CI lifecycle.
+
+setup  installs the package, opens the app once under a virtual screen so first launch
+       installs the programs, creates the instance with the CI fixture, moves its keys
+       into an unlocked key store the way a desktop login does, and starts the service.
+run    drives the shared core against the running server and writes a results file.
+"""
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import parity_core as core  # noqa: E402
+
+HOME = Path.home()
+FOLDER = HOME / '.local/share/moss/servers/default'
+LIB = HOME / '.local/lib/moss'
+ENV = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+
+
+def sh(*cmd, check=True, timeout=900, stdin=None, env=ENV):
+    return subprocess.run([str(c) for c in cmd], check=check, timeout=timeout, env=env,
+                          input=stdin, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def install_package(pkg):
+    osr = Path('/etc/os-release').read_text()
+    if re.search(r'^ID=("?)(ubuntu|debian)', osr, re.M):
+        sh('sudo', 'apt-get', 'update')
+        sh('sudo', 'apt-get', 'install', '-y', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
+    else:
+        sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', pkg)
+
+
+def reset():
+    """Back to a fresh install: stop the service, drop the instance and the key store."""
+    try:
+        version = (LIB / 'current').read_text().strip()
+        sh(LIB / 'versions' / version / 'moss-launcher', 'service-stop', FOLDER, check=False)
+    except OSError:
+        pass
+    sh('pkill', 'gnome-keyring-d', check=False)
+    time.sleep(2)
+    sh('rm', '-rf', FOLDER, HOME / '.local/share/keyrings', HOME / '.moss-parity-words',
+       HOME / '.moss-parity-account', HOME / 'results.json', HOME / 'backup-id')
+
+
+POLKIT_RULE = Path('/etc/polkit-1/rules.d/49-moss-test-vm.rules')
+
+
+def allow_test_prompts():
+    """Test-VM setup. No person can answer the system permission prompt on a headless guest,
+    so this rule pre-approves two prompts for this one account: the package install helper, and
+    elevated programs under this account's own Moss program folder. Throwaway VMs only. That
+    folder is writable by the account, so the rule is effectively root for it."""
+    user, programs = os.environ.get('USER') or HOME.name, str(LIB / 'versions') + '/'
+    rule = ('polkit.addRule(function (action, subject) {\n'
+            f'  if (subject.user !== "{user}") return polkit.Result.NOT_HANDLED;\n'
+            '  if (action.id === "org.moss.package-install") return polkit.Result.YES;\n'
+            '  if (action.id === "org.freedesktop.policykit.exec" &&\n'
+            f'      action.lookup("program").indexOf("{programs}") === 0) return polkit.Result.YES;\n'
+            '  return polkit.Result.NOT_HANDLED;\n});\n')
+    sh('sudo', 'tee', POLKIT_RULE, stdin=rule)
+
+
+def share_config(ip, port=5199):
+    """Test-VM setup. Listen on every interface and name this machine's address, so a second
+    machine can reach the server once sharing is on. Sharing itself stays off."""
+    tls = FOLDER / 'tls'
+    sh('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=moss',
+       '-keyout', tls / 'key.pem', '-out', tls / 'certificate.pem',
+       '-addext', f'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:{ip}')
+    (tls / 'key.pem').chmod(0o600)
+    path = FOLDER / 'network.json'
+    config = json.loads(path.read_text())
+    config['listen'] = f'0.0.0.0:{port}'
+    config['origins'].append(f'https://{ip}:{port}')
+    config['sharing'] = False
+    path.write_text(json.dumps(config))
+    path.chmod(0o600)
+    # A firewall that is on makes the sharing switch matter. SSH stays open for the host.
+    sh('sudo', 'ufw', 'allow', '22/tcp')
+    sh('sudo', 'ufw', '--force', 'enable')
+
+
+def keyring_start():
+    """A desktop login leaves an unlocked key store. This does the same for a headless guest."""
+    subprocess.run('gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1',
+                   shell=True, input=secrets.token_hex(8) + '\n', text=True, env=ENV)
+
+
+def setup(args):
+    reset()
+    install_package(args.package)
+    if getattr(args, 'test_rule', False):
+        allow_test_prompts()
+    sh('xvfb-run', '-a', 'timeout', '45', '/usr/bin/moss', check=False)
+    version = (LIB / 'current').read_text().strip()
+    program = LIB / 'versions' / version
+    FOLDER.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if getattr(args, 'no_instance', False):
+        # A second machine for restore starts with programs and a key store but no instance.
+        keyring_start()
+        print('setup done (no instance)')
+        return
+    sh(args.fixture, program, FOLDER, '5199')
+    sh('sudo', 'env', f'PKEXEC_UID={os.getuid()}', '/usr/libexec/moss-package-install',
+       '--instance', FOLDER, '--port', '5199', '--config', HOME / '.config')
+    keyring_start()
+    if getattr(args, 'share_ip', None):
+        share_config(args.share_ip)
+    words = HOME / '.moss-parity-words'
+    old = os.umask(0o077)
+    out = sh(program / 'moss-server', 'migrate-keys', '--instance', FOLDER, stdin='SAVED\n', timeout=900).stdout
+    os.umask(old)
+    # Recovery words stay in this guest. The file is mode 600 and never printed.
+    words.write_text(out.splitlines()[1].strip() + '\n')
+    words.chmod(0o600)
+    sh(program / 'moss-launcher', 'service-start', FOLDER)
+    end = time.monotonic() + 240
+    while not (FOLDER / 'running.json').is_file():
+        assert time.monotonic() < end, 'server never wrote running.json'
+        time.sleep(2)
+    print('setup done')
+
+
+def run(args):
+    origin = json.loads((FOLDER / 'running.json').read_text())['origin']
+    ca = FOLDER / 'tls/certificate.pem'
+    saved = HOME / '.moss-parity-account'
+    if saved.is_file():
+        acct = json.loads(saved.read_text())
+    else:
+        acct = {'name': 'Parity', 'email': 'parity@example.test', 'password': secrets.token_urlsafe(24)}
+        saved.write_text(json.dumps(acct))
+        saved.chmod(0o600)
+    rows = core.build_checklist()
+    core.run_all(origin, ca, acct, rows)
+    client = core.Client(origin, ca)
+    client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    core.run_chat(client, {r.id: r for r in rows}['chat-tools'])
+    core.run_sharing({r.id: r for r in rows}['phone-sharing'])
+    bid = core.run_backup(client, rows)
+    (Path(args.out).parent / 'backup-id').write_text(bid or '')
+    Path(args.out).write_text(json.dumps(core.report(rows), indent=1))
+    rep = core.report(rows)
+    print(json.dumps(rep['counts']), rep['verdict'])
+    return core.EXIT[rep['verdict']]
+
+
+def restore(args):
+    """Second machine. Its own fresh owner exists first, then the copied backup is restored."""
+    def make():
+        origin = json.loads((FOLDER / 'running.json').read_text())['origin']
+        return core.Client(origin, FOLDER / 'tls/certificate.pem')
+    own = {'name': 'Second', 'email': 'second@example.test', 'password': secrets.token_urlsafe(24)}
+    make().call('POST', '/api/auth/sign-up/email', own)
+    row = core.Row('restore-second-vm', 'backup', 'restore')
+    words = Path(args.words).read_text().strip()
+    acct = json.loads(Path(args.account).read_text())
+    core.run_restore(make, row, args.id, words, acct, own)
+    Path(args.out).write_text(json.dumps(row.as_json()))
+    print(row.status, row.reason)
+    return core.EXIT[row.status]
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('setup'); a.add_argument('--package', required=True); a.add_argument('--fixture', required=True)
+    a.add_argument('--test-rule', action='store_true'); a.add_argument('--share-ip'); a.add_argument('--no-instance', action='store_true')
+    b = sub.add_parser('run'); b.add_argument('--out', required=True)
+    c = sub.add_parser('restore'); c.add_argument('--id', required=True); c.add_argument('--words', required=True); c.add_argument('--account', required=True); c.add_argument('--out', required=True)
+    args = ap.parse_args()
+    sys.exit({'setup': lambda a: setup(a) or 0, 'run': run, 'restore': restore}[args.cmd](args))
