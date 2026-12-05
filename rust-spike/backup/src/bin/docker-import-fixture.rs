@@ -444,12 +444,14 @@ fn rust_write(destination: &Path, pg: &Path, mode: &str) -> Result<(), String> {
     };
     let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
     let wrote = connect(destination).and_then(|mut db| {
+        let half_freeze =
+            format!("ALTER DATABASE {APP_DATABASE} SET default_transaction_read_only = on");
         let sql = if mode == "late" {
             "INSERT INTO rw_notes.items VALUES ('late-1','z')"
         } else if mode == "drop" {
             "DROP TABLE import_proof.paths"
         } else if mode == "half-freeze" {
-            "ALTER DATABASE jarv1s SET default_transaction_read_only = on"
+            &half_freeze
         } else {
             "UPDATE import_proof.worker_canary SET requests=requests+1; \
              CREATE SCHEMA rw_notes; CREATE TABLE rw_notes.items(id text PRIMARY KEY, body text); \
