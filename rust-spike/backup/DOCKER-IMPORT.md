@@ -89,3 +89,35 @@ source-fence verification, active/uncertain-state handling and inactive-mount pl
 
 The import report also stores `reconciliation.verified.importedTables`, row digests taken after the
 path remap and shared notice. Rollback uses them to prove Rust wrote nothing (see DOCKER-EXPORT.md).
+
+## Keeping the address (phase 8 part 5)
+
+Activation on the same computer takes over the old Docker port after the live fence check
+(`shell/connect/src/docker_import.rs`: `take_over`). The export records only port numbers,
+the address variables the old app was started with, and whether any port was open beyond this
+computer. It never records hosts, keys or credentials.
+
+- Rust binds the old port and serves https there. A plain http request to that port gets only a
+  308 redirect to the https address (detected from the first byte), or 421 for a foreign host.
+  No page or sign-in is served over plain http.
+- Sharing stays off. If the old port was open to other devices the finished screen says so and
+  asks the owner to turn Sharing on.
+- The certificate is regenerated for the old addresses. A failure puts the earlier certificate
+  and settings back.
+- The page worker is replaced by `/service-worker.js`. It stays registered (a push subscription
+  belongs to its registration), has no cache or fetch handler, deletes the old caches, keeps the
+  push handlers, and reloads open pages.
+
+### Client inventory
+
+| Client | After the move |
+| --- | --- |
+| Phone or desktop browser behind an https front on the same address | Works. Same address, new page worker, signs in again (sessions are not carried). |
+| Installed web app behind an https front | Works, signs in again. |
+| Browser pushes made before the move | Work when the install holds the old key (single key id only); the owner's saved devices keep their subscription. |
+| Plain http address (browser, installed app, saved drafts) | Redirected to the https address. Drafts and any installed app tied to the http origin stay behind; the https address starts fresh and the owner signs in again. |
+| Trail Marker | Signs in again at the https address (Rust-side test; not driven end to end). |
+| Android delivery app, Meetings companions | Re-pair or sign in again after the session ends (Rust-side test; not driven end to end). |
+
+Chat drafts from the old page (storage key `moss.chatDrafts`, per account) carry over when the
+origin is unchanged, including the old per-thread slot.
