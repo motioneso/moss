@@ -908,9 +908,9 @@ fn main() {
             rust_write(Path::new(&args[1]), Path::new(&args[2]), true)
         }
         Some("report") if args.len() == 2 => {
-            let value = import::reconciliation(Path::new(&args[1])).map_err(|e| e.to_string())?;
-            println!("{}", json!({"rollbackBranch": value["rollbackBranch"]}));
-            Ok(())
+            import::reconciliation(Path::new(&args[1]))
+                .map(|value| println!("{}", json!({"rollbackBranch": value["rollbackBranch"]})))
+                .map_err(|e| e.to_string())
         }
         Some("prove") if args.len() == 5 => prove(
             Path::new(&args[1]),
