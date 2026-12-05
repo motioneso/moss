@@ -107,10 +107,15 @@ fn create_clone(
         .flatten()
         .filter_map(Value::as_str)
         .collect();
+    // A leftover from a crashed run would block the private create, so clear it first.
+    let _ = std::fs::remove_file(env_file);
     let mut file = crate::create_private_file(env_file).map_err(|_| "Cannot stage a clone")?;
-    file.write_all(env.join("\n").as_bytes())
-        .map_err(|_| "Cannot stage a clone")?;
+    let written = file.write_all(env.join("\n").as_bytes());
     drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(env_file);
+        return Err("Cannot stage a clone".into());
+    }
     let mut args: Vec<String> = ["create", "--name", name, "--restart", "no", "--network", network]
         .map(String::from)
         .to_vec();
@@ -273,7 +278,7 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     let suffix = short(&db_id).to_owned();
     let work = instance.join(RECONCILE_FILE);
     if let Ok(old) = rollback::read_json(&work) {
-        if old["stage"] != "prepared" {
+        if matches!(old["stage"].as_str(), Some("marked" | "recovered")) {
             return Err(refuse(
                 "reconcile_already_accepted",
                 "A recovery copy for this instance was already accepted.",
@@ -358,22 +363,33 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     // 5. What Rust did, and what the copy still has open.
     let project = receipt["guard"]["project"].as_str().ok_or("receipt project")?;
     let facts = rust_facts(instance, install, project)?;
-    let open: Vec<String> = psql(
-        &copy_db,
-        &database,
-        "SELECT id FROM pgboss.job WHERE state IN ('created','retry','active') ORDER BY id",
-    )
-    .unwrap_or_default()
-    .lines()
-    .map(str::to_owned)
-    .collect();
+    // A missing table is an empty case. Any other failure refuses, so a broken query can never
+    // look like "nothing to protect".
+    let has = |table: &str| -> Result<bool, String> {
+        Ok(psql(&copy_db, &database, &format!("SELECT to_regclass('{table}') IS NOT NULL"))?.trim() == "t")
+    };
+    let open: Vec<String> = if has("pgboss.job")? {
+        psql(
+            &copy_db,
+            &database,
+            "SELECT id FROM pgboss.job WHERE state IN ('created','retry','active') ORDER BY id",
+        )?
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    } else {
+        Vec::new()
+    };
     let in_copy = |ids: &[String]| -> Vec<String> {
         ids.iter().filter(|i| open.contains(i)).cloned().collect()
     };
     let complete = in_copy(&facts.complete);
     let hold = in_copy(&facts.hold);
-    let accounts = psql(&copy_db, &database, "SELECT id FROM app.connector_accounts WHERE status = 'active' ORDER BY id")
-        .unwrap_or_default();
+    let accounts = if has("app.connector_accounts")? {
+        psql(&copy_db, &database, "SELECT id FROM app.connector_accounts WHERE status = 'active' ORDER BY id")?
+    } else {
+        String::new()
+    };
     let pause: Vec<String> = connector_ids(&branch)
         .into_iter()
         .filter(|c| accounts.lines().any(|a| a == c))

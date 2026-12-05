@@ -222,6 +222,13 @@ sets connectors whose refresh token rotated in Rust to `error` so they are liste
 the marks back, then starts the app and worker clones with the original restart policies. A reboot
 before acceptance starts no old container.
 
+Supported shape today: one database container, one app container and one worker container, every
+mount a Docker volume. A combined app container or a folder mount is refused by `reconcile-prepare`,
+before it changes anything. Held jobs stay set aside until the owner decides; the job IDs are in the
+private `rollback-reconcile.json` and no screen lists them yet. Starting the original database to check
+it writes engine housekeeping files (not rows) to the original volume, so "untouched" is proven at row,
+job-state, connector-state and vault-file level.
+
 Proof, in a task-owned VM, with one cut protection per control (skip mark, skip pause, skip hold, share
 the original volumes, restart always). A fake Google peer on the VM records every request, so the proof
 sees whether a stale token or a finished send reaches it.
