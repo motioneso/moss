@@ -275,7 +275,35 @@ fn cross_check(
         .flat_map(|m| m["tables"].as_object().into_iter().flatten().map(|(k, _)| k.clone()))
         .filter(|k| baseline.get(k.as_str()).is_some())
         .collect();
-    if moved != listed {
+    // Tables Rust created have no import digest, so each one's row count must equal what the
+    // list says was added.
+    let mut counted = true;
+    for key in tracked(client)? {
+        if baseline.get(key.as_str()).is_some() || LEDGERS.contains(&key.as_str()) {
+            continue;
+        }
+        let (schema, name) = key.split_once('.').ok_or("table name")?;
+        let rows: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT count(*) FROM {}.{}",
+                    crate::quote_ident(schema),
+                    crate::quote_ident(name)
+                ),
+                &[],
+            )
+            .map_err(|_| "row count")?
+            .get(0);
+        let listed_rows: u64 = list["modules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["tables"].get(key.as_str()))
+            .map(|t| t["addedCount"].as_u64().unwrap_or(0))
+            .sum();
+        counted &= rows as u64 == listed_rows;
+    }
+    if moved != listed || !counted {
         return Err(refuse(
             "rollback_list_mismatch",
             "The record list and the table check disagree, so the list cannot be trusted.",
