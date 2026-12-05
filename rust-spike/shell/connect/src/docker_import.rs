@@ -517,7 +517,7 @@ mod takeover_vm_proof {
         stream.write_all(format!("GET /sign-in HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
         let mut plain = String::new();
         let _ = stream.read_to_string(&mut plain);
-        assert!(plain.starts_with("HTTP/1.1 308 ") && plain.contains(&format!("Location: {origin}/sign-in")), "{plain}");
+        assert!(plain.starts_with("HTTP/1.1 308 ") && plain.contains(&format!("Location: {origin}/sign-in")), "plain http was not redirected: {plain:?}");
         let mut client = std::process::Command::new("openssl")
             .args(["s_client", "-quiet", "-connect", &format!("127.0.0.1:{port}"), "-CAfile"])
             .arg(dest.join("tls/certificate.pem"))

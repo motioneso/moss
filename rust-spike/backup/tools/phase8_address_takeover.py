@@ -57,11 +57,13 @@ def build(scratch):
     return good, variant(scratch, "take-no-fence", DOCKER_RS, CUT), variant(scratch, "take-no-redirect", CONNECT_RS, REDIRECT_CUT)
 
 
-def run(vm, binary, want, must_pass):
+def run(vm, binary, want, must_pass, needle=None):
     r = vm.guest("take", "--bin", binary, "--expect", want, check=False)
     text = (r.stdout.decode() + r.stderr.decode()).strip()
     say(f"  {Path(binary).name} expect={want}: {text.splitlines()[0] if text else ''}")
     expect((r.returncode == 0) == must_pass, f"{Path(binary).name} {'passes' if must_pass else 'fails (the guard is what stops it)'}")
+    if needle:
+        expect(needle in text, f"{Path(binary).name} failed for the expected reason ({needle!r})")
 
 
 def main():
@@ -92,10 +94,10 @@ def main():
         say("(a) a host process still writes to the source")
         vm.guest("plant", "host-writer")
         run(vm, p + good.name, "refuse", True)
-        run(vm, p + nofence.name, "refuse", False)
+        run(vm, p + nofence.name, "refuse", False, "an unfenced source must refuse")
         vm.guest("unplant", "host-writer")
         say("(b) the source is fenced")
-        run(vm, p + noredirect.name, "take", False)
+        run(vm, p + noredirect.name, "take", False, "plain http was not redirected")
         run(vm, p + good.name, "take", True)
     finally:
         if not args.keep:
