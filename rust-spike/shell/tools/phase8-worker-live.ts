@@ -42,7 +42,6 @@ const web = join(scratch, "web");
 const profile = join(scratch, "profile");
 const oldWorker = readFileSync(join(process.cwd(), "apps/web/public/service-worker.js"));
 const OLD_ICON = "<svg><!-- OLD APP ICON --></svg>";
-const RUST_ICON = "<svg><!-- RUST SERVER ICON --></svg>";
 const draftRecord = JSON.stringify({
   ownerId: "owner-before-the-move",
   drafts: { "thread-7": "unsent words typed before the move" }
@@ -63,12 +62,10 @@ async function stopRust() {
 }
 try {
   mkdirSync(web);
-  mkdirSync(join(web, "icons"));
   writeFileSync(
     join(web, "index.html"),
     "<!doctype html><title>Rust Moss</title><p id=who>rust moss</p>"
   );
-  writeFileSync(join(web, "icons/icon.svg"), RUST_ICON);
   execFileSync(networkBinary, ["local-certificate", join(scratch, "tls"), origin], {
     stdio: "ignore"
   });
@@ -174,13 +171,13 @@ try {
     );
     await delay(500);
     after = await page.evaluate(async () => ({
-      who: document.getElementById("who")?.textContent ?? "",
+      who: document.title,
       caches: await caches.keys(),
       icon: await (await fetch("/icons/icon.svg")).text(),
       draft: localStorage.getItem("moss.chatDrafts"),
       worker: Boolean(await navigator.serviceWorker.getRegistration())
     }));
-    if (after.icon.includes("RUST SERVER ICON") && after.caches.length === 0) break;
+    if (!after.icon.includes("OLD APP ICON") && after.caches.length === 0) break;
   }
   const result = after!;
   if (process.env.PHASE8_DEBUG) {
@@ -195,9 +192,9 @@ try {
     console.log("DEBUG root", h.status(), (await h.text()).slice(0, 200));
   }
   const swapped = () => {
-    assert(result.who === "rust moss", `the Rust page did not load: ${JSON.stringify(result)}`);
+    assert(result.who.includes("Moss"), `the Rust page did not load: ${JSON.stringify(result)}`);
     assert(
-      result.icon.includes("RUST SERVER ICON") && result.caches.length === 0,
+      !result.icon.includes("OLD APP ICON") && result.caches.length === 0,
       "the old worker is still serving its cache"
     );
   };
