@@ -1,7 +1,9 @@
 //! The release compiles these values into its bootstrap. Never deserialize an allowlist
-//! from a downloaded folder or accept this entry point from a guest/browser request.
+//! from a downloaded folder. A browser request may only name a module id; the digest, key
+//! and signature come from the compiled allowlist and the bytes from the package cache.
 use crate::{
     archive::Package,
+    install_progress::{InstallStage, Progress},
     store::{Activation, Installer},
     trust,
 };
@@ -24,6 +26,83 @@ impl Installer {
         first_party_key: &str,
         entry: &BundledPackage<'_>,
         bytes: &[u8],
+    ) -> Result<()> {
+        self.install_bundled_with(access, registry, first_party_key, entry, bytes, &|_| Ok(()))
+    }
+
+    /// The cached bytes of a compiled bundle entry. They must still match the compiled digest.
+    pub fn cached_bundled_bytes(&self, entry: &BundledPackage<'_>) -> Result<Vec<u8>> {
+        let blobs = self.root.subdir("blobs/sha256")?;
+        let bytes = blobs
+            .read(entry.digest)
+            .map_err(|_| anyhow::anyhow!("The cached package is missing"))?;
+        ensure!(
+            trust::digest(&bytes) == entry.digest,
+            "The cached package has changed"
+        );
+        Ok(bytes)
+    }
+
+    /// True while this install has never seen a registry. Removing a registry keeps its
+    /// history, so a removed registry still closes this door.
+    pub fn bundled_install_open(&self, access: &AccessContext) -> Result<bool> {
+        self.admin(access)?;
+        Ok(self.catalog.load()?.registries.is_empty())
+    }
+
+    /// Whether a cached optional module could be installed now.
+    pub fn bundled_offer(&self, access: &AccessContext, entry: &BundledPackage<'_>) -> Result<bool> {
+        if !self.bundled_install_open(access)? {
+            return Ok(false);
+        }
+        let state = self.catalog.load()?;
+        Ok(!state.installed.contains_key(entry.id)
+            && !state.retained.contains_key(entry.id)
+            && self.cached_bundled_bytes(entry).is_ok())
+    }
+
+    /// Reads and checks a cached package for the review screen. Installs nothing.
+    pub fn review_cached_bundled(
+        &self,
+        access: &AccessContext,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+    ) -> Result<Package> {
+        self.admin(access)?;
+        let bytes = self.cached_bundled_bytes(entry)?;
+        let package = Package::read(&bytes, entry.digest, &self.moss)?;
+        ensure!(
+            package.manifest.id == entry.id && !entry.id.contains('.'),
+            "Wrong bundled module"
+        );
+        trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;
+        Ok(package)
+    }
+
+    /// Installs a cached optional module with the same checks bootstrap runs. The bytes come
+    /// from the package cache and are checked against the compiled digest first.
+    pub fn install_cached_bundled(
+        &self,
+        access: &AccessContext,
+        registry: &str,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+        progress: Progress<'_>,
+    ) -> Result<()> {
+        self.admin(access)?;
+        progress(InstallStage::Verifying)?;
+        let bytes = self.cached_bundled_bytes(entry)?;
+        self.install_bundled_with(access, registry, first_party_key, entry, &bytes, progress)
+    }
+
+    fn install_bundled_with(
+        &self,
+        access: &AccessContext,
+        registry: &str,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+        bytes: &[u8],
+        progress: Progress<'_>,
     ) -> Result<()> {
         self.admin(access)?;
         let package = Package::read(bytes, entry.digest, &self.moss)?;
@@ -66,7 +145,7 @@ impl Installer {
                 approved: true,
                 pin_override: None,
             },
-            &|_| Ok(()),
+            progress,
         )
     }
 }

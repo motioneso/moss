@@ -154,5 +154,50 @@ class RestoreAndSharing(unittest.TestCase):
         self.assertEqual(core.judge_restore(row, 1, 'timeout').status, 'fail')
 
 
+class ScriptedClient:
+    """Answers each call from a queue. Logic tests only; live proof uses the real server."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def call(self, method, path, body=None, timeout=60):
+        self.calls.append((method, path, body))
+        return self.answers.pop(0)
+
+
+class OptionalProbes(unittest.TestCase):
+    def rows(self, mid):
+        return [core.Row(f'module:{mid}:read', 'modules', 'r'), core.Row(f'module:{mid}:write', 'modules', 'w')]
+
+    def test_every_optional_module_has_a_probe_with_read_back(self):
+        for mid in core.OPTIONAL:
+            self.assertIn(mid, core.PROBES)
+            self.assertEqual({'write', 'back', 'read'}, set(core.PROBES[mid]))
+
+    def test_write_passes_only_when_the_read_shows_it(self):
+        rows = self.rows('news')
+        core.run_probe(ScriptedClient([(200, []), (201, {}), (200, [])]), rows, 'news')
+        self.assertEqual([r.status for r in rows], ['pass', 'fail'])
+        self.assertIn('did not show', rows[1].reason)
+
+    def test_write_passes_when_read_back_shows_the_marker(self):
+        rows = self.rows('news')
+
+        class Echo(ScriptedClient):
+            def call(self, method, path, body=None, timeout=60):
+                self.calls.append((method, path, body))
+                if method == 'POST':
+                    self.seen = body['key']
+                    return 201, {}
+                return 200, [{'key': getattr(self, 'seen', '')}]
+        core.run_probe(Echo([]), rows, 'news')
+        self.assertEqual([r.status for r in rows], ['pass', 'pass'])
+
+    def test_rejected_write_fails(self):
+        rows = self.rows('finance')
+        core.run_probe(ScriptedClient([(200, []), (400, {'error': 'no'})]), rows, 'finance')
+        self.assertEqual(rows[1].status, 'fail')
+
+
 if __name__ == '__main__':
     unittest.main()

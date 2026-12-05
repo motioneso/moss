@@ -10,6 +10,7 @@ import json
 import secrets
 import ssl
 import time
+import uuid
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -181,19 +182,112 @@ READS = {
 }
 
 
+# The six optional modules ship in the cache, not installed. Each write carries a unique marker,
+# and the write only passes when a later read finds that marker. Bodies come from the running package.
+def _uuid():
+    return str(uuid.uuid4())
+
+
+OPTIONAL = ('finance', 'meals', 'meetings', 'news', 'sports', 'wellness')
+PROBES = {
+    'finance': {'write': ('POST', '/finance/manual/accounts',
+                          lambda m: {'operationId': _uuid(), 'name': m, 'accountType': 'checking', 'openingBalanceCents': 0, 'isoCurrency': 'USD', 'openingDate': '2026-01-01'}),
+                'back': ('GET', '/finance/accounts', None), 'read': ('GET', '/finance/accounts', None)},
+    'meals': {'write': ('POST', '/meals/screen/tool',
+                        lambda m: {'tool': 'meals.household.save', 'parameters': {'name': m}}),
+              'back': ('POST', '/meals/screen/tool', lambda m: {'tool': 'meals.kitchen.get', 'parameters': {}}),
+              'read': ('POST', '/meals/screen/tool', lambda m: {'tool': 'meals.kitchen.get', 'parameters': {}})},
+    'meetings': {'write': ('POST', '/records', lambda m: {'requestKey': _uuid(), 'title': m}),
+                 'back': ('GET', '/records', None), 'read': ('GET', '/records', None)},
+    'news': {'write': ('POST', '/prefs', lambda m: {'kind': 'topic', 'key': 'science'}),
+             'back': ('GET', '/prefs', None), 'read': ('GET', '/prefs', None)},
+    'sports': {'write': ('POST', '/follows', lambda m: {'competitionKey': 'nfl'}),
+               'back': ('GET', '/follows', None), 'read': ('GET', '/follows', None)},
+    'wellness': {'write': ('POST', '/wellness/checkins', lambda m: {'feelingCore': 'happy', 'note': m}),
+                 'back': ('GET', '/wellness/checkins', None), 'read': ('GET', '/wellness/checkins', None)},
+}
+# Sports follows and news topics hold a fixed key, not free text, so the read-back looks for that key. A repeat write returns the existing row, so these two only prove the write on a fresh instance.
+BACK_NEEDLE = {'sports': 'nfl', 'news': 'science'}
+
+
+def _spec_call(client, base, spec, marker):
+    method, path, body = spec
+    return client.call(method, base + path, body(marker) if callable(body) else body)
+
+
+def run_probe(client, rows, mid):
+    """Write with a unique marker, read it back. Returns after setting the module's read and write rows."""
+    probe = PROBES[mid]
+    base = f'/api/m/{mid}'
+    by = {r.id: r for r in rows}
+    marker = 'parity-' + secrets.token_hex(4)
+    read, write = by.get(f'module:{mid}:read'), by.get(f'module:{mid}:write')
+    if read is not None:
+        s, _ = _spec_call(client, base, probe['read'], marker)
+        read.set(PASS if s == 200 else FAIL, '' if s == 200 else f'HTTP {s}')
+    if write is not None:
+        s, out = _spec_call(client, base, probe['write'], marker)
+        if s not in (200, 201, 202):
+            return write.set(FAIL, f'HTTP {s}: {json.dumps(out)[:120]}')
+        s, back = _spec_call(client, base, probe['back'], marker)
+        needle = BACK_NEEDLE.get(mid, marker)
+        if s != 200:
+            return write.set(FAIL, f'read-back returned HTTP {s}')
+        if needle not in json.dumps(back):
+            return write.set(FAIL, 'the write was accepted but the read did not show it')
+        write.set(PASS)
+
+
 def install_optional(client, mods):
-    """Optional modules install through the same consent route the app uses."""
+    """Optional modules install through the review and execute routes the install screen uses.
+
+    The catalog names each module's source. The review saves an operation, execute runs it, and the
+    operation is polled until it ends. Returns {module: reason} for each one that did not install.
+    """
     st, cat = client.call('GET', '/api/modules/catalog-view')
     if st != 200 or not isinstance(cat, dict) or 'modules' not in cat:
         return {m: f'catalog returned HTTP {st}' for m in mods}
     have = {m['id'] for m in cat['modules'] if m['installedVersion'] and m['enabled']}
+    offered = {m['id']: m for m in cat['modules']}
     errors = {}
     for mid in sorted(set(mods) - have):
-        body = {'module': mid, 'approve': True, 'version': mods[mid]['version']}
-        s, out = client.call('POST', '/api/modules/install', body, timeout=600)
-        if s != 200:
-            errors[mid] = f'HTTP {s}: {out.get("error") if isinstance(out, dict) else out}'
+        offer = offered.get(mid)
+        if offer is None:
+            errors[mid] = 'the catalog does not offer it'
+            continue
+        err = install_one(client, offer['source'], mid)
+        if err:
+            errors[mid] = err
     return errors
+
+
+def install_one(client, source, mid, deadline=600):
+    """One install the way the screen does it. Returns None on success, else the plain reason."""
+    s, review = client.call('POST', '/api/modules/review', {'source': source, 'module': mid}, timeout=120)
+    if s != 200 or not isinstance(review, dict):
+        return f'review HTTP {s}: {_reason(review)}'
+    op = review.get('id')
+    if not op:
+        return f'review gave no operation: {json.dumps(review)[:120]}'
+    s, out = client.call('POST', f'/api/modules/operations/{op}/execute', {'approve': True}, timeout=deadline)
+    if s not in (200, 202):
+        return f'execute HTTP {s}: {_reason(out)}'
+    state = out
+    end = time.monotonic() + deadline
+    while True:
+        result = state.get('result') if isinstance(state, dict) else None
+        if result:
+            return None if result.get('ok') else f"install failed: {result.get('message')}"
+        if time.monotonic() > end:
+            return 'install did not finish'
+        time.sleep(2)
+        s, state = client.call('GET', f'/api/modules/operations/{op}')
+
+
+def _reason(body):
+    if isinstance(body, dict):
+        return str(body.get('reason') or body.get('error') or body.get('message') or json.dumps(body)[:160])
+    return str(body)[:160]
 
 
 def run_signin(client, row, acct):
@@ -217,6 +311,8 @@ def run_module(client, rows, mid):
     base = f'/api/m/{mid}'
     by = {r.id: r for r in rows}
     read, write = by.get(f'module:{mid}:read'), by.get(f'module:{mid}:write')
+    if mid in PROBES:
+        return run_probe(client, rows, mid)
     if read is not None:
         path = READS.get(mid)
         if path is None:
