@@ -86,3 +86,6 @@ collision reporting, owner acknowledgement, the consumer fence and role-password
 plant a plaintext master; each must fail its own runner assertion before the restored
 production implementation passes again. Additional controls remove report-digest validation,
 source-fence verification, active/uncertain-state handling and inactive-mount placement checks.
+
+The import report also stores `reconciliation.verified.importedTables`, row digests taken after the
+path remap and shared notice. Rollback uses them to prove Rust wrote nothing (see DOCKER-EXPORT.md).
