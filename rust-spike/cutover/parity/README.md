@@ -92,11 +92,11 @@ refused. Exit 0 pass, 1 fail, 3 incomplete.
 guest-only setup the rows need. `guest_setup_writes.py` is its guest side. `run_all` takes the same
 setup as `setup=`; with none given these rows stay incomplete.
 
-| Row                       | Setup                                                                 | Passes when                                                              |
-| ------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `module:notes:write`      | A folder inside the account's notes root (asked from the app)         | Saving it succeeds and the notes source reads back as that folder       |
-| `module:connectors:write` | GreenMail login from `infra/docker-compose.yml` (E9), via SSH tunnel  | The connect call returns 201 and the account list shows it, no password |
-| `module:web:write`        | None. Read-only row on one stable public page                         | The page text holds a known phrase                                       |
+| Row                       | Setup                                                                | Passes when                                                             |
+| ------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `module:notes:write`      | A folder inside the account's notes root (asked from the app)        | Saving it succeeds and the notes source reads back as that folder       |
+| `module:connectors:write` | GreenMail login from `infra/docker-compose.yml` (E9), via SSH tunnel | The connect call returns 201 and the account list shows it, no password |
+| `module:web:write`        | None. Read-only row on one stable public page                        | The page text holds a known phrase                                      |
 
 Mail uses the Proton preset, which already points at the guest's own 127.0.0.1:1143 and 1025, so the
 release package needs no test-only mail setting. The host runs its own GreenMail container and an SSH
