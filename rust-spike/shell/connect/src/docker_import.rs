@@ -323,7 +323,8 @@ impl Flow {
     pub fn reconciliation(&self) -> Value {
         match import::reconciliation(&self.destination) {
             Ok(report) => json!({"screen": "docker-import-result", "showReport": true,
-                "reconciliation": report["reconciliation"], "approvalDigest": report["approvalDigest"]}),
+                "reconciliation": report["reconciliation"], "approvalDigest": report["approvalDigest"],
+                "rollbackBranch": report["rollbackBranch"]}),
             Err(error) => self.problem(error),
         }
     }

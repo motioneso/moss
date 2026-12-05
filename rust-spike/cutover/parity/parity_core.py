@@ -1,0 +1,389 @@
+"""Phase 8 parity runner core. Stdlib only, so every guest OS can run it unchanged.
+
+The core knows one thing about the machine under test, an HTTPS origin plus the CA
+certificate that signs it. Installing, starting and restoring live in per-OS drivers.
+Each row ends pass, fail or incomplete. A row that cannot be proven here is
+incomplete with a reason. Nothing is faked and no response is rewritten.
+"""
+import http.cookiejar
+import json
+import secrets
+import ssl
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PASS, FAIL, INCOMPLETE = 'pass', 'fail', 'incomplete'
+EXIT = {PASS: 0, FAIL: 1, INCOMPLETE: 3}
+ROOT = Path(__file__).resolve().parents[3]
+CLASSIFICATION = ROOT / 'rust-spike/backup/data/phase8-classification.json'
+HERE = Path(__file__).resolve().parent
+DISPOSITIONS = HERE / 'phase8-job-dispositions.json'
+E8_RULINGS = HERE / 'phase8-e8-rulings.json'
+
+# Chat and job kinds need an outside service or a model this package does not ship.
+FIXTURE_REASON = {
+    'planned-model-fixture': 'needs the model fixture planned for phase 8 part 7',
+    'planned-test-peer': 'needs the test peer planned for phase 8 part 7',
+    'uncovered': 'needs an outside service and no fixture exists',
+}
+
+
+class Row:
+    def __init__(self, rid, section, title):
+        self.id, self.section, self.title = rid, section, title
+        self.status, self.reason = INCOMPLETE, 'not run'
+
+    def set(self, status, reason=''):
+        self.status, self.reason = status, reason
+        return self
+
+    def as_json(self):
+        return {'id': self.id, 'section': self.section, 'title': self.title,
+                'status': self.status, 'reason': self.reason}
+
+
+def manifests(root=ROOT):
+    return {m['id']: m for p in sorted((root / 'modules').glob('*/moss.module.json'))
+            for m in [json.loads(p.read_text())]}
+
+
+def load_dispositions(path=DISPOSITIONS):
+    return json.loads(Path(path).read_text())['rows'] if Path(path).is_file() else {}
+
+
+def dropped_by_ruling(dispositions=None, rulings=None):
+    """Job row keys Ben ruled dropped under E8. A drop with no ruling stays on the checklist."""
+    rows = load_dispositions() if dispositions is None else dispositions
+    given = (json.loads(E8_RULINGS.read_text()) if E8_RULINGS.is_file() else {'rulings': {}}) if rulings is None else rulings
+    drops = {k for k, v in given.get('rulings', {}).items() if v.get('decision') == 'drop'}
+    return {key for key, r in rows.items() if r.get('e8') in drops}
+
+
+def packaged_job_kinds(root=ROOT):
+    """Job kinds the shipped manifests declare, in checklist row-id form."""
+    return sorted(f'{mid}:{key}' for mid, m in manifests(root).items() for key in m.get('jobs', {}))
+
+
+def build_checklist(root=ROOT, classification=None, server_kinds=None, dispositions=None, rulings=None):
+    """Rows come from the manifests and the shared classification, never a hand list.
+
+    Host kinds Ben ruled dropped under E8 leave the list. Nothing else does.
+    """
+    cl = classification or json.loads(CLASSIFICATION.read_text())
+    disp = load_dispositions() if dispositions is None else dispositions
+    dropped = dropped_by_ruling(disp, rulings)
+    mods = manifests(root)
+    ported = set(cl['modules']['ported'])
+    rows = [Row('signin', 'access', 'Owner signs up, signs out and signs back in; a wrong password is refused'),
+            Row('chat-tools', 'chat', 'Chat calls a tool and the row it wrote is there'),
+            Row('today-real', 'today', 'A fresh owner sees real Today data, not the sample'),
+            Row('backup-create', 'backup', 'Backup is created on the final package'),
+            Row('backup-verify', 'backup', 'The new backup verifies'),
+            Row('restore-second-vm', 'backup', 'The backup restores on a second fresh machine'),
+            Row('phone-sharing', 'access', 'A second machine reaches the app once sharing is on')]
+    for mid in sorted(mods):
+        if mid in ported or mods[mid].get('lifecycle', {}).get('required'):
+            rows += [Row(f'module:{mid}:read', 'modules', f'{mid}: one read'),
+                     Row(f'module:{mid}:write', 'modules', f'{mid}: one write')]
+    kinds = {}
+    for mid, m in mods.items():
+        for key in m.get('jobs', {}):
+            kinds[f'{mid}:{key}'] = cl['manifestKinds'].get(f'{mid}:{key}', {'fixture': 'unclassified'})
+    for key, meta in cl['manifestKinds'].items():
+        kinds.setdefault(key, meta)
+    for key in sorted(kinds):
+        rows.append(Row(f'job:{key}', 'jobs', f'job kind {key}'))
+    for name, meta in sorted(cl['queues'].items()):
+        if not meta.get('rust') and name not in dropped:
+            rows.append(Row(f'job:host:{name}', 'jobs', f'host job kind {name}'))
+    for r in rows:
+        if r.id.startswith('job:'):
+            key = r.id[4:]
+            meta = kinds.get(key) or cl['queues'].get(key.removeprefix('host:'), {})
+            r.fixture = meta.get('fixture', 'unclassified')
+            r.disposition = disp.get(key.removeprefix('host:') if key.startswith('host:') else key, {})
+    ids = [r.id for r in rows]
+    assert len(ids) == len(set(ids)), 'duplicate checklist rows'
+    if server_kinds is not None:
+        missing = sorted(set(server_kinds) - {r.id[4:] for r in rows if r.id.startswith('job:')})
+        assert not missing, f'server reports job kinds with no row: {missing}'
+    return rows
+
+
+def verdict(rows):
+    statuses = {r.status for r in rows}
+    return FAIL if FAIL in statuses else INCOMPLETE if INCOMPLETE in statuses else PASS
+
+
+def uncovered_rows(rows):
+    return [r for r in rows if getattr(r, 'fixture', None) == 'uncovered']
+
+
+class Client:
+    """HTTPS client that trusts one CA file. Same-origin header like the browser sends."""
+
+    def __init__(self, origin, ca_file):
+        self.origin = origin
+        ctx = ssl.create_default_context(cafile=str(ca_file))
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx),
+                                                  urllib.request.HTTPCookieProcessor(self.jar))
+
+    def call(self, method, path, body=None, timeout=60):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.origin + path, data=data, method=method,
+                                     headers={'Origin': self.origin, 'Content-Type': 'application/json'})
+        try:
+            with self.opener.open(req, timeout=timeout) as r:
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw[:1] in (b'{', b'[') else raw.decode(errors='replace'))
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw)
+            except ValueError:
+                return e.code, raw.decode(errors='replace')
+
+    def wait(self, path, ok=(200,), deadline=240):
+        end = time.monotonic() + deadline
+        while True:
+            status, body = self.call('GET', path)
+            if status in ok:
+                return body
+            if time.monotonic() > end:
+                raise AssertionError(f'{path} stayed at HTTP {status} for {deadline}s')
+            time.sleep(2)
+
+
+# One real read and one real write per module. Bodies were found by calling the packaged server.
+WRITES = {
+    'tasks': ('POST', '/tasks', {'title': 'parity task'}),
+    'goals': ('POST', '/goals', {'title': 'parity goal', 'desiredOutcome': 'done'}),
+    'memory': ('POST', '/memories', {'text': 'parity memory'}),
+    'briefings': ('POST', '/definitions', {'title': 'parity briefing'}),
+    'weather': ('PUT', '/unit', {'unit': 'metric'}),
+    'people': ('POST', '/people', {'displayName': 'Parity Person'}),
+    'scratchpad': ('PUT', '/note', {'body': 'parity', 'revision': 0}),
+    'calendar': ('PATCH', '/display-settings', {'view': 'week', 'cursor': '2026-12-04', 'workWeek': True}),
+    'email': ('PUT', '/draft-policy', {'tier': 'ask_each_time'}),
+    'backtrack': ('PUT', '/preferences', {'paused': True}),
+    'commitments': ('POST', '/extract', {'sourceKind': 'notes'}),
+}
+READS = {
+    'backtrack': '/status', 'briefings': '/definitions', 'calendar': '/events',
+    'commitments': '/candidates', 'connectors': '/providers', 'email': '/messages',
+    'finance': '/finance/accounts', 'goals': '/goals', 'meetings': '/records',
+    'memory': '/dashboard', 'news': '/overview', 'notes': '/notes-source', 'people': '/people',
+    'scratchpad': '/note', 'sports': '/follows', 'tasks': '/tasks', 'weather': '/forecast',
+    'web': '/status', 'wellness': '/wellness/checkins',
+}
+
+
+def install_optional(client, mods):
+    """Optional modules install through the same consent route the app uses."""
+    st, cat = client.call('GET', '/api/modules/catalog-view')
+    if st != 200 or not isinstance(cat, dict) or 'modules' not in cat:
+        return {m: f'catalog returned HTTP {st}' for m in mods}
+    have = {m['id'] for m in cat['modules'] if m['installedVersion'] and m['enabled']}
+    errors = {}
+    for mid in sorted(set(mods) - have):
+        body = {'module': mid, 'approve': True, 'version': mods[mid]['version']}
+        s, out = client.call('POST', '/api/modules/install', body, timeout=600)
+        if s != 200:
+            errors[mid] = f'HTTP {s}: {out.get("error") if isinstance(out, dict) else out}'
+    return errors
+
+
+def run_signin(client, row, acct):
+    s, _ = client.call('POST', '/api/auth/sign-up/email', acct)
+    if s != 200:
+        return row.set(FAIL, f'sign-up returned HTTP {s}')
+    client.call('POST', '/api/auth/sign-out', {})
+    after, _ = client.call('GET', '/api/today')
+    if after == 200:
+        return row.set(FAIL, 'a signed-out session could still read Today')
+    bad, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password'] + 'x'})
+    if bad not in (400, 401, 403):
+        return row.set(FAIL, f'a wrong password got HTTP {bad}, not a refusal')
+    good, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    return row.set(PASS) if good == 200 else row.set(FAIL, f'sign-in returned HTTP {good}')
+
+
+def run_module(client, rows, mid):
+    if any(r.status == FAIL for r in rows if r.id.startswith(f'module:{mid}:')):
+        return
+    base = f'/api/m/{mid}'
+    by = {r.id: r for r in rows}
+    read, write = by.get(f'module:{mid}:read'), by.get(f'module:{mid}:write')
+    if read is not None:
+        path = READS.get(mid)
+        if path is None:
+            read.set(INCOMPLETE, 'no plain read route in the manifest')
+        else:
+            s, _ = client.call('GET', base + path)
+            read.set(PASS if s == 200 else FAIL, '' if s == 200 else f'HTTP {s}')
+    if write is not None:
+        spec = WRITES.get(mid)
+        if spec is None:
+            write.set(INCOMPLETE, 'no safe write found: needs a linked account, a notes folder or a payment source')
+        else:
+            s, _ = client.call(spec[0], base + spec[1], spec[2])
+            write.set(PASS if s in (200, 201, 202) else FAIL, '' if s in (200, 201, 202) else f'HTTP {s}')
+
+
+def run_today(client, row):
+    """Sample Today carries a made-up greeting. Real Today must show a task planted here."""
+    marker = 'parity-' + secrets.token_hex(4)
+    made, _ = client.call('POST', '/api/m/tasks/tasks', {'title': marker})
+    if made not in (200, 201):
+        return row.set(FAIL, f'creating the task returned HTTP {made}')
+    s, body = client.call('GET', '/api/today')
+    text = json.dumps(body)
+    if s != 200:
+        return row.set(FAIL, f'Today returned HTTP {s}')
+    if marker in text:
+        return row.set(PASS)
+    return row.set(FAIL, 'Today did not show a task just created, so it is not reading real data')
+
+
+def run_jobs(rows):
+    for r in rows:
+        if not r.id.startswith('job:'):
+            continue
+        d = getattr(r, 'disposition', {})
+        if d.get('disposition') == 'missing':
+            r.set(INCOMPLETE, f"no Rust counterpart yet (build part {d.get('buildPart')})")
+        elif r.fixture in FIXTURE_REASON:
+            r.set(INCOMPLETE, FIXTURE_REASON[r.fixture])
+        else:
+            r.set(INCOMPLETE, 'the product has no way to enqueue or watch this kind from outside yet')
+
+
+def run_all(origin, ca_file, acct, rows=None, installed=None):
+    rows = rows or build_checklist()
+    by = {r.id: r for r in rows}
+    c = Client(origin, ca_file)
+    try:
+        run_signin(c, by['signin'], acct)
+    except Exception as e:
+        by['signin'].set(FAIL, f'sign-in check crashed: {e}')
+    if by['signin'].status != PASS:
+        for r in rows:
+            if r.status == INCOMPLETE and r.id.startswith(('module:', 'today-real')):
+                r.set(INCOMPLETE, 'not run because sign-in failed')
+        run_jobs(rows)
+        return rows
+    c.wait('/api/modules/catalog-view', deadline=300)
+    wanted = {r.id.split(':')[1] for r in rows if r.id.startswith('module:')}
+    errors = install_optional(c, {m: v for m, v in manifests().items() if m in wanted})
+    for mid, err in errors.items():
+        for r in rows:
+            if r.id.startswith(f'module:{mid}:'):
+                r.set(FAIL, f'install through consent route returned {err}')
+    for mid in sorted({r.id.split(':')[1] for r in rows if r.id.startswith('module:')}):
+        try:
+            run_module(c, rows, mid)
+        except Exception as e:
+            for r in rows:
+                if r.id.startswith(f'module:{mid}:') and r.status != FAIL:
+                    r.set(FAIL, f'check crashed: {e}')
+    try:
+        run_today(c, by['today-real'])
+    except Exception as e:
+        by['today-real'].set(FAIL, f'check crashed: {e}')
+    run_jobs(rows)
+    return rows
+
+
+def report(rows):
+    return {'verdict': verdict(rows), 'rows': [r.as_json() for r in rows],
+            'counts': {s: sum(1 for r in rows if r.status == s) for s in (PASS, FAIL, INCOMPLETE)}}
+
+
+def run_sharing(row):
+    """Turning sharing on needs the operating system's own permission prompt, which no
+    headless guest can answer. Phase 7 proved it on a real desktop. This row stays open."""
+    return row.set(INCOMPLETE, 'sharing needs the OS permission prompt; not driven on a headless guest')
+
+
+def run_chat(client, row):
+    """Chat with tools passes only on a recorded tool call and the row it wrote."""
+    # The packaged server starts without a chat runner and the package ships no AI provider,
+    # so a tool call cannot be recorded. This is a package gap, reported as a failure.
+    return row.set(FAIL, 'the package ships no chat runner or AI provider, so chat only gives sample replies')
+
+
+def run_backup(client, rows):
+    """Create then verify a backup through the app's own backup route."""
+    by = {r.id: r for r in rows}
+    s, body = client.call('POST', '/api/backups', {'action': 'backup'}, timeout=600)
+    if s != 200 or not body.get('backups'):
+        msg = body.get('message') if isinstance(body, dict) else body
+        by['backup-create'].set(FAIL, f'HTTP {s}: {msg}')
+        by['backup-verify'].set(INCOMPLETE, 'no backup to verify')
+        return None
+    bid = body['backups'][0]['id']
+    by['backup-create'].set(PASS)
+    s, body = client.call('POST', '/api/backups', {'action': 'verify', 'id': bid}, timeout=900)
+    ok = s == 200 and any(b['id'] == bid and b['verified'] for b in body.get('backups', []))
+    by['backup-verify'].set(PASS if ok else FAIL, '' if ok else f'HTTP {s}')
+    return bid
+
+
+def run_restore(make_client, row, bid, words, acct, own):
+    """Restore on a second machine is not reachable over the server's own interface.
+
+    The server's restore route reopens the backup with the key store of the machine it
+    runs on, so it only restores that machine's own backups (verified: a backup from
+    another machine ends in app_restore_failed after the credentials step). Moving a backup
+    to a new computer is the desktop app's new-computer flow, which needs a graphical
+    session and a file picker. The row stays incomplete instead of reporting a failure
+    the product does not have."""
+    return row.set(INCOMPLETE, 'new-computer restore only runs in the desktop app window; '
+                   'the server route restores a machine\'s own backups only')
+
+
+# Part 6o: the focused restore and sharing rows.
+
+ANSWERED, REFUSED = 'answered', 'refused'
+
+
+def probe(origin, ca_file, acct, timeout=6):
+    """What a second machine sees. ANSWERED only when the server serves its sign-in page and
+    then lets the real account in. Any refusal, timeout or error page is REFUSED."""
+    client = Client(origin, ca_file)
+    try:
+        status, _ = client.call('GET', '/sign-in', timeout=timeout)
+        if status != 200:
+            return REFUSED, f'sign-in page returned HTTP {status}'
+        status, _ = client.call('POST', '/api/auth/sign-in/email', acct, timeout=timeout)
+        if status != 200:
+            return REFUSED, f'sign-in returned HTTP {status}'
+        status, body = client.call('GET', '/api/me', timeout=timeout)
+        if status == 200 and isinstance(body, dict) and body.get('user', {}).get('email') == acct['email']:
+            return ANSWERED, ''
+        return REFUSED, f'/api/me returned HTTP {status}'
+    except (OSError, ssl.SSLError, ValueError) as e:
+        return REFUSED, type(e).__name__
+
+
+def judge_sharing(row, off_before, on, off_after):
+    """Pass only when sharing off is refused, on is answered and off again is refused.
+    Each argument is the (state, detail) pair from probe."""
+    if off_before[0] != REFUSED:
+        return row.set(FAIL, 'a second machine reached the server before sharing was turned on')
+    if on[0] != ANSWERED:
+        return row.set(FAIL, f'a second machine could not reach the server with sharing on: {on[1]}')
+    if off_after[0] != REFUSED:
+        return row.set(FAIL, 'a second machine still reached the server after sharing was turned off')
+    return row.set(PASS)
+
+
+def judge_restore(row, returncode, detail=''):
+    """The desktop restore screen run ends 0 only after it refused wrong words and then
+    restored and signed in. Anything else is a failure."""
+    if returncode == 0:
+        return row.set(PASS)
+    return row.set(FAIL, f'restore screen run exited {returncode}: {detail}'.rstrip(': '))

@@ -191,10 +191,13 @@ impl EndpointStore for AiStore {
 #[async_trait]
 impl TranscriptionStore for AiStore {
     async fn route(&self, actor: Actor) -> Result<TranscriptionRoute> {
-        let config = ConfigurationStore::for_actor(self, actor).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-        let model = moss_platform_routing::resolve(&config, Capability::Transcription, Tier::Interactive)
-            .model
-            .ok_or_else(|| anyhow::anyhow!("No speech model is configured"))?;
+        let config = ConfigurationStore::for_actor(self, actor)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let model =
+            moss_platform_routing::resolve(&config, Capability::Transcription, Tier::Interactive)
+                .model
+                .ok_or_else(|| anyhow::anyhow!("No speech model is configured"))?;
         let cx = self.open(actor).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         let row = cx
             .db()
@@ -205,14 +208,21 @@ impl TranscriptionStore for AiStore {
             )
             .await?
             .ok_or_else(|| anyhow::anyhow!("The speech provider is not available"))?;
-        cx.commit().await.map_err(|_| anyhow::anyhow!("The speech provider is not available"))?;
+        cx.commit()
+            .await
+            .map_err(|_| anyhow::anyhow!("The speech provider is not available"))?;
         anyhow::ensure!(
             row.get::<_, String>(0) == "openai-compatible",
             "The speech provider does not take this request"
         );
         let stored: Value = row.get(2);
-        let fields = self.cipher.open(&stored).map_err(|_| anyhow::anyhow!("The speech credential is not available"))?;
-        let key = fields.get("apiKey").ok_or_else(|| anyhow::anyhow!("The speech credential is not available"))?;
+        let fields = self
+            .cipher
+            .open(&stored)
+            .map_err(|_| anyhow::anyhow!("The speech credential is not available"))?;
+        let key = fields
+            .get("apiKey")
+            .ok_or_else(|| anyhow::anyhow!("The speech credential is not available"))?;
         let base = row.get::<_, Option<String>>(1).unwrap_or_default();
         Ok(TranscriptionRoute {
             base: base.parse()?,

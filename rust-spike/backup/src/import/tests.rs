@@ -384,3 +384,52 @@ fn an_owner_choice_beats_the_default_and_two_choices_for_one_root_are_refused() 
         Err(Error::Placement)
     ));
 }
+
+/// Driven by the phase 8 VM runner against a real fence receipt. Ignored in ordinary runs.
+/// `PHASE8_RECEIPT` names the receipt and `PHASE8_EXPECT` is `refuse` or `activate`.
+#[test]
+#[ignore]
+fn phase8_activation_uses_the_live_one_writer_check() {
+    let receipt: Value =
+        serde_json::from_slice(&fs::read(std::env::var("PHASE8_RECEIPT").unwrap()).unwrap())
+            .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let (dest, _) = staged(root.path());
+    // Same report as `staged`, but carrying the real receipt as its source fence.
+    let report = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":"fixture-generation","sourceFence":receipt,
+        "preflight":{"placements":{}},"verified":{"fileHashes":{}}});
+    let hash = digest(&report);
+    fs::remove_file(dest.join(REPORT)).unwrap();
+    fs::remove_file(dest.join(STATE)).unwrap();
+    write_json(&dest.join(REPORT), &report).unwrap();
+    write_json(
+        &dest.join(STATE),
+        &json!({"state":"awaiting-approval","reportDigest":hash}),
+    )
+    .unwrap();
+    let started = std::cell::Cell::new(false);
+    let result = activate(
+        &dest,
+        &hash,
+        true,
+        |fence| crate::docker::check_fence(fence),
+        |_| {
+            started.set(true);
+            Ok(())
+        },
+    );
+    let state = reconciliation(&dest).unwrap()["state"].clone();
+    match std::env::var("PHASE8_EXPECT").unwrap().as_str() {
+        "refuse" => {
+            assert!(matches!(result, Err(Error::SourceFence)));
+            assert!(!started.get());
+            assert_eq!(state, "awaiting-approval");
+            println!("PHASE8 refused: state stays awaiting-approval, no worker start");
+        }
+        _ => {
+            assert_eq!(result.unwrap()["started"], true);
+            assert!(started.get());
+            println!("PHASE8 activated");
+        }
+    }
+}
