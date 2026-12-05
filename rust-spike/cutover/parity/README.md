@@ -22,7 +22,7 @@ Parts 6b (Windows) and 6c (Mac) add their own guest driver and orchestrator and 
 ## Checklist
 
 The checklist comes from the module manifests and `rust-spike/backup/data/phase8-classification.json`.
-A server job kind with no row fails the run. The Linux guest passes the kinds its shipped manifests declare, or a file given with `--server-kinds`. Known gap: the driver does not yet fetch the running server's own kinds (host queues included), so a real run cannot catch a kind added only on the server. The 6e status route supplies that list, and the driver must then pass it. The ported rows only prove the kind is declared, not that the Rust handler does the same work. Rows: sign-in, chat with tools, one read and one
+A server job kind with no row fails the run. After sign-in and installs, the runner asks the running server for its kinds through `GET /api/jobs/status` (host queues included). A route error, zero kinds, or a kind with no row fails every job row. The ported rows only prove the kind is declared, not that the Rust handler does the same work. Rows: sign-in, chat with tools, one read and one
 write per module, one row per job kind, backup create and verify, restore on a second machine,
 real Today, phone access over sharing.
 
@@ -111,3 +111,13 @@ python3 -I rust-spike/cutover/parity/phase8_setup_writes_linux.py --vm USER@HOST
 Each `--negative` flag must exit 1: `no-notes-folder` withholds the folder, `wrong-mail-password` sends a
 wrong password, `private-address` points the web row at a private address. `--skip-setup` reuses the
 instance a first run made. Exit 0 pass, 1 fail, 3 incomplete.
+
+## How to add a job row
+
+A row proves one job kind does its real work, not only that it ran. The status route `GET /api/jobs/status?kind=<module:kind>` lists the signed-in owner's runs (id, state, attempts, failure code).
+
+1. Find the kind's row in `phase8-job-dispositions.json` (`disposition` ported, `fixture` none).
+2. Write `job_<name>(client, ctx)` in `parity_core.py`. Plant the data through a product route, start the kind through its real trigger (a route, or a task call that schedules it), then `wait_job` for the run you started. Never insert queue rows by SQL.
+3. Read the kind's own result (a row, a transcript, a receipt) and return `judge_run(run, result_is_there, why)`. A run that completed with the result missing must fail.
+4. Register it in `JOB_ROWS` under the row id (`job:<module>:<kind>`) and add a unit test with a negative control to `test_parity.py`.
+Kinds that only run on a schedule need a clock advance or a waitable schedule. Leave those rows incomplete with the reason rather than faking a trigger.

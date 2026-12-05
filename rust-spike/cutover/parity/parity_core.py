@@ -425,17 +425,96 @@ def run_today(client, row):
     return row.set(FAIL, 'Today did not show a task just created, so it is not reading real data')
 
 
-def run_jobs(rows):
+JOB_STATUS = '/api/jobs/status'
+
+
+def server_job_kinds(client):
+    """Job kinds the running server reports through the owner route. Zero kinds or an error is a failure."""
+    status, body = client.call('GET', JOB_STATUS + '?limit=1')
+    if status != 200 or not isinstance(body, dict) or not body.get('kinds'):
+        raise AssertionError(f'job status route returned HTTP {status} with no job kinds: {str(body)[:200]}')
+    return sorted(body['kinds'])
+
+
+def job_runs(client, kind=None):
+    path = JOB_STATUS + ('?kind=' + kind if kind else '') + ('&' if kind else '?') + 'limit=1000'
+    status, body = client.call('GET', path)
+    if status != 200:
+        raise AssertionError(f'job status route returned HTTP {status}')
+    return body['runs']
+
+
+def wait_job(client, kind, before, job_id=None, deadline=180):
+    """Waits for the one run this row started (found by diffing run ids). Returns its final row."""
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        fresh = [r for r in job_runs(client, kind) if r['id'] not in before and (job_id is None or r['id'] == job_id)]
+        done = [r for r in fresh if r['state'] in ('completed', 'failed')]
+        if done:
+            return done[0]
+        time.sleep(2)
+    raise AssertionError(f'no finished run of {kind} within {deadline}s')
+
+
+def judge_run(run, result_ok, why=''):
+    """A finished run passes only when the kind's own result is present. Completed alone proves nothing."""
+    if run['state'] != 'completed':
+        return FAIL, f"run ended {run['state']} ({run.get('failureCode')})"
+    if not result_ok:
+        return FAIL, f'run completed but its result is missing: {why}'
+    return PASS, ''
+
+
+def job_tasks_deferred_status(client, ctx):
+    """Plants a task, asks for a later status through the route, then reads the task back."""
+    kind = 'tasks:tasks-deferred-status'
+    s, made = client.call('POST', '/api/m/tasks/tasks', {'title': 'job row ' + secrets.token_hex(3)})
+    if s not in (200, 201):
+        return FAIL, f'planting the task returned HTTP {s}'
+    tid = (made.get('task') or made)['id']
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, queued = client.call('POST', f'/api/m/tasks/tasks/{tid}/deferred-status', {'status': 'done'})
+    if s != 202:
+        return FAIL, f'trigger returned HTTP {s}'
+    run = wait_job(client, kind, before, queued.get('jobId'))
+    s, body = client.call('GET', f'/api/m/tasks/tasks/{tid}')
+    got = ((body.get('task') or body) if isinstance(body, dict) else {}).get('status')
+    return judge_run(run, got == 'done', f'task status is {got!r}, wanted done')
+
+
+# Row id to check. A new port adds its row here: plant, trigger, wait, judge on the 6d result.
+JOB_ROWS = {'job:tasks:tasks-deferred-status': job_tasks_deferred_status}
+
+
+def run_jobs(rows, client=None, ctx=None):
+    """Runs every registered job row against the live server. Others stay incomplete with a reason."""
     for r in rows:
         if not r.id.startswith('job:'):
             continue
+        check = JOB_ROWS.get(r.id) if client is not None else None
         d = getattr(r, 'disposition', {})
-        if d.get('disposition') == 'missing':
+        if check:
+            try:
+                status, reason = check(client, ctx or {})
+                r.set(status, reason)
+            except Exception as e:
+                r.set(FAIL, f'check crashed: {e}')
+        elif d.get('disposition') == 'missing':
             r.set(INCOMPLETE, f"no Rust counterpart yet (build part {d.get('buildPart')})")
         elif r.fixture in FIXTURE_REASON:
             r.set(INCOMPLETE, FIXTURE_REASON[r.fixture])
         else:
-            r.set(INCOMPLETE, 'the product has no way to enqueue or watch this kind from outside yet')
+            r.set(INCOMPLETE, 'no job row written for this kind yet (see the README, "How to add a job row")')
+
+
+def check_server_kinds(client, rows):
+    """Every kind the server reports needs a checklist row. Raises on a route error or a missing row."""
+    kinds = server_job_kinds(client)
+    have = {r.id[4:] for r in rows if r.id.startswith('job:')}
+    missing = sorted(set(kinds) - have)
+    if missing:
+        raise AssertionError(f'server reports job kinds with no row: {missing}')
+    return kinds
 
 
 def run_all(origin, ca_file, acct, rows=None, installed=None, setup=None):
@@ -472,7 +551,14 @@ def run_all(origin, ca_file, acct, rows=None, installed=None, setup=None):
         run_today(c, by['today-real'])
     except Exception as e:
         by['today-real'].set(FAIL, f'check crashed: {e}')
-    run_jobs(rows)
+    try:
+        check_server_kinds(c, rows)
+    except Exception as e:
+        for r in rows:
+            if r.id.startswith('job:'):
+                r.set(FAIL, f'server job kinds check: {e}')
+    else:
+        run_jobs(rows, c, setup)
     return rows
 
 

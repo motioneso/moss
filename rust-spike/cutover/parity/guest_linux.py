@@ -140,12 +140,8 @@ def run(args):
         acct = {'name': 'Parity', 'email': 'parity@example.test', 'password': secrets.token_urlsafe(24)}
         saved.write_text(json.dumps(acct))
         saved.chmod(0o600)
-    # The server's kinds go to the runner, so a kind the server ships with no row fails the run.
-    if args.server_kinds:
-        kinds = json.loads(Path(args.server_kinds).read_text())
-    else:
-        kinds = core.packaged_job_kinds()
-    rows = core.build_checklist(server_kinds=kinds)
+    # The running server's own job kinds come from the status route inside run_all.
+    rows = core.build_checklist()
     core.run_all(origin, ca, acct, rows)
     client = core.Client(origin, ca)
     client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
@@ -180,7 +176,7 @@ if __name__ == '__main__':
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('setup'); a.add_argument('--package', required=True); a.add_argument('--fixture', required=True)
     a.add_argument('--test-rule', action='store_true'); a.add_argument('--share-ip'); a.add_argument('--no-instance', action='store_true')
-    b = sub.add_parser('run'); b.add_argument('--out', required=True); b.add_argument('--server-kinds')
+    b = sub.add_parser('run'); b.add_argument('--out', required=True);
     c = sub.add_parser('restore'); c.add_argument('--id', required=True); c.add_argument('--words', required=True); c.add_argument('--account', required=True); c.add_argument('--out', required=True)
     args = ap.parse_args()
     sys.exit({'setup': lambda a: setup(a) or 0, 'run': run, 'restore': restore}[args.cmd](args))

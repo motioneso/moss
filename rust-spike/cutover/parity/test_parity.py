@@ -268,5 +268,59 @@ class SetupWrites(unittest.TestCase):
         self.assertIn('read-only', titles['module:web:write'])
 
 
+class FakeJobClient:
+    """Stands in for the server: plants tasks, queues one run, answers the status route."""
+    def __init__(self, applies=True, state='completed'):
+        self.applies, self.state, self.runs, self.status = applies, state, [], 'todo'
+
+    def call(self, method, path, body=None, timeout=60):
+        if method == 'POST' and path.endswith('/tasks'):
+            return 201, {'task': {'id': 't1'}}
+        if method == 'POST' and path.endswith('/deferred-status'):
+            self.runs.append({'id': 'j1', 'kind': 'tasks:tasks-deferred-status', 'state': self.state, 'attempts': 1, 'failureCode': None})
+            if self.applies:
+                self.status = body['status']
+            return 202, {'jobId': 'j1'}
+        if method == 'GET' and path.startswith('/api/jobs/status'):
+            return 200, {'kinds': ['tasks:tasks-deferred-status'], 'runs': list(self.runs)}
+        if method == 'GET' and '/tasks/t1' in path:
+            return 200, {'task': {'status': self.status}}
+        return 404, {}
+
+
+class JobRowTests(unittest.TestCase):
+    def test_row_passes_when_the_task_holds_the_status(self):
+        self.assertEqual(core.job_tasks_deferred_status(FakeJobClient(), {})[0], core.PASS)
+
+    def test_negative_control_completed_with_result_missing_fails(self):
+        status, why = core.job_tasks_deferred_status(FakeJobClient(applies=False), {})
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('result is missing', why)
+
+    def test_negative_control_failed_run_fails(self):
+        self.assertEqual(core.job_tasks_deferred_status(FakeJobClient(state='failed'), {})[0], core.FAIL)
+
+    def test_negative_control_route_error_fails_the_run(self):
+        class Broken:
+            def call(self, *a, **k):
+                return 500, {}
+        with self.assertRaises(AssertionError):
+            core.server_job_kinds(Broken())
+
+    def test_server_kind_without_a_row_raises(self):
+        class Odd:
+            def call(self, *a, **k):
+                return 200, {'kinds': ['tasks:never-heard-of-it'], 'runs': []}
+        with self.assertRaises(AssertionError):
+            core.check_server_kinds(Odd(), core.build_checklist())
+
+    def test_run_jobs_marks_the_registered_row_and_leaves_others_incomplete(self):
+        rows = core.build_checklist()
+        core.run_jobs(rows, FakeJobClient(), {})
+        by = {r.id: r for r in rows}
+        self.assertEqual(by['job:tasks:tasks-deferred-status'].status, core.PASS)
+        self.assertEqual(by['job:tasks:tasks-recurrence'].status, core.INCOMPLETE)
+
+
 if __name__ == '__main__':
     unittest.main()
