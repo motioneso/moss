@@ -8,6 +8,9 @@ State lives in /var/tmp/p8r/state.json so it survives a reboot. Commands:
   activate NAME           real activation; the launcher registers a systemd user unit and starts Rust
   stop-service NAME       stop the Rust service so a test write can be made
   rust-write NAME         one accepted write on the Rust side
+  late-write NAME         a write attempted straight at the frozen database
+  freeze NAME --bin B     freeze-instance; verify-branch NAME --bin B restores the pinned branch
+  branch-record NAME      print the saved after-writes record; report NAME prints the import report part
   retire NAME --bin B     run retire-instance with binary B
   release NAME --bin B    run release-fence with binary B
   tamper | untamper       add or remove a file in the old vault while the old side is stopped
@@ -379,7 +382,7 @@ def teardown():
         command(["docker", "compose", "-p", state["project"], "-f", state["compose"], "down", "--volumes", "--remove-orphans"], check=False)
         sh("sudo", "rm", "-rf", state["scratch"], check=False)
     sh("sh", "-c", "docker ps -aq --filter name=js440-export | xargs -r docker rm -f; docker volume ls -q --filter name=js440-export | xargs -r docker volume rm -f; docker network ls -q --filter name=js440-export | xargs -r docker network rm", check=False)
-    sh("sudo", "rm", "-rf", *[ROOT / n for n in "abcdef"], ROOT / "src", ROOT / "install", check=False)
+    sh("sudo", "rm", "-rf", *[ROOT / n for n in "abcdefgh"], ROOT / "src", ROOT / "install", check=False)
     print("teardown: ok", flush=True)
 
 
@@ -412,6 +415,18 @@ def main():
     elif c == "rust-write":
         sh(BIN / "docker-import-fixture", "rust-write", dest(n), PG)
         print("rust-write: ok", flush=True)
+    elif c == "late-write":
+        r = sh(BIN / "docker-import-fixture", "late-write", dest(n), PG, check=False)
+        print(json.dumps({"ok": r.returncode == 0, "err": r.stderr.decode()[-200:]}), flush=True)
+    elif c == "freeze":
+        run_bin(args.bin, "freeze-instance", "--instance", dest(n), "--install", INSTALL)
+    elif c == "verify-branch":
+        run_bin(args.bin, "verify-branch", "--instance", dest(n), "--install", INSTALL)
+    elif c == "branch-record":
+        print(json.dumps(json.loads((dest(n) / "rollback-branch.json").read_text())), flush=True)
+    elif c == "report":
+        r = sh(BIN / "docker-import-fixture", "report", dest(n), check=False)
+        print(r.stdout.decode().strip().splitlines()[-1] if r.stdout.strip() else "{}", flush=True)
     elif c == "retire":
         run_bin(args.bin, "retire-instance", "--instance", dest(n), "--install", INSTALL)
     elif c == "release":
