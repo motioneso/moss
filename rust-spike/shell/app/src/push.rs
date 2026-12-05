@@ -69,19 +69,26 @@ pub async fn send_test(
     let Some(key_row) = key_row else {
         return Ok(Json(json!({"sent": 0, "skipped": 0})));
     };
-    let key_cipher = cipher(&secret, "push signing key")?;
-    let sub_cipher = cipher(&secret, "push subscription")?;
-    let private_key = open(&key_cipher, &key_row.get::<_, Value>(1))
+    let subs: Vec<Value> = subs.iter().map(|row| row.get::<_, Value>(0)).collect();
+    let (sent, skipped) = deliver(&secret, &key_row.get::<_, String>(0), &key_row.get::<_, Value>(1), &subs).await?;
+    Ok(Json(json!({"sent": sent, "skipped": skipped})))
+}
+
+/// Opens the sealed signing key and each sealed subscription, then posts one push to each device.
+/// Returns how many were sent and how many were skipped (could not be opened or refused).
+pub(crate) async fn deliver(secret: &str, public_key: &str, sealed_key: &Value, sealed_subs: &[Value]) -> Result<(u32, u32), ApiError> {
+    let key_cipher = cipher(secret, "push signing key")?;
+    let sub_cipher = cipher(secret, "push subscription")?;
+    let private_key = open(&key_cipher, sealed_key)
         .and_then(|v| v.get("privateKey").and_then(Value::as_str).map(str::to_string))
         .ok_or_else(|| ApiError::http(503, "The push signing key could not be opened"))?;
-    let vapid = moss_push::Vapid { public_key: key_row.get(0), private_key };
-
+    let vapid = moss_push::Vapid { public_key: public_key.to_string(), private_key };
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| ApiError::Internal(e.to_string()))?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let message = json!({"title": "Moss", "body": "Test notification", "url": "/"}).to_string();
     let (mut sent, mut skipped) = (0u32, 0u32);
-    for row in subs {
-        let Some(creds) = open(&sub_cipher, &row.get::<_, Value>(0)) else { skipped += 1; continue };
+    for sealed in sealed_subs {
+        let Some(creds) = open(&sub_cipher, sealed) else { skipped += 1; continue };
         let field = |n: &str| creds.get(n).and_then(Value::as_str).map(str::to_string);
         let (Some(endpoint), Some(p256dh), Some(auth)) = (field("endpoint"), field("p256dh"), field("auth")) else { skipped += 1; continue };
         let sub = moss_push::Subscription { endpoint, p256dh, auth };
@@ -101,8 +108,35 @@ pub async fn send_test(
             .await;
         match reply {
             Ok(r) if r.status().is_success() => sent += 1,
-            _ => skipped += 1,
+            Ok(r) => {
+                eprintln!("push refused by the service: {}", r.status());
+                skipped += 1;
+            }
+            Err(e) => {
+                eprintln!("push could not be delivered: {e}");
+                skipped += 1;
+            }
         }
     }
-    Ok(Json(json!({"sent": sent, "skipped": skipped})))
+    Ok((sent, skipped))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run only by the push proof: it holds a signing key and a subscription sealed by the old
+    /// app's own code, and a stand-in push service on this machine that checks what arrives.
+    #[tokio::test]
+    #[ignore]
+    async fn phase8_push_reaches_a_device_subscribed_before_the_move() {
+        let fixture: Value = serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_PUSH_FIXTURE").unwrap()).unwrap()).unwrap();
+        let secret = std::env::var("PHASE8_PUSH_SECRET").unwrap();
+        let subs = [fixture["subscription"].clone()];
+        // The control swaps in a signing key the device never subscribed under.
+        let key = if std::env::var("PHASE8_PUSH_CONTROL").is_ok() { "otherKey" } else { "key" };
+        let (sent, skipped) = deliver(&secret, fixture[key]["publicKey"].as_str().unwrap(), &fixture[key]["sealed"], &subs).await.unwrap();
+        println!("PHASE8 push sent={sent} skipped={skipped}");
+        assert_eq!((sent, skipped), (1, 0), "the push did not reach the device (sent {sent}, skipped {skipped})");
+    }
 }
