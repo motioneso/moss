@@ -85,3 +85,29 @@ python3 -I rust-spike/cutover/parity/phase8_install_bundled_linux.py --vm USER@H
 `tamper` changes one cached package first and expects that module to be refused while the other five
 install. `history` adds, confirms, refreshes and removes a registry first and expects every module to be
 refused. Exit 0 pass, 1 fail, 3 incomplete.
+
+## Setup writes: notes, mail and web research (part 6n)
+
+`phase8_setup_writes_linux.py` runs three rows on one fresh VM of the real release package, with the
+guest-only setup the rows need. `guest_setup_writes.py` is its guest side. `run_all` takes the same
+setup as `setup=`; with none given these rows stay incomplete.
+
+| Row                       | Setup                                                                | Passes when                                                             |
+| ------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `module:notes:write`      | A folder inside the account's notes root (asked from the app)        | Saving it succeeds and the notes source reads back as that folder       |
+| `module:connectors:write` | GreenMail login from `infra/docker-compose.yml` (E9), via SSH tunnel | The connect call returns 201 and the account list shows it, no password |
+| `module:web:write`        | None. Read-only row on one stable public page                        | The page text holds a known phrase                                      |
+
+Mail uses the Proton preset, which already points at the guest's own 127.0.0.1:1143 and 1025, so the
+release package needs no test-only mail setting. The host runs its own GreenMail container and an SSH
+reverse tunnel puts it on those guest ports. The web row title says read-only. A refused page still answers
+HTTP 200, so the row looks at the page text and reports the skip reason.
+
+```
+python3 -I rust-spike/cutover/parity/phase8_setup_writes_linux.py --vm USER@HOST --package DEB --fixture BIN \
+  --out DIR --mail-imap-port N --mail-smtp-port N [--negative no-notes-folder|wrong-mail-password|private-address] [--skip-setup]
+```
+
+Each `--negative` flag must exit 1: `no-notes-folder` withholds the folder, `wrong-mail-password` sends a
+wrong password, `private-address` points the web row at a private address. `--skip-setup` reuses the
+instance a first run made. Exit 0 pass, 1 fail, 3 incomplete.

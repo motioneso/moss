@@ -199,5 +199,74 @@ class OptionalProbes(unittest.TestCase):
         self.assertEqual(rows[1].status, 'fail')
 
 
+class SetupWrites(unittest.TestCase):
+    """Part 6n rows. Scripted answers test the judging; the real server answers in the VM run."""
+    MAIL = {'username': 'probe@greenmail.test', 'password': 'probe-pw'}
+
+    def row(self):
+        return core.Row('r', 'modules', 't')
+
+    def test_no_setup_stays_incomplete_not_failed(self):
+        for fn, arg in ((core.run_notes_write, None), (core.run_mail_write, None)):
+            r = self.row()
+            fn(ScriptedClient([]), r, arg)
+            self.assertEqual(r.status, 'incomplete')
+
+    def test_notes_passes_only_when_the_folder_reads_back(self):
+        r = self.row()
+        core.run_notes_write(ScriptedClient([(200, {'path': None}), (200, {}), (200, {'path': '/a/b'})]), r, '/a/b')
+        self.assertEqual(r.status, 'pass')
+        r = self.row()
+        core.run_notes_write(ScriptedClient([(200, {'path': None}), (200, {}), (200, {'path': None})]), r, '/a/b')
+        self.assertEqual(r.status, 'fail')
+
+    def test_notes_clears_a_matching_saved_folder_before_saving(self):
+        client = ScriptedClient([(200, {'path': '/a/b'}), (200, {}), (200, {}), (200, {'path': '/a/b'})])
+        r = self.row()
+        core.run_notes_write(client, r, '/a/b')
+        self.assertEqual(r.status, 'pass')
+        self.assertEqual(client.calls[1][2], {'path': None})
+
+    def test_negative_control_missing_notes_folder_fails(self):
+        r = self.row()
+        core.run_notes_write(ScriptedClient([(200, {'path': None}), (400, {'error': 'Path does not exist or cannot be resolved'})]), r, '/a/b')
+        self.assertEqual(r.status, 'fail')
+
+    def test_mail_needs_the_account_in_the_list_and_no_password(self):
+        listed = {'accounts': [{'id': 'x', 'providerId': 'imap-proton', 'status': 'active', 'hasSecret': True}]}
+        r = self.row()
+        core.run_mail_write(ScriptedClient([(201, {'account': {'id': 'x'}}), (200, listed)]), r, self.MAIL)
+        self.assertEqual(r.status, 'pass')
+        r = self.row()
+        core.run_mail_write(ScriptedClient([(201, {'account': {'id': 'x'}}), (200, {'accounts': []})]), r, self.MAIL)
+        self.assertEqual(r.status, 'fail')
+        leak = {'accounts': [dict(listed['accounts'][0], note='probe-pw')]}
+        r = self.row()
+        core.run_mail_write(ScriptedClient([(201, {'account': {'id': 'x'}}), (200, leak)]), r, self.MAIL)
+        self.assertEqual(r.status, 'fail')
+
+    def test_negative_control_wrong_mail_password_fails(self):
+        r = self.row()
+        core.run_mail_write(ScriptedClient([(400, {'error': 'The mail server rejected the supplied username/password'})]), r, self.MAIL)
+        self.assertEqual(r.status, 'fail')
+        self.assertIn('rejected', r.reason)
+
+    def test_web_row_needs_page_text_not_just_http_200(self):
+        page = {'documents': [{'text': 'Example Domain'}], 'trace': {'documents': [{'status': 200}]}}
+        r = self.row()
+        core.run_web_read(ScriptedClient([(200, page)]), r)
+        self.assertEqual(r.status, 'pass')
+        r = self.row()
+        core.run_web_read(ScriptedClient([(200, {'documents': [], 'trace': {'documents': [{'status': 'skipped', 'reason': 'blocked'}]}})]), r)
+        self.assertEqual((r.status, 'blocked' in r.reason), ('fail', True))
+        r = self.row()
+        core.run_web_read(ScriptedClient([(200, {'documents': [{'text': 'other'}], 'trace': {'documents': []}})]), r)
+        self.assertEqual(r.status, 'fail')
+
+    def test_web_row_is_titled_read_only(self):
+        titles = {r.id: r.title for r in core.build_checklist()}
+        self.assertIn('read-only', titles['module:web:write'])
+
+
 if __name__ == '__main__':
     unittest.main()
