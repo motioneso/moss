@@ -35,6 +35,48 @@ fn run() -> Result<Value, String> {
         moss_backup::docker::check_fence(&receipt)?;
         return Ok(json!({"fenced":true}));
     }
+    if args.len() == 2 && args[0] == "check-one-writer" {
+        let receipt = std::fs::read(&args[1]).map_err(|_| "Cannot read the fence receipt")?;
+        let receipt: Value =
+            serde_json::from_slice(&receipt).map_err(|_| "Cannot parse the fence receipt")?;
+        let ids = moss_backup::docker::check_fence(&receipt);
+        let report = moss_backup::one_writer::report(&receipt)?;
+        if ids.is_err() || report["ok"] != true {
+            println!(
+                "{}",
+                json!({"ok":false,"code":"one_writer_refused","report":report,
+                "reason":ids.err().or_else(|| moss_backup::one_writer::check(&receipt).err())})
+            );
+            std::process::exit(2);
+        }
+        return Ok(report);
+    }
+    // `retire-instance --instance F --install I` stops Rust for good (writes the retired mark).
+    // `release-fence RECEIPT --instance F` restarts the old app once Rust is retired.
+    if args.first().map(String::as_str) == Some("retire-instance") && args.len() == 5 {
+        let (mut instance, mut install) = (None, None);
+        for pair in args[1..].chunks(2) {
+            match pair[0].as_str() {
+                "--instance" => instance = Some(pair[1].as_str()),
+                "--install" => install = Some(pair[1].as_str()),
+                _ => {
+                    return Err(
+                        "usage: moss-docker-export retire-instance --instance F --install I".into(),
+                    )
+                }
+            }
+        }
+        return moss_backup::rollback::retire(
+            Path::new(instance.ok_or("--instance is required")?),
+            Path::new(install.ok_or("--install is required")?),
+        );
+    }
+    if args.first().map(String::as_str) == Some("release-fence") {
+        if args.len() != 4 || args[2] != "--instance" {
+            return Err("usage: moss-docker-export release-fence receipt.json --instance F".into());
+        }
+        return moss_backup::rollback::release(Path::new(&args[1]), Path::new(&args[3]));
+    }
     if args.first().map(String::as_str) == Some("inventory") {
         return inventory(&args[1..]);
     }

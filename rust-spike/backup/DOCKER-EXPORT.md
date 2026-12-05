@@ -61,7 +61,13 @@ external-root mappings are inside the encrypted manifest. Import must map owners
 
 Before confirming `externalSupervisorsDisabled`, disable host systemd/cron/Compose watchers and
 external vault writers. Docker restart policies cannot prevent an outside service or operator from
-explicitly starting a container. This flag records operator confirmation, not an OS service audit.
+explicitly starting a container. The flag records operator confirmation. Activation does not rely
+on it: `docker::check_fence` also checks live state on the source host. It refuses a new container
+in the source Compose project, a container mounting a source volume or bind-mounted folder, a
+host process with a file open under a bind-mounted root, and an enabled systemd unit or cron
+entry that names the project, its containers or its roots. The receipt's `guard` record holds the
+projects, roots and terms it checks. Host processes owned by other users may be unreadable and
+are reported as not covered. `moss-docker-export check-one-writer <receipt>` prints the report.
 Writable-layer state outside mounted roots is not captured: first move any persistent unmounted
 files into explicitly inventoried mounts.
 
@@ -147,6 +153,35 @@ Proof, with negative controls that break the inventory and require the proof to 
 RUSTUP_HOME="$HOME/.rustup" pnpm test:rust-phase8-inventory
 python3 rust-spike/backup/tools/phase8_inventory_negative_controls.py
 ```
+
+## Rollback before any Rust write (phase 8, part 3b)
+
+```bash
+moss-docker-export retire-instance --instance <rust-instance-folder> --install <install-folder>
+moss-docker-export release-fence <receipt>.fence.json --instance <rust-instance-folder>
+```
+
+`retire-instance` needs an `active` import. It removes the Rust service, takes its exclusive locks,
+starts the Rust database alone and compares every imported table with the digests taken at the end
+of the import. Any difference refuses with `rollback_rust_wrote` and names up to six tables. Otherwise
+it writes `instance-retired` in the instance folder. From then on the launcher, the server and the
+one-writer checks refuse to start with `app_import_rolled_back`.
+
+`release-fence` refuses unless the instance is retired. It starts the old database alone and compares
+row digests and vault file digests with the `originalDigest` in the receipt sidecar. A difference
+refuses with `release_data_changed` and the old side stays stopped. Only then does it restore restart
+policies, reconnect networks (aliases come from `networkAliases`) and start the old app and worker.
+
+Not covered: a rollback after Rust took writes, and tables the import baseline does not list.
+
+Proof, in a task-owned VM, with one cut protection per control:
+
+```bash
+python3 rust-spike/backup/tools/phase8_rollback_before_writes.py --vm <vm-folder>
+```
+
+Image cleanup: keep the old images and volumes. Images need a tag in `~/.config/docker-image-prune/keep`
+or the label `keep-from-prune=true`.
 
 ## Executable proof
 
