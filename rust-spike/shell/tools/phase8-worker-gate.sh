@@ -18,5 +18,5 @@ grep -vxF "$line" $main > "$main.cut" && mv "$main.cut" $main
 build
 cp "$CARGO_TARGET_DIR/debug/moss-server" "$CARGO_TARGET_DIR/moss-server-cut"
 git checkout -- "$main"
-PHASE8_SERVER="$CARGO_TARGET_DIR/moss-server-good" pnpm exec tsx rust-spike/shell/tools/phase8-worker-live.ts
+PHASE8_DEBUG=1 PHASE8_SERVER="$CARGO_TARGET_DIR/moss-server-good" pnpm exec tsx rust-spike/shell/tools/phase8-worker-live.ts
 PHASE8_CONTROL=1 PHASE8_SERVER="$CARGO_TARGET_DIR/moss-server-cut" pnpm exec tsx rust-spike/shell/tools/phase8-worker-live.ts

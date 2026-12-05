@@ -183,6 +183,17 @@ try {
     if (after.icon.includes("RUST SERVER ICON") && after.caches.length === 0) break;
   }
   const result = after!;
+  if (process.env.PHASE8_DEBUG) {
+    const w = await context.request.get(`${origin}/service-worker.js`);
+    const h = await context.request.get(`${origin}/`);
+    console.log(
+      "DEBUG worker",
+      w.status(),
+      w.headers()["content-type"],
+      (await w.text()).slice(0, 80)
+    );
+    console.log("DEBUG root", h.status(), (await h.text()).slice(0, 200));
+  }
   const swapped = () => {
     assert(result.who === "rust moss", `the Rust page did not load: ${JSON.stringify(result)}`);
     assert(
