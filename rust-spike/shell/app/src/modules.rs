@@ -370,7 +370,9 @@ pub fn ai_secret() -> Option<String> {
 /// The old app's AI key variables for `key`: its id and every retired key it still held, so
 /// rows sealed before a rotation keep opening.
 pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
-    let secrets = MODULE_SECRETS.get();
+    // The id and retired keys belong to the imported key. A different key in the settings file
+    // gets neither.
+    let secrets = MODULE_SECRETS.get().filter(|s| s.ai_key.as_deref() == Some(key));
     ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
 }
 

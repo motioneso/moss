@@ -151,26 +151,6 @@ writeFileSync(
     bundleWithoutRetired: exportBundle(false)
   })
 );
-// The old app's own code opens the subscription with the retired key listed and cannot without
-// it, so the controls below fail for the right reason.
-assert.equal(
-  (subscription as { keyId?: string }).keyId,
-  "v1",
-  "the subscription is sealed under the retired key id"
-);
-createPushSubscriptionCipher(env).decryptJson(
-  createPushSubscriptionCipher(env).parseEnvelope(subscription)
-);
-const withoutRetired = { ...env } as Record<string, string>;
-delete withoutRetired.JARVIS_AI_SECRET_KEYS;
-assert.throws(
-  () =>
-    createPushSubscriptionCipher(withoutRetired).decryptJson(
-      createPushSubscriptionCipher(withoutRetired).parseEnvelope(subscription)
-    ),
-  "the old app itself cannot open the subscription without the retired key"
-);
-
 // What `docker inspect` of the old app holds: each container's environment.
 function exportBundle(withRetired: boolean) {
   const vars: Record<string, string> = {
@@ -202,6 +182,26 @@ function runRust(control?: "key" | "retired") {
   });
 }
 try {
+  // The old app's own code opens the subscription with the retired key listed and cannot without
+  // it, so the controls below fail for the right reason.
+  assert.equal(
+    (subscription as { keyId?: string }).keyId,
+    "v1",
+    "the subscription is sealed under the retired key id"
+  );
+  createPushSubscriptionCipher(env).decryptJson(
+    createPushSubscriptionCipher(env).parseEnvelope(subscription)
+  );
+  const withoutRetired = { ...env } as Record<string, string>;
+  delete withoutRetired.JARVIS_AI_SECRET_KEYS;
+  assert.throws(
+    () =>
+      createPushSubscriptionCipher(withoutRetired).decryptJson(
+        createPushSubscriptionCipher(withoutRetired).parseEnvelope(subscription)
+      ),
+    "the old app itself cannot open the subscription without the retired key"
+  );
+
   const good = await runRust();
   assert(good.ok, `the push did not reach the device:\n${good.out.slice(-2000)}`);
   assert.equal(received.length, 1, "the stand-in received no push");
