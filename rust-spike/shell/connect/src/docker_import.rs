@@ -308,7 +308,10 @@ impl Flow {
             &self.destination,
             digest,
             true,
-            |fence| moss_backup::docker::check_fence(fence),
+            |fence| {
+                moss_backup::docker::check_fence(fence)?;
+                take_over(&self.destination, &self.install, fence)
+            },
             start,
         ) {
             Ok(result) => {
@@ -352,6 +355,41 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
         credentials: destination.join(keystore::custody::BUNDLE_FILE),
     }
     .write(&stage.join("network.json"))
+}
+
+/// Gives the moved server the old port and the old addresses, once the source is verified
+/// fenced. The saved receipt is never enough, so the live fence is checked again here and an
+/// unfenced source changes nothing. Sharing stays off: opening the port to other devices
+/// remains the owner's Sharing switch and its firewall approval.
+pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<(), String> {
+    moss_backup::docker::check_fence(receipt)?;
+    let plan = moss_backup::takeover::plan(receipt)?;
+    // Only a free port can be taken. Anything still listening there is a second server.
+    std::net::TcpListener::bind(([0, 0, 0, 0], plan.port))
+        .map_err(|_| "Something is still listening on the old port; stop it before moving".to_owned())?;
+    let tls = destination.join("tls");
+    let old = destination.join("tls.previous");
+    let _ = std::fs::remove_dir_all(&old);
+    if tls.exists() {
+        std::fs::rename(&tls, &old).map_err(|_| "cannot replace old identity")?;
+    }
+    let command = moss_launcher::runtime::command(install, "openssl");
+    let made = moss_network::tls::local_certificate_with_command(&tls, &plan.origins, command);
+    if let Err(reason) = made {
+        let _ = std::fs::remove_dir_all(&tls);
+        let _ = std::fs::rename(&old, &tls);
+        return Err(reason);
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    let file = destination.join("network.json");
+    let current = Config::read(&file)?;
+    Config {
+        listen: ([0, 0, 0, 0], plan.port).into(),
+        origins: plan.origins,
+        redirect_plain_http: true,
+        ..current
+    }
+    .write(&file)
 }
 
 #[cfg(test)]

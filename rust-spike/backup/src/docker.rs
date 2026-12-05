@@ -360,7 +360,7 @@ pub fn export(
         return Err("The plan contains a mount not found on the source".into());
     }
     let receipt_path = output.with_extension("fence.json");
-    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),"networkAliases":i["NetworkSettings"]["Networks"].as_object().map(|o|o.iter().map(|(k,v)|(k.clone(),v["Aliases"].clone())).collect::<serde_json::Map<_,_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory)});
+    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),"networkAliases":i["NetworkSettings"]["Networks"].as_object().map(|o|o.iter().map(|(k,v)|(k.clone(),v["Aliases"].clone())).collect::<serde_json::Map<_,_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory),"address":crate::takeover::record(&inventory[..inventory.len() - 1])});
     // Reserve both files before changing the source. No plaintext dump or copied vault on disk.
     let file = crate::create_private_file(output)
         .map_err(|_| "Choose a new archive path in an existing private directory")?;
