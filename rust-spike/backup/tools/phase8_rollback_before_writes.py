@@ -239,6 +239,14 @@ def guard(vm):
     expect(bad_run["exit"] != 0 and bad_run["changedMessage"], f"old runner objects when a ledger row has a changed checksum: {bad_run}")
 
 
+def fresh(vm):
+    """Rebuilds the source from nothing so a control starts on data the old app has not touched."""
+    vm.guest("teardown")
+    vm.guest("source")
+    vm.guest("install")
+    vm.guest("sampler-on")
+
+
 def controls(vm):
     say("== control runs: one protection cut each; the matching case must wrongly succeed")
     bin_ = "/var/tmp/p8r/bin/"
@@ -261,7 +269,7 @@ def controls(vm):
     st = vm.js("status", "c")
     expect(st["oldWritersRunning"] == 2, f"control D (row digest check cut): the old app starts on changed rows: {st}")
     vm.guest("untamper-row")
-    vm.guest("refence")
+    fresh(vm)
 
     # D2: file digest compare cut, changed vault.
     vm.guest("import", "d")
@@ -273,7 +281,7 @@ def controls(vm):
     st = vm.js("status", "d")
     expect(st["oldWritersRunning"] == 2, f"control D (vault file check cut): the old app starts on a changed vault: {st}")
     vm.guest("untamper")
-    vm.guest("refence")
+    fresh(vm)
 
     # C: write detection cut. A Rust write goes unnoticed and the instance retires.
     vm.guest("import", "e")
