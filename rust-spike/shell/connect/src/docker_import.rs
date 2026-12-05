@@ -346,6 +346,7 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
         listen: ([0, 0, 0, 0], port).into(),
         origins,
         sharing: false,
+        redirect_plain_http: false,
         certificate: destination.join("tls/certificate.pem"),
         private_key: destination.join("tls/key.pem"),
         credentials: destination.join(keystore::custody::BUNDLE_FILE),

@@ -22,6 +22,9 @@ pub struct Config {
     pub origins: Vec<String>,
     #[serde(default)]
     pub sharing: bool,
+    /// Set when this server took over an address that clients reached over plain http.
+    #[serde(default)]
+    pub redirect_plain_http: bool,
     pub certificate: PathBuf,
     pub private_key: PathBuf,
     pub credentials: PathBuf,

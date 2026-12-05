@@ -628,6 +628,11 @@ fn main() {
         let acceptor = tls::acceptor(&config.certificate, &config.private_key)?;
         // Sharing off binds loopback only. The switch rebinds when the owner changes it.
         let (listening, switch) = tls::Listening::bind(config.listen, config.sharing).await?;
+        let listening = if config.redirect_plain_http {
+            listening.redirect_plain_http(config.origins.clone())
+        } else {
+            listening
+        };
         let port = listening.port();
         let running = match &args.instance {
             Some(folder) => Some(running_record(folder, &config, port)?),
