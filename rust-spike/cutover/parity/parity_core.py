@@ -191,7 +191,7 @@ def _uuid():
 OPTIONAL = ('finance', 'meals', 'meetings', 'news', 'sports', 'wellness')
 PROBES = {
     'finance': {'write': ('POST', '/finance/manual/accounts',
-                          lambda m: {'operationId': _uuid(), 'name': m, 'accountType': 'checking', 'openingBalanceCents': 0, 'isoCurrency': 'USD'}),
+                          lambda m: {'operationId': _uuid(), 'name': m, 'accountType': 'checking', 'openingBalanceCents': 0, 'isoCurrency': 'USD', 'openingDate': '2026-01-01'}),
                 'back': ('GET', '/finance/accounts', None), 'read': ('GET', '/finance/accounts', None)},
     'meals': {'write': ('POST', '/meals/screen/tool',
                         lambda m: {'tool': 'meals.household.save', 'parameters': {'name': m}}),
