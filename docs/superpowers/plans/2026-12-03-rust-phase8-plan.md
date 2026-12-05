@@ -517,6 +517,15 @@ trailing `echo`.
 - **E8-7** (`finance.categorize-apply`, `finance.budget-apply`, `finance.share-apply` and more). Ten TypeScript finance write queues are outside the 78. Rust finance has two job kinds. If each write now happens inside its request, drop the ten as job kinds? Proposal: Drop, after 6e shows each write works through the real screen. Basis: Rust finance manifest lists only finance.sync-run and finance.connect-poll as jobs.
 - **E8-8** (`job-search.crawl-run`, `job-search.crawl-sweep`, `job-search.match-state` and more). Job Search was archived on 2026-10-21 and is not in the Rust port list. Drop its ten queues and two schedules? Proposal: Drop. Basis: Job Search is in neither the ported nor the kept-inactive module list.
 
+**Rulings (Ben, 2026-12-04).**
+
+- **E1: (a), and stronger.** The move to Rust is one-way. If Rust fails after the move, the answer is a rebuild, not a return to the old app. No reverse converter; part 4c is dropped. Parts 4a and 4b stay as built.
+- **E3: (a).** The moved server keeps the same port and the same link phones and companions use.
+- **E7: (c).** Fresh installs install optional modules from the bundled cache while no registry is set.
+- **E8: as proposed.** E8-1, E8-2, E8-3 and E8-6 drop. E8-4 (per-owner export) and E8-5 (scheduled update check and notice, since a headless server never runs the launch check) are built, each as its own part. E8-7 and E8-8 follow their proposals (drop) and were not on Ben's card; flagged to him on 2026-12-04.
+- **E9: mail uses the GreenMail test server** (`infra/docker-compose.yml`), a real IMAP and SMTP server, so mail rows prove on the release package without a real mailbox. Google and Plaid rows run on a debug build of the same commit, and the gate records that.
+- **Part 7 (rehearsal copy): approved.**
+
 **Why E1 (a) over (b).** The case for a converter is real: Ben uses prod daily, and after a
 rollback any week of Rust writes would be missing from the old app. It loses here for three
 reasons. The schemas, vault layout, job queues and stored keys differ, so the converter needs its
