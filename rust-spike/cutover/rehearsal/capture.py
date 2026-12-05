@@ -65,7 +65,13 @@ def main():
     expect(all(s.startswith("false ") for s in before.values()), "prod's app, database and browser helper are all stopped")
     app_c, db_c = container_facts(host, APP), container_facts(host, DB)
     helper = db_c["image"]
-    say(f"capture point: three prod containers stopped; app image and database image recorded")
+    say("capture point: three prod containers stopped; app image and database image recorded")
+
+    # Docker creates a missing named volume on first use. Refuse to run if any source is missing.
+    for name, src in ROOTS.items():
+        if name != "notes":
+            expect(docker(host, "volume", "inspect", src, check=False).returncode == 0, f"prod volume for root {name} exists")
+    expect(Path(ROOTS["notes"]).is_dir(), "the notes folder exists")
 
     # 2. Backup tars and the reference digest per root, from read-only mounts.
     roots = {}
@@ -89,6 +95,8 @@ def main():
         second = root_facts(host, helper, source)
         expect(first == second, f"root {name}: the source did not change while it was copied")
         roots[name] = first
+        if name in ("db", "vault", "modules"):
+            expect(first["files"] > 0, f"root {name} is not empty")
         if name == "notes":
             live[name] = {"driftFiles": abs(root_facts(host, helper, src)["files"] - first["files"]),
                           "digestSame": root_facts(host, helper, src)["digest"] == first["digest"]}

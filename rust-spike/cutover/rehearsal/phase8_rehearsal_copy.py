@@ -16,6 +16,7 @@ Prod is not touched. Output holds counts and digests only; prod's data, keys and
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -24,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "fixtures"))
-from inventory import InVm, compare, container_facts, db_facts, docker, root_facts, summary  # noqa: E402
+from inventory import InVm, compare, container_facts, db_facts, docker, require_populated, root_facts, summary  # noqa: E402
 from vm import Vm, expect, say  # noqa: E402
 import phase8_fixtures_linux as fx  # noqa: E402
 
@@ -123,10 +124,14 @@ def main():
                 vol = roots[MOUNT_ROOTS[target]]
             else:
                 expect(target in ref["reconstructed"], f"mount {len(args)} is a captured root or a rebuilt one")
-                vol = "p8-r-" + str(abs(hash(target)) % 10**8)
+                vol = "p8-r-" + re.sub(r"[^a-z0-9]+", "-", target.lower()).strip("-")
                 docker(guest, "volume", "create", vol)
             args += ["-v", f"{vol}:{target}" + (":ro" if ro else "")]
         docker(guest, *args, want["app"])
+        # Take the digests from the volumes the app container really mounts, not from the names we meant to pass.
+        mounted = {m["Destination"]: m["Name"] for m in json.loads(docker(guest, "inspect", "moss", "--format", "{{json .Mounts}}").stdout) if m.get("Name")}
+        roots = {root: mounted[t] for t, root in MOUNT_ROOTS.items()}
+        roots["db"] = "p8-db"
         r = probe(vm)
         probes.append(("stack created, nothing started", r["reached"]))
         expect(not r["reached"], "probe still fails with the stack created and nothing running")
@@ -145,6 +150,7 @@ def main():
         copy = collect(guest, helper, containers, roots, skip=("db",))
         copy["roots"]["db"] = pre["db"]
         copy["db"] = db_facts(guest, "moss-postgres")
+        expect(require_populated(ref) == [], "the prod reference is populated (databases, rows, db, vault and modules roots)")
         failed = compare(ref, copy)
         expect(failed == [], f"the copy matches the prod reference on every check ({len(failed)} differences)")
         result["copy"] = summary(copy)
@@ -155,12 +161,10 @@ def main():
         roles = [r for r in ref["db"]["roles"] if r != "postgres"]
         expect(bool(roles), "the reference has a role the control can remove")
         victim = roles[0]
-        sql = lambda s: docker(guest, "exec", "moss-postgres", "psql", "-XAtq", "-U", "postgres", "-d", "postgres", "-c", s)
-        sql(f'ALTER ROLE "{victim}" RENAME TO "{victim}_gone"')
-        try:
-            missing = compare(ref, {**copy, "db": db_facts(guest, "moss-postgres")})
-        finally:
-            sql(f'ALTER ROLE "{victim}_gone" RENAME TO "{victim}"')
+        # The copy's own role list with one role removed, in memory. Nothing in the copy's database changes.
+        live_db = db_facts(guest, "moss-postgres")
+        without = {**live_db, "roles": [r for r in live_db["roles"] if r != victim]}
+        missing = compare(ref, {**copy, "db": without})
         expect("roles" in missing, "control: a missing role fails the comparison")
         docker(guest, "volume", "create", "p8-empty")
         emptied = collect(guest, helper, containers, {**roots, "vault": "p8-empty"}, skip=("db",))

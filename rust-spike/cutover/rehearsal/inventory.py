@@ -118,6 +118,20 @@ def compare(reference, copy):
     return failed
 
 
+def require_populated(reference):
+    """Return reasons a reference is too empty to prove anything. Empty list means it is fine."""
+    bad = []
+    dbs = reference["db"]["databases"]
+    if not dbs:
+        bad.append("no databases")
+    if not sum(c for v in dbs.values() for c in v["tables"].values()):
+        bad.append("no table rows")
+    for name in ("db", "vault", "modules"):
+        if reference["roots"].get(name, {}).get("files", 0) == 0:
+            bad.append(f"root {name} has no files")
+    return bad
+
+
 def summary(inv):
     """Counts and digests only. Safe to log and to put in the proof."""
     dbs = inv["db"]["databases"]

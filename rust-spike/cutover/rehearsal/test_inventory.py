@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from inventory import compare, summary  # noqa: E402
+from inventory import compare, require_populated, summary  # noqa: E402
 
 REF = {
     "containers": {"app": {"image": "sha256:aa", "mounts": ["/data/vaults", "/data/notes"]},
@@ -14,6 +14,20 @@ REF = {
     "roots": {"db": {"files": 3, "bytes": 30, "digest": "d1"}, "vault": {"files": 5, "bytes": 50, "digest": "d2"}},
     "db": {"roles": ["a", "postgres"], "databases": {"d": {"extensions": ["plpgsql"], "tables": {"app.t": 4, "app.u": 0}, "jobs": {"k/created": 2}}}},
 }
+
+
+class Populated(unittest.TestCase):
+    def test_populated_reference_passes(self):
+        full = copy.deepcopy(REF)
+        full["roots"]["modules"] = {"files": 2, "bytes": 20, "digest": "d3"}
+        self.assertEqual(require_populated(full), [])
+
+    def test_empty_reference_is_refused(self):
+        empty = copy.deepcopy(REF)
+        empty["roots"]["modules"] = {"files": 0, "bytes": 0, "digest": "d3"}
+        empty["db"]["databases"] = {}
+        empty["roots"]["vault"]["files"] = 0
+        self.assertEqual(len(require_populated(empty)), 4)
 
 
 class Compare(unittest.TestCase):
