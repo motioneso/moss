@@ -347,6 +347,8 @@ pub struct ServerModules {
 pub struct ModuleSecrets {
     pub connector_key: String,
     pub ai_key: Option<String>,
+    pub ai_key_id: Option<String>,
+    pub ai_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -363,6 +365,25 @@ pub fn set_module_secrets(secrets: ModuleSecrets) {
 /// The AI secret that opens carried credential envelopes, if the install holds one.
 pub fn ai_secret() -> Option<String> {
     MODULE_SECRETS.get().and_then(|s| s.ai_key.clone())
+}
+
+/// The old app's AI key variables for `key`: its id and every retired key it still held, so
+/// rows sealed before a rotation keep opening.
+pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
+    let secrets = MODULE_SECRETS.get();
+    ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
+}
+
+/// The same variables from explicit values (the push proof reads them from an import).
+pub fn ai_keyring_env_from(key: &str, id: Option<&str>, retired: Option<&str>) -> std::collections::HashMap<String, String> {
+    let mut env = std::collections::HashMap::from([("JARVIS_AI_SECRET_KEY".to_string(), key.to_string())]);
+    if let Some(id) = id.filter(|id| !id.is_empty()) {
+        env.insert("JARVIS_AI_SECRET_KEY_ID".into(), id.into());
+    }
+    if let Some(retired) = retired.filter(|r| !r.is_empty()) {
+        env.insert("JARVIS_AI_SECRET_KEYS".into(), retired.into());
+    }
+    env
 }
 
 pub fn read_settings(path: &Path) -> Result<Settings> {
@@ -489,7 +510,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
     let generator: Arc<dyn Intelligence> = match &settings.ai_key {
         Some(key) => crate::module_ai::intelligence(
             database.clone(),
-            SecretCipher::ai(&[("JARVIS_AI_SECRET_KEY".into(), key.clone())].into())
+            SecretCipher::ai(&ai_keyring_env(key))
                 .map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
         )?,
         None => Arc::new(UnconfiguredIntelligence),

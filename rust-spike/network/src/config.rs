@@ -273,6 +273,10 @@ fn can_rename_in(dir: &Path) -> bool {
 pub struct ModuleSecrets {
     pub connector_key: String,
     pub ai_key: Option<String>,
+    /// Id the old app gave the current AI key. Absent means the default.
+    pub ai_key_id: Option<String>,
+    /// Retired AI keys as the old app's JSON object of {id: secret}.
+    pub ai_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -326,23 +330,6 @@ impl Config {
     /// present: connector key, module AI key if any, and the app address that
     /// the module settings used to repeat as their producer address.
     pub fn module_secrets(&self) -> Result<ModuleSecrets, String> {
-        #[derive(Deserialize)]
-        struct OnlyKeys {
-            connector_key: String,
-            #[serde(default)]
-            module_ai_key: Option<String>,
-            app_url: String,
-            #[serde(default)]
-            module_migrations_url: Option<String>,
-            #[serde(default)]
-            module_worker_url: Option<String>,
-            #[serde(default)]
-            module_embeddings_key: Option<String>,
-            #[serde(default)]
-            module_producer_url: Option<String>,
-            #[serde(default)]
-            module_connector_key: Option<String>,
-        }
         let raw = private_read(&self.credentials)?;
         let plain = if is_bundle(&raw) {
             let instance = self
@@ -367,24 +354,52 @@ impl Config {
         } else {
             raw
         };
-        let parsed: OnlyKeys =
-            serde_json::from_slice(&plain).map_err(|_| "Invalid credential file")?;
-        Ok(ModuleSecrets {
-            // Module-specific values ride in the bundle when they differ
-            // from the credentials file's own values, and win here.
-            connector_key: parsed.module_connector_key.unwrap_or(parsed.connector_key),
-            ai_key: parsed.module_ai_key,
-            producer_url: parsed.module_producer_url.unwrap_or(parsed.app_url),
-            migrations_url: parsed.module_migrations_url,
-            worker_url: parsed.module_worker_url,
-            embeddings_api_key: parsed.module_embeddings_key,
-        })
+        module_secrets_from_plain(&plain)
     }
 
     /// The connector key from the credentials, opening a wrapped bundle if present.
     pub fn connector_key(&self) -> Result<String, String> {
         Ok(self.module_secrets()?.connector_key)
     }
+}
+
+/// Reads the module secrets out of opened credentials.
+pub fn module_secrets_from_plain(plain: &[u8]) -> Result<ModuleSecrets, String> {
+    #[derive(Deserialize)]
+    struct OnlyKeys {
+        connector_key: String,
+        #[serde(default)]
+        module_ai_key: Option<String>,
+        #[serde(default)]
+        module_ai_key_id: Option<String>,
+        #[serde(default)]
+        module_ai_keys_retired: Option<String>,
+        app_url: String,
+        #[serde(default)]
+        module_migrations_url: Option<String>,
+        #[serde(default)]
+        module_worker_url: Option<String>,
+        #[serde(default)]
+        module_embeddings_key: Option<String>,
+        #[serde(default)]
+        module_producer_url: Option<String>,
+        #[serde(default)]
+        module_connector_key: Option<String>,
+    }
+    let parsed: OnlyKeys =
+        serde_json::from_slice(plain).map_err(|_| "Invalid credential file")?;
+    Ok(ModuleSecrets {
+        // Module-specific values ride in the bundle when they differ
+        // from the credentials file's own values, and win here.
+        connector_key: parsed.module_connector_key.unwrap_or(parsed.connector_key),
+        ai_key: parsed.module_ai_key,
+        ai_key_id: parsed.module_ai_key_id,
+        ai_keys_retired: parsed.module_ai_keys_retired,
+        producer_url: parsed.module_producer_url.unwrap_or(parsed.app_url),
+        migrations_url: parsed.module_migrations_url,
+        worker_url: parsed.module_worker_url,
+        embeddings_api_key: parsed.module_embeddings_key,
+    })
 }
 
 #[cfg(test)]

@@ -8,6 +8,12 @@ pub mod pending;
 
 pub use activation::{activate, reconciliation};
 
+/// The credentials an import stores for the native app, from a Docker credential bundle.
+/// Public so the push proof can run the real import step.
+pub fn native_credentials(bundle: &serde_json::Value) -> Result<serde_json::Value, Error> {
+    credentials::native_payload(bundle)
+}
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;

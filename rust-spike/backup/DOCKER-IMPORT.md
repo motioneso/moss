@@ -62,9 +62,13 @@ failure never authorizes starting the old source automatically.
 The exporter now includes encrypted account inventory, source database size and canonical
 per-table row digests in its v1 catalog. Earlier v1 exports without that inventory are refused
 as unsupported: re-export with this exporter rather than skipping reconciliation. Original
-source keyrings remain in the native custody payload. Runtime adoption of retired/family keys
-and module-specific environment belongs to the native configuration adapter; successful envelope
-authentication alone does not claim provider acceptance or module parity.
+source keyrings remain in the native custody payload. The payload also carries the AI key's id
+and every retired AI key (`module_ai_key_id`, `module_ai_keys_retired`), so rows sealed before a
+key rotation keep opening. An unreadable retired-key list stops the import. The runtime reads
+them for the two things it opens with the AI key today, stored AI provider credentials and push
+(signing key and device subscriptions). Retired connector keys and module-specific environment
+belong to the native configuration adapter; successful envelope authentication alone does not
+claim provider acceptance or module parity.
 
 ## Verification
 
@@ -110,14 +114,14 @@ computer. It never records hosts, keys or credentials.
 
 ### Client inventory
 
-| Client | After the move |
-| --- | --- |
-| Phone or desktop browser behind an https front on the same address | Works. Same address, new page worker, signs in again (sessions are not carried). |
-| Installed web app behind an https front | Works, signs in again. |
-| Browser pushes made before the move | Work when the install holds the old key (single key id only); the owner's saved devices keep their subscription. |
-| Plain http address (browser, installed app, saved drafts) | Redirected to the https address. Drafts and any installed app tied to the http origin stay behind; the https address starts fresh and the owner signs in again. |
-| Trail Marker | Signs in again at the https address (read from code; not driven). |
-| Android delivery app, Meetings companions | Re-pair or sign in again after the session ends (read from code; not driven). |
+| Client                                                             | After the move                                                                                                                                                                    |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phone or desktop browser behind an https front on the same address | Works. Same address, new page worker, signs in again (sessions are not carried).                                                                                                  |
+| Installed web app behind an https front                            | Works, signs in again.                                                                                                                                                            |
+| Browser pushes made before the move                                | Work, including a device subscribed before an AI key rotation: the import carries the retired AI keys and the key's id. Proven by `rust-spike/backup/tools/phase8-push-proof.ts`. |
+| Plain http address (browser, installed app, saved drafts)          | Redirected to the https address. Drafts and any installed app tied to the http origin stay behind; the https address starts fresh and the owner signs in again.                   |
+| Trail Marker                                                       | Signs in again at the https address (read from code; not driven).                                                                                                                 |
+| Android delivery app, Meetings companions                          | Re-pair or sign in again after the session ends (read from code; not driven).                                                                                                     |
 
 Chat drafts from the old page (storage key `moss.chatDrafts`, per account) carry over when the
 origin is unchanged, including the old per-thread slot.

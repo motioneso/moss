@@ -1,6 +1,7 @@
 //! Sends a web push to the signed-in owner's saved devices. The signing key and each device
-//! subscription were sealed by the old app and carry over unchanged, so a device subscribed
-//! before the move keeps receiving pushes under the same key.
+//! subscription were sealed by the old app and carry over unchanged. They open under the
+//! old app's current key or any retired key the import carried, so a device subscribed before
+//! a key rotation keeps receiving pushes.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -13,15 +14,9 @@ use crate::Accounts;
 
 const SUBJECT: &str = "mailto:push@jarv1s.local";
 
-fn cipher(secret: &str, label: &str) -> Result<JsonSecretCipher, ApiError> {
-    let env: HashMap<String, String> = [
-        ("NODE_ENV", "production"),
-        ("JARVIS_AI_SECRET_KEY", secret),
-        ("JARVIS_AI_SECRET_KEY_ID", "v1"),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), v.to_string()))
-    .collect();
+fn cipher(ai_env: &HashMap<String, String>, label: &str) -> Result<JsonSecretCipher, ApiError> {
+    let mut env = ai_env.clone();
+    env.insert("NODE_ENV".into(), "production".into());
     let keyring = resolve_keyring("JARVIS_AI_SECRET_KEY", "JARVIS_AI_SECRET_KEY_ID", "JARVIS_AI_SECRET_KEYS", "", &env)
         .map_err(|_| ApiError::http(503, "Push is not set up on this install"))?;
     Ok(JsonSecretCipher::new(keyring, label))
@@ -70,15 +65,15 @@ pub async fn send_test(
         return Ok(Json(json!({"sent": 0, "skipped": 0})));
     };
     let subs: Vec<Value> = subs.iter().map(|row| row.get::<_, Value>(0)).collect();
-    let (sent, skipped) = deliver(&secret, &key_row.get::<_, String>(0), &key_row.get::<_, Value>(1), &subs).await?;
+    let (sent, skipped) = deliver(&crate::modules::ai_keyring_env(&secret), &key_row.get::<_, String>(0), &key_row.get::<_, Value>(1), &subs).await?;
     Ok(Json(json!({"sent": sent, "skipped": skipped})))
 }
 
 /// Opens the sealed signing key and each sealed subscription, then posts one push to each device.
 /// Returns how many were sent and how many were skipped (could not be opened or refused).
-pub(crate) async fn deliver(secret: &str, public_key: &str, sealed_key: &Value, sealed_subs: &[Value]) -> Result<(u32, u32), ApiError> {
-    let key_cipher = cipher(secret, "push signing key")?;
-    let sub_cipher = cipher(secret, "push subscription")?;
+pub(crate) async fn deliver(ai_env: &HashMap<String, String>, public_key: &str, sealed_key: &Value, sealed_subs: &[Value]) -> Result<(u32, u32), ApiError> {
+    let key_cipher = cipher(ai_env, "push signing key")?;
+    let sub_cipher = cipher(ai_env, "push subscription")?;
     let private_key = open(&key_cipher, sealed_key)
         .and_then(|v| v.get("privateKey").and_then(Value::as_str).map(str::to_string))
         .ok_or_else(|| ApiError::http(503, "The push signing key could not be opened"))?;
@@ -126,16 +121,24 @@ mod tests {
     use super::*;
 
     /// Run only by the push proof: it holds a signing key and a subscription sealed by the old
-    /// app's own code, and a stand-in push service on this machine that checks what arrives.
+    /// app's own code, the old app's credential bundle after a key rotation, and a stand-in push
+    /// service on this machine that checks what arrives. The keys come through the real import
+    /// step and the real credential reader, never straight from the fixture.
     #[tokio::test]
     #[ignore]
     async fn phase8_push_reaches_a_device_subscribed_before_the_move() {
         let fixture: Value = serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_PUSH_FIXTURE").unwrap()).unwrap()).unwrap();
-        let secret = std::env::var("PHASE8_PUSH_SECRET").unwrap();
         let subs = [fixture["subscription"].clone()];
-        // The control swaps in a signing key the device never subscribed under.
-        let key = if std::env::var("PHASE8_PUSH_CONTROL").is_ok() { "otherKey" } else { "key" };
-        let (sent, skipped) = deliver(&secret, fixture[key]["publicKey"].as_str().unwrap(), &fixture[key]["sealed"], &subs).await.unwrap();
+        let control = std::env::var("PHASE8_PUSH_CONTROL").ok();
+        // One control swaps in a signing key the device never subscribed under. The other
+        // exports without the retired key.
+        let key = if control.as_deref() == Some("key") { "otherKey" } else { "key" };
+        let bundle = if control.as_deref() == Some("retired") { "bundleWithoutRetired" } else { "bundle" };
+        let mut payload = moss_backup::import::native_credentials(&fixture[bundle]).unwrap();
+        payload["app_url"] = json!("unused");
+        let secrets = moss_network::config::module_secrets_from_plain(&serde_json::to_vec(&payload).unwrap()).unwrap();
+        let ai_env = crate::modules::ai_keyring_env_from(secrets.ai_key.as_deref().unwrap(), secrets.ai_key_id.as_deref(), secrets.ai_keys_retired.as_deref());
+        let (sent, skipped) = deliver(&ai_env, fixture[key]["publicKey"].as_str().unwrap(), &fixture[key]["sealed"], &subs).await.unwrap();
         println!("PHASE8 push sent={sent} skipped={skipped}");
         assert_eq!((sent, skipped), (1, 0), "the push did not reach the device (sent {sent}, skipped {skipped})");
     }
