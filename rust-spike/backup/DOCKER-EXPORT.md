@@ -223,8 +223,8 @@ the marks back, then starts the app and worker clones with the original restart 
 before acceptance starts no old container.
 
 Supported shape today: one database container, one app container and one worker container, every
-mount a Docker volume. A combined app container or a folder mount is refused by `reconcile-prepare`,
-before it changes anything. Held jobs stay set aside until the owner decides; the job IDs are in the
+mount a Docker volume. A combined app container or a folder mount is refused by `reconcile-prepare`
+before it creates any recovery volume, network or container. Held jobs stay set aside until the owner decides; the job IDs are in the
 private `rollback-reconcile.json` and no screen lists them yet. Starting the original database to check
 it writes engine housekeeping files (not rows) to the original volume, so "untouched" is proven at row,
 job-state, connector-state and vault-file level.

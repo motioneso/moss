@@ -298,6 +298,10 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
         .iter()
         .map(|c| Docker.inspect(c).map(|i| (c.to_string(), i)))
         .collect::<Result<_, _>>()?;
+    // Refuse a mount shape the copy cannot reproduce before anything is created.
+    for (_, info) in &infos {
+        volumes(info)?;
+    }
     let helper_image = infos[0].1["Config"]["Image"].as_str().ok_or("database image")?.to_owned();
     let mut volume_map = BTreeMap::new();
     let mut created = Vec::new();
