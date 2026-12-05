@@ -45,7 +45,8 @@ and its native configuration/startup adapter. There is no import route or screen
    available; the importer never deletes them.
 4. Pass the displayed report digest and explicit acknowledgement to `activate`. Its source
    verifier must check **live** source-host Docker identities/stopped/no-restart state using
-   `docker::check_fence`, plus the external-supervisor fence. A saved receipt is insufficient.
+   `docker::check_fence`, which includes the live one-writer checks (project membership, volume and
+   folder mounts, host processes, systemd units and cron). A saved receipt is insufficient.
    Its start adapter must invoke the existing single-instance supervisor and await readiness.
    A synced start intent precedes the callback; concurrent approvals and retries cannot call it
    twice. An uncertain start stays recorded and requires reconciliation rather than a retry.
@@ -85,3 +86,6 @@ collision reporting, owner acknowledgement, the consumer fence and role-password
 plant a plaintext master; each must fail its own runner assertion before the restored
 production implementation passes again. Additional controls remove report-digest validation,
 source-fence verification, active/uncertain-state handling and inactive-mount placement checks.
+
+The import report also stores `reconciliation.verified.importedTables`, row digests taken after the
+path remap and shared notice. Rollback uses them to prove Rust wrote nothing (see DOCKER-EXPORT.md).

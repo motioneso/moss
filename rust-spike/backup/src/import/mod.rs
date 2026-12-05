@@ -154,9 +154,11 @@ impl Plan {
         }
         let root = mount["archive"].as_str().ok_or(Error::Placement)?;
         let destination = self.destination_of(root, mount)?;
-        let target = self.renames.get(original).cloned().unwrap_or_else(|| {
-            format!("{destination}/{}", &original[root.len() + 1..])
-        });
+        let target = self
+            .renames
+            .get(original)
+            .cloned()
+            .unwrap_or_else(|| format!("{destination}/{}", &original[root.len() + 1..]));
         if mount["disposition"] == "preserved-inactive" && !target.starts_with("preserved/") {
             return Err(Error::Placement);
         }
