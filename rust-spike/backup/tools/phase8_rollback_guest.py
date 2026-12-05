@@ -379,7 +379,7 @@ def teardown():
         command(["docker", "compose", "-p", state["project"], "-f", state["compose"], "down", "--volumes", "--remove-orphans"], check=False)
         sh("sudo", "rm", "-rf", state["scratch"], check=False)
     sh("sh", "-c", "docker ps -aq --filter name=js440-export | xargs -r docker rm -f; docker volume ls -q --filter name=js440-export | xargs -r docker volume rm -f; docker network ls -q --filter name=js440-export | xargs -r docker network rm", check=False)
-    sh("sudo", "rm", "-rf", ROOT / "a", ROOT / "b", ROOT / "c", ROOT / "src", ROOT / "install", check=False)
+    sh("sudo", "rm", "-rf", *[ROOT / n for n in "abcdef"], ROOT / "src", ROOT / "install", check=False)
     print("teardown: ok", flush=True)
 
 
