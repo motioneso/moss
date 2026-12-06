@@ -1,5 +1,7 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
+pub mod sender;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
