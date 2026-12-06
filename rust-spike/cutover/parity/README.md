@@ -22,7 +22,7 @@ Parts 6b (Windows) and 6c (Mac) add their own guest driver and orchestrator and 
 ## Checklist
 
 The checklist comes from the module manifests and `rust-spike/backup/data/phase8-classification.json`.
-A server job kind with no row fails the run. The Linux guest passes the kinds its shipped manifests declare, or a file given with `--server-kinds`. Known gap: the driver does not yet fetch the running server's own kinds (host queues included), so a real run cannot catch a kind added only on the server. The 6e status route supplies that list, and the driver must then pass it. The ported rows only prove the kind is declared, not that the Rust handler does the same work. Rows: sign-in, chat with tools, one read and one
+A server job kind with no row fails the run. After sign-in and installs, the runner asks the running server for its kinds through `GET /api/jobs/status` (host queues included). A route error, zero kinds, or a kind with no row fails every job row. The ported rows only prove the kind is declared, not that the Rust handler does the same work. Rows: sign-in, chat with tools, one read and one
 write per module, one row per job kind, backup create and verify, restore on a second machine,
 real Today, phone access over sharing.
 
@@ -111,3 +111,36 @@ python3 -I rust-spike/cutover/parity/phase8_setup_writes_linux.py --vm USER@HOST
 Each `--negative` flag must exit 1: `no-notes-folder` withholds the folder, `wrong-mail-password` sends a
 wrong password, `private-address` points the web row at a private address. `--skip-setup` reuses the
 instance a first run made. Exit 0 pass, 1 fail, 3 incomplete.
+
+## How to add a job row
+
+A row proves one job kind does its real work, not only that it ran. The status route `GET /api/jobs/status?kind=<module:kind>` lists the signed-in owner's runs (id, state, attempts, failure code).
+
+1. Find the kind's row in `phase8-job-dispositions.json` (`disposition` ported, `fixture` none).
+2. Write `job_<name>(client, ctx)` in `job_rows.py` (the first row lives in `parity_core.py`). Plant the data through a product route, start the kind through its real trigger, then `wait_job` for the run you started. Never insert queue rows by SQL.
+3. Read the kind's own result (a row, a page, a saved outcome) and return `judge_run(run, result_is_there, why)`. A run that completed with the result missing must fail.
+4. Register it in `JOB_ROWS` under the row id (`job:<module>:<kind>`) and add a unit test with a negative control to `test_parity.py`.
+
+`ctx['sql']` is the guest's database admin. Use it only to move the clock and to plant rows no product route can make. The test VM lets that admin in without a password (`open_admin` in `guest_jobs.py`); the product never does.
+
+Clock moves: `advance_schedule` waits until the server has saved the kind's schedule, then makes it due now. `release_delayed` makes a delayed job due now. Both fail loudly when the server never queued anything.
+
+The one exception to "no queue rows by SQL" is the isolation check. It inserts a finished run for an actor that has no account, because the guard cannot otherwise be tested without a second signed-in user. The guard-removed control swaps the route read for an admin read, so it shows the check can fail, not that the guard works; the check itself shows the guard works.
+
+Mail rows need the GreenMail server on this machine and a tunnel to the guest. Pass `--mail-imap-port` and `--mail-smtp-port` to `phase8_jobs_linux.py`; without them the mail rows stay incomplete.
+
+### What each row proves
+
+| Row | Passes when | Does not prove |
+| --- | --- | --- |
+| tasks-deferred-status | the task holds the new status | |
+| tasks-recurrence | a stale recurring task moved to today | |
+| wellness-export | the built export page holds the check-in marker | |
+| person-index | the 15 minute delayed run completes and the people list is unchanged | any person data: no shipped module provides a source |
+| backtrack.upkeep | the 40 day old segment is gone and the fresh one stays | indexing of stale text |
+| notes.sync-tick | the tick completes and a sync run is requested | what the sync indexes |
+| memory.vault-ingest-tick | the tick completes and starts a sweep | what the sweep indexes (empty vault) |
+| email-monitor | the run saves a status (ok, degraded or gap) and time for the mail account; degraded counts, an error does not | a message arriving |
+| email-refresh-sweep | the sweep runs cleanly and the finished refresh stays finished | recovery of a stuck refresh |
+
+Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-monitor and google-sync-sweep (need a Google account), calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture), wellness-medication-reminder (no Rust handler until part 6u).

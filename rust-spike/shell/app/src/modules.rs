@@ -700,6 +700,7 @@ pub fn routes(slot: Slot, web: PathBuf) -> Router {
         .route("/api/news/images/{id}", any(dispatch))
         .route("/api/news/favicon/{domain}", any(dispatch))
         .route("/api/modules/navigation", get(navigation))
+        .route("/api/jobs/status", get(job_status))
         .route("/api/modules/{module}/screen", get(screen))
         .route("/module-ui/{module}/{digest}/{*path}", get(ui_asset))
         .route(
@@ -791,6 +792,49 @@ async fn navigation(
     };
     match tokio::task::spawn_blocking(move || application.installer.navigation(&access)).await {
         Ok(Ok(links)) => Json(serde_json::json!({ "links": links })).into_response(),
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct JobStatusQuery {
+    kind: Option<String>,
+    state: Option<String>,
+    limit: Option<i64>,
+}
+
+/// The signed-in account's own job runs and the job kinds this server can run. Read-only.
+/// Row security limits the runs to the caller; no admin sees another account's.
+async fn job_status(
+    State(api): State<Arc<Api>>,
+    Extension(access): Extension<AccessContext>,
+    Query(query): Query<JobStatusQuery>,
+) -> Response {
+    use moss_module_host::job_status::{module_map, DEFAULT_LIMIT};
+    let Some(application) = host(&api.slot) else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let answer = tokio::task::spawn_blocking(move || {
+        let kinds = application.installer.job_kinds(&access)?;
+        let runs = application.jobs.runs(
+            &access,
+            &module_map(&kinds),
+            query.kind.as_deref(),
+            query.state.as_deref(),
+            query.limit.unwrap_or(DEFAULT_LIMIT),
+        )?;
+        let mut names: Vec<String> = kinds.iter().map(|(id, name)| format!("{id}:{name}")).collect();
+        names.extend(
+            moss_integrations_host::manifest::queue_specs()
+                .into_iter()
+                .map(|spec| format!("host:{}", spec.name)),
+        );
+        names.sort();
+        anyhow::Ok(serde_json::json!({ "kinds": names, "runs": runs }))
+    })
+    .await;
+    match answer {
+        Ok(Ok(body)) => ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response(),
         _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

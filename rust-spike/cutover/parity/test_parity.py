@@ -268,5 +268,108 @@ class SetupWrites(unittest.TestCase):
         self.assertIn('read-only', titles['module:web:write'])
 
 
+class FakeJobClient:
+    """Stands in for the server: plants tasks, queues one run, answers the status route."""
+    def __init__(self, applies=True, state='completed'):
+        self.applies, self.state, self.runs, self.status = applies, state, [], 'todo'
+
+    def call(self, method, path, body=None, timeout=60):
+        if method == 'POST' and path.endswith('/tasks'):
+            return 201, {'task': {'id': 't1'}}
+        if method == 'POST' and path.endswith('/deferred-status'):
+            self.runs.append({'id': 'j1', 'kind': 'tasks:tasks-deferred-status', 'state': self.state, 'attempts': 1, 'failureCode': None})
+            if self.applies:
+                self.status = body['status']
+            return 202, {'jobId': 'j1'}
+        if method == 'GET' and path.startswith('/api/jobs/status'):
+            return 200, {'kinds': ['tasks:tasks-deferred-status'], 'runs': list(self.runs)}
+        if method == 'GET' and '/tasks/t1' in path:
+            return 200, {'task': {'status': self.status}}
+        return 404, {}
+
+
+class JobRowTests(unittest.TestCase):
+    def test_row_passes_when_the_task_holds_the_status(self):
+        self.assertEqual(core.job_tasks_deferred_status(FakeJobClient(), {})[0], core.PASS)
+
+    def test_negative_control_completed_with_result_missing_fails(self):
+        status, why = core.job_tasks_deferred_status(FakeJobClient(applies=False), {})
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('result is missing', why)
+
+    def test_negative_control_failed_run_fails(self):
+        self.assertEqual(core.job_tasks_deferred_status(FakeJobClient(state='failed'), {})[0], core.FAIL)
+
+    def test_negative_control_route_error_fails_the_run(self):
+        class Broken:
+            def call(self, *a, **k):
+                return 500, {}
+        with self.assertRaises(AssertionError):
+            core.server_job_kinds(Broken())
+
+    def test_server_kind_without_a_row_raises(self):
+        class Odd:
+            def call(self, *a, **k):
+                return 200, {'kinds': ['tasks:never-heard-of-it'], 'runs': []}
+        with self.assertRaises(AssertionError):
+            core.check_server_kinds(Odd(), core.build_checklist())
+
+    def test_run_jobs_marks_the_registered_row_and_leaves_others_incomplete(self):
+        rows = core.build_checklist()
+        core.run_jobs(rows, FakeJobClient(), {})
+        by = {r.id: r for r in rows}
+        self.assertEqual(by['job:tasks:tasks-deferred-status'].status, core.PASS)
+        self.assertEqual(by['job:host:rls-probe'].status, core.INCOMPLETE)
+
+
+import job_rows  # noqa: E402
+
+
+class FakeSql:
+    """Records statements and answers them from a canned map (first matching fragment wins)."""
+    def __init__(self, answers=None):
+        self.seen, self.answers = [], answers or {}
+
+    def __call__(self, statement):
+        self.seen.append(statement)
+        for fragment, reply in self.answers.items():
+            if fragment in statement:
+                return reply
+        return []
+
+
+class ClockRowTests(unittest.TestCase):
+    def test_queue_pattern_uses_the_part_after_the_module(self):
+        self.assertEqual(job_rows.queue_like('tasks:tasks-recurrence'), "'%.tasks-recurrence'")
+
+    def test_schedule_is_made_due_once_it_exists(self):
+        sql = FakeSql({'SELECT count(*)': ['1']})
+        job_rows.advance_schedule({'sql': sql}, 'backtrack:backtrack.upkeep', deadline=5)
+        self.assertTrue(any(x.startswith('UPDATE moss_queue.schedules SET next_at') for x in sql.seen))
+
+    def test_negative_control_missing_schedule_raises_and_moves_nothing(self):
+        sql = FakeSql({'SELECT count(*)': ['0']})
+        with self.assertRaises(AssertionError):
+            job_rows.advance_schedule({'sql': sql}, 'backtrack:backtrack.upkeep', deadline=1)
+        self.assertFalse(any(x.startswith('UPDATE') for x in sql.seen))
+
+    def test_delayed_job_is_released_only_when_one_is_queued(self):
+        sql = FakeSql({'SELECT count(*)': ['0']})
+        with self.assertRaises(AssertionError):
+            job_rows.release_delayed({'sql': sql}, 'people:person-index', deadline=1)
+
+    def test_mail_rows_are_incomplete_without_a_mail_server(self):
+        for fn in (job_rows.job_email_monitor, job_rows.job_email_refresh_sweep):
+            self.assertEqual(fn(FakeJobClient(), {'sql': FakeSql(), 'mail': None})[0], core.INCOMPLETE)
+
+    def test_every_row_that_cannot_run_says_why(self):
+        for rid in ('job:people:sync-person-memory', 'job:notes:notes.sync', 'job:connectors:calendar-monitor',
+                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event',
+                    'job:meetings:meetings.recording-notice', 'job:wellness:wellness-medication-reminder'):
+            status, why = core.JOB_ROWS[rid](FakeJobClient(), {})
+            self.assertEqual(status, core.INCOMPLETE, rid)
+            self.assertGreater(len(why), 20, rid)
+
+
 if __name__ == '__main__':
     unittest.main()

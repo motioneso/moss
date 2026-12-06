@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""phase8_jobs (part 6e): the job rows and the owner-only status route on one fresh VM.
+
+  phase8_jobs_linux.py --vm USER@HOST [--port N] --package DEB --fixture BIN --out DIR \\
+      [--negative wrong-task] [--skip-setup]
+
+The guest signs up an owner, runs every registered job row against the live server, and checks that
+a second account sees none of the owner's runs. --negative wrong-task makes the deferred-status row
+read the wrong task, so it must fail. --skip-setup reuses the instance a first run made. Exit 0 pass, 1 fail, 3 incomplete.
+"""
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import parity_core as core  # noqa: E402
+
+SSH = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
+GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
+WANTED = 'job:tasks:tasks-deferred-status'
+
+
+class Vm:
+    def __init__(self, host, port):
+        self.host, self.port = host, str(port)
+
+    def ssh(self, cmd, check=True, timeout=3600):
+        return subprocess.run(['ssh', *SSH, '-p', self.port, self.host, cmd], check=check, text=True,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+
+    def scp(self, src, dst):
+        subprocess.run(['scp', '-q', *SSH, '-P', self.port, str(src), f'{self.host}:{dst}'], check=True)
+
+    def tunnel(self, imap, smtp):
+        """Puts the host's GreenMail on the guest's loopback, where the Proton preset looks."""
+        return subprocess.Popen(['ssh', *SSH, '-p', self.port, '-N', '-o', 'ExitOnForwardFailure=yes',
+                                 '-R', f'127.0.0.1:1143:127.0.0.1:{imap}', '-R', f'127.0.0.1:1025:127.0.0.1:{smtp}',
+                                 self.host], stdin=subprocess.DEVNULL)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for n in ('vm', 'package', 'fixture', 'out'):
+        ap.add_argument('--' + n, required=True)
+    ap.add_argument('--port', default='22')
+    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
+    ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--mail-imap-port')
+    ap.add_argument('--mail-smtp-port')
+    o = ap.parse_args()
+    out = Path(o.out)
+    out.mkdir(parents=True, exist_ok=True)
+    vm = Vm(o.vm, o.port)
+    pkg, fixture = Path(o.package), Path(o.fixture)
+    if not o.skip_setup:
+        vm.ssh('mkdir -p ~/p/rust-spike/cutover/parity')
+        for f in HERE.glob('*.py'):
+            vm.scp(f, '~/p/rust-spike/cutover/parity/')
+        vm.ssh('mkdir -p ~/p/rust-spike/backup/data')
+        vm.scp(core.CLASSIFICATION, '~/p/rust-spike/backup/data/')
+        for m in sorted((core.ROOT / 'modules').glob('*/moss.module.json')):
+            vm.ssh(f'mkdir -p ~/p/modules/{m.parent.name}')
+            vm.scp(m, f'~/p/modules/{m.parent.name}/')
+        vm.scp(pkg, '~/p/')
+        vm.scp(fixture, '~/p/instance-fixture')
+        vm.ssh('chmod +x ~/p/instance-fixture')
+        r = vm.ssh(f'cd ~/p && {GUEST}guest_linux.py setup --package ~/p/{pkg.name} --fixture ~/p/instance-fixture --test-rule', check=False)
+        assert r.returncode == 0, f'setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
+        r = vm.ssh(f'{GUEST}guest_jobs.py owner', check=False)
+        assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
+    else:
+        for f in HERE.glob('*.py'):
+            vm.scp(f, '~/p/rust-spike/cutover/parity/')
+    vm.ssh('rm -f ~/jobs.json')
+    flag = f' --negative {o.negative}' if o.negative else ''
+    tunnel = None
+    if o.mail_imap_port and o.mail_smtp_port:
+        tunnel = vm.tunnel(o.mail_imap_port, o.mail_smtp_port)
+        flag += ' --mail'
+        end = time.monotonic() + 30
+        while vm.ssh('timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/1143"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the mail tunnel did not come up'
+            time.sleep(1)
+    try:
+        r = vm.ssh(f'{GUEST}guest_jobs.py rows --out ~/jobs.json{flag}', check=False)
+    finally:
+        if tunnel:
+            tunnel.terminate()
+    (out / 'run.txt').write_text(r.stdout + r.stderr)
+    got = vm.ssh('cat ~/jobs.json', check=False)
+    res = json.loads(got.stdout) if got.returncode == 0 else {}
+    (out / 'jobs.json').write_text(json.dumps(res, indent=1))
+    by = {x['id']: x for x in res.get('rows', [])}
+    iso = (res.get('isolation') or {}).get('status')
+    if r.returncode not in (0, 1) or WANTED not in by or iso is None or isinstance(res.get('kinds'), str) or not res.get('kinds'):
+        verdict, note = core.INCOMPLETE, 'the guest did not finish or the server gave no kinds'
+    elif not o.negative:
+        any_fail = any(x['status'] == core.FAIL for x in by.values())
+        verdict = core.PASS if by[WANTED]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
+        note = ''
+    elif o.negative == 'guard-removed':
+        right = by[WANTED]['status'] == core.PASS and iso == core.FAIL
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed the isolation check' if right else 'control did not fail as expected'
+    else:
+        row = by[WANTED]
+        right = row['status'] == core.FAIL and 'result is missing' in row['reason'] and iso == core.PASS
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed its own row for its own reason' if right else 'control did not fail as expected'
+    (out / 'results.json').write_text(json.dumps({'negative': o.negative, 'verdict': verdict, 'note': note, 'rows': res.get('rows', []), 'isolation': res.get('isolation')}, indent=1))
+    print(r.stdout.strip())
+    print(verdict, note)
+    return core.EXIT[verdict]
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as e:  # a broken VM is incomplete, never a verdict
+        print(f'incomplete: {type(e).__name__}: {e}')
+        sys.exit(core.EXIT[core.INCOMPLETE])

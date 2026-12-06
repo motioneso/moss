@@ -23,6 +23,7 @@ pub mod recovery;
 pub mod revocation;
 
 pub mod jobs;
+pub mod job_status;
 /// The companion device lookup, view and narrow write functions. Needs the Meetings tables.
 pub mod companion_devices {
     pub const MIGRATION: &str = include_str!("../sql/0004_companion_devices.sql");

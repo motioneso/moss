@@ -81,6 +81,12 @@ pub struct JobPorts {
     next: Arc<dyn Ports>,
 }
 impl JobPorts {
+    pub(crate) fn runtime(&self) -> &Runtime {
+        &self.runtime
+    }
+    pub(crate) fn app(&self) -> &Database {
+        &self.app
+    }
     pub fn new(producer: Secret, app: Database, next: Arc<dyn Ports>) -> Result<Self> {
         Ok(Self {
             runtime: Runtime::new()?,
