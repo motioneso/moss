@@ -40,7 +40,7 @@ async fn fixture() -> Fixture {
     let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap();
     let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap();
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
-    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None }, owner }
+    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export: None }, owner }
 }
 
 impl Fixture {
@@ -173,7 +173,7 @@ async fn schedules_are_saved_once_and_fire_when_due() {
         .unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let worker = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
-    let jobs = Arc::new(HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None });
+    let jobs = Arc::new(HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None, export: None });
     let handle = tokio::spawn(work(worker, jobs, stop.clone()));
     let mut done = 0;
     for _ in 0..40 {

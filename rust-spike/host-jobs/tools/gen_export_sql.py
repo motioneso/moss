@@ -50,8 +50,8 @@ def ordered(path, names):
 
 
 queries = {}
-# The old archive never used the module credentials query, so it is left out here too.
-EXCLUDED = {"moduleCredentials"}
+# The old archive never wrote these three row sets, so they are left out here too.
+EXCLUDED = {"moduleCredentials", "memorySearchDocuments", "memoryLegacyFactMigrations"}
 for k, v in named_functions("settings/src/data-export-queries.ts").items():
     if k not in EXCLUDED:
         queries[k] = v

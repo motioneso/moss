@@ -390,30 +390,6 @@ pub const QUERIES: &[(&str, &str)] = &[
     FROM app.memory_candidates
     WHERE owner_user_id = $1::uuid
     ORDER BY created_at, id"#),
-    ("memorySearchDocuments", r#"SELECT
-      id::text AS id,
-      owner_user_id::text AS "ownerUserId",
-      target_kind AS "targetKind",
-      target_id::text AS "targetId",
-      recording_side AS "recordingSide",
-      recording_revision::text AS "recordingRevision",
-      search_text AS "searchText",
-      embed_model_name AS "embedModelName",
-      embed_model_version AS "embedModelVersion",
-      status,
-      created_at AS "createdAt",
-      updated_at AS "updatedAt"
-    FROM app.memory_search_documents
-    WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryLegacyFactMigrations", r#"SELECT
-      owner_user_id::text AS "ownerUserId",
-      legacy_fact_id::text AS "legacyFactId",
-      memory_fact_id::text AS "memoryFactId",
-      created_at AS "createdAt"
-    FROM app.memory_legacy_fact_migrations
-    WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, legacy_fact_id"#),
     ("commitments", r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
