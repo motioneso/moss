@@ -204,7 +204,75 @@ GROUP_B = {
     'job:memory:memory.vault-ingest-tick': job_memory_vault_tick,
 }
 
+
+def _mail_account(client, ctx):
+    """Adds the GreenMail login if the owner has no mail account yet. Returns (account id, why not)."""
+    if not ctx.get('mail'):
+        return None, 'no mail test server was set up for this run'
+    s, listed = client.call('GET', '/api/m/connectors/accounts')
+    for a in (listed.get('accounts') or []) if s == 200 else []:
+        if a.get('providerId') == core.MAIL_PROVIDER and a.get('status') == 'active':
+            return a['id'], None
+    s, out = client.call('POST', '/api/m/connectors/imap/connect',
+                         {'providerId': core.MAIL_PROVIDER, **ctx['mail']})
+    if s != 201:
+        return None, f'adding the mail account returned HTTP {s}: {json.dumps(out)[:120]}'
+    return out['account']['id'], None
+
+
+def job_email_monitor(client, ctx):
+    """The 15 minute mail check must run for the mail account and save its outcome (status and time)."""
+    kind = 'connectors:email-monitor'
+    account, why = _mail_account(client, ctx)
+    if not account:
+        return INCOMPLETE, why
+    key = f'connector.{account}.monitor_status'
+    ctx['sql'](f"DELETE FROM app.preferences WHERE key = '{key}'")
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    saved = ctx['sql'](f"SELECT value_json::text FROM app.preferences WHERE key = '{key}'")
+    ok = bool(saved) and '"status"' in saved[0] and '"lastRunAt"' in saved[0]
+    return judge_run(run, ok, f'no saved monitor outcome after the run: {saved}')
+
+
+def job_email_refresh_sweep(client, ctx):
+    """A refresh was asked for and finished. The every-minute sweep must then run cleanly and leave that
+    refresh finished. It proves the sweep schedule and a clean pass, not recovery of a stuck refresh."""
+    kind = 'connectors:email-refresh-sweep'
+    account, why = _mail_account(client, ctx)
+    if not account:
+        return INCOMPLETE, why
+    import uuid
+    s, made = client.call('POST', '/api/m/connectors/email-refresh', {'idempotencyKey': str(uuid.uuid4())})
+    if s != 202:
+        return FAIL, f'asking for a refresh returned HTTP {s}: {json.dumps(made)[:120]}'
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
+    return judge_run(run, s == 200 and state.get('status') == 'succeeded', f'refresh read back as HTTP {s} {state}'[:200])
+
+
+def job_google_incomplete(client, ctx):
+    return INCOMPLETE, 'needs a signed-in Google account; no Google test server exists for the test VM'
+
+
+GROUP_C = {
+    'job:connectors:email-monitor': job_email_monitor,
+    'job:connectors:email-refresh-sweep': job_email_refresh_sweep,
+    'job:connectors:calendar-monitor': job_google_incomplete,
+    'job:connectors:google-sync-sweep': job_google_incomplete,
+    'job:calendar:calendar-cache-evict-event': lambda client, ctx: (
+        INCOMPLETE, 'nothing queues this job: the Rust calendar clears its cache by a direct call, so the handler never runs (finding for the calendar owner)'),
+    'job:wellness:wellness-medication-reminder': lambda client, ctx: (
+        INCOMPLETE, 'no Rust handler exists yet; it arrives with the wellness port (part 6u)'),
+    'job:meetings:meetings.recording-notice': lambda client, ctx: (
+        INCOMPLETE, 'queued only after a model reads a finished recording; needs the model fixture (phase 8 part 7)'),
+}
+
 OPTIONAL_MODULES = {'wellness'}
 
 core.JOB_ROWS.update(GROUP_A)
 core.JOB_ROWS.update(GROUP_B)
+core.JOB_ROWS.update(GROUP_C)

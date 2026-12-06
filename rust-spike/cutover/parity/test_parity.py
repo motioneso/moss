@@ -319,7 +319,56 @@ class JobRowTests(unittest.TestCase):
         core.run_jobs(rows, FakeJobClient(), {})
         by = {r.id: r for r in rows}
         self.assertEqual(by['job:tasks:tasks-deferred-status'].status, core.PASS)
-        self.assertEqual(by['job:tasks:tasks-recurrence'].status, core.INCOMPLETE)
+        self.assertEqual(by['job:host:rls-probe'].status, core.INCOMPLETE)
+
+
+import job_rows  # noqa: E402
+
+
+class FakeSql:
+    """Records statements and answers them from a canned map (first matching fragment wins)."""
+    def __init__(self, answers=None):
+        self.seen, self.answers = [], answers or {}
+
+    def __call__(self, statement):
+        self.seen.append(statement)
+        for fragment, reply in self.answers.items():
+            if fragment in statement:
+                return reply
+        return []
+
+
+class ClockRowTests(unittest.TestCase):
+    def test_queue_pattern_uses_the_part_after_the_module(self):
+        self.assertEqual(job_rows.queue_like('tasks:tasks-recurrence'), "'%.tasks-recurrence'")
+
+    def test_schedule_is_made_due_once_it_exists(self):
+        sql = FakeSql({'SELECT count(*)': ['1']})
+        job_rows.advance_schedule({'sql': sql}, 'backtrack:backtrack.upkeep', deadline=5)
+        self.assertTrue(any(x.startswith('UPDATE moss_queue.schedules SET next_at') for x in sql.seen))
+
+    def test_negative_control_missing_schedule_raises_and_moves_nothing(self):
+        sql = FakeSql({'SELECT count(*)': ['0']})
+        with self.assertRaises(AssertionError):
+            job_rows.advance_schedule({'sql': sql}, 'backtrack:backtrack.upkeep', deadline=1)
+        self.assertFalse(any(x.startswith('UPDATE') for x in sql.seen))
+
+    def test_delayed_job_is_released_only_when_one_is_queued(self):
+        sql = FakeSql({'SELECT count(*)': ['0']})
+        with self.assertRaises(AssertionError):
+            job_rows.release_delayed({'sql': sql}, 'people:person-index', deadline=1)
+
+    def test_mail_rows_are_incomplete_without_a_mail_server(self):
+        for fn in (job_rows.job_email_monitor, job_rows.job_email_refresh_sweep):
+            self.assertEqual(fn(FakeJobClient(), {'sql': FakeSql(), 'mail': None})[0], core.INCOMPLETE)
+
+    def test_every_row_that_cannot_run_says_why(self):
+        for rid in ('job:people:sync-person-memory', 'job:notes:notes.sync', 'job:connectors:calendar-monitor',
+                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event',
+                    'job:meetings:meetings.recording-notice', 'job:wellness:wellness-medication-reminder'):
+            status, why = core.JOB_ROWS[rid](FakeJobClient(), {})
+            self.assertEqual(status, core.INCOMPLETE, rid)
+            self.assertGreater(len(why), 20, rid)
 
 
 if __name__ == '__main__':
