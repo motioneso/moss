@@ -652,6 +652,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             // connector key. Every other call passes through.
             let mut connectors =
                 ConnectorsPorts::new(connectors_database, services, &connectors_key)?
+                    .with_keyring(&connector_keyring_env(&connectors_key))?
                     .with_worker_url(&connectors_worker_url)?;
             if let Some(url) = &google_test_url {
                 eprintln!("WARNING: test_only_google_token_url is set. Google sign-in talks to {url}, not Google.");
@@ -1217,9 +1218,12 @@ mod tests {
             worker_url: secrets.worker_url,
             embeddings_api_key: secrets.embeddings_api_key,
         });
-        let cipher = SecretCipher::connectors(&connector_keyring_env(&key)).unwrap();
-        let opened = cipher.open(&fixture["sealed"]);
-        let ok = opened.as_ref().is_ok_and(|f| f.get("refreshToken").is_some_and(|s| s.matches("sentinel-refresh-token")));
+        // The cipher the connected-accounts host builds from these variables.
+        let cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&key)).unwrap();
+        let opened = cipher
+            .parse_envelope(&fixture["sealed"])
+            .and_then(|envelope| cipher.decrypt_json(&envelope));
+        let ok = opened.as_ref().is_ok_and(|o| o.value.get("refreshToken").and_then(|v| v.as_str()) == Some("sentinel-refresh-token"));
         println!("PHASE8 connector opened={ok}");
         assert!(ok, "the connector credential did not open");
     }
