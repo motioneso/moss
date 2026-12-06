@@ -1,16 +1,39 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
-use std::sync::Arc;
+pub mod chat_jobs;
+pub mod push_jobs;
+pub mod reminder_deliver;
+pub mod sender;
+
+use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;
 use access_context::AccessContext;
 use chrono::Utc;
-use moss_platform_contracts::{Actor, Error, Metadata, QueueSpec};
+use moss_platform_contracts::{Actor, Error, Metadata, ParamSchema, QueueSpec};
 use moss_platform_jobs::{JobHandler, Queue};
 use safety_core::db::{DataContext, Database};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+/// What a kind does when it runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    Purge,
+    PushDeliver,
+    PushSummary,
+    NotifyReminder,
+    HeartbeatNotify,
+    DeliverReminder,
+}
+
+/// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
+#[derive(Clone, Copy)]
+pub enum Param {
+    Uuid,
+    Int(i64, i64),
+}
 
 /// One host kind: its queue, the old queue it replaces, and its cron when it runs on a schedule.
 pub struct Kind {
@@ -18,7 +41,26 @@ pub struct Kind {
     pub old_queue: &'static str,
     pub cron: Option<&'static str>,
     pub purge: Option<&'static str>,
+    pub job: Job,
+    pub params: &'static [(&'static str, Param)],
+    pub retry_limit: u32,
+    pub retry_delay: u32,
+    pub lease: u32,
 }
+
+const PURGE: Kind = Kind {
+    queue: "",
+    old_queue: "",
+    cron: None,
+    purge: None,
+    job: Job::Purge,
+    params: &[],
+    retry_limit: 3,
+    retry_delay: 300,
+    lease: 300,
+};
+
+const PUSH: Kind = Kind { retry_limit: 3, retry_delay: 30, lease: 60, ..PURGE };
 
 pub const AI_PURGE_AUDIT_LOG: &str = "ai.purge-audit-log";
 pub const AI_PURGE_ACTIVITY_DETAIL: &str = "ai.purge-activity-detail";
@@ -38,26 +80,88 @@ pub const KINDS: &[Kind] = &[
         old_queue: "ai-purge-audit-log",
         cron: Some(AI_PURGE_AUDIT_LOG_CRON),
         purge: Some("SELECT app.purge_expired_moss_action_audit_log()"),
+        ..PURGE
     },
     Kind {
         queue: AI_PURGE_ACTIVITY_DETAIL,
         old_queue: "ai-purge-activity-detail",
         cron: Some(AI_PURGE_ACTIVITY_DETAIL_CRON),
         purge: Some("SELECT app.purge_expired_moss_activity_detail()"),
+        ..PURGE
     },
     Kind {
         queue: DIAGNOSTICS_LOG_PURGE,
         old_queue: "diagnostics.log_purge",
         cron: Some(DIAGNOSTICS_LOG_PURGE_CRON),
         purge: Some("SELECT app.purge_diagnostic_log(make_interval(days => 7), 50000)"),
+        ..PURGE
     },
     Kind {
         queue: FOCUS_JUDGMENT_PURGE,
         old_queue: "system.focus-judgment-purge",
         cron: Some(FOCUS_JUDGMENT_PURGE_CRON),
         purge: Some("SELECT app.purge_expired_focus_judgments()"),
+        ..PURGE
+    },
+    Kind {
+        queue: push_jobs::PUSH_DELIVER,
+        old_queue: "notifications.push.deliver",
+        job: Job::PushDeliver,
+        params: &[("notificationId", Param::Uuid)],
+        ..PUSH
+    },
+    Kind {
+        queue: push_jobs::PUSH_SUMMARY,
+        old_queue: "notifications.push.summary",
+        job: Job::PushSummary,
+        params: &[("releaseDay", Param::Int(0, 1_000_000)), ("releaseSecond", Param::Int(0, 86_399))],
+        ..PUSH
+    },
+    Kind {
+        queue: chat_jobs::NOTIFY_REMINDER,
+        old_queue: "chat.notify-reminder",
+        job: Job::NotifyReminder,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        ..PUSH
+    },
+    Kind {
+        queue: chat_jobs::HEARTBEAT_NOTIFY,
+        old_queue: "chat.heartbeat-notify",
+        job: Job::HeartbeatNotify,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        ..PUSH
+    },
+    Kind {
+        queue: reminder_deliver::DELIVER_REMINDER,
+        old_queue: "chat.deliver-reminder",
+        job: Job::DeliverReminder,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
+        retry_limit: 8,
+        retry_delay: 15,
+        ..PUSH
     },
 ];
+
+impl Kind {
+    fn params_schema(&self) -> Option<ParamSchema> {
+        if self.params.is_empty() {
+            return None;
+        }
+        Some(ParamSchema::Object {
+            fields: self
+                .params
+                .iter()
+                .map(|(name, p)| {
+                    let schema = match p {
+                        Param::Uuid => ParamSchema::Uuid,
+                        Param::Int(min, max) => ParamSchema::Integer { min: *min, max: *max },
+                    };
+                    ((*name).to_owned(), schema)
+                })
+                .collect(),
+        })
+    }
+}
 
 fn module_of(queue: &str) -> &str {
     queue.split_once('.').map_or(queue, |(module, _)| module)
@@ -75,11 +179,11 @@ pub fn queue_specs() -> Vec<QueueSpec> {
             name: k.queue.to_owned(),
             module_id: module_of(k.queue).to_owned(),
             job_kinds: vec![k.queue.to_owned()],
-            params_schema: None,
-            retry_limit: 3,
-            retry_delay_seconds: 300,
+            params_schema: k.params_schema(),
+            retry_limit: k.retry_limit,
+            retry_delay_seconds: k.retry_delay,
             retry_backoff: true,
-            lease_seconds: 300,
+            lease_seconds: k.lease,
         })
         .collect()
 }
@@ -91,6 +195,12 @@ fn payload(actor: Uuid, queue: &str) -> serde_json::Value {
         "jobKind": queue,
         "manifestHash": manifest_hash(),
     })
+}
+
+pub(crate) fn payload_with(actor: Uuid, queue: &str, params: serde_json::Value) -> serde_json::Value {
+    let mut p = payload(actor, queue);
+    p["params"] = params;
+    p
 }
 
 /// Saves this owner's schedule for every scheduled kind. Safe to repeat: each schedule has a
@@ -130,6 +240,10 @@ pub async fn enqueue_now(queue: &Queue, actor: Uuid, kind: &str) -> Result<(), E
 
 pub struct HostJobs {
     pub db: Database,
+    /// The install's key settings, which open the sealed push key and device subscriptions.
+    pub ai_env: Option<HashMap<String, String>>,
+    /// Lets a job queue follow-up jobs.
+    pub queue: Option<Arc<Queue>>,
 }
 
 impl HostJobs {
@@ -145,9 +259,18 @@ impl HostJobs {
 impl JobHandler for HostJobs {
     async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), Error> {
         let kind = KINDS.iter().find(|k| k.queue == metadata.job_kind()).ok_or(Error::InvalidPayload)?;
-        match kind.purge {
-            Some(statement) => self.purge(actor.user_id(), statement).await,
-            None => Err(Error::InvalidPayload),
+        let none = serde_json::Value::Null;
+        let params = metadata.params().unwrap_or(&none);
+        match kind.job {
+            Job::Purge => match kind.purge {
+                Some(statement) => self.purge(actor.user_id(), statement).await,
+                None => Err(Error::InvalidPayload),
+            },
+            Job::PushDeliver => self.push_deliver(actor.user_id(), params).await,
+            Job::PushSummary => self.push_summary(actor.user_id(), params).await,
+            Job::NotifyReminder => self.notify_reminder(actor.user_id(), params).await,
+            Job::HeartbeatNotify => self.heartbeat_notify(actor.user_id(), params).await,
+            Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
         }
     }
 }
@@ -174,6 +297,7 @@ pub async fn start(
     producer_url: &str,
     worker_url: &str,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    ai_env: Option<HashMap<String, String>>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -184,6 +308,8 @@ pub async fn start(
         .await
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
-    tokio::spawn(work(Arc::new(worker), Arc::new(HostJobs { db }), stop));
+    let worker = Arc::new(worker);
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()) };
+    tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }

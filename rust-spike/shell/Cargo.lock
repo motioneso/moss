@@ -3553,14 +3553,19 @@ name = "moss-host-jobs"
 version = "0.1.0"
 dependencies = [
  "access-context",
+ "anyhow",
  "async-trait",
  "chrono",
  "moss-platform-contracts",
  "moss-platform-jobs",
+ "moss-push",
+ "portability",
+ "reqwest",
  "safety-core",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-postgres",
  "uuid",
 ]
 

@@ -13,6 +13,8 @@ const run = spawnSync(
     "rust-spike/host-jobs/Cargo.toml",
     "--test",
     "database",
+    "--test",
+    "push",
     "--",
     "--ignored",
     "--nocapture",
