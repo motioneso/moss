@@ -58,7 +58,7 @@ def main():
     pkg, fixture = Path(o.package), Path(o.fixture)
     if not o.skip_setup:
         vm.ssh('mkdir -p ~/p/rust-spike/cutover/parity')
-        for f in HERE.glob('*.py'):
+        for f in [*HERE.glob('*.py'), *HERE.glob('*.json')]:
             vm.scp(f, '~/p/rust-spike/cutover/parity/')
         vm.ssh('mkdir -p ~/p/rust-spike/backup/data')
         vm.scp(core.CLASSIFICATION, '~/p/rust-spike/backup/data/')
@@ -73,7 +73,7 @@ def main():
         r = vm.ssh(f'{GUEST}guest_jobs.py owner', check=False)
         assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
     else:
-        for f in HERE.glob('*.py'):
+        for f in [*HERE.glob('*.py'), *HERE.glob('*.json')]:
             vm.scp(f, '~/p/rust-spike/cutover/parity/')
     vm.ssh('rm -f ~/jobs.json')
     flag = f' --negative {o.negative}' if o.negative else ''

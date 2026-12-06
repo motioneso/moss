@@ -67,6 +67,13 @@ def packaged_job_kinds(root=ROOT):
     return sorted(f'{mid}:{key}' for mid, m in manifests(root).items() for key in m.get('jobs', {}))
 
 
+def old_host_names(kinds, disp=None):
+    """Host kinds the server reports under a Rust queue name, put back under the old queue name the checklist uses."""
+    disp = load_dispositions() if disp is None else disp
+    renamed = {'host:' + v['rustQueue']: 'host:' + k for k, v in disp.items() if v.get('rustQueue')}
+    return [renamed.get(k, k) for k in kinds]
+
+
 def build_checklist(root=ROOT, classification=None, server_kinds=None, dispositions=None, rulings=None):
     """Rows come from the manifests and the shared classification, never a hand list.
 
@@ -111,8 +118,7 @@ def build_checklist(root=ROOT, classification=None, server_kinds=None, dispositi
     assert len(ids) == len(set(ids)), 'duplicate checklist rows'
     if server_kinds is not None:
         # A host kind the Rust server names differently from the old queue reports its Rust name.
-        renamed = {'host:' + v['rustQueue']: 'host:' + k for k, v in disp.items() if v.get('rustQueue')}
-        server_kinds = [renamed.get(k, k) for k in server_kinds]
+        server_kinds = old_host_names(server_kinds, disp)
         missing = sorted(set(server_kinds) - {r.id[4:] for r in rows if r.id.startswith('job:')})
         assert not missing, f'server reports job kinds with no row: {missing}'
     return rows
@@ -513,6 +519,7 @@ def run_jobs(rows, client=None, ctx=None):
 def check_server_kinds(client, rows):
     """Every kind the server reports needs a checklist row. Raises on a route error or a missing row."""
     kinds = server_job_kinds(client)
+    kinds = old_host_names(kinds)
     have = {r.id[4:] for r in rows if r.id.startswith('job:')}
     missing = sorted(set(kinds) - have)
     if missing:
