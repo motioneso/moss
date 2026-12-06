@@ -337,9 +337,81 @@ GROUP_D = {
 }
 
 
+def _start_export(client):
+    """Starts an export the way the screen does. Returns (job id, error text)."""
+    s, made = client.call('POST', '/api/me/export')
+    if s != 202 or not isinstance(made, dict) or 'jobId' not in made:
+        return None, f'starting the export returned HTTP {s}'
+    return made['jobId'], ''
+
+
+def _wait_export(client, job_id, want='ready', deadline=120):
+    end = time.monotonic() + deadline
+    state = {}
+    while time.monotonic() < end:
+        s, state = client.call('GET', f'/api/me/export/status/{job_id}')
+        if s == 200 and state.get('status') == want:
+            return state
+        if s == 200 and state.get('status') == 'failed':
+            break
+        time.sleep(2)
+    raise AssertionError(f'export {job_id} never reached {want}: {state}')
+
+
+def job_export_build(client, ctx):
+    """Two rows in two modules (a task and a focus judgment). Export my data must list both in the file."""
+    tag = secrets.token_hex(4)
+    s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'export task ' + tag})
+    if s not in (200, 201):
+        return FAIL, f'planting the task returned HTTP {s}'
+    ctx['sql']("INSERT INTO app.focus_judgments(owner_user_id,block_ref,label,reason,created_at)"
+               f" VALUES('{_owner_id(ctx)}','export-{tag}','focused','r',now()) RETURNING 1")
+    before = {r['id'] for r in job_runs(client, 'export.build')}
+    job_id, why = _start_export(client)
+    if job_id is None:
+        return FAIL, why
+    run = wait_job(client, 'export.build', before)
+    _wait_export(client, job_id)
+    s, text = client.call('GET', f'/api/me/export/download/{job_id}')
+    body = text if isinstance(text, str) else json.dumps(text)
+    return judge_run(run, s == 200 and 'export task ' + tag in body and f'export-{tag}' in body,
+                     f'download was HTTP {s}; the file lacked a planted row')
+
+
+def job_export_cleanup(client, ctx):
+    """A built export is moved past its 24 hours. The hourly sweep must delete its file.
+    The job is then set back to ready, so the download route can only answer from the file."""
+    s, _ = client.call('GET', '/api/shell')
+    if s != 200:
+        return FAIL, f'opening the app (which saves the cleanup schedule) returned HTTP {s}'
+    job_id, why = _start_export(client)
+    if job_id is None:
+        return FAIL, why
+    _wait_export(client, job_id)
+    s, _ = client.call('GET', f'/api/me/export/download/{job_id}')
+    if s != 200:
+        return FAIL, f'the fresh export did not download (HTTP {s})'
+    ctx['sql'](f"UPDATE app.data_export_jobs SET expires_at=now()-interval '1 hour' WHERE id='{job_id}' RETURNING 1")
+    before = {r['id'] for r in job_runs(client, 'export.cleanup')}
+    advance_schedule(ctx, 'host:export.cleanup')
+    run = wait_job(client, 'export.cleanup', before)
+    state = _wait_export(client, job_id, 'expired')
+    ctx['sql'](f"UPDATE app.data_export_jobs SET status='ready', expires_at=now()+interval '1 hour' WHERE id='{job_id}' RETURNING 1")
+    s, _ = client.call('GET', f'/api/me/export/download/{job_id}')
+    return judge_run(run, state.get('status') == 'expired' and s == 404,
+                     f'after the run the job read {state.get("status")} and the file download was HTTP {s}')
+
+
+GROUP_E = {
+    'job:host:export.build': job_export_build,
+    'job:host:export.cleanup': job_export_cleanup,
+}
+
+
 OPTIONAL_MODULES = {'wellness'}
 
 core.JOB_ROWS.update(GROUP_A)
 core.JOB_ROWS.update(GROUP_B)
 core.JOB_ROWS.update(GROUP_C)
 core.JOB_ROWS.update(GROUP_D)
+core.JOB_ROWS.update(GROUP_E)

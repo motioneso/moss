@@ -131,21 +131,23 @@ Mail rows need the GreenMail server on this machine and a tunnel to the guest. P
 
 ### What each row proves
 
-| Row                         | Passes when                                                                                                    | Does not prove                                       |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| tasks-deferred-status       | the task holds the new status                                                                                  |                                                      |
-| tasks-recurrence            | a stale recurring task moved to today                                                                          |                                                      |
-| wellness-export             | the built export page holds the check-in marker                                                                |                                                      |
-| person-index                | the 15 minute delayed run completes and the people list is unchanged                                           | any person data: no shipped module provides a source |
-| backtrack.upkeep            | the 40 day old segment is gone and the fresh one stays                                                         | indexing of stale text                               |
-| notes.sync-tick             | the tick completes and a sync run is requested                                                                 | what the sync indexes                                |
-| memory.vault-ingest-tick    | the tick completes and starts a sweep                                                                          | what the sweep indexes (empty vault)                 |
-| email-monitor               | the run saves a status (ok, degraded or gap) and time for the mail account; degraded counts, an error does not | a message arriving                                   |
-| ai-purge-audit-log          | the audit row 100 days old is gone and the one from yesterday stays                                            | other owners' rows (one owner in the test)           |
-| ai-purge-activity-detail    | the expired detail row is gone and the unexpired one stays                                                     |                                                      |
-| diagnostics.log_purge       | the 10 day old log row is gone and today's stays                                                               | the 50000 row cap                                    |
-| system.focus-judgment-purge | the 40 day old judgment is gone and the one from yesterday stays                                               |                                                      |
-| email-refresh-sweep         | the sweep runs cleanly and the finished refresh stays finished                                                 | recovery of a stuck refresh                          |
+| Row                         | Passes when                                                                                                    | Does not prove                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| tasks-deferred-status       | the task holds the new status                                                                                  |                                                       |
+| tasks-recurrence            | a stale recurring task moved to today                                                                          |                                                       |
+| wellness-export             | the built export page holds the check-in marker                                                                |                                                       |
+| person-index                | the 15 minute delayed run completes and the people list is unchanged                                           | any person data: no shipped module provides a source  |
+| backtrack.upkeep            | the 40 day old segment is gone and the fresh one stays                                                         | indexing of stale text                                |
+| notes.sync-tick             | the tick completes and a sync run is requested                                                                 | what the sync indexes                                 |
+| memory.vault-ingest-tick    | the tick completes and starts a sweep                                                                          | what the sweep indexes (empty vault)                  |
+| email-monitor               | the run saves a status (ok, degraded or gap) and time for the mail account; degraded counts, an error does not | a message arriving                                    |
+| ai-purge-audit-log          | the audit row 100 days old is gone and the one from yesterday stays                                            | other owners' rows (one owner in the test)            |
+| ai-purge-activity-detail    | the expired detail row is gone and the unexpired one stays                                                     |                                                       |
+| diagnostics.log_purge       | the 10 day old log row is gone and today's stays                                                               | the 50000 row cap                                     |
+| system.focus-judgment-purge | the 40 day old judgment is gone and the one from yesterday stays                                               |                                                       |
+| export.build                | the file Export my data produces lists a task and a focus judgment planted for the owner                       | other owners' rows and secrets (the Rust gate checks) |
+| export.cleanup              | the export's file is deleted after its 24 hours and the job reads expired                                      | other owners' exports (the Rust gate checks)          |
+| email-refresh-sweep         | the sweep runs cleanly and the finished refresh stays finished                                                 | recovery of a stuck refresh                           |
 
 Host purge rows open the app first, because the app saves each owner's purge schedules when that owner opens it. They report under the Rust queue name (`ai.purge-audit-log` for the old `ai-purge-audit-log`); `rustQueue` in the dispositions file maps one to the other.
 
