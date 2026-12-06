@@ -35,8 +35,8 @@ fn db(_: impl std::any::Any) -> Error {
     Error::Database
 }
 
-fn sql_of(name: &str) -> &'static str {
-    QUERIES.iter().find(|(n, _)| *n == name).map(|(_, q)| *q).unwrap_or_else(|| panic!("no export query {name}"))
+fn sql_of<'a>(queries: &[(&str, &'a str)], name: &str) -> &'a str {
+    queries.iter().find(|(n, _)| *n == name).map(|(_, q)| *q).unwrap_or_else(|| panic!("no export query {name}"))
 }
 
 /// A timestamp the database printed in UTC. Turns it into the form the old server wrote
@@ -85,8 +85,8 @@ fn chat_export_text(mut row: Value) -> Value {
     row
 }
 
-async fn run_query(client: &Client, name: &str, owner: Uuid) -> Result<Value, Error> {
-    let sql = sql_of(name);
+async fn run_query(client: &Client, queries: &[(&str, &str)], name: &str, owner: Uuid) -> Result<Value, Error> {
+    let sql = sql_of(queries, name);
     let wrapped = format!("SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) FROM ({sql}\n) t");
     let row = if sql.contains("$1") {
         client.query_one(&wrapped, &[&owner]).await
@@ -136,27 +136,38 @@ fn write_node(node: &Node, depth: usize, out: &mut String) {
 /// row security limits the read to the owner; `auth` reads the sign-in tables. The caller opens
 /// the transaction on `app`.
 pub async fn build_archive(app: &Client, auth: &Client, owner: Uuid, now: DateTime<Utc>) -> Result<String, Error> {
+    build_archive_with(QUERIES, app, auth, owner, now).await
+}
+
+/// The same, over a given query list. Tests use it to break a query on purpose.
+pub async fn build_archive_with(
+    queries: &[(&str, &str)],
+    app: &Client,
+    auth: &Client,
+    owner: Uuid,
+    now: DateTime<Utc>,
+) -> Result<String, Error> {
     app.batch_execute("SET LOCAL TIME ZONE 'UTC'").await.map_err(db)?;
     let mut rows: Map<String, Value> = Map::new();
-    for (name, _) in QUERIES {
+    for (name, _) in queries {
         let value = match *name {
             "authAccounts" | "betterAuthSessions" => continue,
             // The key-value rows open only while the export flag is on.
             "moduleKv" => {
                 app.batch_execute("SELECT set_config('app.data_export', 'on', true)").await.map_err(db)?;
-                let value = run_query(app, name, owner).await;
+                let value = run_query(app, queries, name, owner).await;
                 app.batch_execute("SELECT set_config('app.data_export', '', true)").await.map_err(db)?;
                 value?
             }
-            _ => run_query(app, name, owner).await?,
+            _ => run_query(app, queries, name, owner).await?,
         };
         rows.insert((*name).to_owned(), value);
     }
     auth.batch_execute("BEGIN READ ONLY; SET LOCAL TIME ZONE 'UTC'").await.map_err(db)?;
     let auth_rows = async {
         Ok::<_, Error>((
-            run_query(auth, "authAccounts", owner).await?,
-            run_query(auth, "betterAuthSessions", owner).await?,
+            run_query(auth, queries, "authAccounts", owner).await?,
+            run_query(auth, queries, "betterAuthSessions", owner).await?,
         ))
     }
     .await;

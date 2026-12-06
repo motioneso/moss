@@ -15,6 +15,8 @@ const run = spawnSync(
     "database",
     "--test",
     "push",
+    "--test",
+    "export",
     "--",
     "--ignored",
     "--nocapture",
@@ -26,7 +28,8 @@ const run = spawnSync(
       ...process.env,
       JS48_APP_URL: urls.app,
       JS48_WORKER_URL: urls.worker,
-      JS48_BOOTSTRAP_URL: urls.bootstrap
+      JS48_BOOTSTRAP_URL: urls.bootstrap,
+      JS48_AUTH_URL: urls.auth
     }
   }
 );

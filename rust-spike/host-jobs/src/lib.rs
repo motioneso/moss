@@ -2,7 +2,7 @@
 //! from its own worker. Payloads carry the owner id and the kind, never content.
 pub mod chat_jobs;
 pub mod export;
-mod export_sql;
+pub mod export_sql;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
