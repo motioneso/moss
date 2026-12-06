@@ -32,7 +32,7 @@ person's own file) into the linked notes folder, then queues a notes sync. It st
   (folder resolved from the account's saved preference, never from guest input).
 - The writer itself. `modules/notes/src/daily_archive.rs` is the whole Rust port of
   `writeDailyChatArchive`: marker line, primary and fallback names, compare-write, sync request.
-  Its live test calls it as `installer.call("notes", access, "api", writeDailyChatArchive ...)`
+  One difference: the Rust writer rejects a malformed date as `bad-folder`, which the old one did not check. Its live test calls it as `installer.call("notes", access, "api", writeDailyChatArchive ...)`
   (`modules/notes/tools/tests/server/installed.rs:890-935`). The notes manifest says "the daily
   trigger [is] not joined yet".
 
@@ -97,7 +97,7 @@ It then stamps `memory_synced_at` and `memory_synced_goal_updated_at`, or record
 
 **What exists in Rust.**
 
-- Memory graph operations, all in `modules/memory/host/src/public.rs`: `findEntityByAlias`
+- Memory graph operations, all handled in the `run` dispatch of `modules/memory/host/src/public.rs`: `findEntityByAlias`
   (438), `createEntity` (449), `updateEntity` (450), `addAlias` (465), `forgetEntity` (479).
   The Memory module's guest API wraps them (`modules/memory/src/public.rs`), and Meetings,
   Backtrack and People already call Memory through the `api` port.
@@ -131,7 +131,7 @@ check archives the goal and expects the entry to be forgotten.
   is no `sendJob`, no schedule, and no cron for it. The only queue calls in the goals routes are
   for `goals-memory-sync`.
 - `phase8-job-schedules.json` has no row for it.
-- What the worker would do (queue a sync for goals whose sync stamp is behind) is already covered
+- What the worker would do (queue a sync for every goal whose sync stamp is missing or behind) is already covered
   by 6u20's own retries (three, with backoff), and by the stamps imported from the old data.
 
 **Proposal.** Rule it as E8-9: drop `goals-memory-sync-reconcile`, mark the disposition row
