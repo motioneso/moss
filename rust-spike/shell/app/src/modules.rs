@@ -349,6 +349,8 @@ pub struct ModuleSecrets {
     pub ai_key: Option<String>,
     pub ai_key_id: Option<String>,
     pub ai_keys_retired: Option<String>,
+    pub connector_key_id: Option<String>,
+    pub connector_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -374,6 +376,18 @@ pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
     // gets neither.
     let secrets = MODULE_SECRETS.get().filter(|s| s.ai_key.as_deref() == Some(key));
     ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
+}
+
+/// The old app's connector key variables for `key`: its id and every retired key it still
+/// held, so connector credentials sealed before a rotation keep opening.
+pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
+    let secrets = MODULE_SECRETS.get();
+    moss_network::config::connector_keyring_env(
+        key,
+        secrets.map(|s| s.connector_key.as_str()),
+        secrets.and_then(|s| s.connector_key_id.as_deref()),
+        secrets.and_then(|s| s.connector_keys_retired.as_deref()),
+    )
 }
 
 /// The same variables from explicit values (the push proof reads them from an import).
@@ -478,9 +492,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             })
         })
         .transpose()?;
-    let cipher = SecretCipher::connectors(
-        &[("JARVIS_CONNECTOR_SECRET_KEY".into(), settings.connector_key)].into(),
-    )
+    let cipher = SecretCipher::connectors(&connector_keyring_env(&settings.connector_key))
     .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let notes_base = settings.notes_base.clone();
     let private_base = settings
@@ -640,6 +652,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             // connector key. Every other call passes through.
             let mut connectors =
                 ConnectorsPorts::new(connectors_database, services, &connectors_key)?
+                    .with_keyring(&connector_keyring_env(&connectors_key))?
                     .with_worker_url(&connectors_worker_url)?;
             if let Some(url) = &google_test_url {
                 eprintln!("WARNING: test_only_google_token_url is set. Google sign-in talks to {url}, not Google.");
@@ -1177,5 +1190,58 @@ mod tests {
             "/api/m/news/favicon/bbc.com"
         );
         assert_eq!(alias("/api/news/overview"), "/api/news/overview");
+    }
+
+    /// Every place the app builds a connector cipher must read the carried key id and retired
+    /// keys. Building the connected-accounts host needs a live database, so this checks that
+    /// each production call site still goes through the keyring lookup.
+    #[test]
+    fn every_connector_cipher_is_built_from_the_keyring() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for (file, needle) in [
+            ("modules.rs", ".with_keyring(&connector_keyring_env("),
+            ("modules.rs", "SecretCipher::connectors(&connector_keyring_env("),
+            ("module_bootstrap.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+            ("module_embedding.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+        ] {
+            let source = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(source.contains(needle), "{file} no longer builds its connector cipher from the keyring");
+        }
+    }
+
+    /// Run only by the connector proof. It holds a connector credential sealed by the old app's
+    /// own code before a key rotation, and the old app's credential bundle after it. The keys
+    /// come through the real import step, the real credential reader and the same key lookup
+    /// the server uses for connector credentials.
+    #[test]
+    #[ignore]
+    fn phase8_connector_credential_sealed_before_a_rotation_opens() {
+        let fixture: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_CONNECTOR_FIXTURE").unwrap()).unwrap()).unwrap();
+        let bundle = if std::env::var("PHASE8_CONNECTOR_CONTROL").is_ok() { "bundleWithoutRetired" } else { "bundle" };
+        let mut payload = moss_backup::import::native_credentials(&fixture[bundle]).unwrap();
+        payload["app_url"] = serde_json::json!("unused");
+        let secrets = moss_network::config::module_secrets_from_plain(&serde_json::to_vec(&payload).unwrap()).unwrap();
+        let key = secrets.connector_key.clone();
+        set_module_secrets(ModuleSecrets {
+            connector_key: secrets.connector_key,
+            ai_key: secrets.ai_key,
+            ai_key_id: secrets.ai_key_id,
+            ai_keys_retired: secrets.ai_keys_retired,
+            connector_key_id: secrets.connector_key_id,
+            connector_keys_retired: secrets.connector_keys_retired,
+            producer_url: secrets.producer_url,
+            migrations_url: secrets.migrations_url,
+            worker_url: secrets.worker_url,
+            embeddings_api_key: secrets.embeddings_api_key,
+        });
+        // The cipher the connected-accounts host builds from these variables.
+        let cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&key)).unwrap();
+        let opened = cipher
+            .parse_envelope(&fixture["sealed"])
+            .and_then(|envelope| cipher.decrypt_json(&envelope));
+        let ok = opened.as_ref().is_ok_and(|o| o.value.get("refreshToken").and_then(|v| v.as_str()) == Some("sentinel-refresh-token"));
+        println!("PHASE8 connector opened={ok}");
+        assert!(ok, "the connector credential did not open");
     }
 }
