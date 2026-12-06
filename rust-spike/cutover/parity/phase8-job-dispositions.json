@@ -583,15 +583,16 @@
     },
     "chat.deliver-reminder": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs push and chat jobs (chat.deliver-reminder)"],
+      "rustQueue": "chat.deliver-reminder",
       "trigger": "event: a reminder time arrives",
       "plant": "one reminder due now and one push subscription",
       "result": "the push peer records one receipt",
       "fixture": "push",
-      "buildPart": "6u05",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
     },
     "chat.embed-turn": {
       "scope": "host",
@@ -631,15 +632,16 @@
     },
     "chat.heartbeat-notify": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs push and chat jobs (chat.heartbeat-notify)"],
+      "rustQueue": "chat.heartbeat-notify",
       "trigger": "event: a heartbeat entry needs the owner",
       "plant": "one heartbeat entry and one push subscription",
       "result": "the push peer records one receipt",
       "fixture": "push",
-      "buildPart": "6u09",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
     },
     "chat.heartbeat-sweep": {
       "scope": "host",
@@ -655,15 +657,16 @@
     },
     "chat.notify-reminder": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs push and chat jobs (chat.notify-reminder)"],
+      "rustQueue": "chat.notify-reminder",
       "trigger": "event: a reminder is created",
       "plant": "one reminder",
       "result": "a notification row for the reminder",
       "fixture": "push",
-      "buildPart": "6u11",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
     },
     "chat.purge-classifier-shadow-records": {
       "scope": "host",
@@ -824,27 +827,29 @@
     },
     "notifications.push.deliver": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs push and chat jobs (notifications.push.deliver)"],
+      "rustQueue": "notifications.push.deliver",
       "trigger": "event: a notification is sent",
       "plant": "one notification and one push subscription",
       "result": "the push peer records one receipt",
       "fixture": "push",
-      "buildPart": "6u25",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
     },
     "notifications.push.summary": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs push and chat jobs (notifications.push.summary)"],
+      "rustQueue": "notifications.push.summary",
       "trigger": "event: several notifications pile up",
       "plant": "three notifications and one push subscription",
       "result": "the push peer records one summary receipt",
       "fixture": "push",
-      "buildPart": "6u26",
+      "buildPart": null,
       "e8": null,
-      "note": "Sends a web push (packages/notifications/src/push-worker.ts:309); the old file said no outside service."
+      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
     },
     "platform.module-control": {
       "scope": "host",
