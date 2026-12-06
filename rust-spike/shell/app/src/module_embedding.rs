@@ -79,13 +79,7 @@ impl EmbeddingConfig {
             device: shared_device(data),
             server_endpoint,
             database,
-            cipher: SecretCipher::connectors(
-                &[(
-                    "JARVIS_CONNECTOR_SECRET_KEY".into(),
-                    connector_key.to_owned(),
-                )]
-                .into(),
-            )
+            cipher: SecretCipher::connectors(&crate::modules::connector_keyring_env(connector_key))
             .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?,
             file: data.join(CREDENTIAL_FILE),
         })

@@ -62,12 +62,17 @@ failure never authorizes starting the old source automatically.
 The exporter now includes encrypted account inventory, source database size and canonical
 per-table row digests in its v1 catalog. Earlier v1 exports without that inventory are refused
 as unsupported: re-export with this exporter rather than skipping reconciliation. Original
-source keyrings remain in the native custody payload. The payload also carries the AI key's id
-and every retired AI key (`module_ai_key_id`, `module_ai_keys_retired`), so rows sealed before a
-key rotation keep opening. An unreadable retired-key list stops the import. The runtime reads
-them for the two things it opens with the AI key today, stored AI provider credentials and push
-(signing key and device subscriptions). Retired connector keys and module-specific environment
-belong to the native configuration adapter; successful envelope authentication alone does not
+source keyrings remain in the native custody payload. The payload also carries each of the AI and connector keys' ids and every retired key
+(`module_ai_key_id`, `module_ai_keys_retired`, `module_connector_key_id`,
+`module_connector_keys_retired`), so rows sealed before a key rotation keep opening. An
+unreadable retired-key list stops the import. The runtime reads the AI set for stored AI
+provider credentials and push, and the connector set for every connector credential (mail,
+calendar and other connected accounts), the module bootstrap and embedding settings. The
+connector step is proven by `rust-spike/backup/tools/phase8-connector-proof.ts`. Two other old
+key families, news credentials and module credentials, are not opened by the Rust app today, so
+their retired keys are not carried; the integrations key is read from the server's own
+environment, not from the import. Module-specific environment belongs to the native
+configuration adapter; successful envelope authentication alone does not
 claim provider acceptance or module parity.
 
 ## Verification

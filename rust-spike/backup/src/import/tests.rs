@@ -237,6 +237,34 @@ fn native_custody_carries_the_ai_key_id_and_retired_keys() {
 }
 
 #[test]
+fn native_custody_carries_the_connector_key_id_and_retired_keys() {
+    let secret = || hex::encode(rand::random::<[u8; 32]>());
+    let retired = json!({"v1": secret()}).to_string();
+    let env = |extra: Vec<String>| {
+        let mut all = vec![
+            format!("JARVIS_CONNECTOR_SECRET_KEY={}", secret()),
+            format!("JARVIS_AI_SECRET_KEY={}", secret()),
+            format!("BETTER_AUTH_SECRET={}", secret()),
+        ];
+        all.extend(extra);
+        json!({"containers":[{"environment":all}]})
+    };
+    let payload = credentials::native_payload(&env(vec![
+        "JARVIS_CONNECTOR_SECRET_KEY_ID=v2".into(),
+        format!("JARVIS_CONNECTOR_SECRET_KEYS={retired}"),
+    ]))
+    .unwrap();
+    assert_eq!(payload["module_connector_key_id"], "v2");
+    assert_eq!(payload["module_connector_keys_retired"], retired);
+    let plain = credentials::native_payload(&env(vec![])).unwrap();
+    assert!(plain.get("module_connector_keys_retired").is_none());
+    for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
+        let result = credentials::native_payload(&env(vec![format!("JARVIS_CONNECTOR_SECRET_KEYS={bad}")]));
+        assert!(matches!(result, Err(Error::Credentials)), "{bad}");
+    }
+}
+
+#[test]
 fn credentials_require_retired_and_nested_family_keys() {
     use portability::secrets::{resolve_keyring, seal_family_setting, JsonSecretCipher};
     let current = hex::encode(rand::random::<[u8; 32]>());

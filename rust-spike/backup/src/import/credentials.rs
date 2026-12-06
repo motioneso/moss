@@ -55,31 +55,35 @@ pub(super) fn native_payload(bundle: &Value) -> Result<Value, Error> {
         "module_connector_key":connector,"module_ai_key":ai,"auth_secret":auth,"database_secrets":{},
         "migrations_url":"", "worker_url":"", "module_producer_url":"", "module_migrations_url":"", "module_worker_url":""});
     // Rows sealed before a key rotation open only with the id of the key that sealed them, so
-    // the current key's id and every retired key travel with it. A retired list the old app
+    // each family's current id and every retired key travel with it. A retired list the old app
     // itself would refuse stops the import instead of being dropped.
-    let id = value("JARVIS_AI_SECRET_KEY_ID")?;
-    let retired = value("JARVIS_AI_SECRET_KEYS")?;
-    let mut check = Env::new();
-    check.insert("JARVIS_AI_SECRET_KEY".into(), ai.clone());
-    if let Some(id) = &id {
-        check.insert("JARVIS_AI_SECRET_KEY_ID".into(), id.clone());
-    }
-    if let Some(retired) = &retired {
-        check.insert("JARVIS_AI_SECRET_KEYS".into(), retired.clone());
-    }
-    resolve_keyring(
-        "JARVIS_AI_SECRET_KEY",
-        "JARVIS_AI_SECRET_KEY_ID",
-        "JARVIS_AI_SECRET_KEYS",
-        "",
-        &check,
-    )
-    .map_err(|_| Error::Credentials)?;
-    if let Some(id) = id {
-        payload["module_ai_key_id"] = json!(id);
-    }
-    if let Some(retired) = retired {
-        payload["module_ai_keys_retired"] = json!(retired);
+    for (family, key, prefix) in [
+        ("JARVIS_AI_SECRET", &ai, "module_ai"),
+        ("JARVIS_CONNECTOR_SECRET", &connector, "module_connector"),
+    ] {
+        let (name, id_name, list_name) = (
+            format!("{family}_KEY"),
+            format!("{family}_KEY_ID"),
+            format!("{family}_KEYS"),
+        );
+        let id = value(&id_name)?;
+        let retired = value(&list_name)?;
+        let mut check = Env::new();
+        check.insert(name.clone(), key.clone());
+        if let Some(id) = &id {
+            check.insert(id_name, id.clone());
+        }
+        if let Some(retired) = &retired {
+            check.insert(list_name.clone(), retired.clone());
+        }
+        resolve_keyring(&name, &format!("{family}_KEY_ID"), &list_name, "", &check)
+            .map_err(|_| Error::Credentials)?;
+        if let Some(id) = id {
+            payload[format!("{prefix}_key_id")] = json!(id);
+        }
+        if let Some(retired) = retired {
+            payload[format!("{prefix}_keys_retired")] = json!(retired);
+        }
     }
     Ok(payload)
 }
