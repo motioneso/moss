@@ -3,15 +3,16 @@
   const $ = (id) => document.getElementById(id);
   const names = [
     "Profile & account",
-    "Memory: facts, patterns & corrections",
+    "Memory — facts, patterns & corrections",
     "Tasks & commitments",
     "Calendar cache",
     "Conversations",
-    "Meetings: notes, transcripts & summaries",
+    "Meetings — notes, transcripts & summaries",
     "Settings & persona"
   ];
   for (const name of names) {
     const li = document.createElement("li");
+    li.className = "jds-badge jds-badge--outline";
     li.textContent = name;
     $("included").append(li);
   }
