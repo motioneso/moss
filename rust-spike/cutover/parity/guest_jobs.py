@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import parity_core as core  # noqa: E402
+import job_rows  # noqa: E402,F401  registers the job rows
 from guest_setup_writes import ACCOUNT, client, owner  # noqa: E402
 
 
@@ -51,7 +52,10 @@ def rows(args):
             finally:
                 client_.call = real_call
         core.JOB_ROWS['job:tasks:tasks-deferred-status'] = wrong
-    core.run_jobs(checklist, c, {})
+    open_admin()
+    missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES))
+    out['installErrors'] = missing
+    core.run_jobs(checklist, c, {'sql': psql})
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]
     out['isolation'] = isolation(c, args.negative == 'guard-removed')
     Path(args.out).write_text(json.dumps(out, indent=1))
@@ -67,8 +71,21 @@ PG = Path.home() / '.local/lib/moss/versions/7.0.0/postgres/bin/psql'
 PG_ENV = {'PGHOST': str(FOLDER_DB := Path.home() / '.local/share/moss/servers/default/database/run'), 'PGUSER': 'moss_admin'}
 
 
+def open_admin():
+    """Test VM only. Lets the database admin in over the local socket without a password (the product keeps
+    the admin password out of reach), then reloads the server. Safe to run twice."""
+    import subprocess
+    db = FOLDER_DB.parent / 'db'
+    hba = db / 'pg_hba.conf'
+    line = 'local   all   moss_admin   trust\n'
+    text = hba.read_text()
+    if not text.startswith(line):
+        hba.write_text(line + text)
+        subprocess.run([str(PG.parent / 'pg_ctl'), 'reload', '-D', str(db)], check=True, capture_output=True)
+
+
 def psql(sql, role=None, actor=None):
-    """Runs SQL as the database admin on the guest. The test setup lets the admin in over the local socket."""
+    """Runs SQL as the database admin on the guest (see open_admin)."""
     import os
     import subprocess
     pre = ''
