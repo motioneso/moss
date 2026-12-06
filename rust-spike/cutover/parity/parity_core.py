@@ -110,6 +110,9 @@ def build_checklist(root=ROOT, classification=None, server_kinds=None, dispositi
     ids = [r.id for r in rows]
     assert len(ids) == len(set(ids)), 'duplicate checklist rows'
     if server_kinds is not None:
+        # A host kind the Rust server names differently from the old queue reports its Rust name.
+        renamed = {'host:' + v['rustQueue']: 'host:' + k for k, v in disp.items() if v.get('rustQueue')}
+        server_kinds = [renamed.get(k, k) for k in server_kinds]
         missing = sorted(set(server_kinds) - {r.id[4:] for r in rows if r.id.startswith('job:')})
         assert not missing, f'server reports job kinds with no row: {missing}'
     return rows

@@ -206,7 +206,11 @@
         "file": "packages/ai/src/jobs.ts",
         "re": "AI_PURGE_AUDIT_LOG_QUEUE, \"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:ai.purge-audit-log",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const AI_PURGE_AUDIT_LOG_CRON: &str = \"([^\"]+)\""
+      },
       "note": null
     },
     {
@@ -216,7 +220,11 @@
         "file": "packages/ai/src/jobs.ts",
         "re": "AI_PURGE_ACTIVITY_DETAIL_QUEUE, \"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:ai.purge-activity-detail",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const AI_PURGE_ACTIVITY_DETAIL_CRON: &str = \"([^\"]+)\""
+      },
       "note": null
     },
     {
@@ -236,7 +244,11 @@
         "file": "packages/focus-judgment/src/jobs.ts",
         "re": "FOCUS_JUDGMENT_PURGE_CRON\\s*=\\s*\"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:system.focus-judgment-purge",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const FOCUS_JUDGMENT_PURGE_CRON: &str = \"([^\"]+)\""
+      },
       "note": null
     },
     {
@@ -286,7 +298,11 @@
         "file": "packages/settings/src/diagnostic-log-purge.ts",
         "re": "DIAGNOSTIC_LOG_PURGE_CRON\\s*=\\s*\"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:diagnostics.log_purge",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const DIAGNOSTICS_LOG_PURGE_CRON: &str = \"([^\"]+)\""
+      },
       "note": null
     },
     {

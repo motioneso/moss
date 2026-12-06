@@ -131,6 +131,9 @@ def controls():
     expect('Rust schedule changed in an inline schedule call',
            lambda t: sub(t / 'modules/tasks/src/jobs.rs', '"cron":"0 3 * * *"', '"cron":"0 4 * * *"'),
            'tasks-recurrence-materialize: Rust schedule is 0 4')
+    expect('host purge schedule changed, kind stays',
+           lambda t: sub(t / 'rust-spike/host-jobs/src/lib.rs', 'DIAGNOSTICS_LOG_PURGE_CRON: &str = "43 * * * *"', 'DIAGNOSTICS_LOG_PURGE_CRON: &str = "44 * * * *"'),
+           'diagnostics.log_purge: Rust schedule is 44')
     expect('TypeScript schedule changed',
            lambda t: sub(t / 'packages/notes/src/schedule.ts', 'NOTES_SYNC_CRON = "*/15 * * * *"', 'NOTES_SYNC_CRON = "*/10 * * * *"'),
            'TypeScript schedule is now */10')
