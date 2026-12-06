@@ -94,13 +94,13 @@ fn payload(actor: Uuid, queue: &str) -> serde_json::Value {
 }
 
 /// Saves this owner's schedule for every scheduled kind. Safe to repeat: each schedule has a
-/// fixed id, so a repeat only moves the next run to the next slot after now.
+/// fixed id, so a repeat keeps the saved next run.
 pub async fn ensure_schedules(queue: &Queue, actor: Uuid) -> Result<(), Error> {
     for kind in KINDS {
         let Some(cron) = kind.cron else { continue };
         let id = Uuid::new_v5(&actor, kind.queue.as_bytes());
         queue
-            .schedule(
+            .ensure_schedule(
                 Actor::from_authenticated_session(actor, Uuid::new_v4()),
                 id,
                 kind.queue,

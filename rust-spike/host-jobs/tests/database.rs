@@ -149,7 +149,17 @@ async fn purges_old_rows_and_keeps_newer_ones() {
 async fn schedules_are_saved_once_and_fire_when_due() {
     let f = fixture().await;
     ensure_schedules(&f.producer, f.owner).await.unwrap();
+
+    // A repeat (the app reopening) must keep the saved next run, not push it out.
+    f.root
+        .execute("UPDATE moss_queue.schedules SET next_at='2030-01-01T00:00:00Z' WHERE actor_user_id=$1", &[&f.owner])
+        .await
+        .unwrap();
     ensure_schedules(&f.producer, f.owner).await.unwrap();
+    let kept = f
+        .count(&format!("SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id='{}' AND next_at='2030-01-01T00:00:00Z'", f.owner))
+        .await;
+    assert_eq!(kept, KINDS.iter().filter(|k| k.cron.is_some()).count() as i64, "repeat moved next_at");
     let scheduled = KINDS.iter().filter(|k| k.cron.is_some()).count() as i64;
     let rows = f
         .count(&format!("SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id='{}'", f.owner))
