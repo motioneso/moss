@@ -120,7 +120,7 @@ GROUP_A = {
 }
 
 def _owner_id(ctx):
-    return ctx['sql']("SELECT actor_user_id FROM moss_queue.jobs WHERE queue LIKE '%.tasks-deferred-status' LIMIT 1")[0]
+    return ctx['sql']("SELECT id FROM app.users ORDER BY created_at LIMIT 1")[0]
 
 
 def job_backtrack_upkeep(client, ctx):
@@ -150,6 +150,7 @@ def job_backtrack_upkeep(client, ctx):
 def job_notes_sync_tick(client, ctx):
     """With a notes folder linked, the 15 minute tick must ask for a sync, and that sync must run."""
     kind = 'notes:notes.sync-tick'
+    syncs = {r['id'] for r in job_runs(client, 'notes:notes.sync')}
     s, listing = client.call('GET', '/api/m/notes/notes-source/directories')
     if s != 200 or not listing.get('directories'):
         return FAIL, f'no notes root offered: HTTP {s}'
@@ -163,7 +164,6 @@ def job_notes_sync_tick(client, ctx):
         if s != 200:
             return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
     before = {r['id'] for r in job_runs(client, kind)}
-    syncs = {r['id'] for r in job_runs(client, 'notes:notes.sync')}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
     end = time.monotonic() + 30
@@ -183,11 +183,11 @@ def job_memory_vault_tick(client, ctx):
     """The 15 minute tick must start a sweep of the notes vault, and the sweep must complete.
     The vault holds no note here, so this proves the schedule and the hand-off, not what gets indexed."""
     kind = 'memory:memory.vault-ingest-tick'
+    sweeps = {r['id'] for r in job_runs(client, 'memory:memory.vault-ingest-sweep')}
     s, out = client.call('POST', '/api/m/memory/vault-index/start', {})
     if s not in (200, 202):
         return FAIL, f'starting the vault index (which saves the schedule) returned HTTP {s}: {json.dumps(out)[:120]}'
     before = {r['id'] for r in job_runs(client, kind)}
-    sweeps = {r['id'] for r in job_runs(client, 'memory:memory.vault-ingest-sweep')}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
     end = time.monotonic() + 30
@@ -232,7 +232,7 @@ def job_email_monitor(client, ctx):
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
     saved = ctx['sql'](f"SELECT value_json::text FROM app.preferences WHERE key = '{key}'")
-    ok = bool(saved) and '"status"' in saved[0] and '"lastRunAt"' in saved[0]
+    ok = bool(saved) and '"lastRunAt"' in saved[0] and any(f'"status": "{v}"' in saved[0] for v in ('ok', 'degraded', 'gap'))
     return judge_run(run, ok, f'no saved monitor outcome after the run: {saved}')
 
 

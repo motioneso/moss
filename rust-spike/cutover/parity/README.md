@@ -125,6 +125,8 @@ A row proves one job kind does its real work, not only that it ran. The status r
 
 Clock moves: `advance_schedule` waits until the server has saved the kind's schedule, then makes it due now. `release_delayed` makes a delayed job due now. Both fail loudly when the server never queued anything.
 
+The one exception to "no queue rows by SQL" is the isolation check. It inserts a finished run for an actor that has no account, because the guard cannot otherwise be tested without a second signed-in user. The guard-removed control swaps the route read for an admin read, so it shows the check can fail, not that the guard works; the check itself shows the guard works.
+
 Mail rows need the GreenMail server on this machine and a tunnel to the guest. Pass `--mail-imap-port` and `--mail-smtp-port` to `phase8_jobs_linux.py`; without them the mail rows stay incomplete.
 
 ### What each row proves
@@ -138,7 +140,7 @@ Mail rows need the GreenMail server on this machine and a tunnel to the guest. P
 | backtrack.upkeep | the 40 day old segment is gone and the fresh one stays | indexing of stale text |
 | notes.sync-tick | the tick completes and a sync run is requested | what the sync indexes |
 | memory.vault-ingest-tick | the tick completes and starts a sweep | what the sweep indexes (empty vault) |
-| email-monitor | the run saves its outcome for the mail account | a message arriving |
+| email-monitor | the run saves a status (ok, degraded or gap) and time for the mail account; degraded counts, an error does not | a message arriving |
 | email-refresh-sweep | the sweep runs cleanly and the finished refresh stays finished | recovery of a stuck refresh |
 
 Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-monitor and google-sync-sweep (need a Google account), calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture), wellness-medication-reminder (no Rust handler until part 6u).
