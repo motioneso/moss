@@ -737,8 +737,9 @@ fn main() {
                     producer_url: settings.producer_url.clone(),
                     worker_url: settings.worker_url.clone(),
                 };
+                let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone()).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env).await
                 {
                     let _ = HOST_JOBS.set(queue);
                 }
