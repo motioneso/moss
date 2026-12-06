@@ -842,6 +842,11 @@ async fn job_status(
                 .into_iter()
                 .map(|spec| format!("host:{}", spec.name)),
         );
+        names.extend(
+            moss_host_jobs::queue_specs()
+                .into_iter()
+                .map(|spec| format!("host:{}", spec.name)),
+        );
         names.sort();
         anyhow::Ok(serde_json::json!({ "kinds": names, "runs": runs }))
     })

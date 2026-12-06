@@ -25,6 +25,37 @@ class Checklist(unittest.TestCase):
             'job:meetings:meetings.recording-import', 'job:meetings:meetings.capture-maintenance',
             'job:host:module-build', 'job:host:system.upgrade-check'})
 
+    def test_host_purge_kinds_report_under_their_rust_names(self):
+        core.build_checklist(server_kinds=['host:ai.purge-audit-log', 'host:ai.purge-activity-detail',
+                                           'host:diagnostics.log_purge', 'host:system.focus-judgment-purge'])
+
+    def test_negative_control_unlisted_rust_host_name_fails_the_run(self):
+        with self.assertRaises(AssertionError):
+            core.build_checklist(server_kinds=['host:ai.purge-audit-log-typo'])
+
+    def test_host_purge_rows_are_registered(self):
+        import job_rows
+        for q in ('ai-purge-audit-log', 'ai-purge-activity-detail', 'diagnostics.log_purge', 'system.focus-judgment-purge'):
+            self.assertIn(f'job:host:{q}', core.JOB_ROWS)
+
+    def test_route_check_maps_rust_host_names_to_old_rows(self):
+        class Server:
+            def call(self, method, path):
+                return 200, {'kinds': ['host:ai.purge-audit-log']}
+        rows = core.build_checklist()
+        self.assertEqual(core.check_server_kinds(Server(), rows), ['host:ai-purge-audit-log'])
+
+    def test_negative_control_route_check_fails_on_an_unmapped_rust_name(self):
+        class Server:
+            def call(self, method, path):
+                return 200, {'kinds': ['host:ai.purge-nothing']}
+        with self.assertRaises(AssertionError):
+            core.check_server_kinds(Server(), core.build_checklist())
+
+    def test_host_queue_pattern_is_the_whole_queue_name(self):
+        import job_rows
+        self.assertEqual(job_rows.queue_like('host:ai.purge-audit-log'), "'ai.purge-audit-log'")
+
     def test_negative_control_server_kind_without_a_row_fails_the_run(self):
         with self.assertRaises(AssertionError):
             core.build_checklist(server_kinds=['tasks:a-kind-nobody-listed'])

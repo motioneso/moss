@@ -3549,6 +3549,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "moss-host-jobs"
+version = "0.1.0"
+dependencies = [
+ "access-context",
+ "async-trait",
+ "chrono",
+ "moss-platform-contracts",
+ "moss-platform-jobs",
+ "safety-core",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "moss-integrations"
 version = "0.1.0"
 dependencies = [
@@ -3812,6 +3828,7 @@ dependencies = [
  "moss-calendar-host",
  "moss-connectors-host",
  "moss-email-host",
+ "moss-host-jobs",
  "moss-integrations",
  "moss-integrations-host",
  "moss-launcher",

@@ -14,7 +14,10 @@ from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
 
 
 def queue_like(kind):
-    """SQL pattern for a `module:kind` name. Queue names are `<module key>.<kind>`."""
+    """SQL pattern for a `module:kind` name. Queue names are `<module key>.<kind>`.
+    A `host:<queue>` name is the whole queue name."""
+    if kind.startswith('host:'):
+        return "'" + kind[5:].replace("'", '') + "'"
     return "'%." + kind.split(':', 1)[1].replace("'", '') + "'"
 
 
@@ -271,8 +274,72 @@ GROUP_C = {
         INCOMPLETE, 'queued only after a model reads a finished recording; needs the model fixture (phase 8 part 7)'),
 }
 
+def _purge_row(queue, plant, count):
+    """Host purge kind: one row past retention and one inside it. The saved schedule fires, then only the old row is gone.
+    `plant(ctx, owner, name, tag)` inserts the row and `count(ctx, tag)` counts the rows with that tag."""
+    def row(client, ctx):
+        kind = 'host:' + queue
+        s, _ = client.call('GET', '/api/shell')
+        if s != 200:
+            return FAIL, f'opening the app (which saves the purge schedule) returned HTTP {s}'
+        tag, owner = secrets.token_hex(4), _owner_id(ctx)
+        for name in ('old', 'new'):
+            plant(ctx, owner, name, tag)
+        before = {r['id'] for r in job_runs(client, queue)}
+        advance_schedule(ctx, kind)
+        run = wait_job(client, queue, before)
+        left = {n: int(count(ctx, n, tag)) for n in ('old', 'new')}
+        return judge_run(run, left == {'old': 0, 'new': 1}, f'rows left after the run (old, new): {left}')
+    return row
+
+
+_AGE = {'old': 100, 'new': 1}
+
+
+def _audit_plant(ctx, owner, name, tag):
+    ctx['sql']("INSERT INTO app.moss_action_audit_log(id,owner_user_id,tool_module_id,tool_name,action_kind,approval_mode,outcome,occurred_at)"
+        f" VALUES(gen_random_uuid(),'{owner}','m','{name}{tag}','write','auto','success',now()-make_interval(days=>{_AGE[name]})) RETURNING 1")
+
+
+job_ai_purge_audit_log = _purge_row(
+    'ai.purge-audit-log',
+    _audit_plant,
+    lambda ctx, name, tag: ctx['sql'](f"SELECT count(*) FROM app.moss_action_audit_log WHERE tool_name='{name}{tag}'")[0])
+
+job_ai_purge_activity_detail = _purge_row(
+    'ai.purge-activity-detail',
+    lambda ctx, owner, name, tag: ctx['sql'](
+        "WITH a AS (INSERT INTO app.moss_model_activity_log(id,kind,action,outcome,model_name,result,owner_user_id)"
+        f" VALUES(gen_random_uuid(),'chat','chat','ok','m','completed','{owner}') RETURNING id)"
+        f" INSERT INTO app.moss_activity_detail(activity_id,owner_user_id,quote,steps,expires_at)"
+        f" SELECT id,'{owner}','{name}{tag}','[]'::jsonb,now()+make_interval(days=>{-1 if name == 'old' else 20}) FROM a RETURNING 1"),
+    lambda ctx, name, tag: ctx['sql'](f"SELECT count(*) FROM app.moss_activity_detail WHERE quote='{name}{tag}'")[0])
+
+job_diagnostics_log_purge = _purge_row(
+    'diagnostics.log_purge',
+    lambda ctx, owner, name, tag: ctx['sql'](
+        "INSERT INTO app.diagnostic_log_records(occurred_at,process,level,component,message,owner_user_id)"
+        f" VALUES(now()-make_interval(days=>{10 if name == 'old' else 0}),'api',40,'api','{name}{tag}','{owner}') RETURNING 1"),
+    lambda ctx, name, tag: ctx['sql'](f"SELECT count(*) FROM app.diagnostic_log_records WHERE message='{name}{tag}'")[0])
+
+job_focus_judgment_purge = _purge_row(
+    'system.focus-judgment-purge',
+    lambda ctx, owner, name, tag: ctx['sql'](
+        "INSERT INTO app.focus_judgments(owner_user_id,block_ref,label,reason,created_at)"
+        f" VALUES('{owner}','{name}{tag}','focused','r',now()-make_interval(days=>{40 if name == 'old' else 1})) RETURNING 1"),
+    lambda ctx, name, tag: ctx['sql'](f"SELECT count(*) FROM app.focus_judgments WHERE block_ref='{name}{tag}'")[0])
+
+GROUP_D = {
+    'job:host:ai-purge-audit-log': job_ai_purge_audit_log,
+    'job:host:ai-purge-activity-detail': job_ai_purge_activity_detail,
+    'job:host:diagnostics.log_purge': job_diagnostics_log_purge,
+    'job:host:system.focus-judgment-purge': job_focus_judgment_purge,
+}
+
+
 OPTIONAL_MODULES = {'wellness'}
 
 core.JOB_ROWS.update(GROUP_A)
 core.JOB_ROWS.update(GROUP_B)
 core.JOB_ROWS.update(GROUP_C)
+core.JOB_ROWS.update(GROUP_D)

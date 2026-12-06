@@ -208,6 +208,18 @@ def controls():
     expect('planted server kind missing from the checklist', lambda t: None, 'planted.server-kind',
            server_kinds=['host:chat.embed-turn', 'host:planted.server-kind'])
 
+    expect('server reports a host kind under its Rust name', lambda t: None, 'planted.server-kind',
+           server_kinds=['host:ai.purge-audit-log', 'host:planted.server-kind'])
+    # The Rust name must map to the old row, or the real kind would show as unlisted.
+    try:
+        core.build_checklist(server_kinds=['host:ai.purge-audit-log'])
+        mapped = True
+    except AssertionError:
+        mapped = False
+    print(f'  control renamed host kind maps to its old row: {"as it should" if mapped else "WRONG"}')
+    if not mapped:
+        missed.append('renamed host kind')
+
     # A drop Ben ruled removes exactly that row from the checklist.
     disp = json.loads((HERE / 'phase8-job-dispositions.json').read_text())
     ruling = {'rulings': {'E8-3': {'decision': 'drop', 'by': 'Ben', 'date': '2000-01-01'}}}
