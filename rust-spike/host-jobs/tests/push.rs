@@ -379,6 +379,43 @@ async fn reminder_proof(f: &Fixture) {
     chat_jobs::enqueue_notify_reminder(&f.producer, f.owner, dismissed, 1, reserved2).await.unwrap();
     assert_eq!(f.drive(&f.jobs, chat_jobs::NOTIFY_REMINDER, reserved2).await, ("completed".into(), None));
     assert!(f.notice(&reserved2.to_string()).await.is_none(), "a failed reminder must not notify");
+
+    // Inside quiet hours a reminder is held back, unless the owner saved an allowance for it.
+    f.root
+        .execute(
+            "INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,'quiet-hours','{\"enabled\":true,\"start\":\"00:00\",\"end\":\"23:59\",\"timezone\":\"UTC\"}'::jsonb)",
+            &[&f.owner],
+        )
+        .await
+        .unwrap();
+    let mut held = Vec::new();
+    for allow in [false, true] {
+        let source = f.message(thread, "user", "remind me", json!({})).await;
+        let reserved = f.message(thread, "assistant", "Reminder: quiet", json!({})).await;
+        let id = Uuid::new_v4();
+        f.root
+            .execute(
+                "INSERT INTO app.chat_reminders(id,owner_user_id,thread_id,source_message_id,reserved_message_id,reminder_text,delay_seconds,due_at) VALUES($1,$2,$3,$4,$5,'quiet',60,now())",
+                &[&id, &f.owner, &thread, &source, &reserved],
+            )
+            .await
+            .unwrap();
+        f.root.execute("UPDATE app.chat_reminders SET state='delivered', delivered_at=now(), late=false WHERE id=$1", &[&id]).await.unwrap();
+        if allow {
+            f.root.execute("INSERT INTO app.chat_reminder_quiet_allowances(reminder_id,owner_user_id) VALUES($1,$2)", &[&id, &f.owner]).await.unwrap();
+        }
+        chat_jobs::enqueue_notify_reminder(&f.producer, f.owner, id, 1, reserved).await.unwrap();
+        assert_eq!(f.drive(&f.jobs, chat_jobs::NOTIFY_REMINDER, reserved).await, ("completed".into(), None));
+        let deferred: Option<DateTime<Utc>> = f
+            .root
+            .query_one("SELECT deferred_until FROM app.notifications WHERE recipient_user_id=$1 AND event_key=$2", &[&f.owner, &reserved.to_string()])
+            .await
+            .unwrap()
+            .get(0);
+        held.push(deferred.is_some());
+    }
+    assert_eq!(held, vec![true, false], "only the allowed reminder skips quiet hours");
+    f.root.execute("DELETE FROM app.preferences WHERE owner_user_id=$1 AND key='quiet-hours'", &[&f.owner]).await.unwrap();
     peer.stop();
 }
 

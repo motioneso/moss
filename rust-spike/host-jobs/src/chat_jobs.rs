@@ -176,6 +176,8 @@ struct NewNotice<'a> {
     event_key: String,
     href: String,
     metadata: Value,
+    /// The owner allowed this notification during quiet hours.
+    quiet_ok: bool,
 }
 
 /// A notification already saved for an event, with what its push needs.
@@ -219,7 +221,7 @@ async fn notify(jobs: &HostJobs, cx: DataContext, actor: Uuid, n: NewNotice<'_>)
         cx.commit().await.map_err(db)?;
         return Ok(false);
     }
-    let deferred = push_jobs::quiet_release(&cx, actor, "normal").await?;
+    let deferred = if n.quiet_ok { None } else { push_jobs::quiet_release(&cx, actor, "normal").await? };
     let sensitivity = push_jobs::sensitivity_of(&cx, actor).await?;
     let row = cx
         .db()
@@ -262,8 +264,14 @@ impl HostJobs {
             cx.commit().await.map_err(db)?;
             return queue_push(self, actor, saved).await;
         }
+        let quiet_ok = cx
+            .db()
+            .query_opt("SELECT 1 FROM app.chat_reminder_quiet_allowances WHERE reminder_id=$1", &[&reminder])
+            .await
+            .map_err(db)?
+            .is_some();
         let metadata = json!({"kind": "chat_reminder", "reminderId": reminder, "messageId": result.message});
-        notify(self, cx, actor, NewNotice { title: "Reminder from Moss", body: &result.body, event_key, href: message_href(result.message), metadata })
+        notify(self, cx, actor, NewNotice { title: "Reminder from Moss", body: &result.body, event_key, href: message_href(result.message), metadata, quiet_ok })
             .await
             .map(|_| ())
     }
@@ -282,7 +290,7 @@ impl HostJobs {
         };
         let metadata = json!({"kind": "chat_heartbeat", "occurrenceId": found, "messageId": message});
         let body = remaining.push_body();
-        notify(self, cx, actor, NewNotice { title: "Check-in from Moss", body: &body, event_key, href: message_href(message), metadata })
+        notify(self, cx, actor, NewNotice { title: "Check-in from Moss", body: &body, event_key, href: message_href(message), metadata, quiet_ok: false })
             .await
             .map(|_| ())
     }

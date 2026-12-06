@@ -168,6 +168,21 @@ async fn still_wanted(cx: &DataContext, actor: Uuid, n: &Notice) -> Result<bool,
     }
 }
 
+/// True when the owner saved a quiet-hours allowance for the reminder this notification announces.
+async fn reminder_allowed_in_quiet_hours(cx: &DataContext, notification: Uuid) -> Result<bool, Error> {
+    let row = cx
+        .db()
+        .query_opt(
+            "SELECT 1 FROM app.notifications n
+               JOIN app.chat_reminder_quiet_allowances a ON a.reminder_id::text = n.metadata->>'reminderId'
+              WHERE n.id=$1 AND n.module_id='chat' AND n.metadata->>'kind'='chat_reminder' AND n.event_key = n.metadata->>'messageId'",
+            &[&notification],
+        )
+        .await
+        .map_err(db)?;
+    Ok(row.is_some())
+}
+
 enum Verdict {
     Send,
     Skip,
@@ -186,6 +201,9 @@ async fn verdict(cx: &DataContext, actor: Uuid, n: &Notice) -> Result<Verdict, E
     }
     if !push_now(&sensitivity_of(cx, actor).await?, &n.urgency) {
         return Ok(Verdict::Skip);
+    }
+    if reminder_allowed_in_quiet_hours(cx, n.id).await? {
+        return Ok(Verdict::Send);
     }
     Ok(match quiet_release(cx, actor, &n.urgency).await? {
         Some(at) => Verdict::Wait(at),
@@ -268,15 +286,9 @@ impl HostJobs {
         DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)
     }
 
-    /// Sends `per_device(last_key)` to each active device, then records what happened.
-    async fn push(
-        &self,
-        actor: Uuid,
-        prepared: Prepared,
-        per_device: impl Fn(Option<&str>) -> Option<Vec<u8>>,
-    ) -> Result<(), Error> {
+    async fn send_all(&self, prepared: &Prepared, per_device: &impl Fn(Option<&str>) -> Option<Vec<u8>>) -> Result<Vec<(Uuid, Option<Outcome>)>, Error> {
         let ai_env = self.ai_env.as_ref().ok_or(Error::Unavailable)?;
-        let mut results: Vec<(Uuid, Option<Outcome>)> = Vec::new();
+        let mut results = Vec::new();
         for d in &prepared.devices {
             let Some(message) = per_device(d.last_key.as_deref()) else {
                 results.push((d.id, None));
@@ -287,8 +299,32 @@ impl HostJobs {
                 .map_err(|_| Error::Unavailable)?;
             results.push((d.id, out.first().copied()));
         }
+        Ok(results)
+    }
+
+    /// Sends `per_device(last_key)` to each active device, then records what happened.
+    async fn push(
+        &self,
+        actor: Uuid,
+        prepared: Prepared,
+        per_device: impl Fn(Option<&str>) -> Option<Vec<u8>>,
+    ) -> Result<(), Error> {
+        let results = match self.send_all(&prepared, &per_device).await {
+            Ok(results) => results,
+            Err(e) => {
+                // Free the lease so the retry is not told this send is still in flight.
+                if let Ok(cx) = self.open_cx(actor).await {
+                    let _ = release(&cx, actor, &prepared.key, prepared.token).await;
+                    let _ = cx.commit().await;
+                }
+                return Err(e);
+            }
+        };
         let cx = self.open_cx(actor).await?;
-        let held = release(&cx, actor, &prepared.key, prepared.token).await?;
+        if !release(&cx, actor, &prepared.key, prepared.token).await? {
+            // Another worker owns this send, so nothing is recorded here.
+            return Err(Error::Unavailable);
+        }
         let mut temporary = 0;
         for (id, outcome) in &results {
             match outcome {
@@ -315,8 +351,7 @@ impl HostJobs {
             }
         }
         cx.commit().await.map_err(db)?;
-        // A lost lease means another worker owns this send, so this run asks for a retry.
-        if temporary > 0 || !held {
+        if temporary > 0 {
             return Err(Error::Unavailable);
         }
         Ok(())
