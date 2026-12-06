@@ -35,6 +35,12 @@ class Vm:
     def scp(self, src, dst):
         subprocess.run(['scp', '-q', *SSH, '-P', self.port, str(src), f'{self.host}:{dst}'], check=True)
 
+    def tunnel(self, imap, smtp):
+        """Puts the host's GreenMail on the guest's loopback, where the Proton preset looks."""
+        return subprocess.Popen(['ssh', *SSH, '-p', self.port, '-N', '-o', 'ExitOnForwardFailure=yes',
+                                 '-R', f'127.0.0.1:1143:127.0.0.1:{imap}', '-R', f'127.0.0.1:1025:127.0.0.1:{smtp}',
+                                 self.host], stdin=subprocess.DEVNULL)
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -43,6 +49,8 @@ def main():
     ap.add_argument('--port', default='22')
     ap.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
     ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--mail-imap-port')
+    ap.add_argument('--mail-smtp-port')
     o = ap.parse_args()
     out = Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -69,7 +77,19 @@ def main():
             vm.scp(f, '~/p/rust-spike/cutover/parity/')
     vm.ssh('rm -f ~/jobs.json')
     flag = f' --negative {o.negative}' if o.negative else ''
-    r = vm.ssh(f'{GUEST}guest_jobs.py rows --out ~/jobs.json{flag}', check=False)
+    tunnel = None
+    if o.mail_imap_port and o.mail_smtp_port:
+        tunnel = vm.tunnel(o.mail_imap_port, o.mail_smtp_port)
+        flag += ' --mail'
+        end = time.monotonic() + 30
+        while vm.ssh('timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/1143"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the mail tunnel did not come up'
+            time.sleep(1)
+    try:
+        r = vm.ssh(f'{GUEST}guest_jobs.py rows --out ~/jobs.json{flag}', check=False)
+    finally:
+        if tunnel:
+            tunnel.terminate()
     (out / 'run.txt').write_text(r.stdout + r.stderr)
     got = vm.ssh('cat ~/jobs.json', check=False)
     res = json.loads(got.stdout) if got.returncode == 0 else {}
@@ -79,7 +99,8 @@ def main():
     if r.returncode not in (0, 1) or WANTED not in by or iso is None or isinstance(res.get('kinds'), str) or not res.get('kinds'):
         verdict, note = core.INCOMPLETE, 'the guest did not finish or the server gave no kinds'
     elif not o.negative:
-        verdict = core.PASS if by[WANTED]['status'] == core.PASS and iso == core.PASS else core.FAIL
+        any_fail = any(x['status'] == core.FAIL for x in by.values())
+        verdict = core.PASS if by[WANTED]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
         note = ''
     elif o.negative == 'guard-removed':
         right = by[WANTED]['status'] == core.PASS and iso == core.FAIL

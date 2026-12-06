@@ -55,7 +55,7 @@ def rows(args):
     open_admin()
     missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES))
     out['installErrors'] = missing
-    core.run_jobs(checklist, c, {'sql': psql})
+    core.run_jobs(checklist, c, {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None})
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]
     out['isolation'] = isolation(c, args.negative == 'guard-removed')
     Path(args.out).write_text(json.dumps(out, indent=1))
@@ -138,5 +138,6 @@ if __name__ == '__main__':
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
     p.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
+    p.add_argument('--mail', action='store_true')
     a = ap.parse_args()
     sys.exit({'owner': owner, 'rows': rows}[a.cmd](a))

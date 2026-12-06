@@ -118,6 +118,93 @@ GROUP_A = {
     'job:people:person-index': job_people_index,
     'job:people:sync-person-memory': job_people_memory_incomplete,
 }
+
+def _owner_id(ctx):
+    return ctx['sql']("SELECT actor_user_id FROM moss_queue.jobs WHERE queue LIKE '%.tasks-deferred-status' LIMIT 1")[0]
+
+
+def job_backtrack_upkeep(client, ctx):
+    """Two screen-text segments, one 40 days old and one fresh. The hourly sweep must remove only the old one.
+    The segments are planted in the database because the only product route that makes them is the Mac app."""
+    kind = 'backtrack:backtrack.upkeep'
+    s, _ = client.call('PUT', '/api/m/backtrack/preferences', {'paused': False})
+    if s != 200:
+        return FAIL, f'saving preferences (which saves the sweep schedule) returned HTTP {s}'
+    owner, device = _owner_id(ctx), secrets.token_hex(16)
+    device = f'{device[:8]}-{device[8:12]}-{device[12:16]}-{device[16:20]}-{device[20:]}'
+    ids = {}
+    for name, age in (('old', 40), ('fresh', 0)):
+        ids[name] = ctx['sql'](
+            "INSERT INTO app.backtrack_segments (owner_user_id, device_id, started_at, ended_at, client_started_at, app_name,"
+            " bundle_id, window_title, body, body_hash, created_at) VALUES "
+            f"('{owner}', '{device}', now() - interval '{age} days', now() - interval '{age} days', now() - interval '{age} days',"
+            f" 'parity', 'parity.app', '{name}', 'upkeep {name}', sha256(convert_to('{name}{device}', 'UTF8')), now() - interval '{age} days') RETURNING id")[0]
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    left = {n: int(ctx['sql'](f"SELECT count(*) FROM app.backtrack_segments WHERE id = '{i}'")[0]) for n, i in ids.items()}
+    ctx['sql'](f"DELETE FROM app.backtrack_segments WHERE id = '{ids['fresh']}'")
+    return judge_run(run, left == {'old': 0, 'fresh': 1}, f'segments left after the run (old, fresh): {left}')
+
+
+def job_notes_sync_tick(client, ctx):
+    """With a notes folder linked, the 15 minute tick must ask for a sync, and that sync must run."""
+    kind = 'notes:notes.sync-tick'
+    s, listing = client.call('GET', '/api/m/notes/notes-source/directories')
+    if s != 200 or not listing.get('directories'):
+        return FAIL, f'no notes root offered: HTTP {s}'
+    s, saved = client.call('GET', '/api/m/notes/notes-source')
+    path = saved.get('path') if s == 200 else None
+    if not path:
+        import os
+        path = os.path.join(listing['directories'][0]['path'], 'job-notes')
+        os.makedirs(path, exist_ok=True)
+        s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
+        if s != 200:
+            return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
+    before = {r['id'] for r in job_runs(client, kind)}
+    syncs = {r['id'] for r in job_runs(client, 'notes:notes.sync')}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not ({r['id'] for r in job_runs(client, 'notes:notes.sync')} - syncs):
+        time.sleep(2)
+    asked = bool({r['id'] for r in job_runs(client, 'notes:notes.sync')} - syncs)
+    return judge_run(run, asked, 'the tick completed but no sync was requested')
+
+
+def job_notes_sync_incomplete(client, ctx):
+    return INCOMPLETE, ('a sync of a folder holding a note fails on the test VM (the server logs a failed worker pass and the '
+                        'run keeps retrying); an empty folder completes but proves nothing about notes. Needs the embedding '
+                        'model fixture (phase 8 part 7)')
+
+
+def job_memory_vault_tick(client, ctx):
+    """The 15 minute tick must start a sweep of the notes vault, and the sweep must complete.
+    The vault holds no note here, so this proves the schedule and the hand-off, not what gets indexed."""
+    kind = 'memory:memory.vault-ingest-tick'
+    s, out = client.call('POST', '/api/m/memory/vault-index/start', {})
+    if s not in (200, 202):
+        return FAIL, f'starting the vault index (which saves the schedule) returned HTTP {s}: {json.dumps(out)[:120]}'
+    before = {r['id'] for r in job_runs(client, kind)}
+    sweeps = {r['id'] for r in job_runs(client, 'memory:memory.vault-ingest-sweep')}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not ({r['id'] for r in job_runs(client, 'memory:memory.vault-ingest-sweep')} - sweeps):
+        time.sleep(2)
+    new = [r for r in job_runs(client, 'memory:memory.vault-ingest-sweep') if r['id'] not in sweeps]
+    return judge_run(run, bool(new), 'the tick completed but started no sweep')
+
+
+GROUP_B = {
+    'job:backtrack:backtrack.upkeep': job_backtrack_upkeep,
+    'job:notes:notes.sync-tick': job_notes_sync_tick,
+    'job:notes:notes.sync': job_notes_sync_incomplete,
+    'job:memory:memory.vault-ingest-tick': job_memory_vault_tick,
+}
+
 OPTIONAL_MODULES = {'wellness'}
 
 core.JOB_ROWS.update(GROUP_A)
+core.JOB_ROWS.update(GROUP_B)
