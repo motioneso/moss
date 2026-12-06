@@ -1192,6 +1192,23 @@ mod tests {
         assert_eq!(alias("/api/news/overview"), "/api/news/overview");
     }
 
+    /// Every place the app builds a connector cipher must read the carried key id and retired
+    /// keys. Building the connected-accounts host needs a live database, so this checks that
+    /// each production call site still goes through the keyring lookup.
+    #[test]
+    fn every_connector_cipher_is_built_from_the_keyring() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for (file, needle) in [
+            ("modules.rs", ".with_keyring(&connector_keyring_env("),
+            ("modules.rs", "SecretCipher::connectors(&connector_keyring_env("),
+            ("module_bootstrap.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+            ("module_embedding.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+        ] {
+            let source = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(source.contains(needle), "{file} no longer builds its connector cipher from the keyring");
+        }
+    }
+
     /// Run only by the connector proof. It holds a connector credential sealed by the old app's
     /// own code before a key rotation, and the old app's credential bundle after it. The keys
     /// come through the real import step, the real credential reader and the same key lookup

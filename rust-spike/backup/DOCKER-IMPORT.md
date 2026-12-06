@@ -66,9 +66,12 @@ source keyrings remain in the native custody payload. The payload also carries e
 (`module_ai_key_id`, `module_ai_keys_retired`, `module_connector_key_id`,
 `module_connector_keys_retired`), so rows sealed before a key rotation keep opening. An
 unreadable retired-key list stops the import. The runtime reads the AI set for stored AI
-provider credentials and push, and the connector set for every connector credential (mail,
+provider credentials and push, and the connector set for every connector credential the shell app opens (mail,
 calendar and other connected accounts), the module bootstrap and embedding settings. The
-connector step is proven by `rust-spike/backup/tools/phase8-connector-proof.ts`. Two other old
+separate bundle bootstrap and tasks spike binaries read their key variables from their own
+environment, not from the import. The import to cipher step is proven by
+`rust-spike/backup/tools/phase8-connector-proof.ts`, and a unit test checks that each shell
+call site builds its cipher from the keyring. Two other old
 key families, news credentials and module credentials, are not opened by the Rust app today, so
 their retired keys are not carried; the integrations key is read from the server's own
 environment, not from the import. Module-specific environment belongs to the native
