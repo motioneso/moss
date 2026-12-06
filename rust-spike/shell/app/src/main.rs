@@ -37,6 +37,9 @@ mod companion_owner;
 mod companion_startup;
 mod desktop_notices;
 mod integrations;
+
+/// Producer queue for the host jobs; schedules are saved when an owner opens the app.
+static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();
 mod module_admin;
 mod module_ai;
 mod module_bootstrap;
@@ -126,6 +129,9 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     });
                 }
                 cx.commit().await?;
+                if let Some(queue) = HOST_JOBS.get() {
+                    let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
+                }
                 if let Some(admin) = &d.module_admin {
                     module_refresh::app_open(admin.clone(), d.modules.clone());
                 }
@@ -731,6 +737,11 @@ fn main() {
                     producer_url: settings.producer_url.clone(),
                     worker_url: settings.worker_url.clone(),
                 };
+                if let Ok(queue) =
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone()).await
+                {
+                    let _ = HOST_JOBS.set(queue);
+                }
                 match integrations::routes(platform.app.clone(), wiring, stop.clone()).await {
                     Ok(routes) => private.merge(routes),
                     Err(_) => private,

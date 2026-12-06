@@ -25,31 +25,36 @@ pub const AI_PURGE_ACTIVITY_DETAIL: &str = "ai.purge-activity-detail";
 pub const DIAGNOSTICS_LOG_PURGE: &str = "diagnostics.log_purge";
 pub const FOCUS_JUDGMENT_PURGE: &str = "system.focus-judgment-purge";
 
+pub const AI_PURGE_AUDIT_LOG_CRON: &str = "0 3 * * *";
+pub const AI_PURGE_ACTIVITY_DETAIL_CRON: &str = "0 3 * * *";
+pub const DIAGNOSTICS_LOG_PURGE_CRON: &str = "43 * * * *";
+pub const FOCUS_JUDGMENT_PURGE_CRON: &str = "15 3 * * *";
+
 /// Every host kind this crate runs. A purge runs one no-argument database function that picks
 /// its own cutoff, so a job can never widen it.
 pub const KINDS: &[Kind] = &[
     Kind {
         queue: AI_PURGE_AUDIT_LOG,
         old_queue: "ai-purge-audit-log",
-        cron: Some("0 3 * * *"),
+        cron: Some(AI_PURGE_AUDIT_LOG_CRON),
         purge: Some("SELECT app.purge_expired_moss_action_audit_log()"),
     },
     Kind {
         queue: AI_PURGE_ACTIVITY_DETAIL,
         old_queue: "ai-purge-activity-detail",
-        cron: Some("0 3 * * *"),
+        cron: Some(AI_PURGE_ACTIVITY_DETAIL_CRON),
         purge: Some("SELECT app.purge_expired_moss_activity_detail()"),
     },
     Kind {
         queue: DIAGNOSTICS_LOG_PURGE,
         old_queue: "diagnostics.log_purge",
-        cron: Some("43 * * * *"),
+        cron: Some(DIAGNOSTICS_LOG_PURGE_CRON),
         purge: Some("SELECT app.purge_diagnostic_log(make_interval(days => 7), 50000)"),
     },
     Kind {
         queue: FOCUS_JUDGMENT_PURGE,
         old_queue: "system.focus-judgment-purge",
-        cron: Some("15 3 * * *"),
+        cron: Some(FOCUS_JUDGMENT_PURGE_CRON),
         purge: Some("SELECT app.purge_expired_focus_judgments()"),
     },
 ];
@@ -161,4 +166,24 @@ pub async fn work(
             _ => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
         }
     }
+}
+
+/// Opens the worker queue and database, starts the job loop, and returns the producer queue
+/// that `ensure_schedules` uses.
+pub async fn start(
+    producer_url: &str,
+    worker_url: &str,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<Arc<Queue>, String> {
+    use moss_platform_jobs::Role;
+    use safety_core::db::RuntimeRole;
+    let producer = Queue::connect(producer_url, Role::Producer, queue_specs())
+        .await
+        .map_err(|_| "host jobs queue".to_owned())?;
+    let worker = Queue::connect(worker_url, Role::Worker, queue_specs())
+        .await
+        .map_err(|_| "host jobs worker queue".to_owned())?;
+    let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
+    tokio::spawn(work(Arc::new(worker), Arc::new(HostJobs { db }), stop));
+    Ok(Arc::new(producer))
 }
