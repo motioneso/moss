@@ -497,7 +497,9 @@ def job_goals_memory_sync(client, ctx):
             found = ctx['sql'](f"SELECT memory_sync_error_class FROM app.moss_goals WHERE id = '{second}'")
     finally:
         ctx['sql']("ALTER TABLE app.memory_entities DROP CONSTRAINT IF EXISTS js_block_goal_entries")
-    return judge_run({'state': 'completed'}, found == ['MemoryError'], f'after a failed sync the goal recorded {found}')
+    states = [str(r)[:300] for r in job_runs(client, kind)[-2:]]
+    return judge_run({'state': 'completed'}, found == ['MemoryError'],
+                     f'after a failed sync the goal recorded {found}; latest runs {states}')
 
 
 GROUP_G = {'job:goals:goals-memory-sync': job_goals_memory_sync}

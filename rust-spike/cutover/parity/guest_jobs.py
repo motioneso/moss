@@ -109,10 +109,15 @@ def isolation(c, guard_removed=False):
     mine = core.job_runs(c)
     other = str(uuid.uuid4())
     planted = str(uuid.uuid4())
+    source = "moss_queue.jobs"
+    if not mine:
+        # A run that queued nothing leaves no row to copy, so the probe row is built from literals.
+        source = "(SELECT 'isolation-probe' AS queue, '{}'::jsonb AS payload, now() AS run_at, 3 AS retry_limit," \
+                 " 10 AS retry_delay_seconds, false AS retry_backoff, 60 AS lease_seconds) AS t"
     psql("INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts,"
          " retry_limit, retry_delay_seconds, retry_backoff, lease_seconds)"
          f" SELECT '{planted}', '{other}', queue, gen_random_uuid(), payload, 'completed', run_at, 1,"
-         " retry_limit, retry_delay_seconds, retry_backoff, lease_seconds FROM moss_queue.jobs LIMIT 1")
+         f" retry_limit, retry_delay_seconds, retry_backoff, lease_seconds FROM {source} LIMIT 1")
     try:
         via_route = [{'id': i} for i in psql('SELECT id FROM moss_queue.jobs')] if guard_removed else core.job_runs(c)
         all_rows = int(psql('SELECT count(*) FROM moss_queue.jobs')[0])
