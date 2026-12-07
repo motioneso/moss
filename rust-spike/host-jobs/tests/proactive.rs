@@ -234,3 +234,66 @@ async fn a_missing_module_does_not_start_the_cooldown() {
     assert_eq!(again.skipped, None, "the first scan after the module appears must run");
     assert_eq!(f.cards().await, 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_repeat_scan_updates_the_live_card_instead_of_adding_one() {
+    let f = fixture(true, open_quiet()).await;
+    let now = Utc::now();
+    scan(&f.jobs, f.owner, "tasks", "source-sync", f.fake.as_ref(), now).await.unwrap();
+    scan(&f.jobs, f.owner, "tasks", "source-sync", f.fake.as_ref(), now).await.unwrap();
+    assert_eq!(f.cards().await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_recently_dismissed_card_is_not_placed_again() {
+    let f = fixture(true, open_quiet()).await;
+    let now = Utc::now();
+    scan(&f.jobs, f.owner, "tasks", "source-sync", f.fake.as_ref(), now).await.unwrap();
+    f.root
+        .execute(
+            "UPDATE app.proactive_cards SET status='dismissed', dismissed_at=now() WHERE owner_user_id=$1",
+            &[&f.owner],
+        )
+        .await
+        .unwrap();
+    scan(&f.jobs, f.owner, "tasks", "source-sync", f.fake.as_ref(), now).await.unwrap();
+    let live: i64 = f
+        .root
+        .query_one(
+            "SELECT count(*) FROM app.proactive_cards WHERE owner_user_id=$1 AND status<>'dismissed'",
+            &[&f.owner],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(live, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_source_nobody_registered_places_nothing_and_the_job_still_completes() {
+    let f = fixture(true, open_quiet()).await;
+    enqueue_scan(&f.producer, f.owner, "calendar", "scheduled-check", "cal").await.unwrap();
+    for _ in 0..10 {
+        f.queue.run_one(&f.jobs).await.unwrap();
+    }
+    assert_eq!(f.state().await, "completed");
+    assert_eq!(f.cards().await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_queued_job_carries_no_card_text() {
+    let f = fixture(true, open_quiet()).await;
+    f.run("privacy").await;
+    let payload: Value = f
+        .root
+        .query_one("SELECT payload FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue=$2", &[&f.owner, &PROACTIVE_SCAN])
+        .await
+        .unwrap()
+        .get(0);
+    let text = payload.to_string();
+    assert!(!text.contains("File the report") && !text.contains("Due in two hours"), "{text}");
+}
