@@ -288,8 +288,11 @@ impl Installer {
             let code = error
                 .downcast_ref::<crate::runtime::PublicModuleError>()
                 .map(|public| public.0.code.as_str())
-                .filter(|code| code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
-            if let (Some(local), Some(code)) = (local, code) {
+                .filter(|code| code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+                // A fault the module never saw (a trap or a database error inside another module's
+                // call) still gets a notice, under a code the host chooses.
+                .unwrap_or("HostError");
+            if let Some(local) = local {
                 let params = job.metadata.params().cloned().unwrap_or_else(|| json!({}));
                 let _ = self.call_unfenced(
                     &module.manifest.id,

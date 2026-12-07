@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 pub const QUEUE: &str = "goals-memory-sync";
 const DATABASE: &str = "DatabaseError";
 const MEMORY: &str = "MemoryError";
+const HOST: &str = "HostError";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -204,7 +205,7 @@ struct Failure {
 /// the failed attempt's writes are rolled back.
 pub fn failed<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
     let failure: Failure = serde_json::from_str(payload)?;
-    if failure.queue != QUEUE || !matches!(failure.error.as_str(), DATABASE | MEMORY) {
+    if failure.queue != QUEUE || !matches!(failure.error.as_str(), DATABASE | MEMORY | HOST) {
         return Err(Error::new("Unknown Goals job failure"));
     }
     Client(host).query(

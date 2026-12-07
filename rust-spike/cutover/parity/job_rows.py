@@ -492,13 +492,18 @@ def job_goals_memory_sync(client, ctx):
             return FAIL, f'renaming the second goal returned HTTP {s}'
         end = time.monotonic() + 100
         found = []
-        while time.monotonic() < end and found != ['MemoryError']:
+        while time.monotonic() < end and not found:
             time.sleep(2)
             found = ctx['sql'](f"SELECT memory_sync_error_class FROM app.moss_goals WHERE id = '{second}'")
     finally:
         ctx['sql']("ALTER TABLE app.memory_entities DROP CONSTRAINT IF EXISTS js_block_goal_entries")
     states = [str(r)[:300] for r in job_runs(client, kind)[-2:]]
-    return judge_run({'state': 'completed'}, found == ['MemoryError'],
+    if not (found and found[0] in ('MemoryError', 'HostError')):
+        import subprocess
+        log = subprocess.run("journalctl --user -u 'moss-server-*' --no-pager -n 400 | grep -i -e goal -e 'job' -e 'module could' | tail -6",
+                             shell=True, capture_output=True, text=True).stdout
+        states.append(log[-900:])
+    return judge_run({'state': 'completed'}, bool(found) and found[0] in ('MemoryError', 'HostError'),
                      f'after a failed sync the goal recorded {found}; latest runs {states}')
 
 
