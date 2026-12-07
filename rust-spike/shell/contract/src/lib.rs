@@ -214,6 +214,18 @@ pub enum ChatError {
     NotFound,
     /// The approval was already answered, expired or voided.
     Closed,
+    /// The saved conversation could not be read or written.
+    Unavailable,
+}
+
+/// One conversation in the drawer's list.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ChatThreadSummary {
+    pub id: String,
+    pub title: String,
+    pub is_main: bool,
+    /// The conversation the drawer is showing.
+    pub current: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -238,6 +250,18 @@ pub trait ShellData: Send + Sync + 'static {
         id: &str,
         decision: Decision,
     ) -> Result<ChatThread, ChatError>;
+    /// The owner's saved conversations: Main first, then side chats, newest first.
+    fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {
+        Ok(Vec::new())
+    }
+    /// Starts a side chat and shows it. Refused while a turn is running.
+    fn new_side_chat(&self) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Shows one of the owner's conversations. Refused while a turn is running.
+    fn select_chat_thread(&self, _id: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
 }
 
 pub mod hero_note;

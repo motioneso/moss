@@ -35,6 +35,7 @@ moss-meetings-host = { path = "../../../modules/meetings/host" }
 moss-memory-host = { path = "../../../modules/memory/host" }
 moss-integrations = { path = "../../integrations" }
 moss-integrations-host = { path = "../../integrations/host" }
+moss-chat-store = { path = "../../chat-store" }
 moss-host-jobs = { path = "../../host-jobs" }
 moss-platform-jobs = { path = "../../module-host/bridges/jobs" }
 moss-sports-host = { path = "../../../modules/sports/host" }

@@ -31,6 +31,7 @@ mod data_export;
 mod push;
 mod chat_approvals;
 mod chat_completed;
+mod chat_saved;
 mod chat_tools;
 mod companion;
 mod companion_links;
@@ -87,10 +88,12 @@ impl Accounts {
             .expect("account data lock")
             .entry(access.actor_user_id())
             .or_insert_with(|| match &self.runner {
-                Some(root) => Arc::new(runner_data::RunnerShellData::new(
+                Some(root) => Arc::new(runner_data::RunnerShellData::with_store(
                     root.clone(),
                     access.actor_user_id().to_string(),
                     chat_tools::source(self.modules.clone(), access.clone()),
+                    runner_data::Limits::default(),
+                    Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone())),
                 )) as Data,
                 None => Arc::new(StubShellData::default()) as Data,
             })
@@ -176,6 +179,30 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
             get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<ChatThread>(d.for_actor(&access).chat_thread()) }),
         )
         .route(
+            "/api/chat/threads",
+            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                match d.for_actor(&access).chat_threads() {
+                    Ok(threads) => Json(threads).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            })
+            .post(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                match d.for_actor(&access).new_side_chat() {
+                    Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            }),
+        )
+        .route(
+            "/api/chat/threads/{id}/select",
+            post(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>| async move {
+                match d.for_actor(&access).select_chat_thread(&id) {
+                    Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            }),
+        )
+        .route(
             "/api/chat/messages",
             post(
                 |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<SendMessage>| async move {
@@ -224,6 +251,7 @@ fn chat_error(error: ChatError) -> Response {
     match error {
         ChatError::Busy | ChatError::Closed => StatusCode::CONFLICT,
         ChatError::NotFound => StatusCode::NOT_FOUND,
+        ChatError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
     .into_response()
 }
