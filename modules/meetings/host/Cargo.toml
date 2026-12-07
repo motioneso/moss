@@ -12,6 +12,7 @@ anyhow = "1"
 moss-module-host = { path = "../../../rust-spike/module-host" }
 moss-memory-host = { path = "../../memory/host" }
 moss-meetings-module = { path = "../src" }
+moss-chat-store = { path = "../../../rust-spike/chat-store" }
 access-context = { path = "../../../rust-spike/access-context" }
 safety-core = { path = "../../../rust-spike/safety-core" }
 serde = { version = "1", features = ["derive"] }
@@ -31,7 +32,7 @@ ring = "0.17"
 chrono = "0.4"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
 
 [profile.dev]
 debug = 0

@@ -3482,6 +3482,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "moss-chat-store"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "tokio-postgres",
+ "uuid",
+]
+
+[[package]]
 name = "moss-connectors"
 version = "0.1.0"
 dependencies = [
@@ -3556,6 +3566,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "moss-chat-store",
  "moss-platform-contracts",
  "moss-platform-jobs",
  "moss-push",
@@ -3622,6 +3633,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "deadpool-postgres",
+ "moss-chat-store",
  "moss-meetings-module",
  "moss-memory-host",
  "moss-module-host",

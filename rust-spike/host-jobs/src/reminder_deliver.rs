@@ -3,6 +3,7 @@
 //! the row lock. The message, the reminder state change and the live-arrival signal commit
 //! together. The follow-up jobs are queued after the commit, and a retry queues them again.
 
+use moss_chat_store as chat_store;
 use chrono::{DateTime, Utc};
 use moss_platform_contracts::{Actor, Error};
 use moss_platform_jobs::Queue;
@@ -58,12 +59,7 @@ struct Due {
 
 async fn lock(cx: &DataContext, reminder: Uuid) -> Result<Option<Due>, Error> {
     let q = cx.db();
-    q.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('chat:thread-selection:' || app.current_actor_user_id()::text || ':drawer', 0))",
-        &[],
-    )
-    .await
-    .map_err(db)?;
+    chat_store::lock_thread_selection(q).await.map_err(db)?;
     q.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended('reminder-notification:' || app.current_actor_user_id()::text || ':' || $1::text, 0))",
         &[&reminder.to_string()],
@@ -226,14 +222,7 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
     let late = (now - due.due_at).num_milliseconds() > LATE_AFTER_MS;
     let body = if late { format!("Reminder (this is late, I couldn't send it on time): {}", due.text) } else { format!("Reminder: {}", due.text) };
     let origin = json!({"origin": {"version": 1, "kind": "reminder", "event": "delivered", "reminderId": reminder, "late": late}});
-    cx.db()
-        .execute(
-            "INSERT INTO app.chat_messages(id,thread_id,owner_user_id,role,status,body,model_metadata,tool_metadata,created_at,updated_at)
-             VALUES($1,$2,$3,'assistant','stored',$4,$5,'{\"selectedTools\":[]}'::jsonb,$6,$6)",
-            &[&due.reserved, &due.thread, &actor, &body, &origin, &now],
-        )
-        .await
-        .map_err(db)?;
+    chat_store::insert_assistant_message(cx.db(), due.thread, due.reserved, &body, Some(&origin), Some(now)).await.map_err(db)?;
 
     let mut after = After { notify: Some((due.version, due.reserved)), deliver: None };
     if due.repeat_kind.is_some() {
@@ -256,8 +245,7 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
     } else {
         mark_delivered(cx, reminder, late).await?;
     }
-    let arrival = json!({"actorUserId": actor, "threadId": due.thread, "messageId": due.reserved}).to_string();
-    cx.db().query_one("SELECT pg_notify('moss_chat_reminder_arrival', $1)", &[&arrival]).await.map_err(db)?;
+    chat_store::notify_arrival(cx.db(), "moss_chat_reminder_arrival", actor, due.thread, due.reserved).await.map_err(db)?;
     Ok(after)
 }
 
