@@ -64,8 +64,10 @@ fn KeyRow(module: String, key: Key, keys: RwSignal<Vec<Key>>) -> impl IntoView {
     let value = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    let control = format!("key-{}-{}", key.credential, key.field);
-    let stored = StoredValue::new((module, key.clone()));
+    let control = StoredValue::new(format!("key-{}-{}", key.credential, key.field));
+    let label = StoredValue::new(key.label.clone());
+    let saved = key.saved;
+    let stored = StoredValue::new((module, key));
     let send = move |_| {
         let typed = value.get_untracked();
         if typed.trim().is_empty() || pending.get_untracked() {
@@ -91,11 +93,11 @@ fn KeyRow(module: String, key: Key, keys: RwSignal<Vec<Key>>) -> impl IntoView {
     view! {
         <div class="catalog-row">
             <div>
-                <strong>{key.label.clone()}</strong>
+                <strong>{label.get_value()}</strong>
                 {move || editing.get().then(|| view!{
                     <Field>
-                        <FormLabel control_id=control.clone()>{format!("New value for {}", key.label)}</FormLabel>
-                        <input id=control.clone() class="jds-input" type="password" autocomplete="off" disabled=move || pending.get() prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e))/>
+                        <FormLabel control_id=control.get_value()>{format!("New value for {}", label.get_value())}</FormLabel>
+                        <input id=control.get_value() class="jds-input" type="password" autocomplete="off" disabled=move || pending.get() prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e))/>
                     </Field>
                 })}
                 {move || error.get().map(|message| view!{<p role="alert">{message}</p>})}
@@ -105,8 +107,8 @@ fn KeyRow(module: String, key: Key, keys: RwSignal<Vec<Key>>) -> impl IntoView {
                     <Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(send)>"Save"</Button>
                     <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| { editing.set(false); value.set(String::new()); error.set(None); })>"Cancel"</Button>
                 }.into_any() } else { view!{
-                    {if key.saved { view!{<Badge>"Saved"</Badge>}.into_any() } else { view!{<Badge tone=BadgeTone::Amber>"Not set"</Badge>}.into_any() }}
-                    <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| editing.set(true))>{if key.saved { "Replace" } else { "Add" }}</Button>
+                    {if saved { view!{<Badge>"Saved"</Badge>}.into_any() } else { view!{<Badge tone=BadgeTone::Amber>"Not set"</Badge>}.into_any() }}
+                    <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| editing.set(true))>{if saved { "Replace" } else { "Add" }}</Button>
                 }.into_any() }}
             </div>
         </div>
