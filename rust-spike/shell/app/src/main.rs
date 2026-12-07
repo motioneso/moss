@@ -767,7 +767,7 @@ fn main() {
             None => private,
         };
         let private = private.merge(proactive_feedback::routes(Arc::new(
-            proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS))),
+            proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),
         )));
 
         let private = match modules_path

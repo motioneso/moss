@@ -37,6 +37,7 @@ pub mod credentials;
 pub mod feedback_port;
 pub mod network;
 pub mod proactive_cards;
+pub mod proactive_settings;
 pub mod public_web;
 pub mod robots;
 pub mod route_image;
@@ -90,6 +91,7 @@ pub mod memory_vault;
 mod notifications;
 mod producer_queue;
 pub mod quiet_hours;
+pub mod quiet_hours_write;
 pub mod worker;
 
 mod chat_schema;
