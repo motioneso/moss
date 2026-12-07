@@ -390,10 +390,10 @@ def job_notes_sync(client, ctx):
     tick = 'notes:notes.sync-tick'
     advance_schedule(ctx, tick)
     run = _finished(client, kind, before, 150)
-    got = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND text LIKE {_q('%' + marker + '%')}")
+    got = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND embed_model_name = 'proof-embedding' AND text LIKE {_q('%' + marker + '%')}")
     if run is None:
         return FAIL, f'no sync run ended; chunks for the file read {got}'
-    return judge_run(run, got not in ([], ['0']), f'no indexed chunk holds the file text (chunks read {got})')
+    return judge_run(run, got not in ([], ['0']), f'no chunk from the proof embedding model holds the file text (chunks read {got})')
 
 
 core.JOB_ROWS.update({
