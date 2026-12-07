@@ -30,7 +30,7 @@ FIXTURE = {'none-needed': 'none', 'planned-model-fixture': 'model', 'planned-tes
 # The old classification filed these under no outside service. The plan appendix moves them.
 OVERRIDES = {'chat.scheduled-read': 'model', 'notifications.push.summary': 'push', 'memory:memory.vault-ingest-sweep': 'model',
              'meetings:meetings.capture-maintenance': 'standin', 'meetings:meetings.recording-import': 'standin',
-             'meetings:meetings.recording-notice': 'model', 'news:news-refresh': 'standin', 'news:news-revalidate': 'standin'}
+             'meetings:meetings.recording-notice': 'model', 'news:news-refresh': 'standin', 'news:news-revalidate': 'standin', 'notes:notes.sync': 'model'}
 QUEUE_CONST = re.compile(r'export const (\w+_QUEUE)\b[^=]*=\s*(?:\{\s*name:\s*)?["\']([^"\']+)["\']')
 SKIP = ('node_modules', '/dist/', '.test.', '.d.ts')
 
@@ -190,25 +190,25 @@ def controls():
                   lambda m: m['worker']['queues'].append({'name': 'meals.planted-queue'}))
 
     def drop_row(tmp):
-        edit_json(tmp / DISP, lambda d: d['rows'].pop('chat.embed-turn'))
+        edit_json(tmp / DISP, lambda d: d['rows'].pop('chat.extract-facts'))
 
     def drop_without_ruling(tmp):
-        edit_json(tmp / DISP, lambda d: d['rows']['chat.embed-turn'].update(disposition='dropped'))
+        edit_json(tmp / DISP, lambda d: d['rows']['chat.extract-facts'].update(disposition='dropped'))
 
     def missing_without_part(tmp):
-        edit_json(tmp / DISP, lambda d: d['rows']['chat.embed-turn'].update(buildPart=None))
+        edit_json(tmp / DISP, lambda d: d['rows']['chat.extract-facts'].update(buildPart=None))
 
     def ported_without_counterpart(tmp):
         edit_json(tmp / DISP, lambda d: d['rows']['connectors.email-refresh-dispatch'].update(rust=[]))
 
     expect('planted unmapped TypeScript queue', plant_queue, 'planted.unmapped-queue')
     expect('planted unmapped external-module queue', plant_external, 'meals.planted-queue')
-    expect('disposition row removed', drop_row, 'chat.embed-turn')
+    expect('disposition row removed', drop_row, 'chat.extract-facts')
     expect('drop with no ruling', drop_without_ruling, 'dropped without a drop ruling')
     expect('missing kind with no build part', missing_without_part, 'no build part')
     expect('ported kind with no counterpart', ported_without_counterpart, 'names no Rust counterpart')
     expect('planted server kind missing from the checklist', lambda t: None, 'planted.server-kind',
-           server_kinds=['host:chat.embed-turn', 'host:planted.server-kind'])
+           server_kinds=['host:chat.extract-facts', 'host:planted.server-kind'])
 
     expect('server reports a host kind under its Rust name', lambda t: None, 'planted.server-kind',
            server_kinds=['host:ai.purge-audit-log', 'host:planted.server-kind'])

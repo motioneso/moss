@@ -249,7 +249,156 @@ def _enqueue(client, ctx, module, kind, params):
             f" FROM moss_queue.jobs WHERE queue LIKE {like} ORDER BY run_at DESC LIMIT 1")
 
 
+# ---- model jobs (part 6r-a) -------------------------------------------------------------------------
+
+HOST_MANIFEST = 'sha256:' + hashlib.sha256(b'moss-host-jobs').hexdigest()
+
+
+def _plant_model_route(ctx, fx):
+    """The packaged install has no route that sets an assistant model, so the provider (key sealed the way the
+    server seals it) and one model are written by the database admin. The server then picks it through the
+    capability router, as it would for a real provider."""
+    ai_key = (HOME / '.moss-proof-ai-key').read_text().strip()
+    sealed = subprocess.run([str(HOME / 'p/seal-ai-credential')], input='proof-model-key', text=True, capture_output=True,
+                            env={'JARVIS_AI_SECRET_KEY': ai_key}, check=True).stdout.strip()
+    owner, provider, model = _owner_id(ctx), core_uuid(), core_uuid()
+    ctx['sql']("DELETE FROM app.ai_configured_models WHERE display_name = 'Proof model' RETURNING 1")
+    ctx['sql']("DELETE FROM app.ai_provider_configs WHERE display_name = 'Proof model' RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential,purpose)"
+               f" VALUES({_q(provider)},{_q(owner)},'openai-compatible','Proof model',{_q('http://127.0.0.1:%d/' % fx['modelPort'])},{_q(sealed)}::jsonb,'assistant') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities)"
+               f" VALUES({_q(model)},{_q(provider)},{_q(owner)},'proof-model','Proof model',ARRAY['chat','summarization','json']) RETURNING 1")
+
+
+def _set_embedding_endpoint(client, fx):
+    """Points embeddings at the model fixture through the product's own settings route."""
+    s, out = client.call('PUT', '/api/m/memory/embedding',
+                         {'url': 'http://127.0.0.1:%d/v1/embeddings' % fx['modelPort'], 'model': 'proof-embedding',
+                          'apiKey': 'proof-embedding-key', 'confirmOffDevice': True})
+    return None if s == 200 else f'saving the embedding endpoint returned HTTP {s}: {json.dumps(out)[:160]}'
+
+
+def _plant_chat(ctx, turns):
+    """One conversation with stored turns. Nothing on the packaged server saves a chat turn yet, so the
+    database admin writes them. Returns (thread id, [message ids])."""
+    owner, thread = _owner_id(ctx), core_uuid()
+    ctx['sql'](f"INSERT INTO app.chat_threads(id,owner_user_id,title) VALUES({_q(thread)},{_q(owner)},'job proof') RETURNING 1")
+    ids = []
+    for i, (role, body) in enumerate(turns):
+        mid = core_uuid()
+        ids.append(mid)
+        ctx['sql'](f"INSERT INTO app.chat_messages(id,thread_id,owner_user_id,role,status,body,created_at)"
+                   f" VALUES({_q(mid)},{_q(thread)},{_q(owner)},{_q(role)},'stored',{_q(body)},now() - interval '{60 - i} seconds') RETURNING 1")
+    return thread, ids
+
+
+def _start_host_job(ctx, queue, params):
+    """Queues one host job directly. The envelope is the one the server's own queue writes for a host kind."""
+    owner = _owner_id(ctx)
+    payload = {'actorUserId': owner, 'moduleId': queue.split('.')[0], 'jobKind': queue, 'manifestHash': HOST_MANIFEST, 'params': params}
+    ctx['sql'](f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
+               f" retry_delay_seconds, retry_backoff, lease_seconds) VALUES (gen_random_uuid(), {_q(owner)}, {_q(queue)}, gen_random_uuid(),"
+               f" {_q(json.dumps(payload))}::jsonb, 'pending', now(), 0, 0, 30, true, 120) RETURNING 1")
+
+
+def _finished(client, kind, before, deadline):
+    """The run this row started once it ends, or None when none ends in time (a model that is gone keeps a job retrying)."""
+    try:
+        return wait_job(client, kind, before, deadline=deadline)
+    except AssertionError:
+        return None
+
+
+def _stop_model_if_asked(ctx):
+    if ctx.get('negative') == 'stop-model':
+        _stop(ctx, 'model')
+
+
+def job_chat_summarize(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'host:chat.summarize-conversation'
+    _plant_model_route(ctx, fx)
+    thread, ids = _plant_chat(ctx, [('user', 'We should plan the garden. I prefer tomatoes.'), ('assistant', 'Noted, tomatoes first.'),
+                                     ('user', 'Also remember the shed needs a new door.'), ('assistant', 'I will remember the shed door.')])
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _start_host_job(ctx, 'chat.summarize-conversation', {'threadId': thread, 'expectedRevision': 0,
+                                                          'expectedCoveredThroughMessageId': '00000000-0000-0000-0000-000000000000',
+                                                          'throughMessageId': ids[-1]})
+    run = _finished(client, kind, before, 150)
+    got = ctx['sql'](f"SELECT coalesce(conversation_summary,'') || '/' || summary_revision || '/' || coalesce(summary_covered_through_message_id::text,'')"
+                     f" FROM app.chat_threads WHERE id = {_q(thread)}")
+    ok = got == [f'fixture summary/1/{ids[-1]}']
+    if run is None:
+        return FAIL, f'no run ended; the thread reads {got}'
+    return judge_run(run, ok, f'the thread reads {got}, wanted the fixture summary at revision 1 covering the last turn')
+
+
+def job_chat_embed_turn(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'host:chat.embed-turn'
+    err = _set_embedding_endpoint(client, fx)
+    if err:
+        return FAIL, err
+    thread, _ = _plant_chat(ctx, [('user', 'Which tomatoes grow best in shade?'), ('assistant', 'Cherry tomatoes cope with part shade.')])
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _start_host_job(ctx, 'chat.embed-turn', {'threadId': thread})
+    run = _finished(client, kind, before, 150)
+    rows = ctx['sql'](f"SELECT count(*) || '/' || max(embed_model_name) FROM app.memory_chunks WHERE source_kind = 'chat' AND source_path = {_q(thread)}")
+    ok = rows == ['1/proof-embedding']
+    if run is None:
+        return FAIL, f'no run ended; chunks read {rows}'
+    if run['state'] == 'completed' and ok:
+        # A repeat on unchanged text must leave the one row alone.
+        again = {r['id'] for r in job_runs(client, kind)}
+        _start_host_job(ctx, 'chat.embed-turn', {'threadId': thread})
+        _finished(client, kind, again, 90)
+        rows = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'chat' AND source_path = {_q(thread)}")
+        ok = rows == ['1']
+    return judge_run(run, ok, f'chunks for the turn read {rows}, wanted one row from the proof embedding model')
+
+
+def job_notes_sync(client, ctx):
+    """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'notes:notes.sync'
+    err = _set_embedding_endpoint(client, fx)
+    if err:
+        return FAIL, err
+    s, listing = client.call('GET', '/api/m/notes/notes-source/directories')
+    if s != 200 or not listing.get('directories'):
+        return FAIL, f'no notes root offered: HTTP {s}'
+    import os
+    path = os.path.join(listing['directories'][0]['path'], 'job-notes')
+    os.makedirs(path, exist_ok=True)
+    marker = 'syncproof-' + secrets.token_hex(4)
+    with open(os.path.join(path, f'{marker}.md'), 'w') as f:
+        f.write(f'# Garden {marker}\n\nThe shed door needs paint before spring.\n')
+    s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
+    if s != 200:
+        return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    tick = 'notes:notes.sync-tick'
+    advance_schedule(ctx, tick)
+    run = _finished(client, kind, before, 150)
+    got = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND text LIKE {_q('%' + marker + '%')}")
+    if run is None:
+        return FAIL, f'no sync run ended; chunks for the file read {got}'
+    return judge_run(run, got not in ([], ['0']), f'no indexed chunk holds the file text (chunks read {got})')
+
+
 core.JOB_ROWS.update({
+    'job:host:chat.summarize-conversation': job_chat_summarize,
+    'job:host:chat.embed-turn': job_chat_embed_turn,
+    'job:notes:notes.sync': job_notes_sync,
     'job:meetings:meetings.recording-import': job_recording_import,
     'job:news:news-refresh': job_news_refresh,
     'job:news:news-revalidate': job_news_revalidate,

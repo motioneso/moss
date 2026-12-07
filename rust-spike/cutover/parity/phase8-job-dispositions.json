@@ -393,11 +393,11 @@
       "rust": ["notes:notes.sync"],
       "trigger": "schedule: every 15 minutes per owner",
       "plant": "one notes folder with a new file",
-      "result": "a note row for the file",
-      "fixture": "none",
+      "result": "a note chunk with a stored vector",
+      "fixture": "model",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Needs the embedding model, so it is judged against the local model fixture."
     },
     "notes:notes.sync-tick": {
       "scope": "manifest",
@@ -433,7 +433,7 @@
       "fixture": "none",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Not a model job. The old worker wrote nothing for this kind and the Rust job writes nothing either. It has no row because it is queued only after an index run that found a source provider, and no shipped module is one."
     },
     "tasks:tasks-deferred-status": {
       "scope": "manifest",
@@ -596,15 +596,15 @@
     },
     "chat.embed-turn": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["chat.embed-turn"],
       "trigger": "event: a chat turn is saved",
       "plant": "one chat turn",
       "result": "the turn has an embedding row",
       "fixture": "model",
-      "buildPart": "6u06",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Nothing in Rust saves a chat turn yet, so no producer queues this job. The proof starts it directly. It embeds the last user and assistant turn through the account embedding source and stores one chat chunk."
     },
     "chat.extract-facts": {
       "scope": "host",
@@ -706,15 +706,15 @@
     },
     "chat.summarize-conversation": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["chat.summarize-conversation"],
       "trigger": "event: a conversation passes its length limit",
       "plant": "one long conversation",
       "result": "a summary row",
       "fixture": "model",
-      "buildPart": "6u15",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Nothing in Rust saves chat turns yet, so no producer queues this job. The proof starts it directly. It does not queue the follow-up run for a long backlog and leaves out interrupted-reply notes."
     },
     "chat.voice-request": {
       "scope": "host",
