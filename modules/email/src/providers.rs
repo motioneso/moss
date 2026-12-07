@@ -64,11 +64,19 @@ pub fn newer_threads(host: &impl Host, input: &Value) -> Result<Value> {
 const REPLY: [&str; 7] = ["reply", "respond", "let me know", "can you", "please review", "follow up", "question"];
 
 fn has_by_date(text: &str) -> bool {
-    // "by <word> <digit>", for example "by friday 5".
-    let words: Vec<&str> = text.split_whitespace().collect();
-    words.windows(3).any(|w| {
-        w[0] == "by" && w[1].chars().all(|c| c.is_ascii_alphabetic()) && w[2].starts_with(|c: char| c.is_ascii_digit())
-    })
+    // Matches the old pattern "by [a-z]+ [0-9]" anywhere in the text, for example "by friday 5".
+    let bytes = text.as_bytes();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("by ") {
+        let mut j = from + i + 3;
+        let letters = bytes[j..].iter().take_while(|b| b.is_ascii_lowercase()).count();
+        j += letters;
+        if letters > 0 && bytes.get(j) == Some(&b' ') && bytes.get(j + 1).is_some_and(u8::is_ascii_digit) {
+            return true;
+        }
+        from += i + 1;
+    }
+    false
 }
 
 fn needs_reply(lower: &str) -> bool {
@@ -76,9 +84,10 @@ fn needs_reply(lower: &str) -> bool {
 }
 
 fn is_urgent(lower: &str) -> bool {
-    let timed = lower.find("time").is_some_and(|i| {
-        let rest = &lower[i + 4..];
-        rest.chars().next().is_some() && rest.chars().skip(1).collect::<String>().starts_with("sensitive")
+    // "time.sensitive": the word time, any one character, then sensitive.
+    let timed = lower.match_indices("time").any(|(i, _)| {
+        let mut rest = lower[i + 4..].chars();
+        rest.next().is_some() && rest.as_str().starts_with("sensitive")
     });
     lower.contains("urgent") || lower.contains("asap") || lower.contains("deadline") || timed || has_by_date(lower)
 }

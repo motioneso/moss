@@ -100,3 +100,16 @@ fn snippets_lose_credential_links_bearer_values_and_secret_lines() {
     assert!(!clean.contains("abcdef123") && !clean.contains("hunter2") && !clean.contains("token=abc"));
     assert!(clean.contains("plain line"));
 }
+
+#[test]
+fn urgent_words_match_where_the_old_patterns_did() {
+    let rows = json!([
+        recent("Re: a time to talk", Some("it is time sensitive"), "h1"),
+        recent("Notes", Some("send it by monday 9 please"), "h2"),
+        recent("Notes", Some("ruby abc 5"), "h3"),
+        recent("Notes", Some("by 9"), "h4"),
+    ]);
+    let out = api(&host(rows), "collectMonitorSignals", json!({"accountIds":["a1"],"maxSignals":10})).unwrap();
+    let kinds: Vec<_> = out["signals"].as_array().unwrap().iter().map(|s| s["stableKey"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["email:h1", "email:h2", "email:h3"]);
+}
