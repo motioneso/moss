@@ -198,16 +198,18 @@ python3 -I rust-spike/cutover/parity/phase8_upgrade_linux.py --vm USER@HOST --pa
 - The check stores the release text from the signed feed (optional `notes` on the feed entry, left out of the signed bytes when empty so installed apps that predate the field still read a feed without notes).
 - A no-owner or several-owners instance logs the same warnings as the old job.
 
-## Proactive scan (part 6u28a)
+## Proactive scan (parts 6u28a and 6u28b)
 
-`phase8_proactive_linux.py` runs one row (`job:host:proactive.scan-source`) on one fresh VM of the real release package. No outside service is used. The tasks source reads the Tasks module.
+`phase8_proactive_linux.py` runs one row per source (`job:host:proactive-scan-source:tasks`, `:calendar`, `:notes`, `:email`) plus the queue row `job:host:proactive-scan-source`, which passes only when all four pass. It uses one fresh VM of the real release package. Only email needs an outside service (GreenMail, tunnelled like part 6s).
 
 ```
 python3 -I rust-spike/cutover/parity/phase8_proactive_linux.py --vm USER@HOST --package DEB --fixture BIN \
-  --commit SHA --out DIR [--skip-setup] [--negative quiet-hours] [--expect-fail]
+  --commit SHA --out DIR --mail-imap-port N --mail-smtp-port N [--skip-setup] [--negative quiet-hours|source-off] [--expect-fail]
 ```
 
-- The guest plants one owner with the tasks source on (the database admin writes the saved settings, because no Rust route saves them yet) and one priority-5 task due in two hours. It opens the app so the 30-minute schedule is saved, makes it due, and waits for the one run. The cards route must list one card for that task.
+- For each source in turn, the guest plants one owner with only that source on (the database admin writes the saved settings, because no Rust route saves them yet) and one item that should raise a card. Tasks gets a priority-5 task due in two hours. Calendar gets an event starting in 45 minutes (the admin plants it, because no Rust route creates events). Notes gets a note chunk that mentions a planted priority anchor (the admin plants the index rows, because the embedding model is not part of this run). Email gets a real mail sent to GreenMail and synced through Email.
+- It opens the app so the 30-minute schedule is saved, makes it due, and waits for the one run. The cards route must list one card for the item.
 - It then clears cards and scan history, presses Refresh cards, and the route must list a card again.
-- Control `--negative quiet-hours` plants a quiet window around the run. The card is held back, so the row must fail.
-- Control `--expect-fail` is for a package built from before this part, where Refresh wrote to a table no job read, so no card appeared.
+- Control `--negative quiet-hours` plants a quiet window around the run. Every card is held back, so every row must fail.
+- Control `--negative source-off` plants the same item but leaves the row's own source switched off. Nothing is scheduled, so every row must fail.
+- Control `--expect-fail` is for a package built from before part a, where Refresh wrote to a table no job read, so no card appeared.
