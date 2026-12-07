@@ -84,6 +84,13 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         &root.join("network.json"),
         &json!({"listen":format!("127.0.0.1:{}",port.0),"origins":[origin],"certificate":cert,"private_key":root.join("tls/key.pem"),"credentials":root.join("credentials.json")}),
     );
+    fs::create_dir(root.join("data")).unwrap();
+    private(
+        &root.join("modules.json"),
+        &json!({"data":root.join("data"),"migrations_url":std::env::var("JS43_BOOTSTRAP_URL").unwrap(),
+                "producer_url":app_url,"worker_url":std::env::var("JS43_WORKER_URL").unwrap(),
+                "connector_key":"ab".repeat(32)}),
+    );
     let client = reqwest::blocking::Client::builder()
         .add_root_certificate(reqwest::Certificate::from_pem(&fs::read(&cert).unwrap()).unwrap())
         .no_proxy()
