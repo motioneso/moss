@@ -18,9 +18,9 @@ class Checklist(unittest.TestCase):
             for key in m.get('jobs', {}):
                 self.assertIn(f'job:{mid}:{key}', rows)
 
-    def test_uncovered_kinds_are_the_two_left_out_of_scope(self):
+    def test_the_only_uncovered_kind_is_the_module_build(self):
         ids = {r.id for r in core.uncovered_rows(core.build_checklist())}
-        self.assertEqual(ids, {'job:host:module-build', 'job:host:system.upgrade-check'})
+        self.assertEqual(ids, {'job:host:module-build'})
 
     def test_negative_control_a_kind_marked_uncovered_is_reported(self):
         class Row:
@@ -590,3 +590,43 @@ class StandInVerdict(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UpgradeRows(unittest.TestCase):
+    BOTH = ('job:host:system.upgrade-check', 'job:host:system.upgrade-notify')
+
+    def rows(self, status):
+        return [{'id': i, 'status': status} for i in self.BOTH]
+
+    def test_a_clean_run_passes_when_both_rows_pass(self):
+        import phase8_upgrade_linux as run
+        self.assertEqual(run.judge(self.rows(core.PASS), None)[0], core.PASS)
+
+    def test_negative_control_a_failed_row_fails_the_run(self):
+        import phase8_upgrade_linux as run
+        mixed = [{'id': self.BOTH[0], 'status': core.PASS}, {'id': self.BOTH[1], 'status': core.FAIL}]
+        self.assertEqual(run.judge(mixed, None)[0], core.FAIL)
+
+    def test_negative_control_each_control_must_fail_both_rows(self):
+        import phase8_upgrade_linux as run
+        import job_rows_upgrade as up
+        for name in up.CONTROLS:
+            self.assertEqual(run.judge(self.rows(core.FAIL), name)[0], core.FAIL)
+            self.assertEqual(run.judge(self.rows(core.PASS), name)[0], core.INCOMPLETE)
+
+    def test_the_rows_read_what_the_scenario_saw(self):
+        import job_rows_upgrade as up
+        done = {'id': 'r', 'state': 'completed'}
+        seen = {'version': '8.0.0', 'record': '8.0.0', 'check': done, 'notify': done,
+                'notices_first': 1, 'notices_second': 1, 'notify_again': 0}
+        self.assertEqual(up.job_upgrade_check(None, {'upgrade': dict(seen)})[0], core.PASS)
+        self.assertEqual(up.job_upgrade_notify(None, {'upgrade': dict(seen)})[0], core.PASS)
+
+    def test_negative_control_no_record_or_a_second_notice_fails_the_rows(self):
+        import job_rows_upgrade as up
+        done = {'id': 'r', 'state': 'completed'}
+        base = {'version': '8.0.0', 'record': '8.0.0', 'check': done, 'notify': done,
+                'notices_first': 1, 'notices_second': 1, 'notify_again': 0}
+        self.assertEqual(up.job_upgrade_check(None, {'upgrade': {**base, 'record': None}})[0], core.FAIL)
+        self.assertEqual(up.job_upgrade_notify(None, {'upgrade': {**base, 'notices_second': 2}})[0], core.FAIL)
+        self.assertEqual(up.job_upgrade_notify(None, {'upgrade': {**base, 'notify': None}})[0], core.FAIL)

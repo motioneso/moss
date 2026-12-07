@@ -904,20 +904,22 @@
     },
     "system.upgrade-check": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs upgrade_check (system.upgrade-check)"],
+      "rustQueue": "system.upgrade-check",
       "trigger": "schedule: daily at midnight",
       "plant": "a release feed with a newer version",
       "result": "an upgrade record naming that version",
-      "fixture": "uncovered",
+      "fixture": "standin",
       "buildPart": "6u31",
       "e8": "E8-5",
-      "note": null
+      "note": "The old job treated a 403, 429 or 5xx from the release source as a quiet skip. The Rust job reads the same signed feed the desktop app reads and fails the run on any feed error, so the queue retries. The feed carries no release notes, so the stored notes are empty."
     },
     "system.upgrade-notify": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs upgrade_notify (system.upgrade-notify)"],
+      "rustQueue": "system.upgrade-notify",
       "trigger": "event: the upgrade check finds a newer version",
       "plant": "one upgrade record",
       "result": "a notification row",
