@@ -3,6 +3,7 @@
 pub mod chat_jobs;
 pub mod export;
 pub mod export_sql;
+pub mod model_jobs;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
@@ -30,6 +31,8 @@ pub enum Job {
     DeliverReminder,
     ExportBuild,
     ExportCleanup,
+    SummarizeConversation,
+    EmbedTurn,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -142,6 +145,31 @@ pub const KINDS: &[Kind] = &[
         params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
         retry_limit: 8,
         retry_delay: 15,
+        ..PUSH
+    },
+    // The summary job never retries: the next chat turn queues a fresh one against the new state.
+    Kind {
+        queue: model_jobs::SUMMARIZE,
+        old_queue: "chat.summarize-conversation",
+        job: Job::SummarizeConversation,
+        params: &[
+            ("threadId", Param::Uuid),
+            ("expectedRevision", Param::Int(0, 1_000_000)),
+            ("expectedCoveredThroughMessageId", Param::Uuid),
+            ("throughMessageId", Param::Uuid),
+        ],
+        retry_limit: 0,
+        lease: 180,
+        ..PUSH
+    },
+    Kind {
+        queue: model_jobs::EMBED_TURN,
+        old_queue: "chat.embed-turn",
+        job: Job::EmbedTurn,
+        params: &[("threadId", Param::Uuid)],
+        retry_limit: 3,
+        retry_delay: 30,
+        lease: 120,
         ..PUSH
     },
     // A failed export is marked failed and the person starts a new one, so it never retries.
@@ -283,6 +311,8 @@ pub struct HostJobs {
     pub queue: Option<Arc<Queue>>,
     /// What the data export needs. Absent means the export kinds fail without doing anything.
     pub export: Option<export::ExportEnv>,
+    /// The model jobs' only way to a model. Absent means those kinds fail without doing anything.
+    pub model: Option<Arc<dyn model_jobs::ModelPort>>,
 }
 
 impl HostJobs {
@@ -312,6 +342,8 @@ impl JobHandler for HostJobs {
             Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
             Job::ExportBuild => self.export_build(actor.user_id(), params).await,
             Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
+            Job::SummarizeConversation => self.summarize_conversation(actor.user_id(), params).await,
+            Job::EmbedTurn => self.embed_turn(actor.user_id(), params).await,
         }
     }
 }
@@ -340,6 +372,7 @@ pub async fn start(
     stop: Arc<std::sync::atomic::AtomicBool>,
     ai_env: Option<HashMap<String, String>>,
     export: Option<export::ExportEnv>,
+    model: Option<Arc<dyn model_jobs::ModelPort>>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -351,7 +384,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }
