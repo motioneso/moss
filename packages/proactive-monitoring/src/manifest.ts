@@ -43,7 +43,7 @@ export const proactiveMonitoringModuleManifest = {
     {
       id: "proactive-monitoring.rust-server",
       description:
-        "The Rust server lists cards, and Refresh now queues a scan that can add a card. Scans run every 30 minutes for each source that is switched on, and only the Tasks source is scanned there so far. A task due soon at high priority becomes a card on Today. Calendar, Email and Notes cards still need their own scans, and the Rust app's Today still shows sample data."
+        "The Rust server lists cards. Refresh and a 30-minute scan add Tasks cards for tasks due soon at high priority. Calendar, Email and Notes are not scanned there yet, and Today there still shows sample data."
     }
   ],
   permissions: [
