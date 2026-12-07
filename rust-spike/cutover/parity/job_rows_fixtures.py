@@ -318,14 +318,14 @@ def job_chat_summarize(client, ctx):
     fx, why = _fx(ctx)
     if not fx:
         return INCOMPLETE, why
-    kind = 'host:chat.summarize-conversation'
+    kind = 'chat.summarize-conversation'
     _plant_model_route(ctx, fx)
     thread, ids = _plant_chat(ctx, [('user', 'We should plan the garden. I prefer tomatoes.'), ('assistant', 'Noted, tomatoes first.'),
                                      ('user', 'Also remember the shed needs a new door.'), ('assistant', 'I will remember the shed door.')])
     _stop_model_if_asked(ctx)
     before = {r['id'] for r in job_runs(client, kind)}
     _start_host_job(ctx, 'chat.summarize-conversation', {'threadId': thread, 'expectedRevision': 0,
-                                                          'expectedCoveredThroughMessageId': '00000000-0000-0000-0000-000000000000',
+                                                          'expectedCoveredThroughMessageId': '00000000-0000-4000-8000-000000000000',
                                                           'throughMessageId': ids[-1]})
     run = _finished(client, kind, before, 150)
     got = ctx['sql'](f"SELECT coalesce(conversation_summary,'') || '/' || summary_revision || '/' || coalesce(summary_covered_through_message_id::text,'')"
@@ -340,7 +340,7 @@ def job_chat_embed_turn(client, ctx):
     fx, why = _fx(ctx)
     if not fx:
         return INCOMPLETE, why
-    kind = 'host:chat.embed-turn'
+    kind = 'chat.embed-turn'
     err = _set_embedding_endpoint(client, fx)
     if err:
         return FAIL, err

@@ -17,6 +17,9 @@ use crate::HostJobs;
 pub const SUMMARIZE: &str = "chat.summarize-conversation";
 pub const EMBED_TURN: &str = "chat.embed-turn";
 
+/// Stands for "no turn covered yet" in job parameters, which cannot carry a null.
+pub const NO_TURN: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000);
+
 /// What the model has to be able to do for a text request.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ability {
@@ -107,13 +110,13 @@ impl HostJobs {
     }
 
     /// Folds the next uncovered stretch of one conversation into its rolling summary. A thread
-    /// that moved on since the job was queued is left alone. The nil id stands for "no turn
+    /// that moved on since the job was queued is left alone. The all-zero id with version and variant bits set (the queue rejects a true nil id) stands for "no turn
     /// covered yet", because job parameters have no empty value.
     pub(crate) async fn summarize_conversation(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
         let thread = uuid_param(params, "threadId")?;
         let revision = int_param(params, "expectedRevision")?;
         let covered = uuid_param(params, "expectedCoveredThroughMessageId")?;
-        let covered = (!covered.is_nil()).then_some(covered);
+        let covered = (covered != NO_TURN).then_some(covered);
         let through = uuid_param(params, "throughMessageId")?;
         let model = self.model_port()?;
 
@@ -300,7 +303,13 @@ impl HostJobs {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_summary;
+    use super::{parse_summary, NO_TURN};
+
+    #[test]
+    fn the_no_turn_id_passes_the_queue_parameter_check() {
+        assert!(moss_platform_contracts::valid_uuid(&NO_TURN.to_string()));
+        assert!(!moss_platform_contracts::valid_uuid(&uuid::Uuid::nil().to_string()));
+    }
 
     #[test]
     fn plain_and_fenced_answers_parse() {
