@@ -10,6 +10,7 @@ read the wrong task, so it must fail. --skip-setup reuses the instance a first r
 """
 import argparse
 import json
+import tempfile
 import subprocess
 import sys
 import time
@@ -18,6 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import parity_core as core  # noqa: E402
+import proof_fixtures  # noqa: E402
 
 SSH = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
@@ -42,12 +44,54 @@ class Vm:
                                  self.host], stdin=subprocess.DEVNULL)
 
 
+# Each stand-in control names the rows that must fail while the rest keep passing.
+CONTROLS = {
+    'stop-speech': {'job:meetings:meetings.recording-import'},
+    'stop-feed': {'job:news:news-refresh', 'job:news:news-revalidate'},
+    'live-grant': {'job:meetings:meetings.capture-maintenance'},
+}
+FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
+                'job:meetings:meetings.capture-maintenance')
+
+
+def start_fixtures(vm, out, seal):
+    """Starts the host stand-ins, ships what the guest needs, tunnels them to the guest loopback and prepares the server."""
+    speech, feed = proof_fixtures.Speech(), proof_fixtures.Feed(out)
+    control = proof_fixtures.Control(speech, feed)
+    fx = {'speechPort': proof_fixtures.SPEECH_PORT, 'feedPort': proof_fixtures.FEED_PORT, 'controlPort': proof_fixtures.CONTROL_PORT,
+          'feedHost': proof_fixtures.FEED_HOST, 'speechMarker': speech.marker, 'feedMarker': feed.marker}
+    note = Path(tempfile.mkdtemp(prefix='fx-', dir=out)) / 'fixtures.json'
+    note.write_text(json.dumps(fx))
+    vm.scp(note, '~/fixtures.json')
+    vm.scp(feed.cert, '~/feed-cert.pem')
+    vm.scp(seal, '~/p/seal-ai-credential')
+    vm.ssh('chmod +x ~/p/seal-ai-credential')
+    tunnel = subprocess.Popen(['ssh', *SSH, '-p', vm.port, '-N', '-o', 'ExitOnForwardFailure=yes',
+                               '-R', f'127.0.0.1:{proof_fixtures.SPEECH_PORT}:127.0.0.1:{speech.port}',
+                               '-R', f'127.0.0.1:{proof_fixtures.FEED_PORT}:127.0.0.1:{feed.port}',
+                               '-R', f'127.0.0.1:{proof_fixtures.CONTROL_PORT}:127.0.0.1:{control.port}', vm.host],
+                              stdin=subprocess.DEVNULL)
+    try:
+        end = time.monotonic() + 30
+        while vm.ssh(f'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/{proof_fixtures.CONTROL_PORT}"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the fixture tunnel did not come up'
+            time.sleep(1)
+        r = vm.ssh(f'{GUEST}guest_jobs.py fixtures', check=False)
+        assert r.returncode == 0, f'fixture setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
+    except BaseException:
+        tunnel.terminate()
+        tunnel.wait(10)
+        raise
+    return tunnel
+
+
 def main():
     ap = argparse.ArgumentParser()
     for n in ('vm', 'package', 'fixture', 'out'):
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--port', default='22')
-    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
+    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed', *CONTROLS))
+    ap.add_argument('--seal', help='the seal-ai-credential binary; turns on the local stand-ins')
     ap.add_argument('--skip-setup', action='store_true')
     ap.add_argument('--mail-imap-port')
     ap.add_argument('--mail-smtp-port')
@@ -85,11 +129,17 @@ def main():
         while vm.ssh('timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/1143"', check=False).returncode != 0:
             assert tunnel.poll() is None and time.monotonic() < end, 'the mail tunnel did not come up'
             time.sleep(1)
+    fixtures = None
     try:
+        if o.seal:
+            fixtures = start_fixtures(vm, out, o.seal)
+            flag += ' --fixtures'
         r = vm.ssh(f'{GUEST}guest_jobs.py rows --out ~/jobs.json{flag}', check=False)
     finally:
-        if tunnel:
-            tunnel.terminate()
+        for t in (tunnel, fixtures):
+            if t:
+                t.terminate()
+                t.wait(10)
     (out / 'run.txt').write_text(r.stdout + r.stderr)
     got = vm.ssh('cat ~/jobs.json', check=False)
     res = json.loads(got.stdout) if got.returncode == 0 else {}
@@ -102,6 +152,12 @@ def main():
         any_fail = any(x['status'] == core.FAIL for x in by.values())
         verdict = core.PASS if by[WANTED]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
         note = ''
+    elif o.negative in CONTROLS:
+        want = CONTROLS[o.negative]
+        right = (all(by.get(i, {}).get('status') == core.FAIL for i in want)
+                 and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in by) and iso == core.PASS)
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed exactly the rows it targets' if right else 'control did not fail as expected'
     elif o.negative == 'guard-removed':
         right = by[WANTED]['status'] == core.PASS and iso == core.FAIL
         verdict = core.FAIL if right else core.INCOMPLETE

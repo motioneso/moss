@@ -7,6 +7,8 @@ description = "The Moss server: serves the UI shell to browsers, phones and the 
 
 [features]
 live-proof = ["moss-agents/live-proof"]
+# Proof only. Never in a release package; see module-host `fixture-web`.
+fixture-web = ["moss-module-host/fixture-web"]
 
 [dependencies]
 moss-backup = { path = "../../backup" }

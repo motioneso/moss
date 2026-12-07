@@ -130,7 +130,7 @@ def verdict(rows):
 
 
 def uncovered_rows(rows):
-    return [r for r in rows if getattr(r, 'fixture', None) == 'uncovered']
+    return [r for r in rows if getattr(r, 'disposition', {}).get('fixture') == 'uncovered']
 
 
 class Client:
@@ -147,6 +147,21 @@ class Client:
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.origin + path, data=data, method=method,
                                      headers={'Origin': self.origin, 'Content-Type': 'application/json'})
+        try:
+            with self.opener.open(req, timeout=timeout) as r:
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw[:1] in (b'{', b'[') else raw.decode(errors='replace'))
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw)
+            except ValueError:
+                return e.code, raw.decode(errors='replace')
+
+    def call_raw(self, method, path, data, timeout=60):
+        """Sends raw bytes as the body (an upload part). Returns (status, parsed body)."""
+        req = urllib.request.Request(self.origin + path, data=data, method=method,
+                                     headers={'Origin': self.origin, 'Content-Type': 'application/octet-stream'})
         try:
             with self.opener.open(req, timeout=timeout) as r:
                 raw = r.read()

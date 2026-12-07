@@ -149,6 +149,19 @@ Mail rows need the GreenMail server on this machine and a tunnel to the guest. P
 | export.cleanup              | the export's file is deleted after its 24 hours and the job reads expired                                      | other owners' exports (the Rust gate checks)          |
 | email-refresh-sweep         | the sweep runs cleanly and the finished refresh stays finished                                                 | recovery of a stuck refresh                           |
 
+### Rows that need a local stand-in (part 6p)
+
+Pass `--seal <seal-ai-credential binary>` to `phase8_jobs_linux.py` to run four more rows. The host starts a speech server and an https feed and tunnels them to the guest. The server must be built with the proof-only `fixture-web` feature (`moss-server --features fixture-web`), which trusts one throwaway authority for one named site and is off in release builds.
+
+| Row                      | Passes when                                                                                      | Planted by SQL (no product route)                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| meetings.recording-import | an uploaded 25 second recording turns into a transcript holding the speech server's answer      | the speech provider, its sealed key and model      |
+| meetings.capture-maintenance | a capture grant past its end time reads revoked/expired                                       | the grant, and the queued job                      |
+| news-refresh             | the overview lists a story from the local feed                                                   | a remembered site verdict                          |
+| news-revalidate          | a source marked unavailable reads healthy again                                                  | the unavailable mark                               |
+
+Controls (`--negative`): `stop-speech` fails only recording-import, `stop-feed` fails only the two news rows, `live-grant` fails only capture-maintenance. Each must exit 1 with the other rows passing. Not proven: that a real capture session starts the maintenance job, and that real speech or real sites work.
+
 Host purge rows open the app first, because the app saves each owner's purge schedules when that owner opens it. They report under the Rust queue name (`ai.purge-audit-log` for the old `ai-purge-audit-log`); `rustQueue` in the dispositions file maps one to the other.
 
-Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-monitor and google-sync-sweep (need a Google account), calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture), wellness-medication-reminder (no Rust handler until part 6u).
+Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-monitor and google-sync-sweep (need a Google account), calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture, routed to part 6r), wellness-medication-reminder (no Rust handler until part 6u).
