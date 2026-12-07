@@ -103,6 +103,10 @@
   "jobRetries": {
     "goals-memory-sync": 3
   },
+  "jobRetryDelays": {
+    "goals-memory-sync": 60
+  },
+  "jobFailureNotices": ["goals-memory-sync"],
   "provides": {
     "prepareChatAction": "1.0.0"
   },
@@ -157,7 +161,7 @@
     },
     {
       "id": "goals.memory-sync",
-      "description": "When a goal is created, changed or given evidence, Moss copies it into its memory in the background, with the outcome, status, priority, target, progress, blockers, next action and the ten newest evidence lines. An archived or removed goal is forgotten there. A failed copy is tried again up to three times.",
+      "description": "When a goal is changed or given evidence, Moss copies it into its memory in the background, with the outcome, status, priority, target, progress, blockers, next action and the ten newest evidence lines. An archived or removed goal is forgotten there. A failed copy is tried again up to three times, a minute apart at first.",
       "errors": []
     },
     {

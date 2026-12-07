@@ -59,7 +59,7 @@ def rows(args):
     out['installErrors'] = missing
     fx_file = Path.home() / 'fixtures.json'
     ctx = {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None,
-           'fx': json.loads(fx_file.read_text()) if fx_file.is_file() and args.fixtures else None, 'negative': args.negative}
+           'fx': json.loads(fx_file.read_text()) if fx_file.is_file() and args.fixtures else None, 'negative': args.negative, 'only': args.only}
     core.run_jobs(checklist, c, ctx)
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]
     out['isolation'] = isolation(c, args.negative == 'guard-removed')
@@ -180,6 +180,7 @@ if __name__ == '__main__':
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
     p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant', 'stop-model', 'skip-enqueue', 'changed-briefing'))
+    p.add_argument('--only', help='run only this row id')
     p.add_argument('--mail', action='store_true')
     p.add_argument('--fixtures', action='store_true')
     sub.add_parser('fixtures')

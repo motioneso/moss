@@ -63,7 +63,7 @@ pub fn specs(manifest: &Manifest) -> Vec<QueueSpec> {
                         .collect(),
                 }),
                 retry_limit: manifest.job_retries.get(name).copied().unwrap_or(3),
-                retry_delay_seconds: 10,
+                retry_delay_seconds: manifest.job_retry_delays.get(name).copied().unwrap_or(10),
                 retry_backoff: true,
                 lease_seconds: 60,
             }
@@ -277,6 +277,31 @@ impl Installer {
             )
             .map(|_| ())
         })();
+        // A failed attempt rolls back its own writes. A module that asked for a notice gets one
+        // more call, committed on its own, carrying only the error code the module chose.
+        if let Err(error) = &result {
+            let local = job
+                .metadata
+                .job_kind()
+                .strip_prefix(&format!("{}.", module_key(&module.manifest.id)))
+                .filter(|local| module.manifest.job_failure_notices.contains(*local));
+            let code = error
+                .downcast_ref::<crate::runtime::PublicModuleError>()
+                .map(|public| public.0.code.as_str())
+                .filter(|code| code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+            if let (Some(local), Some(code)) = (local, code) {
+                let params = job.metadata.params().cloned().unwrap_or_else(|| json!({}));
+                let _ = self.call_unfenced(
+                    &module.manifest.id,
+                    access_context::AccessContext::new(
+                        job.actor.user_id(),
+                        job.actor.request_id().to_string(),
+                    ),
+                    "job-failed",
+                    &json!({"queue":local,"parameters":params,"error":code}).to_string(),
+                );
+            }
+        }
         runtime.block_on(queue.finish(&job, result.is_ok()))?;
         result?;
         Ok(true)

@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub const QUEUE: &str = "goals-memory-sync";
+const DATABASE: &str = "DatabaseError";
+const MEMORY: &str = "MemoryError";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,8 +118,6 @@ fn write<H: Host + ?Sized>(
     goal: &Value,
     alias: &str,
 ) -> std::result::Result<(), (&'static str, Error)> {
-    const DATABASE: &str = "DatabaseError";
-    const MEMORY: &str = "MemoryError";
     let id = goal["id"].as_str().unwrap_or_default();
     let mut query = Query::select(Filter::eq("goal_id", id));
     query.order = vec![Order { column: "created_at".into(), descending: true }];
@@ -171,8 +171,8 @@ fn write<H: Host + ?Sized>(
     Ok(())
 }
 
-/// Runs one queued sync. A failure records its class on the goal and is returned so the queue
-/// retries.
+/// Runs one queued sync. A failure is returned with its class so the queue retries and the host
+/// reports the class back through `failed`. The attempt's own writes are rolled back.
 pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
     let job: Job = serde_json::from_str(payload)?;
     if job.queue != QUEUE {
@@ -184,18 +184,36 @@ pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
         None => forget(host, &alias)?,
         Some(goal) if goal["status"] == "archived" => forget(host, &alias)?,
         Some(goal) => {
-            if let Err((class, error)) = write(host, &goal, &alias) {
-                let _ = Client(host).query(
-                    GOALS,
-                    &Query::update(
-                        Filter::eq("id", id.as_str()),
-                        crate::util::values(vec![("memory_sync_error_class", json!(class))]),
-                    ),
-                );
-                return Err(error);
+            if let Err((class, _)) = write(host, &goal, &alias) {
+                return Err(Error::public(class, "The goal could not be synced"));
             }
         }
     }
+    Ok("{}".into())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Failure {
+    queue: String,
+    parameters: Reference,
+    error: String,
+}
+
+/// Records the class of a failed attempt. The host calls this in its own committed call because
+/// the failed attempt's writes are rolled back.
+pub fn failed<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
+    let failure: Failure = serde_json::from_str(payload)?;
+    if failure.queue != QUEUE || !matches!(failure.error.as_str(), DATABASE | MEMORY) {
+        return Err(Error::new("Unknown Goals job failure"));
+    }
+    Client(host).query(
+        GOALS,
+        &Query::update(
+            Filter::eq("id", failure.parameters.goal_id.as_str()),
+            crate::util::values(vec![("memory_sync_error_class", json!(failure.error))]),
+        ),
+    )?;
     Ok("{}".into())
 }
 

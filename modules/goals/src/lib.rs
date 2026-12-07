@@ -52,6 +52,7 @@ pub fn handle<H: Host + ?Sized>(
             Ok(chat::prepare(host, &call["parameters"])?.to_string())
         }
         "job" => sync::handle(host, payload),
+        "job-failed" => sync::failed(host, payload),
         "route" => {
             let request: RouteRequest = serde_json::from_str(payload)?;
             Ok(serde_json::to_string(&route(host, request))?)

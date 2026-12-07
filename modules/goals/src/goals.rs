@@ -105,7 +105,6 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     .into_iter()
     .next()
     .ok_or_else(|| Error::new("Goal could not be saved"))?;
-    crate::sync::enqueue(host, &row)?;
     Ok(Response::new(201, goal_dto(&row)?))
 }
 

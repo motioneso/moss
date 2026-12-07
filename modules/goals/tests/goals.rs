@@ -337,9 +337,10 @@ fn sync(f: &Fake, id: &str) -> moss_module_sdk::Result<String> {
 }
 
 #[test]
-fn create_change_and_evidence_each_queue_one_metadata_only_sync() {
+fn change_and_evidence_each_queue_one_metadata_only_sync_and_create_queues_none() {
     let f = Fake::new();
     let (_, goal) = create(&f, "Run");
+    assert!(jobs(&f).is_empty(), "the old create route queued nothing");
     let id = goal["id"].as_str().unwrap().to_owned();
     f.clock.set(f.clock.get() + 1000);
     f.route("PATCH", "/goals/:id", &[("id", &id)], json!({"priority":5}));
@@ -351,7 +352,7 @@ fn create_change_and_evidence_each_queue_one_metadata_only_sync() {
         json!({"evidenceKind":"progress","sourceKind":"manual","sourceLabel":"Note","summary":"PRIVATE-TEXT"}),
     );
     let queued = jobs(&f);
-    assert_eq!(queued.len(), 3);
+    assert_eq!(queued.len(), 2);
     for job in &queued {
         assert_eq!(job[0], "enqueue-after-commit");
         assert_eq!(job[1], "goals-memory-sync");
@@ -359,7 +360,7 @@ fn create_change_and_evidence_each_queue_one_metadata_only_sync() {
         assert!(!job[2].to_string().contains("PRIVATE-TEXT"));
     }
     let keys: std::collections::BTreeSet<_> = queued.iter().map(|j| j[2]["idempotencyKey"].to_string()).collect();
-    assert_eq!(keys.len(), 3, "each saved version has its own key");
+    assert_eq!(keys.len(), 2, "each saved version has its own key");
 }
 
 #[test]
@@ -397,10 +398,20 @@ fn an_archived_goal_is_forgotten_and_a_failed_write_records_its_class() {
     let (_, other) = create(&f, "Walk");
     let other_id = other["id"].as_str().unwrap().to_owned();
     f.memory_down.set(true);
-    assert!(sync(&f, &other_id).is_err());
+    let error = sync(&f, &other_id).unwrap_err();
+    // The host reads the code the job failed with and reports it in its own call.
+    let envelope: Value = serde_json::from_str(&error.to_string()).unwrap();
+    let code = envelope["mossPublicError"]["code"].as_str().unwrap();
+    assert_eq!(code, "MemoryError");
+    let row = f.tables.borrow()["app.moss_goals"][1].clone();
+    assert!(row["memory_sync_error_class"].is_null(), "the failed attempt's own writes are gone");
+    let report = json!({"queue":"goals-memory-sync","parameters":{"goal-id":other_id},"error":code}).to_string();
+    moss_goals_module::handle(&f, "job-failed", &report).unwrap();
     let row = f.tables.borrow()["app.moss_goals"][1].clone();
     assert_eq!(row["memory_sync_error_class"], "MemoryError");
     assert!(row["memory_synced_at"].is_null());
+    let wrong = json!({"queue":"goals-memory-sync","parameters":{"goal-id":other_id},"error":"anything"}).to_string();
+    assert!(moss_goals_module::handle(&f, "job-failed", &wrong).is_err());
 }
 
 #[test]

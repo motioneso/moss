@@ -2,7 +2,7 @@
 
 ## 0.1.4
 
-A goal you create, change or add evidence to is copied into Moss's memory in the background. An archived or removed goal is forgotten there.
+A goal you change or add evidence to is copied into Moss's memory in the background. An archived or removed goal is forgotten there.
 
 ## 0.1.1
 
