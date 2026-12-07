@@ -359,7 +359,7 @@ and push kinds). Size follows complexity: S needs no fixture, M needs one.
 | 6u01 / S    | `ai-purge-activity-detail`: the row is gone and newer rows stay                                                              | none          |      |
 | 6u02 / S    | `ai-purge-audit-log`: the row is gone and newer rows stay                                                                    | none          |      |
 | 6u03 / M    | `calendar.day-plan-apply`: the event exists at the calendar service                                                          | standin       |      |
-| 6u04 / S    | `chat.archive-day`: the day has an archive row                                                                               | none          |      |
+| 6u04 / M    | `chat.archive-day`: the day's archive file exists with both turns, a person's file is untouched                              | none          |      |
 | 6u05 / M    | `chat.deliver-reminder`: the push peer records one receipt                                                                   | push          |      |
 | 6u06 / M    | `chat.embed-turn`: the turn has an embedding row                                                                             | model         |      |
 | 6u07 / M    | `chat.extract-facts`: a memory fact row                                                                                      | model         |      |
@@ -375,15 +375,16 @@ and push kinds). Size follows complexity: S needs no fixture, M needs one.
 | 6u17 / S    | `diagnostics.log_purge`: the row is gone and newer rows stay                                                                 | none          |      |
 | 6u18 / S    | `export.build`: an export file listing both                                                                                  | none          | E8-4 |
 | 6u19 / S    | `export.cleanup`: the file is gone                                                                                           | none          | E8-4 |
-| 6u20 / S    | `goals-memory-sync`: a memory row for the goal                                                                               | none          |      |
-| 6u21 / S    | `goals-memory-sync-reconcile`: the row exists afterwards                                                                     | none          |      |
+| 6u20 / M    | `goals-memory-sync`: a memory entry for the goal, found by its alias                                                         | none          |      |
+| 6u21 / -    | `goals-memory-sync-reconcile`: dropped, nothing queues it                                                                    | none          | E8-9 |
 | 6u22 / M    | `integrations.classifier-prepare`: the connection is ready to sort                                                           | model         |      |
 | 6u23 / M    | `module-build`: a built package                                                                                              | uncovered     | E8-1 |
 | 6u24 / M    | `notifications.digest.compose`: a digest row summarising both                                                                | model         |      |
 | 6u25 / M    | `notifications.push.deliver`: the push peer records one receipt                                                              | push          |      |
 | 6u26 / M    | `notifications.push.summary`: the push peer records one summary receipt                                                      | push          |      |
 | 6u27 / S    | `platform.module-control`: the module changes state                                                                          | none          | E8-1 |
-| 6u28 / S    | `proactive-scan-source`: a card row on Today                                                                                 | none          |      |
+| 6u28 / M    | `proactive-scan-source`, part a: switch refresh to the real queue, scanner, schedule, tasks provider: a card row on Today    | none          |      |
+| 6u28b / M   | `proactive-scan-source`, part b: calendar, notes and email providers: a card per source                                      | none          |      |
 | 6u29 / S    | `rls-probe`: the probe reports the row rules hold                                                                            | none          | E8-2 |
 | 6u30 / S    | `system.focus-judgment-purge`: the row is gone                                                                               | none          |      |
 | 6u31 / M    | `system.upgrade-check`: an upgrade record naming that version                                                                | standin       | E8-5 |
@@ -516,13 +517,14 @@ trailing `echo`.
 - **E8-6** (`workflow.step.execute`, `workflow.step.deadletter`). The workflow engine has no Rust counterpart and the project rules say not to build one casually. Drop these two kinds? Proposal: Drop. Basis: CLAUDE.md scope guardrails list a workflow engine as not to be built.
 - **E8-7** (`finance.categorize-apply`, `finance.budget-apply`, `finance.share-apply` and more). Ten TypeScript finance write queues are outside the 78. Rust finance has two job kinds. If each write now happens inside its request, drop the ten as job kinds? Proposal: Drop, after 6e shows each write works through the real screen. Basis: Rust finance manifest lists only finance.sync-run and finance.connect-poll as jobs.
 - **E8-8** (`job-search.crawl-run`, `job-search.crawl-sweep`, `job-search.match-state` and more). Job Search was archived on 2026-10-21 and is not in the Rust port list. Drop its ten queues and two schedules? Proposal: Drop. Basis: Job Search is in neither the ported nor the kept-inactive module list.
+- **E8-9** (`goals-memory-sync-reconcile`). Drop this TypeScript kind? Proposal: Drop. Basis: no code, schedule or route in the old app ever queues it; 6u20's retries cover failed syncs.
 
 **Rulings (Ben, 2026-12-04).**
 
 - **E1: (a), and stronger.** The move to Rust is one-way. If Rust fails after the move, the answer is a rebuild, not a return to the old app. No reverse converter; part 4c is dropped. Parts 4a and 4b stay as built.
 - **E3: (a).** The moved server keeps the same port and the same link phones and companions use.
 - **E7: (c).** Fresh installs install optional modules from the bundled cache while no registry is set.
-- **E8: as proposed.** E8-1, E8-2, E8-3 and E8-6 drop. E8-4 (per-owner export) and E8-5 (scheduled update check and notice, since a headless server never runs the launch check) are built, each as its own part. E8-7 and E8-8 follow their proposals (drop) and were not on Ben's card; flagged to him on 2026-12-04.
+- **E8: as proposed.** E8-1, E8-2, E8-3 and E8-6 drop. E8-4 (per-owner export) and E8-5 (scheduled update check and notice, since a headless server never runs the launch check) are built, each as its own part. E8-7 and E8-8 follow their proposals (drop) and were not on Ben's card; flagged to him on 2026-12-04. **E8-9: drop** (Ben, 2026-12-06: "Drop it"). `goals-memory-sync-reconcile` is not built.
 - **E9: mail uses the GreenMail test server** (`infra/docker-compose.yml`), a real IMAP and SMTP server, so mail rows prove on the release package without a real mailbox. Google and Plaid rows run on a debug build of the same commit, and the gate records that.
 - **Part 7 (rehearsal copy): approved.**
 

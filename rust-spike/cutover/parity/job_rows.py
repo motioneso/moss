@@ -408,6 +408,103 @@ GROUP_E = {
 }
 
 
+def _goal_entry(ctx, goal_id):
+    """The memory entry found by the goal's alias: (status, summary text) or None."""
+    rows = ctx['sql']("SELECT e.status || '|' || encode(convert_to(e.summary,'UTF8'),'hex') FROM app.memory_entities e"
+                      f" JOIN app.memory_aliases a ON a.entity_id = e.id WHERE a.alias = 'jarvis_goal:{goal_id}'")
+    if not rows:
+        return None
+    status, hexed = rows[0].split('|', 1)
+    return status, bytes.fromhex(hexed).decode()
+
+
+def _goal_queue_block(ctx, on):
+    """Makes the queue refuse new goals-memory-sync jobs, which is what a save that queued nothing leaves."""
+    if on:
+        ctx['sql']("CREATE FUNCTION public.js_drop_goal_sync() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;"
+                   " CREATE TRIGGER js_drop_goal_sync BEFORE INSERT ON moss_queue.jobs FOR EACH ROW"
+                   " WHEN (NEW.queue LIKE '%.goals-memory-sync') EXECUTE FUNCTION public.js_drop_goal_sync()")
+    else:
+        ctx['sql']("DROP TRIGGER IF EXISTS js_drop_goal_sync ON moss_queue.jobs; DROP FUNCTION IF EXISTS public.js_drop_goal_sync()")
+
+
+def _plant_goal(client, tag, outcome):
+    s, made = client.call('POST', '/api/m/goals/goals', {'title': 'Parity goal ' + tag, 'desiredOutcome': outcome, 'priority': 4})
+    if s not in (200, 201):
+        return None, f'planting the goal returned HTTP {s}'
+    return (made.get('goal') or made)['id'], ''
+
+
+def job_goals_memory_sync(client, ctx):
+    """One goal planted and then renamed through the route (creating queues nothing, as the old route did).
+    A run must leave a memory entry found by the alias jarvis_goal:<id>, its summary the briefing, and the goal
+    stamped with the version it wrote. Archiving the goal must forget the entry. A sync that fails must leave
+    its error class on the goal even though the failed attempt is rolled back. Controls: 'skip-enqueue' makes
+    the queue drop the job, 'changed-briefing' expects a different briefing text."""
+    kind = 'goals:goals-memory-sync'
+    skip = ctx.get('negative') == 'skip-enqueue'
+    tag = secrets.token_hex(4)
+    outcome = 'Run the parity mile ' + tag
+    goal_id, why = _plant_goal(client, tag, outcome)
+    if not goal_id:
+        return FAIL, why
+    before = {r['id'] for r in job_runs(client, kind)}
+    if skip:
+        _goal_queue_block(ctx, True)
+    try:
+        s, _ = client.call('PATCH', f'/api/m/goals/goals/{goal_id}', {'title': 'Parity goal renamed ' + tag})
+        if s != 200:
+            return FAIL, f'renaming the goal returned HTTP {s}'
+        try:
+            run = wait_job(client, kind, before, deadline=40 if skip else 180)
+        except AssertionError as e:
+            return FAIL, f'run completed but its result is missing: no sync ran ({e})'
+    finally:
+        if skip:
+            _goal_queue_block(ctx, False)
+    entry = _goal_entry(ctx, goal_id)
+    want = f'Desired Outcome: {outcome}\nStatus: active\nPriority: 4'
+    if ctx.get('negative') == 'changed-briefing':
+        want += '\nStatus: changed'
+    stamped = ctx['sql']("SELECT memory_synced_goal_updated_at = updated_at AND memory_sync_error_class IS NULL"
+                         f" FROM app.moss_goals WHERE id = '{goal_id}'")
+    verdict, why = judge_run(run, entry is not None and entry[0] == 'active' and entry[1] == want and stamped == ['t'],
+                             f'entry {entry!r}, goal stamped {stamped}')
+    if verdict != PASS:
+        return verdict, why
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, _ = client.call('PATCH', f'/api/m/goals/goals/{goal_id}', {'status': 'archived'})
+    if s != 200:
+        return FAIL, f'archiving the goal returned HTTP {s}'
+    run = wait_job(client, kind, before)
+    entry = _goal_entry(ctx, goal_id)
+    verdict, why = judge_run(run, entry is not None and entry[0] == 'archived', f'after archiving, the entry read {entry!r}')
+    if verdict != PASS:
+        return verdict, why
+    # A sync that cannot create its entry fails and rolls back. The goal must still show why.
+    second, why = _plant_goal(client, tag + 'f', outcome)
+    if not second:
+        return FAIL, why
+    ctx['sql']("ALTER TABLE app.memory_entities ADD CONSTRAINT js_block_goal_entries CHECK (kind <> 'goal') NOT VALID")
+    try:
+        s, _ = client.call('PATCH', f'/api/m/goals/goals/{second}', {'title': 'Parity goal failing ' + tag})
+        if s != 200:
+            return FAIL, f'renaming the second goal returned HTTP {s}'
+        end = time.monotonic() + 100
+        found = []
+        while time.monotonic() < end and not found:
+            time.sleep(2)
+            found = ctx['sql'](f"SELECT memory_sync_error_class FROM app.moss_goals WHERE id = '{second}'")
+    finally:
+        ctx['sql']("ALTER TABLE app.memory_entities DROP CONSTRAINT IF EXISTS js_block_goal_entries")
+    print(f'goals failure class recorded: {found}')
+    return judge_run({'state': 'completed'}, bool(found) and found[0] in ('MemoryError', 'HostError'),
+                     f'after a failed sync the goal recorded {found}')
+
+
+GROUP_G = {'job:goals:goals-memory-sync': job_goals_memory_sync}
+
+
 OPTIONAL_MODULES = {'wellness'}
 
 core.JOB_ROWS.update(GROUP_A)
@@ -415,3 +512,4 @@ core.JOB_ROWS.update(GROUP_B)
 core.JOB_ROWS.update(GROUP_C)
 core.JOB_ROWS.update(GROUP_D)
 core.JOB_ROWS.update(GROUP_E)
+core.JOB_ROWS.update(GROUP_G)

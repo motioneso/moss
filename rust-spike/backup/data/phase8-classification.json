@@ -235,7 +235,7 @@
       "fixture": "standin"
     },
     "goals-memory-sync": {
-      "rust": [],
+      "rust": ["goals:goals-memory-sync"],
       "outside": "none",
       "fixture": "none-needed"
     },
@@ -557,6 +557,10 @@
       "fixture": "none-needed"
     },
     "people:person-index": {
+      "outside": "none",
+      "fixture": "none-needed"
+    },
+    "goals:goals-memory-sync": {
       "outside": "none",
       "fixture": "none-needed"
     },

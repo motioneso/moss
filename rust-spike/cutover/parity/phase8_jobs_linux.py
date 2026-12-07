@@ -51,6 +51,8 @@ CONTROLS = {
     'live-grant': {'job:meetings:meetings.capture-maintenance'},
     'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'},
 }
+# Controls for rows that need no stand-in. Each must fail its own row and no other.
+ROW_CONTROLS = {'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync'}
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
                 'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
                 'job:host:chat.embed-turn', 'job:notes:notes.sync')
@@ -95,7 +97,8 @@ def main():
     for n in ('vm', 'package', 'fixture', 'out'):
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--port', default='22')
-    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed', *CONTROLS))
+    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed', *CONTROLS, *ROW_CONTROLS))
+    ap.add_argument('--only', help='run only this row id, so other rows cannot mark the run incomplete')
     ap.add_argument('--seal', help='the seal-ai-credential binary; turns on the local stand-ins')
     ap.add_argument('--skip-setup', action='store_true')
     ap.add_argument('--mail-imap-port')
@@ -126,6 +129,9 @@ def main():
             vm.scp(f, '~/p/rust-spike/cutover/parity/')
     vm.ssh('rm -f ~/jobs.json')
     flag = f' --negative {o.negative}' if o.negative else ''
+    wanted = o.only or WANTED
+    if o.only:
+        flag += f' --only {o.only}'
     tunnel = None
     if o.mail_imap_port and o.mail_smtp_port:
         tunnel = vm.tunnel(o.mail_imap_port, o.mail_smtp_port)
@@ -151,11 +157,11 @@ def main():
     (out / 'jobs.json').write_text(json.dumps(res, indent=1))
     by = {x['id']: x for x in res.get('rows', [])}
     iso = (res.get('isolation') or {}).get('status')
-    if r.returncode not in (0, 1) or WANTED not in by or iso is None or isinstance(res.get('kinds'), str) or not res.get('kinds'):
+    if r.returncode not in (0, 1) or wanted not in by or iso is None or isinstance(res.get('kinds'), str) or not res.get('kinds'):
         verdict, note = core.INCOMPLETE, 'the guest did not finish or the server gave no kinds'
     elif not o.negative:
         any_fail = any(x['status'] == core.FAIL for x in by.values())
-        verdict = core.PASS if by[WANTED]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
+        verdict = core.PASS if by[wanted]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
         note = ''
     elif o.negative in CONTROLS:
         want = CONTROLS[o.negative]
@@ -163,12 +169,18 @@ def main():
                  and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in by) and iso == core.PASS)
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed exactly the rows it targets' if right else 'control did not fail as expected'
+    elif o.negative in ROW_CONTROLS:
+        target = ROW_CONTROLS[o.negative]
+        right = (by.get(target, {}).get('status') == core.FAIL and iso == core.PASS
+                 and all(x['status'] != core.FAIL for i, x in by.items() if i != target))
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed its own row and no other' if right else 'control did not fail as expected'
     elif o.negative == 'guard-removed':
-        right = by[WANTED]['status'] == core.PASS and iso == core.FAIL
+        right = by[wanted]['status'] == core.PASS and iso == core.FAIL
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed the isolation check' if right else 'control did not fail as expected'
     else:
-        row = by[WANTED]
+        row = by[wanted]
         right = row['status'] == core.FAIL and 'result is missing' in row['reason'] and iso == core.PASS
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed its own row for its own reason' if right else 'control did not fail as expected'
