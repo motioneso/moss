@@ -767,29 +767,29 @@
       "e8": "E8-4",
       "note": null
     },
-    "goals-memory-sync": {
-      "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+    "goals:goals-memory-sync": {
+      "scope": "manifest",
+      "disposition": "ported",
+      "rust": ["goals:goals-memory-sync"],
       "trigger": "event: a goal is saved",
       "plant": "one goal",
-      "result": "a memory row for the goal",
+      "result": "a memory entry for the goal, found by its alias",
       "fixture": "none",
-      "buildPart": "6u20",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Queued after a goal is created, changed or given evidence. One job per goal version replaces the old per-goal lock."
     },
     "goals-memory-sync-reconcile": {
       "scope": "host",
-      "disposition": "missing",
+      "disposition": "dropped",
       "rust": [],
       "trigger": "event: a goal memory write failed",
       "plant": "one goal with no memory row",
       "result": "the row exists afterwards",
       "fixture": "none",
-      "buildPart": "6u21",
-      "e8": null,
-      "note": null
+      "buildPart": null,
+      "e8": "E8-9",
+      "note": "Dropped by Ben on 2026-12-06 (E8-9). No code, schedule or route in the old app ever queues it; the retries on the sync job cover failed syncs."
     },
     "integrations.classifier-prepare": {
       "scope": "host",
@@ -1213,6 +1213,13 @@
       "question": "Job Search was archived on 2026-10-21 and is not in the Rust port list. Drop its ten queues and two schedules?",
       "proposal": "Drop",
       "basis": "Job Search is in neither the ported nor the kept-inactive module list."
+    },
+    {
+      "id": "E8-9",
+      "kinds": ["goals-memory-sync-reconcile"],
+      "question": "Drop this TypeScript kind?",
+      "proposal": "Drop",
+      "basis": "No code, schedule or route in the old app ever queues it; 6u20's retries cover failed syncs."
     }
   ]
 }
