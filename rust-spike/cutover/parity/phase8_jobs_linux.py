@@ -51,6 +51,8 @@ CONTROLS = {
     'live-grant': {'job:meetings:meetings.capture-maintenance'},
     'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'},
 }
+# Controls for rows that need no stand-in. Each must fail its own row and no other.
+ROW_CONTROLS = {'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync'}
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
                 'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
                 'job:host:chat.embed-turn', 'job:notes:notes.sync')
@@ -95,7 +97,7 @@ def main():
     for n in ('vm', 'package', 'fixture', 'out'):
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--port', default='22')
-    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed', *CONTROLS))
+    ap.add_argument('--negative', choices=('wrong-task', 'guard-removed', *CONTROLS, *ROW_CONTROLS))
     ap.add_argument('--seal', help='the seal-ai-credential binary; turns on the local stand-ins')
     ap.add_argument('--skip-setup', action='store_true')
     ap.add_argument('--mail-imap-port')
@@ -163,6 +165,12 @@ def main():
                  and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in by) and iso == core.PASS)
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed exactly the rows it targets' if right else 'control did not fail as expected'
+    elif o.negative in ROW_CONTROLS:
+        target = ROW_CONTROLS[o.negative]
+        right = (by.get(target, {}).get('status') == core.FAIL and iso == core.PASS
+                 and all(x['status'] != core.FAIL for i, x in by.items() if i != target))
+        verdict = core.FAIL if right else core.INCOMPLETE
+        note = 'control failed its own row and no other' if right else 'control did not fail as expected'
     elif o.negative == 'guard-removed':
         right = by[WANTED]['status'] == core.PASS and iso == core.FAIL
         verdict = core.FAIL if right else core.INCOMPLETE

@@ -36,6 +36,14 @@ class Checklist(unittest.TestCase):
         for name, rows in run.CONTROLS.items():
             self.assertTrue(rows and rows <= set(run.FIXTURE_ROWS), name)
 
+    def test_goals_memory_sync_row_is_registered_with_two_row_controls(self):
+        import job_rows
+        import phase8_jobs_linux as run
+        self.assertIn('job:goals:goals-memory-sync', core.JOB_ROWS)
+        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing'})
+        self.assertTrue(set(run.ROW_CONTROLS.values()) <= set(core.JOB_ROWS))
+        self.assertFalse(set(run.ROW_CONTROLS) & set(run.CONTROLS))
+
     def test_host_purge_kinds_report_under_their_rust_names(self):
         core.build_checklist(server_kinds=['host:ai.purge-audit-log', 'host:ai.purge-activity-detail',
                                            'host:diagnostics.log_purge', 'host:system.focus-judgment-purge'])

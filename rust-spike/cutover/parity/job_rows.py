@@ -408,6 +408,54 @@ GROUP_E = {
 }
 
 
+def _goal_entry(ctx, goal_id):
+    """The memory entry found by the goal's alias: (status, summary text) or None."""
+    rows = ctx['sql']("SELECT e.status || '|' || encode(convert_to(e.summary,'UTF8'),'hex') FROM app.memory_entities e"
+                      f" JOIN app.memory_aliases a ON a.entity_id = e.id WHERE a.alias = 'jarvis_goal:{goal_id}'")
+    if not rows:
+        return None
+    status, hexed = rows[0].split('|', 1)
+    return status, bytes.fromhex(hexed).decode()
+
+
+def job_goals_memory_sync(client, ctx):
+    """One goal saved through the route. A run must leave a memory entry found by the alias jarvis_goal:<id>,
+    its summary the briefing, and the goal stamped with the version it wrote. Archiving the goal must
+    then forget the entry. Controls: 'skip-enqueue' removes the entry (what a save that queued nothing
+    leaves) and 'changed-briefing' expects a different briefing text."""
+    kind = 'goals:goals-memory-sync'
+    tag = secrets.token_hex(4)
+    outcome = 'Run the parity mile ' + tag
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, made = client.call('POST', '/api/m/goals/goals', {'title': 'Parity goal ' + tag, 'desiredOutcome': outcome, 'priority': 4})
+    if s not in (200, 201):
+        return FAIL, f'planting the goal returned HTTP {s}'
+    goal_id = (made.get('goal') or made)['id']
+    run = wait_job(client, kind, before)
+    if ctx.get('negative') == 'skip-enqueue':
+        ctx['sql'](f"DELETE FROM app.memory_entities WHERE id IN (SELECT entity_id FROM app.memory_aliases WHERE alias = 'jarvis_goal:{goal_id}') RETURNING 1")
+    entry = _goal_entry(ctx, goal_id)
+    want = f'Desired Outcome: {outcome}\nStatus: active\nPriority: 4'
+    if ctx.get('negative') == 'changed-briefing':
+        want += '\nStatus: changed'
+    stamped = ctx['sql']("SELECT memory_synced_goal_updated_at = updated_at AND memory_sync_error_class IS NULL"
+                         f" FROM app.moss_goals WHERE id = '{goal_id}'")
+    verdict, why = judge_run(run, entry is not None and entry[0] == 'active' and entry[1] == want and stamped == ['t'],
+                             f'entry {entry!r}, goal stamped {stamped}')
+    if verdict != PASS:
+        return verdict, why
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, _ = client.call('PATCH', f'/api/m/goals/goals/{goal_id}', {'status': 'archived'})
+    if s != 200:
+        return FAIL, f'archiving the goal returned HTTP {s}'
+    run = wait_job(client, kind, before)
+    entry = _goal_entry(ctx, goal_id)
+    return judge_run(run, entry is not None and entry[0] == 'archived', f'after archiving, the entry read {entry!r}')
+
+
+GROUP_G = {'job:goals:goals-memory-sync': job_goals_memory_sync}
+
+
 OPTIONAL_MODULES = {'wellness'}
 
 core.JOB_ROWS.update(GROUP_A)
@@ -415,3 +463,4 @@ core.JOB_ROWS.update(GROUP_B)
 core.JOB_ROWS.update(GROUP_C)
 core.JOB_ROWS.update(GROUP_D)
 core.JOB_ROWS.update(GROUP_E)
+core.JOB_ROWS.update(GROUP_G)

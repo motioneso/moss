@@ -164,6 +164,8 @@ Controls (`--negative`): `stop-speech` fails only recording-import, `stop-feed` 
 
 Host purge rows open the app first, because the app saves each owner's purge schedules when that owner opens it. They report under the Rust queue name (`ai.purge-audit-log` for the old `ai-purge-audit-log`); `rustQueue` in the dispositions file maps one to the other.
 
+Goals memory sync (`job:goals:goals-memory-sync`, no fixture): plants one goal through the route, then expects a memory entry found by the alias `jarvis_goal:<id>` whose summary is the briefing, and the goal stamped with the version it wrote. Archiving the goal must then forget the entry. Controls: `skip-enqueue` removes the entry (what a save that queued nothing leaves), `changed-briefing` expects a different text. Each must fail only this row, with isolation passing.
+
 Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture, routed to part 6r), wellness-medication-reminder (no Rust handler until part 6u).
 
 ## Stand-in job batch (part 6s)
