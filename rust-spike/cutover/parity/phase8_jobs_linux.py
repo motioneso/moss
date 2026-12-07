@@ -49,17 +49,21 @@ CONTROLS = {
     'stop-speech': {'job:meetings:meetings.recording-import'},
     'stop-feed': {'job:news:news-refresh', 'job:news:news-revalidate'},
     'live-grant': {'job:meetings:meetings.capture-maintenance'},
+    'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'},
 }
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
-                'job:meetings:meetings.capture-maintenance')
+                'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
+                'job:host:chat.embed-turn', 'job:notes:notes.sync')
 
 
 def start_fixtures(vm, out, seal):
     """Starts the host stand-ins, ships what the guest needs, tunnels them to the guest loopback and prepares the server."""
     speech, feed = proof_fixtures.Speech(), proof_fixtures.Feed(out)
-    control = proof_fixtures.Control(speech, feed)
+    model = proof_fixtures.Model()
+    control = proof_fixtures.Control(speech, feed, model)
     fx = {'speechPort': proof_fixtures.SPEECH_PORT, 'feedPort': proof_fixtures.FEED_PORT, 'controlPort': proof_fixtures.CONTROL_PORT,
-          'feedHost': proof_fixtures.FEED_HOST, 'speechMarker': speech.marker, 'feedMarker': feed.marker}
+          'feedHost': proof_fixtures.FEED_HOST, 'speechMarker': speech.marker, 'feedMarker': feed.marker,
+          'modelPort': proof_fixtures.MODEL_PORT}
     note = Path(tempfile.mkdtemp(prefix='fx-', dir=out)) / 'fixtures.json'
     note.write_text(json.dumps(fx))
     vm.scp(note, '~/fixtures.json')
@@ -69,6 +73,7 @@ def start_fixtures(vm, out, seal):
     tunnel = subprocess.Popen(['ssh', *SSH, '-p', vm.port, '-N', '-o', 'ExitOnForwardFailure=yes',
                                '-R', f'127.0.0.1:{proof_fixtures.SPEECH_PORT}:127.0.0.1:{speech.port}',
                                '-R', f'127.0.0.1:{proof_fixtures.FEED_PORT}:127.0.0.1:{feed.port}',
+                               '-R', f'127.0.0.1:{proof_fixtures.MODEL_PORT}:127.0.0.1:{model.port}',
                                '-R', f'127.0.0.1:{proof_fixtures.CONTROL_PORT}:127.0.0.1:{control.port}', vm.host],
                               stdin=subprocess.DEVNULL)
     try:

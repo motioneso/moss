@@ -10,12 +10,13 @@ import json
 import secrets
 import ssl
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 FEED_HOST = 'feeds.proof.test'
 # Guest loopback ports the tunnels use.
-SPEECH_PORT, FEED_PORT, CONTROL_PORT = 5391, 5392, 5393
+SPEECH_PORT, FEED_PORT, CONTROL_PORT, MODEL_PORT = 5391, 5392, 5393, 5394
 
 
 class _Quiet(http.server.BaseHTTPRequestHandler):
@@ -103,11 +104,35 @@ class Feed:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
 
+class Model:
+    """Part 6h's local model fixture, run in this process. Setting `up` to False stops it for good, so
+    the next model call from the guest fails to connect."""
+
+    def __init__(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'fixtures'))
+        import fixtures
+        self.server, self.state = fixtures.serve('model', '127.0.0.1', 0, '')
+        self.port = self.server.server_address[1]
+        self._up = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def up(self):
+        return self._up
+
+    @up.setter
+    def up(self, value):
+        if self._up and not value:
+            self._up = False
+            self.server.shutdown()
+            self.server.server_close()
+
+
 class Control:
     """A plain http switch the guest rows call to stop a fixture (the negative controls)."""
 
-    def __init__(self, speech, feed):
-        outer = {'speech': speech, 'feed': feed}
+    def __init__(self, speech, feed, model=None):
+        outer = {'speech': speech, 'feed': feed, **({'model': model} if model else {})}
 
         class H(_Quiet):
             def do_GET(self):
@@ -116,7 +141,8 @@ class Control:
                     outer[name[5:]].up = False
                     return self.reply(200, '{"stopped":true}')
                 if name == 'state':
-                    return self.reply(200, json.dumps({'speechWindows': speech.windows, 'feedHits': feed.hits}))
+                    return self.reply(200, json.dumps({'speechWindows': speech.windows, 'feedHits': feed.hits,
+                                                   'modelCalls': len(model.state.items) if model else 0}))
                 self.reply(404, '{}')
 
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)

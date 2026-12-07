@@ -11,6 +11,10 @@ Model fixture (OpenAI-compatible):
   POST /v1/chat/completions   answers with the model name and a fixed reply. A user message
                               of the form CALL_TOOL <name> <json args> returns that tool call
                               when the request offers a tool with that name.
+  POST /v1/embeddings         answers one 768-number vector derived from a hash of the input, so
+                              equal text gets an equal vector. The input text is not stored.
+                              A chat request that asks for a conversation summary is answered
+                              with {"summary": "fixture summary"} so the summary job can store it.
 Push peer:
   POST /push/<subscription>   web-push style endpoint, answers 201
 Both:
@@ -22,6 +26,7 @@ fixture, and a SHA-256 of the body. Message text is never stored.
 """
 import argparse
 import hashlib
+import struct
 import json
 import threading
 import time
@@ -63,6 +68,24 @@ def tool_call(body):
     return None
 
 
+def vector(text):
+    """768 finite numbers in [0, 1), the same for the same text."""
+    out, block = [], 0
+    while len(out) < 768:
+        digest = hashlib.sha256(f'{block}:{text}'.encode()).digest()
+        out.extend(n / 2**32 for (n,) in struct.iter_unpack('>I', digest))
+        block += 1
+    return out[:768]
+
+
+def prompt_text(body):
+    users = [m for m in body.get('messages', []) if m.get('role') == 'user']
+    text = users[-1].get('content') if users else ''
+    if isinstance(text, list):
+        text = ''.join(p.get('text', '') for p in text if isinstance(p, dict))
+    return text or ''
+
+
 def make_handler(state):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -92,6 +115,18 @@ def make_handler(state):
             if state.kind == 'push' and self.path.startswith('/push/'):
                 state.record(path=self.path, body_sha256=digest)
                 return self.send(201, {'accepted': True})
+            if state.kind == 'model' and self.path == '/v1/embeddings':
+                try:
+                    body = json.loads(raw or b'{}')
+                except ValueError:
+                    return self.send(400, {'error': 'bad json'})
+                text = body.get('input')
+                if not isinstance(text, str):
+                    return self.send(400, {'error': 'input must be text'})
+                state.record(path=self.path, model=body.get('model'), tools=[], tool_call=None, body_sha256=digest)
+                return self.send(200, {'object': 'list', 'model': body.get('model'),
+                                       'data': [{'object': 'embedding', 'index': 0, 'embedding': vector(text)}],
+                                       'usage': {'prompt_tokens': 1, 'total_tokens': 1}})
             if state.kind == 'model' and self.path == '/v1/chat/completions':
                 try:
                     body = json.loads(raw or b'{}')
@@ -105,6 +140,8 @@ def make_handler(state):
                     msg = {'role': 'assistant', 'content': None, 'tool_calls': [
                         {'id': 'call_fixture', 'type': 'function', 'function': {'name': call[0], 'arguments': call[1]}}]}
                     finish = 'tool_calls'
+                elif 'Write one cumulative summary' in prompt_text(body):
+                    msg, finish = {'role': 'assistant', 'content': json.dumps({'summary': 'fixture summary'})}, 'stop'
                 else:
                     msg, finish = {'role': 'assistant', 'content': f'{REPLY} from {body.get("model")}'}, 'stop'
                 return self.send(200, {'id': 'chatcmpl-fixture', 'object': 'chat.completion',

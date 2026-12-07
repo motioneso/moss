@@ -178,7 +178,7 @@ if __name__ == '__main__':
     sub.add_parser('owner')
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
-    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant'))
+    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant', 'stop-model'))
     p.add_argument('--mail', action='store_true')
     p.add_argument('--fixtures', action='store_true')
     sub.add_parser('fixtures')

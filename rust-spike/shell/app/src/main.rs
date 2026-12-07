@@ -741,9 +741,10 @@ fn main() {
                 let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
                 let vaults_dir = settings.data.join("vault").join("private");
                 let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
+                let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
                 let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export)).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model).await
                 {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),
