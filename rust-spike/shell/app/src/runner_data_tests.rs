@@ -176,9 +176,10 @@ mod socket {
                 .unwrap();
         data.send_message(&fresh).unwrap();
         let t = wait_for(&data, "second reply", |t| !t.running);
-        assert_eq!(t.messages.len(), 2);
-        assert_eq!(t.messages[0].text, "read it again");
-        assert_eq!(t.messages[1].text, "read complete");
+        // The flag resets the agent's context only. Saved messages stay.
+        assert_eq!(t.messages.len(), 4);
+        assert_eq!(t.messages[2].text, "read it again");
+        assert_eq!(t.messages[3].text, "read complete");
         task.join().unwrap();
     }
 
@@ -568,6 +569,7 @@ mod socket {
         {
             let mut st = data.inner.state.lock().unwrap();
             st.turn = Some(OpenTurn {
+                thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(mine))),
             });
             st.book.add(crate::chat_approvals::Record {

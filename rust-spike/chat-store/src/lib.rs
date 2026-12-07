@@ -182,3 +182,189 @@ pub async fn notify_arrival(db: &Client, channel: &str, owner: Uuid, thread: Uui
     db.execute("SELECT pg_notify($1, $2)", &[&channel, &payload]).await?;
     Ok(())
 }
+
+/// Text that must never become a conversation title (credentials, tokens, private keys).
+/// Postgres regular expression, matched case-insensitively.
+pub const SENSITIVE: &str = r#"\y(api[-_\s]?key|access[-_\s]?token|refresh[-_\s]?token|id[-_\s]?token|auth(?:orization)?[-_\s]?token|bearer\s+[a-z0-9._~+/=-]+|oauth|password|passwd|pwd|passphrase|client[-_\s]?secret|secret[-_\s]?key|secret|private[-_\s]?key|credit[-_\s]?card|bank[-_\s]?account|database[-_\s]?url)\y|(?:^|[\s;,"'`])(?:[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PWD|API_KEY|PRIVATE_KEY|DATABASE_URL))\s*[:=]|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|(?:sk|ghp|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}"#;
+
+/// The title a conversation has until its first question names it.
+pub const DEFAULT_TITLE: &str = "Conversation";
+
+/// The note stored when a turn ends without a reply. Matches the old app's wording.
+pub const INTERRUPTED_REPLY_TEXT: &str = "Moss was interrupted before finishing this reply. Anything it started may not have completed, so check before asking again.";
+
+/// One thread in the owner's conversation list.
+pub struct ThreadRow {
+    pub id: Uuid,
+    pub title: String,
+    pub is_main: bool,
+}
+
+/// One message as the drawer shows it.
+pub struct StoredMessage {
+    pub id: Uuid,
+    pub role: Role,
+    pub body: String,
+}
+
+/// The activity stamp that sorts after every thread the owner has on the drawer surface.
+const NEXT_ACTIVITY: &str = "greatest(clock_timestamp(), (SELECT max(last_active_at) + interval '1 microsecond' FROM app.chat_threads WHERE owner_user_id = app.current_actor_user_id() AND surface = 'drawer'))";
+
+/// The thread the drawer shows: the owner's most recently active one, private chats aside.
+pub async fn find_current(db: &Client) -> Result<Option<Uuid>, Error> {
+    let row = db
+        .query_opt(
+            "SELECT id FROM app.chat_threads WHERE owner_user_id = app.current_actor_user_id() AND surface = 'drawer' AND NOT incognito ORDER BY last_active_at DESC, id LIMIT 1",
+            &[],
+        )
+        .await?;
+    Ok(row.map(|r| r.get(0)))
+}
+
+/// The thread the drawer shows, creating Main when the owner has no thread at all.
+pub async fn ensure_current(db: &Client) -> Result<Uuid, Error> {
+    lock_thread_selection(db).await?;
+    match find_current(db).await? {
+        Some(id) => Ok(id),
+        None => ensure_main(db).await,
+    }
+}
+
+/// Starts a side chat and makes it the current thread. Main is created first when missing,
+/// so the new thread is never mistaken for it.
+pub async fn open_side_chat(db: &Client) -> Result<Uuid, Error> {
+    ensure_main(db).await?;
+    let id = Uuid::new_v4();
+    db.execute(
+        &format!(
+            "INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at)
+             VALUES ($1, app.current_actor_user_id(), $2, false, 'drawer', false, {NEXT_ACTIVITY})"
+        ),
+        &[&id, &DEFAULT_TITLE],
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Makes one of the owner's threads the current one. False when it is not theirs.
+pub async fn select_thread(db: &Client, thread: Uuid) -> Result<bool, Error> {
+    lock_thread_selection(db).await?;
+    let n = db
+        .execute(
+            &format!("UPDATE app.chat_threads SET last_active_at = {NEXT_ACTIVITY} WHERE id = $1 AND owner_user_id = app.current_actor_user_id() AND surface = 'drawer' AND NOT incognito"),
+            &[&thread],
+        )
+        .await?;
+    Ok(n > 0)
+}
+
+/// Refreshes a thread's activity after a turn, unless the owner has since switched to another
+/// thread or started a new one. Does nothing when the thread is not the owner's.
+pub async fn touch_if_current(db: &Client, thread: Uuid) -> Result<(), Error> {
+    lock_thread_selection(db).await?;
+    if find_current(db).await? == Some(thread) {
+        db.execute(
+            &format!("UPDATE app.chat_threads SET last_active_at = {NEXT_ACTIVITY} WHERE id = $1 AND owner_user_id = app.current_actor_user_id()"),
+            &[&thread],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Whether the thread is the owner's, on the drawer, and not private.
+pub async fn owns_thread(db: &Client, thread: Uuid) -> Result<bool, Error> {
+    Ok(db
+        .query_opt(
+            "SELECT 1 FROM app.chat_threads WHERE id = $1 AND owner_user_id = app.current_actor_user_id() AND surface = 'drawer' AND NOT incognito",
+            &[&thread],
+        )
+        .await?
+        .is_some())
+}
+
+/// The owner's conversations: Main first, then side chats newest first.
+pub async fn list_threads(db: &Client, limit: i64) -> Result<Vec<ThreadRow>, Error> {
+    let rows = db
+        .query(
+            "SELECT id, title, is_main FROM app.chat_threads WHERE owner_user_id = app.current_actor_user_id() AND surface = 'drawer' AND NOT incognito ORDER BY is_main DESC, last_active_at DESC, id LIMIT $1",
+            &[&limit],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| ThreadRow { id: r.get(0), title: r.get(1), is_main: r.get(2) }).collect())
+}
+
+/// The messages the drawer shows for one of the owner's threads, oldest first. Like the old
+/// app, every message shows except the empty action outcomes it hides, so imported chats read
+/// the same.
+pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, Error> {
+    let rows = db
+        .query(
+            "SELECT id, role::text, body FROM app.chat_messages
+              WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
+                AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
+              ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id",
+            &[&thread],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let role: String = r.get(1);
+            StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2) }
+        })
+        .collect())
+}
+
+/// The newest saved turns of a thread that fit `max_chars`, oldest first, for replay into a
+/// fresh agent session. The newest message, when it is the person's, is the question being
+/// asked and is left out, as are failed-turn notes and hidden outcomes.
+pub async fn replay_turns(db: &Client, thread: Uuid, max_chars: usize) -> Result<Vec<StoredMessage>, Error> {
+    let rows = db
+        .query(
+            "SELECT id, role::text, body FROM app.chat_messages
+              WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
+                AND status = 'stored' AND body <> ''
+              ORDER BY created_at DESC, CASE WHEN role = 'user' THEN 1 ELSE 0 END, id DESC",
+            &[&thread],
+        )
+        .await?;
+    let mut used = 0usize;
+    let mut kept = Vec::new();
+    // The newest saved message is the question being asked now, so it never counts.
+    let skip = usize::from(matches!(rows.first(), Some(r) if r.get::<_, String>(1) == "user"));
+    for r in rows.iter().skip(skip) {
+        let body: String = r.get(2);
+        used += body.chars().count();
+        if used > max_chars && !kept.is_empty() {
+            break;
+        }
+        let role: String = r.get(1);
+        kept.push(StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body });
+    }
+    kept.reverse();
+    Ok(kept)
+}
+
+/// Names a conversation after its first question, as the old app does: the first sentence,
+/// capped at 60 characters. A title that looks like a credential is not used.
+pub async fn name_from_first_question(db: &Client, thread: Uuid, question: &str) -> Result<(), Error> {
+    let first = question.split(['.', '!', '?', '\n']).next().unwrap_or(question);
+    let cleaned = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    let capped: String = if cleaned.chars().count() > 60 {
+        format!("{}…", cleaned.chars().take(57).collect::<String>().trim_end())
+    } else {
+        cleaned
+    };
+    let mut chars = capped.chars();
+    let title = match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => return Ok(()),
+    };
+    db.execute(
+        "UPDATE app.chat_threads SET title = $2 WHERE id = $1 AND owner_user_id = app.current_actor_user_id() AND title = $3 AND NOT is_main AND $2 !~* $4",
+        &[&thread, &title, &DEFAULT_TITLE, &SENSITIVE],
+    )
+    .await?;
+    Ok(())
+}

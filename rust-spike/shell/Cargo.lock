@@ -3844,6 +3844,7 @@ dependencies = [
  "moss-backtrack-host",
  "moss-backup",
  "moss-calendar-host",
+ "moss-chat-store",
  "moss-connectors-host",
  "moss-email-host",
  "moss-host-jobs",
