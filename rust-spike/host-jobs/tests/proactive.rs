@@ -251,6 +251,7 @@ async fn a_recently_dismissed_card_is_not_placed_again() {
     let f = fixture(true, open_quiet()).await;
     let now = Utc::now();
     scan(&f.jobs, f.owner, "tasks", "source-sync", f.fake.as_ref(), now).await.unwrap();
+    assert_eq!(f.cards().await, 1, "the first scan must place the card");
     f.root
         .execute(
             "UPDATE app.proactive_cards SET status='dismissed', dismissed_at=now() WHERE owner_user_id=$1",
