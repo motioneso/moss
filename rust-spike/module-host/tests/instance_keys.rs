@@ -186,3 +186,34 @@ fn undeclared_keys_and_bad_values_are_refused() {
     let error = format!("{:#}", try_save("plaid-keys", "clientId", "SENTINEL-7731\nrest").unwrap_err());
     assert!(!error.contains("SENTINEL-7731"), "{error}");
 }
+
+#[test]
+fn a_save_never_overwrites_stored_keys_it_cannot_read() {
+    let rig = rig();
+    rig.installer
+        .save_instance_key(&rig.admin, ID, "plaid-keys", "clientSecret", Secret::new("secret-value-1"))
+        .unwrap();
+    let record = find_file(rig.data.path(), "credential-plaid-keys.json");
+    std::fs::write(&record, b"\"damaged\"").unwrap();
+    let before = std::fs::read(&record).unwrap();
+    let result = rig
+        .installer
+        .save_instance_key(&rig.admin, ID, "plaid-keys", "clientId", Secret::new("id-value-1"));
+    assert!(result.is_err(), "a save went ahead over a record that could not be read");
+    assert_eq!(std::fs::read(&record).unwrap(), before, "the unreadable record was overwritten");
+}
+
+fn find_file(root: &Path, name: &str) -> std::path::PathBuf {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().is_some_and(|n| n == name) {
+                return path;
+            }
+        }
+    }
+    panic!("no {name} under {}", root.display());
+}
