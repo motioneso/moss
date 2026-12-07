@@ -75,7 +75,12 @@ fn the_package_asks_only_for_its_own_resources() {
     assert!(ask("db", "query", "app.moss_goal_evidence").is_ok());
     assert!(ask("db", "query", "app.users").is_err());
     assert!(ask("db", "query", "app.tasks").is_err());
-    assert!(ask("jobs", "enqueue-after-commit", "goals-memory-sync").is_err());
+    assert!(ask("jobs", "enqueue-after-commit", "goals-memory-sync").is_ok());
+    assert!(ask("jobs", "enqueue-options", "goals-memory-sync").is_ok());
+    assert!(ask("jobs", "enqueue-after-commit", "person-index").is_err());
+    assert!(ask("jobs", "schedule", "goals-memory-sync").is_err());
+    assert!(ask("api", "call", "memory").is_ok());
+    assert!(ask("api", "call", "people").is_err());
     assert!(ask("kv", "get", "goals.store").is_err());
 }
 
