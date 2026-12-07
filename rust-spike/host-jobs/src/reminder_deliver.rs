@@ -59,12 +59,7 @@ struct Due {
 
 async fn lock(cx: &DataContext, reminder: Uuid) -> Result<Option<Due>, Error> {
     let q = cx.db();
-    q.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('chat:thread-selection:' || app.current_actor_user_id()::text || ':drawer', 0))",
-        &[],
-    )
-    .await
-    .map_err(db)?;
+    chat_store::lock_thread_selection(q).await.map_err(db)?;
     q.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended('reminder-notification:' || app.current_actor_user_id()::text || ':' || $1::text, 0))",
         &[&reminder.to_string()],

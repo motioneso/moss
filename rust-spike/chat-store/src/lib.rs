@@ -69,27 +69,55 @@ impl Role {
     }
 }
 
+/// Where a message is in its life. Stored messages are final.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Stored,
+    Pending,
+    Blocked,
+    NoModel,
+    Working,
+    Error,
+}
+impl Status {
+    fn as_str(self) -> &'static str {
+        match self {
+            Status::Stored => "stored",
+            Status::Pending => "pending",
+            Status::Blocked => "blocked",
+            Status::NoModel => "no_model",
+            Status::Working => "working",
+            Status::Error => "error",
+        }
+    }
+}
+
 /// A message to store. `origin` goes into `model_metadata` (for example a notice or reminder
-/// origin the chat screen reads); an empty object is stored when it is `None`.
+/// origin the chat screen reads); an empty object is stored when it is `None`. `tool_metadata`
+/// defaults to an empty tool selection.
 pub struct NewMessage<'a> {
     pub id: Uuid,
     pub thread: Uuid,
     pub role: Role,
+    pub status: Status,
     pub body: &'a str,
     pub origin: Option<&'a Value>,
+    pub tool_metadata: Option<&'a Value>,
     /// Stored as the creation time. The database clock is used when `None`.
     pub created_at: Option<DateTime<Utc>>,
 }
 
-/// Stores one message with status `stored` for the signed-in owner, and returns its id.
+/// Stores one message for the signed-in owner and returns its id.
 pub async fn insert_message(db: &Client, message: &NewMessage<'_>) -> Result<Uuid, Error> {
     let empty = Value::Object(Default::default());
     let metadata = message.origin.unwrap_or(&empty);
+    let default_tools = serde_json::json!({"selectedTools": []});
+    let tools = message.tool_metadata.unwrap_or(&default_tools);
     db.execute(
         "INSERT INTO app.chat_messages (id, thread_id, owner_user_id, role, status, body, model_metadata, tool_metadata, created_at, updated_at)
-         VALUES ($1, $2, app.current_actor_user_id(), $3::text::app.chat_message_role, 'stored', $4, $5, '{\"selectedTools\":[]}'::jsonb,
-                 COALESCE($6, now()), COALESCE($6, now()))",
-        &[&message.id, &message.thread, &message.role.as_str(), &message.body, metadata, &message.created_at],
+         VALUES ($1, $2, app.current_actor_user_id(), $3::text::app.chat_message_role, $4::text::app.chat_message_status, $5, $6, $7,
+                 COALESCE($8, now()), COALESCE($8, now()))",
+        &[&message.id, &message.thread, &message.role.as_str(), &message.status.as_str(), &message.body, metadata, tools, &message.created_at],
     )
     .await?;
     Ok(message.id)
@@ -104,7 +132,7 @@ pub async fn insert_assistant_message(
     origin: Option<&Value>,
     created_at: Option<DateTime<Utc>>,
 ) -> Result<Uuid, Error> {
-    insert_message(db, &NewMessage { id, thread, role: Role::Assistant, body, origin, created_at }).await
+    insert_message(db, &NewMessage { id, thread, role: Role::Assistant, status: Status::Stored, body, origin, tool_metadata: None, created_at }).await
 }
 
 /// One module notice, identified by its module, source and version.
