@@ -118,14 +118,33 @@ try {
     const args = ["--network", join(root, "network.json"), "--web", join(dist, "web")];
     args.push("--runner", runnerDir);
     if (withModules) args.push("--modules", join(root, "modules.json"));
-    current = spawn(server, args, { stdio: ["ignore", "ignore", log("server.log")] });
+    // The module installer asks the database program for its install address. This disposable
+    // database has no such program, so a stand-in prints the gate database's address.
+    const dbProgram = join(root, "moss-db-stand-in.sh");
+    writeFileSync(
+      dbProgram,
+      `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`,
+      { mode: 0o700 }
+    );
+    current = spawn(server, args, {
+      stdio: ["ignore", "ignore", log("server.log")],
+      env: { ...process.env, MOSS_DB_PROGRAM: dbProgram }
+    });
     const until = Date.now() + 60_000;
     for (;;) {
       assert(current.exitCode === null, "server exited at start");
       const r = await api.get(`${origin}/api/hello`).catch(() => null);
-      if (r?.ok()) return;
+      if (r?.ok()) break;
       assert(Date.now() < until, "server start deadline");
       await delay(200);
+    }
+    if (withModules) {
+      // The bundled modules install in the background. The app is not usable until they have.
+      const ready = Date.now() + 300_000;
+      while (!readFileSync(join(root, "server.log"), "utf8").includes("module host is running")) {
+        assert(Date.now() < ready, "module host never came up");
+        await delay(1000);
+      }
     }
   }
   async function stop() {
