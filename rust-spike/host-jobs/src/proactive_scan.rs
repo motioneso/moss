@@ -283,16 +283,20 @@ pub async fn scan(
     let output = match provider.collect(&input).await {
         Ok(output) => output,
         Err(class) => {
+            // A source whose module is absent must not start the 15-minute cooldown, or the first
+            // refresh after the module is installed would be skipped.
+            let cools = !matches!(class.as_str(), "ModulesUnavailable" | "TasksCallFailed");
             cx.db()
                 .execute(
                     "INSERT INTO app.proactive_monitor_state
                        (owner_user_id, source, last_checked_at, failure_count, last_error_class, updated_at)
-                     VALUES ($1, $2, now(), 1, $3, now())
+                     VALUES ($1, $2, CASE WHEN $4 THEN now() END, 1, $3, now())
                      ON CONFLICT (owner_user_id, source) DO UPDATE
-                       SET last_checked_at = now(),
+                       SET last_checked_at = CASE WHEN $4 THEN now()
+                                                  ELSE app.proactive_monitor_state.last_checked_at END,
                            failure_count = app.proactive_monitor_state.failure_count + 1,
                            last_error_class = $3, updated_at = now()",
-                    &[&owner, &source, &class],
+                    &[&owner, &source, &class, &cools],
                 )
                 .await
                 .map_err(db)?;

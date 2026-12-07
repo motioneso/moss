@@ -28,10 +28,11 @@ pub struct QueueSink(pub &'static OnceLock<Arc<Queue>>);
 
 #[async_trait]
 impl ScanSink for QueueSink {
-    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<(), String> {
-        let queue = self.0.get().ok_or("The job queue is not running")?;
+    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String> {
+        let Some(queue) = self.0.get() else { return Ok(false) };
         moss_host_jobs::proactive_scan::enqueue_scan(queue, actor, source, reason, key)
             .await
+            .map(|_| true)
             .map_err(|e| format!("{e:?}"))
     }
 }
@@ -39,6 +40,7 @@ impl ScanSink for QueueSink {
 /// Saves or removes this person's 30-minute scan schedules to match their proactive settings.
 pub async fn reconcile(app: &Database, queue: &Queue, actor: Uuid) {
     let Ok(cx) = DataContext::open(app, &AccessContext::new(actor, Uuid::new_v4())).await else {
+        eprintln!("moss-server: proactive schedule not saved: database unavailable");
         return;
     };
     let mut on = Vec::new();
@@ -48,10 +50,14 @@ pub async fn reconcile(app: &Database, queue: &Queue, actor: Uuid) {
         }
     }
     if cx.commit().await.is_err() {
+        eprintln!("moss-server: proactive schedule not saved: settings read failed");
         return;
     }
-    let _ = moss_host_jobs::proactive_scan::reconcile_schedules(queue, actor, &|s| on.contains(&s), &REGISTERED)
-        .await;
+    if let Err(error) =
+        moss_host_jobs::proactive_scan::reconcile_schedules(queue, actor, &|s| on.contains(&s), &REGISTERED).await
+    {
+        eprintln!("moss-server: proactive schedule not saved: {error:?}");
+    }
 }
 
 fn hash(id: &str) -> String {

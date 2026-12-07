@@ -213,3 +213,24 @@ async fn a_failing_source_is_recorded_and_places_nothing() {
     assert_eq!((count, class.as_deref()), (1, Some("SourceUnavailable")));
     assert_eq!(f.cards().await, 0);
 }
+
+struct Missing;
+
+#[async_trait]
+impl SignalProvider for Missing {
+    async fn collect(&self, _: &ProviderInput) -> Result<ProviderOutput, String> {
+        Err("ModulesUnavailable".into())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_missing_module_does_not_start_the_cooldown() {
+    let f = fixture(true, open_quiet()).await;
+    let now = Utc::now();
+    let r = scan(&f.jobs, f.owner, "tasks", "manual-refresh", &Missing, now).await.unwrap();
+    assert_eq!(r.skipped, Some("provider_error"));
+    let again = scan(&f.jobs, f.owner, "tasks", "manual-refresh", f.fake.as_ref(), now).await.unwrap();
+    assert_eq!(again.skipped, None, "the first scan after the module appears must run");
+    assert_eq!(f.cards().await, 1);
+}

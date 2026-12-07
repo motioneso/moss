@@ -91,8 +91,9 @@ pub async fn source_on(cx: &DataContext, source: &str) -> Result<bool, ApiError>
 /// Where a refresh sends its scans: the real job queue, supplied by the app.
 #[async_trait]
 pub trait ScanSink: Send + Sync {
-    /// Queues one scan. The same `key` always names the same scan, so a repeat is dropped.
-    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<(), String>;
+    /// Queues one scan and returns whether it was queued. The same `key` always names the same scan, so a
+    /// repeat is dropped. Returns false when the queue is not running yet.
+    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String>;
 }
 
 /// `POST /api/me/proactive-cards/refresh`. `registered` names the sources whose scanners exist.
@@ -123,12 +124,17 @@ pub async fn refresh(
         .await?
         .get::<_, i64>(0);
     let scans = rules::plan_refresh(&saved, registered, &age, now_ms, &actor.to_string());
+    let mut queued = 0;
     for scan in &scans {
-        sink.enqueue(actor, scan.source, "manual-refresh", &scan.idempotency_key)
+        if sink
+            .enqueue(actor, scan.source, "manual-refresh", &scan.idempotency_key)
             .await
-            .map_err(ApiError::Internal)?;
+            .map_err(ApiError::Internal)?
+        {
+            queued += 1;
+        }
     }
-    Ok((202, json!({ "enqueued": scans.len() })))
+    Ok((202, json!({ "enqueued": queued })))
 }
 
 /// A card a scanner wants on Today.

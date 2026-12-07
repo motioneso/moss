@@ -452,10 +452,10 @@ fn cards_and_feedback_follow_the_rules_privately() {
     struct Recorder(std::sync::Mutex<Vec<(Uuid, String, String)>>);
     #[async_trait::async_trait]
     impl proactive_cards::ScanSink for Recorder {
-        async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<(), String> {
+        async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String> {
             assert!(key.starts_with("manual-refresh:"), "{key}");
             self.0.lock().unwrap().push((actor, source.into(), reason.into()));
-            Ok(())
+            Ok(true)
         }
     }
     let sink = Recorder(Default::default());
