@@ -54,7 +54,7 @@ def judge(build, rows, leaks, negative):
     ran = [r for r in rows if r['status'] == core.PASS]
     if not ran:
         return core.INCOMPLETE, 'no row passed'
-    return (core.PASS, '') if all(r['status'] == core.PASS for r in rows if r['id'] in (MAIL_PASS if build == 'release' else set(DEBUG_ROWS) - rows_mod.PLAID_ROWS)) else (core.INCOMPLETE, 'some rows did not pass')
+    return (core.PASS, '') if all(r['status'] == core.PASS for r in rows if r['id'] in (rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS) - rows_mod.PLAID_ROWS)) else (core.INCOMPLETE, 'some rows did not pass')
 
 
 def main():
@@ -95,7 +95,7 @@ def main():
         wanted = RELEASE_ROWS if o.build == 'release' else DEBUG_ROWS
         not_here = {}
         if o.build == 'release':
-            for rid in rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS | rows_mod.PLAID_ROWS:
+            for rid in rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS:
                 if rid != 'job:host:connectors.email-refresh-account':
                     not_here[rid] = 'proven on the debug build of the same commit (E9): only a debug build accepts this stand-in'
         cfg = {'build': o.build, 'commit': o.commit, 'rows': wanted, 'notHere': not_here, 'secrets': sec,

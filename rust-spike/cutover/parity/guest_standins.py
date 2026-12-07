@@ -103,6 +103,17 @@ def rows(args):
     # Rows this build cannot run are recorded, not skipped.
     for rid in cfg.get('notHere', {}):
         core.JOB_ROWS[rid] = (lambda why: lambda client_, ctx_: (core.INCOMPLETE, why))(cfg['notHere'][rid])
+    def traced(fn):
+        def run(client_, ctx_):
+            try:
+                return fn(client_, ctx_)
+            except Exception as e:
+                import traceback
+                tb = traceback.extract_tb(e.__traceback__)[-1]
+                raise AssertionError(f'{type(e).__name__}: {e} (at {tb.name}:{tb.lineno})')
+        return run
+    for rid in wanted:
+        core.JOB_ROWS[rid] = traced(core.JOB_ROWS[rid])
     core.run_jobs(checklist, c, ctx)
     out = {'build': cfg['build'], 'commit': cfg['commit'], 'rows': [r.as_json() for r in checklist]}
     text = json.dumps(out)

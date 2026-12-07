@@ -519,6 +519,7 @@ class StandInRows(unittest.TestCase):
         with mock.patch.object(si, '_send_mail', send), mock.patch.object(si.time, 'sleep', lambda s: None), \
                 mock.patch.object(si, '_control', lambda path, line='': (stops.append(path) if stops is not None else None)), \
                 mock.patch.object(si, 'advance_schedule', lambda c, k: None), \
+                mock.patch.object(si, '_poll', lambda what, check, deadline=120: check()), \
                 mock.patch.object(si.core, 'wait_job', lambda c, k, b, j=None, deadline=180: server.runs[-1]):
             si.wait_job = si.core.wait_job
             try:

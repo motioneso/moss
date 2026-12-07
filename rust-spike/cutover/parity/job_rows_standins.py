@@ -65,8 +65,15 @@ def _account(client, aid):
 
 def _send_mail(ctx, subject):
     user = ctx['mail']['username']
-    with smtplib.SMTP('127.0.0.1', MAIL_SMTP, timeout=20) as s:
-        s.sendmail('sender@greenmail.test', user, f'From: sender@greenmail.test\r\nTo: {user}\r\nSubject: {subject}\r\n\r\n{subject}\r\n')
+    for attempt in range(12):
+        try:
+            with smtplib.SMTP('127.0.0.1', MAIL_SMTP, timeout=20) as s:
+                s.sendmail('sender@greenmail.test', user, f'From: sender@greenmail.test\r\nTo: {user}\r\nSubject: {subject}\r\n\r\n{subject}\r\n')
+            return
+        except (smtplib.SMTPException, OSError):
+            if attempt == 11:
+                raise
+            time.sleep(2)
 
 
 def _stop_mail_if_asked(ctx):

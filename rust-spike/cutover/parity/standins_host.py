@@ -49,6 +49,15 @@ class GreenMail:
         while not self.login_works(sec['mailPassword']):
             assert time.monotonic() < end, 'GreenMail did not accept its generated login'
             time.sleep(1)
+        import smtplib
+        while True:
+            try:
+                with smtplib.SMTP('127.0.0.1', self.smtp, timeout=5) as s:
+                    s.noop()
+                break
+            except (smtplib.SMTPException, OSError):
+                assert time.monotonic() < end, 'GreenMail mail intake did not come up'
+                time.sleep(1)
 
     def login_works(self, password):
         import imaplib
