@@ -33,6 +33,12 @@ def judge(rows, negative, expect_fail=False):
     by = {r['id']: r['status'] for r in rows}
     if set(by) != rows_mod.ROWS:
         return core.INCOMPLETE, 'the guest did not report every scan row'
+    if negative == 'quiet-hours':
+        # Quiet hours hold cards back, so only the rows that raise cards must fail; notes and email stay as they were.
+        want = {rows_mod.ROW, *(rows_mod.SOURCE_ROWS[s] for s in rows_mod.CARD_SOURCES)}
+        if all(by[i] == core.FAIL for i in want) and all(by[i] == core.PASS for i in by if i not in want):
+            return core.FAIL, 'control failed the card rows, as it must'
+        return core.INCOMPLETE, 'control did not fail the card rows'
     if negative or expect_fail:
         if all(s == core.FAIL for s in by.values()):
             return core.FAIL, 'control failed the row, as it must'

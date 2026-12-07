@@ -28,6 +28,9 @@ SOURCES = ('tasks', 'calendar', 'notes', 'email')
 SOURCE_ROWS = {s: f'{ROW}:{s}' for s in SOURCES}
 ROWS = {ROW, *SOURCE_ROWS.values()}
 CONTROLS = ('quiet-hours', 'source-off')
+# The old scorer keeps one notes or email signal in the normal band (at most 20 for the signal type and 20 for an
+# anchor, against 65 for a card), so only tasks and calendar can raise a card. Notes and email must still run.
+CARD_SOURCES = ('tasks', 'calendar')
 CARDS = '/api/me/proactive-cards'
 REFRESH = '/api/me/proactive-cards/refresh'
 MAIL_SMTP = 1025
@@ -116,6 +119,9 @@ def _plant_email(client, ctx, token):
     aid = st._mail_account(client, ctx)
     subject = f'Can you reply about {token}'
     st._send_mail(ctx, subject)
+    before = {r['id'] for r in job_runs(client, 'connectors:imap-sync')}
+    advance_schedule(ctx, 'connectors:imap-sync')
+    wait_job(client, 'connectors:imap-sync', before)
     done = st._poll('mail saved through Email', lambda: any(subject in x for x in st._saved_subjects(client)), 120)
     assert done, 'the planted mail never reached Email'
     return aid
@@ -129,12 +135,12 @@ def _scenario(client, ctx, source):
     if source in store:
         return store[source]
     sql, negative = ctx['sql'], ctx.get('negative')
-    out = store[source] = {}
+    out = store[source] = {'source': source}
     token = 'scanproof' + secrets.token_hex(3)
     _clear(sql)
     # The row's own source is the only one switched on, unless the source-off control withholds it.
     _plant_preferences(sql, negative == 'quiet-hours', None if negative == 'source-off' else source,
-                       anchor=token if source == 'notes' else None)
+                       anchor=token if source in ('notes', 'calendar') else None)
     PLANTERS[source](client, ctx, token)
     s, _ = client.call('GET', '/api/shell')
     assert s == 200, f'opening the app (which saves the scan schedule) returned HTTP {s}'
@@ -148,6 +154,7 @@ def _scenario(client, ctx, source):
     out['runs'] = len({r['id'] for r in job_runs(client, KIND)} - before)
     out['schedules'] = int(sql(f"SELECT count(*) FROM moss_queue.schedules WHERE queue='{KIND}'")[0])
     out['scheduled_cards'] = len(_cards_for(client, token))
+    out['state_ok'] = int(sql(f"SELECT count(*) FROM app.proactive_monitor_state WHERE source='{source}' AND last_checked_at IS NOT NULL AND failure_count=0")[0])
     # Refresh on a clean slate: no cards, no scan history, so the 15-minute wait and the hourly cap do not apply.
     for stmt in ('DELETE FROM app.proactive_cards', 'DELETE FROM app.proactive_monitor_state'):
         sql(stmt + ' RETURNING 1')
@@ -162,8 +169,12 @@ def judge_source(o):
     if o['run'] is None:
         return FAIL, (f"the scheduled scan never ran ({o.get('schedule_error')}); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)")
     parts = f"scheduled run {o['runs']} run(s), {o['scheduled_cards']} card(s); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)"
-    ok = o['runs'] == 1 and o['schedules'] == 1 and o['scheduled_cards'] == 1 and o['refresh_cards'] >= 1
-    return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')
+    if o.get('source') in CARD_SOURCES or 'source' not in o:
+        ok = o['runs'] == 1 and o['schedules'] == 1 and o['scheduled_cards'] == 1 and o['refresh_cards'] >= 1
+        return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')
+    ok = (o['runs'] == 1 and o['schedules'] == 1 and o['state_ok'] == 1 and o['scheduled_cards'] == 0
+          and o['refresh_status'] in (200, 202))
+    return judge_run(o['run'], ok, parts + f"; scan state ok {o['state_ok']}; wanted 1 run, 1 schedule, the source checked with no error, no card")
 
 
 def _row(source):

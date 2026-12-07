@@ -217,3 +217,9 @@ python3 -I rust-spike/cutover/parity/phase8_proactive_linux.py --vm USER@HOST --
 The isolation control is `isolation_check.py`. It passes when the providers read other modules only through
 `installer.call`, and fails when the provider source names a table, holds a database handle or runs SQL.
 Plant a direct read in a copy of the file and pass its path to see it fail.
+
+Only tasks and calendar rows expect a card. The old scorer gives one notes or email signal at most 20 points for its
+type and 20 for an anchor, and a card needs 65, so those two sources stay in the normal band and raise no card (in
+the old runtime too). Their rows pass when the scan runs, the source's scan state is saved without an error, and no
+card appears. The calendar row plants an anchor named for the event, which lifts the event into the high band. The
+quiet-hours control must fail only the aggregate, tasks and calendar rows.

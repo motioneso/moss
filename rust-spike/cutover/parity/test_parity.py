@@ -676,12 +676,23 @@ class ProactiveRows(unittest.TestCase):
             self.assertEqual(pro.job_proactive_scan(None, {'proactive': bad})[0], core.FAIL, s)
             self.assertEqual(core.JOB_ROWS[pro.SOURCE_ROWS[s]](None, {'proactive': bad})[0], core.FAIL, s)
 
+    def test_notes_and_email_rows_pass_on_a_clean_scan_without_a_card(self):
+        import job_rows_proactive as pro
+        seen = {'source': 'notes', 'run': {'state': 'completed'}, 'runs': 1, 'schedules': 1, 'scheduled_cards': 0,
+                'state_ok': 1, 'refresh_status': 202, 'refresh_cards': 0}
+        self.assertEqual(pro.judge_source(seen)[0], core.PASS)
+        for change in ({'state_ok': 0}, {'scheduled_cards': 1}, {'runs': 0}, {'schedules': 0}, {'refresh_status': 500}):
+            self.assertEqual(pro.judge_source({**seen, **change})[0], core.FAIL, change)
+
     def test_negative_control_the_run_verdicts(self):
         import job_rows_proactive as pro
         import phase8_proactive_linux as run
         every = lambda s: [{'id': r, 'status': s} for r in pro.ROWS]  # noqa: E731
         self.assertEqual(run.judge(every(core.PASS), None)[0], core.PASS)
-        self.assertEqual(run.judge(every(core.FAIL), 'quiet-hours')[0], core.FAIL)
+        held = [{'id': r, 'status': core.FAIL if r in (pro.ROW, pro.SOURCE_ROWS['tasks'], pro.SOURCE_ROWS['calendar']) else core.PASS}
+                for r in pro.ROWS]
+        self.assertEqual(run.judge(held, 'quiet-hours')[0], core.FAIL)
+        self.assertEqual(run.judge(every(core.FAIL), 'quiet-hours')[0], core.INCOMPLETE)
         self.assertEqual(run.judge(every(core.FAIL), 'source-off')[0], core.FAIL)
         self.assertEqual(run.judge(every(core.PASS), 'source-off')[0], core.INCOMPLETE)
         self.assertEqual(run.judge(every(core.PASS), 'quiet-hours')[0], core.INCOMPLETE)
