@@ -31,8 +31,10 @@ const server = process.env.CHAT_SAVED_SERVER ?? join(dist, "moss-server");
 const meetTarget = process.env.CHAT_SAVED_MEET_TARGET ?? target;
 mkdirSync(out, { recursive: true });
 const root = join(out, `run-${control || "real"}`);
-// Unix sockets need a short path, so the runner folder lives under /tmp.
-const runnerDir = mkdtempSync("/tmp/js492r-");
+// Unix sockets need a short path, and the runner refuses system folders such as /tmp.
+const runnerDir = mkdtempSync(
+  join(process.env.CHAT_SAVED_RUNNER_BASE ?? "/mnt/unity-nvme2/work/moss/js-c2", "r-")
+);
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true, mode: 0o700 });
 mkdirSync(root, { recursive: true, mode: 0o700 });
