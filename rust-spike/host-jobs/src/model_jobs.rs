@@ -293,6 +293,15 @@ impl HostJobs {
         if moved {
             return Ok(());
         }
+        // The covering turn must still be in the thread, or the frontier would point at nothing.
+        let present = cx
+            .db()
+            .query_opt("SELECT 1 FROM app.chat_messages WHERE id = $1 AND thread_id = $2", &[&covers, &thread])
+            .await
+            .map_err(db)?;
+        if present.is_none() {
+            return Ok(());
+        }
         cx.db()
             .execute(
                 "UPDATE app.chat_threads
@@ -308,9 +317,11 @@ impl HostJobs {
         // A backlog gets its next run queued against the state just published.
         let rest = &uncovered[count..];
         if let Some(n) = plan_coverage(rest) {
-            let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
+            // The summary is already saved, so a failed follow-up is dropped and the next chat
+            // turn queues a fresh run.
+            let Some(queue) = self.queue.as_ref() else { return Ok(()) };
             let next = revision + 1;
-            queue
+            let _ = queue
                 .enqueue(
                     Actor::from_authenticated_session(actor, Uuid::new_v4()),
                     SUMMARIZE,
@@ -327,7 +338,7 @@ impl HostJobs {
                     Uuid::new_v5(&thread, format!("summarize:{next}").as_bytes()),
                     Utc::now(),
                 )
-                .await?;
+                .await;
         }
         Ok(())
     }
