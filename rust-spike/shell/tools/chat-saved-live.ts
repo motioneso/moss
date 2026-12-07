@@ -5,7 +5,16 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
@@ -22,6 +31,8 @@ const server = process.env.CHAT_SAVED_SERVER ?? join(dist, "moss-server");
 const meetTarget = process.env.CHAT_SAVED_MEET_TARGET ?? target;
 mkdirSync(out, { recursive: true });
 const root = join(out, `run-${control || "real"}`);
+// Unix sockets need a short path, so the runner folder lives under /tmp.
+const runnerDir = mkdtempSync("/tmp/js492r-");
 mkdirSync(root, { recursive: true, mode: 0o700 });
 const urls = getMossDatabaseUrls();
 const password = "temporary-chat-saved-password-not-a-real-secret-1";
@@ -78,7 +89,7 @@ try {
   };
   async function start(withRunner: boolean) {
     const args = ["--network", join(root, "network.json"), "--web", join(dist, "web")];
-    if (withRunner) args.push("--runner", join(root, "runner"));
+    if (withRunner) args.push("--runner", runnerDir);
     current = spawn(server, args, { stdio: ["ignore", "ignore", log("server.log")] });
     const until = Date.now() + 60_000;
     for (;;) {
@@ -124,7 +135,7 @@ try {
   // The runner, with the stand-in agent program for both accounts.
   const stand = join(process.cwd(), "rust-spike/shell/tools/chat_saved_stand_in_agent.py");
   chmodSync(stand, 0o755);
-  mkdirSync(join(root, "runner"), { recursive: true, mode: 0o700 });
+  mkdirSync(runnerDir, { recursive: true, mode: 0o700 });
   mkdirSync(join(root, "signin"), { recursive: true, mode: 0o700 });
   const account = {
     kind: "claude",
@@ -136,7 +147,7 @@ try {
   writeFileSync(
     join(root, "runner.json"),
     JSON.stringify({
-      root: join(root, "runner"),
+      root: runnerDir,
       gateway_bin: join(target, "debug/moss-tool-gateway"),
       confine_bin: null,
       accounts: { [idA]: account, [idB]: account }
@@ -146,8 +157,8 @@ try {
   runner = spawn(join(target, "debug/moss-runner"), [join(root, "runner.json")], {
     stdio: ["ignore", "ignore", log("runner.log")]
   });
-  for (let i = 0; i < 100 && !existsSync(join(root, "runner/runner.sock")); i++) await delay(200);
-  assert(existsSync(join(root, "runner/runner.sock")), "runner socket");
+  for (let i = 0; i < 100 && !existsSync(join(runnerDir, "runner.sock")); i++) await delay(200);
+  assert(existsSync(join(runnerDir, "runner.sock")), "runner socket");
   await start(true);
 
   const browser = await chromium.launch({
@@ -332,5 +343,6 @@ try {
 } finally {
   current?.kill("SIGTERM");
   runner?.kill("SIGTERM");
+  rmSync(runnerDir, { recursive: true, force: true });
   spawnSync("devports", ["release", port]);
 }
