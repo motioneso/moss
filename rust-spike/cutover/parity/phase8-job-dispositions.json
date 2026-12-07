@@ -867,15 +867,16 @@
     },
     "proactive-scan-source": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs proactive_scan (proactive-scan-source)"],
+      "rustQueue": "proactive.scan-source",
       "trigger": "schedule: every 30 minutes per owner",
       "plant": "one owner with one source",
       "result": "a card row on Today",
       "fixture": "none",
       "buildPart": "6u28",
       "e8": null,
-      "note": "Rust queues scans (rust-spike/module-host/src/proactive_cards.rs:118) but no scanner consumes them."
+      "note": "Part a ports the scan and the tasks source. The calendar, notes and email sources come in part b, so only the tasks schedule exists today. Schedules are saved at app open because no Rust route saves proactive settings yet. Dates in card text follow the owner region; only the listed languages are checked against the old wording."
     },
     "rls-probe": {
       "scope": "host",

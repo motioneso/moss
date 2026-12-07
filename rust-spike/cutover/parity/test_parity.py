@@ -588,8 +588,6 @@ class StandInVerdict(unittest.TestCase):
         self.assertTrue(all(a[k] != b[k] for k in a))
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class UpgradeRows(unittest.TestCase):
@@ -640,3 +638,33 @@ class UpgradeRows(unittest.TestCase):
         self.assertEqual(up.job_upgrade_check(None, {'upgrade': {**base, 'notes': ''}})[0], core.FAIL)
         self.assertEqual(up.job_upgrade_notify(None, {'upgrade': {**base, 'notices_second': 2}})[0], core.FAIL)
         self.assertEqual(up.job_upgrade_notify(None, {'upgrade': {**base, 'notify': None}})[0], core.FAIL)
+
+
+class ProactiveRows(unittest.TestCase):
+    ROW = 'job:host:proactive-scan-source'
+    DONE = {'id': 'r', 'state': 'completed'}
+    SEEN = {'run': DONE, 'runs': 1, 'schedules': 1, 'scheduled_cards': 1, 'refresh_status': 200, 'refresh_cards': 1}
+
+    def test_a_scan_that_places_one_card_and_a_refresh_that_places_another_passes(self):
+        import job_rows_proactive as pro
+        self.assertEqual(pro.job_proactive_scan(None, {'proactive': dict(self.SEEN)})[0], core.PASS)
+
+    def test_negative_control_each_missing_result_fails_the_row(self):
+        import job_rows_proactive as pro
+        for change in ({'scheduled_cards': 0}, {'refresh_cards': 0}, {'runs': 2}, {'schedules': 2}, {'run': None},
+                       {'run': {'id': 'r', 'state': 'failed'}}):
+            got = pro.job_proactive_scan(None, {'proactive': {**self.SEEN, **change}})[0]
+            self.assertEqual(got, core.FAIL, change)
+
+    def test_negative_control_the_run_verdicts(self):
+        import phase8_proactive_linux as run
+        one = lambda s: [{'id': self.ROW, 'status': s}]  # noqa: E731
+        self.assertEqual(run.judge(one(core.PASS), None)[0], core.PASS)
+        self.assertEqual(run.judge(one(core.FAIL), 'quiet-hours')[0], core.FAIL)
+        self.assertEqual(run.judge(one(core.PASS), 'quiet-hours')[0], core.INCOMPLETE)
+        self.assertEqual(run.judge(one(core.FAIL), None, True)[0], core.FAIL)
+        self.assertEqual(run.judge(one(core.PASS), None, True)[0], core.INCOMPLETE)
+
+
+if __name__ == '__main__':
+    unittest.main()

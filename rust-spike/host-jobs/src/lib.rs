@@ -3,7 +3,9 @@
 pub mod chat_jobs;
 pub mod export;
 pub mod export_sql;
+pub mod locale;
 pub mod model_jobs;
+pub mod proactive_scan;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
@@ -36,6 +38,7 @@ pub enum Job {
     EmbedTurn,
     UpgradeCheck,
     UpgradeNotify,
+    ProactiveScan,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -43,6 +46,7 @@ pub enum Job {
 pub enum Param {
     Uuid,
     Int(i64, i64),
+    Enum(&'static [&'static str]),
 }
 
 /// One host kind: its queue, the old queue it replaces, and its cron when it runs on a schedule.
@@ -201,6 +205,21 @@ pub const KINDS: &[Kind] = &[
         retry_limit: 3,
         ..PUSH
     },
+    // No cron here: `ensure_schedules` would save a source-less schedule for every owner. The
+    // per-source schedules come from `proactive_scan::reconcile_schedules`.
+    Kind {
+        queue: proactive_scan::PROACTIVE_SCAN,
+        old_queue: "proactive-scan-source",
+        job: Job::ProactiveScan,
+        params: &[
+            ("source", Param::Enum(&proactive_scan::SCAN_SOURCES)),
+            ("reason", Param::Enum(&proactive_scan::SCAN_REASONS)),
+        ],
+        retry_limit: 2,
+        retry_delay: 60,
+        lease: 300,
+        ..PURGE
+    },
     Kind {
         queue: export::EXPORT_CLEANUP,
         old_queue: "export.cleanup",
@@ -225,6 +244,9 @@ impl Kind {
                     let schema = match p {
                         Param::Uuid => ParamSchema::Uuid,
                         Param::Int(min, max) => ParamSchema::Integer { min: *min, max: *max },
+                        Param::Enum(values) => ParamSchema::Enum {
+                            values: values.iter().map(|v| (*v).to_owned()).collect(),
+                        },
                     };
                     ((*name).to_owned(), schema)
                 })
@@ -334,6 +356,8 @@ pub struct HostJobs {
     pub model: Option<Arc<dyn model_jobs::ModelPort>>,
     /// Where the update check learns the latest release. Absent means the check does nothing.
     pub release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
+    /// The sources the proactive scan can read. A source with no provider is skipped.
+    pub proactive: proactive_scan::Providers,
 }
 
 impl HostJobs {
@@ -367,6 +391,7 @@ impl JobHandler for HostJobs {
             Job::EmbedTurn => self.embed_turn(actor.user_id(), params).await,
             Job::UpgradeCheck => self.upgrade_check(actor.user_id()).await,
             Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
+            Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
         }
     }
 }
@@ -397,6 +422,7 @@ pub async fn start(
     export: Option<export::ExportEnv>,
     model: Option<Arc<dyn model_jobs::ModelPort>>,
     release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
+    proactive: proactive_scan::Providers,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -408,7 +434,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }

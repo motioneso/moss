@@ -66,6 +66,7 @@ mod module_trust;
 mod module_updates;
 mod modules;
 mod proactive_feedback;
+mod proactive_scan;
 mod runner_data;
 mod updates;
 
@@ -142,6 +143,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 cx.commit().await?;
                 if let Some(queue) = HOST_JOBS.get() {
                     let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
+                    proactive_scan::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
                     if is_owner {
                         let _ = moss_host_jobs::upgrade_jobs::ensure_upgrade_schedule(queue, access.actor_user_id()).await;
                     }
@@ -764,7 +766,7 @@ fn main() {
             None => private,
         };
         let private = private.merge(proactive_feedback::routes(Arc::new(
-            proactive_feedback::Feedback::new(platform.app.clone()),
+            proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS))),
         )));
 
         let private = match modules_path
@@ -782,9 +784,15 @@ fn main() {
                 let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
                 let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
                     .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
+                let proactive: moss_host_jobs::proactive_scan::Providers = [(
+                    "tasks".to_owned(),
+                    Arc::new(proactive_scan::TasksSignals { modules: modules.clone() })
+                        as Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>,
+                )]
+                .into();
                 let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive).await
                 {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),

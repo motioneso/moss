@@ -18,17 +18,19 @@ use safety_core::{
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Scanner sources this server can run. None are wired yet, so a refresh enqueues nothing.
+/// Scanner sources this server can run, and where a refresh sends its scans.
 pub struct Feedback {
     database: Database,
     registered: Vec<String>,
+    sink: Arc<dyn proactive_cards::ScanSink>,
 }
 
 impl Feedback {
-    pub fn new(database: Database) -> Self {
+    pub fn new(database: Database, sink: Arc<dyn proactive_cards::ScanSink>) -> Self {
         Self {
             database,
-            registered: Vec::new(),
+            registered: crate::proactive_scan::REGISTERED.map(String::from).to_vec(),
+            sink,
         }
     }
 }
@@ -92,9 +94,11 @@ async fn refresh(
     Extension(access): Extension<AccessContext>,
 ) -> Response {
     let registered = state.registered.clone();
+    let sink = state.sink.clone();
     run!(state, access, |cx| proactive_cards::refresh(
         cx,
-        &registered
+        &registered,
+        sink.as_ref()
     ))
 }
 

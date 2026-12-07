@@ -19,6 +19,8 @@ const run = spawnSync(
     "export",
     "--test",
     "upgrade",
+    "--test",
+    "proactive",
     "--",
     "--ignored",
     "--nocapture",
