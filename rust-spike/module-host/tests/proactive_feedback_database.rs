@@ -53,6 +53,8 @@ fn candidate(source: &str, key: &str, summary: &str) -> Candidate {
         priority_reasons: json!(["due soon"]),
         target_at: None,
         expires_at: None,
+        occurred_at: None,
+        metadata: json!({}),
     }
 }
 

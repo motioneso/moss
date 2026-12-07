@@ -130,8 +130,10 @@ pub struct Candidate {
     pub signal_type: String,
     pub priority_band: String,
     pub priority_reasons: Value,
+    pub occurred_at: Option<String>,
     pub target_at: Option<String>,
     pub expires_at: Option<String>,
+    pub metadata: Value,
 }
 
 /// What happened to a candidate.
@@ -200,7 +202,7 @@ pub async fn place(cx: &DataContext, c: &Candidate, now: &str) -> Result<Placeme
                     count(*) FILTER (WHERE source=$2
                                        AND COALESCE(deferred_until, created_at) >= $3::text::timestamptz - interval '1 hour')
                FROM app.proactive_cards
-              WHERE owner_user_id=$1
+              WHERE owner_user_id=$1 AND status='active'
                 AND COALESCE(deferred_until, created_at) >=
                     date_trunc('day', $3::text::timestamptz AT TIME ZONE $4) AT TIME ZONE $4",
             &[&actor, &c.source, &now, &zone],
@@ -236,14 +238,16 @@ pub async fn place(cx: &DataContext, c: &Candidate, now: &str) -> Result<Placeme
              INSERT INTO app.proactive_cards (
                owner_user_id, source, stable_key, source_ref_hash, title, summary, signal_type,
                priority_band, priority_reasons, target_at, expires_at, deferred_until,
-               first_seen_at, last_seen_at)
+               occurred_at, metadata_json, first_seen_at, last_seen_at)
              VALUES ($2,$3,$4,$5,$6,$7,$8,$9,$10,$14::text::timestamptz,$15::text::timestamptz,
-                     (SELECT until FROM release), $1::text::timestamptz, $1::text::timestamptz)
+                     (SELECT until FROM release), $16::text::timestamptz, $17,
+                     $1::text::timestamptz, $1::text::timestamptz)
              ON CONFLICT (owner_user_id, source, stable_key)
                WHERE status NOT IN ('dismissed','expired','suppressed')
              DO UPDATE SET source_ref_hash=excluded.source_ref_hash, title=excluded.title,
                summary=excluded.summary, priority_band=excluded.priority_band,
-               priority_reasons=excluded.priority_reasons, target_at=excluded.target_at,
+               priority_reasons=excluded.priority_reasons, occurred_at=excluded.occurred_at,
+               target_at=excluded.target_at,
                expires_at=excluded.expires_at, last_seen_at=excluded.last_seen_at, updated_at=now()
              RETURNING id, deferred_until IS NOT NULL AS deferred",
             &[
@@ -262,6 +266,8 @@ pub async fn place(cx: &DataContext, c: &Candidate, now: &str) -> Result<Placeme
                 &we,
                 &c.target_at,
                 &c.expires_at,
+                &c.occurred_at,
+                &c.metadata,
             ],
         )
         .await?;
