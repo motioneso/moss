@@ -88,6 +88,9 @@ class Feed:
         tmp.unlink(missing_ok=True)
         tmp.symlink_to(WORK / f'feed-{which}')
         os.replace(tmp, live)
+        # Each feed has its own throwaway key, so the trusted key and the saved state follow it.
+        (self.programs / 'upgrade-trust.txt').write_text((WORK / f'feed-{which}/public-key.txt').read_text())
+        (self.programs / 'update-seen.json').unlink(missing_ok=True)
 
     def start(self):
         handler = partial(SimpleHTTPRequestHandler, directory=str(WORK / 'live'))

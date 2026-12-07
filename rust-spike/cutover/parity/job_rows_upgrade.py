@@ -25,10 +25,14 @@ def _notices(ctx, version):
     return int(ctx['sql'](f"SELECT count(*) FROM app.notifications WHERE metadata->>'kind'='upgrade_available' AND metadata->>'version'='{version}'")[0])
 
 
+_LAST = {}
+
+
 def _finished(client, kind, before, deadline):
     try:
         return wait_job(client, kind, before, deadline=deadline)
     except AssertionError:
+        _LAST[kind] = [(r['state'], r.get('failureCode')) for r in job_runs(client, kind) if r['id'] not in before]
         return None
 
 
@@ -65,7 +69,7 @@ def _scenario(client, ctx):
 def job_upgrade_check(client, ctx):
     o = _scenario(client, ctx)
     if o['check'] is None:
-        return FAIL, 'the scheduled check never finished'
+        return FAIL, f'the scheduled check never finished; runs seen {_LAST.get(CHECK)}'
     return judge_run(o['check'], o['record'] == o['version'], f"stored version is {o['record']!r}, the feed offered {o['version']!r}")
 
 
