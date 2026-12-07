@@ -126,6 +126,7 @@ export const hostGates = [
   "proactive-server",
   "proactive-feedback",
   "proactive-settings",
+  "proactive-settings-server",
   "weather-preferences",
   "module-ai",
   "integrations",
