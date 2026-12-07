@@ -69,11 +69,12 @@ def _scenario(client, ctx):
     s, _ = client.call('GET', '/api/shell')
     assert s == 200, f'opening the app (which saves the scan schedule) returned HTTP {s}'
     before = {r['id'] for r in job_runs(client, KIND)}
-    advance_schedule(ctx, 'host:' + KIND)
     try:
+        advance_schedule(ctx, 'host:' + KIND)
         out['run'] = wait_job(client, KIND, before, deadline=120)
-    except AssertionError:
+    except AssertionError as e:
         out['run'] = None
+        out['schedule_error'] = str(e)
     out['runs'] = len({r['id'] for r in job_runs(client, KIND)} - before)
     out['schedules'] = int(sql(f"SELECT count(*) FROM moss_queue.schedules WHERE queue='{KIND}'")[0])
     out['scheduled_cards'] = len(_cards_for(client, token))
@@ -89,7 +90,7 @@ def _scenario(client, ctx):
 def job_proactive_scan(client, ctx):
     o = _scenario(client, ctx)
     if o['run'] is None:
-        return FAIL, 'the scheduled scan never finished'
+        return FAIL, (f"the scheduled scan never ran ({o.get('schedule_error')}); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)")
     parts = f"scheduled run {o['runs']} run(s), {o['scheduled_cards']} card(s); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)"
     ok = o['runs'] == 1 and o['schedules'] == 1 and o['scheduled_cards'] == 1 and o['refresh_cards'] >= 1
     return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')

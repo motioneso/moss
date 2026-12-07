@@ -33,7 +33,7 @@ def install_package(pkg):
     osr = Path('/etc/os-release').read_text()
     if re.search(r'^ID=("?)(ubuntu|debian)', osr, re.M):
         sh('sudo', 'apt-get', 'update')
-        sh('sudo', 'apt-get', 'install', '-y', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
+        sh('sudo', 'apt-get', 'install', '-y', '--reinstall', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
     else:
         sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', pkg)
 
@@ -48,7 +48,7 @@ def reset():
     sh('pkill', 'gnome-keyring-d', check=False)
     time.sleep(2)
     sh('rm', '-rf', FOLDER, HOME / '.local/share/keyrings', HOME / '.moss-parity-words',
-       HOME / '.moss-parity-account', HOME / 'results.json', HOME / 'backup-id')
+       HOME / '.moss-parity-account', HOME / 'results.json', HOME / 'backup-id', LIB)
 
 
 POLKIT_RULE = Path('/etc/polkit-1/rules.d/49-moss-test-vm.rules')
