@@ -2,7 +2,7 @@
 
 Both run on the machine that drives the test VM and reach the guest through reverse ssh tunnels, so
 nothing leaves the lab network. The feed is served over https under a certificate signed by a
-throwaway authority, for FEED_HOST. The guest server trusts that authority only because it was built
+throwaway authority, for FEED_HOST. The guest server trusts that authority, besides its normal roots, only because it was built
 with the proof-only `fixture-web` feature (see module-host/src/public_web.rs).
 """
 import http.server
