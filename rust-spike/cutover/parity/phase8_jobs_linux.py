@@ -71,12 +71,17 @@ def start_fixtures(vm, out, seal):
                                '-R', f'127.0.0.1:{proof_fixtures.FEED_PORT}:127.0.0.1:{feed.port}',
                                '-R', f'127.0.0.1:{proof_fixtures.CONTROL_PORT}:127.0.0.1:{control.port}', vm.host],
                               stdin=subprocess.DEVNULL)
-    end = time.monotonic() + 30
-    while vm.ssh(f'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/{proof_fixtures.CONTROL_PORT}"', check=False).returncode != 0:
-        assert tunnel.poll() is None and time.monotonic() < end, 'the fixture tunnel did not come up'
-        time.sleep(1)
-    r = vm.ssh(f'{GUEST}guest_jobs.py fixtures', check=False)
-    assert r.returncode == 0, f'fixture setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
+    try:
+        end = time.monotonic() + 30
+        while vm.ssh(f'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/{proof_fixtures.CONTROL_PORT}"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the fixture tunnel did not come up'
+            time.sleep(1)
+        r = vm.ssh(f'{GUEST}guest_jobs.py fixtures', check=False)
+        assert r.returncode == 0, f'fixture setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
+    except BaseException:
+        tunnel.terminate()
+        tunnel.wait(10)
+        raise
     return tunnel
 
 
@@ -134,6 +139,7 @@ def main():
         for t in (tunnel, fixtures):
             if t:
                 t.terminate()
+                t.wait(10)
     (out / 'run.txt').write_text(r.stdout + r.stderr)
     got = vm.ssh('cat ~/jobs.json', check=False)
     res = json.loads(got.stdout) if got.returncode == 0 else {}

@@ -24,6 +24,8 @@ from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
 from job_rows import advance_schedule, _owner_id
 
 HOME = Path.home()
+# Modules the fixture rows need installed first (they ship in the package but are not installed by default).
+FIXTURE_MODULES = {'meetings', 'news'}
 FEED_URL = 'https://feeds.proof.test/rss.xml'
 
 
@@ -65,6 +67,8 @@ def _plant_speech_route(ctx, fx):
     sealed = subprocess.run([str(HOME / 'p/seal-ai-credential')], input='proof-speech-key', text=True, capture_output=True,
                             env={'JARVIS_AI_SECRET_KEY': ai_key}, check=True).stdout.strip()
     owner, provider, model = _owner_id(ctx), core_uuid(), core_uuid()
+    ctx['sql']("DELETE FROM app.ai_configured_models WHERE display_name = 'Proof speech' RETURNING 1")
+    ctx['sql']("DELETE FROM app.ai_provider_configs WHERE display_name = 'Proof speech' RETURNING 1")
     ctx['sql'](f"INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential,purpose)"
                f" VALUES({_q(provider)},{_q(owner)},'openai-compatible','Proof speech',{_q('http://127.0.0.1:%d' % fx['speechPort'])},{_q(sealed)}::jsonb,'voice') RETURNING 1")
     ctx['sql'](f"INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities)"
@@ -76,19 +80,36 @@ def core_uuid():
     return str(uuid.uuid4())
 
 
-def _device(ctx):
-    owner = _owner_id(ctx)
-    return ctx['sql'](f"INSERT INTO app.companion_devices(user_id,credential_hash,display_name,platform,app_version,os_version,expires_at,absolute_expires_at)"
-                      f" VALUES({_q(owner)},{_q(secrets.token_hex(32))},'Proof ring phone','android','1','1',now()+interval '30 days',now()+interval '30 days') RETURNING id")[0]
+def _device(client):
+    """Pairs an Android phone through the product's own pairing routes (create, approve as the owner, redeem)."""
+    import base64
+    verifier = core_uuid()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+    s, attempt = client.call('POST', '/api/companion/pair', {'deviceName': 'Proof ring phone', 'platform': 'android', 'appVersion': '1',
+                                                             'osVersion': '14', 'verifierHash': challenge})
+    assert s == 200, f'pairing attempt returned HTTP {s}: {json.dumps(attempt)[:160]}'
+    code = attempt['approvalPath'].split('code=')[1]
+    s, _ = client.call('POST', '/api/companion/pair/decide', {'code': code, 'decision': 'approve'})
+    assert s == 200, f'approving the phone returned HTTP {s}'
+    s, issued = client.call('POST', '/api/companion/pair/redeem', {'attemptId': attempt['attemptId'], 'verifier': verifier})
+    assert s == 200 and issued.get('status') == 'issued', f'redeeming the phone returned HTTP {s}'
+    return issued['device']['id']
 
 
 def job_recording_import(client, ctx):
+    """Runs once per run. The capture row calls it too, to get a queued Meetings job to copy the envelope from."""
+    if 'import_result' not in ctx:
+        ctx['import_result'] = _recording_import(client, ctx)
+    return ctx['import_result']
+
+
+def _recording_import(client, ctx):
     fx, why = _fx(ctx)
     if not fx:
         return INCOMPLETE, why
     kind = 'meetings:meetings.recording-import'
     _plant_speech_route(ctx, fx)
-    device = _device(ctx)
+    device = _device(client)
     if ctx.get('negative') == 'stop-speech':
         _stop(ctx, 'speech')
     # 25 s of audio is two transcription windows of at most 20 s.
@@ -134,7 +155,8 @@ def _news_source(client, ctx):
     owner = _owner_id(ctx)
     # No model is set up, so a new site gets its policy verdict from a remembered one.
     ctx['sql'](f"INSERT INTO app.news_policy_verdicts(owner_user_id,canonical_domain,fingerprint,verdict,expires_at)"
-               f" VALUES({_q(owner)},'feeds.proof.test','host-ai-v1','approved',now()+interval '1 hour') RETURNING 1")
+               f" VALUES({_q(owner)},'feeds.proof.test','host-ai-v1','approved',now()+interval '1 hour')"
+               f" ON CONFLICT (owner_user_id, canonical_domain) DO UPDATE SET fingerprint = 'host-ai-v1', verdict = 'approved', expires_at = now()+interval '1 hour' RETURNING 1")
     s, shown = client.call('POST', '/api/m/news/sources/preview', {'input': FEED_URL})
     if s != 200 or shown.get('status') != 'ok':
         return None, f'previewing the local feed returned HTTP {s} {json.dumps(shown)[:160]}'
@@ -188,7 +210,7 @@ def job_news_revalidate(client, ctx):
 def job_capture_maintenance(client, ctx):
     """A grant whose end time has passed, with the job queued for it. The check must revoke it."""
     kind = 'meetings:meetings.capture-maintenance'
-    s, made = client.call('POST', '/api/m/meetings/records', {'title': 'capture proof ' + secrets.token_hex(3)})
+    s, made = client.call('POST', '/api/m/meetings/records', {'requestKey': core_uuid(), 'title': 'capture proof ' + secrets.token_hex(3)})
     if s not in (200, 201):
         return FAIL, f'making the meeting returned HTTP {s}: {json.dumps(made)[:160]}'
     meeting = (made.get('record') or made.get('meeting') or made)['id']
@@ -201,18 +223,26 @@ def job_capture_maintenance(client, ctx):
     ctx['sql'](f"INSERT INTO app.meeting_capture_grants(id,meeting_id,owner_user_id,device_id,device_name,verifier_hash,status,expires_at,state_json,capability_revision)"
                f" VALUES({_q(grant)},{_q(meeting)},{_q(owner)},{_q(device)},'Proof Mac',{_q(secrets.token_hex(32))},'approved',{ends},{_q(state)},1) RETURNING 1")
     before = {r['id'] for r in job_runs(client, kind)}
-    ctx['sql'](_enqueue(ctx, 'meetings.capture-maintenance', {'grant-id': grant, 'sequence': 0}) + ' RETURNING 1')
+    ctx['sql'](_enqueue(client, ctx, 'meetings', 'meetings.capture-maintenance', {'grant-id': grant, 'sequence': 0}) + ' RETURNING 1')
     run = wait_job(client, kind, before, deadline=120)
     got = ctx['sql'](f"SELECT status || '/' || coalesce((state_json::jsonb)->>'revocationReason','') FROM app.meeting_capture_grants WHERE id = {_q(grant)}")
     return judge_run(run, got == ['revoked/expired'], f'the grant reads {got}, wanted revoked/expired')
 
 
-def _enqueue(ctx, queue, params):
-    """An INSERT for one queue job. The retry columns are copied from a job the server queued itself."""
+def _enqueue(client, ctx, module, kind, params):
+    """An INSERT for one module queue job. Its envelope (module hash, retry columns) is copied from a job the
+    server queued itself, because the server refuses a job stamped with another version of the module."""
+    import hashlib as h
+    key = 'm-' + h.sha256(module.encode()).hexdigest()[:32]
+    like = _q(key + '.%')
+    if not ctx['sql'](f"SELECT 1 FROM moss_queue.jobs WHERE queue LIKE {like} LIMIT 1"):
+        job_recording_import(client, ctx)
+    queue = f'{key}.{kind}'
+    payload = (f"jsonb_set(payload, '{{params}}', {_q(json.dumps(params))}::jsonb) || jsonb_build_object('jobKind', {_q(queue)}::text)")
     return (f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
-            f" retry_delay_seconds, retry_backoff, lease_seconds) SELECT gen_random_uuid(), {_q(_owner_id(ctx))}, {_q(queue)}, gen_random_uuid(),"
-            f" {_q(json.dumps({'params': params}))}::jsonb, 'pending', now(), 0, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds"
-            f" FROM moss_queue.jobs LIMIT 1")
+            f" retry_delay_seconds, retry_backoff, lease_seconds) SELECT gen_random_uuid(), actor_user_id, {_q(queue)}, gen_random_uuid(),"
+            f" {payload}, 'pending', now(), 0, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds"
+            f" FROM moss_queue.jobs WHERE queue LIKE {like} ORDER BY run_at DESC LIMIT 1")
 
 
 core.JOB_ROWS.update({

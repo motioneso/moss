@@ -54,7 +54,7 @@ def rows(args):
                 client_.call = real_call
         core.JOB_ROWS['job:tasks:tasks-deferred-status'] = wrong
     open_admin()
-    missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES))
+    missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES | (job_rows_fixtures.FIXTURE_MODULES if args.fixtures else set())))
     out['installErrors'] = missing
     fx_file = Path.home() / 'fixtures.json'
     ctx = {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None,
@@ -143,7 +143,6 @@ def fixtures(args):
     data = json.loads(settings.read_text())
     data['ai_key'] = key_file.read_text().strip()
     settings.write_text(json.dumps(data))
-    launcher = Path.home() / '.local/lib/moss/versions/7.0.0/moss-launcher'
     env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
     units = [u for u in (Path.home() / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
     assert len(units) == 1, f'expected one Moss service unit, found {units}'
@@ -152,13 +151,13 @@ def fixtures(args):
     (drop / 'proof.conf').write_text('[Service]\nEnvironment=MOSS_PROOF_WEB_SITE=%s=127.0.0.1:%d\nEnvironment=MOSS_PROOF_WEB_CERT=%s\n'
                                       % (fx['feedHost'], fx['feedPort'], Path.home() / 'feed-cert.pem'))
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True, env=env)
-    (FOLDER / 'running.json').unlink(missing_ok=True)
-    subprocess.run([str(launcher), 'service-stop', str(FOLDER)], check=False, env=env)
-    subprocess.run([str(launcher), 'service-start', str(FOLDER)], check=True, env=env)
+    subprocess.run(['systemctl', '--user', 'reset-failed', units[0].name], check=False, env=env)
+    subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
     end = time.monotonic() + 240
     while not (FOLDER / 'running.json').is_file():
-        assert time.monotonic() < end, 'server never wrote running.json after the restart'
+        assert time.monotonic() < end, 'the server never wrote running.json after the restart'
         time.sleep(2)
+    client().wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=240)
     time.sleep(5)
     print('fixtures ready')
     return 0

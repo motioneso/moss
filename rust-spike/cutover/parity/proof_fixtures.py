@@ -57,15 +57,22 @@ class Speech:
 
 
 class Feed:
-    """An https site with robots.txt and one RSS feed, under a throwaway certificate."""
+    """An https site with robots.txt and one RSS feed, under a certificate signed by a throwaway authority."""
 
     def __init__(self, folder):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        self.cert, key = folder / 'feed-cert.pem', folder / 'feed-key.pem'
-        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
-                        '-keyout', str(key), '-out', str(self.cert), '-subj', f'/CN={FEED_HOST}',
-                        '-addext', f'subjectAltName=DNS:{FEED_HOST}'], check=True, capture_output=True)
+        # A throwaway authority and a site certificate it signs. The guest trusts only the authority.
+        self.cert, key = folder / 'feed-ca.pem', folder / 'feed-key.pem'
+        ca_key, leaf, csr, ext = folder / 'ca-key.pem', folder / 'feed-leaf.pem', folder / 'feed.csr', folder / 'feed.ext'
+        run = lambda *a: subprocess.run(a, check=True, capture_output=True)
+        run('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', str(ca_key), '-out', str(self.cert),
+            '-subj', '/CN=Moss proof authority', '-addext', 'basicConstraints=critical,CA:TRUE')
+        run('openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(key), '-out', str(csr), '-subj', f'/CN={FEED_HOST}')
+        ext.write_text(f'subjectAltName=DNS:{FEED_HOST}\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n')
+        run('openssl', 'x509', '-req', '-in', str(csr), '-CA', str(self.cert), '-CAkey', str(ca_key), '-CAcreateserial', '-days', '2',
+            '-out', str(leaf), '-extfile', str(ext))
+        self.leaf = leaf
         self.marker = 'feedstory-' + secrets.token_hex(4)
         self.up = True
         self.hits = 0
@@ -90,7 +97,7 @@ class Feed:
 
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(str(self.cert), str(key))
+        ctx.load_cert_chain(str(leaf), str(key))
         self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()

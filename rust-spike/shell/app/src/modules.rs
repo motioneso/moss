@@ -230,6 +230,9 @@ impl Intelligence for SplitIntelligence {
             None => self.generator.embedding_model(scope),
         }
     }
+    fn transcribe(&self, scope: &CallScope, request: &Request) -> Result<Value> {
+        self.generator.transcribe(scope, request)
+    }
     fn chat_capabilities(&self, scope: &CallScope) -> Result<Value> {
         self.generator.chat_capabilities(scope)
     }
