@@ -295,13 +295,13 @@
       "scope": "manifest",
       "disposition": "ported",
       "rust": ["meetings:meetings.recording-notice"],
-      "trigger": "event: a recording starts",
-      "plant": "one meeting with recording on",
-      "result": "a notice row for the meeting",
+      "trigger": "event: a model summary of a recording is filed with a doubtful speaker side",
+      "plant": "one imported recording whose summary answer has side confidence below the review limit",
+      "result": "one notice message in the owner's main chat",
       "fixture": "model",
       "buildPart": null,
       "e8": null,
-      "note": "Routed to part 6r, which builds the model fixture. The job is queued only after a model summary of a finished recording."
+      "note": "The job body is ported, but the packaged server wires no chat poster (NoMainChat), so every run fails with 'Chat awaits Main' and retries. A row needs a poster that writes the notice and its assistant message into the owner's main thread, like the old ModuleNoticeService.publish, and a model fixture answer for the recording reading."
     },
     "meetings:meetings.stop-summary": {
       "scope": "manifest",
@@ -628,7 +628,7 @@
       "fixture": "model",
       "buildPart": "6u08",
       "e8": null,
-      "note": null
+      "note": "Needs a Rust path that reads the owner's sources (tasks, calendar and so on) through the module gateway, checks mutes and the allowance, and publishes a chat message plus notification. None of that exists in Rust yet."
     },
     "chat.heartbeat-notify": {
       "scope": "host",
@@ -650,10 +650,10 @@
       "trigger": "schedule: every 5 minutes",
       "plant": "one owner with heartbeat due",
       "result": "a beat job queued for the owner",
-      "fixture": "model",
+      "fixture": "none",
       "buildPart": "6u10",
       "e8": null,
-      "note": null
+      "note": "The sweep itself never calls the model, but it queues chat.heartbeat-beat, so the beat port (6u08) has to exist first."
     },
     "chat.notify-reminder": {
       "scope": "host",
@@ -696,13 +696,13 @@
       "scope": "host",
       "disposition": "missing",
       "rust": [],
-      "trigger": "event: a scheduled read finishes",
-      "plant": "one finished scheduled read",
-      "result": "its next-run stamp moves",
+      "trigger": "event: a scheduled read attempt outlives its lease",
+      "plant": "one scheduled read stuck running past its lease",
+      "result": "the stuck read finishes as failed with the interruption text, a repeating read's next run moves, and one reminder notification row exists",
       "fixture": "none",
       "buildPart": "6u14",
       "e8": null,
-      "note": null
+      "note": "A watchdog, not a stamp mover. Build with 6u13, after 6u05 and 6u11, reusing the reminder lock and notification pieces of chat.deliver-reminder and chat.notify-reminder."
     },
     "chat.summarize-conversation": {
       "scope": "host",
@@ -726,7 +726,7 @@
       "fixture": "model",
       "buildPart": "6u16",
       "e8": null,
-      "note": null
+      "note": "The old job hands the transcript to the live chat session manager. Rust has no chat turn runner yet, so there is nothing for the job to call."
     },
     "diagnostics.log_purge": {
       "scope": "host",
