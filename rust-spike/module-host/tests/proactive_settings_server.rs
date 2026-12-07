@@ -278,7 +278,7 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         Some(&bob_cookie),
         Method::PATCH,
         settings,
-        Some(json!({"sources":{"tasks":{"enabled":true}},"quietHours":{"startLocalTime":"01:00"}})),
+        Some(json!({"enabled":true,"sources":{"tasks":{"enabled":true}},"quietHours":{"startLocalTime":"01:00"}})),
     );
     assert_eq!(status, 200);
     assert_eq!(schedules(bob), 1);
