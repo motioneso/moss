@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import parity_core as core  # noqa: E402
 import job_rows  # noqa: E402,F401  registers the job rows
+import job_rows_fixtures  # noqa: E402,F401  registers the rows that need a local stand-in
 from guest_setup_writes import ACCOUNT, client, owner  # noqa: E402
 
 
@@ -55,7 +56,10 @@ def rows(args):
     open_admin()
     missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES))
     out['installErrors'] = missing
-    core.run_jobs(checklist, c, {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None})
+    fx_file = Path.home() / 'fixtures.json'
+    ctx = {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None,
+           'fx': json.loads(fx_file.read_text()) if fx_file.is_file() and args.fixtures else None, 'negative': args.negative}
+    core.run_jobs(checklist, c, ctx)
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]
     out['isolation'] = isolation(c, args.negative == 'guard-removed')
     Path(args.out).write_text(json.dumps(out, indent=1))
@@ -122,6 +126,44 @@ def isolation(c, guard_removed=False):
         psql(f"DELETE FROM moss_queue.jobs WHERE id='{planted}'")
 
 
+def fixtures(args):
+    """Test VM only. Points the server at the host stand-ins: gives it an AI key (so a speech provider can be
+    planted) and the proof-only web site variables, then restarts it. Safe to run twice."""
+    import os
+    import subprocess
+    import time
+    from guest_setup_writes import FOLDER
+    fx = json.loads((Path.home() / 'fixtures.json').read_text())
+    key_file = Path.home() / '.moss-proof-ai-key'
+    if not key_file.is_file():
+        old = os.umask(0o077)
+        key_file.write_text(secrets.token_hex(24) + '\n')
+        os.umask(old)
+    settings = FOLDER / 'modules.json'
+    data = json.loads(settings.read_text())
+    data['ai_key'] = key_file.read_text().strip()
+    settings.write_text(json.dumps(data))
+    launcher = Path.home() / '.local/lib/moss/versions/7.0.0/moss-launcher'
+    env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+    units = [u for u in (Path.home() / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
+    assert len(units) == 1, f'expected one Moss service unit, found {units}'
+    drop = units[0].parent / (units[0].name + '.d')
+    drop.mkdir(exist_ok=True)
+    (drop / 'proof.conf').write_text('[Service]\nEnvironment=MOSS_PROOF_WEB_SITE=%s=127.0.0.1:%d\nEnvironment=MOSS_PROOF_WEB_CERT=%s\n'
+                                      % (fx['feedHost'], fx['feedPort'], Path.home() / 'feed-cert.pem'))
+    subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True, env=env)
+    (FOLDER / 'running.json').unlink(missing_ok=True)
+    subprocess.run([str(launcher), 'service-stop', str(FOLDER)], check=False, env=env)
+    subprocess.run([str(launcher), 'service-start', str(FOLDER)], check=True, env=env)
+    end = time.monotonic() + 240
+    while not (FOLDER / 'running.json').is_file():
+        assert time.monotonic() < end, 'server never wrote running.json after the restart'
+        time.sleep(2)
+    time.sleep(5)
+    print('fixtures ready')
+    return 0
+
+
 def client_ca():
     return client_folder() / 'tls/certificate.pem'
 
@@ -137,7 +179,9 @@ if __name__ == '__main__':
     sub.add_parser('owner')
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
-    p.add_argument('--negative', choices=('wrong-task', 'guard-removed'))
+    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant'))
     p.add_argument('--mail', action='store_true')
+    p.add_argument('--fixtures', action='store_true')
+    sub.add_parser('fixtures')
     a = ap.parse_args()
-    sys.exit({'owner': owner, 'rows': rows}[a.cmd](a))
+    sys.exit({'owner': owner, 'rows': rows, 'fixtures': fixtures}[a.cmd](a))

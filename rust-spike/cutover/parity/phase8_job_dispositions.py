@@ -28,7 +28,9 @@ CLASS = 'rust-spike/backup/data/phase8-classification.json'
 FIXTURE = {'none-needed': 'none', 'planned-model-fixture': 'model', 'planned-test-peer': 'push',
            'standin': 'standin', 'uncovered': 'uncovered'}
 # The old classification filed these under no outside service. The plan appendix moves them.
-OVERRIDES = {'chat.scheduled-read': 'model', 'notifications.push.summary': 'push', 'memory:memory.vault-ingest-sweep': 'model'}
+OVERRIDES = {'chat.scheduled-read': 'model', 'notifications.push.summary': 'push', 'memory:memory.vault-ingest-sweep': 'model',
+             'meetings:meetings.capture-maintenance': 'standin', 'meetings:meetings.recording-import': 'standin',
+             'meetings:meetings.recording-notice': 'model', 'news:news-refresh': 'standin', 'news:news-revalidate': 'standin'}
 QUEUE_CONST = re.compile(r'export const (\w+_QUEUE)\b[^=]*=\s*(?:\{\s*name:\s*)?["\']([^"\']+)["\']')
 SKIP = ('node_modules', '/dist/', '.test.', '.d.ts')
 
