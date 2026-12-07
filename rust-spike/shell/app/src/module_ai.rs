@@ -298,6 +298,26 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         }
     }
 
+    async fn embed_query(
+        &self,
+        actor: Uuid,
+        text: &str,
+    ) -> Result<moss_host_jobs::model_jobs::Embedded, Error> {
+        let done = moss_module_host::ai::embed_query_text(
+            &self.embeddings,
+            Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            text,
+            std::time::Duration::from_secs(20),
+        )
+        .await
+        .map_err(|_| Error::Unavailable)?;
+        Ok(moss_host_jobs::model_jobs::Embedded {
+            vector: done.vector,
+            model: done.model,
+            version: done.version,
+        })
+    }
+
     async fn embed_document(
         &self,
         actor: Uuid,

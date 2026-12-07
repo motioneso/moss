@@ -61,6 +61,10 @@ pub trait ChatStore: Send + Sync {
     /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
     /// does not fit is refused and a summary run is requested.
     fn replay(&self, thread: Uuid) -> Result<Replay, String>;
+    /// For a long-running agent session. The replay to start a fresh session from, when a summary
+    /// is accepted and the replay fits. Otherwise a summary run is requested and `None` is
+    /// returned, so the healthy session keeps serving.
+    fn rollover(&self, thread: Uuid) -> Result<Option<String>, String>;
 
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String>;
     fn open_side_chat(&self) -> Result<View, String>;
@@ -136,6 +140,36 @@ impl Pg {
             return chat_replay::NEEDS_SUMMARY_MODEL;
         }
         if self.queue_summary(&due) { chat_replay::TOO_LONG_TO_RESUME } else { chat_replay::COULD_NOT_CONDENSE }
+    }
+
+    /// The memory block a fresh agent session starts with: saved facts and passages recalled from
+    /// past conversations, when the owner allows them. Empty when there is nothing to recall. A
+    /// question vector that cannot be made, or a search that fails, leaves out the passages only.
+    fn memory_seed(&self) -> Result<String, String> {
+        let (recall, facts_on) = self.run(|db| Box::pin(store::memory_settings(db)))?;
+        if !recall {
+            return Ok(String::new());
+        }
+        let facts = if facts_on { self.run(|db| Box::pin(store::active_facts(db)))? } else { Vec::new() };
+        let actor = self.access.actor_user_id();
+        let vector = self
+            .summaries
+            .and_then(|s| s.model.get())
+            .map(|model| self.block(model.embed_query(actor, "past conversations")));
+        let passages = match vector {
+            Some(Ok(done)) => {
+                let literal = format!("[{}]", done.vector.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
+                match self.run(move |db| Box::pin(async move { store::recall_candidates(db, &literal).await })) {
+                    Ok(found) => store::rank_candidates(found),
+                    Err(_) => {
+                        eprintln!("moss-server: could not search past conversations for the memory block");
+                        Vec::new()
+                    }
+                }
+            }
+            _ => Vec::new(),
+        };
+        Ok(chat_replay::memory_seed(&passages, &facts))
     }
 
     /// Runs one short transaction. Safe from a plain thread and from a runtime worker.
@@ -221,20 +255,58 @@ impl ChatStore for Pg {
         Ok(())
     }
 
+    fn rollover(&self, thread: Uuid) -> Result<Option<String>, String> {
+        let measured = self.run(move |db| Box::pin(async move {
+            let Some(state) = store::summary_state(db, thread).await? else { return Ok(None) };
+            let (summary, uncovered) = state.split();
+            let accepted = summary.is_some();
+            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+            // A fresh launch's memory seed may use its whole budget, so check the worst case.
+            let fits = accepted && chat_replay::fits(chat_replay::SEED_BUDGET_TOKENS, summary_tokens, replay_tokens);
+            Ok(Some((fits, due_of(thread, &state))))
+        }))?;
+        let Some((fits, due)) = measured else { return Ok(None) };
+        if !fits {
+            if let Some(due) = due {
+                let can = match self.summaries.and_then(|s| s.model.get()) {
+                    Some(model) => self.block(model.can_summarize(self.access.actor_user_id())),
+                    None => false,
+                };
+                if can && !self.queue_summary(&due) {
+                    eprintln!("moss-server: could not queue a chat summary");
+                }
+            }
+            return Ok(None);
+        }
+        Ok(match self.replay(thread)? {
+            Replay::Block(block) => Some(block),
+            _ => None,
+        })
+    }
+
     fn replay(&self, thread: Uuid) -> Result<Replay, String> {
         enum Read {
             Block(Option<String>),
             TooLong(Option<SummaryDue>),
         }
+        // Recalled memory comes first, as in the old launch. A database error stops the launch.
+        let seed = self.memory_seed()?;
+        let seed_tokens = chat_replay::estimate_tokens(&seed);
         let read = self.run(move |db| Box::pin(async move {
+            // No turn of this conversation is running, so a question without a reply is a turn
+            // an earlier run left unfinished. It replays as the question plus the interrupted note.
+            if store::repair_interrupted(db, thread).await? > 0 {
+                eprintln!("moss-server: stored interrupted-reply notes for unfinished turns");
+            }
             let Some(state) = store::summary_state(db, thread).await? else { return Ok(Read::Block(None)) };
             let (summary, uncovered) = state.split();
             let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
             let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
-            if !chat_replay::fits(summary_tokens, replay_tokens) {
+            if !chat_replay::fits(seed_tokens, summary_tokens, replay_tokens) {
                 return Ok(Read::TooLong(due_of(thread, &state)));
             }
-            Ok(Read::Block(chat_replay::handover(summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
+            Ok(Read::Block(chat_replay::handover(&seed, summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
         }))?;
         Ok(match read {
             Read::Block(Some(block)) => Replay::Block(block),
@@ -303,6 +375,9 @@ impl ChatStore for Memory {
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
         Ok(Replay::Nothing)
+    }
+    fn rollover(&self, _: Uuid) -> Result<Option<String>, String> {
+        Ok(None)
     }
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
         Ok(Vec::new())

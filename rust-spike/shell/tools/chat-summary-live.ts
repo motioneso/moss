@@ -2,8 +2,8 @@
  * Live proof for summarising older chat turns on replay. Real moss-server, real sign-in, real
  * database and job queue, a stand-in agent behind the real runner, and a stand-in model
  * endpoint configured as the install's AI provider. No request interception or rewriting.
- * CHAT_SUMMARY_CONTROL=off starts the server without module settings, so there is no job
- * queue and no summarising model.
+ * CHAT_SUMMARY_CONTROL=off runs the same setup (job queue, provider, model) but the model is not
+ * marked as able to summarise, so the replay must be refused for that reason.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -169,7 +169,7 @@ try {
     .id as string;
   await stop();
 
-  if (!off) {
+  {
     // The job queue tables, then the install's AI provider and a summarising model.
     await db.query(
       readFileSync(join(process.cwd(), "rust-spike/platform/jobs/sql/0001_queue.sql"), "utf8")
@@ -183,7 +183,7 @@ try {
       [provider, owner, `http://127.0.0.1:${modelPort}`, JSON.stringify(sealed)]
     );
     await db.query(
-      "INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities,tier) VALUES(gen_random_uuid(),$1,$2,'stand-in-model','Stand-in model',ARRAY['chat','json','summarization'],'economy')",
+      `INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities,tier) VALUES(gen_random_uuid(),$1,$2,'stand-in-model','Stand-in model',${off ? "ARRAY['chat','json']" : "ARRAY['chat','json','summarization']"},'economy')`,
       [provider, owner]
     );
     mkdirSync(join(root, "data"), { recursive: true, mode: 0o700 });
@@ -351,6 +351,7 @@ try {
     await shot(again, "refused-after-restart");
     await delay(1500);
     assert.equal(await messageCount(), before, "a refused question is not saved");
+    await expect(again.getByText(question, { exact: false })).toHaveCount(0);
     await expect(again.getByText(/Stand-in reply 13/)).toHaveCount(0);
     note(
       "CONTROL OBSERVED FAILING: with summarising off the long chat cannot be handed to the agent after a restart; the person is told so, the agent receives nothing, and the question is not saved"

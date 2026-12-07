@@ -166,15 +166,16 @@ pub fn ChatDrawer(
         drafts::save(&owner.get_value(), "");
         send_error.set(None);
         waiting.set(true);
+        let local_id = format!("local-{}", messages.with_untracked(|m| m.len()));
         messages.update(|m| {
             m.push(ChatMessage {
-                id: format!("local-{}", m.len()),
+                id: local_id.clone(),
                 role: ChatRole::User,
                 text: text.clone(),
             })
         });
         spawn_local(async move {
-            match api::send_message(text).await {
+            match api::send_message(text.clone()).await {
                 Ok(t) => {
                     messages.set(t.messages.clone());
                     waiting.set(t.running);
@@ -185,6 +186,12 @@ pub fn ChatDrawer(
                     }
                 }
                 Err(e) => {
+                    // A refused or busy question was never saved, so its bubble goes away and
+                    // the text returns to the box.
+                    if e == "busy" || e.starts_with("refused:") {
+                        messages.update(|m| m.retain(|x| x.id != local_id));
+                        draft.set(text);
+                    }
                     send_error.set(Some(if e == "busy" {
                         "Moss is still working on your last message.".into()
                     } else if let Some(why) = e.strip_prefix("refused:") {

@@ -324,7 +324,16 @@ pub struct CoverageTurn {
     pub body: String,
 }
 
+/// Stands in for the text of a meeting-chat turn wherever saved history is handed on.
+pub const WITHHELD: &str = "[withheld]";
+
 impl CoverageTurn {
+    /// A turn as read from storage. A meeting-chat turn keeps its place in the order and its
+    /// token cost but its text never leaves the store.
+    pub fn stored(id: Uuid, user: bool, body: String, meeting: bool) -> Self {
+        Self { id, user, body: if meeting { WITHHELD.to_owned() } else { body } }
+    }
+
     /// Rough size the old app uses: one token per four characters of `role: body`.
     pub fn tokens(&self) -> usize {
         let role = if self.user { "user" } else { "assistant" };
@@ -355,6 +364,40 @@ impl SummaryState {
     }
 }
 
+/// Stores the interrupted-reply note for every saved question that never got a reply, as the old
+/// app does for turns an earlier run left unfinished. The note sits right after its question
+/// unless a summary already covers that spot, and then it is stamped with the present time.
+/// Call it only when no turn of this conversation is running. Returns how many were stored.
+pub async fn repair_interrupted(db: &Client, thread: Uuid) -> Result<usize, Error> {
+    let rows = db
+        .query(
+            "SELECT m.tool_metadata->>'turnId', m.created_at,
+                    coalesce(m.created_at <= (SELECT f.created_at FROM app.chat_messages f WHERE f.id = t.summary_covered_through_message_id), false)
+               FROM app.chat_messages m
+               JOIN app.chat_threads t ON t.id = m.thread_id
+              WHERE m.thread_id = $1 AND m.owner_user_id = app.current_actor_user_id() AND NOT t.incognito
+                AND m.role = 'user' AND m.status = 'stored' AND m.tool_metadata->>'turnId' IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM app.chat_messages a
+                                 WHERE a.thread_id = m.thread_id AND a.role = 'assistant'
+                                   AND a.tool_metadata->>'turnId' = m.tool_metadata->>'turnId')
+              ORDER BY m.created_at, m.id",
+            &[&thread],
+        )
+        .await?;
+    for r in &rows {
+        let turn: String = r.get(0);
+        let covered: bool = r.get(2);
+        let at: DateTime<Utc> = r.get(1);
+        let tools = serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true});
+        insert_message(db, &NewMessage {
+            id: Uuid::new_v4(), thread, role: Role::Assistant, status: Status::Error,
+            body: INTERRUPTED_REPLY_TEXT, origin: None, tool_metadata: Some(&tools),
+            created_at: if covered { None } else { Some(at) },
+        }).await?;
+    }
+    Ok(rows.len())
+}
+
 /// The summary state of one of the owner's drawer threads. `None` when the thread is not the
 /// owner's or is private. The turn set and order match the summary job's, so a frontier the job
 /// saved is always found here.
@@ -371,7 +414,7 @@ pub async fn summary_state(db: &Client, thread: Uuid) -> Result<Option<SummarySt
     };
     let rows = db
         .query(
-            "SELECT id, role::text, body FROM app.chat_messages
+            "SELECT id, role::text, body, tool_metadata ? 'meetingChatV1' FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id() AND role IN ('user','assistant')
                 AND (status = 'stored'
                      OR (role = 'assistant' AND status = 'error' AND tool_metadata->'interruptedTurn' = 'true'::jsonb))
@@ -386,8 +429,84 @@ pub async fn summary_state(db: &Client, thread: Uuid) -> Result<Option<SummarySt
         summary: head.get(0),
         frontier: head.get(1),
         revision: head.get(2),
-        turns: rows.iter().map(|r| CoverageTurn { id: r.get(0), user: r.get::<_, String>(1) == "user", body: r.get(2) }).collect(),
+        turns: rows.iter().map(|r| CoverageTurn::stored(r.get(0), r.get::<_, String>(1) == "user", r.get(2), r.get(3))).collect(),
     }))
+}
+
+/// Whether the owner lets chats recall past conversations and saved facts. Both default on.
+pub async fn memory_settings(db: &Client) -> Result<(bool, bool), Error> {
+    let row = db
+        .query_opt(
+            "SELECT recall_enabled, facts_enabled FROM app.chat_user_memory_settings WHERE user_id = app.current_actor_user_id()",
+            &[],
+        )
+        .await?;
+    Ok(row.map_or((true, true), |r| (r.get(0), r.get(1))))
+}
+
+/// One recalled passage from a past conversation, before ranking.
+pub struct Candidate {
+    pub text: String,
+    pub date: String,
+    pub similarity: f64,
+    pub days_ago: f64,
+}
+
+/// The owner's closest past-conversation passages for a question vector.
+pub async fn recall_candidates(db: &Client, vector: &str) -> Result<Vec<Candidate>, Error> {
+    let rows = db
+        .query(
+            "WITH zone AS (SELECT coalesce((SELECT p.value_json->>'timezone' FROM app.preferences p WHERE p.key='locale' AND jsonb_typeof(p.value_json->'timezone')='string' AND EXISTS(SELECT 1 FROM pg_timezone_names WHERE lower(name)=lower(p.value_json->>'timezone') AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%')), 'America/Los_Angeles') AS tz)
+             SELECT c.text, 1 - (c.embedding <=> $1::text::vector),
+                    to_char(coalesce(t.last_active_at, t.updated_at) AT TIME ZONE zone.tz, 'YYYY-MM-DD'),
+                    extract(epoch FROM now() - coalesce(t.last_active_at, t.updated_at))::float8 / 86400
+               FROM app.memory_chunks c
+               CROSS JOIN zone
+               LEFT JOIN app.chat_threads t ON t.id::text = c.source_path AND t.owner_user_id = app.current_actor_user_id()
+              WHERE c.embedding IS NOT NULL AND c.owner_user_id = app.current_actor_user_id() AND c.source_kind = 'chat'
+              ORDER BY c.embedding <=> $1::text::vector
+              LIMIT 20",
+            &[&vector],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Candidate {
+            text: r.get(0),
+            similarity: r.get(1),
+            date: r.get::<_, Option<String>>(2).unwrap_or_else(|| "unknown".to_owned()),
+            days_ago: r.get::<_, Option<f64>>(3).unwrap_or(365.0),
+        })
+        .collect())
+}
+
+/// The best passages as the old app picks them: 60% similarity plus 25% recency (halving about
+/// every 14 days), the top seven, and no more than 4,000 characters in all. Returns date and text.
+pub fn rank_candidates(mut candidates: Vec<Candidate>) -> Vec<(String, String)> {
+    let score = |c: &Candidate| 0.6 * c.similarity + 0.25 * (-0.05 * c.days_ago).exp();
+    candidates.sort_by(|a, b| score(b).total_cmp(&score(a)));
+    let mut kept = Vec::new();
+    let mut chars = 0usize;
+    for c in candidates.into_iter().take(7) {
+        let len = c.text.encode_utf16().count();
+        if chars + len > 4000 {
+            break;
+        }
+        chars += len;
+        kept.push((c.date, c.text));
+    }
+    kept
+}
+
+/// What the owner has asked Moss to remember, most important first.
+pub async fn active_facts(db: &Client) -> Result<Vec<String>, Error> {
+    let rows = db
+        .query(
+            "SELECT content FROM app.chat_memory_facts WHERE owner_user_id = app.current_actor_user_id() AND status = 'active' ORDER BY importance DESC, created_at DESC",
+            &[],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
 /// Names a conversation after its first question, as the old app does: the first sentence,
@@ -451,6 +570,25 @@ mod summary_tests {
         let mut gone = state(Some("x"), Some(2), 1, 6);
         gone.frontier = Some(Uuid::from_u128(999));
         assert_eq!(gone.split().1.len(), 6);
+    }
+
+    #[test]
+    fn a_meeting_chat_turn_never_hands_over_its_text() {
+        let t = CoverageTurn::stored(Uuid::nil(), true, "what Dana said in the board meeting".into(), true);
+        assert_eq!(t.body, WITHHELD);
+        let plain = CoverageTurn::stored(Uuid::nil(), true, "hello".into(), false);
+        assert_eq!(plain.body, "hello");
+    }
+
+    #[test]
+    fn recalled_passages_rank_by_similarity_and_recency_within_the_old_limits() {
+        let c = |t: &str, sim: f64, days: f64| Candidate { text: t.into(), date: "d".into(), similarity: sim, days_ago: days };
+        let ranked = rank_candidates(vec![c("old close", 0.9, 400.0), c("new close", 0.9, 0.0), c("new far", 0.2, 0.0)]);
+        assert_eq!(ranked.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["new close", "old close", "new far"]);
+        let many: Vec<Candidate> = (0..12).map(|i| c(&format!("p{i}"), 0.5, i as f64)).collect();
+        assert_eq!(rank_candidates(many).len(), 7);
+        let big = vec![c(&"a".repeat(3000), 0.9, 0.0), c(&"b".repeat(1500), 0.8, 0.0), c("c", 0.7, 0.0)];
+        assert_eq!(rank_candidates(big).len(), 1);
     }
 
     #[test]

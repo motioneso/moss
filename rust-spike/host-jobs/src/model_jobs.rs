@@ -46,12 +46,16 @@ pub trait ModelPort: Send + Sync {
     }
     /// One document vector from the account's embedding source.
     async fn embed_document(&self, actor: Uuid, text: &str) -> Result<Embedded, Error>;
+    /// One search-question vector from the account's embedding source.
+    async fn embed_query(&self, _actor: Uuid, _text: &str) -> Result<Embedded, Error> {
+        Err(Error::Unavailable)
+    }
 }
 
 /// Upper bound on a summary, in the old app's rough token count (one token per four characters).
 const SUMMARY_TOKEN_CAP: usize = 1000;
 const PROMPT_MAX_BYTES: usize = 65_536;
-const WITHHELD: &str = "[withheld]";
+const WITHHELD: &str = moss_chat_store::WITHHELD;
 
 /// Text a stored turn must never carry into a prompt or a memory. Postgres evaluates it, so
 /// the pattern lives in one place and needs no regex crate here.

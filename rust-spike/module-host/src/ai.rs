@@ -314,9 +314,29 @@ pub async fn embed_document<E: EmbeddingStore>(
     text: &str,
     wait: std::time::Duration,
 ) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Document).await
+}
+
+/// Embeds one search question for a background job, through the account's configured source.
+pub async fn embed_query_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Query).await
+}
+
+async fn embed_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+    kind: EmbeddingKind,
+) -> Result<EmbeddedDocument> {
     ensure!(!text.is_empty(), "Embedding text required");
     tokio::time::timeout(wait, async {
-        let input = format!("{}{text}", EmbeddingKind::Document.prefix());
+        let input = format!("{}{text}", kind.prefix());
         if let Some(device) = embeddings.on_device(actor.clone()).await? {
             let vector = tokio::task::spawn_blocking(move || {
                 device.embed(&input, wait).map_err(|e| anyhow::anyhow!(e))

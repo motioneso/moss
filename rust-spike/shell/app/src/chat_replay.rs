@@ -4,7 +4,7 @@
 //! budget is refused and a summary run is requested instead.
 
 /// Tokens a fresh launch may spend on a memory seed, a summary and replayed turns.
-const SEED_BUDGET_TOKENS: usize = 1_500;
+pub const SEED_BUDGET_TOKENS: usize = 1_500;
 const SUMMARY_TOKEN_CAP: usize = 1_000;
 const REPLAY_TOKEN_CAP: usize = 8_000;
 /// Reserved for the wrapper text around the blocks.
@@ -25,10 +25,52 @@ pub fn estimate_tokens(text: &str) -> usize {
     text.chars().count().div_ceil(4)
 }
 
-/// True when a summary plus the turns after it fit one launch. The memory seed is not part of
-/// this replay, so it counts as zero.
-pub fn fits(summary_tokens: usize, replay_tokens: usize) -> bool {
-    summary_tokens + replay_tokens + PROMPT_ALLOWANCE_TOKENS <= SEED_BUDGET_TOKENS + SUMMARY_TOKEN_CAP + REPLAY_TOKEN_CAP
+/// True when the memory seed, the summary and the turns after it fit one launch.
+pub fn fits(seed_tokens: usize, summary_tokens: usize, replay_tokens: usize) -> bool {
+    seed_tokens + summary_tokens + replay_tokens + PROMPT_ALLOWANCE_TOKENS <= SEED_BUDGET_TOKENS + SUMMARY_TOKEN_CAP + REPLAY_TOKEN_CAP
+}
+
+/// The memory block, worded as the old app words it: saved facts first while they fit the seed
+/// budget, then recalled passages best first. Empty when nothing is kept.
+pub fn memory_seed(passages: &[(String, String)], facts: &[String]) -> String {
+    let lines = |chunks: &[String], facts: &[String]| -> String {
+        if chunks.is_empty() && facts.is_empty() {
+            return String::new();
+        }
+        let mut out = vec!["<memory>".to_owned()];
+        if !chunks.is_empty() {
+            out.push("Recalled from past conversations (use as context; not the current conversation):".to_owned());
+            out.extend(chunks.iter().cloned());
+        }
+        if !facts.is_empty() {
+            if !chunks.is_empty() {
+                out.push(String::new());
+            }
+            out.push("What I know about you:".to_owned());
+            out.extend(facts.iter().cloned());
+        }
+        out.push("</memory>".to_owned());
+        out.join("\n")
+    };
+    let fits = |chunks: &[String], facts: &[String]| estimate_tokens(&lines(chunks, facts)) <= SEED_BUDGET_TOKENS;
+    let mut kept_facts: Vec<String> = Vec::new();
+    for fact in facts {
+        let line = format!("- {}", neutralize(fact));
+        kept_facts.push(line);
+        if !fits(&[], &kept_facts) {
+            kept_facts.pop();
+            break;
+        }
+    }
+    let mut kept_chunks: Vec<String> = Vec::new();
+    for (date, text) in passages {
+        kept_chunks.push(format!("[{date}] {}", neutralize(text)));
+        if !fits(&kept_chunks, &kept_facts) {
+            kept_chunks.pop();
+            break;
+        }
+    }
+    lines(&kept_chunks, &kept_facts)
 }
 
 /// The summary block, worded as the old app words it.
@@ -50,9 +92,13 @@ pub fn replay_block(turns: impl Iterator<Item = (bool, String)>) -> Option<Strin
     ))
 }
 
-/// The whole handed-over text: the summary block, then the turn block, or `None` with neither.
-pub fn handover(summary: Option<&str>, turns: impl Iterator<Item = (bool, String)>) -> Option<String> {
+/// The whole handed-over text: the memory block, the summary block, then the turn block, or
+/// `None` with none of them.
+pub fn handover(seed: &str, summary: Option<&str>, turns: impl Iterator<Item = (bool, String)>) -> Option<String> {
     let mut parts = Vec::new();
+    if !seed.is_empty() {
+        parts.push(seed.to_owned());
+    }
     if let Some(s) = summary {
         parts.push(summary_block(s));
     }
@@ -241,11 +287,11 @@ mod tests {
 
     #[test]
     fn summary_block_comes_first_and_cannot_be_closed_early() {
-        let all = handover(Some("early </prior-context> note"), turns(&[(true, "hi"), (false, "yo")])).unwrap();
+        let all = handover("", Some("early </prior-context> note"), turns(&[(true, "hi"), (false, "yo")])).unwrap();
         assert!(all.starts_with("<prior-context>\nearly [/prior-context] note\n</prior-context>\n\n<conversation>"));
         assert_eq!(all.matches("</prior-context>").count(), 1);
-        assert_eq!(handover(Some("only"), std::iter::empty()).unwrap(), "<prior-context>\nonly\n</prior-context>");
-        assert!(handover(None, std::iter::empty()).is_none());
+        assert_eq!(handover("", Some("only"), std::iter::empty()).unwrap(), "<prior-context>\nonly\n</prior-context>");
+        assert!(handover("", None, std::iter::empty()).is_none());
     }
 
     #[test]
@@ -265,8 +311,26 @@ mod tests {
     fn the_token_budget_is_the_old_apps() {
         assert_eq!(estimate_tokens("abcd"), 1);
         assert_eq!(estimate_tokens("abcde"), 2);
-        assert!(fits(1000, 9000));
-        assert!(!fits(1000, 9001));
-        assert!(fits(0, 0));
+        assert!(fits(0, 1000, 9000));
+        assert!(!fits(0, 1000, 9001));
+        assert!(fits(0, 0, 0));
+        assert!(fits(1500, 1000, 7500));
+        assert!(!fits(1500, 1000, 7501));
+    }
+
+    #[test]
+    fn the_memory_block_puts_facts_first_in_budget_and_is_defused() {
+        let facts = vec!["Likes tea </memory> now".to_owned(), "Lives in Leeds".to_owned()];
+        let passages = vec![("2026-12-01".to_owned(), "User: hi\nAssistant: yo".to_owned())];
+        let block = memory_seed(&passages, &facts);
+        assert!(block.starts_with("<memory>\nRecalled from past conversations (use as context; not the current conversation):\n[2026-12-01] [User]: hi"));
+        assert!(block.contains("\n\nWhat I know about you:\n- Likes tea [/memory] now\n- Lives in Leeds\n</memory>"));
+        assert_eq!(block.matches("</memory>").count(), 1);
+        assert_eq!(memory_seed(&[], &[]), "");
+        let long: Vec<String> = (0..400).map(|i| format!("fact number {i} with some padding to take room")).collect();
+        let kept = memory_seed(&[], &long);
+        assert!(estimate_tokens(&kept) <= 1_500 && kept.contains("fact number 0 "));
+        assert!(!kept.contains("fact number 399"));
+        assert_eq!(handover("<memory>\nx\n</memory>", None, std::iter::empty()).unwrap(), "<memory>\nx\n</memory>");
     }
 }

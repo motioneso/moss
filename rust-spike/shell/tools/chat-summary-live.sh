@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Live proof for summarising older chat turns. Run through scripts/run-gate.sh. Needs a built
 # dist (rust-spike/shell/build.sh) in CHAT_SAVED_DIST and a task-owned CARGO_TARGET_DIR.
-# CHAT_SUMMARY_CONTROL=off runs the control with summarising off.
+# CHAT_SUMMARY_CONTROL=off runs the control with the model unable to summarise.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 [[ "${JARVIS_GATE_RUN:-}" == 1 ]] || { echo 'Use scripts/run-gate.sh' >&2; exit 4; }
