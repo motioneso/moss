@@ -183,3 +183,19 @@ fn control_the_owner_filter_alone_keeps_messages_private() {
         assert_eq!(outcome.1, 1, "control: without the filter the message leaks, so the filter is what hid it");
     });
 }
+
+/// Posts a reminder and a recording notice into one signed-in person's Main, the way the jobs
+/// do. The live proof runs it against the real server's database (CHAT_SAVED_OWNER).
+#[test]
+#[ignore = "Only through verify-gate"]
+fn live_jobs_post_into_main() {
+    let owner: Uuid = std::env::var("CHAT_SAVED_OWNER").unwrap().parse().unwrap();
+    let f = Fixture::new();
+    f.rt.block_on(async {
+        let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
+        let main = chat::ensure_main(cx.db()).await.unwrap();
+        chat::insert_assistant_message(cx.db(), main, Uuid::new_v4(), "Reminder: call the dentist at 3", None, None).await.unwrap();
+        chat::insert_assistant_message(cx.db(), main, Uuid::new_v4(), "Recording notice: your 10am call was recorded", None, None).await.unwrap();
+        cx.commit().await.unwrap();
+    });
+}
