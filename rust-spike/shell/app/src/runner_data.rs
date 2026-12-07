@@ -414,6 +414,10 @@ impl Inner {
             }
         }
         let mut st = self.state.lock().expect("chat lock");
+        // A failed turn leaves the agent unsure what it saw, so the next turn replays again.
+        if result.is_err() {
+            st.agent_thread = None;
+        }
         // No approval outlives its turn.
         st.book.void_turn(turn_id);
         st.turn = None;

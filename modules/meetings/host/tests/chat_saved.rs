@@ -218,6 +218,7 @@ fn chats_the_old_app_saved_are_listed_shown_and_replayable() {
             ("user", "stored", "what is on today", 1, "{}"),
             ("assistant", "no_model", "No model was set up", 2, "{}"),
             ("assistant", "stored", "Two meetings", 4, "{}"),
+            ("user", "stored", "and tomorrow", 5, "{}"),
         ] {
             f.root.execute("INSERT INTO app.chat_messages (id, thread_id, owner_user_id, role, status, body, model_metadata, tool_metadata, created_at, updated_at) VALUES ($1,$2,$3,$4::text::app.chat_message_role,$5::text::app.chat_message_status,$6,'{}'::jsonb,$7::text::jsonb, now() - ($8::text || ' hours')::interval, now())", &[&Uuid::new_v4(), &main, &owner, &role, &status, &body, &tools, &(10 - at).to_string()]).await.unwrap();
         }
@@ -227,7 +228,7 @@ fn chats_the_old_app_saved_are_listed_shown_and_replayable() {
         assert!(list[0].is_main);
         assert_eq!(list[1].title, "Old chat 0");
         cx.commit().await.unwrap();
-        assert_eq!(bodies(&f.db, &f, owner, main).await, ["what is on today", "No model was set up", "Two meetings"]);
+        assert_eq!(bodies(&f.db, &f, owner, main).await, ["what is on today", "No model was set up", "Two meetings", "and tomorrow"]);
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         let replay: Vec<String> = chat::replay_turns(cx.db(), main, 1000).await.unwrap().into_iter().map(|m| m.body).collect();
         assert_eq!(replay, ["what is on today", "Two meetings"]);

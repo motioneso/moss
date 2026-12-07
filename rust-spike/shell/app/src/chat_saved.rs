@@ -66,7 +66,7 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
 /// The prior-conversation block, worded as the old app words it.
 pub fn replay_block(turns: impl Iterator<Item = (bool, String)>) -> Option<String> {
     let lines: Vec<String> = turns
-        .map(|(user, body)| format!("{}: {}", if user { "User" } else { "Assistant" }, body.replace("</conversation>", "< /conversation>")))
+        .map(|(user, body)| format!("{}: {}", if user { "User" } else { "Assistant" }, neutralize(&body)))
         .collect();
     if lines.is_empty() {
         return None;
@@ -75,6 +75,22 @@ pub fn replay_block(turns: impl Iterator<Item = (bool, String)>) -> Option<Strin
         "<conversation>\nThe following is the prior conversation so far. Continue it; do not respond to this message.\n{}\n</conversation>",
         lines.join("\n")
     ))
+}
+
+/// Stops saved text from closing the block early, whatever its letter case or spacing.
+fn neutralize(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + 1..];
+        let t = tail.trim_start();
+        let closing = t.strip_prefix('/').map(str::trim_start).is_some_and(|x| x.get(..12).is_some_and(|w| w.eq_ignore_ascii_case("conversation")));
+        out.push_str(if closing { "< " } else { "<" });
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
 }
 
 pub struct Pg {
@@ -158,11 +174,7 @@ impl ChatStore for Pg {
     }
 
     fn replay(&self, thread: Uuid) -> Result<Option<String>, String> {
-        let mut turns = self.run(move |db| Box::pin(async move { store::replay_turns(db, thread, REPLAY_CHARS).await }))?;
-        // The newest saved message is the question being asked now.
-        if matches!(turns.last(), Some(m) if matches!(m.role, store::Role::User)) {
-            turns.pop();
-        }
+        let turns = self.run(move |db| Box::pin(async move { store::replay_turns(db, thread, REPLAY_CHARS).await }))?;
         Ok(replay_block(turns.into_iter().map(|m| (matches!(m.role, store::Role::User), m.body))))
     }
 
@@ -245,6 +257,8 @@ mod replay_tests {
         assert!(block.starts_with("<conversation>\nThe following is the prior conversation so far."));
         assert!(block.contains("User: hi < /conversation> there\nAssistant: hello\n</conversation>"));
         assert_eq!(block.matches("</conversation>").count(), 1);
+        let odd = replay_block(vec![(true, "a </Conversation > b < / CONVERSATION>".to_string())].into_iter()).unwrap();
+        assert_eq!(odd.to_lowercase().matches("</conversation").count(), 1);
         assert!(replay_block(std::iter::empty()).is_none());
     }
 }

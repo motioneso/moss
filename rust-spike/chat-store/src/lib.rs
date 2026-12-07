@@ -317,7 +317,8 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
 }
 
 /// The newest saved turns of a thread that fit `max_chars`, oldest first, for replay into a
-/// fresh agent session. Failed-turn notes and hidden outcomes are left out.
+/// fresh agent session. The newest message, when it is the person's, is the question being
+/// asked and is left out, as are failed-turn notes and hidden outcomes.
 pub async fn replay_turns(db: &Client, thread: Uuid, max_chars: usize) -> Result<Vec<StoredMessage>, Error> {
     let rows = db
         .query(
@@ -330,7 +331,9 @@ pub async fn replay_turns(db: &Client, thread: Uuid, max_chars: usize) -> Result
         .await?;
     let mut used = 0usize;
     let mut kept = Vec::new();
-    for r in &rows {
+    // The newest saved message is the question being asked now, so it never counts.
+    let skip = usize::from(matches!(rows.first(), Some(r) if r.get::<_, String>(1) == "user"));
+    for r in rows.iter().skip(skip) {
         let body: String = r.get(2);
         used += body.chars().count();
         if used > max_chars && !kept.is_empty() {
