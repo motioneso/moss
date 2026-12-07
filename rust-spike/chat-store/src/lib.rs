@@ -259,7 +259,7 @@ pub async fn select_thread(db: &Client, thread: Uuid) -> Result<bool, Error> {
 }
 
 /// Refreshes a thread's activity after a turn, unless the owner has since switched to another
-/// thread or started a new one. Returns false when the thread is not the owner's.
+/// thread or started a new one. Does nothing when the thread is not the owner's.
 pub async fn touch_if_current(db: &Client, thread: Uuid) -> Result<(), Error> {
     lock_thread_selection(db).await?;
     if find_current(db).await? == Some(thread) {
