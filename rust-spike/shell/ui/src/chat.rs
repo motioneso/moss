@@ -190,7 +190,9 @@ pub fn ChatDrawer(
                     // the text returns to the box.
                     if e == "busy" || e.starts_with("refused:") {
                         messages.update(|m| m.retain(|x| x.id != local_id));
-                        draft.set(text);
+                        if draft.get_untracked().is_empty() {
+                            draft.set(text);
+                        }
                     }
                     send_error.set(Some(if e == "busy" {
                         "Moss is still working on your last message.".into()

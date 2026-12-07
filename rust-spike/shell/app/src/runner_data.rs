@@ -523,6 +523,9 @@ impl ShellData for RunnerShellData {
                     message.fresh_conversation = true;
                     message.text = format!("{block}\n\n{}", message.text);
                     relaunched = true;
+                    let mut st = self.inner.state.lock().expect("chat lock");
+                    st.book.clear();
+                    st.completed.clear();
                 }
                 Ok(None) => {}
                 Err(e) => eprintln!("moss-server: could not check the agent session size: {e}"),
