@@ -16,7 +16,8 @@ from parity_core import FAIL, job_runs, judge_run, wait_job
 from job_rows import advance_schedule
 
 KIND = 'proactive.scan-source'
-ROWS = {'job:host:' + KIND}
+ROW = 'job:host:proactive-scan-source'
+ROWS = {ROW}
 CONTROLS = ('quiet-hours',)
 CARDS = '/api/me/proactive-cards'
 REFRESH = '/api/me/proactive-cards/refresh'
@@ -94,4 +95,4 @@ def job_proactive_scan(client, ctx):
     return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')
 
 
-core.JOB_ROWS.update({'job:host:' + KIND: job_proactive_scan})
+core.JOB_ROWS.update({ROW: job_proactive_scan})

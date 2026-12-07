@@ -641,7 +641,7 @@ class UpgradeRows(unittest.TestCase):
 
 
 class ProactiveRows(unittest.TestCase):
-    ROW = 'job:host:proactive.scan-source'
+    ROW = 'job:host:proactive-scan-source'
     DONE = {'id': 'r', 'state': 'completed'}
     SEEN = {'run': DONE, 'runs': 1, 'schedules': 1, 'scheduled_cards': 1, 'refresh_status': 200, 'refresh_cards': 1}
 
