@@ -287,10 +287,13 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     assert_eq!(body["settings"]["sources"]["tasks"]["enabled"], json!(false), "{body}");
     assert_eq!(schedules(ada), 0);
 
-    // Keys come back in the old order, with the two derived blocks last.
+    // Keys come back in the old route's order (the saved record, then the alert flag).
     let (_, body) = call(Some(&ada_cookie), Method::GET, settings, None);
     let keys: Vec<&str> = body["settings"].as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(&keys[keys.len() - 2..], ["automaticEmailAlerts", "quietHours"], "{keys:?}");
+    assert_eq!(
+        keys,
+        ["version", "enabled", "sources", "dailyCardCap", "quietHours", "updatedAt", "automaticEmailAlerts"]
+    );
 
     // Saving is limited per session (20 a minute). The first account hits the limit and the
     // second account is untouched.
