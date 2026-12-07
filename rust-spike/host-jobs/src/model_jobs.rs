@@ -115,7 +115,8 @@ pub struct SummaryDue {
     pub through: Uuid,
 }
 
-/// Queues one summary run. One run per thread and revision, so a repeat request is a no-op.
+/// Queues one summary run. Requests for the same thread and revision within one ten-minute
+/// window collapse into one run, so a run that failed can be requested again later.
 /// The payload carries ids and counters only.
 pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due: &SummaryDue) -> Result<(), Error> {
     queue
@@ -132,7 +133,7 @@ pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due
                     "throughMessageId": due.through,
                 }),
             ),
-            Uuid::new_v5(&due.thread, format!("summarize:{}", due.revision).as_bytes()),
+            Uuid::new_v5(&due.thread, format!("summarize:{}:{}", due.revision, Utc::now().timestamp() / 600).as_bytes()),
             Utc::now(),
         )
         .await

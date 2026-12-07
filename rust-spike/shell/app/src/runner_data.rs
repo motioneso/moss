@@ -508,7 +508,11 @@ impl ShellData for RunnerShellData {
                     release(true);
                     return Err(ChatError::Refused(why));
                 }
-                Err(e) => eprintln!("moss-server: could not replay saved chat: {e}"),
+                Err(e) => {
+                    eprintln!("moss-server: could not replay saved chat: {e}");
+                    release(true);
+                    return Err(ChatError::Unavailable);
+                }
             }
         }
         let thread = match self.inner.store.begin_turn(&question, &turn_id) {

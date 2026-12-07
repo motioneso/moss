@@ -209,7 +209,11 @@ impl ChatStore for Pg {
             Ok(store::summary_state(db, thread).await?.and_then(|state| due_of(thread, &state)))
         }))?;
         // Queued after the reply is committed, so the run reads the finished turn.
-        if let Some(due) = due {
+        let can = match self.summaries.and_then(|s| s.model.get()) {
+            Some(model) => self.block(model.can_summarize(self.access.actor_user_id())),
+            None => false,
+        };
+        if let Some(due) = due.filter(|_| can) {
             if !self.queue_summary(&due) {
                 eprintln!("moss-server: could not queue a chat summary");
             }
