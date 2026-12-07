@@ -267,6 +267,10 @@ try {
     );
 
   const page = await context.newPage();
+  page.on("console", (m) => console.log(`BROWSER ${m.type()}: ${m.text().slice(0, 300)}`));
+  page.on("pageerror", (e) => console.log(`BROWSER ERROR: ${String(e).slice(0, 300)}`));
+  page.on("requestfailed", (r) => console.log(`BROWSER REQUEST FAILED: ${r.url()}`));
+  page.on("response", (r) => r.status() >= 400 && console.log(`BROWSER ${r.status()}: ${r.url()}`));
   await page.goto(`${origin}/`);
   try {
     await open(page);
