@@ -6,6 +6,7 @@ without the marker fails. `ctx['si']` holds the per-run credentials and ports (s
 The Plaid rows save the stand-in keys through the admin Keys form route, then connect a bank and sync.
 """
 import json
+import re
 import secrets
 import smtplib
 import time
@@ -315,7 +316,9 @@ def job_finance_sync_run(client, ctx):
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
     ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/finance/transactions'), 60))
-    return judge_run(run, ok, 'the new bank transaction was not stored')
+    seen = _finance_text(client, '/api/m/finance/finance/transactions').replace(private, '<P>')
+    names = sorted({m for m in re.findall(r'Merchant <P> \d', seen)})
+    return judge_run(run, ok, f'the new bank transaction was not stored (stored: {names})')
 
 
 STANDIN_ROWS = {
