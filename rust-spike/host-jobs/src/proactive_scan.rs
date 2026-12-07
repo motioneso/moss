@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::chat_jobs::db;
 use crate::HostJobs;
 
-pub const PROACTIVE_SCAN: &str = "proactive-scan-source";
+pub const PROACTIVE_SCAN: &str = "proactive.scan-source";
 pub const SCAN_CRON: &str = "*/30 * * * *";
 pub const SCAN_SOURCES: [&str; 4] = ["tasks", "calendar", "email", "notes"];
 pub const SCAN_REASONS: [&str; 3] = ["source-sync", "manual-refresh", "scheduled-check"];

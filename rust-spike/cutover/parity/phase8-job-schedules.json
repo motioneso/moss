@@ -273,7 +273,7 @@
         "re": "PROACTIVE_CHECK_CRON\\s*=\\s*\"([^\"]+)\""
       },
       "rust": {
-        "kind": "host:proactive-scan-source",
+        "kind": "host:proactive.scan-source",
         "file": "rust-spike/host-jobs/src/proactive_scan.rs",
         "re": "pub const SCAN_CRON: &str = \"([^\"]+)\""
       },

@@ -869,7 +869,7 @@
       "scope": "host",
       "disposition": "ported",
       "rust": ["rust-spike/host-jobs: HostJobs proactive_scan (proactive-scan-source)"],
-      "rustQueue": "proactive-scan-source",
+      "rustQueue": "proactive.scan-source",
       "trigger": "schedule: every 30 minutes per owner",
       "plant": "one owner with one source",
       "result": "a card row on Today",
