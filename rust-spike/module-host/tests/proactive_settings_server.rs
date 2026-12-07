@@ -84,6 +84,27 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         &root.join("network.json"),
         &json!({"listen":format!("127.0.0.1:{}",port.0),"origins":[origin],"certificate":cert,"private_key":root.join("tls/key.pem"),"credentials":root.join("credentials.json")}),
     );
+    // The job queue tables come from the module installer's own migrations, applied as the
+    // installer applies them.
+    rt.block_on(async {
+        let (db, conn) = tokio_postgres::connect(
+            &std::env::var("JS43_BOOTSTRAP_URL").unwrap(),
+            tokio_postgres::NoTls,
+        )
+        .await
+        .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+        for sql in [
+            moss_module_host::postgres::MIGRATION,
+            moss_module_host::migrations::MIGRATION,
+            moss_module_host::jobs::QUEUE_MIGRATION,
+            moss_module_host::jobs::MIGRATION,
+        ] {
+            db.batch_execute(sql).await.unwrap();
+        }
+    });
     fs::create_dir(root.join("data")).unwrap();
     private(
         &root.join("modules.json"),
