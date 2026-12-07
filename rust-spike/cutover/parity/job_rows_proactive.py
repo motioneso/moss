@@ -154,6 +154,7 @@ def _scenario(client, ctx, source):
     out['runs'] = len({r['id'] for r in job_runs(client, KIND)} - before)
     out['schedules'] = int(sql(f"SELECT count(*) FROM moss_queue.schedules WHERE queue='{KIND}'")[0])
     out['scheduled_cards'] = len(_cards_for(client, token))
+    out['state_text'] = (sql(f"SELECT coalesce(string_agg(failure_count::text||'/'||coalesce(last_error_class,'-')||'/'||coalesce(cursor_json::text,'-'),';'),'no row') FROM app.proactive_monitor_state WHERE source='{source}'") or ['?'])[0]
     out['state_ok'] = int(sql(f"SELECT count(*) FROM app.proactive_monitor_state WHERE source='{source}' AND last_checked_at IS NOT NULL AND failure_count=0")[0])
     # Refresh on a clean slate: no cards, no scan history, so the 15-minute wait and the hourly cap do not apply.
     for stmt in ('DELETE FROM app.proactive_cards', 'DELETE FROM app.proactive_monitor_state'):
@@ -174,7 +175,7 @@ def judge_source(o):
         return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')
     ok = (o['runs'] == 1 and o['schedules'] == 1 and o['state_ok'] == 1 and o['scheduled_cards'] == 0
           and o['refresh_status'] in (200, 202))
-    return judge_run(o['run'], ok, parts + f"; scan state ok {o['state_ok']}; wanted 1 run, 1 schedule, the source checked with no error, no card")
+    return judge_run(o['run'], ok, parts + f"; scan state ok {o['state_ok']} ({o.get('state_text')}); wanted 1 run, 1 schedule, the source checked with no error, no card")
 
 
 def _row(source):

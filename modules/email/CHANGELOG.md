@@ -1,5 +1,9 @@
 # Email package
 
+## 0.5.2
+
+- `collectMonitorSignals` can read the clock, so the proactive scan can collect email signals on a real install.
+
 ## 0.5.1
 
 - Required modules are installed automatically after owner setup on a fresh native installation.
