@@ -18,12 +18,23 @@ class Checklist(unittest.TestCase):
             for key in m.get('jobs', {}):
                 self.assertIn(f'job:{mid}:{key}', rows)
 
-    def test_uncovered_kinds_are_the_six_the_inventory_names(self):
+    def test_uncovered_kinds_are_the_two_left_out_of_scope(self):
         ids = {r.id for r in core.uncovered_rows(core.build_checklist())}
-        self.assertEqual(ids, {
-            'job:news:news-refresh', 'job:news:news-revalidate',
-            'job:meetings:meetings.recording-import', 'job:meetings:meetings.capture-maintenance',
-            'job:host:module-build', 'job:host:system.upgrade-check'})
+        self.assertEqual(ids, {'job:host:module-build', 'job:host:system.upgrade-check'})
+
+    def test_negative_control_a_kind_marked_uncovered_is_reported(self):
+        class Row:
+            def __init__(self, id, fixture):
+                self.id, self.disposition = id, {'fixture': fixture}
+        rows = [Row('job:news:news-refresh', 'standin'), Row('job:news:news-revalidate', 'uncovered')]
+        self.assertEqual([r.id for r in core.uncovered_rows(rows)], ['job:news:news-revalidate'])
+
+    def test_every_fixture_row_has_a_control_and_a_stand_in_row(self):
+        import phase8_jobs_linux as run
+        import job_rows_fixtures as fx
+        self.assertEqual(set(run.FIXTURE_ROWS), set(fx.core.JOB_ROWS) & set(run.FIXTURE_ROWS))
+        for name, rows in run.CONTROLS.items():
+            self.assertTrue(rows and rows <= set(run.FIXTURE_ROWS), name)
 
     def test_host_purge_kinds_report_under_their_rust_names(self):
         core.build_checklist(server_kinds=['host:ai.purge-audit-log', 'host:ai.purge-activity-detail',

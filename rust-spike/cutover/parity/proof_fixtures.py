@@ -1,9 +1,9 @@
 """Host-side stand-ins for outside services (part 6p): a speech server and an https news feed.
 
 Both run on the machine that drives the test VM and reach the guest through reverse ssh tunnels, so
-nothing leaves the lab network. The feed is served over https with a throwaway certificate for
-FEED_HOST. The guest server trusts that one certificate only because it was built with the proof-only
-`fixture-web` feature (see module-host/src/public_web.rs).
+nothing leaves the lab network. The feed is served over https under a certificate signed by a
+throwaway authority, for FEED_HOST. The guest server trusts that authority only because it was built
+with the proof-only `fixture-web` feature (see module-host/src/public_web.rs).
 """
 import http.server
 import json
