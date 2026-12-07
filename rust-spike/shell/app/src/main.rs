@@ -57,6 +57,7 @@ mod module_management;
 mod module_operation;
 mod module_package_apply;
 mod module_package_import;
+mod module_keys;
 mod module_policy;
 mod module_refresh;
 mod module_registries;

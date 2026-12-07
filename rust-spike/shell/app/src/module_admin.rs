@@ -53,6 +53,7 @@ pub fn routes(admin: Arc<Admin>) -> Router {
         .merge(crate::module_install_requests::routes())
         .merge(crate::module_updates::routes())
         .merge(crate::module_policy::routes())
+        .merge(crate::module_keys::routes())
         .merge(crate::module_registries::routes())
         .merge(crate::module_lists::routes())
         .merge(crate::module_lifecycle::routes())
