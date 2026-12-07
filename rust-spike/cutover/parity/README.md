@@ -213,3 +213,7 @@ python3 -I rust-spike/cutover/parity/phase8_proactive_linux.py --vm USER@HOST --
 - Control `--negative quiet-hours` plants a quiet window around the run. Every card is held back, so every row must fail.
 - Control `--negative source-off` plants the same item but leaves the row's own source switched off. Nothing is scheduled, so every row must fail.
 - Control `--expect-fail` is for a package built from before part a, where Refresh wrote to a table no job read, so no card appeared.
+
+The isolation control is `isolation_check.py`. It passes when the providers read other modules only through
+`installer.call`, and fails when the provider source names a table, holds a database handle or runs SQL.
+Plant a direct read in a copy of the file and pass its path to see it fail.
