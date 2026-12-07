@@ -54,7 +54,10 @@ def judge(build, rows, leaks, negative):
     ran = [r for r in rows if r['status'] == core.PASS]
     if not ran:
         return core.INCOMPLETE, 'no row passed'
-    return (core.PASS, '') if all(r['status'] == core.PASS for r in rows if r['id'] in (rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS) - rows_mod.PLAID_ROWS)) else (core.INCOMPLETE, 'some rows did not pass')
+    required = rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS) - rows_mod.PLAID_ROWS
+    if all(by.get(i, {}).get('status') == core.PASS for i in required):
+        return core.PASS, ''
+    return core.INCOMPLETE, 'some rows did not pass'
 
 
 def main():
