@@ -33,7 +33,7 @@ mkdirSync(out, { recursive: true });
 const root = join(out, `run-${control || "real"}`);
 // Unix sockets need a short path, and the runner refuses system folders such as /tmp.
 const runnerDir = mkdtempSync(
-  join(process.env.CHAT_SAVED_RUNNER_BASE ?? "/mnt/unity-nvme2/work/moss/js-c2", "r-")
+  join(process.env.CHAT_SAVED_RUNNER_BASE ?? "/mnt/unity-nvme2/work", "jr-")
 );
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true, mode: 0o700 });
