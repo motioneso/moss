@@ -540,3 +540,16 @@ mod tests {
         assert!(parse_summary(&long).is_none());
     }
 }
+
+#[cfg(test)]
+mod due_tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_due_until_the_uncovered_turns_outgrow_the_replay() {
+        let small: Vec<(Uuid, usize)> = (1..=10).map(|i| (Uuid::from_u128(i), 100)).collect();
+        assert!(due_through(&small).is_none());
+        let big: Vec<(Uuid, usize)> = (1..=60).map(|i| (Uuid::from_u128(i), 400)).collect();
+        assert!(due_through(&big).is_some());
+    }
+}

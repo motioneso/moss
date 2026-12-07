@@ -412,3 +412,50 @@ pub async fn name_from_first_question(db: &Client, thread: Uuid, question: &str)
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    fn state(summary: Option<&str>, frontier_at: Option<usize>, revision: i32, n: usize) -> SummaryState {
+        let turns: Vec<CoverageTurn> =
+            (0..n).map(|i| CoverageTurn { id: Uuid::from_u128(i as u128 + 1), user: i % 2 == 0, body: format!("t{i}") }).collect();
+        SummaryState {
+            summary: summary.map(str::to_owned),
+            frontier: frontier_at.map(|i| turns[i].id),
+            revision,
+            turns,
+        }
+    }
+
+    #[test]
+    fn a_summary_hides_only_the_turns_up_to_its_frontier() {
+        let s = state(Some("early"), Some(2), 1, 6);
+        let (sum, rest) = s.split();
+        assert_eq!(sum, Some("early"));
+        assert_eq!(rest.iter().map(|t| t.body.as_str()).collect::<Vec<_>>(), ["t3", "t4", "t5"]);
+    }
+
+    #[test]
+    fn a_summary_without_revision_text_or_frontier_is_ignored() {
+        for s in [
+            state(Some("x"), Some(2), 0, 6),
+            state(Some("  "), Some(2), 1, 6),
+            state(None, Some(2), 1, 6),
+            state(Some("x"), None, 1, 6),
+        ] {
+            let (sum, rest) = s.split();
+            assert!(sum.is_none());
+            assert_eq!(rest.len(), 6);
+        }
+        let mut gone = state(Some("x"), Some(2), 1, 6);
+        gone.frontier = Some(Uuid::from_u128(999));
+        assert_eq!(gone.split().1.len(), 6);
+    }
+
+    #[test]
+    fn a_turn_costs_its_role_label_and_text() {
+        let t = CoverageTurn { id: Uuid::nil(), user: true, body: "abcdefgh".into() };
+        assert_eq!(t.tokens(), ("user: ".len() + 8).div_ceil(4));
+    }
+}
