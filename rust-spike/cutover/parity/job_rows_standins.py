@@ -270,7 +270,11 @@ def job_email_refresh_google(client, ctx):
 # ---- Plaid ----
 
 def _save_plaid_keys(client, ctx):
-    """Saves the stand-in keys through the same route the Keys form uses. Returns a failure text or None."""
+    """Installs Finance the way the install screen does, then saves the stand-in keys through the Keys form route.
+    Returns a failure text or None."""
+    missing = core.install_optional(client, ['finance'])
+    if missing:
+        return f'Finance did not install: {missing}'
     for field, key in (('clientId', 'plaidId'), ('clientSecret', 'plaidSecret')):
         s, _ = client.call('PUT', f'/api/modules/finance/keys/plaid-keys/{field}', {'value': ctx['si'][key]})
         if s != 200:
