@@ -258,7 +258,7 @@ fn with_no_poster_connected_the_notice_job_fails_and_nothing_reaches_chat() {
     let a = w.f.a;
     w.read(a, reading("work", 0.5, json!([])));
     for _ in 0..5 {
-        w.app.app.installer.run_job(&Secret::new(std::env::var("JS48_WORKER_URL").unwrap())).unwrap();
+        w.app.app.installer.run_job(&Secret::new(std::env::var("JS48_WORKER_URL").unwrap())).ok();
     }
     assert_eq!(w.main_bodies(a).len(), 0);
     let retried = w.rows(a, "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = $1 AND queue LIKE '%recording-notice%' AND attempts > 0 AND state <> 'completed'");
