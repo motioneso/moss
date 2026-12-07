@@ -76,7 +76,9 @@ try {
       const summary = early
         ? "Earlier the person said EARLY-FACT-TEAL: their favourite colour is teal, then talked at length about other things."
         : "Earlier the person talked at length about other things.";
-      const answer = JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary }) } }] });
+      const answer = JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ summary }) } }]
+      });
       res.writeHead(200, { "content-type": "application/json" }).end(answer);
     });
   });
@@ -245,7 +247,8 @@ try {
     await expect(p.getByText(reply).last()).toBeVisible();
     await expect(p.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   };
-  const shot = (p: Page, name: string) => p.screenshot({ path: join(out, `summary-${tag}-${name}.png`) });
+  const shot = (p: Page, name: string) =>
+    p.screenshot({ path: join(out, `summary-${tag}-${name}.png`) });
   const state = async () =>
     (
       await db.query(
@@ -265,15 +268,28 @@ try {
 
   const page = await context.newPage();
   await page.goto(`${origin}/`);
-  await open(page);
+  try {
+    await open(page);
+  } catch (e) {
+    await shot(page, "open-failed");
+    console.log(`PAGE TEXT: ${(await page.locator("body").innerText()).slice(0, 600)}`);
+    throw e;
+  }
 
   // A chat well past the replay budget: twelve long messages, about 48,000 characters.
   const filler = (n: number) => `Turn ${n} filler. `.repeat(250).slice(0, 3900);
   for (let n = 1; n <= 12; n++) {
-    const mark = n === 1 ? "EARLY-FACT-TEAL my favourite colour is teal. " : n === 12 ? "NEWEST-TURN-MARK " : "";
+    const mark =
+      n === 1
+        ? "EARLY-FACT-TEAL my favourite colour is teal. "
+        : n === 12
+          ? "NEWEST-TURN-MARK "
+          : "";
     await ask(page, `${mark}${filler(n)}`, new RegExp(`Stand-in reply ${n}\\b`));
   }
-  note("PASS twelve long turns (about 48,000 characters) were sent and answered through the real app");
+  note(
+    "PASS twelve long turns (about 48,000 characters) were sent and answered through the real app"
+  );
 
   if (!off) {
     // Wait for the summary the turns queued, and for it to stop advancing.
@@ -292,7 +308,9 @@ try {
     const s = await state();
     assert(s.summary?.includes("EARLY-FACT-TEAL"), "the saved summary carries the early fact");
     assert(modelSeen.length >= 1, "the stand-in model was asked to summarise");
-    note(`PASS the job queue ran the summary through the router's model (${modelSeen.length} call(s), saved revision ${s.revision}); the saved text carries the early fact`);
+    note(
+      `PASS the job queue ran the summary through the router's model (${modelSeen.length} call(s), saved revision ${s.revision}); the saved text carries the early fact`
+    );
   }
 
   // Restart: the agent starts a new session and must be handed the saved conversation.
@@ -311,7 +329,9 @@ try {
     await delay(1500);
     assert.equal(await messageCount(), before, "a refused question is not saved");
     await expect(again.getByText(/Stand-in reply 13/)).toHaveCount(0);
-    note("CONTROL OBSERVED FAILING: with summarising off the long chat cannot be handed to the agent after a restart; the person is told so, the agent receives nothing, and the question is not saved");
+    note(
+      "CONTROL OBSERVED FAILING: with summarising off the long chat cannot be handed to the agent after a restart; the person is told so, the agent receives nothing, and the question is not saved"
+    );
   } else {
     await ask(
       again,
@@ -319,10 +339,15 @@ try {
       /Summary block: yes\. Early fact in summary: yes\. Early fact in replayed turns: no\. Newest turn replayed: yes\./
     );
     await shot(again, "handed-summary-after-restart");
-    const text = await again.getByText(/Handed tokens: \d+/).last().innerText();
+    const text = await again
+      .getByText(/Handed tokens: \d+/)
+      .last()
+      .innerText();
     const tokens = Number(/Handed tokens: (\d+)/.exec(text)![1]);
     assert(tokens <= 10_500, `handed ${tokens} tokens, over the old app's budget`);
-    note(`PASS after a restart the agent was handed the summary (with the early fact) plus the newest turns, ${tokens} tokens, within the old app's 10,500-token budget`);
+    note(
+      `PASS after a restart the agent was handed the summary (with the early fact) plus the newest turns, ${tokens} tokens, within the old app's 10,500-token budget`
+    );
   }
   await browser.close();
   await db.end();
