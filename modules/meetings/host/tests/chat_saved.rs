@@ -199,3 +199,41 @@ fn live_jobs_post_into_main() {
         cx.commit().await.unwrap();
     });
 }
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn chats_the_old_app_saved_are_listed_shown_and_replayable() {
+    let f = Fixture::new();
+    f.rt.block_on(async {
+        let owner = new_owner(&f).await;
+        // Rows as the old app wrote them: Main plus 60 older side chats, and one message with a
+        // status the new app no longer writes.
+        let main = Uuid::new_v4();
+        f.root.execute("INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at) VALUES ($1,$2,'Main',false,'drawer',true,now() - interval '90 days')", &[&main, &owner]).await.unwrap();
+        for i in 0..60i64 {
+            let id = Uuid::new_v4();
+            f.root.execute("INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at) VALUES ($1,$2,$3,false,'drawer',false,now() - ($4::text || ' days')::interval)", &[&id, &owner, &format!("Old chat {i}"), &(i + 1).to_string()]).await.unwrap();
+        }
+        for (role, status, body, at, tools) in [
+            ("user", "stored", "what is on today", 1, "{}"),
+            ("assistant", "no_model", "No model was set up", 2, "{}"),
+            ("assistant", "stored", "Two meetings", 4, "{}"),
+        ] {
+            f.root.execute("INSERT INTO app.chat_messages (id, thread_id, owner_user_id, role, status, body, model_metadata, tool_metadata, created_at, updated_at) VALUES ($1,$2,$3,$4::text::app.chat_message_role,$5::text::app.chat_message_status,$6,'{}'::jsonb,$7::text::jsonb, now() - ($8::text || ' hours')::interval, now())", &[&Uuid::new_v4(), &main, &owner, &role, &status, &body, &tools, &(10 - at).to_string()]).await.unwrap();
+        }
+        let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
+        let list = chat::list_threads(cx.db(), i64::MAX).await.unwrap();
+        assert_eq!(list.len(), 61);
+        assert!(list[0].is_main);
+        assert_eq!(list[1].title, "Old chat 0");
+        cx.commit().await.unwrap();
+        assert_eq!(bodies(&f.db, &f, owner, main).await, ["what is on today", "No model was set up", "Two meetings"]);
+        let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
+        let replay: Vec<String> = chat::replay_turns(cx.db(), main, 1000).await.unwrap().into_iter().map(|m| m.body).collect();
+        assert_eq!(replay, ["what is on today", "Two meetings"]);
+        // The budget keeps the newest turns.
+        let tight: Vec<String> = chat::replay_turns(cx.db(), main, 5).await.unwrap().into_iter().map(|m| m.body).collect();
+        assert_eq!(tight, ["Two meetings"]);
+        cx.commit().await.unwrap();
+    });
+}

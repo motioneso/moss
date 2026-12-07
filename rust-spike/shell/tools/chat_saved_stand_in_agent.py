@@ -15,6 +15,7 @@ for line in sys.stdin:
         print(json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": message["request_id"], "response": {}}}), flush=True)
     elif kind == "user":
         turn += 1
-        reply = f"Stand-in reply {turn}: I heard you."
+        replayed = "<conversation>" in line and "hello from the proof" in line
+        reply = f"Stand-in reply {turn}: I heard you. Replay: {'yes' if replayed else 'no'}."
         print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}]}}), flush=True)
         print(json.dumps({"type": "result", "is_error": False, "result": reply}), flush=True)

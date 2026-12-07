@@ -339,6 +339,12 @@ try {
       await expect(after.getByText(text).first()).toBeVisible();
     }
     await shot(after, "7-main-after-restart");
+    // The agent starts a new session after a restart, so it is given the saved turns first.
+    await ask(after, "what did I say first", /Replay: yes/);
+    await shot(after, "8-replay-after-restart");
+    note(
+      "PASS after a server restart the agent was handed the saved turns before the next question"
+    );
     note("PASS after a server restart Main still shows the turn, the reply and both job messages");
     note("PASS after a server restart the side chat is still there and still current when chosen");
     await browser.close();

@@ -473,6 +473,7 @@ impl ShellData for RunnerShellData {
                 writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             });
         }
+        let mut unseen = false;
         let thread = match self.inner.store.begin_turn(&message.text, &turn_id) {
             Ok(thread) => thread,
             Err(e) => {
@@ -489,8 +490,18 @@ impl ShellData for RunnerShellData {
             // The unsaved store has one conversation (nil id) and never resets.
             if !thread.is_nil() && st.agent_thread != Some(thread) {
                 message.fresh_conversation = true;
+                unseen = true;
             }
             st.agent_thread = Some(thread);
+        }
+        // The agent has not seen this conversation (first turn since a restart, or after a
+        // switch), so it gets the saved turns first, as the old app replays them.
+        if unseen {
+            match self.inner.store.replay(thread) {
+                Ok(Some(block)) => message.text = format!("{block}\n\n{}", message.text),
+                Ok(None) => {}
+                Err(e) => eprintln!("moss-server: could not replay saved chat: {e}"),
+            }
         }
         let inner = self.inner.clone();
         std::thread::spawn(move || {

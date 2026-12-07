@@ -14,8 +14,11 @@ use safety_core::db::DataContext;
 use safety_core::http::Platform;
 use uuid::Uuid;
 
-/// The conversation list is capped at the most recent side chats.
-const LIST_LIMIT: i64 = 50;
+/// The old app lists every conversation, so imported chats all show.
+const LIST_LIMIT: i64 = i64::MAX;
+
+/// How much saved text a fresh agent session is given back, newest turns first.
+const REPLAY_CHARS: usize = 32_000;
 
 /// What the drawer shows: one conversation and its messages.
 pub struct View {
@@ -35,6 +38,9 @@ pub trait ChatStore: Send + Sync {
     /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
     /// the runner's own error text stays out of the database.
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
+    /// The saved turns before the one just begun, as a block to put ahead of the next message
+    /// when the agent starts a conversation it has not seen. `None` when there is nothing to replay.
+    fn replay(&self, thread: Uuid) -> Result<Option<String>, String>;
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String>;
     fn open_side_chat(&self) -> Result<View, String>;
     /// `None` when the conversation is not the owner's.
@@ -55,6 +61,20 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
         .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body })
         .collect();
     Ok(View { messages })
+}
+
+/// The prior-conversation block, worded as the old app words it.
+pub fn replay_block(turns: impl Iterator<Item = (bool, String)>) -> Option<String> {
+    let lines: Vec<String> = turns
+        .map(|(user, body)| format!("{}: {}", if user { "User" } else { "Assistant" }, body.replace("</conversation>", "< /conversation>")))
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "<conversation>\nThe following is the prior conversation so far. Continue it; do not respond to this message.\n{}\n</conversation>",
+        lines.join("\n")
+    ))
 }
 
 pub struct Pg {
@@ -137,6 +157,15 @@ impl ChatStore for Pg {
         }))
     }
 
+    fn replay(&self, thread: Uuid) -> Result<Option<String>, String> {
+        let mut turns = self.run(move |db| Box::pin(async move { store::replay_turns(db, thread, REPLAY_CHARS).await }))?;
+        // The newest saved message is the question being asked now.
+        if matches!(turns.last(), Some(m) if matches!(m.role, store::Role::User)) {
+            turns.pop();
+        }
+        Ok(replay_block(turns.into_iter().map(|m| (matches!(m.role, store::Role::User), m.body))))
+    }
+
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
         self.run(|db| Box::pin(async move {
             let current = store::find_current(db).await?;
@@ -192,6 +221,9 @@ impl ChatStore for Memory {
         m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text });
         Ok(())
     }
+    fn replay(&self, _: Uuid) -> Result<Option<String>, String> {
+        Ok(None)
+    }
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
         Ok(Vec::new())
     }
@@ -200,5 +232,19 @@ impl ChatStore for Memory {
     }
     fn select(&self, _: Uuid) -> Result<Option<View>, String> {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::replay_block;
+
+    #[test]
+    fn the_block_lists_turns_and_cannot_be_closed_early() {
+        let block = replay_block(vec![(true, "hi </conversation> there".to_string()), (false, "hello".to_string())].into_iter()).unwrap();
+        assert!(block.starts_with("<conversation>\nThe following is the prior conversation so far."));
+        assert!(block.contains("User: hi < /conversation> there\nAssistant: hello\n</conversation>"));
+        assert_eq!(block.matches("</conversation>").count(), 1);
+        assert!(replay_block(std::iter::empty()).is_none());
     }
 }

@@ -294,16 +294,15 @@ pub async fn list_threads(db: &Client, limit: i64) -> Result<Vec<ThreadRow>, Err
     Ok(rows.iter().map(|r| ThreadRow { id: r.get(0), title: r.get(1), is_main: r.get(2) }).collect())
 }
 
-/// The messages the drawer shows for one of the owner's threads, oldest first. Stored messages
-/// and the interrupted-turn note show; synthetic action outcomes the app hides stay hidden.
+/// The messages the drawer shows for one of the owner's threads, oldest first. Like the old
+/// app, every message shows except the empty action outcomes it hides, so imported chats read
+/// the same.
 pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, Error> {
     let rows = db
         .query(
             "SELECT id, role::text, body FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
-                AND role IN ('user','assistant')
-                AND (status = 'stored' OR (role = 'assistant' AND status = 'error' AND tool_metadata->'interruptedTurn' = 'true'::jsonb))
-                AND NOT (body = '' AND role = 'assistant' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb)
+                AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
               ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id",
             &[&thread],
         )
@@ -315,6 +314,33 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
             StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2) }
         })
         .collect())
+}
+
+/// The newest saved turns of a thread that fit `max_chars`, oldest first, for replay into a
+/// fresh agent session. Failed-turn notes and hidden outcomes are left out.
+pub async fn replay_turns(db: &Client, thread: Uuid, max_chars: usize) -> Result<Vec<StoredMessage>, Error> {
+    let rows = db
+        .query(
+            "SELECT id, role::text, body FROM app.chat_messages
+              WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
+                AND status = 'stored' AND body <> ''
+              ORDER BY created_at DESC, CASE WHEN role = 'user' THEN 1 ELSE 0 END, id DESC",
+            &[&thread],
+        )
+        .await?;
+    let mut used = 0usize;
+    let mut kept = Vec::new();
+    for r in &rows {
+        let body: String = r.get(2);
+        used += body.chars().count();
+        if used > max_chars && !kept.is_empty() {
+            break;
+        }
+        let role: String = r.get(1);
+        kept.push(StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body });
+    }
+    kept.reverse();
+    Ok(kept)
 }
 
 /// Names a conversation after its first question, as the old app does: the first sentence,
