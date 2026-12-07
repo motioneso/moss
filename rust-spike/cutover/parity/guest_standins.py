@@ -28,10 +28,10 @@ def load():
     return json.loads(CONFIG.read_text())
 
 
-def owner_id(c):
-    s, body = c.call('GET', '/api/auth/get-session')
-    assert s == 200 and body.get('user', {}).get('id'), f'no session user: HTTP {s}'
-    return body['user']['id']
+def owner_id(signed_in):
+    uid = (signed_in or {}).get('user', {}).get('id') if isinstance(signed_in, dict) else None
+    assert uid, 'the sign-in response carried no user id'
+    return uid
 
 
 def restart(settings_patch):
@@ -58,10 +58,10 @@ def restart(settings_patch):
 def setup(args):
     cfg = load()
     c = client()
-    sign_in(c, json.loads(ACCOUNT.read_text()))
+    signed_in = sign_in(c, json.loads(ACCOUNT.read_text()))
     restart({
         'test_only_google_token_url': f"http://127.0.0.1:{cfg['guestGoogle']}/token",
-        'outlook_browser': {'endpoint': f"http://127.0.0.1:{cfg['guestOutlook']}/", 'owner': owner_id(c),
+        'outlook_browser': {'endpoint': f"http://127.0.0.1:{cfg['guestOutlook']}/", 'owner': owner_id(signed_in),
                             'account': 'person@example.invalid'},
         'test_only_plaid_url': f"http://127.0.0.1:{cfg['guestPlaid']}",
     })

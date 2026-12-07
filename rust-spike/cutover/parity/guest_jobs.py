@@ -22,8 +22,9 @@ from guest_setup_writes import ACCOUNT, client, owner  # noqa: E402
 
 
 def sign_in(c, acct):
-    s, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    s, body = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     assert s == 200, f'sign-in returned HTTP {s}'
+    return body
 
 
 def rows(args):
