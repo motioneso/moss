@@ -89,14 +89,23 @@ pub fn briefing(goal: &Value, evidence: &[Value]) -> Result<String> {
     Ok(parts.join("\n"))
 }
 
+/// Memory answers a public call with `{"ok": value}` or `{"error": {statusCode, error}}`.
+fn memory<H: Host + ?Sized>(host: &H, name: &str, parameters: Value) -> Result<Value> {
+    let answer = Client(host).api("memory", name, parameters)?;
+    if answer.get("error").is_some() {
+        return Err(Error::new("Memory refused the call"));
+    }
+    Ok(answer["ok"].clone())
+}
+
 fn alias_entity<H: Host + ?Sized>(host: &H, alias: &str) -> Result<Option<String>> {
-    let found = Client(host).api("memory", "findEntityByAlias", json!({"alias": alias}))?;
+    let found = memory(host, "findEntityByAlias", json!({"alias": alias}))?;
     Ok(found["entityId"].as_str().map(str::to_owned))
 }
 
 fn forget<H: Host + ?Sized>(host: &H, alias: &str) -> Result<()> {
     if let Some(entity) = alias_entity(host, alias)? {
-        Client(host).api("memory", "forgetEntity", json!({"id": entity}))?;
+        memory(host, "forgetEntity", json!({"id": entity}))?;
     }
     Ok(())
 }
@@ -116,32 +125,28 @@ fn write<H: Host + ?Sized>(
     let evidence = Client(host).query(EVIDENCE, &query).map_err(|e| (DATABASE, e))?;
     let summary = briefing(goal, &evidence).map_err(|e| (DATABASE, e))?;
     let title = goal["title"].as_str().unwrap_or_default();
-    let memory = Client(host);
     match alias_entity(host, alias).map_err(|e| (MEMORY, e))? {
         Some(entity) => {
-            memory
-                .api("memory", "updateEntity", json!({"id": entity, "name": title, "summary": summary}))
+            memory(host, "updateEntity", json!({"id": entity, "name": title, "summary": summary}))
                 .map_err(|e| (MEMORY, e))?;
         }
         None => {
-            let created = memory
-                .api(
-                    "memory",
-                    "createEntity",
-                    json!({
-                        "kind": "goal",
-                        "name": title,
-                        "summary": summary,
-                        "importance": goal["priority"].as_f64().unwrap_or(3.0) / 5.0,
-                        "pinned": goal["status"] == "active",
-                    }),
-                )
-                .map_err(|e| (MEMORY, e))?;
+            let created = memory(
+                host,
+                "createEntity",
+                json!({
+                    "kind": "goal",
+                    "name": title,
+                    "summary": summary,
+                    "importance": goal["priority"].as_f64().unwrap_or(3.0) / 5.0,
+                    "pinned": goal["status"] == "active",
+                }),
+            )
+            .map_err(|e| (MEMORY, e))?;
             let entity = created["entity"]["id"]
                 .as_str()
                 .ok_or((MEMORY, Error::new("Memory entity missing")))?;
-            memory
-                .api("memory", "addAlias", json!({"entityId": entity, "alias": alias, "ambiguous": false}))
+            memory(host, "addAlias", json!({"entityId": entity, "alias": alias, "ambiguous": false}))
                 .map_err(|e| (MEMORY, e))?;
         }
     }
@@ -150,7 +155,7 @@ fn write<H: Host + ?Sized>(
         .call("context", "read", "call", json!({}))
         .map_err(|e| (DATABASE, e))?["now"]
         .clone();
-    memory
+    Client(host)
         .query(
             GOALS,
             &Query::update(

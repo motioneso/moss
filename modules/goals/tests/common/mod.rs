@@ -145,8 +145,12 @@ fn clash(table: &str, a: &Value, b: &Value) -> bool {
 impl Fake {
     /// A small stand-in for the Memory module's public calls.
     fn memory(&self, call: &Value) -> Result<Value> {
+        self.memory_inner(call).map(|ok| if ok.get("error").is_some() { ok } else { json!({"ok": ok}) })
+    }
+
+    fn memory_inner(&self, call: &Value) -> Result<Value> {
         if self.memory_down.get() {
-            return Err(Error::new("Memory is down"));
+            return Ok(json!({"error": {"statusCode": 503, "error": "Memory is down"}}));
         }
         let p = &call["parameters"];
         let mut entities = self.entities.borrow_mut();
