@@ -147,7 +147,7 @@ pub const KINDS: &[Kind] = &[
         retry_delay: 15,
         ..PUSH
     },
-    // The summary job never retries: the next chat turn queues a fresh one against the new state.
+    // The summary job never retries. It queues its own follow-up run when a backlog remains.
     Kind {
         queue: model_jobs::SUMMARIZE,
         old_queue: "chat.summarize-conversation",

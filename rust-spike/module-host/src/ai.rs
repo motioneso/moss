@@ -315,7 +315,6 @@ pub async fn embed_document<E: EmbeddingStore>(
     wait: std::time::Duration,
 ) -> Result<EmbeddedDocument> {
     ensure!(!text.is_empty(), "Embedding text required");
-    ensure!(text.len() <= 64 * 1024, "Embedding text too large");
     tokio::time::timeout(wait, async {
         let input = format!("{}{text}", EmbeddingKind::Document.prefix());
         if let Some(device) = embeddings.on_device(actor.clone()).await? {

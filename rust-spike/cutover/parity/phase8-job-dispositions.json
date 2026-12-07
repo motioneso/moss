@@ -714,7 +714,7 @@
       "fixture": "model",
       "buildPart": null,
       "e8": null,
-      "note": "Nothing in Rust saves chat turns yet, so no producer queues this job. The proof starts it directly. It does not queue the follow-up run for a long backlog and leaves out interrupted-reply notes."
+      "note": "Nothing in Rust saves chat turns yet, so no producer queues this job. The proof starts it directly. It uses the economy tier, counts interrupted-reply notes, and queues the follow-up run for a long backlog, as the old job did."
     },
     "chat.voice-request": {
       "scope": "host",

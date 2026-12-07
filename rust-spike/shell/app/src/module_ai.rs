@@ -271,18 +271,20 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         max_tokens: u32,
     ) -> Result<String, Error> {
         use moss_host_jobs::model_jobs::Ability;
-        let capability = match ability {
-            Ability::Summarization => Capability::Summarization,
-            Ability::Json => Capability::Json,
+        // Summaries ask for the economy tier, as the old job did.
+        let (capability, tier) = match ability {
+            Ability::Summarization => (Capability::Summarization, Tier::Economy),
+            Ability::Json => (Capability::Json, Tier::Interactive),
         };
         let turn = moss_platform_routing::Turn {
             role: moss_platform_routing::TurnRole::User,
             content: prompt.to_owned(),
         };
         self.router
-            .generate(
+            .generate_at(
                 Actor::from_authenticated_session(actor, Uuid::new_v4()),
                 capability,
+                tier,
                 &[turn],
                 max_tokens,
             )

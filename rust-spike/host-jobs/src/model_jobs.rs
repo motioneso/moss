@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use moss_platform_contracts::Error;
-use serde_json::Value;
+use chrono::Utc;
+use moss_platform_contracts::Actor;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -55,6 +57,47 @@ struct Turn {
     id: Uuid,
     role: String,
     text: String,
+    /// Rough size of the stored turn, one token per four characters of `role: body`.
+    tokens: usize,
+}
+
+const REPLAY_KEEP: usize = 40;
+const REPLAY_TOKENS: usize = 8_000;
+const PROMPT_ALLOWANCE_TOKENS: usize = 500;
+const RUN_INPUT_TOKENS: usize = 12_000;
+
+/// How many leading uncovered turns the next summary run should fold in, or none when the
+/// uncovered turns still fit. The newest turns stay raw. One run reads at most `RUN_INPUT_TOKENS`.
+fn plan_coverage(uncovered: &[Turn]) -> Option<usize> {
+    let raw_allowance = (REPLAY_TOKENS / 2).min(REPLAY_TOKENS - PROMPT_ALLOWANCE_TOKENS);
+    let total: usize = uncovered.iter().map(|t| t.tokens).sum();
+    if uncovered.len() <= (2 * REPLAY_KEEP).max(4) && total <= raw_allowance {
+        return None;
+    }
+    let (mut kept, mut kept_tokens) = (0, 0);
+    for t in uncovered.iter().rev() {
+        if kept >= REPLAY_KEEP || kept_tokens + t.tokens > raw_allowance {
+            break;
+        }
+        kept += 1;
+        kept_tokens += t.tokens;
+    }
+    let (mut cover, mut input) = (0, 0);
+    for t in &uncovered[..uncovered.len() - kept] {
+        if cover > 0 && input + t.tokens > RUN_INPUT_TOKENS {
+            break;
+        }
+        cover += 1;
+        input += t.tokens;
+    }
+    (cover > 0).then_some(cover)
+}
+
+/// Drops C0 control characters except tab, newline and carriage return, as the old chunk writer did.
+fn strip_control(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(*c, '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' | '\u{7F}'))
+        .collect()
 }
 
 fn escape_data(value: &Value) -> String {
@@ -112,7 +155,7 @@ fn bounded_prompt(previous: Option<&str>, turns: &[Turn]) -> Option<String> {
         cap = (cap / 2).max(MIN_TURN_EXCERPT_CHARS);
         let cut: Vec<Turn> = turns
             .iter()
-            .map(|t| Turn { id: t.id, role: t.role.clone(), text: excerpt(&t.text, cap) })
+            .map(|t| Turn { id: t.id, role: t.role.clone(), text: excerpt(&t.text, cap), tokens: t.tokens })
             .collect();
         let prompt = summary_prompt(previous, &cut);
         if prompt.len() <= PROMPT_MAX_BYTES {
@@ -181,7 +224,10 @@ impl HostJobs {
             .query(
                 "SELECT id, role::text, body, tool_metadata ? 'meetingChatV1' OR body ~* $2
                    FROM app.chat_messages
-                  WHERE thread_id = $1 AND status = 'stored' AND role IN ('user','assistant')
+                  WHERE thread_id = $1 AND role IN ('user','assistant')
+                    AND (status = 'stored'
+                         OR (role = 'assistant' AND status = 'error'
+                             AND tool_metadata->'interruptedTurn' = 'true'::jsonb))
                     AND NOT (body = '' AND role = 'assistant'
                              AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb
                              AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb)
@@ -193,10 +239,15 @@ impl HostJobs {
         cx.commit().await.map_err(db)?;
         let all: Vec<Turn> = rows
             .iter()
-            .map(|r| Turn {
-                id: r.get(0),
-                role: r.get(1),
-                text: if r.get(3) { WITHHELD.to_owned() } else { r.get(2) },
+            .map(|r| {
+                let role: String = r.get(1);
+                let body: String = r.get(2);
+                Turn {
+                    id: r.get(0),
+                    tokens: format!("{role}: {body}").chars().count().div_ceil(4),
+                    text: if r.get(3) { WITHHELD.to_owned() } else { body },
+                    role,
+                }
             })
             .collect();
 
@@ -252,7 +303,33 @@ impl HostJobs {
             )
             .await
             .map_err(db)?;
-        cx.commit().await.map_err(db)
+        cx.commit().await.map_err(db)?;
+
+        // A backlog gets its next run queued against the state just published.
+        let rest = &uncovered[count..];
+        if let Some(n) = plan_coverage(rest) {
+            let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
+            let next = revision + 1;
+            queue
+                .enqueue(
+                    Actor::from_authenticated_session(actor, Uuid::new_v4()),
+                    SUMMARIZE,
+                    crate::payload_with(
+                        actor,
+                        SUMMARIZE,
+                        json!({
+                            "threadId": thread,
+                            "expectedRevision": next,
+                            "expectedCoveredThroughMessageId": covers,
+                            "throughMessageId": rest[n - 1].id,
+                        }),
+                    ),
+                    Uuid::new_v5(&thread, format!("summarize:{next}").as_bytes()),
+                    Utc::now(),
+                )
+                .await?;
+        }
+        Ok(())
     }
 
     /// Stores one searchable vector for the latest exchange of a conversation. A repeat run on
@@ -306,6 +383,7 @@ impl HostJobs {
         }
 
         let embedded = model.embed_document(actor, &text).await?;
+        let stored_text = strip_control(&text);
         let vector = format!("[{}]", embedded.vector.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
         let cx = self.open_cx(actor).await?;
         cx.db()
@@ -319,8 +397,8 @@ impl HostJobs {
         cx.db()
             .execute(
                 "INSERT INTO app.memory_chunks(owner_user_id,source_kind,source_path,line_start,line_end,content_hash,text,embedding,embed_model_name,embed_model_version,managed_snapshot)
-                 VALUES(app.current_actor_user_id(),'chat',$1,1,1,$2,$3,$4::text::vector,$5,$6,NULL)",
-                &[&path, &hash, &text, &vector, &embedded.model, &embedded.version],
+                 VALUES(app.current_actor_user_id(),'chat',$1,0,0,$2,$3,$4::text::vector,$5,$6,NULL)",
+                &[&path, &hash, &stored_text, &vector, &embedded.model, &embedded.version],
             )
             .await
             .map_err(db)?;
@@ -342,11 +420,36 @@ impl HostJobs {
 
 #[cfg(test)]
 mod tests {
-    use super::{bounded_prompt, parse_summary, Turn, NO_TURN, PROMPT_MAX_BYTES};
+    use super::{bounded_prompt, parse_summary, plan_coverage, strip_control, Turn, NO_TURN, PROMPT_MAX_BYTES};
+
+    fn turns(n: usize, tokens: usize) -> Vec<Turn> {
+        (0..n).map(|_| Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: String::new(), tokens }).collect()
+    }
+
+    #[test]
+    fn a_short_history_needs_no_follow_up() {
+        assert_eq!(plan_coverage(&turns(10, 10)), None);
+    }
+
+    #[test]
+    fn a_long_history_covers_all_but_the_newest_turns() {
+        assert_eq!(plan_coverage(&turns(100, 10)), Some(60));
+    }
+
+    #[test]
+    fn one_run_reads_at_most_its_token_budget() {
+        // 90 turns of 500 tokens: only 24 fit one 12000 token run.
+        assert_eq!(plan_coverage(&turns(90, 500)), Some(24));
+    }
+
+    #[test]
+    fn control_characters_are_stripped_but_whitespace_stays() {
+        assert_eq!(strip_control("a\u{0}b\tc\nd\re\u{7}\u{7F}"), "ab\tc\nd\re");
+    }
 
     #[test]
     fn one_oversized_turn_is_cut_to_an_excerpt_not_rejected() {
-        let turns = vec![Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: "x".repeat(200_000) }];
+        let turns = vec![Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: "x".repeat(200_000), tokens: 0 }];
         let prompt = bounded_prompt(None, &turns).expect("fits after excerpting");
         assert!(prompt.len() <= PROMPT_MAX_BYTES);
         assert!(prompt.contains("characters omitted"));
@@ -354,7 +457,7 @@ mod tests {
 
     #[test]
     fn the_prompt_asks_for_the_summary_object() {
-        let turns = vec![Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: "hi".into() }];
+        let turns = vec![Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: "hi".into(), tokens: 1 }];
         let prompt = bounded_prompt(None, &turns).unwrap();
         assert!(prompt.contains("Write one cumulative summary") && prompt.contains("\"summary\""));
     }
