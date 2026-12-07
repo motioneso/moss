@@ -45,6 +45,8 @@ def _scenario(client, ctx):
     assert s == 200, f'opening the app (which saves the update schedule) returned HTTP {s}'
     ctx['sql']("DELETE FROM app.instance_settings WHERE key='latest_release' RETURNING 1")
     ctx['sql']("DELETE FROM app.notifications WHERE metadata->>'kind'='upgrade_available' RETURNING 1")
+    # A rerun on the same instance must start without an earlier notice job for this version.
+    ctx['sql'](f"DELETE FROM moss_queue.jobs WHERE queue='{NOTIFY}' RETURNING 1")
     up.serve('old' if negative == 'older-release' else 'new')
     if negative == 'stop-release-feed':
         up.stop()
