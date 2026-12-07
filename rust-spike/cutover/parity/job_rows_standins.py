@@ -293,28 +293,28 @@ def job_finance_connect_poll(client, ctx):
     if bad:
         return FAIL, bad
     before = {r['id'] for r in job_runs(client, kind)}
-    s, _ = client.call('POST', '/api/m/finance/connect/start', {})
+    s, reply = client.call('POST', '/api/m/finance/finance/connect/start', {})
     if s not in (200, 201, 202):
-        return FAIL, f'starting the bank connection returned HTTP {s} (a wrong key is refused here)'
+        return FAIL, f'starting the bank connection returned HTTP {s} (a wrong key is refused here): {json.dumps(reply)[:200]}'
     _stand(ctx, 'plaid', 'finish')
     release_delayed(ctx, kind)
     run = wait_job(client, kind, before)
     private = ctx['si']['plaidPrivate']
-    ok = bool(_poll('item', lambda: '"accounts": []' not in _finance_text(client, '/api/m/finance/accounts')
-                    and private in _finance_text(client, '/api/m/finance/transactions'), 60))
+    ok = bool(_poll('item', lambda: '"accounts": []' not in _finance_text(client, '/api/m/finance/finance/accounts')
+                    and private in _finance_text(client, '/api/m/finance/finance/transactions'), 60))
     return judge_run(run, ok, 'no connected account and stored transaction after the poll')
 
 
 def job_finance_sync_run(client, ctx):
     kind = 'finance:finance.sync-run'
     private = ctx['si']['plaidPrivate']
-    if private not in _finance_text(client, '/api/m/finance/transactions'):
+    if private not in _finance_text(client, '/api/m/finance/finance/transactions'):
         return FAIL, 'no bank is connected, so there is nothing to sync'
     _stand(ctx, 'plaid', 'new-tx')
     before = {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
-    ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/transactions'), 60))
+    ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/finance/transactions'), 60))
     return judge_run(run, ok, 'the new bank transaction was not stored')
 
 
