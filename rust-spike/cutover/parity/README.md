@@ -153,12 +153,12 @@ Mail rows need the GreenMail server on this machine and a tunnel to the guest. P
 
 Pass `--seal <seal-ai-credential binary>` to `phase8_jobs_linux.py` to run four more rows. The host starts a speech server and an https feed and tunnels them to the guest. The server must be built with the proof-only `fixture-web` feature (`moss-server --features fixture-web`), which trusts one throwaway authority for one named site and is off in release builds.
 
-| Row                      | Passes when                                                                                      | Planted by SQL (no product route)                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| meetings.recording-import | an uploaded 25 second recording turns into a transcript holding the speech server's answer      | the speech provider, its sealed key and model      |
-| meetings.capture-maintenance | a capture grant past its end time reads revoked/expired                                       | the grant, and the queued job                      |
-| news-refresh             | the overview lists a story from the local feed                                                   | a remembered site verdict                          |
-| news-revalidate          | a source marked unavailable reads healthy again                                                  | the unavailable mark                               |
+| Row                          | Passes when                                                                                | Planted by SQL (no product route)             |
+| ---------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| meetings.recording-import    | an uploaded 25 second recording turns into a transcript holding the speech server's answer | the speech provider, its sealed key and model |
+| meetings.capture-maintenance | a capture grant past its end time reads revoked/expired                                    | the grant, and the queued job                 |
+| news-refresh                 | the overview lists a story from the local feed                                             | a remembered site verdict                     |
+| news-revalidate              | a source marked unavailable reads healthy again                                            | the unavailable mark                          |
 
 Controls (`--negative`): `stop-speech` fails only recording-import, `stop-feed` fails only the two news rows, `live-grant` fails only capture-maintenance. `stop-model` stops the model fixture and fails only chat.summarize-conversation, chat.embed-turn and notes.sync. Those three rows read their result (a summary on the thread, a chat chunk with a stored vector, a note chunk) and the model fixture answers on a tunnelled port. Nothing in Rust saves chat turns yet, so the proof inserts the two chat jobs directly. Each must exit 1 with the other rows passing. Not proven: that a real capture session starts the maintenance job, and that real speech or real sites work.
 
@@ -166,18 +166,31 @@ Host purge rows open the app first, because the app saves each owner's purge sch
 
 Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture, routed to part 6r), wellness-medication-reminder (no Rust handler until part 6u).
 
-
 ## Stand-in job batch (part 6s)
 
 `phase8_standins_linux.py --build release|debug` runs the rows that need a stand-in service.
 
-| Build | Stand-in | Rows |
-|---|---|---|
-| release | GreenMail (`greenmail/standalone:2.1.0`), reached through the Proton preset on guest loopback 1143 and 1025 | imap-sync, email-refresh-imap, email-refresh-account (mail half) |
-| debug | fake Google, fake Outlook (`rust-spike/standins`) | email-refresh-google, google-sync, google-sync-continuation, calendar-monitor, google-sync-sweep, outlook-calendar, email-refresh-account (both halves) |
+| Build   | Stand-in                                                                                                    | Rows                                                                                                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| release | GreenMail (`greenmail/standalone:2.1.0`), reached through the Proton preset on guest loopback 1143 and 1025 | imap-sync, email-refresh-imap, email-refresh-account (mail half)                                                                                        |
+| debug   | fake Google, fake Outlook (`rust-spike/standins`)                                                           | email-refresh-google, google-sync, google-sync-continuation, calendar-monitor, google-sync-sweep, outlook-calendar, email-refresh-account (both halves) |
 
 - The debug build is the same commit as the release build. The release refuses the stand-in settings, so the debug run swaps the debug binaries into the release package. Compare `commit` in the two results.
 - Credentials (mail login, Google and Plaid id and secret) are generated per run. They go to the guest in a 0600 file that is deleted afterwards. The run scans job payloads, schedules, the server log and the result for them.
 - Plaid rows (connect-poll, sync-run) stay incomplete. The bank keys are an instance credential that only host code can save, and a packaged install has no route or screen for it.
 - Controls (`--negative`): `wrong-mail-password` and `stop-greenmail` (release) fail the mail rows. `wrong-google-secret` and `outlook-signed-out` (debug) fail the Google and Outlook rows.
 - The google-sync-sweep row proves the healthy branch only. The restart branch needs an account whose last sync failed.
+
+## Scheduled update check and notice (part 6u31 and 6u32)
+
+`phase8_upgrade_linux.py` runs two rows on one fresh VM of the real release package, with a local signed release feed standing in for the release source and no outside network.
+
+```
+python3 -I rust-spike/cutover/parity/phase8_upgrade_linux.py --vm USER@HOST --package DEB --fixture BIN \
+  --tool moss-app-update --commit SHA --out DIR [--skip-setup] [--negative NAME]
+```
+
+- Rows: `job:host:system.upgrade-check` (an upgrade record naming the feed's version) and `job:host:system.upgrade-notify` (one notice for the owner, and a second check for the same version adds none).
+- The guest serves two signed feeds over https on guest loopback, one newer than the running server and one older, using a throwaway key and authority. The check reads the same signed feed the desktop launch check reads.
+- Controls (`--negative`): `stop-release-feed` fails the check row, and `older-release` produces no record. Each control must fail both rows.
+- Not carried over from the old job: the old job skipped quietly on a 403, 429 or 5xx from GitHub, and stored release notes. The Rust check reports any feed failure as a failed run that retries, and stores empty notes.
