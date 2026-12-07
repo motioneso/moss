@@ -71,13 +71,24 @@ fn the_package_asks_only_for_its_own_resources() {
             parameters: json!({"kind":"select"}),
         })
     };
+    let queue = |operation: &str, resource: &str| {
+        authorize(&manifest, "jobs", &Request {
+            operation: operation.into(),
+            resource: resource.into(),
+            parameters: json!({
+                "params":{"goal-id":"00000000-0000-4000-8000-000000000001"},
+                "idempotencyKey":"00000000-0000-4000-8000-000000000002",
+                "availableAt":"2026-12-07T00:00:00.000Z"
+            }),
+        })
+    };
     assert!(ask("db", "query", "app.moss_goals").is_ok());
     assert!(ask("db", "query", "app.moss_goal_evidence").is_ok());
     assert!(ask("db", "query", "app.users").is_err());
     assert!(ask("db", "query", "app.tasks").is_err());
-    assert!(ask("jobs", "enqueue-after-commit", "goals-memory-sync").is_ok());
-    assert!(ask("jobs", "enqueue-options", "goals-memory-sync").is_ok());
-    assert!(ask("jobs", "enqueue-after-commit", "person-index").is_err());
+    assert!(queue("enqueue-after-commit", "goals-memory-sync").is_ok());
+    assert!(queue("enqueue-options", "goals-memory-sync").is_ok());
+    assert!(queue("enqueue-after-commit", "person-index").is_err());
     assert!(ask("jobs", "schedule", "goals-memory-sync").is_err());
     assert!(ask("api", "call", "memory").is_ok());
     assert!(ask("api", "call", "people").is_err());
