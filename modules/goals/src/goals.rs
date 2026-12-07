@@ -51,7 +51,7 @@ fn evidence_dto(row: &Value) -> Result<Value> {
     }))
 }
 
-fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
+pub(crate) fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
     let mut query = Query::select(Filter::eq("id", id));
     query.limit = Some(1);
     Ok(Client(host).query(GOALS, &query)?.into_iter().next())
@@ -105,6 +105,7 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     .into_iter()
     .next()
     .ok_or_else(|| Error::new("Goal could not be saved"))?;
+    crate::sync::enqueue(host, &row)?;
     Ok(Response::new(201, goal_dto(&row)?))
 }
 
@@ -131,6 +132,7 @@ pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     if let Some(v) = data.next_suggested_action { pairs.push(("next_suggested_action", v.map(Value::String).unwrap_or_else(|| json!("")))); }
     let updated = Client(host).query(GOALS, &Query::update(Filter::eq("id", id.as_str()), values(pairs)))?;
     let row = updated.into_iter().next().ok_or_else(|| Error::new("Failed to update goal"))?;
+    crate::sync::enqueue(host, &row)?;
     Ok(Response::new(200, goal_dto(&row)?))
 }
 
@@ -164,6 +166,11 @@ pub fn add_evidence<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Resul
     .next()
     .ok_or_else(|| Error::new("Evidence could not be saved"))?;
     // The old handler bumped the goal's updated time after adding evidence.
-    Client(host).query(GOALS, &Query::update(Filter::eq("id", id.as_str()), values(vec![("updated_at", json!(now(host)?))])))?;
+    let goal = Client(host)
+        .query(GOALS, &Query::update(Filter::eq("id", id.as_str()), values(vec![("updated_at", json!(now(host)?))])))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::new("Failed to add evidence"))?;
+    crate::sync::enqueue(host, &goal)?;
     Ok(Response::new(201, evidence_dto(&row)?))
 }

@@ -327,3 +327,85 @@ fn chat_cards_and_done_fields_use_the_saved_goal_and_proposed_values() {
         json!([{"label":"Title","before":"Saved goal","after":"Changed title"},{"label":"Priority","before":"3","after":"5"}])
     );
 }
+
+fn jobs(f: &Fake) -> Vec<Value> {
+    f.calls.borrow().iter().filter(|c| c.0 == "jobs").map(|c| json!([c.1, c.2, c.3])).collect()
+}
+
+fn sync(f: &Fake, id: &str) -> moss_module_sdk::Result<String> {
+    moss_goals_module::handle(f, "job", &json!({"queue":"goals-memory-sync","parameters":{"goal-id":id}}).to_string())
+}
+
+#[test]
+fn create_change_and_evidence_each_queue_one_metadata_only_sync() {
+    let f = Fake::new();
+    let (_, goal) = create(&f, "Run");
+    let id = goal["id"].as_str().unwrap().to_owned();
+    f.clock.set(f.clock.get() + 1000);
+    f.route("PATCH", "/goals/:id", &[("id", &id)], json!({"priority":5}));
+    f.clock.set(f.clock.get() + 1000);
+    f.route(
+        "POST",
+        "/goals/:id/evidence",
+        &[("id", &id)],
+        json!({"evidenceKind":"progress","sourceKind":"manual","sourceLabel":"Note","summary":"PRIVATE-TEXT"}),
+    );
+    let queued = jobs(&f);
+    assert_eq!(queued.len(), 3);
+    for job in &queued {
+        assert_eq!(job[0], "enqueue-after-commit");
+        assert_eq!(job[1], "goals-memory-sync");
+        assert_eq!(job[2]["params"], json!({"goal-id": id}));
+        assert!(!job[2].to_string().contains("PRIVATE-TEXT"));
+    }
+    let keys: std::collections::BTreeSet<_> = queued.iter().map(|j| j[2]["idempotencyKey"].to_string()).collect();
+    assert_eq!(keys.len(), 3, "each saved version has its own key");
+}
+
+#[test]
+fn the_sync_writes_one_entry_by_alias_and_stamps_the_goal() {
+    let f = Fake::new();
+    let (_, goal) = create(&f, "Run");
+    let id = goal["id"].as_str().unwrap().to_owned();
+    sync(&f, &id).unwrap();
+    sync(&f, &id).unwrap();
+    assert_eq!(f.entities.borrow().len(), 1, "the second run updates the entry");
+    let entity = f.entities.borrow().values().next().unwrap().clone();
+    assert_eq!(entity["kind"], "goal");
+    assert_eq!(entity["name"], "Run");
+    assert_eq!(entity["pinned"], true);
+    assert_eq!(entity["summary"], "Desired Outcome: Done well\nStatus: active\nPriority: 3");
+    assert!(f.aliases.borrow().contains_key(&format!("jarvis_goal:{id}")));
+    let (_, saved) = f.route("GET", "/goals/:id", &[("id", &id)], json!(null));
+    let row = f.tables.borrow()["app.moss_goals"][0].clone();
+    assert_eq!(row["memory_synced_goal_updated_at"], row["updated_at"]);
+    assert!(row["memory_synced_at"].is_string());
+    assert!(row["memory_sync_error_class"].is_null());
+    assert_eq!(saved["updatedAt"], goal["updatedAt"]);
+}
+
+#[test]
+fn an_archived_goal_is_forgotten_and_a_failed_write_records_its_class() {
+    let f = Fake::new();
+    let (_, goal) = create(&f, "Run");
+    let id = goal["id"].as_str().unwrap().to_owned();
+    sync(&f, &id).unwrap();
+    f.route("PATCH", "/goals/:id", &[("id", &id)], json!({"status":"archived"}));
+    sync(&f, &id).unwrap();
+    assert_eq!(f.entities.borrow().values().next().unwrap()["status"], "archived");
+
+    let (_, other) = create(&f, "Walk");
+    let other_id = other["id"].as_str().unwrap().to_owned();
+    f.memory_down.set(true);
+    assert!(sync(&f, &other_id).is_err());
+    let row = f.tables.borrow()["app.moss_goals"][1].clone();
+    assert_eq!(row["memory_sync_error_class"], "MemoryError");
+    assert!(row["memory_synced_at"].is_null());
+}
+
+#[test]
+fn a_sync_for_a_missing_goal_does_nothing_and_a_wrong_queue_is_refused() {
+    let f = Fake::new();
+    assert!(sync(&f, "00000000-0000-4000-8000-0000000000ff").is_ok());
+    assert!(moss_goals_module::handle(&f, "job", &json!({"queue":"other","parameters":{"goal-id":"x"}}).to_string()).is_err());
+}
