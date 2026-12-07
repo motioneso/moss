@@ -49,7 +49,11 @@ async fn read(
     };
     match tokio::task::spawn_blocking(move || host.installer.instance_keys(&access, &module)).await {
         Ok(Ok(keys)) => Json(serde_json::json!({ "keys": keys })).into_response(),
-        _ => refused(),
+        Ok(Err(error)) => {
+            eprintln!("module keys refused: {error:#}");
+            refused()
+        }
+        Err(_) => refused(),
     }
 }
 
@@ -79,6 +83,10 @@ async fn save(
     .await;
     match result {
         Ok(Ok(keys)) => Json(serde_json::json!({ "keys": keys })).into_response(),
-        _ => refused(),
+        Ok(Err(error)) => {
+            eprintln!("module keys refused: {error:#}");
+            refused()
+        }
+        Err(_) => refused(),
     }
 }
