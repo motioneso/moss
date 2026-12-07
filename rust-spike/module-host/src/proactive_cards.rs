@@ -82,6 +82,12 @@ pub async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Sa
     Ok(rules::saved_from(stored.as_ref()))
 }
 
+/// Whether this person has the source's scan switched on in their proactive settings.
+pub async fn source_on(cx: &DataContext, source: &str) -> Result<bool, ApiError> {
+    let saved = saved_preference(cx, cx.actor_user_id()).await?;
+    Ok(rules::source_enabled(&saved, source))
+}
+
 /// Where a refresh sends its scans: the real job queue, supplied by the app.
 #[async_trait]
 pub trait ScanSink: Send + Sync {

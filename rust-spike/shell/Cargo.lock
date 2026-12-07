@@ -3567,6 +3567,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "moss-chat-store",
+ "moss-module-host",
  "moss-platform-contracts",
  "moss-platform-jobs",
  "moss-push",
@@ -3577,6 +3578,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-postgres",
+ "usefulness-rules",
  "uuid",
  "vault",
 ]
@@ -3869,6 +3871,7 @@ dependencies = [
  "safety-core",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tokio-postgres",
  "tower-http",

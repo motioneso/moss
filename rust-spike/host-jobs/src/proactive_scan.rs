@@ -125,7 +125,7 @@ fn schedule_id(owner: Uuid, source: &str) -> Uuid {
 pub async fn reconcile_schedules(
     queue: &Queue,
     owner: Uuid,
-    enabled: &dyn Fn(&str) -> bool,
+    enabled: &(dyn Fn(&str) -> bool + Sync),
     providers: &[&str],
 ) -> Result<(), Error> {
     for source in SCAN_SOURCES.iter().filter(|s| providers.contains(s)) {
