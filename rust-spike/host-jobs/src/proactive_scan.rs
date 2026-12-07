@@ -32,6 +32,11 @@ pub const SCAN_REASONS: [&str; 3] = ["source-sync", "manual-refresh", "scheduled
 /// Most signals one source returns per scan.
 pub const MAX_SIGNALS: usize = 20;
 
+/// Failure classes that mean a source's module is absent or not answering. They do not start the
+/// 15-minute cooldown.
+pub const ABSENT_MODULE_CLASSES: [&str; 5] =
+    ["ModulesUnavailable", "TasksCallFailed", "CalendarCallFailed", "NotesCallFailed", "EmailCallFailed"];
+
 /// What a provider is asked for.
 pub struct ProviderInput {
     pub owner: Uuid,
@@ -43,7 +48,18 @@ pub struct ProviderInput {
     pub time_zone: String,
     /// The owner's region tag, for example "en-US", which sets how dates read.
     pub region: String,
+    /// True when the owner reads a 12-hour clock. The default is the 24-hour clock.
+    pub hour12: bool,
+    /// The owner's enabled priority anchors, which the notes source matches against.
+    pub anchors: Vec<AnchorTerm>,
     pub max_signals: usize,
+}
+
+/// An anchor label with its aliases.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnchorTerm {
+    pub label: String,
+    pub aliases: Vec<String>,
 }
 
 /// The dates and weights the scorer reads from a candidate.
@@ -282,6 +298,13 @@ pub async fn scan(
         now: now_text.clone(),
         time_zone: zone.clone(),
         region,
+        hour12: owner_saved.owner_hour12(),
+        anchors: model
+            .anchors
+            .iter()
+            .filter(|a| a.enabled)
+            .map(|a| AnchorTerm { label: a.label.clone(), aliases: a.aliases.clone() })
+            .collect(),
         max_signals: MAX_SIGNALS,
     };
     // The provider may call other modules, so no database connection stays open across it.
@@ -293,7 +316,7 @@ pub async fn scan(
         Err(class) => {
             // A source whose module is absent must not start the 15-minute cooldown, or the first
             // refresh after the module is installed would be skipped.
-            let cools = !matches!(class.as_str(), "ModulesUnavailable" | "TasksCallFailed");
+            let cools = !ABSENT_MODULE_CLASSES.contains(&class.as_str());
             cx.db()
                 .execute(
                     "INSERT INTO app.proactive_monitor_state

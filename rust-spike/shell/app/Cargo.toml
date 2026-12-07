@@ -19,6 +19,7 @@ moss-push = { path = "../../push" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 base64 = "0.22"
 chrono = "0.4"
+regex = "1"
 vault = { path = "../../vault" }
 moss-agents = { path = "../../agents" }
 moss-shell-contract = { path = "../contract", features = ["stub"] }

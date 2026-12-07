@@ -126,6 +126,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "listCalendarContext" => calendar_context::list(host, input),
         "listEmailContext" => email_context::list(host, input),
         "listSavedEmailContext" => email_context::list_saved(host, input["connectorAccountId"].as_str().unwrap_or("")),
+        "listGrantedAccounts" => grants::granted_accounts(host, input["feature"].as_str().unwrap_or("")),
         "prepareChatAction" => chat::prepare(host, input),
         "prepareEmailAction" => email_writes::prepare(host, input),
         "createCalendarEvent" => calendar_writes::create(host, input),

@@ -67,6 +67,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod proactive_scan;
+mod proactive_sources;
 mod runner_data;
 mod updates;
 
@@ -784,11 +785,13 @@ fn main() {
                 let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
                 let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
                     .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
-                let proactive: moss_host_jobs::proactive_scan::Providers = [(
-                    "tasks".to_owned(),
-                    Arc::new(proactive_scan::TasksSignals { modules: modules.clone() })
-                        as Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>,
-                )]
+                type Provider = Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>;
+                let proactive: moss_host_jobs::proactive_scan::Providers = [
+                    ("tasks".to_owned(), Arc::new(proactive_scan::TasksSignals { modules: modules.clone() }) as Provider),
+                    ("calendar".to_owned(), Arc::new(proactive_sources::CalendarSignals { modules: modules.clone() }) as Provider),
+                    ("notes".to_owned(), Arc::new(proactive_sources::NotesSignals { modules: modules.clone() }) as Provider),
+                    ("email".to_owned(), Arc::new(proactive_sources::EmailSignals { modules: modules.clone() }) as Provider),
+                ]
                 .into();
                 let mut private = private;
                 if let Ok(queue) =

@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 use crate::modules::Slot;
 
-/// Sources this server can scan. Calendar, notes and email join here when their readers exist.
-pub const REGISTERED: [&str; 1] = ["tasks"];
+/// Sources this server can scan.
+pub const REGISTERED: [&str; 4] = ["tasks", "calendar", "email", "notes"];
 
 /// Sends a refresh's scans to the real job queue once the app has started it.
 pub struct QueueSink(pub &'static OnceLock<Arc<Queue>>);
@@ -154,6 +154,8 @@ mod tests {
             now: "2026-12-07T12:00:00.000Z".into(),
             time_zone: "America/Los_Angeles".into(),
             region: region.into(),
+            hour12: false,
+            anchors: Vec::new(),
             max_signals,
         }
     }

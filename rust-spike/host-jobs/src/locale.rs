@@ -3,11 +3,17 @@
 
 use std::cmp::Ordering;
 
-use chrono::{DateTime, Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, NaiveDate, Timelike};
 use icu::calendar::Date;
 use icu::collator::{options::CollatorOptions, Collator, CollatorPreferences};
-use icu::datetime::{fieldsets::YMD, DateTimeFormatter};
+use icu::datetime::{
+    fieldsets::{YMD, YMDT},
+    options::TimePrecision,
+    preferences::HourCycle,
+    DateTimeFormatter, DateTimeFormatterPreferences,
+};
 use icu::locale::Locale;
+use icu::time::{DateTime as IcuDateTime, Time};
 
 /// A moment as a medium date in the owner's zone and region, for example "Dec 7, 2026" for
 /// en-US. Text that is not a date comes back unchanged.
@@ -39,6 +45,36 @@ pub fn format_date(instant: &str, zone: &str, region: &str) -> String {
     DateTimeFormatter::try_new(locale.into(), YMD::medium())
         .map(|f| f.format(&date).to_string())
         .unwrap_or_else(|_| instant.to_owned())
+}
+
+/// A moment as a medium date with hours and minutes in the owner's zone and region, for example
+/// "Dec 7, 2026, 7:30 PM" for en-US with a 12-hour clock. Text that is not a moment comes back
+/// unchanged.
+pub fn format_date_time(instant: &str, zone: &str, region: &str, hour12: bool) -> String {
+    let Ok(at) = DateTime::parse_from_rfc3339(instant) else { return instant.to_owned() };
+    let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    let local = at.with_timezone(&tz);
+    let (day, clock) = (local.date_naive(), local.time());
+    let Ok(date) = Date::try_new_iso(day.year(), day.month() as u8, day.day() as u8) else {
+        return instant.to_owned();
+    };
+    let Ok(time) = Time::try_new(clock.hour() as u8, clock.minute() as u8, 0, 0) else {
+        return instant.to_owned();
+    };
+    let locale: Locale = region.parse().unwrap_or_else(|_| "en-US".parse().expect("en-US is a valid tag"));
+    let mut prefs = DateTimeFormatterPreferences::from(&locale);
+    prefs.hour_cycle = Some(if hour12 { HourCycle::H12 } else { HourCycle::H23 });
+    DateTimeFormatter::try_new(prefs, YMDT::medium().with_time_precision(TimePrecision::Minute))
+        // The old app's runtime writes a plain space before AM or PM, where ICU writes a narrow one.
+        .map(|f| f.format(&IcuDateTime { date, time }).to_string().replace('\u{202f}', " "))
+        .unwrap_or_else(|_| instant.to_owned())
+}
+
+/// The calendar day of a moment in the owner's zone as `YYYY-MM-DD`, like `localDay` in the old app.
+pub fn local_day(instant: &str, zone: &str) -> String {
+    let Ok(at) = DateTime::parse_from_rfc3339(instant) else { return instant.to_owned() };
+    let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    at.with_timezone(&tz).format("%Y-%m-%d").to_string()
 }
 
 /// The order `localeCompare` gives two titles with the default collation.
@@ -75,6 +111,20 @@ mod tests {
         assert_eq!(at("pt-BR"), "7 de mar. de 2026");
         assert_eq!(at("zh-CN"), "2026年3月7日");
         assert_eq!(format_date("2026-12-07T12:00:00Z", "UTC", "de-DE"), "7. Dez. 2026");
+    }
+
+    #[test]
+    fn date_and_time_follow_the_clock_choice_and_region() {
+        let at = |r: &str, h: bool| format_date_time("2026-12-08T03:30:00Z", "America/Los_Angeles", r, h);
+        assert_eq!(at("en-US", true), "Dec 7, 2026, 7:30 PM");
+        assert_eq!(at("en-US", false), "Dec 7, 2026, 19:30");
+        assert_eq!(at("en-GB", false), "7 Dec 2026, 19:30");
+    }
+
+    #[test]
+    fn the_local_day_follows_the_owners_zone() {
+        assert_eq!(local_day("2026-12-08T03:30:00Z", "America/Los_Angeles"), "2026-12-07");
+        assert_eq!(local_day("2026-12-08T03:30:00Z", "Europe/London"), "2026-12-08");
     }
 
     #[test]
