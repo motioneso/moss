@@ -170,14 +170,16 @@ pub(crate) async fn heartbeat_remaining(cx: &DataContext, actor: Uuid, message: 
     Ok((!titles.is_empty()).then_some((occurrence, Remaining { titles })))
 }
 
-struct NewNotice<'a> {
-    title: &'a str,
-    body: &'a str,
-    event_key: String,
-    href: String,
-    metadata: Value,
+pub(crate) struct NewNotice<'a> {
+    /// The module the notification belongs to, which also decides whether its owner muted it.
+    pub module: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub event_key: String,
+    pub href: Option<String>,
+    pub metadata: Value,
     /// The owner allowed this notification during quiet hours.
-    quiet_ok: bool,
+    pub quiet_ok: bool,
 }
 
 /// A notification already saved for an event, with what its push needs.
@@ -216,8 +218,8 @@ async fn queue_push(jobs: &HostJobs, actor: Uuid, saved: Saved) -> Result<(), Er
 
 /// Saves one chat notification (urgency normal) and queues its push. Returns false when the
 /// owner has chat notifications turned off.
-async fn notify(jobs: &HostJobs, cx: DataContext, actor: Uuid, n: NewNotice<'_>) -> Result<bool, Error> {
-    if !push_jobs::module_enabled(&cx, actor, "chat").await? {
+pub(crate) async fn notify(jobs: &HostJobs, cx: DataContext, actor: Uuid, n: NewNotice<'_>) -> Result<bool, Error> {
+    if !push_jobs::module_enabled(&cx, actor, n.module).await? {
         cx.commit().await.map_err(db)?;
         return Ok(false);
     }
@@ -228,14 +230,14 @@ async fn notify(jobs: &HostJobs, cx: DataContext, actor: Uuid, n: NewNotice<'_>)
         .query_one(
             "WITH upserted AS (
                INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,body,metadata,urgency,deferred_until,event_key,href,module_id,updated_at)
-               VALUES($1,$2,$2,$3,$4,$5,'normal',$6,$7,$8,'chat',now())
+               VALUES($1,$2,$2,$3,$4,$5,'normal',$6,$7,$8,$9,now())
                ON CONFLICT (recipient_user_id, module_id, event_key) WHERE event_key IS NOT NULL
                DO UPDATE SET title=excluded.title, body=excluded.body, metadata=excluded.metadata, urgency=excluded.urgency,
                              deferred_until=excluded.deferred_until, href=excluded.href, updated_at=now()
                RETURNING id
              ), cleared AS (DELETE FROM app.notification_reads WHERE notification_id IN (SELECT id FROM upserted))
              SELECT id FROM upserted",
-            &[&Uuid::new_v4(), &actor, &n.title, &n.body, &n.metadata, &deferred, &n.event_key, &n.href],
+            &[&Uuid::new_v4(), &actor, &n.title, &n.body, &n.metadata, &deferred, &n.event_key, &n.href, &n.module],
         )
         .await
         .map_err(db)?;
@@ -271,7 +273,7 @@ impl HostJobs {
             .map_err(db)?
             .is_some();
         let metadata = json!({"kind": "chat_reminder", "reminderId": reminder, "messageId": result.message});
-        notify(self, cx, actor, NewNotice { title: "Reminder from Moss", body: &result.body, event_key, href: message_href(result.message), metadata, quiet_ok })
+        notify(self, cx, actor, NewNotice { module: "chat", title: "Reminder from Moss", body: &result.body, event_key, href: Some(message_href(result.message)), metadata, quiet_ok })
             .await
             .map(|_| ())
     }
@@ -290,7 +292,7 @@ impl HostJobs {
         };
         let metadata = json!({"kind": "chat_heartbeat", "occurrenceId": found, "messageId": message});
         let body = remaining.push_body();
-        notify(self, cx, actor, NewNotice { title: "Check-in from Moss", body: &body, event_key, href: message_href(message), metadata, quiet_ok: false })
+        notify(self, cx, actor, NewNotice { module: "chat", title: "Check-in from Moss", body: &body, event_key, href: Some(message_href(message)), metadata, quiet_ok: false })
             .await
             .map(|_| ())
     }
