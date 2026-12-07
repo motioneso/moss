@@ -286,4 +286,35 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     assert_eq!(body["settings"]["quietHours"]["startLocalTime"], json!("21:30"), "{body}");
     assert_eq!(body["settings"]["sources"]["tasks"]["enabled"], json!(false), "{body}");
     assert_eq!(schedules(ada), 0);
+
+    // Keys come back in the old order, with the two derived blocks last.
+    let (_, body) = call(Some(&ada_cookie), Method::GET, settings, None);
+    let keys: Vec<&str> = body["settings"].as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(&keys[keys.len() - 2..], ["automaticEmailAlerts", "quietHours"], "{keys:?}");
+
+    // Saving is limited per session (20 a minute). The first account hits the limit and the
+    // second account is untouched.
+    let mut limited = None;
+    for n in 1..=25 {
+        let (status, body) = call(
+            Some(&ada_cookie),
+            Method::PATCH,
+            settings,
+            Some(json!({"sources":{"tasks":{"enabled":false}}})),
+        );
+        if status == 429 {
+            limited = Some((n, body));
+            break;
+        }
+        assert_eq!(status, 200, "{body}");
+    }
+    let (n, body) = limited.expect("the limit never applied");
+    assert!(n <= 20, "limited too late: {n}");
+    assert!(
+        body["error"].as_str().unwrap_or_default().starts_with("Rate limit exceeded, retry in "),
+        "{body}"
+    );
+    assert_eq!(call(Some(&ada_cookie), Method::GET, settings, None).0, 200);
+    let (status, _) = call(Some(&bob_cookie), Method::PATCH, settings, Some(json!({"sources":{"tasks":{"enabled":true}}})));
+    assert_eq!(status, 200);
 }

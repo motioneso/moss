@@ -5,6 +5,7 @@
 use axum::{
     body::Bytes,
     extract::{Path, Query, State},
+    http::HeaderMap,
     response::Response,
     routing::{get, patch, post},
     Extension, Router,
@@ -194,8 +195,16 @@ async fn settings(State(state): State<Arc<Feedback>>, Extension(access): Extensi
 async fn save_settings(
     State(state): State<Arc<Feedback>>,
     Extension(access): Extension<AccessContext>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let body = body_value(&body);
-    settings_reply(&state, access, move |cx| Box::pin(async move { proactive_settings::patch(cx, &body).await })).await
+    let verdict = crate::settings_limit::check(&headers, access.actor_user_id());
+    let mut response = if verdict.allowed {
+        let body = body_value(&body);
+        settings_reply(&state, access, move |cx| Box::pin(async move { proactive_settings::patch(cx, &body).await })).await
+    } else {
+        axum::response::IntoResponse::into_response(ApiError::http(429, &verdict.message()))
+    };
+    verdict.headers(response.headers_mut());
+    response
 }

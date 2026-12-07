@@ -68,6 +68,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod proactive_scan;
+mod settings_limit;
 mod runner_data;
 mod updates;
 
