@@ -179,7 +179,7 @@ Left incomplete, each with its reason in the report: notes.sync (fails on the VM
 
 - The debug build is the same commit as the release build. The release refuses the stand-in settings, so the debug run swaps the debug binaries into the release package. Compare `commit` in the two results.
 - Credentials (mail login, Google and Plaid id and secret) are generated per run. They go to the guest in a 0600 file that is deleted afterwards. The run scans job payloads, schedules, the server log and the result for them.
-- Plaid rows (connect-poll, sync-run) stay incomplete. The bank keys are an instance credential that only host code can save, and a packaged install has no route or screen for it.
+- Plaid rows (connect-poll, sync-run) save the stand-in keys through the admin Keys form route (`PUT /api/modules/finance/keys/plaid-keys/<field>`), connect a bank, then sync. The `wrong-plaid-secret` control saves a wrong secret and must fail both rows. They run on the debug build only (E9).
 - Controls (`--negative`): `wrong-mail-password` and `stop-greenmail` (release) fail the mail rows. `wrong-google-secret` and `outlook-signed-out` (debug) fail the Google and Outlook rows.
 - The google-sync-sweep row proves the healthy branch only. The restart branch needs an account whose last sync failed.
 

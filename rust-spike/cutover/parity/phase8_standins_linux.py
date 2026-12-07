@@ -34,6 +34,7 @@ CONTROLS = {
     'wrong-mail-password': ('release', rows_mod.MAIL_ROWS),
     'stop-greenmail': ('release', rows_mod.MAIL_ROWS),
     'wrong-google-secret': ('debug', rows_mod.GOOGLE_ROWS),
+    'wrong-plaid-secret': ('debug', rows_mod.PLAID_ROWS),
     'outlook-signed-out': ('debug', rows_mod.OUTLOOK_ROWS),
 }
 
@@ -54,7 +55,7 @@ def judge(build, rows, leaks, negative):
     ran = [r for r in rows if r['status'] == core.PASS]
     if not ran:
         return core.INCOMPLETE, 'no row passed'
-    required = rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS) - rows_mod.PLAID_ROWS
+    required = rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS)
     if all(by.get(i, {}).get('status') == core.PASS for i in required):
         return core.PASS, ''
     return core.INCOMPLETE, 'some rows did not pass'
@@ -67,6 +68,7 @@ def main():
     ap.add_argument('--port', default='22')
     ap.add_argument('--negative', choices=sorted(CONTROLS))
     ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--prepare-only', action='store_true', help='install and create the owner, then stop with the VM left as is')
     o = ap.parse_args()
     assert o.build in ('release', 'debug')
     out = Path(o.out)
@@ -89,6 +91,9 @@ def main():
         assert r.returncode == 0, f'setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
         r = vm.ssh(f'{GUEST}guest_standins.py owner', check=False)
         assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
+    if o.prepare_only:
+        print('prepared')
+        return 0
     sec = host.make_secrets()
     mail = host.GreenMail(sec, f'js6s-gm-{o.build}')
     stand = host.StandIns(o.standins_bin, sec)
