@@ -258,7 +258,11 @@
         "file": "packages/jobs/src/upgrade-check.ts",
         "re": "UPGRADE_CHECK_CRON\\s*=\\s*\"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:system.upgrade-check",
+        "file": "rust-spike/host-jobs/src/upgrade_jobs.rs",
+        "re": "pub const UPGRADE_CHECK_CRON: &str = \"([^\"]+)\""
+      },
       "note": null
     },
     {

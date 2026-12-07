@@ -386,7 +386,7 @@ and push kinds). Size follows complexity: S needs no fixture, M needs one.
 | 6u28 / S    | `proactive-scan-source`: a card row on Today                                                                                 | none          |      |
 | 6u29 / S    | `rls-probe`: the probe reports the row rules hold                                                                            | none          | E8-2 |
 | 6u30 / S    | `system.focus-judgment-purge`: the row is gone                                                                               | none          |      |
-| 6u31 / M    | `system.upgrade-check`: an upgrade record naming that version                                                                | uncovered     | E8-5 |
+| 6u31 / M    | `system.upgrade-check`: an upgrade record naming that version                                                                | standin       | E8-5 |
 | 6u32 / S    | `system.upgrade-notify`: a notification row                                                                                  | none          | E8-5 |
 | 6u33 / S    | `workflow.step.deadletter`: a dead-letter row                                                                                | none          | E8-6 |
 | 6u34 / S    | `workflow.step.execute`: the step shows its result                                                                           | none          | E8-6 |

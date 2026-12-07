@@ -7,6 +7,7 @@ pub mod model_jobs;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
+pub mod upgrade_jobs;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -33,6 +34,8 @@ pub enum Job {
     ExportCleanup,
     SummarizeConversation,
     EmbedTurn,
+    UpgradeCheck,
+    UpgradeNotify,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -182,6 +185,22 @@ pub const KINDS: &[Kind] = &[
         lease: 900,
         ..PUSH
     },
+    // One daily check for the whole install. `ensure_upgrade_schedule` saves it for the instance
+    // owner only, so it has no per-person cron here.
+    Kind {
+        queue: upgrade_jobs::UPGRADE_CHECK,
+        old_queue: "system.upgrade-check",
+        job: Job::UpgradeCheck,
+        retry_limit: 3,
+        ..PUSH
+    },
+    Kind {
+        queue: upgrade_jobs::UPGRADE_NOTIFY,
+        old_queue: "system.upgrade-notify",
+        job: Job::UpgradeNotify,
+        retry_limit: 3,
+        ..PUSH
+    },
     Kind {
         queue: export::EXPORT_CLEANUP,
         old_queue: "export.cleanup",
@@ -313,6 +332,8 @@ pub struct HostJobs {
     pub export: Option<export::ExportEnv>,
     /// The model jobs' only way to a model. Absent means those kinds fail without doing anything.
     pub model: Option<Arc<dyn model_jobs::ModelPort>>,
+    /// Where the update check learns the latest release. Absent means the check does nothing.
+    pub release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
 }
 
 impl HostJobs {
@@ -344,6 +365,8 @@ impl JobHandler for HostJobs {
             Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
             Job::SummarizeConversation => self.summarize_conversation(actor.user_id(), params).await,
             Job::EmbedTurn => self.embed_turn(actor.user_id(), params).await,
+            Job::UpgradeCheck => self.upgrade_check(actor.user_id()).await,
+            Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
         }
     }
 }
@@ -373,6 +396,7 @@ pub async fn start(
     ai_env: Option<HashMap<String, String>>,
     export: Option<export::ExportEnv>,
     model: Option<Arc<dyn model_jobs::ModelPort>>,
+    release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -384,7 +408,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }

@@ -30,7 +30,8 @@ FIXTURE = {'none-needed': 'none', 'planned-model-fixture': 'model', 'planned-tes
 # The old classification filed these under no outside service. The plan appendix moves them.
 OVERRIDES = {'chat.scheduled-read': 'model', 'notifications.push.summary': 'push', 'memory:memory.vault-ingest-sweep': 'model',
              'meetings:meetings.capture-maintenance': 'standin', 'meetings:meetings.recording-import': 'standin',
-             'meetings:meetings.recording-notice': 'model', 'news:news-refresh': 'standin', 'news:news-revalidate': 'standin', 'notes:notes.sync': 'model'}
+             'meetings:meetings.recording-notice': 'model', 'news:news-refresh': 'standin', 'news:news-revalidate': 'standin', 'notes:notes.sync': 'model',
+             'system.upgrade-check': 'standin'}
 QUEUE_CONST = re.compile(r'export const (\w+_QUEUE)\b[^=]*=\s*(?:\{\s*name:\s*)?["\']([^"\']+)["\']')
 SKIP = ('node_modules', '/dist/', '.test.', '.d.ts')
 
