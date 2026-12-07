@@ -490,6 +490,102 @@ class ModelStandIn(unittest.TestCase):
         import phase8_jobs_linux as run
         self.assertEqual(run.CONTROLS['stop-model'], {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'})
 
+class StandInRows(unittest.TestCase):
+    """The part 6s rows against a fake server. Each control must fail its row for its own reason."""
+
+    class Server:
+        def __init__(self, saves=True, login=201):
+            self.saves, self.login, self.runs, self.subject = saves, login, [], None
+
+        def call(self, method, path, body=None, timeout=60):
+            if path.endswith('/imap/connect'):
+                return self.login, ({'account': {'id': 'a1'}} if self.login == 201 else {'error': 'no'})
+            if path == '/api/m/connectors/accounts':
+                return 200, {'accounts': [{'id': 'a1', 'lastSyncFinishedAt': 'x', 'lastSyncStatus': 'success'}]}
+            if path.startswith('/api/m/email/messages'):
+                return 200, {'messages': [{'subject': self.subject}] if self.saves and self.subject else []}
+            if path.startswith('/api/jobs/status'):
+                return 200, {'kinds': [], 'runs': list(self.runs)}
+            return 404, {}
+
+    def run_row(self, row, server, negative=None, stops=None):
+        import job_rows_standins as si
+        from unittest import mock
+
+        def send(ctx, subject):
+            server.subject = subject
+            server.runs.append({'id': 'r%d' % len(server.runs), 'kind': 'k', 'state': 'completed', 'attempts': 1, 'failureCode': None})
+        ctx = {'sql': FakeSql({'count(*)': ['1']}), 'mail': {'username': 'u@x', 'password': 'p'}, 'negative': negative, 'si': {}}
+        with mock.patch.object(si, '_send_mail', send), mock.patch.object(si.time, 'sleep', lambda s: None), \
+                mock.patch.object(si, '_control', lambda path, line='': (stops.append(path) if stops is not None else None)), \
+                mock.patch.object(si, 'advance_schedule', lambda c, k: None), \
+                mock.patch.object(si.core, 'wait_job', lambda c, k, b, j=None, deadline=180: server.runs[-1]):
+            si.wait_job = si.core.wait_job
+            try:
+                return row(server, ctx)
+            except AssertionError as e:
+                return core.FAIL, str(e)
+
+    def test_imap_sync_passes_when_the_planted_message_is_saved(self):
+        import job_rows_standins as si
+        self.assertEqual(self.run_row(si.job_imap_sync, self.Server())[0], core.PASS)
+
+    def test_negative_control_message_never_saved_fails_the_row(self):
+        import job_rows_standins as si
+        status, why = self.run_row(si.job_imap_sync, self.Server(saves=False))
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('result is missing', why)
+
+    def test_negative_control_wrong_mail_password_fails_the_row(self):
+        import job_rows_standins as si
+        self.assertEqual(self.run_row(si.job_imap_sync, self.Server(login=401))[0], core.FAIL)
+
+    def test_negative_control_stopped_mail_server_is_asked_for_after_the_marker(self):
+        import job_rows_standins as si
+        stops = []
+        self.run_row(si.job_imap_sync, self.Server(saves=False), 'stop-greenmail', stops)
+        self.assertEqual(stops, ['/stop/mail'])
+
+    def test_every_row_has_a_check_and_the_plaid_rows_say_why_not(self):
+        import job_rows_standins as si
+        self.assertEqual(len(si.STANDIN_ROWS), 11)
+        self.assertTrue(all(callable(f) for f in si.STANDIN_ROWS.values()))
+        self.assertEqual(si.STANDIN_ROWS['job:finance:finance.sync-run'](None, {})[0], core.INCOMPLETE)
+
+    def test_refresh_account_row_is_incomplete_without_a_google_half(self):
+        import job_rows_standins as si
+        self.assertEqual(si.job_email_refresh_account(None, {'si': {}})[0], core.INCOMPLETE)
+
+
+class StandInVerdict(unittest.TestCase):
+    ROWS = [{'id': i, 'status': core.PASS} for i in ('job:connectors:imap-sync', 'job:connectors:email-refresh-imap')]
+
+    def test_release_passes_when_the_mail_rows_pass(self):
+        import phase8_standins_linux as run
+        self.assertEqual(run.judge('release', self.ROWS + [{'id': 'job:host:connectors.email-refresh-account', 'status': core.PASS}], [], None)[0], core.PASS)
+
+    def test_negative_control_a_leaked_secret_fails_the_run(self):
+        import phase8_standins_linux as run
+        import standins_host as host
+        found = host.leaks(['s3cret-value'], {'jobs': 'payload {"password": "s3cret-value"}', 'clean': 'nothing'})
+        self.assertEqual(found, ['jobs'])
+        self.assertEqual(run.judge('release', self.ROWS, found, None)[0], core.FAIL)
+
+    def test_negative_control_control_run_needs_exactly_its_rows_to_fail(self):
+        import phase8_standins_linux as run
+        import job_rows_standins as si
+        rows = [{'id': i, 'status': core.FAIL} for i in si.MAIL_ROWS] + [{'id': 'job:host:connectors.email-refresh-account', 'status': core.INCOMPLETE}]
+        self.assertEqual(run.judge('release', rows, [], 'stop-greenmail')[0], core.FAIL)
+        wider = rows + [{'id': 'job:connectors:google-sync', 'status': core.FAIL}]
+        self.assertEqual(run.judge('release', wider, [], 'stop-greenmail')[0], core.INCOMPLETE)
+        none_failed = [{'id': i, 'status': core.PASS} for i in si.MAIL_ROWS]
+        self.assertEqual(run.judge('release', none_failed, [], 'stop-greenmail')[0], core.INCOMPLETE)
+
+    def test_generated_secrets_are_unique_per_run(self):
+        import standins_host as host
+        a, b = host.make_secrets(), host.make_secrets()
+        self.assertTrue(all(a[k] != b[k] for k in a))
+
 
 if __name__ == '__main__':
     unittest.main()

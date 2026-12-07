@@ -8,10 +8,19 @@ async fn main() {
     if codes.is_empty() {
         codes.push("live-proof-code".into());
     }
-    let google = GoogleStandIn::start(GoogleConfig::default()).await;
+    // A run that sets both variables gets its own client id and secret, and nothing prints them.
+    let mut config = GoogleConfig::default();
+    let own = (std::env::var("FAKE_GOOGLE_CLIENT_ID"), std::env::var("FAKE_GOOGLE_CLIENT_SECRET"));
+    if let (Ok(id), Ok(secret)) = own.clone() {
+        config.client_id = id;
+        config.client_secret = secret;
+    }
+    let google = GoogleStandIn::start(config).await;
     println!("token-url {}", google.token_url());
-    println!("client-id fake-client-id.apps.example.com");
-    println!("client-secret fake-client-secret");
+    if own.0.is_err() {
+        println!("client-id fake-client-id.apps.example.com");
+        println!("client-secret fake-client-secret");
+    }
     for code in codes {
         google.issue_code(&code);
         println!("code {code}");
