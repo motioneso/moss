@@ -743,20 +743,22 @@
     },
     "export.build": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs export_build (export.build)"],
+      "rustQueue": "export.build",
       "trigger": "route: Export my data",
       "plant": "one owner with data in two modules",
       "result": "an export file listing both",
       "fixture": "none",
       "buildPart": "6u18",
       "e8": "E8-4",
-      "note": "Rust has a backup path (parts 7 and 8) but no per-user export build."
+      "note": "Private notes files are not in the Rust archive yet: vault_files is empty and the manifest says so. The old archive carried them."
     },
     "export.cleanup": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs export_cleanup (export.cleanup)"],
+      "rustQueue": "export.cleanup",
       "trigger": "schedule: hourly at minute 17",
       "plant": "one export file past its age",
       "result": "the file is gone",

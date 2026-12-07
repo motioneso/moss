@@ -27,6 +27,7 @@ use tower_http::services::ServeDir;
 
 mod backup_restore;
 mod backups;
+mod data_export;
 mod push;
 mod chat_approvals;
 mod chat_completed;
@@ -738,9 +739,17 @@ fn main() {
                     worker_url: settings.worker_url.clone(),
                 };
                 let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
+                let vaults_dir = settings.data.join("vault").join("private");
+                let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
+                let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export)).await
                 {
+                    private = private.merge(data_export::routes(Arc::new(data_export::Exports {
+                        app: platform.app.clone(),
+                        queue: queue.clone(),
+                        vaults_dir,
+                    })));
                     let _ = HOST_JOBS.set(queue);
                 }
                 match integrations::routes(platform.app.clone(), wiring, stop.clone()).await {

@@ -1,6 +1,8 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
 pub mod chat_jobs;
+pub mod export;
+pub mod export_sql;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
@@ -26,6 +28,8 @@ pub enum Job {
     NotifyReminder,
     HeartbeatNotify,
     DeliverReminder,
+    ExportBuild,
+    ExportCleanup,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -140,6 +144,25 @@ pub const KINDS: &[Kind] = &[
         retry_delay: 15,
         ..PUSH
     },
+    // A failed export is marked failed and the person starts a new one, so it never retries.
+    Kind {
+        queue: export::EXPORT_BUILD,
+        old_queue: "export.build",
+        job: Job::ExportBuild,
+        params: &[("jobId", Param::Uuid)],
+        retry_limit: 0,
+        lease: 900,
+        ..PUSH
+    },
+    Kind {
+        queue: export::EXPORT_CLEANUP,
+        old_queue: "export.cleanup",
+        cron: Some(export::EXPORT_CLEANUP_CRON),
+        job: Job::ExportCleanup,
+        retry_limit: 0,
+        lease: 300,
+        ..PUSH
+    },
 ];
 
 impl Kind {
@@ -238,12 +261,28 @@ pub async fn enqueue_now(queue: &Queue, actor: Uuid, kind: &str) -> Result<(), E
         .map(|_| ())
 }
 
+/// Queues one export build for the owner's pending job.
+pub async fn enqueue_export(queue: &Queue, actor: Uuid, job_id: Uuid) -> Result<(), Error> {
+    queue
+        .enqueue(
+            Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            export::EXPORT_BUILD,
+            payload_with(actor, export::EXPORT_BUILD, json!({ "jobId": job_id })),
+            job_id,
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
+}
+
 pub struct HostJobs {
     pub db: Database,
     /// The install's key settings, which open the sealed push key and device subscriptions.
     pub ai_env: Option<HashMap<String, String>>,
     /// Lets a job queue follow-up jobs.
     pub queue: Option<Arc<Queue>>,
+    /// What the data export needs. Absent means the export kinds fail without doing anything.
+    pub export: Option<export::ExportEnv>,
 }
 
 impl HostJobs {
@@ -271,6 +310,8 @@ impl JobHandler for HostJobs {
             Job::NotifyReminder => self.notify_reminder(actor.user_id(), params).await,
             Job::HeartbeatNotify => self.heartbeat_notify(actor.user_id(), params).await,
             Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
+            Job::ExportBuild => self.export_build(actor.user_id(), params).await,
+            Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
         }
     }
 }
@@ -298,6 +339,7 @@ pub async fn start(
     worker_url: &str,
     stop: Arc<std::sync::atomic::AtomicBool>,
     ai_env: Option<HashMap<String, String>>,
+    export: Option<export::ExportEnv>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -309,7 +351,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()) };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }

@@ -89,6 +89,15 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     path: "/",
     scope: "user"
   },
+  {
+    id: "rust-data-export",
+    runtime: "rust",
+    label: "Rust Moss - Your data export",
+    description:
+      "Your data, under Your data in the account menu, builds a portable archive of your own records as one JSON file: Prepare export queues the build, the page shows Queued then Building your archive and can be left, and Download appears when it is ready. The archive is kept for 24 hours and an hourly cleanup deletes expired files; an expired archive shows Your export expired. Prepare a new archive. A failed build shows Export failed. Please try again. with Try again. Only you can see or download your own exports, and administrators cannot read them. Passwords, sign-in tokens, connector and AI credentials never appear in the archive; the archive only says whether one is saved. Your private Markdown notes files are not in the archive yet, and its manifest says so. It is not a restore backup.",
+    path: "/settings/export",
+    scope: "user"
+  },
   ...DESKTOP_APP_SCREENS
 ];
 

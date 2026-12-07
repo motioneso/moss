@@ -38,6 +38,64 @@ class Checklist(unittest.TestCase):
         for q in ('ai-purge-audit-log', 'ai-purge-activity-detail', 'diagnostics.log_purge', 'system.focus-judgment-purge'):
             self.assertIn(f'job:host:{q}', core.JOB_ROWS)
 
+    def test_export_rows_are_registered_and_ported(self):
+        import job_rows
+        disp = core.load_dispositions()
+        for q in ('export.build', 'export.cleanup'):
+            self.assertIn(f'job:host:{q}', core.JOB_ROWS)
+            self.assertEqual(disp[q]['disposition'], 'ported')
+
+    def test_negative_control_export_build_row_fails_when_the_file_lacks_a_row(self):
+        import job_rows
+
+        class Client:
+            def call(self, method, path, body=None, timeout=60):
+                if path == '/api/me/export':
+                    return 202, {'jobId': 'j1'}
+                if path.startswith('/api/me/export/status'):
+                    return 200, {'status': 'ready'}
+                if path.startswith('/api/me/export/download'):
+                    return 200, '{"tasks": []}'
+                return 201, {}
+        ctx = {'sql': lambda q: ['u1']}
+        real = (job_rows.job_runs, job_rows.wait_job)
+        job_rows.job_runs = lambda client, kind=None: []
+        job_rows.wait_job = lambda client, kind, before, **k: {'id': 'r', 'state': 'completed'}
+        try:
+            status, why = job_rows.job_export_build(Client(), ctx)
+        finally:
+            job_rows.job_runs, job_rows.wait_job = real
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('lacked', why)
+
+    def test_negative_control_export_cleanup_row_fails_when_the_file_survives(self):
+        import job_rows
+
+        class Client:
+            """The sweep ran, but the job reads ready and the file still downloads."""
+            def call(self, method, path, body=None, timeout=60):
+                if path == '/api/me/export':
+                    return 202, {'jobId': 'j1'}
+                if path.startswith('/api/me/export/status'):
+                    return 200, {'status': self.state}
+                if path.startswith('/api/me/export/download'):
+                    return 200, '{}'
+                return 200, {}
+            state = 'ready'
+
+        client = Client()
+        real = (job_rows.job_runs, job_rows.wait_job, job_rows.advance_schedule, job_rows._wait_export)
+        job_rows.job_runs = lambda c, kind=None: []
+        job_rows.wait_job = lambda c, kind, before, **k: {'id': 'r', 'state': 'completed'}
+        job_rows.advance_schedule = lambda ctx, kind, deadline=60: None
+        job_rows._wait_export = lambda c, job, want='ready', deadline=120: {'status': want}
+        try:
+            status, why = job_rows.job_export_cleanup(client, {'sql': lambda q: ['u1']})
+        finally:
+            job_rows.job_runs, job_rows.wait_job, job_rows.advance_schedule, job_rows._wait_export = real
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('download was HTTP 200', why)
+
     def test_route_check_maps_rust_host_names_to_old_rows(self):
         class Server:
             def call(self, method, path):

@@ -288,7 +288,11 @@
         "file": "packages/settings/src/data-export-schedule.ts",
         "re": "EXPORT_CLEANUP_CRON\\s*=\\s*\"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:export.cleanup",
+        "file": "rust-spike/host-jobs/src/export.rs",
+        "re": "pub const EXPORT_CLEANUP_CRON: &str = \"([^\"]+)\""
+      },
       "note": null
     },
     {
