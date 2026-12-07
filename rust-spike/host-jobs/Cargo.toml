@@ -9,6 +9,8 @@ autoexamples = false
 
 [dependencies]
 moss-chat-store = { path = "../chat-store" }
+moss-module-host = { path = "../module-host" }
+usefulness-rules = { path = "../usefulness-rules" }
 access-context = { path = "../access-context" }
 safety-core = { path = "../safety-core" }
 moss-platform-contracts = { path = "../module-host/bridges/contracts" }

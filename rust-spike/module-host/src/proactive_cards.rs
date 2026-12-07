@@ -5,7 +5,7 @@
 
 use safety_core::db::DataContext;
 use safety_core::error::ApiError;
-use safety_core::payload::JobPayload;
+use async_trait::async_trait;
 use serde_json::{json, Value};
 use usefulness_rules::proactive as rules;
 use uuid::Uuid;
@@ -13,7 +13,6 @@ use uuid::Uuid;
 use crate::quiet_hours::{self, Resolved};
 
 const PREFERENCE_KEY: &str = "proactive.monitoring.v1";
-const SCAN_QUEUE: &str = "proactive-scan-source";
 
 /// A card as the routes return it. Times are written the way the old server wrote them.
 const CARD_COLUMNS: &str = "id, source, stable_key, title, summary, signal_type, priority_band,
@@ -71,7 +70,7 @@ pub async fn list(cx: &DataContext, limit: Option<&str>) -> Result<(u16, Value),
     ))
 }
 
-async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Saved, ApiError> {
+pub async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Saved, ApiError> {
     let stored = cx
         .db()
         .query_opt(
@@ -83,8 +82,19 @@ async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Saved,
     Ok(rules::saved_from(stored.as_ref()))
 }
 
+/// Where a refresh sends its scans: the real job queue, supplied by the app.
+#[async_trait]
+pub trait ScanSink: Send + Sync {
+    /// Queues one scan. The same `key` always names the same scan, so a repeat is dropped.
+    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<(), String>;
+}
+
 /// `POST /api/me/proactive-cards/refresh`. `registered` names the sources whose scanners exist.
-pub async fn refresh(cx: &DataContext, registered: &[String]) -> Result<(u16, Value), ApiError> {
+pub async fn refresh(
+    cx: &DataContext,
+    registered: &[String],
+    sink: &dyn ScanSink,
+) -> Result<(u16, Value), ApiError> {
     let actor = cx.actor_user_id();
     let saved = saved_preference(cx, actor).await?;
     let ages = cx
@@ -108,14 +118,9 @@ pub async fn refresh(cx: &DataContext, registered: &[String]) -> Result<(u16, Va
         .get::<_, i64>(0);
     let scans = rules::plan_refresh(&saved, registered, &age, now_ms, &actor.to_string());
     for scan in &scans {
-        let payload = JobPayload::builder()
-            .id("actorUserId", actor)
-            .choice("source", scan.source)
-            .choice("reason", "manual-refresh")
-            .key_hash("idempotencyKey", &scan.idempotency_key)
-            .build()
-            .map_err(|e| ApiError::Internal(format!("{e:?}")))?;
-        safety_core::queue::enqueue(cx, SCAN_QUEUE, &payload).await?;
+        sink.enqueue(actor, scan.source, "manual-refresh", &scan.idempotency_key)
+            .await
+            .map_err(ApiError::Internal)?;
     }
     Ok((202, json!({ "enqueued": scans.len() })))
 }
