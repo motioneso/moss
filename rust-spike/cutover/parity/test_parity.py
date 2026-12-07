@@ -547,11 +547,27 @@ class StandInRows(unittest.TestCase):
         self.run_row(si.job_imap_sync, self.Server(saves=False), 'stop-greenmail', stops)
         self.assertEqual(stops, ['/stop/mail'])
 
-    def test_every_row_has_a_check_and_the_plaid_rows_say_why_not(self):
+    def test_every_row_has_a_check_and_the_plaid_rows_fail_without_a_bank(self):
         import job_rows_standins as si
         self.assertEqual(len(si.STANDIN_ROWS), 11)
         self.assertTrue(all(callable(f) for f in si.STANDIN_ROWS.values()))
-        self.assertEqual(si.STANDIN_ROWS['job:finance:finance.sync-run'](None, {})[0], core.INCOMPLETE)
+
+        class Empty:
+            def call(self, method, path, body=None, **kw):
+                return 200, {'transactions': []}
+
+        ctx = {'si': {'plaidPrivate': 'plaid-private-x'}}
+        self.assertEqual(si.STANDIN_ROWS['job:finance:finance.sync-run'](Empty(), ctx)[0], core.FAIL)
+
+    def test_plaid_row_fails_when_the_keys_form_refuses_the_save(self):
+        import job_rows_standins as si
+
+        class Refuses:
+            def call(self, method, path, body=None, **kw):
+                return 403, {}
+
+        ctx = {'si': {'plaidId': 'a', 'plaidSecret': 'b', 'plaidPrivate': 'p'}}
+        self.assertEqual(si.job_finance_connect_poll(Refuses(), ctx)[0], core.FAIL)
 
     def test_refresh_account_row_is_incomplete_without_a_google_half(self):
         import job_rows_standins as si

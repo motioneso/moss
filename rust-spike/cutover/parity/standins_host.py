@@ -27,6 +27,7 @@ def make_secrets():
         'mailUser': 'u' + secrets.token_hex(4), 'mailPassword': secrets.token_hex(12),
         'googleId': secrets.token_hex(6) + '.apps.example.com', 'googleSecret': secrets.token_hex(12),
         'plaidId': secrets.token_hex(8), 'plaidSecret': secrets.token_hex(12),
+        'plaidPrivate': 'plaid-private-' + secrets.token_hex(4),
     }
 
 
@@ -123,7 +124,7 @@ class StandIns:
         self.outlook = Proc([str(bindir / 'fake-outlook')])
         self.plaid = Proc([str(bindir / 'fake-plaid')], {'FAKE_PLAID_CLIENT_ID': sec['plaidId'], 'FAKE_PLAID_SECRET': sec['plaidSecret'],
                                                         'FAKE_PLAID_MARKER': 'plaid-' + secrets.token_hex(4),
-                                                        'FAKE_PLAID_PRIVATE_MARKER': 'plaid-private-' + secrets.token_hex(4)})
+                                                        'FAKE_PLAID_PRIVATE_MARKER': sec['plaidPrivate']})
         self.google_port = port_of(self.google.read_until('token-url '))
         self.outlook_port = port_of(self.outlook.read_until('endpoint '))
         self.plaid_port = port_of(self.plaid.read_until('endpoint '))

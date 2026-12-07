@@ -3,7 +3,7 @@
 Each row plants a fresh random marker at the stand-in, starts the kind the way the product does, waits for the
 run, then reads the marker back through the product's own Email or Calendar routes. A run that completes
 without the marker fails. `ctx['si']` holds the per-run credentials and ports (see standins_host.py).
-Plaid rows are listed with the reason they cannot run (see PLAID_REASON).
+The Plaid rows save the stand-in keys through the admin Keys form route, then connect a bank and sync.
 """
 import json
 import secrets
@@ -14,13 +14,10 @@ import uuid
 
 import parity_core as core
 from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
-from job_rows import advance_schedule
+from job_rows import advance_schedule, release_delayed
 
 CONTROL = 5395
 MAIL_IMAP, MAIL_SMTP = 1143, 1025
-PLAID_REASON = ('a packaged install has no way to save the bank keys (they are an instance credential set only by '
-                'host code), so the bank connection cannot start; see the README, part 6s')
-
 
 def _control(path, line=''):
     req = urllib.request.Request(f'http://127.0.0.1:{CONTROL}{path}', data=line.encode(), method='POST')
@@ -270,8 +267,51 @@ def job_email_refresh_google(client, ctx):
     return judge_run(runs[kind], ok, f'{n} messages counted and {subject} not read back through Email')
 
 
-def _incomplete(why):
-    return lambda client, ctx: (INCOMPLETE, why)
+# ---- Plaid ----
+
+def _save_plaid_keys(client, ctx):
+    """Saves the stand-in keys through the same route the Keys form uses. Returns a failure text or None."""
+    for field, key in (('clientId', 'plaidId'), ('clientSecret', 'plaidSecret')):
+        s, _ = client.call('PUT', f'/api/modules/finance/keys/plaid-keys/{field}', {'value': ctx['si'][key]})
+        if s != 200:
+            return f'saving {field} through the Keys form returned HTTP {s}'
+    return None
+
+
+def _finance_text(client, path):
+    s, body = client.call('GET', path)
+    return json.dumps(body) if s == 200 else ''
+
+
+def job_finance_connect_poll(client, ctx):
+    kind = 'finance:finance.connect-poll'
+    bad = _save_plaid_keys(client, ctx)
+    if bad:
+        return FAIL, bad
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, _ = client.call('POST', '/api/m/finance/connect/start', {})
+    if s not in (200, 201, 202):
+        return FAIL, f'starting the bank connection returned HTTP {s} (a wrong key is refused here)'
+    _stand(ctx, 'plaid', 'finish')
+    release_delayed(ctx, kind)
+    run = wait_job(client, kind, before)
+    private = ctx['si']['plaidPrivate']
+    ok = bool(_poll('item', lambda: '"accounts": []' not in _finance_text(client, '/api/m/finance/accounts')
+                    and private in _finance_text(client, '/api/m/finance/transactions'), 60))
+    return judge_run(run, ok, 'no connected account and stored transaction after the poll')
+
+
+def job_finance_sync_run(client, ctx):
+    kind = 'finance:finance.sync-run'
+    private = ctx['si']['plaidPrivate']
+    if private not in _finance_text(client, '/api/m/finance/transactions'):
+        return FAIL, 'no bank is connected, so there is nothing to sync'
+    _stand(ctx, 'plaid', 'new-tx')
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/transactions'), 60))
+    return judge_run(run, ok, 'the new bank transaction was not stored')
 
 
 STANDIN_ROWS = {
@@ -284,8 +324,8 @@ STANDIN_ROWS = {
     'job:connectors:calendar-monitor': job_calendar_monitor,
     'job:connectors:email-refresh-google': job_email_refresh_google,
     'job:connectors:outlook-calendar': job_outlook_calendar,
-    'job:finance:finance.connect-poll': _incomplete(PLAID_REASON),
-    'job:finance:finance.sync-run': _incomplete(PLAID_REASON),
+    'job:finance:finance.connect-poll': job_finance_connect_poll,
+    'job:finance:finance.sync-run': job_finance_sync_run,
 }
 
 

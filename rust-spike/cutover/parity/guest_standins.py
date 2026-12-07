@@ -94,7 +94,9 @@ def rows(args):
     mail = {'username': cfg['mailAddress'], 'password': sec['mailPassword'] + ('x' if wrong == 'wrong-mail-password' else '')}
     si_ctx = None
     if cfg['build'] == 'debug':
-        si_ctx = {'googleId': sec['googleId'], 'googleSecret': sec['googleSecret'] + ('x' if wrong == 'wrong-google-secret' else '')}
+        si_ctx = {'googleId': sec['googleId'], 'googleSecret': sec['googleSecret'] + ('x' if wrong == 'wrong-google-secret' else ''),
+                  'plaidId': sec['plaidId'], 'plaidPrivate': sec['plaidPrivate'],
+                  'plaidSecret': sec['plaidSecret'] + ('x' if wrong == 'wrong-plaid-secret' else '')}
     ctx = {'sql': psql, 'mail': mail, 'si': si_ctx or {}, 'negative': wrong}
     wanted = set(cfg['rows'])
     checklist = [r for r in core.build_checklist() if r.id in wanted]
@@ -132,6 +134,6 @@ if __name__ == '__main__':
     sub.add_parser('setup')
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
-    p.add_argument('--negative', choices=('wrong-mail-password', 'stop-greenmail', 'wrong-google-secret', 'outlook-signed-out'))
+    p.add_argument('--negative', choices=('wrong-mail-password', 'stop-greenmail', 'wrong-google-secret', 'wrong-plaid-secret', 'outlook-signed-out'))
     a = ap.parse_args()
     sys.exit({'owner': owner, 'setup': setup, 'rows': rows}[a.cmd](a))
