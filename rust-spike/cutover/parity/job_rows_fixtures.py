@@ -381,10 +381,11 @@ def job_notes_sync(client, ctx):
     marker = 'syncproof-' + secrets.token_hex(4)
     with open(os.path.join(path, f'{marker}.md'), 'w') as f:
         f.write(f'# Garden {marker}\n\nThe shed door needs paint before spring.\n')
+    # Linking queues a first sync, so the stop has to come before it.
+    _stop_model_if_asked(ctx)
     s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
     if s != 200:
         return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
-    _stop_model_if_asked(ctx)
     before = {r['id'] for r in job_runs(client, kind)}
     tick = 'notes:notes.sync-tick'
     advance_schedule(ctx, tick)
