@@ -471,5 +471,25 @@ class ClockRowTests(unittest.TestCase):
             self.assertGreater(len(why), 20, rid)
 
 
+class ModelStandIn(unittest.TestCase):
+    def test_model_answers_then_refuses_once_stopped(self):
+        import json
+        import urllib.error
+        import urllib.request
+        import proof_fixtures
+        m = proof_fixtures.Model()
+        body = json.dumps({'model': 'x', 'messages': [{'role': 'user', 'content': 'Write one cumulative summary'}]}).encode()
+        url = f'http://127.0.0.1:{m.port}/v1/chat/completions'
+        ask = lambda: urllib.request.urlopen(urllib.request.Request(url, body, {'Content-Type': 'application/json'}), timeout=3).read()
+        self.assertIn(b'fixture summary', ask())
+        m.up = False
+        with self.assertRaises(urllib.error.URLError):
+            ask()
+
+    def test_negative_control_stop_model_targets_only_the_model_rows(self):
+        import phase8_jobs_linux as run
+        self.assertEqual(run.CONTROLS['stop-model'], {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'})
+
+
 if __name__ == '__main__':
     unittest.main()
