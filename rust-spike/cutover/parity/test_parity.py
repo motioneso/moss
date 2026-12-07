@@ -655,23 +655,39 @@ class ProactiveRows(unittest.TestCase):
 
     def test_a_scan_that_places_one_card_and_a_refresh_that_places_another_passes(self):
         import job_rows_proactive as pro
-        self.assertEqual(pro.job_proactive_scan(None, {'proactive': dict(self.SEEN)})[0], core.PASS)
+        self.assertEqual(pro.judge_source(dict(self.SEEN))[0], core.PASS)
 
     def test_negative_control_each_missing_result_fails_the_row(self):
         import job_rows_proactive as pro
         for change in ({'scheduled_cards': 0}, {'refresh_cards': 0}, {'runs': 2}, {'schedules': 2}, {'run': None},
                        {'run': {'id': 'r', 'state': 'failed'}}):
-            got = pro.job_proactive_scan(None, {'proactive': {**self.SEEN, **change}})[0]
+            got = pro.judge_source({**self.SEEN, **change})[0]
             self.assertEqual(got, core.FAIL, change)
 
+    def test_there_is_one_row_per_source_and_the_queue_row_needs_all_of_them(self):
+        import job_rows_proactive as pro
+        self.assertEqual(set(pro.SOURCES), {'tasks', 'calendar', 'notes', 'email'})
+        for rid in pro.ROWS:
+            self.assertIn(rid, core.JOB_ROWS)
+        seen = {s: dict(self.SEEN) for s in pro.SOURCES}
+        self.assertEqual(pro.job_proactive_scan(None, {'proactive': seen})[0], core.PASS)
+        for s in pro.SOURCES:
+            bad = {**seen, s: {**self.SEEN, 'scheduled_cards': 0}}
+            self.assertEqual(pro.job_proactive_scan(None, {'proactive': bad})[0], core.FAIL, s)
+            self.assertEqual(core.JOB_ROWS[pro.SOURCE_ROWS[s]](None, {'proactive': bad})[0], core.FAIL, s)
+
     def test_negative_control_the_run_verdicts(self):
+        import job_rows_proactive as pro
         import phase8_proactive_linux as run
-        one = lambda s: [{'id': self.ROW, 'status': s}]  # noqa: E731
-        self.assertEqual(run.judge(one(core.PASS), None)[0], core.PASS)
-        self.assertEqual(run.judge(one(core.FAIL), 'quiet-hours')[0], core.FAIL)
-        self.assertEqual(run.judge(one(core.PASS), 'quiet-hours')[0], core.INCOMPLETE)
-        self.assertEqual(run.judge(one(core.FAIL), None, True)[0], core.FAIL)
-        self.assertEqual(run.judge(one(core.PASS), None, True)[0], core.INCOMPLETE)
+        every = lambda s: [{'id': r, 'status': s} for r in pro.ROWS]  # noqa: E731
+        self.assertEqual(run.judge(every(core.PASS), None)[0], core.PASS)
+        self.assertEqual(run.judge(every(core.FAIL), 'quiet-hours')[0], core.FAIL)
+        self.assertEqual(run.judge(every(core.FAIL), 'source-off')[0], core.FAIL)
+        self.assertEqual(run.judge(every(core.PASS), 'source-off')[0], core.INCOMPLETE)
+        self.assertEqual(run.judge(every(core.PASS), 'quiet-hours')[0], core.INCOMPLETE)
+        self.assertEqual(run.judge(every(core.FAIL), None, True)[0], core.FAIL)
+        self.assertEqual(run.judge(every(core.PASS), None, True)[0], core.INCOMPLETE)
+        self.assertEqual(run.judge(every(core.PASS)[:1], None)[0], core.INCOMPLETE)
 
 
 if __name__ == '__main__':

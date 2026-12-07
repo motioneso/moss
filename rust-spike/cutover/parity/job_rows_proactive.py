@@ -1,10 +1,17 @@
-"""Job row for the proactive scan (part 6u28a).
+"""Job rows for the proactive scan (parts 6u28a and 6u28b).
 
-One owner has the tasks source on and one task due within hours. Opening the app saves the 30-minute schedule.
-The schedule is made due, one run follows, and Today's cards route must list one card for that task. The refresh
-button is then pressed on a clean slate and must also produce a card.
-Controls: `quiet-hours` plants a quiet window around the run, so the card is held back and both parts fail.
-The old stand-in table control is run against the build from before this part (see the README).
+One row per source. For each source the owner has only that source switched on, with one item that should raise
+a card: a task due in hours, a calendar event starting soon, a note that mentions a priority anchor, or a mail
+that needs a reply. Opening the app saves the 30-minute schedule. The schedule is made due, one run follows, and
+the cards route must list one card for the item. The refresh button is then pressed on a clean slate and must
+also produce a card.
+
+The old queue row (`job:host:proactive-scan-source`) passes only when all four source rows pass.
+
+Controls (each must fail every source row):
+  quiet-hours   plants a quiet window around the run, so the card is held back.
+  source-off    plants the same item but leaves the row's own source switched off, so nothing is scheduled.
+The old stand-in table control is run against the build from before part a (see the README).
 """
 import json
 import secrets
@@ -17,24 +24,44 @@ from job_rows import advance_schedule
 
 KIND = 'proactive.scan-source'
 ROW = 'job:host:proactive-scan-source'
-ROWS = {ROW}
-CONTROLS = ('quiet-hours',)
+SOURCES = ('tasks', 'calendar', 'notes', 'email')
+SOURCE_ROWS = {s: f'{ROW}:{s}' for s in SOURCES}
+ROWS = {ROW, *SOURCE_ROWS.values()}
+CONTROLS = ('quiet-hours', 'source-off')
 CARDS = '/api/me/proactive-cards'
 REFRESH = '/api/me/proactive-cards/refresh'
+MAIL_SMTP = 1025
+IDS = {'calendar_account': '00000000-0000-4000-8000-0000000b6a01'}
 
 
-def _plant_preferences(sql, quiet_window):
+def _iso(delta):
+    return (datetime.now(timezone.utc) + delta).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+
+def _plant_preferences(sql, quiet_window, on, anchor=None):
+    """The database admin writes the saved settings, because no Rust route saves them yet."""
     source = {'enabled': True, 'dailyCardCap': 3}
-    pref = {'version': 1, 'enabled': True, 'sources': {s: source for s in ('tasks', 'calendar', 'email', 'notes')},
+    off = {'enabled': False, 'dailyCardCap': 3}
+    pref = {'version': 1, 'enabled': True, 'sources': {s: (source if s == on else off) for s in SOURCES},
             'dailyCardCap': 8, 'updatedAt': '2026-01-01T00:00:00.000Z'}
     quiet = {'enabled': quiet_window, 'start': '00:00', 'end': '23:59', 'authority': 'canonical'}
-    for key, value in (('proactive.monitoring.v1', pref), ('quiet-hours', quiet)):
+    rows = [('proactive.monitoring.v1', pref), ('quiet-hours', quiet)]
+    if anchor:
+        model = {'version': 1, 'mode': 'balanced', 'mutedSources': [], 'updatedAt': '2026-01-01T00:00:00.000Z',
+                 'anchors': [{'id': 'anchor-1', 'kind': 'project', 'label': anchor, 'aliases': [], 'weight': 2,
+                              'enabled': True, 'createdAt': '2026-01-01T00:00:00.000Z',
+                              'updatedAt': '2026-01-01T00:00:00.000Z'}]}
+        rows.append(('priority.model.v1', model))
+    for key, value in rows:
         sql("INSERT INTO app.preferences(owner_user_id,key,value_json) SELECT id,'" + key + "','" + json.dumps(value) +
             "'::jsonb FROM app.users ORDER BY created_at LIMIT 1 ON CONFLICT (owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json RETURNING 1")
 
 
 def _clear(sql):
     for stmt in ('DELETE FROM app.proactive_cards', 'DELETE FROM app.proactive_monitor_state',
+                 "DELETE FROM app.calendar_events WHERE external_id LIKE 'scanproof%'",
+                 "DELETE FROM app.memory_chunks WHERE source_path LIKE 'notes/scanproof%'",
+                 "DELETE FROM app.memory_file_index WHERE source_path LIKE 'notes/scanproof%'",
                  f"DELETE FROM moss_queue.jobs WHERE queue='{KIND}'", f"DELETE FROM moss_queue.schedules WHERE queue='{KIND}'"):
         sql(stmt + ' RETURNING 1')
 
@@ -54,18 +81,61 @@ def _poll_cards(client, token, seconds):
     return found
 
 
-def _scenario(client, ctx):
-    if 'proactive' in ctx:
-        return ctx['proactive']
-    sql, negative = ctx['sql'], ctx.get('negative')
-    out = ctx['proactive'] = {}
-    token = 'scanproof' + secrets.token_hex(3)
-    quiet = negative == 'quiet-hours'
-    _clear(sql)
-    _plant_preferences(sql, quiet)
-    due = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-    s, made = client.call('POST', '/api/m/tasks/tasks', {'title': 'File the ' + token + ' report', 'priority': 5, 'dueAt': due})
+# ---- one planter per source; each returns the word the card must carry ----
+
+def _plant_tasks(client, ctx, token):
+    s, made = client.call('POST', '/api/m/tasks/tasks',
+                          {'title': 'File the ' + token + ' report', 'priority': 5, 'dueAt': _iso(timedelta(hours=2))})
     assert s in (200, 201), f'planting the task returned HTTP {s}: {made}'
+
+
+def _plant_calendar(client, ctx, token):
+    """No Rust route creates calendar events, so the admin plants one on an inert account, as a sync would."""
+    sql = ctx['sql']
+    owner = "(SELECT id FROM app.users ORDER BY created_at LIMIT 1)"
+    sql(f"INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret) VALUES('{IDS['calendar_account']}','google-calendar',{owner},ARRAY['https://www.googleapis.com/auth/calendar'],'active','{{}}'::jsonb) ON CONFLICT (id) DO NOTHING RETURNING 1")
+    start = datetime.now(timezone.utc) + timedelta(minutes=45)
+    sql("INSERT INTO app.calendar_events(id,connector_account_id,owner_user_id,title,starts_at,ends_at,location,external_id) "
+        f"VALUES(gen_random_uuid(),'{IDS['calendar_account']}',{owner},'Review {token} plan','{start.isoformat()}','{(start + timedelta(hours=1)).isoformat()}','Room 4','scanproof-{token}') RETURNING 1")
+
+
+def _plant_notes(client, ctx, token):
+    """The embedding model is not part of this run, so the admin plants the index rows an ingest would write."""
+    sql = ctx['sql']
+    owner = "(SELECT id FROM app.users ORDER BY created_at LIMIT 1)"
+    path = f'notes/scanproof-{token}.md'
+    sql("INSERT INTO app.memory_file_index(owner_user_id,source_kind,source_path,file_hash,chunk_count,embed_model_name,embed_model_version,ingested_at) "
+        f"VALUES({owner},'notes','{path}','h-{token}',1,'none','0',now()) RETURNING 1")
+    sql("INSERT INTO app.memory_chunks(owner_user_id,source_kind,source_path,line_start,line_end,content_hash,text) "
+        f"VALUES({owner},'notes','{path}',0,0,'c-{token}','Plan for {token} changed today') RETURNING 1")
+
+
+def _plant_email(client, ctx, token):
+    """A real mail arrives at the GreenMail account, and the account's own sync saves it through Email."""
+    import job_rows_standins as st
+    aid = st._mail_account(client, ctx)
+    subject = f'Can you reply about {token}'
+    st._send_mail(ctx, subject)
+    done = st._poll('mail saved through Email', lambda: any(subject in x for x in st._saved_subjects(client)), 120)
+    assert done, 'the planted mail never reached Email'
+    return aid
+
+
+PLANTERS = {'tasks': _plant_tasks, 'calendar': _plant_calendar, 'notes': _plant_notes, 'email': _plant_email}
+
+
+def _scenario(client, ctx, source):
+    store = ctx.setdefault('proactive', {})
+    if source in store:
+        return store[source]
+    sql, negative = ctx['sql'], ctx.get('negative')
+    out = store[source] = {}
+    token = 'scanproof' + secrets.token_hex(3)
+    _clear(sql)
+    # The row's own source is the only one switched on, unless the source-off control withholds it.
+    _plant_preferences(sql, negative == 'quiet-hours', None if negative == 'source-off' else source,
+                       anchor=token if source == 'notes' else None)
+    PLANTERS[source](client, ctx, token)
     s, _ = client.call('GET', '/api/shell')
     assert s == 200, f'opening the app (which saves the scan schedule) returned HTTP {s}'
     before = {r['id'] for r in job_runs(client, KIND)}
@@ -87,8 +157,8 @@ def _scenario(client, ctx):
     return out
 
 
-def job_proactive_scan(client, ctx):
-    o = _scenario(client, ctx)
+def judge_source(o):
+    """Verdict for one source from what the scenario saw. Pure, so the controls are unit-testable."""
     if o['run'] is None:
         return FAIL, (f"the scheduled scan never ran ({o.get('schedule_error')}); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)")
     parts = f"scheduled run {o['runs']} run(s), {o['scheduled_cards']} card(s); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)"
@@ -96,4 +166,20 @@ def job_proactive_scan(client, ctx):
     return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')
 
 
-core.JOB_ROWS.update({ROW: job_proactive_scan})
+def _row(source):
+    def check(client, ctx):
+        return judge_source(_scenario(client, ctx, source))
+    return check
+
+
+def job_proactive_scan(client, ctx):
+    """The queue row: every source row must pass."""
+    bad = []
+    for source in SOURCES:
+        status, why = judge_source(_scenario(client, ctx, source))
+        if status != core.PASS:
+            bad.append(f'{source}: {why}')
+    return (FAIL, '; '.join(bad)) if bad else (core.PASS, 'all four sources placed a scheduled card and a refresh card')
+
+
+core.JOB_ROWS.update({ROW: job_proactive_scan, **{SOURCE_ROWS[s]: _row(s) for s in SOURCES}})

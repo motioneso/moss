@@ -876,7 +876,7 @@
       "fixture": "none",
       "buildPart": "6u28",
       "e8": null,
-      "note": "Part a ports the scan and the tasks source. The calendar, notes and email sources come in part b, so only the tasks schedule exists today. Schedules are saved at app open because no Rust route saves proactive settings yet. Dates in card text follow the owner region; only the listed languages are checked against the old wording."
+      "note": "Parts a and b port the scan and all four sources (tasks, calendar, notes, email). Each source reads its module only through that module's public calls. Schedules are saved at app open because no Rust route saves proactive settings yet. Dates in card text follow the owner region and clock setting; only the listed languages are checked against the old wording."
     },
     "rls-probe": {
       "scope": "host",
