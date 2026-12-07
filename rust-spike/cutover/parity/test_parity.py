@@ -610,15 +610,24 @@ class UpgradeRows(unittest.TestCase):
     def test_negative_control_each_control_must_fail_both_rows(self):
         import phase8_upgrade_linux as run
         import job_rows_upgrade as up
+        reasons = {'stop-release-feed': 'the scheduled check never finished',
+                   'older-release': 'run completed but its result is missing', 'feed-error': 'run completed but its result is missing'}
+        self.assertEqual(set(reasons), set(up.CONTROLS))
         for name in up.CONTROLS:
-            self.assertEqual(run.judge(self.rows(core.FAIL), name)[0], core.FAIL)
+            failed = [{'id': r['id'], 'status': core.FAIL, 'reason': reasons[name]} for r in self.rows(core.FAIL)]
+            self.assertEqual(run.judge(failed, name)[0], core.FAIL)
             self.assertEqual(run.judge(self.rows(core.PASS), name)[0], core.INCOMPLETE)
+
+    def test_negative_control_a_feed_error_that_fails_the_run_is_not_a_quiet_skip(self):
+        import phase8_upgrade_linux as run
+        retried = [{'id': r['id'], 'status': core.FAIL, 'reason': 'the scheduled check never finished'} for r in self.rows(core.FAIL)]
+        self.assertEqual(run.judge(retried, 'feed-error')[0], core.INCOMPLETE)
 
     def test_the_rows_read_what_the_scenario_saw(self):
         import job_rows_upgrade as up
         done = {'id': 'r', 'state': 'completed'}
         seen = {'version': '8.0.0', 'record': '8.0.0', 'check': done, 'notify': done,
-                'notices_first': 1, 'notices_second': 1, 'notify_again': 0}
+                'notices_first': 1, 'notices_second': 1, 'notify_again': 0, 'notes': 'Notes for 8.0.0'}
         self.assertEqual(up.job_upgrade_check(None, {'upgrade': dict(seen)})[0], core.PASS)
         self.assertEqual(up.job_upgrade_notify(None, {'upgrade': dict(seen)})[0], core.PASS)
 
@@ -626,7 +635,8 @@ class UpgradeRows(unittest.TestCase):
         import job_rows_upgrade as up
         done = {'id': 'r', 'state': 'completed'}
         base = {'version': '8.0.0', 'record': '8.0.0', 'check': done, 'notify': done,
-                'notices_first': 1, 'notices_second': 1, 'notify_again': 0}
+                'notices_first': 1, 'notices_second': 1, 'notify_again': 0, 'notes': 'Notes for 8.0.0'}
         self.assertEqual(up.job_upgrade_check(None, {'upgrade': {**base, 'record': None}})[0], core.FAIL)
+        self.assertEqual(up.job_upgrade_check(None, {'upgrade': {**base, 'notes': ''}})[0], core.FAIL)
         self.assertEqual(up.job_upgrade_notify(None, {'upgrade': {**base, 'notices_second': 2}})[0], core.FAIL)
         self.assertEqual(up.job_upgrade_notify(None, {'upgrade': {**base, 'notify': None}})[0], core.FAIL)

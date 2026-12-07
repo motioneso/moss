@@ -913,7 +913,7 @@
       "fixture": "standin",
       "buildPart": "6u31",
       "e8": "E8-5",
-      "note": "The old job treated a 403, 429 or 5xx from the release source as a quiet skip. The Rust job reads the same signed feed the desktop app reads and fails the run on any feed error, so the queue retries. The feed carries no release notes, so the stored notes are empty."
+      "note": "Like the old job, a 403, 429 or 5xx from the release source skips the run quietly with a warning, and any other feed failure fails the run so the queue retries. The Rust job reads the same signed feed the desktop app reads, and stores the release text the feed carries (empty when the feed has none). It logs the same no-owner and several-owner warnings."
     },
     "system.upgrade-notify": {
       "scope": "host",

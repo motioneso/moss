@@ -3,7 +3,7 @@
 One scenario drives both rows. A signed release feed stands in for the release source. The saved schedule is
 made due, the check runs, and the notice follows. The same release is then checked again. `ctx['up']` is the
 feed (see guest_upgrade.py): `serve('new'|'old')` picks what it offers and `stop()` takes it away.
-Controls: `stop-release-feed` and `older-release` must fail both rows.
+Controls: `stop-release-feed`, `older-release` and `feed-error` (the feed answers 503) must fail both rows.
 """
 import time
 
@@ -13,12 +13,12 @@ from job_rows import advance_schedule
 
 CHECK, NOTIFY = 'system.upgrade-check', 'system.upgrade-notify'
 ROWS = {'job:host:' + CHECK, 'job:host:' + NOTIFY}
-CONTROLS = ('stop-release-feed', 'older-release')
+CONTROLS = ('stop-release-feed', 'older-release', 'feed-error')
 
 
 def _record(ctx):
-    got = ctx['sql']("SELECT value->>'version' FROM app.instance_settings WHERE key='latest_release'")
-    return got[0] if got else None
+    got = ctx['sql']("SELECT value->>'version' || '|' || coalesce(value->>'notes','') FROM app.instance_settings WHERE key='latest_release'")
+    return got[0].split('|', 1) if got else (None, None)
 
 
 def _notices(ctx, version):
@@ -50,11 +50,13 @@ def _scenario(client, ctx):
     up.serve('old' if negative == 'older-release' else 'new')
     if negative == 'stop-release-feed':
         up.stop()
+    if negative == 'feed-error':
+        up.fail(503)
     before = {r['id'] for r in job_runs(client, CHECK)}
     before_notify = {r['id'] for r in job_runs(client, NOTIFY)}
     advance_schedule(ctx, 'host:' + CHECK)
     out['check'] = _finished(client, CHECK, before, 120)
-    out['record'] = _record(ctx)
+    out['record'], out['notes'] = _record(ctx)
     out['notify'] = _finished(client, NOTIFY, before_notify, 45)
     out['notices_first'] = _notices(ctx, up.new_version)
     # The same release again must not add a second notice.
@@ -72,7 +74,8 @@ def job_upgrade_check(client, ctx):
     o = _scenario(client, ctx)
     if o['check'] is None:
         return FAIL, f'the scheduled check never finished; runs seen {_LAST.get(CHECK)}'
-    return judge_run(o['check'], o['record'] == o['version'], f"stored version is {o['record']!r}, the feed offered {o['version']!r}")
+    ok = o['record'] == o['version'] and o.get('notes') == f"Notes for {o['version']}"
+    return judge_run(o['check'], ok, f"stored version {o['record']!r} with notes {o.get('notes')!r}, the feed offered {o['version']!r}")
 
 
 def job_upgrade_notify(client, ctx):

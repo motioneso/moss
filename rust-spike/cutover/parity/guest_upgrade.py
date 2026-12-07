@@ -53,6 +53,7 @@ class Feed:
         major = int(running.split('.')[0])
         self.versions = {'new': f'{major + 1}.0.0', 'old': '0.0.1'}
         self.new_version = self.versions['new']
+        self.status = None
         if WORK.exists():
             run('rm', '-rf', WORK)
         WORK.mkdir(mode=0o700)
@@ -61,7 +62,8 @@ class Feed:
         for name, version in self.versions.items():
             src = WORK / f'{name}.json'
             src.write_text(json.dumps([{'os': 'linux', 'arch': 'x86_64', 'version': version, 'file': str(payload),
-                                        'url': f'https://127.0.0.1:{PORT}/{version}.tar', 'schemaMin': 0, 'schemaMax': 0}]))
+                                        'url': f'https://127.0.0.1:{PORT}/{version}.tar', 'schemaMin': 0, 'schemaMax': 0,
+                                        'notes': f'Notes for {version}'}]))
             run(tool, 'release', src, WORK / f'feed-{name}', '100')
         self.tls()
         (programs / 'upgrade-trust.txt').write_text((WORK / 'feed-new/public-key.txt').read_text())
@@ -93,13 +95,28 @@ class Feed:
         (self.programs / 'update-seen.json').unlink(missing_ok=True)
 
     def start(self):
-        handler = partial(SimpleHTTPRequestHandler, directory=str(WORK / 'live'))
-        handler.log_message = lambda *a: None
+        feed = self
+
+        class Handler(SimpleHTTPRequestHandler):
+            def do_GET(self):
+                if feed.status:
+                    self.send_error(feed.status)
+                else:
+                    super().do_GET()
+
+            def log_message(self, *a):
+                pass
+
+        handler = partial(Handler, directory=str(WORK / 'live'))
         self.server = ThreadingHTTPServer(('127.0.0.1', PORT), handler)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(WORK / 'leaf.crt', WORK / 'leaf.key')
         self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def fail(self, status):
+        """Answers every request with this HTTP status, as a rate-limited or broken feed does."""
+        self.status = status
 
     def stop(self):
         if self.server:

@@ -7,7 +7,8 @@
 The guest makes a signed release feed, serves it over https on its own loopback, and runs both rows against
 the installed server. The check must store the offered version, the notice must be made once, and a second
 check of the same release must add no second notice. Controls: stop-release-feed (the feed is gone) and
-older-release (the feed offers a version older than the one running). Each must fail both rows.
+older-release (the feed offers a version older than the one running) and feed-error (the feed answers 503, which
+the check skips quietly). Each must fail both rows.
 Exit 0 pass, 1 fail, 3 incomplete.
 """
 import argparse
@@ -24,6 +25,9 @@ from phase8_jobs_linux import Vm  # noqa: E402
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
 
 
+CHECK_ROW = 'job:host:system.upgrade-check'
+
+
 def judge(rows, negative):
     """Verdict from the guest's rows. Pure, so the controls are unit-testable."""
     by = {r['id']: r['status'] for r in rows}
@@ -31,6 +35,11 @@ def judge(rows, negative):
         return core.INCOMPLETE, 'the guest did not report both rows'
     if negative:
         if all(s == core.FAIL for s in by.values()):
+            # A stopped feed is a failed run that retries. A 503 is skipped quietly: the run finishes.
+            want = 'never finished' if negative == 'stop-release-feed' else 'run completed'
+            check = next(r for r in rows if r['id'] == CHECK_ROW)
+            if want not in (check.get('reason') or ''):
+                return core.INCOMPLETE, f'control failed for a different reason than expected ({want!r})'
             return core.FAIL, 'control failed both rows, as it must'
         return core.INCOMPLETE, 'control did not fail both rows'
     if all(s == core.PASS for s in by.values()):

@@ -192,5 +192,6 @@ python3 -I rust-spike/cutover/parity/phase8_upgrade_linux.py --vm USER@HOST --pa
 
 - Rows: `job:host:system.upgrade-check` (an upgrade record naming the feed's version) and `job:host:system.upgrade-notify` (one notice for the owner, and a second check for the same version adds none).
 - The guest serves two signed feeds over https on guest loopback, one newer than the running server and one older, using a throwaway key and authority. The check reads the same signed feed the desktop launch check reads.
-- Controls (`--negative`): `stop-release-feed` fails the check row, and `older-release` produces no record. Each control must fail both rows.
-- Not carried over from the old job: the old job skipped quietly on a 403, 429 or 5xx from GitHub, and stored release notes. The Rust check reports any feed failure as a failed run that retries, and stores empty notes.
+- Controls (`--negative`): each must fail both rows, and for the right reason. `stop-release-feed` (connection refused) fails the run and it retries, as the old job threw on a network error. `older-release` finishes with no record. `feed-error` (the feed answers 503) finishes quietly with no record, as the old job skipped on a 403, 429 or 5xx.
+- The check stores the release text from the signed feed (optional `notes` on the feed entry, left out of the signed bytes when empty so installed apps that predate the field still read a feed without notes).
+- A no-owner or several-owners instance logs the same warnings as the old job.

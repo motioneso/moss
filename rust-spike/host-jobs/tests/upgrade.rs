@@ -1,6 +1,6 @@
 //! Database proofs for the scheduled update check and notice. Run only through scripts/run-gate.sh.
 use async_trait::async_trait;
-use moss_host_jobs::upgrade_jobs::{ReleasePort, UPGRADE_CHECK, UPGRADE_NOTIFY};
+use moss_host_jobs::upgrade_jobs::{Latest, ReleasePort, UPGRADE_CHECK, UPGRADE_NOTIFY};
 use moss_host_jobs::{enqueue_now, queue_specs, HostJobs};
 use moss_platform_contracts::Error;
 use moss_platform_jobs::{Queue, Role};
@@ -23,8 +23,9 @@ impl ReleasePort for Feed {
     fn running(&self) -> Option<String> {
         Some("7.0.0".into())
     }
-    async fn latest(&self) -> Result<Option<String>, Error> {
-        self.latest.lock().unwrap().clone().map(Some).ok_or(Error::Unavailable)
+    async fn latest(&self) -> Result<Option<Latest>, Error> {
+        let version = self.latest.lock().unwrap().clone().ok_or(Error::Unavailable)?;
+        Ok(Some(Latest { notes: format!("Notes for {version}"), version }))
     }
 }
 
@@ -140,6 +141,13 @@ async fn a_newer_release_is_recorded_and_told_once() {
     f.serve(Some("v7.1.0"));
     assert_eq!(f.run(UPGRADE_CHECK).await, "completed");
     assert_eq!(f.record().await.as_deref(), Some("v7.1.0"));
+    let notes: String = f
+        .root
+        .query_one("SELECT value->>'notes' FROM app.instance_settings WHERE key='latest_release'", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(notes, "Notes for v7.1.0");
     f.drain_notice().await;
     assert_eq!(f.notices("v7.1.0").await, 1, "{}", f.dump().await);
     let row = f
