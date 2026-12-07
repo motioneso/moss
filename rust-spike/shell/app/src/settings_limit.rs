@@ -90,7 +90,7 @@ fn credential(headers: &HeaderMap) -> Option<String> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
     {
-        return Some(format!("bearer:{}", digest(token.trim())));
+        return Some(format!("bearer:{}", digest(&token.trim().to_ascii_lowercase())));
     }
     let cookies = headers.get("cookie")?.to_str().ok()?;
     cookies.split(';').map(str::trim).find_map(|part| {
@@ -154,6 +154,9 @@ mod tests {
         assert!(k.starts_with("cookie:"));
         h.insert("authorization", HeaderValue::from_static("Bearer tok"));
         assert!(credential(&h).unwrap().starts_with("bearer:"));
+        let lower = credential(&h);
+        h.insert("authorization", HeaderValue::from_static("Bearer TOK"));
+        assert_eq!(credential(&h), lower);
         assert!(credential(&HeaderMap::new()).is_none());
     }
 }
