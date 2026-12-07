@@ -103,6 +103,60 @@ pub fn ChatDrawer(
         _ => {}
     };
 
+    let conv_open = RwSignal::new(false);
+    let conv_error = RwSignal::new(false);
+    let conversations = RwSignal::new(Vec::<moss_shell_contract::ChatThreadSummary>::new());
+    let load_conversations = move || {
+        spawn_local(async move {
+            match api::chat_threads().await {
+                Ok(list) => {
+                    conv_error.set(false);
+                    conversations.set(list);
+                }
+                Err(_) => conv_error.set(true),
+            }
+        });
+    };
+    let toggle_conversations = move || {
+        let next = !conv_open.get_untracked();
+        conv_open.set(next);
+        if next {
+            load_conversations();
+        }
+    };
+    // Shows the conversation the server returned and closes the list.
+    let show = move |t: ChatThread| {
+        send_error.set(None);
+        messages.set(t.messages.clone());
+        waiting.set(t.running);
+        thread.set(Some(t));
+        conv_open.set(false);
+    };
+    let choose = move |id: String| {
+        spawn_local(async move {
+            match api::select_thread(&id).await {
+                Ok(t) => show(t),
+                Err(e) => send_error.set(Some(if e == "busy" {
+                    "Wait for the reply before switching conversations.".into()
+                } else {
+                    "Could not open that conversation. Try again.".into()
+                })),
+            }
+        });
+    };
+    let new_side = move || {
+        spawn_local(async move {
+            match api::new_side_chat().await {
+                Ok(t) => show(t),
+                Err(e) => send_error.set(Some(if e == "busy" {
+                    "Wait for the reply before starting a side chat.".into()
+                } else {
+                    "Could not start a side chat. Try again.".into()
+                })),
+            }
+        });
+    };
+
     let send = move || {
         let text = draft.get_untracked().trim().to_string();
         if text.is_empty() || waiting.get_untracked() {
@@ -194,9 +248,91 @@ pub fn ChatDrawer(
                     </Show>
                 </div>
                 <div class="chatd-conversations">
-                    <button type="button" class="jds-iconbtn" aria-expanded="false" aria-label="Open conversations" disabled>
+                    <button
+                        type="button"
+                        class="jds-iconbtn"
+                        aria-controls="chat-conversations"
+                        aria-expanded=move || if conv_open.get() { "true" } else { "false" }
+                        aria-label="Open conversations"
+                        title="Conversations"
+                        disabled=move || waiting.get()
+                        on:click=move |_| toggle_conversations()
+                    >
                         <Icon svg=icons::MENU name="menu" />
                     </button>
+                    <Show when=move || conv_open.get()>
+                        <div class="chatd-conversations__overlay" id="chat-conversations" aria-label="Conversations">
+                            <div class="chatd-conversations__head">
+                                <p class="jds-eyebrow">"Your conversations"</p>
+                                <button type="button" class="jds-iconbtn" aria-label="Close conversations" title="Close"
+                                    on:click=move |_| conv_open.set(false)>
+                                    <Icon svg=icons::X name="x" />
+                                </button>
+                            </div>
+                            {move || conv_error.get().then(|| view! {
+                                <div class="chatd-conversations__empty" role="alert">
+                                    <p>"Could not load conversations."</p>
+                                    <button type="button" class="jds-btn jds-btn--quiet" on:click=move |_| load_conversations()>"Retry"</button>
+                                </div>
+                            })}
+                            {move || {
+                                let list = conversations.get();
+                                let main = list.iter().find(|c| c.is_main).cloned();
+                                main.map(|m| view! {
+                                    <nav class="jds-navindex" aria-label="Main conversation">
+                                        <p class="jds-navindex__label">"Main chat"</p>
+                                        <ul class="jds-navindex__list">
+                                            <li class="jds-navindex__row">
+                                                <button type="button" class="jds-navindex__item" aria-label="Main chat"
+                                                    aria-pressed=if m.current { "true" } else { "false" }
+                                                    on:click={let id = m.id.clone(); move |_| choose(id.clone())}>
+                                                    <span class="jds-navindex__name">
+                                                        <span class="chatd-conversations__label">
+                                                            <Icon svg=icons::HOUSE name="house" />
+                                                            {m.title.clone()}
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                            </li>
+                                        </ul>
+                                    </nav>
+                                })
+                            }}
+                            <div class="chatd-conversations__side-head">
+                                <p class="jds-eyebrow">"Side chats"</p>
+                                <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" aria-label="New side chat"
+                                    disabled=move || waiting.get() on:click=move |_| new_side()>
+                                    <Icon svg=icons::PLUS name="plus" />
+                                    "New side chat"
+                                </button>
+                            </div>
+                            {move || {
+                                let sides: Vec<_> = conversations.get().into_iter().filter(|c| !c.is_main).collect();
+                                if sides.is_empty() {
+                                    view! { <p class="chatd-conversations__empty" role="status">"Start a side chat to keep a topic together."</p> }.into_any()
+                                } else {
+                                    view! {
+                                        <nav class="jds-navindex" aria-label="Side conversations">
+                                            <ul class="jds-navindex__list">
+                                                {sides.into_iter().map(|c| {
+                                                    let id = c.id.clone();
+                                                    view! {
+                                                        <li class="jds-navindex__row">
+                                                            <button type="button" class="jds-navindex__item" aria-label=c.title.clone()
+                                                                aria-pressed=if c.current { "true" } else { "false" }
+                                                                on:click=move |_| choose(id.clone())>
+                                                                <span class="jds-navindex__name">{c.title.clone()}</span>
+                                                            </button>
+                                                        </li>
+                                                    }
+                                                }).collect_view()}
+                                            </ul>
+                                        </nav>
+                                    }.into_any()
+                                }
+                            }}
+                        </div>
+                    </Show>
                 </div>
                 <div class="chatd-overlay-background">
                     <div class="jds-menu">
