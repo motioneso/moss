@@ -410,7 +410,7 @@ mod tests {
         e["title"] = json!("Review\npassword: hunter2");
         let s = calendar_signals(&json!({ "events": [e] }), &input("en-US", false));
         assert_eq!(s[0].title, "Review\n[redacted]");
-        assert!(s[0].summary.ends_with("Call [link removed]"), "{}", s[0].summary);
+        assert!(s[0].summary.ends_with("Call [link removed] now"), "{}", s[0].summary);
     }
 
     #[test]
