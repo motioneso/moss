@@ -271,7 +271,7 @@ GROUP_C = {
     'job:wellness:wellness-medication-reminder': lambda client, ctx: (
         INCOMPLETE, 'no Rust handler exists yet; it arrives with the wellness port (part 6u)'),
     'job:meetings:meetings.recording-notice': lambda client, ctx: (
-        INCOMPLETE, 'queued only after a model reads a finished recording; routed to phase 8 part 6r, which builds the model fixture'),
+        INCOMPLETE, 'queued only after a model reads a finished recording; the poster is proven by the meetings gate tests; a VM row needs model-fixture answers for a recording reading (not built)'),
 }
 
 def _purge_row(queue, plant, count):

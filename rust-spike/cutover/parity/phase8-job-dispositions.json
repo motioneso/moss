@@ -301,7 +301,7 @@
       "fixture": "model",
       "buildPart": null,
       "e8": null,
-      "note": "The job body is ported, but the packaged server wires no chat poster (NoMainChat), so every run fails with 'Chat awaits Main' and retries. A row needs a poster that writes the notice and its assistant message into the owner's main thread, like the old ModuleNoticeService.publish, and a model fixture answer for the recording reading."
+      "note": "The packaged server now posts the notice into the owner's Main thread (PgMainChat), proven by the meetings gate tests with a real database. The Rust chat drawer does not read those tables yet, and no VM row with the model fixture exists, so the row stays incomplete."
     },
     "meetings:meetings.stop-summary": {
       "scope": "manifest",
