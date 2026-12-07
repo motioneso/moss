@@ -33,6 +33,8 @@ mkdirSync(out, { recursive: true });
 const root = join(out, `run-${control || "real"}`);
 // Unix sockets need a short path, so the runner folder lives under /tmp.
 const runnerDir = mkdtempSync("/tmp/js492r-");
+rmSync(root, { recursive: true, force: true });
+mkdirSync(root, { recursive: true, mode: 0o700 });
 mkdirSync(root, { recursive: true, mode: 0o700 });
 const urls = getMossDatabaseUrls();
 const password = "temporary-chat-saved-password-not-a-real-secret-1";
