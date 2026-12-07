@@ -183,6 +183,6 @@ fn undeclared_keys_and_bad_values_are_refused() {
     assert!(try_save("other", "clientId", "value").is_err());
     assert!(try_save("plaid-keys", "clientId", "  ").is_err());
     assert!(try_save("plaid-keys", "clientId", "line\nbreak").is_err());
-    let error = try_save("plaid-keys", "clientId", "").unwrap_err().to_string();
-    assert!(!error.contains("plaid-keys\u{0}"));
+    let error = format!("{:#}", try_save("plaid-keys", "clientId", "SENTINEL-7731\nrest").unwrap_err());
+    assert!(!error.contains("SENTINEL-7731"), "{error}");
 }
