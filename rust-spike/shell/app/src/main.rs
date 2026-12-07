@@ -129,9 +129,19 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                         }],
                     });
                 }
+                let is_owner = cx
+                    .db()
+                    .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|r| r.get::<_, bool>(0));
                 cx.commit().await?;
                 if let Some(queue) = HOST_JOBS.get() {
                     let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
+                    if is_owner {
+                        let _ = moss_host_jobs::upgrade_jobs::ensure_upgrade_schedule(queue, access.actor_user_id()).await;
+                    }
                 }
                 if let Some(admin) = &d.module_admin {
                     module_refresh::app_open(admin.clone(), d.modules.clone());
@@ -742,9 +752,11 @@ fn main() {
                 let vaults_dir = settings.data.join("vault").join("private");
                 let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
                 let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
+                let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
+                    .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
                 let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release).await
                 {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),
