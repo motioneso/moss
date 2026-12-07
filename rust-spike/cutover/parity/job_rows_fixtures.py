@@ -157,6 +157,9 @@ def _news_source(client, ctx):
     ctx['sql'](f"INSERT INTO app.news_policy_verdicts(owner_user_id,canonical_domain,fingerprint,verdict,expires_at)"
                f" VALUES({_q(owner)},'feeds.proof.test','host-ai-v1','approved',now()+interval '1 hour')"
                f" ON CONFLICT (owner_user_id, canonical_domain) DO UPDATE SET fingerprint = 'host-ai-v1', verdict = 'approved', expires_at = now()+interval '1 hour' RETURNING 1")
+    # A rerun on the same instance starts from no saved copy of the feed.
+    ctx['sql']("DELETE FROM app.news_custom_sources WHERE canonical_domain = 'feeds.proof.test' RETURNING 1")
+    ctx['sql'](f"DELETE FROM app.news_compilation_snapshots WHERE owner_user_id = {_q(owner)} RETURNING 1")
     s, shown = client.call('POST', '/api/m/news/sources/preview', {'input': FEED_URL})
     if s != 200 or shown.get('status') != 'ok':
         return None, f'previewing the local feed returned HTTP {s} {json.dumps(shown)[:160]}'
@@ -220,8 +223,9 @@ def job_capture_maintenance(client, ctx):
     state = json.dumps({'maintenanceSequence': 0, 'automaticRecoveryCount': 0, 'gaps': [], 'gapLimitReached': False,
                         'generation': 0, 'desired': 'idle', 'originAt': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - 600)),
                         'epochs': [], 'stopCutoffMs': None})
-    ctx['sql'](f"INSERT INTO app.meeting_capture_grants(id,meeting_id,owner_user_id,device_id,device_name,verifier_hash,status,expires_at,state_json,capability_revision)"
-               f" VALUES({_q(grant)},{_q(meeting)},{_q(owner)},{_q(device)},'Proof Mac',{_q(secrets.token_hex(32))},'approved',{ends},{_q(state)},1) RETURNING 1")
+    claim = "now() + interval '1 hour'" if live else 'NULL'
+    ctx['sql'](f"INSERT INTO app.meeting_capture_grants(id,meeting_id,owner_user_id,device_id,device_name,verifier_hash,status,expires_at,claim_expires_at,state_json,capability_revision)"
+               f" VALUES({_q(grant)},{_q(meeting)},{_q(owner)},{_q(device)},'Proof Mac',{_q(secrets.token_hex(32))},'approved',{ends},{claim},{_q(state)},1) RETURNING 1")
     before = {r['id'] for r in job_runs(client, kind)}
     ctx['sql'](_enqueue(client, ctx, 'meetings', 'meetings.capture-maintenance', {'grant-id': grant, 'sequence': 0}) + ' RETURNING 1')
     run = wait_job(client, kind, before, deadline=120)

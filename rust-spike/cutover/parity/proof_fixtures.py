@@ -90,7 +90,7 @@ class Feed:
                         f'<item><title>{outer.marker} number {i}</title><link>https://{FEED_HOST}/story/{i}</link>'
                         f'<guid>https://{FEED_HOST}/story/{i}</guid><pubDate>Sat, 05 Dec 2026 0{i}:00:00 GMT</pubDate>'
                         f'<description>Local proof story {i}.</description></item>' for i in range(1, 5))
-                    body = (f'<?xml version="1.0"?><rss version="2.0"><channel><title>Proof Feed {outer.marker}</title>'
+                    body = (f'<?xml version="1.0"?><rss version="2.0"><channel><title>Proof Feed</title>'
                             f'<link>https://{FEED_HOST}/</link><description>Local proof feed</description>{items}</channel></rss>')
                     return self.reply(200, body, 'application/rss+xml')
                 self.reply(404, 'not found', 'text/plain')
