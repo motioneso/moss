@@ -164,4 +164,20 @@ Controls (`--negative`): `stop-speech` fails only recording-import, `stop-feed` 
 
 Host purge rows open the app first, because the app saves each owner's purge schedules when that owner opens it. They report under the Rust queue name (`ai.purge-audit-log` for the old `ai-purge-audit-log`); `rustQueue` in the dispositions file maps one to the other.
 
-Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-monitor and google-sync-sweep (need a Google account), calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture, routed to part 6r), wellness-medication-reminder (no Rust handler until part 6u).
+Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture, routed to part 6r), wellness-medication-reminder (no Rust handler until part 6u).
+
+
+## Stand-in job batch (part 6s)
+
+`phase8_standins_linux.py --build release|debug` runs the rows that need a stand-in service.
+
+| Build | Stand-in | Rows |
+|---|---|---|
+| release | GreenMail (`greenmail/standalone:2.1.0`), reached through the Proton preset on guest loopback 1143 and 1025 | imap-sync, email-refresh-imap, email-refresh-account (mail half) |
+| debug | fake Google, fake Outlook (`rust-spike/standins`) | email-refresh-google, google-sync, google-sync-continuation, calendar-monitor, google-sync-sweep, outlook-calendar, email-refresh-account (both halves) |
+
+- The debug build is the same commit as the release build. The release refuses the stand-in settings, so the debug run swaps the debug binaries into the release package. Compare `commit` in the two results.
+- Credentials (mail login, Google and Plaid id and secret) are generated per run. They go to the guest in a 0600 file that is deleted afterwards. The run scans job payloads, schedules, the server log and the result for them.
+- Plaid rows (connect-poll, sync-run) stay incomplete. The bank keys are an instance credential that only host code can save, and a packaged install has no route or screen for it.
+- Controls (`--negative`): `wrong-mail-password` and `stop-greenmail` (release) fail the mail rows. `wrong-google-secret` and `outlook-signed-out` (debug) fail the Google and Outlook rows.
+- The google-sync-sweep row proves the healthy branch only. The restart branch needs an account whose last sync failed.
