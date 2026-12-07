@@ -302,21 +302,21 @@ def job_finance_connect_poll(client, ctx):
     run = wait_job(client, kind, before)
     private = ctx['si']['plaidPrivate']
     ok = bool(_poll('item', lambda: '"accounts": []' not in _finance_text(client, '/api/m/finance/finance/accounts')
-                    and private in _finance_text(client, '/api/m/finance/finance/transactions'), 60))
+                    and f'Merchant {private}' in _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11'), 60))
     return judge_run(run, ok, 'no connected account and stored transaction after the poll')
 
 
 def job_finance_sync_run(client, ctx):
     kind = 'finance:finance.sync-run'
     private = ctx['si']['plaidPrivate']
-    if private not in _finance_text(client, '/api/m/finance/finance/transactions'):
+    if f'Merchant {private}' not in _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11'):
         return FAIL, 'no bank is connected, so there is nothing to sync'
     _stand(ctx, 'plaid', 'new-tx')
     before = {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
-    ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/finance/transactions'), 60))
-    seen = _finance_text(client, '/api/m/finance/finance/transactions').replace(private, '<P>')
+    ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11'), 60))
+    seen = _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11').replace(private, '<P>')
     names = sorted({seen[max(0, m.start() - 12):m.end() + 8] for m in re.finditer(r'<P>', seen)})
     return judge_run(run, ok, f'the new bank transaction was not stored (stored: {names})')
 
