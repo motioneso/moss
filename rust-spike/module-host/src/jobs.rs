@@ -254,6 +254,7 @@ impl Installer {
             .values()
             .find(|m| module_key(&m.manifest.id) == envelope["moduleId"].as_str().unwrap_or(""))
             .context("The job's module is not active")?;
+        let reached = std::cell::Cell::new(false);
         let result = (|| {
             ensure!(
                 envelope["manifestHash"] == manifest_hash(&module.manifest),
@@ -266,6 +267,7 @@ impl Installer {
                 .strip_prefix(&format!("{}.", module_key(&module.manifest.id)))
                 .context("Unknown module queue")?;
             crate::runtime::authorize_job(&module.manifest, local, &params)?;
+            reached.set(true);
             self.call_unfenced(
                 &module.manifest.id,
                 access_context::AccessContext::new(
@@ -289,10 +291,11 @@ impl Installer {
                 .downcast_ref::<crate::runtime::PublicModuleError>()
                 .map(|public| public.0.code.as_str())
                 .filter(|code| code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-                // A fault the module never saw (a trap or a database error inside another module's
-                // call) still gets a notice, under a code the host chooses.
-                .unwrap_or("HostError");
-            if let Some(local) = local {
+                // A fault inside the module's own call that it never reported (a trap, or a database
+                // error in another module's call) gets a host-chosen code. Faults before the call
+                // (version mismatch, refused parameters) get no notice.
+                .or(reached.get().then_some("HostError"));
+            if let (Some(local), Some(code)) = (local, code) {
                 let params = job.metadata.params().cloned().unwrap_or_else(|| json!({}));
                 let _ = self.call_unfenced(
                     &module.manifest.id,

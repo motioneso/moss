@@ -412,6 +412,9 @@ fn an_archived_goal_is_forgotten_and_a_failed_write_records_its_class() {
     assert!(row["memory_synced_at"].is_null());
     let wrong = json!({"queue":"goals-memory-sync","parameters":{"goal-id":other_id},"error":"anything"}).to_string();
     assert!(moss_goals_module::handle(&f, "job-failed", &wrong).is_err());
+    let host = json!({"queue":"goals-memory-sync","parameters":{"goal-id":other_id},"error":"HostError"}).to_string();
+    moss_goals_module::handle(&f, "job-failed", &host).unwrap();
+    assert_eq!(f.tables.borrow()["app.moss_goals"][1]["memory_sync_error_class"], "HostError");
 }
 
 #[test]
