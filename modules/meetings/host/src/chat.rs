@@ -2,6 +2,7 @@
 //! connects `PgMainChat`; a host with no chat connected refuses, so the job retries.
 use access_context::AccessContext;
 use anyhow::{bail, ensure, Result};
+use moss_chat_store as chat_store;
 use safety_core::db::{DataContext, Database};
 use serde_json::Value;
 use uuid::Uuid;
@@ -36,7 +37,6 @@ pub fn notice(parameters: &Value) -> Result<(&str, &str, Uuid)> {
 }
 
 const NOTICE_KIND: &str = "side_uncertainty";
-const ARRIVAL_CHANNEL: &str = "moss_chat_module_notice_arrival";
 
 /// Writes the notice and its assistant message into the owner's Main thread, as the signed-in
 /// owner under row-level security. The unique notice receipt makes a repeat post a no-op, and a
@@ -57,55 +57,16 @@ impl PgMainChat {
         if db.query_opt("SELECT 1 FROM app.meeting_recording_metadata WHERE meeting_id = $1", &[&meeting]).await?.is_none() {
             return Ok(());
         }
-        // Same lock Chat takes before it picks or creates the owner's thread.
-        db.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended('chat:thread-selection:' || app.current_actor_user_id()::text || ':drawer', 0))",
-            &[],
-        )
-        .await?;
-        let main = db
-            .query_opt("SELECT id FROM app.chat_threads WHERE owner_user_id = app.current_actor_user_id() AND surface = 'drawer' AND is_main AND NOT incognito", &[])
-            .await?;
-        let thread: Uuid = match main {
-            Some(row) => row.get(0),
-            None => {
-                let id = Uuid::new_v4();
-                db.execute(
-                    "INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at)
-                     VALUES ($1, app.current_actor_user_id(), 'Main', false, 'drawer', true, to_timestamp(0))",
-                    &[&id],
-                )
-                .await?;
-                id
-            }
-        };
-        let seen = db
-            .query_opt(
-                "SELECT 1 FROM app.chat_module_notices WHERE owner_user_id = app.current_actor_user_id()
-                 AND module_id = 'meetings' AND source_id = $1 AND source_version = $2 AND notice_kind = $3",
-                &[&meeting, &key, &NOTICE_KIND],
-            )
-            .await?;
-        if seen.is_some() {
+        let thread = chat_store::ensure_main(db).await?;
+        let notice = chat_store::Notice { module_id: "meetings", source_id: meeting, source_version: key, notice_kind: NOTICE_KIND };
+        if chat_store::notice_exists(db, &notice).await? {
             return Ok(());
         }
-        let (notice, message) = (Uuid::new_v4(), Uuid::new_v4());
-        db.execute(
-            "INSERT INTO app.chat_module_notices (id, owner_user_id, module_id, source_id, source_version, notice_kind, thread_id, message_id, actions)
-             VALUES ($1, app.current_actor_user_id(), 'meetings', $2, $3, $4, $5, $6, '[]'::jsonb)",
-            &[&notice, &meeting, &key, &NOTICE_KIND, &thread, &message],
-        )
-        .await?;
-        let origin = serde_json::json!({"origin": {"version": 1, "kind": "module_notice", "noticeId": notice.to_string(), "moduleId": "meetings",
-            "sourceId": meeting.to_string(), "sourceVersion": key, "noticeKind": NOTICE_KIND, "actions": []}});
-        db.execute(
-            "INSERT INTO app.chat_messages (id, thread_id, owner_user_id, role, status, body, model_metadata, tool_metadata)
-             VALUES ($1, $2, app.current_actor_user_id(), 'assistant', 'stored', $3, $4, '{\"selectedTools\":[]}'::jsonb)",
-            &[&message, &thread, &text, &origin],
-        )
-        .await?;
-        let arrival = serde_json::json!({"actorUserId": owner.to_string(), "threadId": thread.to_string(), "messageId": message.to_string()}).to_string();
-        db.execute("SELECT pg_notify($1, $2)", &[&ARRIVAL_CHANNEL, &arrival]).await?;
+        let message = Uuid::new_v4();
+        let receipt = chat_store::insert_notice_receipt(db, &notice, thread, message).await?;
+        let origin = chat_store::notice_origin(receipt, &notice);
+        chat_store::insert_assistant_message(db, thread, message, text, Some(&origin), None).await?;
+        chat_store::notify_arrival(db, chat_store::NOTICE_ARRIVAL_CHANNEL, owner, thread, message).await?;
         cx.commit().await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
         Ok(())
     }

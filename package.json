@@ -97,6 +97,7 @@
     "test:rust-memory": "tsx modules/memory/tools/gate.ts",
     "test:rust-memory-recording": "MEMORY_SUITES=recording tsx modules/memory/tools/gate.ts",
     "test:rust-memory-index": "tsx modules/memory/tools/index-gate.ts",
+    "test:rust-chat-store": "MEETINGS_ONLY=chat_store tsx modules/meetings/tools/gate.ts",
     "test:rust-meetings-live": "bash modules/meetings/tools/live.sh",
     "test:rust-meetings-oracle": "tsx modules/meetings/tools/transcript-oracle.ts check",
     "test:rust-meetings-oracle-write": "tsx modules/meetings/tools/transcript-oracle.ts write",
