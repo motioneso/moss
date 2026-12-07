@@ -60,27 +60,7 @@ pub trait ChatStore: Send + Sync {
     /// What to put ahead of the next message when the agent starts a conversation it has not
     /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
     /// does not fit is refused and a summary run is requested.
-    fn replay(&self, thread: Uuid) -> Result<Replay, String> {
-        enum Read {
-            Block(Option<String>),
-            TooLong(Option<SummaryDue>),
-        }
-        let read = self.run(move |db| Box::pin(async move {
-            let Some(state) = store::summary_state(db, thread).await? else { return Ok(Read::Block(None)) };
-            let (summary, uncovered) = state.split();
-            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
-            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
-            if !chat_replay::fits(summary_tokens, replay_tokens) {
-                return Ok(Read::TooLong(due_of(thread, &state)));
-            }
-            Ok(Read::Block(chat_replay::handover(summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
-        }))?;
-        Ok(match read {
-            Read::Block(Some(block)) => Replay::Block(block),
-            Read::Block(None) => Replay::Nothing,
-            Read::TooLong(due) => Replay::Refused(self.refuse(due)),
-        })
-    }
+    fn replay(&self, thread: Uuid) -> Result<Replay, String>;
 
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String>;
     fn open_side_chat(&self) -> Result<View, String>;
@@ -237,9 +217,26 @@ impl ChatStore for Pg {
         Ok(())
     }
 
-    fn replay(&self, thread: Uuid) -> Result<Option<String>, String> {
-        let turns = self.run(move |db| Box::pin(async move { store::replay_turns(db, thread, REPLAY_CHARS).await }))?;
-        Ok(replay_block(turns.into_iter().map(|m| (matches!(m.role, store::Role::User), m.body))))
+    fn replay(&self, thread: Uuid) -> Result<Replay, String> {
+        enum Read {
+            Block(Option<String>),
+            TooLong(Option<SummaryDue>),
+        }
+        let read = self.run(move |db| Box::pin(async move {
+            let Some(state) = store::summary_state(db, thread).await? else { return Ok(Read::Block(None)) };
+            let (summary, uncovered) = state.split();
+            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+            if !chat_replay::fits(summary_tokens, replay_tokens) {
+                return Ok(Read::TooLong(due_of(thread, &state)));
+            }
+            Ok(Read::Block(chat_replay::handover(summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
+        }))?;
+        Ok(match read {
+            Read::Block(Some(block)) => Replay::Block(block),
+            Read::Block(None) => Replay::Nothing,
+            Read::TooLong(due) => Replay::Refused(self.refuse(due)),
+        })
     }
 
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
