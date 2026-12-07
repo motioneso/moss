@@ -183,7 +183,7 @@ impl HostJobs {
         let covers = uncovered[count - 1].id;
 
         // No transaction is open while the model runs.
-        let answer = model.generate(actor, Ability::Json, &prompt, (SUMMARY_TOKEN_CAP * 2) as u32).await?;
+        let answer = model.generate(actor, Ability::Summarization, &prompt, (SUMMARY_TOKEN_CAP * 2) as u32).await?;
         let text = parse_summary(&answer).ok_or(Error::InvalidPayload)?;
 
         let cx = self.open_cx(actor).await?;

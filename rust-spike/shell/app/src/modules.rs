@@ -1253,3 +1253,39 @@ mod tests {
         assert!(ok, "the connector credential did not open");
     }
 }
+
+/// Model access for background jobs, built from the same settings the module host reads.
+/// Absent when the install has no AI key, so the model jobs fail without calling anything.
+pub fn job_model(
+    database: Database,
+    settings: &Settings,
+) -> Result<Option<Arc<dyn moss_host_jobs::model_jobs::ModelPort>>> {
+    let Some(key) = &settings.ai_key else {
+        return Ok(None);
+    };
+    let fallback = match &settings.embeddings {
+        Some(e) => Some(FixedEmbeddings::new(
+            e.url
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid embeddings url"))?,
+            e.model.clone(),
+            e.api_key.clone(),
+        )),
+        None => None,
+    };
+    let embeddings = SettingsEmbeddings {
+        settings: Arc::new(EmbeddingConfig::new(
+            database.clone(),
+            &settings.connector_key,
+            &settings.data,
+            fallback.is_some(),
+        )?),
+        fallback,
+    };
+    crate::module_ai::job_model(
+        database,
+        SecretCipher::ai(&ai_keyring_env(key)).map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
+        embeddings,
+    )
+    .map(Some)
+}
