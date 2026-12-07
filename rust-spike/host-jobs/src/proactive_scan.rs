@@ -41,6 +41,8 @@ pub struct ProviderInput {
     pub now: String,
     /// The owner's time zone name.
     pub time_zone: String,
+    /// The owner's region tag, for example "en-US", which sets how dates read.
+    pub region: String,
     pub max_signals: usize,
 }
 
@@ -251,7 +253,8 @@ pub async fn scan(
         }
     }
 
-    let zone = quiet_hours::saved(&cx, owner).await.map_err(db)?.owner_zone();
+    let owner_saved = quiet_hours::saved(&cx, owner).await.map_err(db)?;
+    let (zone, region) = (owner_saved.owner_zone(), owner_saved.owner_region());
     let stored_model: Option<Value> = cx
         .db()
         .query_opt(
@@ -278,9 +281,14 @@ pub async fn scan(
         since_cursor,
         now: now_text.clone(),
         time_zone: zone.clone(),
+        region,
         max_signals: MAX_SIGNALS,
     };
-    let output = match provider.collect(&input).await {
+    // The provider may call other modules, so no database connection stays open across it.
+    cx.commit().await.map_err(db)?;
+    let collected = provider.collect(&input).await;
+    let cx = jobs.open_cx(owner).await?;
+    let output = match collected {
         Ok(output) => output,
         Err(class) => {
             // A source whose module is absent must not start the 15-minute cooldown, or the first
@@ -329,7 +337,7 @@ pub async fn scan(
         });
     }
 
-    let Some(ranked) = priority::rank(&model, &candidates, 1.0) else {
+    let Some(ranked) = priority::rank_with(&model, &candidates, 1.0, &crate::locale::title_order()) else {
         advance(&cx, owner, source, output.next_cursor).await?;
         cx.commit().await.map_err(db)?;
         return Ok(skipped("scorer_error"));

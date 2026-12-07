@@ -786,7 +786,7 @@ fn main() {
                     .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
                 let proactive: moss_host_jobs::proactive_scan::Providers = [(
                     "tasks".to_owned(),
-                    Arc::new(proactive_scan::TasksSignals { modules: modules.clone(), app: platform.app.clone() })
+                    Arc::new(proactive_scan::TasksSignals { modules: modules.clone() })
                         as Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>,
                 )]
                 .into();

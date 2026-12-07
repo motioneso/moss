@@ -190,6 +190,18 @@ impl Saved {
             .to_owned()
     }
 
+    /// The owner's region tag for dates. A missing, blank or over-long one reads as US English.
+    pub fn owner_region(&self) -> String {
+        self.locale
+            .as_ref()
+            .and_then(|v| v.get("region"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|r| !r.is_empty() && r.len() <= 35)
+            .unwrap_or("en-US")
+            .to_owned()
+    }
+
     pub fn resolve(&self) -> Resolved {
         resolve(
             self.profile.as_ref(),

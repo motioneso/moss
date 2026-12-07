@@ -237,7 +237,18 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
 }
 
 /// Scores and sorts candidates, highest first. `None` means more than [`MAX_CANDIDATES`].
+/// Titles that tie on everything else use a plain stand-in order.
 pub fn rank(model: &Model, candidates: &[Candidate], readiness: f64) -> Option<Vec<Ranked>> {
+    rank_with(model, candidates, readiness, &locale_compare)
+}
+
+/// As [`rank`], with the order for titles that tie on everything else supplied by the caller.
+pub fn rank_with(
+    model: &Model,
+    candidates: &[Candidate],
+    readiness: f64,
+    title_order: &dyn Fn(&str, &str) -> Ordering,
+) -> Option<Vec<Ranked>> {
     if candidates.len() > MAX_CANDIDATES {
         return None;
     }
@@ -256,7 +267,7 @@ pub fn rank(model: &Model, candidates: &[Candidate], readiness: f64) -> Option<V
             .then_with(|| a.time_ms.unwrap_or(i64::MAX).cmp(&b.time_ms.unwrap_or(i64::MAX)))
             .then_with(|| b.explicit_priority.unwrap_or(0).cmp(&a.explicit_priority.unwrap_or(0)))
             .then_with(|| effort_order(a.effort.as_deref()).cmp(&effort_order(b.effort.as_deref())))
-            .then_with(|| locale_compare(&a.title, &b.title))
+            .then_with(|| title_order(&a.title, &b.title))
     });
     Some(scored.into_iter().map(|(_, r)| r).collect())
 }

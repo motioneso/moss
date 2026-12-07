@@ -66,18 +66,60 @@ fn hash(id: &str) -> String {
 
 pub struct TasksSignals {
     pub modules: Slot,
-    pub app: Database,
 }
 
-impl TasksSignals {
-    /// The date as the owner's settings show it, for example "Dec 7, 2026".
-    async fn day(&self, cx: &DataContext, instant: &str, zone: &str) -> Result<String, String> {
-        cx.db()
-            .query_one("SELECT to_char($1::text::timestamptz AT TIME ZONE $2, 'Mon FMDD, YYYY')", &[&instant, &zone])
-            .await
-            .map(|r| r.get(0))
-            .map_err(|_| "DatabaseError".to_owned())
+/// Turns the Tasks module's drift reply into signals: overdue tasks first, then at-risk ones, at
+/// most `max_signals`, one per task per list.
+pub fn signals_from(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
+    let mut signals: Vec<Signal> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (list, prefix) in [("overdue", "overdue"), ("atRisk", "at-risk")] {
+        for task in reply[list].as_array().map(Vec::as_slice).unwrap_or_default() {
+            if signals.len() >= input.max_signals {
+                break;
+            }
+            let (Some(id), Some(title)) = (task["id"].as_str(), task["title"].as_str()) else { continue };
+            let key = format!("{prefix}:{}", hash(id));
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            let due = task["dueAt"].as_str().map(str::to_owned);
+            let dated = due
+                .as_deref()
+                .map(|d| moss_host_jobs::locale::format_date(d, &input.time_zone, &input.region));
+            let hints = Hints {
+                due_at: due.clone(),
+                explicit_priority: task["priority"].as_i64(),
+                effort: task["effort"].as_str().map(str::to_owned),
+                ..Hints::default()
+            };
+            let overdue = prefix == "overdue";
+            signals.push(Signal {
+                stable_key: key,
+                source_ref_hash: hash(id),
+                signal_type: match (overdue, due.is_some()) {
+                    (true, _) => "overdue_high_priority",
+                    (false, true) => "due_soon_high_priority",
+                    (false, false) => "at_risk_focus",
+                }
+                .to_owned(),
+                title: title.to_owned(),
+                summary: if overdue {
+                    format!("Task overdue{}", dated.map(|d| format!(" since {d}")).unwrap_or_default())
+                } else {
+                    format!(
+                        "High-priority task needs attention{}",
+                        dated.map(|d| format!(" \u{2014} due {d}")).unwrap_or_default()
+                    )
+                },
+                occurred_at: overdue.then(|| due.clone().unwrap_or_else(|| input.now.clone())),
+                target_at: if overdue { None } else { due.clone() },
+                expires_at: None,
+                hints,
+            });
+        }
     }
+    signals
 }
 
 #[async_trait]
@@ -97,60 +139,94 @@ impl SignalProvider for TasksSignals {
         .map_err(|_| "JoinError")?
         .map_err(|_| "TasksCallFailed")?;
         let reply: Value = serde_json::from_str(&reply).map_err(|_| "TasksReplyInvalid")?;
+        Ok(ProviderOutput { signals: signals_from(&reply, input), next_cursor: json!({ "checkedAt": input.now }) })
+    }
+}
 
-        let cx = DataContext::open(&self.app, &AccessContext::new(input.owner, Uuid::new_v4()))
-            .await
-            .map_err(|_| "DatabaseError")?;
-        let mut signals: Vec<Signal> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for (list, prefix) in [("overdue", "overdue"), ("atRisk", "at-risk")] {
-            for task in reply[list].as_array().map(Vec::as_slice).unwrap_or_default() {
-                if signals.len() >= input.max_signals {
-                    break;
-                }
-                let (Some(id), Some(title)) = (task["id"].as_str(), task["title"].as_str()) else { continue };
-                let key = format!("{prefix}:{}", hash(id));
-                if !seen.insert(key.clone()) {
-                    continue;
-                }
-                let due = task["dueAt"].as_str().map(str::to_owned);
-                let dated = match &due {
-                    Some(d) => Some(self.day(&cx, d, &input.time_zone).await?),
-                    None => None,
-                };
-                let hints = Hints {
-                    due_at: due.clone(),
-                    explicit_priority: task["priority"].as_i64(),
-                    effort: task["effort"].as_str().map(str::to_owned),
-                    ..Hints::default()
-                };
-                let overdue = prefix == "overdue";
-                signals.push(Signal {
-                    stable_key: key,
-                    source_ref_hash: hash(id),
-                    signal_type: match (overdue, due.is_some()) {
-                        (true, _) => "overdue_high_priority",
-                        (false, true) => "due_soon_high_priority",
-                        (false, false) => "at_risk_focus",
-                    }
-                    .to_owned(),
-                    title: title.to_owned(),
-                    summary: if overdue {
-                        format!("Task overdue{}", dated.map(|d| format!(" since {d}")).unwrap_or_default())
-                    } else {
-                        format!(
-                            "High-priority task needs attention{}",
-                            dated.map(|d| format!(" \u{2014} due {d}")).unwrap_or_default()
-                        )
-                    },
-                    occurred_at: overdue.then(|| due.clone().unwrap_or_else(|| input.now.clone())),
-                    target_at: if overdue { None } else { due.clone() },
-                    expires_at: None,
-                    hints,
-                });
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(max_signals: usize, region: &str) -> ProviderInput {
+        ProviderInput {
+            owner: Uuid::nil(),
+            since_cursor: json!({}),
+            now: "2026-12-07T12:00:00.000Z".into(),
+            time_zone: "America/Los_Angeles".into(),
+            region: region.into(),
+            max_signals,
         }
-        let _ = cx.commit().await;
-        Ok(ProviderOutput { signals, next_cursor: json!({ "checkedAt": input.now }) })
+    }
+
+    fn task(id: &str, due: Option<&str>) -> Value {
+        json!({ "id": id, "title": format!("Task {id}"), "dueAt": due, "priority": 5 })
+    }
+
+    #[test]
+    fn overdue_and_at_risk_get_their_own_signal_types_and_wording() {
+        let reply = json!({
+            "overdue": [task("a", Some("2026-12-01T20:00:00Z")), task("b", None)],
+            "atRisk": [task("c", Some("2026-12-09T20:00:00Z")), task("d", None)]
+        });
+        let s = signals_from(&reply, &input(20, "en-US"));
+        let kinds: Vec<_> = s.iter().map(|x| x.signal_type.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["overdue_high_priority", "overdue_high_priority", "due_soon_high_priority", "at_risk_focus"]
+        );
+        assert_eq!(s[0].summary, "Task overdue since Dec 1, 2026");
+        assert_eq!(s[1].summary, "Task overdue");
+        assert_eq!(s[2].summary, "High-priority task needs attention \u{2014} due Dec 9, 2026");
+        assert_eq!(s[3].summary, "High-priority task needs attention");
+        assert_eq!(s[1].occurred_at.as_deref(), Some("2026-12-07T12:00:00.000Z"));
+    }
+
+    #[test]
+    fn dates_follow_the_owners_region() {
+        let reply = json!({ "overdue": [task("a", Some("2026-12-01T20:00:00Z"))], "atRisk": [] });
+        let s = signals_from(&reply, &input(20, "en-GB"));
+        assert_eq!(s[0].summary, "Task overdue since 1 Dec 2026");
+    }
+
+    #[test]
+    fn a_task_in_both_lists_gets_two_signals_with_different_keys() {
+        let reply = json!({ "overdue": [task("a", None)], "atRisk": [task("a", None)] });
+        let s = signals_from(&reply, &input(20, "en-US"));
+        assert_eq!(s.len(), 2);
+        assert_ne!(s[0].stable_key, s[1].stable_key);
+    }
+
+    #[test]
+    fn a_repeated_task_in_one_list_counts_once() {
+        let reply = json!({ "overdue": [task("a", None), task("a", None)], "atRisk": [] });
+        assert_eq!(signals_from(&reply, &input(20, "en-US")).len(), 1);
+    }
+
+    #[test]
+    fn no_more_than_the_cap_comes_back() {
+        let many: Vec<Value> = (0..30).map(|i| task(&format!("t{i}"), None)).collect();
+        let reply = json!({ "overdue": many, "atRisk": [task("late", None)] });
+        assert_eq!(signals_from(&reply, &input(20, "en-US")).len(), 20);
+    }
+
+    #[test]
+    fn the_signal_carries_a_hash_of_the_id_not_the_id() {
+        let reply = json!({ "overdue": [task("secret-task-id", None)], "atRisk": [] });
+        let s = signals_from(&reply, &input(20, "en-US"));
+        assert!(!s[0].stable_key.contains("secret-task-id"));
+        assert_eq!(s[0].source_ref_hash.len(), 16);
+    }
+
+    #[test]
+    fn tasks_without_an_id_or_title_are_skipped() {
+        let reply = json!({ "overdue": [{ "title": "no id" }, { "id": "x" }], "atRisk": [] });
+        assert!(signals_from(&reply, &input(20, "en-US")).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_sink_reports_not_queued_when_no_queue_is_running() {
+        static EMPTY: OnceLock<Arc<Queue>> = OnceLock::new();
+        let sink = QueueSink(&EMPTY);
+        assert_eq!(sink.enqueue(Uuid::nil(), "tasks", "manual-refresh", "k").await, Ok(false));
     }
 }

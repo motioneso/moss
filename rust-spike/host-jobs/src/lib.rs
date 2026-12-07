@@ -3,6 +3,7 @@
 pub mod chat_jobs;
 pub mod export;
 pub mod export_sql;
+pub mod locale;
 pub mod model_jobs;
 pub mod proactive_scan;
 pub mod push_jobs;
