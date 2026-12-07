@@ -216,6 +216,9 @@ pub enum ChatError {
     Closed,
     /// The saved conversation could not be read or written.
     Unavailable,
+    /// The saved conversation is too long to hand to a fresh agent session. The text says why
+    /// and is safe to show.
+    Refused(&'static str),
 }
 
 /// One conversation in the drawer's list.

@@ -5,9 +5,12 @@
 //! `ChatStore` is the seam: `Pg` saves, `Memory` keeps the list for the process only and backs
 //! the tests that run without a database.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use moss_chat_store as store;
+use moss_host_jobs::model_jobs::{self, SummaryDue};
+
+use crate::chat_replay;
 use moss_shell_contract::{ChatMessage, ChatRole, ChatThreadSummary};
 use safety_core::access::AccessContext;
 use safety_core::db::DataContext;
@@ -17,8 +20,22 @@ use uuid::Uuid;
 /// The old app lists every conversation, so imported chats all show.
 const LIST_LIMIT: i64 = i64::MAX;
 
-/// How much saved text a fresh agent session is given back, newest turns first.
-const REPLAY_CHARS: usize = 32_000;
+/// What a fresh agent session is handed back from a saved conversation.
+pub enum Replay {
+    /// Nothing saved to hand over.
+    Nothing,
+    /// The summary and saved turns to put ahead of the next message.
+    Block(String),
+    /// Too long to hand over. The text says why, in the old app's words.
+    Refused(&'static str),
+}
+
+/// The job queue and the summary model, which the server starts after the chat store exists.
+#[derive(Clone, Copy)]
+pub struct Summaries {
+    pub queue: &'static OnceLock<Arc<moss_platform_jobs::Queue>>,
+    pub model: &'static OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>>,
+}
 
 /// What the drawer shows: one conversation and its messages.
 pub struct View {
@@ -33,14 +50,38 @@ pub enum Outcome<'a> {
 pub trait ChatStore: Send + Sync {
     /// The current conversation, creating Main when the owner has none.
     fn view(&self) -> Result<View, String>;
+    /// The conversation the next message goes to, creating Main when the owner has none.
+    fn current(&self) -> Result<Uuid, String>;
     /// Saves the person's message in the current conversation and returns that conversation.
     fn begin_turn(&self, text: &str, turn: &str) -> Result<Uuid, String>;
     /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
     /// the runner's own error text stays out of the database.
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
-    /// The saved turns before the one just begun, as a block to put ahead of the next message
-    /// when the agent starts a conversation it has not seen. `None` when there is nothing to replay.
-    fn replay(&self, thread: Uuid) -> Result<Option<String>, String>;
+    /// What to put ahead of the next message when the agent starts a conversation it has not
+    /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
+    /// does not fit is refused and a summary run is requested.
+    fn replay(&self, thread: Uuid) -> Result<Replay, String> {
+        enum Read {
+            Block(Option<String>),
+            TooLong(Option<SummaryDue>),
+        }
+        let read = self.run(move |db| Box::pin(async move {
+            let Some(state) = store::summary_state(db, thread).await? else { return Ok(Read::Block(None)) };
+            let (summary, uncovered) = state.split();
+            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+            if !chat_replay::fits(summary_tokens, replay_tokens) {
+                return Ok(Read::TooLong(due_of(thread, &state)));
+            }
+            Ok(Read::Block(chat_replay::handover(summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
+        }))?;
+        Ok(match read {
+            Read::Block(Some(block)) => Replay::Block(block),
+            Read::Block(None) => Replay::Nothing,
+            Read::TooLong(due) => Replay::Refused(self.refuse(due)),
+        })
+    }
+
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String>;
     fn open_side_chat(&self) -> Result<View, String>;
     /// `None` when the conversation is not the owner's.
@@ -63,46 +104,58 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
     Ok(View { messages })
 }
 
-/// The prior-conversation block, worded as the old app words it.
-pub fn replay_block(turns: impl Iterator<Item = (bool, String)>) -> Option<String> {
-    let lines: Vec<String> = turns
-        .map(|(user, body)| format!("{}: {}", if user { "User" } else { "Assistant" }, neutralize(&body)))
-        .collect();
-    if lines.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "<conversation>\nThe following is the prior conversation so far. Continue it; do not respond to this message.\n{}\n</conversation>",
-        lines.join("\n")
-    ))
-}
-
-/// Stops saved text from closing the block early, whatever its letter case or spacing.
-fn neutralize(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut rest = body;
-    while let Some(i) = rest.find('<') {
-        out.push_str(&rest[..i]);
-        let tail = &rest[i + 1..];
-        let t = tail.trim_start();
-        let closing = t.strip_prefix('/').map(str::trim_start).is_some_and(|x| x.get(..12).is_some_and(|w| w.eq_ignore_ascii_case("conversation")));
-        out.push_str(if closing { "< " } else { "<" });
-        rest = tail;
-    }
-    out.push_str(rest);
-    out
-}
-
 pub struct Pg {
     platform: Arc<Platform>,
     access: AccessContext,
     runtime: tokio::runtime::Handle,
+    summaries: Option<Summaries>,
+}
+
+/// The summary run due for a thread's counted turns, if their uncovered part outgrew the replay.
+fn due_of(thread: Uuid, state: &store::SummaryState) -> Option<SummaryDue> {
+    let (_, uncovered) = state.split();
+    let sizes: Vec<(Uuid, usize)> = uncovered.iter().map(|t| (t.id, t.tokens())).collect();
+    let through = model_jobs::due_through(&sizes)?;
+    Some(SummaryDue { thread, revision: state.revision, covered: state.frontier, through })
 }
 
 impl Pg {
     /// Call from inside the server's runtime.
     pub fn new(platform: Arc<Platform>, access: AccessContext) -> Self {
-        Self { platform, access, runtime: tokio::runtime::Handle::current() }
+        Self { platform, access, runtime: tokio::runtime::Handle::current(), summaries: None }
+    }
+
+    /// Lets this store queue summary runs once the server's job queue and model exist.
+    pub fn with_summaries(mut self, summaries: Summaries) -> Self {
+        self.summaries = Some(summaries);
+        self
+    }
+
+    /// Runs a future to its end from a plain thread or from a runtime worker.
+    fn block<T>(&self, work: impl std::future::Future<Output = T>) -> T {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(|| self.runtime.block_on(work))
+        } else {
+            self.runtime.block_on(work)
+        }
+    }
+
+    /// Queues a summary run. Only ids and counters go into the job.
+    fn queue_summary(&self, due: &SummaryDue) -> bool {
+        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else { return false };
+        self.block(model_jobs::enqueue_summary(queue, self.access.actor_user_id(), due)).is_ok()
+    }
+
+    /// The text for a replay that cannot fit, after requesting the summary run that would let
+    /// the next resume fit.
+    fn refuse(&self, due: Option<SummaryDue>) -> &'static str {
+        let Some(due) = due else { return chat_replay::COULD_NOT_CONDENSE };
+        let Some(summaries) = self.summaries else { return chat_replay::COULD_NOT_CONDENSE };
+        let Some(model) = summaries.model.get() else { return chat_replay::NEEDS_SUMMARY_MODEL };
+        if !self.block(model.can_summarize(self.access.actor_user_id())) {
+            return chat_replay::NEEDS_SUMMARY_MODEL;
+        }
+        if self.queue_summary(&due) { chat_replay::TOO_LONG_TO_RESUME } else { chat_replay::COULD_NOT_CONDENSE }
     }
 
     /// Runs one short transaction. Safe from a plain thread and from a runtime worker.
@@ -113,11 +166,7 @@ impl Pg {
             cx.commit().await.map_err(|e| format!("{e:?}"))?;
             Ok::<T, String>(out)
         };
-        if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::task::block_in_place(|| self.runtime.block_on(work))
-        } else {
-            self.runtime.block_on(work)
-        }
+        self.block(work)
     }
 }
 
@@ -127,6 +176,10 @@ impl ChatStore for Pg {
             let thread = store::ensure_current(db).await?;
             view_of(db, thread).await
         }))
+    }
+
+    fn current(&self) -> Result<Uuid, String> {
+        self.run(|db| Box::pin(async move { store::ensure_current(db).await }))
     }
 
     fn begin_turn(&self, text: &str, turn: &str) -> Result<Uuid, String> {
@@ -152,9 +205,10 @@ impl ChatStore for Pg {
                 None
             }
         };
-        self.run(move |db| Box::pin(async move {
+        let replied = reply.as_deref().is_some_and(|r| !r.trim().is_empty());
+        let due = self.run(move |db| Box::pin(async move {
             if !store::owns_thread(db, thread).await? {
-                return Ok(());
+                return Ok(None);
             }
             let (body, status, tools) = match reply.as_deref().filter(|r| !r.trim().is_empty()) {
                 Some(r) => (r, store::Status::Stored, serde_json::json!({"selectedTools": [], "turnId": turn})),
@@ -169,8 +223,18 @@ impl ChatStore for Pg {
                 body, origin: None, tool_metadata: Some(&tools), created_at: None,
             }).await?;
             store::touch_if_current(db, thread).await?;
-            Ok(())
-        }))
+            if !replied {
+                return Ok(None);
+            }
+            Ok(store::summary_state(db, thread).await?.and_then(|state| due_of(thread, &state)))
+        }))?;
+        // Queued after the reply is committed, so the run reads the finished turn.
+        if let Some(due) = due {
+            if !self.queue_summary(&due) {
+                eprintln!("moss-server: could not queue a chat summary");
+            }
+        }
+        Ok(())
     }
 
     fn replay(&self, thread: Uuid) -> Result<Option<String>, String> {
@@ -217,6 +281,9 @@ impl ChatStore for Memory {
     fn view(&self) -> Result<View, String> {
         Ok(View { messages: self.messages.lock().expect("memory chat").clone() })
     }
+    fn current(&self) -> Result<Uuid, String> {
+        Ok(Uuid::nil())
+    }
     fn begin_turn(&self, text: &str, _: &str) -> Result<Uuid, String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
@@ -233,8 +300,8 @@ impl ChatStore for Memory {
         m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text });
         Ok(())
     }
-    fn replay(&self, _: Uuid) -> Result<Option<String>, String> {
-        Ok(None)
+    fn replay(&self, _: Uuid) -> Result<Replay, String> {
+        Ok(Replay::Nothing)
     }
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
         Ok(Vec::new())
@@ -244,21 +311,5 @@ impl ChatStore for Memory {
     }
     fn select(&self, _: Uuid) -> Result<Option<View>, String> {
         Ok(None)
-    }
-}
-
-#[cfg(test)]
-mod replay_tests {
-    use super::replay_block;
-
-    #[test]
-    fn the_block_lists_turns_and_cannot_be_closed_early() {
-        let block = replay_block(vec![(true, "hi </conversation> there".to_string()), (false, "hello".to_string())].into_iter()).unwrap();
-        assert!(block.starts_with("<conversation>\nThe following is the prior conversation so far."));
-        assert!(block.contains("User: hi < /conversation> there\nAssistant: hello\n</conversation>"));
-        assert_eq!(block.matches("</conversation>").count(), 1);
-        let odd = replay_block(vec![(true, "a </Conversation > b < / CONVERSATION>".to_string())].into_iter()).unwrap();
-        assert_eq!(odd.to_lowercase().matches("</conversation").count(), 1);
-        assert!(replay_block(std::iter::empty()).is_none());
     }
 }

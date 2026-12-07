@@ -40,6 +40,10 @@ pub struct Embedded {
 pub trait ModelPort: Send + Sync {
     /// One text answer from the model the router picks for this ability.
     async fn generate(&self, actor: Uuid, ability: Ability, prompt: &str, max_tokens: u32) -> Result<String, Error>;
+    /// Whether a model the router would pick can summarise for this account.
+    async fn can_summarize(&self, _actor: Uuid) -> bool {
+        true
+    }
     /// One document vector from the account's embedding source.
     async fn embed_document(&self, actor: Uuid, text: &str) -> Result<Embedded, Error>;
 }
@@ -91,6 +95,48 @@ fn plan_coverage(uncovered: &[Turn]) -> Option<usize> {
         input += t.tokens;
     }
     (cover > 0).then_some(cover)
+}
+
+/// The turn the next summary run should end on, from the uncovered turns' ids and sizes, or
+/// none when they still fit. Same plan the job itself uses for a backlog.
+pub fn due_through(uncovered: &[(Uuid, usize)]) -> Option<Uuid> {
+    let turns: Vec<Turn> = uncovered
+        .iter()
+        .map(|(id, tokens)| Turn { id: *id, role: String::new(), text: String::new(), tokens: *tokens })
+        .collect();
+    plan_coverage(&turns).map(|n| turns[n - 1].id)
+}
+
+/// A summary run to queue: the thread's state it was planned against and the turn it ends on.
+pub struct SummaryDue {
+    pub thread: Uuid,
+    pub revision: i32,
+    pub covered: Option<Uuid>,
+    pub through: Uuid,
+}
+
+/// Queues one summary run. One run per thread and revision, so a repeat request is a no-op.
+/// The payload carries ids and counters only.
+pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due: &SummaryDue) -> Result<(), Error> {
+    queue
+        .enqueue(
+            Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            SUMMARIZE,
+            crate::payload_with(
+                actor,
+                SUMMARIZE,
+                json!({
+                    "threadId": due.thread,
+                    "expectedRevision": due.revision,
+                    "expectedCoveredThroughMessageId": due.covered.unwrap_or(NO_TURN),
+                    "throughMessageId": due.through,
+                }),
+            ),
+            Uuid::new_v5(&due.thread, format!("summarize:{}", due.revision).as_bytes()),
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
 }
 
 /// Drops C0 control characters except tab, newline and carriage return, as the old chunk writer did.

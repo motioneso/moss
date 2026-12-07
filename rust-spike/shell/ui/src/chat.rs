@@ -187,6 +187,8 @@ pub fn ChatDrawer(
                 Err(e) => {
                     send_error.set(Some(if e == "busy" {
                         "Moss is still working on your last message.".into()
+                    } else if let Some(why) = e.strip_prefix("refused:") {
+                        why.to_string()
                     } else {
                         "Your message didn't send. Try again.".to_string()
                     }));

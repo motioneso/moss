@@ -316,34 +316,78 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .collect())
 }
 
-/// The newest saved turns of a thread that fit `max_chars`, oldest first, for replay into a
-/// fresh agent session. The newest message, when it is the person's, is the question being
-/// asked and is left out, as are failed-turn notes and hidden outcomes.
-pub async fn replay_turns(db: &Client, thread: Uuid, max_chars: usize) -> Result<Vec<StoredMessage>, Error> {
+/// One turn the summary and the replay both count: a stored message, or the note an
+/// interrupted reply left in its place.
+pub struct CoverageTurn {
+    pub id: Uuid,
+    pub user: bool,
+    pub body: String,
+}
+
+impl CoverageTurn {
+    /// Rough size the old app uses: one token per four characters of `role: body`.
+    pub fn tokens(&self) -> usize {
+        let role = if self.user { "user" } else { "assistant" };
+        (role.len() + 2 + self.body.chars().count()).div_ceil(4)
+    }
+}
+
+/// A thread's rolling summary and the turns it counts, as the old app's replay reads them.
+pub struct SummaryState {
+    pub summary: Option<String>,
+    pub frontier: Option<Uuid>,
+    pub revision: i32,
+    /// Every counted turn, oldest first.
+    pub turns: Vec<CoverageTurn>,
+}
+
+impl SummaryState {
+    /// The accepted summary and the turns after its frontier. A summary counts only with a
+    /// revision, a non-blank text and a frontier turn that is still present. Otherwise there is
+    /// no summary and every turn is uncovered, so a stale summary can never hide a turn.
+    pub fn split(&self) -> (Option<&str>, &[CoverageTurn]) {
+        let summary = self.summary.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let at = self.frontier.and_then(|f| self.turns.iter().position(|t| t.id == f));
+        match (summary, at) {
+            (Some(s), Some(i)) if self.revision >= 1 => (Some(s), &self.turns[i + 1..]),
+            _ => (None, &self.turns[..]),
+        }
+    }
+}
+
+/// The summary state of one of the owner's drawer threads. `None` when the thread is not the
+/// owner's or is private. The turn set and order match the summary job's, so a frontier the job
+/// saved is always found here.
+pub async fn summary_state(db: &Client, thread: Uuid) -> Result<Option<SummaryState>, Error> {
+    let Some(head) = db
+        .query_opt(
+            "SELECT conversation_summary, summary_covered_through_message_id, summary_revision FROM app.chat_threads
+              WHERE id = $1 AND owner_user_id = app.current_actor_user_id() AND surface = 'drawer' AND NOT incognito",
+            &[&thread],
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
     let rows = db
         .query(
             "SELECT id, role::text, body FROM app.chat_messages
-              WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
-                AND status = 'stored' AND body <> ''
-              ORDER BY created_at DESC, CASE WHEN role = 'user' THEN 1 ELSE 0 END, id DESC",
+              WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id() AND role IN ('user','assistant')
+                AND (status = 'stored'
+                     OR (role = 'assistant' AND status = 'error' AND tool_metadata->'interruptedTurn' = 'true'::jsonb))
+                AND NOT (body = '' AND role = 'assistant'
+                         AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb
+                         AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb)
+              ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id",
             &[&thread],
         )
         .await?;
-    let mut used = 0usize;
-    let mut kept = Vec::new();
-    // The newest saved message is the question being asked now, so it never counts.
-    let skip = usize::from(matches!(rows.first(), Some(r) if r.get::<_, String>(1) == "user"));
-    for r in rows.iter().skip(skip) {
-        let body: String = r.get(2);
-        used += body.chars().count();
-        if used > max_chars && !kept.is_empty() {
-            break;
-        }
-        let role: String = r.get(1);
-        kept.push(StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body });
-    }
-    kept.reverse();
-    Ok(kept)
+    Ok(Some(SummaryState {
+        summary: head.get(0),
+        frontier: head.get(1),
+        revision: head.get(2),
+        turns: rows.iter().map(|r| CoverageTurn { id: r.get(0), user: r.get::<_, String>(1) == "user", body: r.get(2) }).collect(),
+    }))
 }
 
 /// Names a conversation after its first question, as the old app does: the first sentence,
