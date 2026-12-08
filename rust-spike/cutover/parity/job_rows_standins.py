@@ -355,12 +355,12 @@ def _plan_for_day(client, days_ahead, title):
     s, made = client.call('POST', '/api/m/calendar/day-plans', {'date': day, 'timeZone': 'UTC'})
     assert s in (200, 201), f'creating the day plan returned HTTP {s}: {json.dumps(made)[:200]}'
     plan = made['plan']
-    block = str(uuid.uuid4())
     s, saved = client.call('PATCH', f"/api/m/calendar/day-plans/{plan['id']}/draft", {
         'date': day, 'timeZone': 'UTC', 'expectedRevision': plan['revision'],
-        'blocks': [{'id': block, 'kind': 'focus', 'taskId': None, 'title': title,
+        'blocks': [{'id': None, 'kind': 'focus', 'taskId': None, 'title': title,
                     'pendingChange': {'kind': 'add', 'startsAt': f'{day}T10:00:00Z', 'durationMinutes': 30}}]})
     assert s == 200, f'saving the draft returned HTTP {s}: {json.dumps(saved)[:200]}'
+    block = saved['plan']['blocks'][0]['id']
     return {'plan': plan['id'], 'block': block, 'revision': saved['plan']['revision'], 'day': day}
 
 
