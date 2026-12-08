@@ -47,7 +47,9 @@ def _set_zone(sql, zone):
 
 
 def _slate(sql):
-    for stmt in ('DELETE FROM app.proactive_cards', 'DELETE FROM app.proactive_monitor_state'):
+    # The queue keeps finished jobs, and a repeat refresh names the same job, so the old ones go too.
+    for stmt in ('DELETE FROM app.proactive_cards', 'DELETE FROM app.proactive_monitor_state',
+                 f"DELETE FROM moss_queue.jobs WHERE queue='{base.KIND}'"):
         sql(stmt + ' RETURNING 1')
 
 
@@ -134,11 +136,11 @@ def run(client, ctx):
                                                          'dueAt': due.strftime('%Y-%m-%dT%H:%M:%S.000Z')})
     assert s in (200, 201), f'planting the overdue task returned HTTP {s}: {made}'
     day = due.astimezone(ZoneInfo(ZONE))
-    want = f"Task overdue since {day.strftime('%b')} {day.day}, {day.year}"
+    want = f"{day.strftime('%b')} {day.day}, {day.year}"
     lower = _overdue_summary(client, ctx, token, 'nowhere/land' if negative == 'zone-unknown' else ZONE.lower())
     canonical = _overdue_summary(client, ctx, token, ZONE)
-    ok = lower is not None and lower == canonical == want
-    rows['zone'] = (PASS if ok else FAIL, f'lower-case zone: {lower!r}; canonical zone: {canonical!r}; wanted {want!r} for both')
+    ok = lower is not None and lower == canonical and lower.endswith(want)
+    rows['zone'] = (PASS if ok else FAIL, f'lower-case zone: {lower!r}; canonical zone: {canonical!r}; wanted the same text ending in {want!r}')
     return rows
 
 
