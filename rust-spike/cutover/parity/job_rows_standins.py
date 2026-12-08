@@ -348,107 +348,97 @@ def _google_events(ctx):
         return json.loads(r.read())
 
 
-def _plan_for_day(client, days_ahead, title):
-    """A day plan with one pending 30-minute block, made through the Calendar routes. Returns ids and the title."""
-    import datetime
-    day = (datetime.date.today() + datetime.timedelta(days=days_ahead)).isoformat()
-    s, made = client.call('POST', '/api/m/calendar/day-plans', {'date': day, 'timeZone': 'UTC'})
-    assert s in (200, 201), f'creating the day plan returned HTTP {s}: {json.dumps(made)[:200]}'
-    plan = made['plan']
-    s, saved = client.call('PATCH', f"/api/m/calendar/day-plans/{plan['id']}/draft", {
-        'date': day, 'timeZone': 'UTC', 'expectedRevision': plan['revision'],
-        'blocks': [{'id': None, 'kind': 'focus', 'taskId': None, 'title': title,
-                    'pendingChange': {'kind': 'add', 'startsAt': f'{day}T10:00:00Z', 'durationMinutes': 30}}]})
-    assert s == 200, f'saving the draft returned HTTP {s}: {json.dumps(saved)[:200]}'
-    block = saved['plan']['blocks'][0]['id']
-    return {'plan': plan['id'], 'block': block, 'revision': saved['plan']['revision'], 'day': day}
+def _set_writeback(client, mode):
+    s, _ = client.call('PATCH', '/api/m/calendar/briefing-settings', {'prepTaskMode': mode, 'timeBlockMode': mode})
+    assert s == 200, f'setting the briefing choices returned HTTP {s}'
 
 
-def _reserve(ctx, p):
-    """The reserved automatic batch the briefing would leave. No route reserves without also running it, so the
-    batch header is written by the database admin in the shape the Calendar module stores."""
-    op = str(uuid.uuid4())
-    snapshot = json.dumps({'intent': [p['block']], 'selection': [{
-        'blockId': p['block'], 'kind': 'add', 'startsAt': f"{p['day']}T10:00:00Z", 'durationMinutes': 30}]})
-    owner = _owner(ctx)
-    ctx['sql']("INSERT INTO app.day_plan_operations(id,plan_id,owner_user_id,operation_key,kind,idempotency_key,expected_revision,outcome,selection_snapshot)"
-               f" VALUES('{op}','{p['plan']}','{owner}',NULL,'apply','job-row-{op}',{p['revision']},'pending',"
-               f"'{snapshot}'::jsonb) RETURNING 1")
-    return op
+def _set_planning(client, on):
+    s, _ = client.call('PATCH', '/api/m/calendar/source-behaviors', {'planning': on})
+    assert s == 200, f'setting the planning switch returned HTTP {s}'
 
 
-def _owner(ctx):
-    from job_rows import _owner_id
-    return _owner_id(ctx)
+def _written(ctx, marker_text):
+    """Events the apply job wrote (id starts jap) that carry the marker. The planted source event has another id."""
+    return [e for e in _google_events(ctx) if marker_text in json.dumps(e) and str(e.get('id', '')).startswith('jap')]
 
 
-def _queue_apply(ctx, p, op, actor=None):
-    """Queues the apply job as the product's briefing step does, with the three ids and nothing else."""
-    from job_rows_fixtures import _enqueue_any, installed_manifest_hash
-    params = {'plan-id': p['plan'], 'operation-id': op, 'briefing-run-id': str(uuid.uuid4())}
-    ctx['sql'](_enqueue_any('calendar', 'calendar-day-plan-apply', params, actor, installed_manifest_hash(ctx, 'calendar')) + ' RETURNING 1')
+def _apply_runs(client):
+    return {r['id'] for r in job_runs(client, APPLY_KIND)}
 
 
-def _item(ctx, op):
-    got = ctx['sql'](f"SELECT outcome || '/' || coalesce(result::text,'') FROM app.day_plan_operation_items WHERE operation_id = '{op}'")
+def _run_briefing(client, ctx, tag):
+    """A real manual morning briefing for a fresh Google event whose title says it needs prep. Returns the run id and
+    the marker. The briefing itself reserves the plan and queues the apply job."""
+    mark = marker(tag)
+    _stand(ctx, 'google', f'event {mark} demo prep 1')
+    _google_sync(client)
+    assert _poll('event saved', lambda: any(mark in t for t in _saved_titles(client)), 120), 'the planted event was never saved'
+    s, made = client.call('POST', '/api/m/briefings/definitions', {
+        'title': f'Plan proof {mark}', 'briefingType': 'morning', 'cadence': 'manual',
+        'selectedToolNames': ['tasks.list', 'calendar.listVisibleEvents', 'email.listVisibleMessages']})
+    assert s in (200, 201), f'making the briefing returned HTTP {s}: {json.dumps(made)[:200]}'
+    did = made['definition']['id']
+    s, queued = client.call('POST', f'/api/m/briefings/definitions/{did}/run', {})
+    assert s == 202, f'running the briefing returned HTTP {s}: {json.dumps(queued)[:200]}'
+    return queued['runId'], mark
+
+
+def _plan_reserved(ctx, run_id):
+    got = ctx['sql'](f"SELECT coalesce(source_metadata->'dayPlanAuto'->>'operationId','') FROM app.briefing_runs WHERE id = '{run_id}'")
     return got[0] if got else ''
 
 
-def _set_writeback(client, mode):
-    s, _ = client.call('PATCH', '/api/m/calendar/briefing-settings', {'timeBlockMode': mode})
-    assert s == 200, f'setting the writeback mode returned HTTP {s}'
-
-
-def _has_title(ctx, title):
-    return [e for e in _google_events(ctx) if title in json.dumps(e)]
+def _calendar_tasks(ctx, mark):
+    return int(ctx['sql'](f"SELECT count(*) FROM app.tasks WHERE source = 'calendar' AND title LIKE '%{mark}%'")[0])
 
 
 def job_calendar_day_plan_apply(client, ctx):
-    """The queued apply job writes one Google event at the stand-in when the writeback tier is trusted_auto. With
-    the tier off it writes nothing and the item reads access-denied. A job queued as another account writes nothing."""
+    """A real manual briefing run reserves the automatic day plan and the apply job writes one Google event at the
+    stand-in. Controls: planning off reserves nothing; a second real account with automatic choices changes nothing
+    for the owner, whose own choices stay on suggest."""
+    from job_rows_fixtures import _plant_model_route, _fx, _second_account
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
     kind = APPLY_KIND
     _google_account(client, ctx)
+    _plant_model_route(ctx, fx)
     # Pass case.
+    _set_planning(client, True)
     _set_writeback(client, 'auto')
-    title_on = marker('apply-on')
-    on = _plan_for_day(client, 30, title_on)
-    op_on = _reserve(ctx, on)
-    before = {r['id'] for r in job_runs(client, kind)}
-    _queue_apply(ctx, on, op_on)
+    before = _apply_runs(client)
+    run_id, mark = _run_briefing(client, ctx, 'apply-on')
+    op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 150)
+    if not op:
+        return FAIL, 'the briefing run reserved no automatic day plan'
     run = wait_job(client, kind, before)
-    wrote = _poll('stand-in event', lambda: _has_title(ctx, title_on), 60)
-    verdict, why = judge_run(run, len(wrote or []) == 1 and str(wrote[0].get('id', '')).startswith('jap'),
-                             f'wanted one event with a jap id at the stand-in, found {wrote}')
+    wrote = _poll('stand-in event', lambda: _written(ctx, mark), 60)
+    if _calendar_tasks(ctx, mark) != 1:
+        return FAIL, f'wanted one calendar task for the prep signal, found {_calendar_tasks(ctx, mark)}'
+    verdict, why = judge_run(run, len(wrote or []) == 1, f'wanted one written event at the stand-in, found {wrote}')
     if verdict != PASS:
         return verdict, why
-    # Control one: tier off writes nothing and the item reads access-denied.
+    # Control one: planning off. The briefing runs, reserves nothing and writes nothing.
+    _set_planning(client, False)
+    before = _apply_runs(client)
+    run_id, mark_off = _run_briefing(client, ctx, 'apply-off')
+    time.sleep(45)
+    if _plan_reserved(ctx, run_id) or _written(ctx, mark_off) or _apply_runs(client) - before:
+        return FAIL, 'planning off: a plan was reserved or an event written'
+    # Control two: a real second account holds automatic choices. The owner's own choices stay on suggest.
+    _set_planning(client, True)
     _set_writeback(client, 'suggest')
-    title_off = marker('apply-off')
-    off = _plan_for_day(client, 31, title_off)
-    op_off = _reserve(ctx, off)
-    before = {r['id'] for r in job_runs(client, kind)}
-    _queue_apply(ctx, off, op_off)
-    run = wait_job(client, kind, before)
-    got = _item(ctx, op_off)
-    if run['state'] != 'completed' or not got.startswith('failed/') or 'access-denied' not in got or _has_title(ctx, title_off):
-        return FAIL, f'tier off: run {run["state"]}, item {got!r}, events with the title {len(_has_title(ctx, title_off))}'
-    # Control two: a job queued as another account writes nothing and does not complete.
-    _set_writeback(client, 'auto')
-    title_other = marker('apply-other')
-    other = _plan_for_day(client, 32, title_other)
-    op_other = _reserve(ctx, other)
-    before = {r['id'] for r in job_runs(client, kind)}
-    _queue_apply(ctx, other, op_other, actor=str(uuid.uuid4()))
-    # The server never starts a run for a job queued as an account that does not own the plan, so the wait times out.
-    try:
-        run = wait_job(client, kind, before, deadline=90)
-    except AssertionError as e:
-        if 'no finished run' not in str(e):
-            raise
-        run = {'state': 'no run'}
-    if run['state'] == 'completed' or _has_title(ctx, title_other):
-        return FAIL, f'other account: run {run["state"]}, events with the title {len(_has_title(ctx, title_other))}'
-    return PASS, ''
+    other, _ = _second_account(ctx)
+    ctx['sql'](f"INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES('{other}','calendar.briefing-settings',"
+               "'{\"prepTaskMode\":\"auto\",\"timeBlockMode\":\"auto\"}'::jsonb) RETURNING 1")
+    before = _apply_runs(client)
+    run_id, mark_other = _run_briefing(client, ctx, 'apply-other')
+    time.sleep(45)
+    refused = ctx['sql'](f"SELECT count(*) FROM app.tasks WHERE source='calendar' AND owner_user_id='{other}'")[0]
+    if _plan_reserved(ctx, run_id) or _written(ctx, mark_other) or _calendar_tasks(ctx, mark_other) or _apply_runs(client) - before or int(refused):
+        return FAIL, 'other account: its automatic choices changed the owner\'s briefing'
+    return PASS, 'the other account holds automatic choices, but the owner\'s briefing read its own suggest choices: no task, no plan, no event'
 
 STANDIN_ROWS['job:calendar:calendar-day-plan-apply'] = job_calendar_day_plan_apply
 
