@@ -295,7 +295,7 @@ pub fn next_attempt(charged_days: &[NaiveDate], today: NaiveDate, utc_day: Naive
 }
 
 /// Model JSON, which may arrive inside a code fence.
-fn parse_model_json(answer: &str) -> Option<Value> {
+pub(crate) fn parse_model_json(answer: &str) -> Option<Value> {
     let mut text = answer.trim();
     if let Some(rest) = text.strip_prefix("```") {
         let rest = rest.strip_prefix("json").unwrap_or(rest);
