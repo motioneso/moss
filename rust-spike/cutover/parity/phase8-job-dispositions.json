@@ -620,15 +620,16 @@
     },
     "chat.heartbeat-beat": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs heartbeat beat (heartbeat.rs, source_read.rs)"],
+      "rustQueue": "chat.heartbeat-beat",
       "trigger": "event: the heartbeat sweep queues one per owner",
-      "plant": "one owner with heartbeat on",
-      "result": "a heartbeat entry row from the model",
+      "plant": "one due task, a second account with its own due task, a used-up allowance and a muted topic",
+      "result": "one check-in message and one notification for the owner, none for a muted topic or a used-up allowance",
       "fixture": "model",
-      "buildPart": "6u08",
+      "buildPart": null,
       "e8": null,
-      "note": "Needs a Rust path that reads the owner's sources (tasks, calendar and so on) through the module gateway, checks mutes and the allowance, and publishes a chat message plus notification. None of that exists in Rust yet."
+      "note": "The proof queues the beat directly. The sweep row proves the sweep queues it. Token counts stay empty because the model port does not report them."
     },
     "chat.heartbeat-notify": {
       "scope": "host",
@@ -645,15 +646,16 @@
     },
     "chat.heartbeat-sweep": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs heartbeat sweep (heartbeat.rs)"],
+      "rustQueue": "chat.heartbeat-sweep",
       "trigger": "schedule: every 5 minutes",
-      "plant": "one owner with heartbeat due",
-      "result": "a beat job queued for the owner",
+      "plant": "two owners, both due",
+      "result": "exactly one beat job queued for each owner after two sweeps",
       "fixture": "none",
-      "buildPart": "6u10",
+      "buildPart": null,
       "e8": null,
-      "note": "The sweep itself never calls the model, but it queues chat.heartbeat-beat, so the beat port (6u08) has to exist first."
+      "note": "The proof queues the sweep directly, twice. The schedule is saved for the install owner at start, like the upgrade check."
     },
     "chat.notify-reminder": {
       "scope": "host",
