@@ -4,6 +4,7 @@ pub mod archive_job;
 pub mod chat_jobs;
 pub mod export;
 pub mod export_sql;
+pub mod extract_facts;
 pub mod locale;
 pub mod model_jobs;
 pub mod proactive_scan;
@@ -37,6 +38,7 @@ pub enum Job {
     ExportCleanup,
     SummarizeConversation,
     EmbedTurn,
+    ExtractFacts,
     UpgradeCheck,
     UpgradeNotify,
     ProactiveScan,
@@ -178,6 +180,15 @@ pub const KINDS: &[Kind] = &[
         params: &[("threadId", Param::Uuid), ("messageId", Param::Uuid)],
         retry_limit: 3,
         retry_delay: 30,
+        lease: 120,
+        ..PUSH
+    },
+    Kind {
+        queue: extract_facts::EXTRACT_FACTS,
+        old_queue: "chat.extract-facts",
+        job: Job::ExtractFacts,
+        params: &[("threadId", Param::Uuid), ("userMessageId", Param::Uuid), ("assistantMessageId", Param::Uuid)],
+        retry_limit: 2,
         lease: 120,
         ..PUSH
     },
@@ -406,6 +417,7 @@ impl JobHandler for HostJobs {
             Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
             Job::SummarizeConversation => self.summarize_conversation(actor.user_id(), params).await,
             Job::EmbedTurn => self.embed_turn(actor.user_id(), params).await,
+            Job::ExtractFacts => self.extract_facts(actor.user_id(), params).await,
             Job::UpgradeCheck => self.upgrade_check(actor.user_id()).await,
             Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
             Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,

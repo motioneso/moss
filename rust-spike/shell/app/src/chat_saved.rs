@@ -8,6 +8,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use moss_chat_store as store;
+use moss_host_jobs::extract_facts;
 use moss_host_jobs::model_jobs::{self, SummaryDue};
 
 use crate::chat_replay;
@@ -103,6 +104,12 @@ fn due_of(thread: Uuid, state: &store::SummaryState) -> Option<SummaryDue> {
     Some(SummaryDue { thread, revision: state.revision, covered: state.frontier, through })
 }
 
+/// The user message a reply answers: the nearest user message before it.
+fn user_before(messages: &[store::StoredMessage], reply: Uuid) -> Option<Uuid> {
+    let at = messages.iter().position(|m| m.id == reply)?;
+    messages[..at].iter().rev().find(|m| matches!(m.role, store::Role::User)).map(|m| m.id)
+}
+
 impl Pg {
     /// Call from inside the server's runtime.
     pub fn new(platform: Arc<Platform>, access: AccessContext) -> Self {
@@ -136,18 +143,21 @@ impl Pg {
     /// Old order and conditions (`packages/chat/src/live/persistence.ts`), all skipped for a
     /// private thread, which `finish_turn` never reaches:
     ///  1. `chat.embed-turn`, always.
-    ///  2. `chat.extract-facts`, always. Not ported yet (6u07). Payload: actor, thread,
-    ///     `userMessageId`, `assistantMessageId`.
+    ///  2. `chat.extract-facts`, always. Payload: actor, thread, `userMessageId`,
+    ///     `assistantMessageId`.
     ///  3. `chat.summarize-conversation`, when the uncovered turns outgrew the replay.
     ///  4. `chat.archive-day`, only when the owner's archive setting is on. Payload: actor and
     ///     `localDate`, the owner's local day of the turn (days since 1970-01-01, because job parameters hold no text).
-    ///
-    /// Add the call for 2 ahead of 3 when that job lands.
-    fn queue_follow_ups(&self, thread: Uuid, reply: Uuid, due: Option<SummaryDue>) {
+    fn queue_follow_ups(&self, thread: Uuid, user: Option<Uuid>, reply: Uuid, due: Option<SummaryDue>) {
         let actor = self.access.actor_user_id();
         if let Some(queue) = self.summaries.and_then(|s| s.queue.get()) {
             if self.block(model_jobs::enqueue_embed_turn(queue, actor, thread, reply)).is_err() {
                 eprintln!("moss-server: could not queue a chat embedding");
+            }
+        }
+        if let (Some(queue), Some(user)) = (self.summaries.and_then(|s| s.queue.get()), user) {
+            if self.block(extract_facts::enqueue_extract_facts(queue, actor, thread, user, reply)).is_err() {
+                eprintln!("moss-server: could not queue a fact extraction");
             }
         }
         let can = match self.summaries.and_then(|s| s.model.get()) {
@@ -291,11 +301,12 @@ impl ChatStore for Pg {
                 return Ok(None);
             }
             let due = store::summary_state(db, thread).await?.and_then(|state| due_of(thread, &state));
-            Ok(Some((reply_id, due)))
+            let user = user_before(&store::messages(db, thread).await?, reply_id);
+            Ok(Some((reply_id, user, due)))
         }))?;
-        let Some((reply_id, due)) = saved else { return Ok(()) };
+        let Some((reply_id, user, due)) = saved else { return Ok(()) };
         // Queued after the reply is committed, so each run reads the finished turn.
-        self.queue_follow_ups(thread, reply_id, due);
+        self.queue_follow_ups(thread, user, reply_id, due);
         Ok(())
     }
 
@@ -431,5 +442,31 @@ impl ChatStore for Memory {
     }
     fn select(&self, _: Uuid) -> Result<Option<View>, String> {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod follow_up_tests {
+    use super::*;
+
+    fn msg(id: u128, user: bool) -> store::StoredMessage {
+        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new() }
+    }
+
+    #[test]
+    fn a_saved_turn_queues_the_fact_job_with_ids_only() {
+        let (actor, thread) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let messages = [msg(10, true), msg(11, false), msg(12, true), msg(13, false)];
+        let user = user_before(&messages, Uuid::from_u128(13)).expect("user message");
+        assert_eq!(user, Uuid::from_u128(12));
+
+        let (payload, key) = extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13));
+        let params = &payload["params"];
+        assert_eq!(params["threadId"], thread.to_string());
+        assert_eq!(params["userMessageId"], user.to_string());
+        assert_eq!(params["assistantMessageId"], Uuid::from_u128(13).to_string());
+        assert_eq!(params.as_object().map(|o| o.len()), Some(3));
+        assert_eq!(key, extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13)).1);
+        assert_ne!(key, extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(11)).1);
     }
 }

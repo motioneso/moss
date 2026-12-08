@@ -290,7 +290,12 @@ try {
         "SELECT id, state, idempotency_key, payload FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue=$2 ORDER BY run_at, id",
         [owner, queue]
       )
-    ).rows as { id: string; state: string; idempotency_key: string; payload: any }[];
+    ).rows as {
+      id: string;
+      state: string;
+      idempotency_key: string;
+      payload: { params: Record<string, string> };
+    }[];
   const thread = async () =>
     (
       await db.query(

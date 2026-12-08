@@ -608,15 +608,15 @@
     },
     "chat.extract-facts": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["chat.extract-facts"],
       "trigger": "event: a chat turn is saved",
       "plant": "one chat turn that states a fact",
       "result": "a memory fact row",
       "fixture": "model",
-      "buildPart": "6u07",
+      "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Nothing in Rust saves a chat turn yet (JS-499 adds the queue calls), so no producer queues this job. The proof starts it directly. The job stores a source episode, files the model's candidates, and promotes the low-risk volunteered ones, with the old app's rules."
     },
     "chat.heartbeat-beat": {
       "scope": "host",
@@ -793,15 +793,15 @@
     },
     "integrations.classifier-prepare": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
-      "trigger": "event: a connection is connected",
-      "plant": "one connection with mail",
-      "result": "the connection is ready to sort",
+      "disposition": "ported",
+      "rust": ["rust-spike/integrations/host: PrepareJobs (prepare, retry, model_ready)"],
+      "trigger": "event: a sort finishes, or the person changes which tools are on",
+      "plant": "one connection with one tool and its classifier switched on",
+      "result": "the connection is ready to sort, with setup notes for the tool",
       "fixture": "model",
-      "buildPart": "6u22",
+      "buildPart": null,
       "e8": null,
-      "note": "Rust declares the queue (rust-spike/integrations/host/src/manifest.rs) but nothing queues or handles it."
+      "note": "Every finished sort queues one preparation, as does a tool-choice change, a kept-out tool coming back, a retry, and the detail read once a model exists."
     },
     "module-build": {
       "scope": "host",

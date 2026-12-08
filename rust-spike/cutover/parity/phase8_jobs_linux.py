@@ -49,13 +49,13 @@ CONTROLS = {
     'stop-speech': {'job:meetings:meetings.recording-import'},
     'stop-feed': {'job:news:news-refresh', 'job:news:news-revalidate'},
     'live-grant': {'job:meetings:meetings.capture-maintenance'},
-    'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'},
+    'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:notes:notes.sync'},
 }
 # Controls for rows that need no stand-in. Each must fail its own row and no other.
-ROW_CONTROLS = {'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync'}
+ROW_CONTROLS = {'facts-unguarded': 'job:host:chat.extract-facts', 'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync'}
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
                 'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
-                'job:host:chat.embed-turn', 'job:notes:notes.sync')
+                'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:notes:notes.sync')
 
 
 def start_fixtures(vm, out, seal):
@@ -164,9 +164,10 @@ def main():
         verdict = core.PASS if by[wanted]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
         note = ''
     elif o.negative in CONTROLS:
-        want = CONTROLS[o.negative]
-        right = (all(by.get(i, {}).get('status') == core.FAIL for i in want)
-                 and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in by) and iso == core.PASS)
+        ran = {i for i, x in by.items() if not str(x.get('reason', '')).startswith('not selected')}
+        want = [i for i in CONTROLS[o.negative] if i in ran]
+        right = (bool(want) and all(by.get(i, {}).get('status') == core.FAIL for i in want)
+                 and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in ran) and iso == core.PASS)
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed exactly the rows it targets' if right else 'control did not fail as expected'
     elif o.negative in ROW_CONTROLS:

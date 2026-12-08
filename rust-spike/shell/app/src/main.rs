@@ -787,11 +787,13 @@ fn main() {
                 let wiring = integrations::Wiring {
                     producer_url: settings.producer_url.clone(),
                     worker_url: settings.worker_url.clone(),
+                    model: None,
                 };
                 let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
                 let vaults_dir = settings.data.join("vault").join("private");
                 let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
                 let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
+                let wiring = integrations::Wiring { model: model.clone(), ..wiring };
                 if let Some(model) = &model {
                     let _ = SUMMARY_MODEL.set(model.clone());
                 }

@@ -197,7 +197,7 @@ def controls():
         edit_json(tmp / DISP, lambda d: d['rows']['chat.extract-facts'].update(disposition='dropped'))
 
     def missing_without_part(tmp):
-        edit_json(tmp / DISP, lambda d: d['rows']['chat.extract-facts'].update(buildPart=None))
+        edit_json(tmp / DISP, lambda d: d['rows']['module-build'].update(buildPart=None))
 
     def ported_without_counterpart(tmp):
         edit_json(tmp / DISP, lambda d: d['rows']['connectors.email-refresh-dispatch'].update(rust=[]))

@@ -29,6 +29,12 @@ Edge builds include the stable history below plus the user-facing changes alread
 the current edge image. This section is intentionally build-bundled so it never advertises a
 feature that is not present in the image you are running.
 
+### 2026-12-05
+
+#### Fixed
+
+- **Adding a person works on a new install.** You can now add a person right after setup, before choosing a notes folder. [PR #4554](https://github.com/motioneso/moss/pull/4554)
+
 ### 2026-12-03
 
 #### Fixed
