@@ -1,7 +1,7 @@
 //! Database proofs for `chat.heartbeat-beat` and `chat.heartbeat-sweep`. Run only through scripts/run-gate.sh.
 use async_trait::async_trait;
 use moss_host_jobs::heartbeat::{BeatResult, HEARTBEAT_BEAT};
-use moss_host_jobs::model_jobs::{Ability, Embedded, ModelPort};
+use moss_host_jobs::model_jobs::{Ability, Answer, Embedded, ModelPort, ModelUsage};
 use moss_host_jobs::source_read::SourceReader;
 use moss_host_jobs::{queue_specs, HostJobs};
 use moss_platform_contracts::Error;
@@ -38,6 +38,8 @@ impl SourceReader for Reader {
 struct Model {
     up: Mutex<bool>,
     calls: Mutex<usize>,
+    /// Counts the next answer reports. None stands for a provider that reports nothing.
+    usage: Mutex<Option<ModelUsage>>,
 }
 
 #[async_trait]
@@ -52,6 +54,10 @@ impl ModelPort for Model {
         let items: Vec<Value> = serde_json::from_str(items).unwrap();
         let selected: Vec<Value> = items.iter().map(|i| json!({"findingId": i["findingId"], "note": "Coming up soon."})).collect();
         Ok(format!("```json\n{}\n```", json!({"selected": selected, "intro": "Quick heads up."})))
+    }
+    async fn generate_counted(&self, actor: Uuid, ability: Ability, prompt: &str, max: u32) -> Result<Answer, Error> {
+        let text = self.generate(actor, ability, prompt, max).await?;
+        Ok(Answer { text, usage: *self.usage.lock().unwrap() })
     }
     async fn embed_document(&self, _: Uuid, _: &str) -> Result<Embedded, Error> {
         Err(Error::Unavailable)
@@ -99,7 +105,7 @@ async fn fixture() -> Fixture {
     let queue = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
     let reader = Arc::new(Reader { by_owner: Mutex::new(HashMap::new()), calls: Mutex::new(Vec::new()) });
-    let model = Arc::new(Model { up: Mutex::new(true), calls: Mutex::new(0) });
+    let model = Arc::new(Model { up: Mutex::new(true), calls: Mutex::new(0), usage: Mutex::new(None) });
     let jobs = HostJobs {
         db,
         ai_env: None,
@@ -294,4 +300,30 @@ async fn the_sweep_schedule_is_saved_at_start_with_nobody_signed_in() {
     assert_eq!(rows[0].get::<_, String>(2), "UTC");
     f.root.batch_execute("DELETE FROM moss_queue.schedules WHERE queue='chat.heartbeat-sweep'; UPDATE app.users SET is_bootstrap_owner=false WHERE is_bootstrap_owner").await.unwrap();
     f.root.batch_execute("SELECT pg_advisory_unlock(246249)").await.unwrap();
+}
+
+async fn saved_counts(root: &Client, id: Uuid) -> (Option<i32>, Option<i32>) {
+    let r = root.query_one("SELECT input_tokens, output_tokens FROM app.heartbeat_occurrences WHERE id=$1", &[&id]).await.unwrap();
+    (r.get(0), r.get(1))
+}
+
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn a_check_in_saves_the_counts_the_model_reported_and_null_when_it_reported_none() {
+    let f = fixture().await;
+    let (a, b) = (user(&f.root).await, user(&f.root).await);
+    f.reader.by_owner.lock().unwrap().insert(a, read_of("Pay the rent", "task-a"));
+    f.reader.by_owner.lock().unwrap().insert(b, read_of("Water the plants", "task-b"));
+
+    *f.model.usage.lock().unwrap() = Some(ModelUsage { input_tokens: Some(321), output_tokens: Some(45) });
+    let (_, with) = beat(&f, a).await;
+    assert_eq!(occurrence(&f.root, with).await.0, "message");
+    assert_eq!(saved_counts(&f.root, with).await, (Some(321), Some(45)));
+
+    // Control: an answer with no counts saves null.
+    *f.model.usage.lock().unwrap() = None;
+    let (_, without) = beat(&f, b).await;
+    assert_eq!(occurrence(&f.root, without).await.0, "message");
+    assert_eq!(saved_counts(&f.root, without).await, (None, None));
+    clear_queue(&f.root).await;
 }

@@ -270,7 +270,17 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         prompt: &str,
         max_tokens: u32,
     ) -> Result<String, Error> {
-        use moss_host_jobs::model_jobs::Ability;
+        self.generate_counted(actor, ability, prompt, max_tokens).await.map(|a| a.text)
+    }
+
+    async fn generate_counted(
+        &self,
+        actor: Uuid,
+        ability: moss_host_jobs::model_jobs::Ability,
+        prompt: &str,
+        max_tokens: u32,
+    ) -> Result<moss_host_jobs::model_jobs::Answer, Error> {
+        use moss_host_jobs::model_jobs::{Ability, Answer, ModelUsage};
         // Summaries ask for the economy tier, as the old job did.
         let (capability, tier) = match ability {
             Ability::Summarization => (Capability::Summarization, Tier::Economy),
@@ -281,15 +291,20 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
             role: moss_platform_routing::TurnRole::User,
             content: prompt.to_owned(),
         };
-        self.router
-            .generate_at(
+        let done = self
+            .router
+            .generate_at_counted(
                 Actor::from_authenticated_session(actor, Uuid::new_v4()),
                 capability,
                 tier,
                 &[turn],
                 max_tokens,
             )
-            .await
+            .await?;
+        Ok(Answer {
+            text: done.text,
+            usage: done.usage.map(|u| ModelUsage { input_tokens: u.input_tokens, output_tokens: u.output_tokens }),
+        })
     }
 
     async fn json_model(&self, actor: Uuid) -> Option<String> {
