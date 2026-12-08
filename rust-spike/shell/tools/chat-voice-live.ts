@@ -285,12 +285,20 @@ try {
 
   // The real hand-off is a Meetings call. Here the request row and its queued job are written
   // the way the hand-off writes them, so the proof covers the job, the runner and the saved reply.
-  const mainOf = async (who: "A" | "B") =>
-    (
-      await db.query("SELECT id FROM app.chat_threads WHERE owner_user_id=$1 AND is_main", [
-        id[who]
-      ])
+  const mainOf = async (who: "A" | "B") => {
+    const found = await db.query(
+      "SELECT id FROM app.chat_threads WHERE owner_user_id=$1 AND is_main",
+      [id[who]]
+    );
+    if (found.rows[0]) return found.rows[0].id as string;
+    // Without a runner the drawer never opens, so Main is created the way the store creates it.
+    return (
+      await db.query(
+        "INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at) VALUES (gen_random_uuid(), $1, 'Main', false, 'drawer', true, to_timestamp(0)) RETURNING id",
+        [id[who]]
+      )
     ).rows[0].id as string;
+  };
   const plant = async (who: "A" | "B", recording: string, transcript: string) => {
     const thread = await mainOf(who);
     const rid = (await db.query("SELECT gen_random_uuid() AS g")).rows[0].g as string;
@@ -381,6 +389,15 @@ try {
     note(
       "PASS one voice recording made one reply in the owner's Main thread, on the reserved messages"
     );
+    await pageA.reload();
+    if (
+      !(await pageA
+        .getByRole("button", { name: "Open conversations" })
+        .isVisible()
+        .catch(() => false))
+    ) {
+      await pageA.getByRole("button", { name: /^Chat with/ }).click();
+    }
     await expect(pageA.getByText(/Stand-in reply/).last()).toBeVisible();
 
     // A retry while the first is still being handled makes no second reply.
