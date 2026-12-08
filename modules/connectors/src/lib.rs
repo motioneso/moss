@@ -64,6 +64,11 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 .map_err(|e| e.message)?;
             serde_json::to_string(&data).map_err(|_| "Invalid connectors response".into())
         }
+        // Host-only: other modules reach Connectors only through "api" names listed in `provides`.
+        "digest" => {
+            let input: Value = serde_json::from_str(payload).map_err(|_| "Invalid connectors request")?;
+            live(digest_mail::send(host, &input))
+        }
         "route" => {
             let response = match serde_json::from_str::<RouteRequest>(payload) {
                 Ok(request) => match route(host, request) {
@@ -129,7 +134,6 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "listSavedEmailContext" => email_context::list_saved(host, input["connectorAccountId"].as_str().unwrap_or("")),
         "prepareChatAction" => chat::prepare(host, input),
         "prepareEmailAction" => email_writes::prepare(host, input),
-        "sendDigestMail" => digest_mail::send(host, input),
         "createCalendarEvent" => calendar_writes::create(host, input),
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
         "rescheduleCalendarEvent" => calendar_writes::reschedule(host, input),

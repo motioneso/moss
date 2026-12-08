@@ -1,4 +1,4 @@
-//! The notification digest's way into email: Connectors' public `sendDigestMail` call.
+//! The notification digest's way into email: Connectors' host-only `digest` call.
 //! Connectors picks the sending account and holds the credentials.
 
 use async_trait::async_trait;
@@ -22,8 +22,8 @@ impl DigestPort for ConnectorsDigest {
             return Sent::Failed;
         };
         let access = AccessContext::new(actor, Uuid::new_v4());
-        let request = json!({"name": "sendDigestMail", "parameters": {"to": to, "subject": subject, "body": text}}).to_string();
-        let reply = tokio::task::spawn_blocking(move || application.installer.call("connectors", access, "api", &request)).await;
+        let request = json!({"to": to, "subject": subject, "body": text}).to_string();
+        let reply = tokio::task::spawn_blocking(move || application.installer.call("connectors", access, "digest", &request)).await;
         let Ok(Ok(reply)) = reply else { return Sent::Failed };
         match serde_json::from_str::<Value>(&reply) {
             Ok(v) if v["sent"] == true => Sent::Sent,

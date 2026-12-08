@@ -2,7 +2,7 @@
 
 ## 0.7.4
 
-- A new public call sends the notification digest by email through the first active Google account, else the first active IMAP account, and says plainly when no account can send.
+- A new host-only call (not offered to other modules) sends the notification digest by email through the first active Google account, else the first active IMAP account, and says plainly when no account can send.
 
 ## 0.7.3
 

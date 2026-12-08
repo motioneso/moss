@@ -239,7 +239,6 @@
     "listSavedEmailContext": "1.0.0",
     "captureWorkMail": "1.0.0",
     "prepareEmailAction": "1.0.0",
-    "sendDigestMail": "1.0.0",
     "createCalendarEvent": "1.0.0",
     "deleteCalendarEvent": "1.0.0",
     "rescheduleCalendarEvent": "1.0.0",

@@ -1,4 +1,4 @@
-//! `sendDigestMail`. Sends the notification digest to the signed-in person's own address
+//! The host-only `digest` call, absent from `provides`. Sends the notification digest to the signed-in person's own address
 //! through their first active Google account, else their first active IMAP account. It
 //! applies none of the reply path's gates because the digest is a scheduled send the person
 //! switched on in Settings. The recipient comes from the caller (the host reads it from the

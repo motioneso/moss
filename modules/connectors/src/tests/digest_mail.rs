@@ -88,3 +88,21 @@ fn a_missing_field_is_refused() {
     assert!(send(&h, &json!({"to":"a@b.c","subject":"s","body":" "})).is_err());
     assert!(send(&h, &json!({"subject":"s","body":"x"})).is_err());
 }
+
+#[test]
+fn other_modules_cannot_reach_the_send_through_the_api_path() {
+    let h = script(json!([{"id":"i1","status":"active","providerType":"imap"}]));
+    let request = json!({"name":"sendDigestMail","parameters":input()}).to_string();
+    assert!(moss_connectors::handle(&h, "api", &request).is_err());
+    assert!(write(&h).is_none());
+    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../moss.module.json")).unwrap();
+    assert!(!manifest.contains("sendDigestMail"));
+}
+
+#[test]
+fn the_host_digest_kind_sends() {
+    let h = script(json!([{"id":"i1","status":"active","providerType":"imap"}]));
+    let out = moss_connectors::handle(&h, "digest", &input().to_string()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"sent":true}));
+    assert!(write(&h).is_some());
+}
