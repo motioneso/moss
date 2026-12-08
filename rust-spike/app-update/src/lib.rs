@@ -20,6 +20,10 @@ pub struct Artifact {
     pub size: u64,
     pub schema_min: u64,
     pub schema_max: u64,
+    /// Release text shown with the upgrade notice. Left out of the signed bytes when empty, so a
+    /// feed without notes stays readable by installed apps that predate this field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

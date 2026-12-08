@@ -14,6 +14,7 @@ use crate::{api, icons};
 #[component]
 pub fn ChatDrawer(
     assistant_name: String,
+    #[prop(into)] owner_id: String,
     open: RwSignal<bool>,
     #[prop(into)] docked: Signal<bool>,
     #[prop(into)] expanded: Signal<bool>,
@@ -26,7 +27,8 @@ pub fn ChatDrawer(
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);
     let waiting = RwSignal::new(false);
-    let draft = RwSignal::new(String::new());
+    let draft = RwSignal::new(drafts::load(&owner_id));
+    let owner = StoredValue::new(owner_id);
     let input_ref = NodeRef::<html::Textarea>::new();
     let body_ref = NodeRef::<html::Div>::new();
     let last_pending_approval = StoredValue::new(None::<String>);
@@ -101,23 +103,79 @@ pub fn ChatDrawer(
         _ => {}
     };
 
+    let conv_open = RwSignal::new(false);
+    let conv_error = RwSignal::new(false);
+    let conversations = RwSignal::new(Vec::<moss_shell_contract::ChatThreadSummary>::new());
+    let load_conversations = move || {
+        spawn_local(async move {
+            match api::chat_threads().await {
+                Ok(list) => {
+                    conv_error.set(false);
+                    conversations.set(list);
+                }
+                Err(_) => conv_error.set(true),
+            }
+        });
+    };
+    let toggle_conversations = move || {
+        let next = !conv_open.get_untracked();
+        conv_open.set(next);
+        if next {
+            load_conversations();
+        }
+    };
+    // Shows the conversation the server returned and closes the list.
+    let show = move |t: ChatThread| {
+        send_error.set(None);
+        messages.set(t.messages.clone());
+        waiting.set(t.running);
+        thread.set(Some(t));
+        conv_open.set(false);
+    };
+    let choose = move |id: String| {
+        spawn_local(async move {
+            match api::select_thread(&id).await {
+                Ok(t) => show(t),
+                Err(e) => send_error.set(Some(if e == "busy" {
+                    "Wait for the reply before switching conversations.".into()
+                } else {
+                    "Could not open that conversation. Try again.".into()
+                })),
+            }
+        });
+    };
+    let new_side = move || {
+        spawn_local(async move {
+            match api::new_side_chat().await {
+                Ok(t) => show(t),
+                Err(e) => send_error.set(Some(if e == "busy" {
+                    "Wait for the reply before starting a side chat.".into()
+                } else {
+                    "Could not start a side chat. Try again.".into()
+                })),
+            }
+        });
+    };
+
     let send = move || {
         let text = draft.get_untracked().trim().to_string();
         if text.is_empty() || waiting.get_untracked() {
             return;
         }
         draft.set(String::new());
+        drafts::save(&owner.get_value(), "");
         send_error.set(None);
         waiting.set(true);
+        let local_id = format!("local-{}", messages.with_untracked(|m| m.len()));
         messages.update(|m| {
             m.push(ChatMessage {
-                id: format!("local-{}", m.len()),
+                id: local_id.clone(),
                 role: ChatRole::User,
                 text: text.clone(),
             })
         });
         spawn_local(async move {
-            match api::send_message(text).await {
+            match api::send_message(text.clone()).await {
                 Ok(t) => {
                     messages.set(t.messages.clone());
                     waiting.set(t.running);
@@ -128,8 +186,18 @@ pub fn ChatDrawer(
                     }
                 }
                 Err(e) => {
+                    // A refused or busy question was never saved, so its bubble goes away and
+                    // the text returns to the box.
+                    if e == "busy" || e.starts_with("refused:") {
+                        messages.update(|m| m.retain(|x| x.id != local_id));
+                        if draft.get_untracked().is_empty() {
+                            draft.set(text);
+                        }
+                    }
                     send_error.set(Some(if e == "busy" {
                         "Moss is still working on your last message.".into()
+                    } else if let Some(why) = e.strip_prefix("refused:") {
+                        why.to_string()
                     } else {
                         "Your message didn't send. Try again.".to_string()
                     }));
@@ -191,9 +259,91 @@ pub fn ChatDrawer(
                     </Show>
                 </div>
                 <div class="chatd-conversations">
-                    <button type="button" class="jds-iconbtn" aria-expanded="false" aria-label="Open conversations" disabled>
+                    <button
+                        type="button"
+                        class="jds-iconbtn"
+                        aria-controls="chat-conversations"
+                        aria-expanded=move || if conv_open.get() { "true" } else { "false" }
+                        aria-label="Open conversations"
+                        title="Conversations"
+                        disabled=move || waiting.get()
+                        on:click=move |_| toggle_conversations()
+                    >
                         <Icon svg=icons::MENU name="menu" />
                     </button>
+                    <Show when=move || conv_open.get()>
+                        <div class="chatd-conversations__overlay" id="chat-conversations" aria-label="Conversations">
+                            <div class="chatd-conversations__head">
+                                <p class="jds-eyebrow">"Your conversations"</p>
+                                <button type="button" class="jds-iconbtn" aria-label="Close conversations" title="Close"
+                                    on:click=move |_| conv_open.set(false)>
+                                    <Icon svg=icons::X name="x" />
+                                </button>
+                            </div>
+                            {move || conv_error.get().then(|| view! {
+                                <div class="chatd-conversations__empty" role="alert">
+                                    <p>"Could not load conversations."</p>
+                                    <button type="button" class="jds-btn jds-btn--quiet" on:click=move |_| load_conversations()>"Retry"</button>
+                                </div>
+                            })}
+                            {move || {
+                                let list = conversations.get();
+                                let main = list.iter().find(|c| c.is_main).cloned();
+                                main.map(|m| view! {
+                                    <nav class="jds-navindex" aria-label="Main conversation">
+                                        <p class="jds-navindex__label">"Main chat"</p>
+                                        <ul class="jds-navindex__list">
+                                            <li class="jds-navindex__row">
+                                                <button type="button" class="jds-navindex__item" aria-label="Main chat"
+                                                    aria-pressed=if m.current { "true" } else { "false" }
+                                                    on:click={let id = m.id.clone(); move |_| choose(id.clone())}>
+                                                    <span class="jds-navindex__name">
+                                                        <span class="chatd-conversations__label">
+                                                            <Icon svg=icons::HOUSE name="house" />
+                                                            {m.title.clone()}
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                            </li>
+                                        </ul>
+                                    </nav>
+                                })
+                            }}
+                            <div class="chatd-conversations__side-head">
+                                <p class="jds-eyebrow">"Side chats"</p>
+                                <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" aria-label="New side chat"
+                                    disabled=move || waiting.get() on:click=move |_| new_side()>
+                                    <Icon svg=icons::PLUS name="plus" />
+                                    "New side chat"
+                                </button>
+                            </div>
+                            {move || {
+                                let sides: Vec<_> = conversations.get().into_iter().filter(|c| !c.is_main).collect();
+                                if sides.is_empty() {
+                                    view! { <p class="chatd-conversations__empty" role="status">"Start a side chat to keep a topic together."</p> }.into_any()
+                                } else {
+                                    view! {
+                                        <nav class="jds-navindex" aria-label="Side conversations">
+                                            <ul class="jds-navindex__list">
+                                                {sides.into_iter().map(|c| {
+                                                    let id = c.id.clone();
+                                                    view! {
+                                                        <li class="jds-navindex__row">
+                                                            <button type="button" class="jds-navindex__item" aria-label=c.title.clone()
+                                                                aria-pressed=if c.current { "true" } else { "false" }
+                                                                on:click=move |_| choose(id.clone())>
+                                                                <span class="jds-navindex__name">{c.title.clone()}</span>
+                                                            </button>
+                                                        </li>
+                                                    }
+                                                }).collect_view()}
+                                            </ul>
+                                        </nav>
+                                    }.into_any()
+                                }
+                            }}
+                        </div>
+                    </Show>
                 </div>
                 <div class="chatd-overlay-background">
                     <div class="jds-menu">
@@ -251,7 +401,11 @@ pub fn ChatDrawer(
                             rows="1"
                             node_ref=input_ref
                             prop:value=move || draft.get()
-                            on:input=move |event| draft.set(event_target_value(&event))
+                            on:input=move |event| {
+                                let text = event_target_value(&event);
+                                drafts::save(&owner.get_value(), &text);
+                                draft.set(text);
+                            }
                             on:keydown=move |event: ev::KeyboardEvent| {
                                 if event.key() == "Enter" && !event.shift_key() && !event.is_composing() {
                                     event.prevent_default();
@@ -333,5 +487,73 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
             </div>
         }
         .into_any(),
+    }
+}
+
+/// The unsent drawer message, kept in the browser under the key the old web app used so a
+/// draft typed before the server moved is still there afterwards. The old app files the
+/// main conversation's draft under that conversation's id, so the one such entry is the
+/// draft this drawer shows. With none or several it falls back to the unselected slot.
+mod drafts {
+    use serde_json::{json, Map, Value};
+
+    const KEY: &str = "moss.chatDrafts";
+    const MAIN: &str = "__main__";
+
+    fn storage() -> Option<web_sys::Storage> {
+        web_sys::window()?.local_storage().ok().flatten()
+    }
+
+    fn read(owner: &str) -> Map<String, Value> {
+        let stored = storage().and_then(|s| s.get_item(KEY).ok().flatten());
+        let Some(Value::Object(mut record)) = stored.and_then(|t| serde_json::from_str(&t).ok()) else {
+            return Map::new();
+        };
+        if record.get("ownerId").and_then(Value::as_str) != Some(owner) {
+            return Map::new();
+        }
+        match record.remove("drafts") {
+            Some(Value::Object(drafts)) => drafts,
+            _ => Map::new(),
+        }
+    }
+
+    pub(super) fn slot(drafts: &Map<String, Value>) -> String {
+        if drafts.contains_key(MAIN) {
+            return MAIN.to_owned();
+        }
+        let mut threads = drafts.keys().filter(|k| !k.starts_with("__"));
+        match (threads.next(), threads.next()) {
+            (Some(only), None) => only.clone(),
+            _ => MAIN.to_owned(),
+        }
+    }
+
+    pub fn load(owner: &str) -> String {
+        if owner.is_empty() {
+            return String::new();
+        }
+        let drafts = read(owner);
+        drafts.get(&slot(&drafts)).and_then(Value::as_str).unwrap_or_default().to_owned()
+    }
+
+    pub fn save(owner: &str, text: &str) {
+        let Some(storage) = storage() else { return };
+        if owner.is_empty() {
+            return;
+        }
+        let mut drafts = read(owner);
+        let slot = slot(&drafts);
+        if text.is_empty() {
+            drafts.remove(&slot);
+        } else {
+            drafts.insert(slot, Value::String(text.to_owned()));
+        }
+        drafts.retain(|_, v| v.as_str().is_some_and(|t| !t.is_empty()));
+        if drafts.is_empty() {
+            let _ = storage.remove_item(KEY);
+        } else {
+            let _ = storage.set_item(KEY, &json!({ "ownerId": owner, "drafts": drafts }).to_string());
+        }
     }
 }
