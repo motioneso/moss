@@ -375,7 +375,14 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().unwrap();
+        let response = match request.send() {
+            Ok(response) => response,
+            Err(error) => {
+                let text = fs::read_to_string(root.join("server.log")).unwrap_or_default();
+                let tail: Vec<&str> = text.lines().rev().take(25).collect();
+                panic!("digest route request failed: {error:?}\nserver log tail:\n{}", tail.into_iter().rev().collect::<Vec<_>>().join("\n"));
+            }
+        };
         (response.status().as_u16(), response.text().unwrap())
     };
     let put_digest = |enabled: bool, cadence: &str, at: &str| {
