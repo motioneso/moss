@@ -439,7 +439,11 @@ def job_calendar_day_plan_apply(client, ctx):
     op_other = _reserve(ctx, other)
     before = {r['id'] for r in job_runs(client, kind)}
     _queue_apply(ctx, other, op_other, actor=str(uuid.uuid4()))
-    run = wait_job(client, kind, before, deadline=600)
+    # The server never starts a run for a job queued as an account that does not own the plan, so the wait times out.
+    try:
+        run = wait_job(client, kind, before, deadline=90)
+    except AssertionError:
+        run = {'state': 'no run'}
     if run['state'] == 'completed' or _has_title(ctx, title_other):
         return FAIL, f'other account: run {run["state"]}, events with the title {len(_has_title(ctx, title_other))}'
     return PASS, ''
