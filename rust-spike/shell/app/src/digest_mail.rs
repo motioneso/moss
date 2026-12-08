@@ -81,15 +81,25 @@ async fn unavailable(state: &Routes, cx: &DataContext, access: &AccessContext) -
         return Ok(Some(Unavailable::NoEmailConnector));
     }
     // Chat posts its own notifications; any other module that can notify counts when not blocked.
+    // The install list is read with a blocking call, so it runs off the async threads.
+    let (lister, who) = (application.clone(), access.clone());
+    let listed = tokio::task::spawn_blocking(move || {
+        lister
+            .installer
+            .installed_for(&who)
+            .map(|installed| {
+                installed
+                    .iter()
+                    .filter(|m| !m.is_blocked() && m.manifest.capability("notify").is_ok())
+                    .map(|m| m.manifest.id.clone())
+                    .collect::<Vec<String>>()
+            })
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
     let mut modules = vec!["chat".to_owned()];
-    if let Ok(installed) = application.installer.installed_for(access) {
-        modules.extend(
-            installed
-                .iter()
-                .filter(|m| !m.is_blocked() && m.manifest.capability("notify").is_ok())
-                .map(|m| m.manifest.id.clone()),
-        );
-    }
+    modules.extend(listed);
     for module in modules {
         if digest_settings::module_on(cx, access.actor_user_id(), &module).await.map_err(internal)? {
             return Ok(None);
