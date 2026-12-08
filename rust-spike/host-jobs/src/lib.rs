@@ -3,6 +3,7 @@
 pub mod archive_job;
 pub mod chat_jobs;
 pub mod digest_job;
+pub mod digest_settings;
 pub mod export;
 pub mod export_sql;
 pub mod locale;

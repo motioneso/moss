@@ -79,7 +79,7 @@ impl Preference {
         }
     }
 
-    fn to_saved(&self) -> Value {
+    pub(crate) fn to_saved(&self) -> Value {
         json!({
             "enabled": self.enabled,
             "cadence": if self.weekly { "weekly" } else { "daily" },

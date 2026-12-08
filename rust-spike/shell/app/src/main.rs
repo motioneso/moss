@@ -777,6 +777,11 @@ fn main() {
             },
             None => private,
         };
+        let private = private.merge(digest_mail::routes(Arc::new(digest_mail::Routes {
+            database: platform.app.clone(),
+            modules: modules.clone(),
+            queue: &HOST_JOBS,
+        })));
         let private = private.merge(proactive_feedback::routes(Arc::new(
             proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),
         )));

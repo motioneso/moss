@@ -106,3 +106,14 @@ fn the_host_job_address_sends() {
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"sent":true}));
     assert!(write(&h).is_some());
 }
+
+#[test]
+fn the_sender_question_says_whether_any_account_can_send() {
+    let ask = json!({"queue":"connectors.digest-sender"}).to_string();
+    let some = script(json!([{"id":"i1","status":"active","providerType":"imap"}]));
+    let out = moss_connectors::handle(&some, "job", &ask).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"available":true}));
+    let none = script(json!([{"id":"i1","status":"paused","providerType":"imap"}]));
+    let out = moss_connectors::handle(&none, "job", &ask).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"available":false}));
+}

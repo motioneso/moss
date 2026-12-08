@@ -84,6 +84,7 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 Some(refresh::SWEEP) => refresh::handle(host, payload),
                 Some(outlook::QUEUE) => outlook::handle(host, payload),
                 // Host-only: other modules reach Connectors only through "api" names in `provides`.
+                Some(digest_mail::SENDER_QUEUE) => live(digest_mail::has_sender(host)),
                 Some(digest_mail::QUEUE) => {
                     let input: Value = serde_json::from_str(payload).map_err(|_| "Invalid connectors request")?;
                     live(digest_mail::send(host, &input))
