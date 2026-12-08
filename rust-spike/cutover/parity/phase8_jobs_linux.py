@@ -164,9 +164,10 @@ def main():
         verdict = core.PASS if by[wanted]['status'] == core.PASS and iso == core.PASS and not any_fail else core.FAIL
         note = ''
     elif o.negative in CONTROLS:
-        want = CONTROLS[o.negative]
-        right = (all(by.get(i, {}).get('status') == core.FAIL for i in want)
-                 and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in by) and iso == core.PASS)
+        ran = {i for i, x in by.items() if not str(x.get('reason', '')).startswith('not selected')}
+        want = [i for i in CONTROLS[o.negative] if i in ran]
+        right = (bool(want) and all(by.get(i, {}).get('status') == core.FAIL for i in want)
+                 and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in ran) and iso == core.PASS)
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed exactly the rows it targets' if right else 'control did not fail as expected'
     elif o.negative in ROW_CONTROLS:
