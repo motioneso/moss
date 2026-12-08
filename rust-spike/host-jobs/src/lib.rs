@@ -13,6 +13,7 @@ pub mod model_jobs;
 pub mod proactive_scan;
 pub mod push_jobs;
 pub mod reminder_deliver;
+pub mod scheduled_report;
 pub mod sender;
 pub mod source_read;
 pub mod upgrade_jobs;
