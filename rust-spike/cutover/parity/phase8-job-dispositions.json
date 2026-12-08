@@ -73,7 +73,7 @@
       "fixture": "standin",
       "buildPart": "6u03",
       "e8": null,
-      "note": "Queued by calendar through the briefing run; the reservation is committed by calendar before dispatch. Retry limit 3 and a fixed 30 s wait match the old queue, and each dispatch queues its own job as the old app did. The Rust queue keeps finished jobs; the old app deleted them after 600 s, which changes housekeeping only. The executor is found by operation id alone, equivalent to the old batch-key plus operation-id lookup."
+      "note": "Queued by calendar through the briefing run; the reservation is committed by calendar before dispatch. Retry limit 3 and a fixed 30 s wait match the old queue, and each dispatch queues its own job as the old app did. The Rust queue deletes a finished job after 600 s, as the old app did. The executor is found by operation id alone, equivalent to the old batch-key plus operation-id lookup."
     },
     "commitments:commitments-email-judgement": {
       "scope": "manifest",
