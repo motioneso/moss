@@ -27,6 +27,8 @@ pub const NO_TURN: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0
 pub enum Ability {
     Summarization,
     Json,
+    /// A JSON answer from the cheapest model tier.
+    JsonEconomy,
 }
 
 /// One document vector with the model name and version stored beside it.

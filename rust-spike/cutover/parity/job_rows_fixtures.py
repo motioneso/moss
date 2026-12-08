@@ -295,7 +295,9 @@ def _plant_chat(ctx, turns):
 def _start_host_job(ctx, queue, params):
     """Queues one host job directly. The envelope is the one the server's own queue writes for a host kind."""
     owner = _owner_id(ctx)
-    payload = {'actorUserId': owner, 'moduleId': queue.split('.')[0], 'jobKind': queue, 'manifestHash': HOST_MANIFEST, 'params': params}
+    payload = {'actorUserId': owner, 'moduleId': queue.split('.')[0], 'jobKind': queue, 'manifestHash': HOST_MANIFEST}
+    if params:
+        payload['params'] = params
     ctx['sql'](f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
                f" retry_delay_seconds, retry_backoff, lease_seconds) VALUES (gen_random_uuid(), {_q(owner)}, {_q(queue)}, gen_random_uuid(),"
                f" {_q(json.dumps(payload))}::jsonb, 'pending', now(), 0, 0, 30, true, 120) RETURNING 1")
@@ -419,6 +421,167 @@ def job_integrations_classifier_prepare(client, ctx):
     return judge_run(run, ok, f'the connection holds {mine}, a second account sees {theirs}; wanted the setup notes only for the owner')
 
 
+# ---- heartbeat check-ins (part 6u08 and 6u10) --------------------------------------------------------
+
+def _second_account(ctx):
+    """A second account made by copying the first one's row with a new id and address, plus a due task of its own
+    whose title the owner's check-in must never carry. Returns (account id, task title)."""
+    owner, other, tid = _owner_id(ctx), core_uuid(), core_uuid()
+    title = 'OTHER-ACCOUNT-ONLY ' + secrets.token_hex(3)
+    ctx['sql'](f"INSERT INTO app.users SELECT (jsonb_populate_record(NULL::app.users, to_jsonb(u) || jsonb_build_object('id', {_q(other)}::text,"
+               f" 'email', {_q('second-' + other[:8] + '@proof.test')}))).* FROM app.users u WHERE u.id = {_q(owner)} RETURNING 1")
+    lid = core_uuid()
+    ctx['sql'](f"INSERT INTO app.task_lists(id, owner_user_id, name) VALUES({_q(lid)}, {_q(other)}, 'Personal') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.tasks(id, owner_user_id, list_id, title, due_at) VALUES({_q(tid)}, {_q(other)}, {_q(lid)}, {_q(title)}, now() + interval '2 hours') RETURNING 1")
+    return other, title
+
+
+def _beat(client, ctx, owner):
+    """Makes the owner due, queues one beat for the revision the settings hold, and returns its finished run."""
+    ctx['sql'](f"UPDATE app.heartbeat_settings SET next_due_at = now() - interval '1 minute' WHERE owner_user_id = {_q(owner)} RETURNING 1")
+    rev = ctx['sql'](f"SELECT revision FROM app.heartbeat_settings WHERE owner_user_id = {_q(owner)}")
+    before = {r['id'] for r in job_runs(client, 'chat.heartbeat-beat')}
+    _start_host_job(ctx, 'chat.heartbeat-beat', {'resourceId': core_uuid(), 'version': int(rev[0]) if rev else 0})
+    return _finished(client, 'chat.heartbeat-beat', before, 150)
+
+
+def _check_ins(ctx, owner, actor=None, guarded=True):
+    """How many check-in messages the account sees, and how many of those name `mark`."""
+    q = (f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)}"
+         f" AND model_metadata->'origin'->>'kind' = 'heartbeat'")
+    return int(ctx['sql'](q, 'jarvis_app_runtime', actor or owner)[0]) if guarded else int(ctx['sql'](q)[0])
+
+
+def job_chat_heartbeat_beat(client, ctx):
+    """One due task. The beat must publish one check-in in the owner's chat and queue one notification. A second
+    account's due task must not appear in it, and the second account must not see the check-in. Then a used-up
+    allowance and a muted topic must each add nothing."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    _plant_model_route(ctx, fx)
+    owner = _owner_id(ctx)
+    other, other_title = _second_account(ctx)
+    title = 'Proof dentist ' + secrets.token_hex(3)
+    due = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3 * 3600))
+    s, made = client.call('POST', '/api/m/tasks/tasks', {'title': title, 'dueAt': due})
+    if s not in (200, 201):
+        return FAIL, f'planting the due task returned HTTP {s}: {json.dumps(made)[:120]}'
+    _stop_model_if_asked(ctx)
+    run = _beat(client, ctx, owner)
+    mine = _check_ins(ctx, owner)
+    carries = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND model_metadata->'origin'->>'kind' = 'heartbeat'"
+                         f" AND body LIKE {_q('%' + title + '%')}")[0]
+    leaked = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND body LIKE {_q('%' + other_title + '%')}")[0]
+    notes = ctx['sql'](f"SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = {_q(owner)} AND queue = 'chat.heartbeat-notify'")[0]
+    # The control reads the second account's view without the row guard, so the owner's check-in shows through.
+    theirs = _check_ins(ctx, owner, other, guarded=ctx.get('negative') != 'heartbeat-unguarded')
+    if run is None:
+        return FAIL, f'no beat run ended; the owner holds {mine} check-ins'
+    if not (mine == 1 and carries == '1' and leaked == '0' and notes == '1' and theirs == 0):
+        occ = ctx['sql'](f"SELECT string_agg(outcome || ':' || item_count, ',') FROM app.heartbeat_occurrences WHERE owner_user_id = {_q(owner)}")
+        return FAIL, (f'owner holds {mine} check-ins ({carries} naming the task), {notes} notification jobs, the other account\'s task '
+                      f'appeared {leaked} times and the other account sees {theirs}; wanted 1, 1, 1, 0 and 0. '
+                      f'Beat run: {json.dumps(run)[:300]}. Occurrences: {occ}. '
+                      f'Settings: {ctx["sql"](f"SELECT sources::text || enabled::text FROM app.heartbeat_settings WHERE owner_user_id = {_q(owner)}")}. '
+                      f'Task: {ctx["sql"](f"SELECT status || due_at::text FROM app.tasks WHERE title = {_q(title)}")}. '
+                      f'Checkpoints: {ctx["sql"](f"SELECT string_agg(source, chr(44)) FROM app.heartbeat_source_checkpoints WHERE owner_user_id = {_q(owner)}")}')
+    # A muted topic: a new due task carrying the muted word must add nothing.
+    ctx['sql'](f"INSERT INTO app.heartbeat_mutes(id, owner_user_id, scope, topic, label) VALUES({_q(core_uuid())}, {_q(owner)}, 'topic', 'quietword', 'quietword') RETURNING 1")
+    s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'quietword errand ' + secrets.token_hex(3), 'dueAt': due})
+    run = _beat(client, ctx, owner)
+    held = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND body LIKE '%quietword%'")[0]
+    if run is None or _check_ins(ctx, owner) != 1 or held != '0':
+        return FAIL, f'a muted topic still left {_check_ins(ctx, owner)} check-ins, {held} naming it (wanted 1 and 0)'
+    # A used-up allowance: the owner has spent every send for the days around today.
+    ctx['sql']("INSERT INTO app.heartbeat_allowance_charges(owner_user_id, local_date, occurrence_id, attempt)"
+               f" SELECT {_q(owner)}, current_date + d, gen_random_uuid(), a FROM generate_series(-1, 1) d, generate_series(1, 12) a RETURNING 1")
+    s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'Allowance probe ' + secrets.token_hex(3), 'dueAt': due})
+    run = _beat(client, ctx, owner)
+    if run is None or _check_ins(ctx, owner) != 1:
+        return FAIL, f'a used-up allowance still left {_check_ins(ctx, owner)} check-ins (wanted 1)'
+    ctx['sql'](f"DELETE FROM app.heartbeat_allowance_charges WHERE owner_user_id = {_q(owner)} RETURNING 1")
+    return judge_run(run, True)
+
+
+def job_chat_heartbeat_sweep(client, ctx):
+    """Two owners, both due. Two sweeps must queue exactly one beat for each of them."""
+    owner = _owner_id(ctx)
+    other, _ = _second_account(ctx)
+    ids = (owner, other)
+    ctx['sql'](f"DELETE FROM app.heartbeat_settings WHERE owner_user_id IN ({_q(owner)}, {_q(other)}) RETURNING 1")
+    seen = {r[0] for r in [[x] for x in ctx['sql']("SELECT id FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-beat'")]}
+    run = None
+    for _ in range(2):
+        before = {r['id'] for r in job_runs(client, 'chat.heartbeat-sweep')}
+        _start_host_job(ctx, 'chat.heartbeat-sweep', {})
+        run = _finished(client, 'chat.heartbeat-sweep', before, 150)
+        if run is None:
+            return FAIL, 'a sweep run never ended'
+    counts = []
+    for who in ids:
+        rows = ctx['sql'](f"SELECT id FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-beat' AND actor_user_id = {_q(who)}")
+        counts.append(len([i for i in rows if i not in seen]))
+    # The isolation probe after this row expects every queued job to belong to the owner.
+    ctx['sql'](f"DELETE FROM moss_queue.jobs WHERE actor_user_id = {_q(other)} RETURNING 1")
+    verdict = judge_run(run, counts == [1, 1], f'two sweeps queued {counts} beats for the two owners; wanted one each')
+    if verdict[0] != PASS:
+        return verdict
+    return _sweep_after_restart(client, ctx, owner)
+
+
+def _restart_server(client):
+    """Restarts the Moss service on the guest, as a reboot would, and waits for it to answer."""
+    import os
+    from guest_setup_writes import FOLDER, client as make_client
+    env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+    units = [u for u in (HOME / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
+    assert len(units) == 1, f'expected one Moss service unit, found {units}'
+    try:
+        subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
+    except subprocess.CalledProcessError:
+        shown = subprocess.run(['systemctl', '--user', 'status', units[0].name, '--no-pager'], capture_output=True, text=True, env=env)
+        raise AssertionError(f'the restart failed: {shown.stdout[-400:]}')
+    # The server rewrites its address file as it starts, so each try reads it again.
+    end = time.monotonic() + 240
+    while True:
+        try:
+            fresh = make_client()
+            fresh.wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=5)
+            break
+        except Exception:
+            assert time.monotonic() < end, 'the server did not answer within 240s of the restart'
+            time.sleep(3)
+    # The restarted server may listen on a new port, and the rows after this one reuse this client.
+    client.origin = fresh.origin
+
+
+def _sweep_after_restart(client, ctx, owner):
+    """The saved sweep schedule is removed, the server restarts, and nobody signs in. The server must save the
+    schedule again itself, and when it is due the sweep must run."""
+    sched = "FROM moss_queue.schedules WHERE queue = 'chat.heartbeat-sweep'"
+    done = "SELECT count(*) FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-sweep' AND state = 'completed'"
+    ctx['sql'](f"DELETE {sched} RETURNING 1")
+    try:
+        _restart_server(client)
+        if ctx.get('negative') == 'no-start-schedule':
+            ctx['sql'](f"DELETE {sched} RETURNING 1")
+        saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
+        if saved != 1:
+            return FAIL, f'after a restart with nobody signed in, {saved} sweep schedules were saved; wanted 1'
+        before = int(ctx['sql'](done)[0])
+        ctx['sql'](f"UPDATE moss_queue.schedules SET next_at = now() WHERE queue = 'chat.heartbeat-sweep' RETURNING 1")
+        end = time.monotonic() + 120
+        while int(ctx['sql'](done)[0]) <= before:
+            if time.monotonic() > end:
+                return FAIL, 'the saved sweep schedule came due after the restart but no sweep ran'
+            time.sleep(3)
+        return PASS, ''
+    finally:
+        # Later rows expect only their own queued jobs, so the schedule does not stay armed.
+        ctx['sql'](f"DELETE {sched} RETURNING 1")
+
+
 def job_notes_sync(client, ctx):
     """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
     fx, why = _fx(ctx)
@@ -457,6 +620,8 @@ core.JOB_ROWS.update({
     'job:host:chat.embed-turn': job_chat_embed_turn,
     'job:host:chat.extract-facts': job_chat_extract_facts,
     'job:host:integrations.classifier-prepare': job_integrations_classifier_prepare,
+    'job:host:chat.heartbeat-beat': job_chat_heartbeat_beat,
+    'job:host:chat.heartbeat-sweep': job_chat_heartbeat_sweep,
     'job:notes:notes.sync': job_notes_sync,
     'job:meetings:meetings.recording-import': job_recording_import,
     'job:news:news-refresh': job_news_refresh,

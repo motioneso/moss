@@ -116,7 +116,7 @@ async fn fixture(monitoring: bool, quiet: Value) -> Fixture {
         release: None,
         proactive: [("tasks".to_owned(), provider)].into(),
         archive: None, voice: None,
-        digest: None,
+        reads: None, digest: None,
     };
     Fixture { root, jobs, queue, producer, owner, fake }
 }

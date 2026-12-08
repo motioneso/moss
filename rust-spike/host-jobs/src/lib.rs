@@ -7,12 +7,14 @@ pub mod digest_settings;
 pub mod export;
 pub mod export_sql;
 pub mod extract_facts;
+pub mod heartbeat;
 pub mod locale;
 pub mod model_jobs;
 pub mod proactive_scan;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
+pub mod source_read;
 pub mod upgrade_jobs;
 pub mod voice_request;
 
@@ -47,6 +49,8 @@ pub enum Job {
     ProactiveScan,
     ArchiveDay,
     VoiceRequest,
+    HeartbeatBeat,
+    HeartbeatSweep,
     DigestCompose,
 }
 
@@ -267,6 +271,27 @@ pub const KINDS: &[Kind] = &[
         lease: 960,
         ..PUSH
     },
+    // One check per owner. The sweep skips owners with a pending or running beat, and a failed one retries once.
+    Kind {
+        queue: heartbeat::HEARTBEAT_BEAT,
+        old_queue: "chat.heartbeat-beat",
+        job: Job::HeartbeatBeat,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
+        retry_limit: 1,
+        retry_delay: 30,
+        lease: 300,
+        ..PUSH
+    },
+    // One sweep for the whole install. `ensure_heartbeat_sweep_schedule` saves it for the instance
+    // owner only, so it has no per-person cron here.
+    Kind {
+        queue: heartbeat::HEARTBEAT_SWEEP,
+        old_queue: "chat.heartbeat-sweep",
+        job: Job::HeartbeatSweep,
+        retry_limit: 0,
+        lease: 120,
+        ..PUSH
+    },
     // No cron here: the schedule is per owner, from their saved digest setting, and comes from
     // `digest_job::reconcile_schedule`. A failed send is not retried, so a mail never repeats.
     Kind {
@@ -420,6 +445,8 @@ pub struct HostJobs {
     pub archive: Option<archive_job::Port>,
     /// The drawer's turn runner. Absent means voice requests fail and retry without starting.
     pub voice: Option<voice_request::Port>,
+    /// Reads each module's heartbeat tool as the owner. Absent means a beat only records a quiet check.
+    pub reads: Option<source_read::Reader>,
     /// The mail sender for the notification digest. Absent means the digest kind fails without sending.
     pub digest: Option<digest_job::Port>,
 }
@@ -459,6 +486,8 @@ impl JobHandler for HostJobs {
             Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
             Job::ArchiveDay => self.archive_day(actor.user_id(), params).await,
             Job::VoiceRequest => self.voice_request(actor.user_id(), params).await,
+            Job::HeartbeatBeat => self.heartbeat_beat(actor.user_id(), params).await,
+            Job::HeartbeatSweep => self.heartbeat_sweep(actor.user_id()).await,
             Job::DigestCompose => self.digest_compose(actor.user_id()).await,
         }
     }
@@ -493,6 +522,7 @@ pub async fn start(
     proactive: proactive_scan::Providers,
     archive: Option<archive_job::Port>,
     voice: Option<voice_request::Port>,
+    reads: Option<source_read::Reader>,
     digest: Option<digest_job::Port>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
@@ -505,7 +535,40 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, digest };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, reads, digest };
+    let producer = Arc::new(producer);
+    // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
+    let _ = jobs.save_sweep_schedule_at_start(&producer).await;
     tokio::spawn(work(worker, Arc::new(jobs), stop));
-    Ok(Arc::new(producer))
+    Ok(producer)
+}
+
+impl HostJobs {
+    /// Saves the heartbeat sweep under the instance owner, found through the worker-readable
+    /// owner function. A fresh install has no owner yet, so the sign-in path saves it then.
+    pub async fn save_sweep_schedule_at_start(&self, producer: &Queue) -> Result<(), Error> {
+        let cx = self.open_cx(Uuid::new_v4()).await?;
+        let owners = cx.db().query("SELECT id FROM app.upgrade_notify_owner_ids()", &[]).await;
+        cx.commit().await.ok();
+        let owner = owners.ok().and_then(|rows| rows.first().map(|r| r.get::<_, Uuid>(0)));
+        match owner {
+            Some(owner) => ensure_heartbeat_sweep_schedule(producer, owner).await,
+            None => Ok(()),
+        }
+    }
+}
+
+/// Saves the install-wide heartbeat sweep for the instance owner. Safe to repeat.
+pub async fn ensure_heartbeat_sweep_schedule(queue: &Queue, owner: Uuid) -> Result<(), Error> {
+    queue
+        .ensure_schedule(
+            Actor::from_authenticated_session(owner, Uuid::new_v4()),
+            Uuid::new_v5(&owner, heartbeat::HEARTBEAT_SWEEP.as_bytes()),
+            heartbeat::HEARTBEAT_SWEEP,
+            payload(owner, heartbeat::HEARTBEAT_SWEEP),
+            heartbeat::SWEEP_CRON,
+            "UTC",
+            Utc::now(),
+        )
+        .await
 }

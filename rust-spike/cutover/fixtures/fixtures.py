@@ -42,6 +42,14 @@ FACT_CANDIDATE = {'kind': 'fact', 'action': 'create', 'fact': {'subject': 'self'
 TOOL_NOTES = {'description': 'Turn one light on.', 'replyTemplate': 'Turned the light on.'}
 
 
+def heartbeat_answer(prompt):
+    """Picks every item the check-in prompt lists, with a short note that holds no digits (the validator rejects them)."""
+    line = [x for x in prompt.splitlines() if x.startswith('Items: ')][-1][len('Items: '):]
+    ids = [i['findingId'] for i in json.loads(line)]
+    reply = {'selected': [{'findingId': i, 'note': 'Coming up soon.'} for i in ids], 'intro': 'Quick heads up.'}
+    return '```json\n' + json.dumps(reply) + '\n```'
+
+
 class State:
     def __init__(self, kind, path):
         self.kind = kind
@@ -151,6 +159,8 @@ def make_handler(state):
                     msg, finish = {'role': 'assistant', 'content': json.dumps({'summary': 'fixture summary'})}, 'stop'
                 elif 'Extract durable memory candidates from one chat turn.' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps([FACT_CANDIDATE])}, 'stop'
+                elif 'Pick which of these items the owner should hear about now' in prompt_text(body):
+                    msg, finish = {'role': 'assistant', 'content': heartbeat_answer(prompt_text(body))}, 'stop'
                 elif 'Write setup notes for one tool of a connected service' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps(TOOL_NOTES)}, 'stop'
                 else:

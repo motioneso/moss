@@ -105,7 +105,7 @@ async fn the_archive_job_reads_only_the_owners_day_and_records_status() {
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
     let fake = Arc::new(Fake { calls: Mutex::new(Vec::new()), answer: Mutex::new(Ok(json!({"written":true,"path":"Moss/Chats/2026-12-07.md"}))) });
     let port: Arc<dyn ArchivePort> = fake.clone();
-    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: Some(port), voice: None, digest: None };
+    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: Some(port), voice: None, reads: None, digest: None };
 
     let status = |owner: Uuid| {
         let root = &root;
