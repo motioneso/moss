@@ -177,9 +177,8 @@ def job_notes_sync_tick(client, ctx):
 
 
 def job_notes_sync_incomplete(client, ctx):
-    return INCOMPLETE, ('a sync of a folder holding a note fails on the test VM (the server logs a failed worker pass and the '
-                        'run keeps retrying); an empty folder completes but proves nothing about notes. Needs the embedding '
-                        'model fixture (phase 8 part 7)')
+    return INCOMPLETE, ('needs the model fixture: the test box has no internet, so with no embedding model set up the sync '
+                        'fails where the person can see it and the note is never indexed, as in the old app. Run with --fixture')
 
 
 def job_memory_vault_tick(client, ctx):

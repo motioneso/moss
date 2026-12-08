@@ -712,15 +712,22 @@ def job_chat_scheduled_read_bookkeeping(client, ctx):
                      f'the occurrence holds {count} messages (body {body[:1]}) and ends as {state}; wanted 1 naming the task and terminal,2')
 
 
+def _last_sync(client):
+    s, out = client.call('GET', '/api/m/notes/notes-last-sync')
+    return (out.get('lastSync') or {}) if s == 200 and isinstance(out, dict) else {'httpStatus': s}
+
+
 def job_notes_sync(client, ctx):
-    """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
+    """A linked notes folder holding one new file, in two stages.
+    First with no embedding model set up: the box has no internet, so the on-device search model cannot download. The
+    sync must then fail where the person can see it (a last-sync error, no chunk written), never index the note silently.
+    The old app behaved the same, because it embedded every chunk and had no path that stored a chunk without a vector.
+    Then with the model fixture saved through the settings route: the sync must index the note, the last-sync status must
+    report it, the owner's guarded read must find its text, and a second account's guarded read must find nothing."""
     fx, why = _fx(ctx)
     if not fx:
         return INCOMPLETE, why
     kind = 'notes:notes.sync'
-    err = _set_embedding_endpoint(client, fx)
-    if err:
-        return FAIL, err
     s, listing = client.call('GET', '/api/m/notes/notes-source/directories')
     if s != 200 or not listing.get('directories'):
         return FAIL, f'no notes root offered: HTTP {s}'
@@ -730,19 +737,45 @@ def job_notes_sync(client, ctx):
     marker = 'syncproof-' + secrets.token_hex(4)
     with open(os.path.join(path, f'{marker}.md'), 'w') as f:
         f.write(f'# Garden {marker}\n\nThe shed door needs paint before spring.\n')
-    # Linking queues a first sync, so the stop has to come before it.
-    _stop_model_if_asked(ctx)
+    owner, other = _owner_id(ctx), core_uuid()
+    chunks = (f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND embed_model_name = 'proof-embedding'"
+              f" AND text LIKE {_q('%' + marker + '%')}")
+    # Stage one: nothing is set up, so linking queues a sync that has no model to use.
     s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
     if s != 200:
         return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
-    before = {r['id'] for r in job_runs(client, kind)}
-    tick = 'notes:notes.sync-tick'
-    advance_schedule(ctx, tick)
-    run = _finished(client, kind, before, 150)
-    got = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND embed_model_name = 'proof-embedding' AND text LIKE {_q('%' + marker + '%')}")
+    end, early = time.monotonic() + 120, {}
+    while time.monotonic() < end:
+        early = _last_sync(client)
+        if early.get('errors'):
+            break
+        time.sleep(3)
+    runs = [r for r in job_runs(client, kind)]
+    print(f'    notes.sync before any model: last sync {json.dumps(early)[:240]}; runs {[(r["state"], r.get("attempts"), r.get("failureCode")) for r in runs][:4]}')
+    if not early.get('errors') or early.get('ingested'):
+        return FAIL, f'with no model the last-sync status should report an error and nothing ingested, it reads {early}'
+    if ctx['sql'](chunks) not in (['0'], []):
+        return FAIL, 'a note chunk was stored before any model was set up'
+    # Stage two: the model fixture answers, and the next sync indexes the note.
+    err = _set_embedding_endpoint(client, fx)
+    if err:
+        return FAIL, err
+    _stop_model_if_asked(ctx)
+    advance_schedule(ctx, 'notes:notes.sync-tick')
+    # The sync from stage one may still be retrying, and the tick may join it, so wait for the result and not for a new run.
+    end = time.monotonic() + 150
+    while time.monotonic() < end and ctx['sql'](chunks) in (['0'], []):
+        time.sleep(3)
+    done = [r for r in job_runs(client, kind) if r['state'] == 'completed']
+    run = done[0] if done else None
+    got = ctx['sql'](chunks, 'jarvis_app_runtime', owner)
+    # The control reads the second account's view without the row guard, so the owner's note shows through.
+    theirs = ctx['sql'](chunks) if ctx.get('negative') == 'notes-unguarded' else ctx['sql'](chunks, 'jarvis_app_runtime', other)
+    last = _last_sync(client)
     if run is None:
-        return FAIL, f'no sync run ended; chunks for the file read {got}'
-    return judge_run(run, got not in ([], ['0']), f'no chunk from the proof embedding model holds the file text (chunks read {got})')
+        return FAIL, f'no sync run ended; the owner reads {got}, last sync {last}'
+    ok = got not in ([], ['0']) and theirs in ([], ['0']) and bool(last.get('ingested')) and not last.get('errors')
+    return judge_run(run, ok, f'the owner reads {got} chunks holding the note, a second account reads {theirs}, last sync {last}; wanted the note indexed for the owner only')
 
 
 core.JOB_ROWS.update({

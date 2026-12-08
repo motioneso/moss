@@ -485,7 +485,7 @@
     },
     "wellness:wellness-medication-reminder": {
       "scope": "manifest",
-      "disposition": "ported",
+      "disposition": "declared-only",
       "rust": ["wellness:wellness-medication-reminder"],
       "trigger": "none: declared only, as in the old app",
       "plant": "none: nothing queues this kind",
@@ -493,7 +493,7 @@
       "fixture": "none",
       "buildPart": null,
       "e8": null,
-      "note": "Declared only, matching the old app: the queue is listed (packages/wellness/src/manifest.ts:281, marked as a designed seam with no worker) and the feature text says nothing sends reminders yet (modules/wellness/moss.module.json). Nothing in packages or apps queues it, and the Rust module declares it with no handler. test_parity.py scans the source to keep it that way."
+      "note": "Declared only, matching the old app (the old app never queued it): the queue is listed (packages/wellness/src/manifest.ts:281, marked as a designed seam with no worker) and the feature text says nothing sends reminders yet (modules/wellness/moss.module.json). Nothing in packages or apps queues it, and the Rust module declares it with no handler. test_parity.py scans the source to keep it that way."
     },
     "connectors.email-refresh-account": {
       "scope": "host",
