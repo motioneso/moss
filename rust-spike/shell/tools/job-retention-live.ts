@@ -207,6 +207,8 @@ try {
   ).cookie;
   assert(cookie, "sign-in");
   for (let i = 0; i < 60; i++) {
+    // Opening the app shell is what saves the owner's job schedules.
+    await call("GET", "/api/shell", cookie);
     const n = (
       await admin.query("SELECT count(*)::int AS n FROM moss_queue.schedules WHERE queue=$1", [
         QUEUE
