@@ -27,8 +27,12 @@ use tower_http::services::ServeDir;
 
 mod backup_restore;
 mod backups;
+mod data_export;
+mod push;
 mod chat_approvals;
 mod chat_completed;
+mod chat_replay;
+mod chat_saved;
 mod chat_tools;
 mod companion;
 mod companion_links;
@@ -36,9 +40,16 @@ mod companion_owner;
 mod companion_startup;
 mod desktop_notices;
 mod integrations;
+
+/// Producer queue for the host jobs; schedules are saved when an owner opens the app.
+static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();
+/// The model the summary job calls, when the install has an AI key. Chat asks it whether a
+/// summary can be made before queueing one.
+static SUMMARY_MODEL: std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> = std::sync::OnceLock::new();
 mod module_admin;
 mod module_ai;
 mod module_bootstrap;
+mod module_bundled;
 mod module_catalog_view;
 mod module_embedding;
 mod module_install;
@@ -51,6 +62,7 @@ mod module_management;
 mod module_operation;
 mod module_package_apply;
 mod module_package_import;
+mod module_keys;
 mod module_policy;
 mod module_refresh;
 mod module_registries;
@@ -59,6 +71,12 @@ mod module_trust;
 mod module_updates;
 mod modules;
 mod proactive_feedback;
+mod chat_archive;
+mod heartbeat_reads;
+mod digest_mail;
+mod proactive_scan;
+mod proactive_sources;
+mod settings_limit;
 mod runner_data;
 mod updates;
 
@@ -81,10 +99,12 @@ impl Accounts {
             .expect("account data lock")
             .entry(access.actor_user_id())
             .or_insert_with(|| match &self.runner {
-                Some(root) => Arc::new(runner_data::RunnerShellData::new(
+                Some(root) => Arc::new(runner_data::RunnerShellData::with_store(
                     root.clone(),
                     access.actor_user_id().to_string(),
                     chat_tools::source(self.modules.clone(), access.clone()),
+                    runner_data::Limits::default(),
+                    Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
                 )) as Data,
                 None => Arc::new(StubShellData::default()) as Data,
             })
@@ -111,6 +131,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 let mut shell = d.for_actor(&access).shell();
                 shell.account.display_name = row.get(0);
                 shell.account.is_admin = row.get(1);
+                shell.account.owner_id = access.actor_user_id().to_string();
                 if d.can_install_modules {
                     shell.nav.push(moss_shell_contract::NavSection {
                         label: Some("Settings".into()),
@@ -122,7 +143,23 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                         }],
                     });
                 }
+                let is_owner = cx
+                    .db()
+                    .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|r| r.get::<_, bool>(0));
                 cx.commit().await?;
+                if let Some(queue) = HOST_JOBS.get() {
+                    let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
+                    proactive_scan::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
+                    digest_mail::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
+                    if is_owner {
+                        let _ = moss_host_jobs::upgrade_jobs::ensure_upgrade_schedule(queue, access.actor_user_id()).await;
+                        let _ = moss_host_jobs::ensure_heartbeat_sweep_schedule(queue, access.actor_user_id()).await;
+                    }
+                }
                 if let Some(admin) = &d.module_admin {
                     module_refresh::app_open(admin.clone(), d.modules.clone());
                 }
@@ -147,6 +184,8 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         )
         .route("/api/m/meetings/link/attempt", post(companion::attempt))
         .route("/api/m/meetings/link/decide", post(companion::decide))
+        .route("/service-worker.js", get(service_worker))
+        .route("/api/notifications/push/test", post(push::send_test))
         .route("/api/companion/heartbeat", post(companion::heartbeat))
         .route("/api/companion/device", axum::routing::patch(companion::rename))
         .route("/api/companion/logout", post(companion::logout))
@@ -162,6 +201,30 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route(
             "/api/chat/thread",
             get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<ChatThread>(d.for_actor(&access).chat_thread()) }),
+        )
+        .route(
+            "/api/chat/threads",
+            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                match d.for_actor(&access).chat_threads() {
+                    Ok(threads) => Json(threads).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            })
+            .post(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                match d.for_actor(&access).new_side_chat() {
+                    Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            }),
+        )
+        .route(
+            "/api/chat/threads/{id}/select",
+            post(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>| async move {
+                match d.for_actor(&access).select_chat_thread(&id) {
+                    Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            }),
         )
         .route(
             "/api/chat/messages",
@@ -197,10 +260,25 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .with_state(data)
 }
 
+async fn service_worker() -> Response {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/javascript"),
+            (axum::http::header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../assets/service-worker.js"),
+    )
+        .into_response()
+}
+
 fn chat_error(error: ChatError) -> Response {
     match error {
         ChatError::Busy | ChatError::Closed => StatusCode::CONFLICT,
         ChatError::NotFound => StatusCode::NOT_FOUND,
+        ChatError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ChatError::Refused(why) => {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "error": why }))).into_response();
+        }
     }
     .into_response()
 }
@@ -449,6 +527,10 @@ fn supply_module_secrets_from_args() -> Result<(), String> {
     modules::set_module_secrets(modules::ModuleSecrets {
         connector_key: secrets.connector_key,
         ai_key: secrets.ai_key,
+        ai_key_id: secrets.ai_key_id,
+        ai_keys_retired: secrets.ai_keys_retired,
+        connector_key_id: secrets.connector_key_id,
+        connector_keys_retired: secrets.connector_keys_retired,
         producer_url: secrets.producer_url,
         migrations_url: secrets.migrations_url,
         worker_url: secrets.worker_url,
@@ -618,6 +700,10 @@ fn main() {
             modules::set_module_secrets(modules::ModuleSecrets {
                 connector_key: secrets.connector_key,
                 ai_key: secrets.ai_key,
+                ai_key_id: secrets.ai_key_id,
+                ai_keys_retired: secrets.ai_keys_retired,
+                connector_key_id: secrets.connector_key_id,
+                connector_keys_retired: secrets.connector_keys_retired,
                 producer_url: secrets.producer_url,
                 migrations_url: secrets.migrations_url,
                 worker_url: secrets.worker_url,
@@ -627,6 +713,11 @@ fn main() {
         let acceptor = tls::acceptor(&config.certificate, &config.private_key)?;
         // Sharing off binds loopback only. The switch rebinds when the owner changes it.
         let (listening, switch) = tls::Listening::bind(config.listen, config.sharing).await?;
+        let listening = if config.redirect_plain_http {
+            listening.redirect_plain_http(config.origins.clone())
+        } else {
+            listening
+        };
         let port = listening.port();
         let running = match &args.instance {
             Some(folder) => Some(running_record(folder, &config, port)?),
@@ -689,8 +780,13 @@ fn main() {
             },
             None => private,
         };
+        let private = private.merge(digest_mail::routes(Arc::new(digest_mail::Routes {
+            database: platform.app.clone(),
+            modules: modules.clone(),
+            queue: &HOST_JOBS,
+        })));
         let private = private.merge(proactive_feedback::routes(Arc::new(
-            proactive_feedback::Feedback::new(platform.app.clone()),
+            proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),
         )));
 
         let private = match modules_path
@@ -701,7 +797,40 @@ fn main() {
                 let wiring = integrations::Wiring {
                     producer_url: settings.producer_url.clone(),
                     worker_url: settings.worker_url.clone(),
+                    model: None,
                 };
+                let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
+                let vaults_dir = settings.data.join("vault").join("private");
+                let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
+                let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
+                let wiring = integrations::Wiring { model: model.clone(), ..wiring };
+                if let Some(model) = &model {
+                    let _ = SUMMARY_MODEL.set(model.clone());
+                }
+                let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
+                    .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
+                type Provider = Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>;
+                let proactive: moss_host_jobs::proactive_scan::Providers = [
+                    ("tasks".to_owned(), Arc::new(proactive_scan::TasksSignals { modules: modules.clone() }) as Provider),
+                    ("calendar".to_owned(), Arc::new(proactive_sources::CalendarSignals { modules: modules.clone() }) as Provider),
+                    ("notes".to_owned(), Arc::new(proactive_sources::NotesSignals { modules: modules.clone() }) as Provider),
+                    ("email".to_owned(), Arc::new(proactive_sources::EmailSignals { modules: modules.clone() }) as Provider),
+                ]
+                .into();
+                let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
+                let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
+                let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
+                let mut private = private;
+                if let Ok(queue) =
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(reads), Some(digest)).await
+                {
+                    private = private.merge(data_export::routes(Arc::new(data_export::Exports {
+                        app: platform.app.clone(),
+                        queue: queue.clone(),
+                        vaults_dir,
+                    })));
+                    let _ = HOST_JOBS.set(queue);
+                }
                 match integrations::routes(platform.app.clone(), wiring, stop.clone()).await {
                     Ok(routes) => private.merge(routes),
                     Err(_) => private,
@@ -725,9 +854,11 @@ fn main() {
         let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
             let folder = fence_folder.clone();
             async move {
-                if portability::update_fence::check(&folder).is_err() {
+                if let Err(refused) = portability::update_fence::check(&folder) {
+                    let message = refused.to_string();
+                    let code = if message.starts_with("app_import_rolled_back") { "app_import_rolled_back" } else { "app_update_in_progress" };
                     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                        "error": "app_update_in_progress", "message": portability::update_fence::ERROR
+                        "error": code, "message": message
                     }))).into_response();
                 }
                 next.run(request).await

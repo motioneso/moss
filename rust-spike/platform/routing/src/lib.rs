@@ -126,8 +126,20 @@ impl<S: ConfigurationStore, T: CapabilityTransport> Router<S, T> {
         messages: &[Turn],
         max_output_tokens: u32,
     ) -> Result<String, Error> {
+        self.generate_at(actor, capability, Tier::Interactive, messages, max_output_tokens)
+            .await
+    }
+    /// Like `generate`, asking the router for a given cost tier.
+    pub async fn generate_at(
+        &self,
+        actor: Actor,
+        capability: Capability,
+        tier: Tier,
+        messages: &[Turn],
+        max_output_tokens: u32,
+    ) -> Result<String, Error> {
         let config = self.store.for_actor(actor).await?;
-        let mut selected = resolve(&config, capability, Tier::Interactive);
+        let mut selected = resolve(&config, capability, tier);
         if capability == Capability::Chat {
             if let Some(model) = user_override(&config) {
                 selected = Resolution::new(Some(model), "user-override");
