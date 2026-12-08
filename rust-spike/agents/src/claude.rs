@@ -203,13 +203,13 @@ impl ClaudeSession {
     }
 }
 
-/// Counts and model from a result event. Input counts include cached prompt tokens, which the
-/// event reports separately. The model is the one that wrote the most output.
+/// Counts and model from a result event. Input is `input_tokens` only, as in the old app, so
+/// cached prompt tokens (reported separately) are not added. The model is the one that wrote the
+/// most output.
 fn result_usage(v: &Value) -> (Option<crate::driver::TurnUsage>, Option<String>) {
     let u = &v["usage"];
     let output = u["output_tokens"].as_u64();
-    let parts = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map(|k| u[k].as_u64());
-    let input = parts.iter().any(Option::is_some).then(|| parts.iter().flatten().sum());
+    let input = u["input_tokens"].as_u64();
     let usage = (input.is_some() || output.is_some())
         .then_some(crate::driver::TurnUsage { input_tokens: input, output_tokens: output });
     let model = v["modelUsage"]
@@ -228,7 +228,7 @@ mod usage_tests {
         let v: Value = serde_json::from_str(include_str!("../tests/fixtures/claude-result-event.json")).unwrap();
         let (usage, model) = result_usage(&v);
         let usage = usage.unwrap();
-        assert_eq!(usage.input_tokens, Some(2 + 19876));
+        assert_eq!(usage.input_tokens, Some(2));
         assert_eq!(usage.output_tokens, Some(4));
         assert_eq!(model.as_deref(), Some("claude-haiku-5-5"));
     }
