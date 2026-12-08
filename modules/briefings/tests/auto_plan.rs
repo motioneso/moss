@@ -66,6 +66,25 @@ fn a_succeeded_run_reserves_blocks_through_calendars_public_api_only() {
 }
 
 #[test]
+fn a_suggestion_only_reservation_queues_no_apply_job_and_keeps_the_briefing() {
+    // Calendar returns a plan id and no operation when nothing was reserved for automatic writing
+    // (suggestions only, or a lost revision race). There is nothing to apply.
+    let (fake, id) = setup();
+    fake.answer(A, "calendar", "getSourceSwitches", Some(json!({"briefings": true, "planning": true})));
+    fake.answer(
+        A,
+        "calendar",
+        "reserveAutoPlan",
+        Some(json!({"reservation": {"planId":"plan-1","autoBlockIds":[],"suggestBlockIds":["s1"],"operationId":null,"batchKey":null,"revisionRace":false}})),
+    );
+    let out = fire(&fake, &id);
+    assert_eq!(out["status"], "created");
+    assert!(out.get("dayPlanAuto").is_none());
+    assert_eq!(fake.runs.borrow().len(), 1);
+    assert!(fake.api_calls.borrow().iter().all(|(_, _, n, _)| n != "dispatchDayPlanApply"));
+}
+
+#[test]
 fn a_failed_dispatch_fails_the_job_so_it_retries() {
     let (fake, id) = setup();
     fake.answer(A, "calendar", "reserveAutoPlan", Some(reservation()));
