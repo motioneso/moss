@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import https from "node:https";
@@ -85,18 +85,30 @@ function call(method: string, path: string, cookie?: string, body?: unknown) {
     }
   );
 }
-async function start() {
+async function start(withModules = false) {
   const args = ["--network", join(root, "network.json"), "--web", join(root, "web")];
+  if (withModules) args.push("--modules", join(root, "modules.json"));
+  const dbProgram = join(root, "moss-db-stand-in.sh");
+  writeFileSync(
+    dbProgram,
+    `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`,
+    { mode: 0o700 }
+  );
   server = spawn(join(bin, "moss-server"), args, {
     stdio: ["ignore", "ignore", openSync(join(root, "server.log"), "a")],
-    env: { PATH: process.env.PATH }
+    env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram }
   });
   for (let i = 0; i < 300; i++) {
     assert(server.exitCode === null, "server exited at start");
-    if ((await call("GET", "/api/hello").catch(() => ({ status: 0 }))).status === 200) return;
+    if ((await call("GET", "/api/hello").catch(() => ({ status: 0 }))).status === 200) break;
     await delay(200);
+    assert(i < 299, "server start deadline");
   }
-  throw new Error("server start deadline");
+  for (let i = 0; withModules && i < 300; i++) {
+    if (readFileSync(join(root, "server.log"), "utf8").includes("module host is running")) return;
+    await delay(1000);
+  }
+  assert(!withModules, "module host never came up");
 }
 async function stop(p?: ChildProcess) {
   if (p && p.exitCode === null) {
@@ -167,6 +179,30 @@ try {
     password
   });
   assert.equal(up.status, 200, "real sign-up");
+  const owner = (await admin.query("SELECT id FROM app.users WHERE is_instance_admin=true")).rows[0]
+    .id as string;
+  await stop(server);
+  // The queue as it was before this change (no retention columns). Starting the module host
+  // upgrades it, which is the path an existing install takes.
+  await admin.query(
+    readFileSync(join(process.cwd(), "rust-spike/platform/jobs/sql/0001_queue.sql"), "utf8")
+  );
+  mkdirSync(join(root, "data"), { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(root, "modules.json"),
+    JSON.stringify({
+      data: join(root, "data"),
+      admin_user_id: owner,
+      migrations_url: urls.bootstrap,
+      producer_url: urls.app,
+      worker_url: urls.worker,
+      connector_key: "ab".repeat(32),
+      ai_key: "cd".repeat(32),
+      notes_base: join(root, "notes")
+    }),
+    { mode: 0o600 }
+  );
+  await start(true);
   const cookie = (
     await call("POST", "/api/auth/sign-in/email", undefined, {
       email: `owner-${process.pid}@example.test`,
