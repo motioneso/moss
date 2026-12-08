@@ -391,6 +391,12 @@ pub async fn scan(
     }
     advance(&cx, owner, source, output.next_cursor).await?;
     cx.commit().await.map_err(db)?;
+    // Counts only. The parity proof reads this line to see that a source found its planted item.
+    safety_core::http::log(json!({
+        "level": "info", "msg": "proactive scan", "source": source,
+        "signalsReceived": result.signals_received, "cardsPlaced": result.cards_placed,
+        "cardsDeferred": result.cards_deferred, "cardsSuppressed": result.cards_suppressed,
+    }));
     Ok(result)
 }
 

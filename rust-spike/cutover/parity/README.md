@@ -204,7 +204,7 @@ python3 -I rust-spike/cutover/parity/phase8_upgrade_linux.py --vm USER@HOST --pa
 
 ```
 python3 -I rust-spike/cutover/parity/phase8_proactive_linux.py --vm USER@HOST --package DEB --fixture BIN \
-  --commit SHA --out DIR --mail-imap-port N --mail-smtp-port N [--skip-setup] [--negative quiet-hours|source-off] [--expect-fail]
+  --commit SHA --out DIR --mail-imap-port N --mail-smtp-port N [--skip-setup] [--negative quiet-hours|source-off|nothing-planted] [--expect-fail]
 ```
 
 - For each source in turn, the guest plants one owner with only that source on (the database admin writes the saved settings, because no Rust route saves them yet) and one item that should raise a card. Tasks gets a priority-5 task due in two hours. Calendar gets an event starting in 45 minutes (the admin plants it, because no Rust route creates events). Notes gets a note chunk that mentions a planted priority anchor (the admin plants the index rows, because the embedding model is not part of this run). Email gets a real mail sent to GreenMail and synced through Email.
@@ -212,6 +212,7 @@ python3 -I rust-spike/cutover/parity/phase8_proactive_linux.py --vm USER@HOST --
 - It then clears cards and scan history, presses Refresh cards, and the route must list a card again.
 - Control `--negative quiet-hours` plants a quiet window around the run. Every card is held back, so every row must fail.
 - Control `--negative source-off` plants the same item but leaves the row's own source switched off. Nothing is scheduled, so every row must fail.
+- Control `--negative nothing-planted` switches the source on but plants no item. The scan then logs no signal for it, so every row must fail. Each row also needs the scan to log (counts only) that it received a signal for its source, which is how the notes and email rows show the scan found the planted item.
 - Control `--expect-fail` is for a package built from before part a, where Refresh wrote to a table no job read, so no card appeared.
 
 The isolation control is `isolation_check.py`. It passes when the providers read other modules only through

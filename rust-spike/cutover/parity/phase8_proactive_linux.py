@@ -2,7 +2,7 @@
 """phase8_proactive (parts 6u28a and 6u28b): the scheduled proactive scan and the refresh button on one fresh VM.
 
   phase8_proactive_linux.py --vm USER@HOST [--port N] --package DEB --fixture BIN --commit SHA --out DIR
-      [--negative quiet-hours|source-off] [--expect-fail] [--skip-setup]
+      [--negative quiet-hours|source-off|nothing-planted] [--expect-fail] [--skip-setup]
       [--mail-imap-port N --mail-smtp-port N]
 
 For each source in turn (tasks, calendar, notes, email) the guest plants one owner with only that source on and

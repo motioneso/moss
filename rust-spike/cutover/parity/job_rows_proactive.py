@@ -11,10 +11,14 @@ The old queue row (`job:host:proactive-scan-source`) passes only when all four s
 Controls (each must fail every source row):
   quiet-hours   plants a quiet window around the run, so the card is held back.
   source-off    plants the same item but leaves the row's own source switched off, so nothing is scheduled.
+  nothing-planted  switches the source on but plants no item, so the scan finds no signal and raises no card.
+Every row also needs the scan to log that it received at least one signal for its source, so a notes or email row
+passes only when the scan found the planted item, not merely when it ran.
 The old stand-in table control is run against the build from before part a (see the README).
 """
 import json
 import secrets
+from pathlib import Path
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -27,7 +31,8 @@ ROW = 'job:host:proactive-scan-source'
 SOURCES = ('tasks', 'calendar', 'notes', 'email')
 SOURCE_ROWS = {s: f'{ROW}:{s}' for s in SOURCES}
 ROWS = {ROW, *SOURCE_ROWS.values()}
-CONTROLS = ('quiet-hours', 'source-off')
+CONTROLS = ('quiet-hours', 'source-off', 'nothing-planted')
+SERVER_LOG = Path.home() / '.local/share/moss/servers/default/server.log'
 # The old scorer keeps one notes or email signal in the normal band (at most 20 for the signal type and 20 for an
 # anchor, against 65 for a card), so only tasks and calendar can raise a card. Notes and email must still run.
 CARD_SOURCES = ('tasks', 'calendar')
@@ -35,6 +40,23 @@ CARDS = '/api/me/proactive-cards'
 REFRESH = '/api/me/proactive-cards/refresh'
 MAIL_SMTP = 1025
 IDS = {'calendar_account': '00000000-0000-4000-8000-0000000b6a01'}
+
+
+def _log_lines():
+    return SERVER_LOG.read_text(errors='replace').splitlines() if SERVER_LOG.exists() else []
+
+
+def signals_logged(lines, source):
+    """Signals the scan logged as received for `source` (the scan writes one counts-only line per run)."""
+    total = 0
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get('msg') == 'proactive scan' and row.get('source') == source:
+            total += int(row.get('signalsReceived') or 0)
+    return total
 
 
 def _iso(delta):
@@ -141,7 +163,9 @@ def _scenario(client, ctx, source):
     # The row's own source is the only one switched on, unless the source-off control withholds it.
     _plant_preferences(sql, negative == 'quiet-hours', None if negative == 'source-off' else source,
                        anchor=token if source in ('notes', 'calendar') else None)
-    PLANTERS[source](client, ctx, token)
+    if negative != 'nothing-planted':
+        PLANTERS[source](client, ctx, token)
+    log_before = len(_log_lines())
     s, _ = client.call('GET', '/api/shell')
     assert s == 200, f'opening the app (which saves the scan schedule) returned HTTP {s}'
     before = {r['id'] for r in job_runs(client, KIND)}
@@ -152,6 +176,7 @@ def _scenario(client, ctx, source):
         out['run'] = None
         out['schedule_error'] = str(e)
     out['runs'] = len({r['id'] for r in job_runs(client, KIND)} - before)
+    out['signals'] = signals_logged(_log_lines()[log_before:], source)
     out['schedules'] = int(sql(f"SELECT count(*) FROM moss_queue.schedules WHERE queue='{KIND}'")[0])
     out['scheduled_cards'] = len(_cards_for(client, token))
     out['state_text'] = (sql(f"SELECT coalesce(string_agg(failure_count::text||'/'||coalesce(last_error_class,'-')||'/'||coalesce(cursor_json::text,'-'),';'),'no row') FROM app.proactive_monitor_state WHERE source='{source}'") or ['?'])[0]
@@ -169,13 +194,14 @@ def judge_source(o):
     """Verdict for one source from what the scenario saw. Pure, so the controls are unit-testable."""
     if o['run'] is None:
         return FAIL, (f"the scheduled scan never ran ({o.get('schedule_error')}); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)")
-    parts = f"scheduled run {o['runs']} run(s), {o['scheduled_cards']} card(s); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)"
+    parts = f"scheduled run {o['runs']} run(s), {o.get('signals', 0)} signal(s), {o['scheduled_cards']} card(s); refresh HTTP {o['refresh_status']}, {o['refresh_cards']} card(s)"
     if o.get('source') in CARD_SOURCES or 'source' not in o:
-        ok = o['runs'] == 1 and o['schedules'] == 1 and o['scheduled_cards'] == 1 and o['refresh_cards'] >= 1
-        return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, 1 card, then a refresh card')
+        ok = (o['runs'] == 1 and o['schedules'] == 1 and o['scheduled_cards'] == 1 and o['refresh_cards'] >= 1
+                and o.get('signals', 0) >= 1)
+        return judge_run(o['run'], ok, parts + '; wanted 1 run, 1 schedule, a signal, 1 card, then a refresh card')
     ok = (o['runs'] == 1 and o['schedules'] == 1 and o['state_ok'] == 1 and o['scheduled_cards'] == 0
-          and o['refresh_status'] in (200, 202))
-    return judge_run(o['run'], ok, parts + f"; scan state ok {o['state_ok']} ({o.get('state_text')}); wanted 1 run, 1 schedule, the source checked with no error, no card")
+          and o.get('signals', 0) >= 1 and o['refresh_status'] in (200, 202))
+    return judge_run(o['run'], ok, parts + f"; scan state ok {o['state_ok']} ({o.get('state_text')}); wanted 1 run, 1 schedule, the planted item seen as a signal, the source checked with no error, no card")
 
 
 def _row(source):

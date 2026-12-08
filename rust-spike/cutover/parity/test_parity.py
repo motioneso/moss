@@ -651,7 +651,7 @@ class UpgradeRows(unittest.TestCase):
 class ProactiveRows(unittest.TestCase):
     ROW = 'job:host:proactive-scan-source'
     DONE = {'id': 'r', 'state': 'completed'}
-    SEEN = {'run': DONE, 'runs': 1, 'schedules': 1, 'scheduled_cards': 1, 'refresh_status': 200, 'refresh_cards': 1}
+    SEEN = {'run': DONE, 'runs': 1, 'schedules': 1, 'signals': 1, 'scheduled_cards': 1, 'refresh_status': 200, 'refresh_cards': 1}
 
     def test_a_scan_that_places_one_card_and_a_refresh_that_places_another_passes(self):
         import job_rows_proactive as pro
@@ -659,7 +659,7 @@ class ProactiveRows(unittest.TestCase):
 
     def test_negative_control_each_missing_result_fails_the_row(self):
         import job_rows_proactive as pro
-        for change in ({'scheduled_cards': 0}, {'refresh_cards': 0}, {'runs': 2}, {'schedules': 2}, {'run': None},
+        for change in ({'scheduled_cards': 0}, {'signals': 0}, {'refresh_cards': 0}, {'runs': 2}, {'schedules': 2}, {'run': None},
                        {'run': {'id': 'r', 'state': 'failed'}}):
             got = pro.judge_source({**self.SEEN, **change})[0]
             self.assertEqual(got, core.FAIL, change)
@@ -678,11 +678,21 @@ class ProactiveRows(unittest.TestCase):
 
     def test_notes_and_email_rows_pass_on_a_clean_scan_without_a_card(self):
         import job_rows_proactive as pro
-        seen = {'source': 'notes', 'run': {'state': 'completed'}, 'runs': 1, 'schedules': 1, 'scheduled_cards': 0,
+        seen = {'source': 'notes', 'run': {'state': 'completed'}, 'runs': 1, 'schedules': 1, 'signals': 1, 'scheduled_cards': 0,
                 'state_ok': 1, 'refresh_status': 202, 'refresh_cards': 0}
         self.assertEqual(pro.judge_source(seen)[0], core.PASS)
-        for change in ({'state_ok': 0}, {'scheduled_cards': 1}, {'runs': 0}, {'schedules': 0}, {'refresh_status': 500}):
+        for change in ({'state_ok': 0}, {'signals': 0}, {'scheduled_cards': 1}, {'runs': 0}, {'schedules': 0}, {'refresh_status': 500}):
             self.assertEqual(pro.judge_source({**seen, **change})[0], core.FAIL, change)
+
+    def test_signals_are_counted_from_the_scan_log_lines_for_one_source(self):
+        import job_rows_proactive as pro
+        lines = ['{"msg":"proactive scan","source":"notes","signalsReceived":2}',
+                 '{"msg":"proactive scan","source":"email","signalsReceived":1}', 'not json',
+                 '{"msg":"other","source":"notes","signalsReceived":9}',
+                 '{"msg":"proactive scan","source":"notes","signalsReceived":0}']
+        self.assertEqual(pro.signals_logged(lines, 'notes'), 2)
+        self.assertEqual(pro.signals_logged(lines, 'tasks'), 0)
+        self.assertIn('nothing-planted', pro.CONTROLS)
 
     def test_negative_control_the_run_verdicts(self):
         import job_rows_proactive as pro
@@ -695,6 +705,8 @@ class ProactiveRows(unittest.TestCase):
         self.assertEqual(run.judge(every(core.FAIL), 'quiet-hours')[0], core.INCOMPLETE)
         self.assertEqual(run.judge(every(core.FAIL), 'source-off')[0], core.FAIL)
         self.assertEqual(run.judge(every(core.PASS), 'source-off')[0], core.INCOMPLETE)
+        self.assertEqual(run.judge(every(core.FAIL), 'nothing-planted')[0], core.FAIL)
+        self.assertEqual(run.judge(every(core.PASS), 'nothing-planted')[0], core.INCOMPLETE)
         self.assertEqual(run.judge(every(core.PASS), 'quiet-hours')[0], core.INCOMPLETE)
         self.assertEqual(run.judge(every(core.FAIL), None, True)[0], core.FAIL)
         self.assertEqual(run.judge(every(core.PASS), None, True)[0], core.INCOMPLETE)
