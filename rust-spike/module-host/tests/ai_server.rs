@@ -364,11 +364,11 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     };
     let mine = rows_for(owner);
     println!("ACTIVITY owner rows: {mine:?}");
-    assert_eq!(mine.len(), 2, "one row per model call: {mine:?}");
-    assert_eq!(mine[0].3, Some(21));
-    assert_eq!(mine[0].4, Some(6));
-    assert_eq!((mine[1].3, mine[1].4), (None, None), "no counts reported means empty counts");
-    assert!(mine.iter().all(|r| r.2 == "ok" && r.5 == "test-model-189"), "{mine:?}");
+    assert_eq!(mine.len(), 3, "one row per model call, including the refused one: {mine:?}");
+    assert_eq!((mine[0].2.as_str(), mine[0].3, mine[0].4), ("error", None, None), "a refused call leaves an error row with no counts");
+    assert_eq!((mine[1].3, mine[1].4), (Some(21), Some(6)));
+    assert_eq!((mine[2].3, mine[2].4), (None, None), "no counts reported means empty counts");
+    assert!(mine[1..].iter().all(|r| r.2 == "ok" && r.5 == "test-model-189"), "{mine:?}");
     let theirs = rows_for(second);
     println!("ACTIVITY second account rows: {theirs:?}");
     assert!(theirs.is_empty(), "a second account must see none of it");
