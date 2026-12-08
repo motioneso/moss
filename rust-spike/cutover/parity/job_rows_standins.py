@@ -158,7 +158,7 @@ def _google_account(client, ctx):
 
 
 def _google_sync(client):
-    s, _ = client.call('POST', '/api/m/connectors/google/sync', {})
+    s, _ = client.call('POST', '/api/m/connectors/google/sync', {}, timeout=120)
     assert s == 202, f'asking for a Google sync returned HTTP {s}'
 
 
@@ -371,15 +371,20 @@ def _run_briefing(client, ctx, tag):
     """A real manual morning briefing for a fresh Google event whose title says it needs prep. Returns the run id and
     the marker. The briefing itself reserves the plan and queues the apply job."""
     mark = marker(tag)
+    ctx['step'] = 'planting the event'
     _stand(ctx, 'google', f'event {mark} demo prep 1')
+    ctx['step'] = 'asking for a Google sync'
     _google_sync(client)
+    ctx['step'] = 'waiting for the event to save'
     assert _poll('event saved', lambda: any(mark in t for t in _saved_titles(client)), 120), 'the planted event was never saved'
+    ctx['step'] = 'making the briefing'
     s, made = client.call('POST', '/api/m/briefings/definitions', {
         'title': f'Plan proof {mark}', 'briefingType': 'morning', 'cadence': 'manual',
-        'selectedToolNames': ['tasks.list', 'calendar.listVisibleEvents', 'email.listVisibleMessages']})
+        'selectedToolNames': ['tasks.list', 'calendar.listVisibleEvents', 'email.listVisibleMessages']}, timeout=240)
     assert s in (200, 201), f'making the briefing returned HTTP {s}: {json.dumps(made)[:200]}'
     did = made['definition']['id']
-    s, queued = client.call('POST', f'/api/m/briefings/definitions/{did}/run', {})
+    ctx['step'] = 'starting the briefing run'
+    s, queued = client.call('POST', f'/api/m/briefings/definitions/{did}/run', {}, timeout=240)
     assert s == 202, f'running the briefing returned HTTP {s}: {json.dumps(queued)[:200]}'
     return queued['runId'], mark
 
@@ -394,6 +399,13 @@ def _calendar_tasks(ctx, mark):
 
 
 def job_calendar_day_plan_apply(client, ctx):
+    try:
+        return _apply_row(client, ctx)
+    except Exception as e:
+        return FAIL, f"failed while {ctx.get('step', 'setting up')}: {type(e).__name__}: {e}"
+
+
+def _apply_row(client, ctx):
     """A real manual briefing run reserves the automatic day plan and the apply job writes one Google event at the
     stand-in. Controls: planning off reserves nothing; a second real account with automatic choices changes nothing
     for the owner, whose own choices stay on suggest."""
