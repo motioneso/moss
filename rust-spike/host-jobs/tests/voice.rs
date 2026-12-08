@@ -5,7 +5,8 @@ use moss_chat_store::voice::{self, Input, Request};
 use moss_host_jobs::voice_request::{boot_id, enqueue_voice_request, Dispatch, VoiceTurns};
 use moss_host_jobs::{queue_specs, HostJobs};
 use moss_platform_jobs::{Queue, Role};
-use safety_core::db::{Database, RuntimeRole};
+use safety_core::access::AccessContext;
+use safety_core::db::{DataContext, Database, RuntimeRole};
 use std::sync::{Arc, Mutex};
 use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
@@ -46,7 +47,7 @@ async fn owner_with_main(root: &Client) -> (Uuid, Uuid) {
     (id, thread)
 }
 
-async fn request(root: &Client, thread: Uuid, recording: &str, text: &str) -> Uuid {
+async fn request(db: &Database, owner: Uuid, thread: Uuid, recording: &str, text: &str) -> Uuid {
     let input = Input {
         source_device_id: "ring",
         recording_id: recording,
@@ -56,7 +57,9 @@ async fn request(root: &Client, thread: Uuid, recording: &str, text: &str) -> Uu
         captured_at: Some(Utc::now()),
         automatic: true,
     };
-    let (row, _) = voice::admit(root, thread, &input, Utc::now()).await.unwrap().unwrap();
+    let cx = DataContext::open(db, &AccessContext::new(owner, Uuid::new_v4())).await.unwrap();
+    let (row, _) = voice::admit(cx.db(), thread, &input, Utc::now()).await.unwrap().unwrap();
+    cx.commit().await.unwrap();
     assert_eq!(row.state, "queued");
     row.id
 }
@@ -98,12 +101,12 @@ async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
     };
 
     // The owner's job offers the transcript from their own row, once.
-    let first = request(&root, ta, "rec-1", "remind me to call the dentist").await;
+    let first = request(&jobs.db, a, ta, "rec-1", "remind me to call the dentist").await;
     run(a, first).await;
     assert_eq!(*fake.calls.lock().unwrap(), vec![(a, "remind me to call the dentist".to_owned())]);
 
     // A job for another account's request finds no row and offers nothing.
-    let second = request(&root, ta, "rec-2", "this belongs to the first account").await;
+    let second = request(&jobs.db, a, ta, "rec-2", "this belongs to the first account").await;
     run(b, second).await;
     assert_eq!(fake.calls.lock().unwrap().len(), 1, "the second account's job never saw the first account's row");
     assert_eq!(state(&root, second).await, "queued");
@@ -114,10 +117,12 @@ async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
     assert_eq!(state(&root, second).await, "queued");
 
     // A row another server run left dispatching is interrupted, not offered again.
-    let third = request(&root, ta, "rec-3", "left over from the last run").await;
+    let third = request(&jobs.db, a, ta, "rec-3", "left over from the last run").await;
     let other_boot = Uuid::new_v4();
     assert_ne!(other_boot, boot_id());
-    voice::claim(&root, third, other_boot, Utc::now()).await.unwrap().unwrap();
+    let cx = DataContext::open(&jobs.db, &AccessContext::new(a, Uuid::new_v4())).await.unwrap();
+    voice::claim(cx.db(), third, other_boot, Utc::now()).await.unwrap().unwrap();
+    cx.commit().await.unwrap();
     let before = fake.calls.lock().unwrap().len();
     run(a, third).await;
     assert_eq!(state(&root, third).await, "interrupted");
