@@ -651,7 +651,8 @@ async fn a_late_first_run_cannot_post_after_the_recovery_run() {
     f.script(a, vec![Reply::Task("Renew the passport", "todo")]);
     let release = Arc::new(AtomicBool::new(false));
     *f.reader.hold.lock().unwrap() = Some((a, release.clone()));
-    let p = plant(&f, a, Plan::default()).await;
+    // A repeating read stays queued after the recovery run, so only the attempt guard can stop the late run.
+    let p = plant(&f, a, Plan { repeating: true, ..Plan::default() }).await;
     settle().await;
 
     // The first run stalls inside its read while its lease runs out.

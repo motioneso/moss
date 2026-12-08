@@ -20,7 +20,7 @@ impl SourceReader for ModuleReads {
     }
 
     /// A call the module host turns away before running the tool (unknown tool, bad input, policy) is a refusal.
-    /// A tool that ran and failed, or an unreadable reply, is a lasting failure. Temporary failures are not told apart.
+    /// A tool that ran and failed, or an unreadable reply, is a lasting failure. Only a busy module counts as temporary.
     async fn read_classified(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ReadFailure> {
         let lasting = ReadFailure::Failed { retryable: false };
         let (module, _) = tool.split_once('.').ok_or(ReadFailure::Refused)?;
@@ -47,12 +47,13 @@ impl SourceReader for ModuleReads {
     }
 }
 
-/// The module host's messages for a tool that ran and broke. Anything else was stopped before the tool ran.
+/// The module host turns a call away before running the tool with these messages, which are refusals.
+/// A busy module is temporary and worth one retry. Any other error is a lasting failure.
 fn classify(message: &str) -> ReadFailure {
-    if matches!(message, "Chat tool failed" | "Invalid chat tool reply" | "Module changes are busy") {
-        ReadFailure::Failed { retryable: false }
-    } else {
-        ReadFailure::Refused
+    match message {
+        "Chat tool unavailable" | "This chat tool needs an approval card" => ReadFailure::Refused,
+        "Module changes are busy" => ReadFailure::Failed { retryable: true },
+        _ => ReadFailure::Failed { retryable: false },
     }
 }
 
@@ -61,9 +62,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_tool_that_ran_and_broke_is_a_lasting_failure_and_the_rest_are_refusals() {
+    fn a_turned_away_call_is_refused_a_busy_module_retries_and_the_rest_fail_for_good() {
         assert_eq!(classify("Chat tool failed"), ReadFailure::Failed { retryable: false });
         assert_eq!(classify("Invalid chat tool reply"), ReadFailure::Failed { retryable: false });
+        assert_eq!(classify("Module changes are busy"), ReadFailure::Failed { retryable: true });
+        assert_eq!(classify("a database error"), ReadFailure::Failed { retryable: false });
         assert_eq!(classify("Chat tool unavailable"), ReadFailure::Refused);
         assert_eq!(classify("This chat tool needs an approval card"), ReadFailure::Refused);
     }
