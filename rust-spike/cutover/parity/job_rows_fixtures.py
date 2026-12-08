@@ -295,7 +295,9 @@ def _plant_chat(ctx, turns):
 def _start_host_job(ctx, queue, params):
     """Queues one host job directly. The envelope is the one the server's own queue writes for a host kind."""
     owner = _owner_id(ctx)
-    payload = {'actorUserId': owner, 'moduleId': queue.split('.')[0], 'jobKind': queue, 'manifestHash': HOST_MANIFEST, 'params': params}
+    payload = {'actorUserId': owner, 'moduleId': queue.split('.')[0], 'jobKind': queue, 'manifestHash': HOST_MANIFEST}
+    if params:
+        payload['params'] = params
     ctx['sql'](f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
                f" retry_delay_seconds, retry_backoff, lease_seconds) VALUES (gen_random_uuid(), {_q(owner)}, {_q(queue)}, gen_random_uuid(),"
                f" {_q(json.dumps(payload))}::jsonb, 'pending', now(), 0, 0, 30, true, 120) RETURNING 1")
