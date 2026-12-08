@@ -286,7 +286,11 @@
         "file": "packages/shared/src/recurring-schedule.ts",
         "re": "DEFAULT_TARGET_TIME_CRON\\s*=\\s*\"([^\"]+)\""
       },
-      "rust": null,
+      "rust": {
+        "kind": "host:notifications.digest.compose",
+        "file": "rust-spike/host-jobs/src/digest_job.rs",
+        "re": "pub const DEFAULT_CRON: &str = \"([^\"]+)\""
+      },
       "note": "Per owner by cadence; the default is shown."
     },
     {

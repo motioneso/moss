@@ -332,8 +332,8 @@
     },
     "notifications.digest.compose": {
       "rust": [],
-      "outside": "model provider",
-      "fixture": "planned-model-fixture"
+      "outside": "IMAP mail server",
+      "fixture": "standin"
     },
     "notifications.push.deliver": {
       "rust": [],

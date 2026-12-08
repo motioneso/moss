@@ -244,7 +244,7 @@ impl Saved {
             .as_ref()
             .and_then(|v| v.get("timezone"))
             .and_then(Value::as_str)
-            .filter(|z| z.len() <= 100 && self.known.iter().any(|k| k == z))
+            .filter(|z| z.len() <= 100 && self.known.iter().any(|k| k.eq_ignore_ascii_case(z)))
             .unwrap_or(DEFAULT_ZONE)
             .to_owned()
     }
@@ -261,12 +261,17 @@ impl Saved {
             .to_owned()
     }
 
+    /// Whether the owner reads a 12-hour clock. Only "12" says so; the default is 24-hour.
+    pub fn owner_hour12(&self) -> bool {
+        self.locale.as_ref().and_then(|v| v.get("dateFormat")).and_then(Value::as_str) == Some("12")
+    }
+
     pub fn resolve(&self) -> Resolved {
         resolve(
             self.profile.as_ref(),
             self.alerts.as_ref(),
             self.locale.as_ref(),
-            &|zone| self.known.iter().any(|k| k == zone),
+            &|zone| self.known.iter().any(|k| k.eq_ignore_ascii_case(zone)),
         )
     }
 }
@@ -289,12 +294,14 @@ pub async fn saved(cx: &DataContext, actor: Uuid) -> Result<Saved> {
     let mut zones: Vec<String> = Vec::new();
     for value in [&profile, &locale].into_iter().flatten() {
         if let Some(z) = value.get("timezone").and_then(Value::as_str) {
-            zones.push(z.to_owned());
+            zones.push(z.to_lowercase());
         }
     }
     let known: Vec<String> = cx
         .db()
-        .query("SELECT name FROM pg_timezone_names WHERE name=ANY($1)", &[&zones])
+        .query("SELECT name FROM pg_timezone_names
+              WHERE lower(name)=ANY($1) AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'",
+            &[&zones])
         .await?
         .iter()
         .map(|r| r.get(0))

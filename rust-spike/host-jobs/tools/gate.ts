@@ -25,6 +25,7 @@ const run = spawnSync(
     "archive",
     "--test",
     "heartbeat",
+    "digest",
     "--",
     "--ignored",
     "--nocapture",

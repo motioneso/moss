@@ -111,4 +111,26 @@ fn settings_save_merge_refuse_and_stay_private() {
     assert_eq!(status, 200);
     let (saved, _) = pref(owner, "proactive.monitoring.v1").unwrap();
     assert_ne!(saved["dailyCardCap"], json!(2), "the other account's save must not reach the owner");
+
+    // A lower-case zone is read as the same zone, and an unknown one is still refused as before.
+    let zone = |actor: Uuid, name: &str| {
+        rt.block_on(bootstrap.execute(
+            "INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,'locale',$2)
+             ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=$2",
+            &[&actor, &json!({"timezone": name, "region": "en-US", "dateFormat": "24"})],
+        ))
+        .unwrap();
+    };
+    let window = |actor: Uuid| {
+        rt.block_on(async {
+            let opened = DataContext::open(&database, &AccessContext::new(actor, "proof")).await.unwrap();
+            let read = quiet::read(&opened).await.unwrap();
+            opened.commit().await.unwrap();
+            read.authority().owner_zone
+        })
+    };
+    zone(owner, "europe/paris");
+    assert_eq!(window(owner), "europe/paris", "a lower-case zone must be known");
+    zone(owner, "nowhere/land");
+    assert_ne!(window(owner), "nowhere/land");
 }

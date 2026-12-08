@@ -2,6 +2,8 @@
 //! from its own worker. Payloads carry the owner id and the kind, never content.
 pub mod archive_job;
 pub mod chat_jobs;
+pub mod digest_job;
+pub mod digest_settings;
 pub mod export;
 pub mod export_sql;
 pub mod extract_facts;
@@ -47,6 +49,7 @@ pub enum Job {
     ArchiveDay,
     HeartbeatBeat,
     HeartbeatSweep,
+    DigestCompose,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -271,6 +274,17 @@ pub const KINDS: &[Kind] = &[
         lease: 120,
         ..PUSH
     },
+    // No cron here: the schedule is per owner, from their saved digest setting, and comes from
+    // `digest_job::reconcile_schedule`. A failed send is not retried, so a mail never repeats.
+    Kind {
+        queue: digest_job::DIGEST_COMPOSE,
+        old_queue: "notifications.digest.compose",
+        job: Job::DigestCompose,
+        params: &[("reason", Param::Enum(&digest_job::REASONS))],
+        retry_limit: 0,
+        lease: 120,
+        ..PUSH
+    },
     Kind {
         queue: export::EXPORT_CLEANUP,
         old_queue: "export.cleanup",
@@ -413,6 +427,8 @@ pub struct HostJobs {
     pub archive: Option<archive_job::Port>,
     /// Reads each module's heartbeat tool as the owner. Absent means a beat only records a quiet check.
     pub reads: Option<source_read::Reader>,
+    /// The mail sender for the notification digest. Absent means the digest kind fails without sending.
+    pub digest: Option<digest_job::Port>,
 }
 
 impl HostJobs {
@@ -451,6 +467,7 @@ impl JobHandler for HostJobs {
             Job::ArchiveDay => self.archive_day(actor.user_id(), params).await,
             Job::HeartbeatBeat => self.heartbeat_beat(actor.user_id(), params).await,
             Job::HeartbeatSweep => self.heartbeat_sweep(actor.user_id()).await,
+            Job::DigestCompose => self.digest_compose(actor.user_id()).await,
         }
     }
 }
@@ -484,6 +501,7 @@ pub async fn start(
     proactive: proactive_scan::Providers,
     archive: Option<archive_job::Port>,
     reads: Option<source_read::Reader>,
+    digest: Option<digest_job::Port>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -495,7 +513,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, reads };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, reads, digest };
     let producer = Arc::new(producer);
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
     let _ = jobs.save_sweep_schedule_at_start(&producer).await;

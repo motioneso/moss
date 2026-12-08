@@ -110,6 +110,7 @@ async fn fixture() -> Fixture {
         proactive: Default::default(),
         archive: None,
         reads: Some(reader.clone()),
+        digest: None,
     };
     Fixture { root, jobs, producer, reader, model }
 }
