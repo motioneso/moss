@@ -636,6 +636,24 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         let saved = call(actor, "PATCH", "/briefing-settings", json!({"timeBlockMode":"auto"}));
         assert_eq!(saved["status"], 200, "{saved}");
     }
+    // RED: with day-plan row security removed, the same foreign job must write,
+    // which shows the zero-write assertion below can detect the leak.
+    let (plan_r, op_r) = reserve("job-red", "2031-03-08");
+    let toggle = |sql: &[&str]| f.rt.block_on(async {
+        for table in DAY_PLAN_TABLES {
+            for verb in sql {
+                f.root.execute(&format!("ALTER TABLE {table} {verb}"), &[]).await.unwrap();
+            }
+        }
+    });
+    toggle(&["DISABLE ROW LEVEL SECURITY"]);
+    api(f.b, "dispatchDayPlanApply", json!({"planId":plan_r,"operationId":op_r,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    drain();
+    toggle(&["ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY"]);
+    let leaked = writes();
+    assert_eq!(leaked, baseline + 1, "the foreign job must write when row security is removed");
+    let baseline = leaked;
+    println!("RED apply job queued by a second account: without row security it wrote to the owner's calendar");
     let (plan_f, op_f) = reserve("job-foreign", "2031-03-07");
     api(f.b, "dispatchDayPlanApply", json!({"planId":plan_f,"operationId":op_f,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     drain();
