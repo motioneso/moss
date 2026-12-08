@@ -48,11 +48,11 @@ impl SourceReader for ModuleReads {
 }
 
 /// The module host turns a call away before running the tool with these messages, which are refusals.
-/// A busy module is temporary and worth one retry. Any other error is a lasting failure.
+/// A busy module or an unreachable dependency is temporary and worth one retry. Any other error is a lasting failure.
 fn classify(message: &str) -> ReadFailure {
     match message {
         "Chat tool unavailable" | "This chat tool needs an approval card" => ReadFailure::Refused,
-        "Module changes are busy" => ReadFailure::Failed { retryable: true },
+        "Module changes are busy" | "Chat tool dependency unavailable" => ReadFailure::Failed { retryable: true },
         _ => ReadFailure::Failed { retryable: false },
     }
 }
@@ -66,6 +66,7 @@ mod tests {
         assert_eq!(classify("Chat tool failed"), ReadFailure::Failed { retryable: false });
         assert_eq!(classify("Invalid chat tool reply"), ReadFailure::Failed { retryable: false });
         assert_eq!(classify("Module changes are busy"), ReadFailure::Failed { retryable: true });
+        assert_eq!(classify("Chat tool dependency unavailable"), ReadFailure::Failed { retryable: true });
         assert_eq!(classify("a database error"), ReadFailure::Failed { retryable: false });
         assert_eq!(classify("Chat tool unavailable"), ReadFailure::Refused);
         assert_eq!(classify("This chat tool needs an approval card"), ReadFailure::Refused);

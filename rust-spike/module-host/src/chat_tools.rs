@@ -288,7 +288,12 @@ impl Installer {
         // Grant lock has been released: guest ports may re-enter ServicePorts.
         let result = self
             .call_chat_unfenced(module, access.clone(), "tool", &payload.to_string())
-            .map_err(|_| anyhow::anyhow!("Chat tool failed"))?;
+            .map_err(|error| {
+                let temporary = error
+                    .downcast_ref::<crate::runtime::PublicModuleError>()
+                    .is_some_and(|public| is_dependency_failure(&public.0.code));
+                anyhow::anyhow!(if temporary { DEPENDENCY_FAILURE } else { "Chat tool failed" })
+            })?;
         let mut value: Value = serde_json::from_str(&result)
             .map_err(|_| anyhow::anyhow!("Invalid chat tool reply"))?;
         services.sanitize_chat(&manifest, access, &mut value)?;
@@ -332,5 +337,42 @@ impl Installer {
         })();
         // Failures remain errors and can never become a runnable fallback.
         card.map(Some)
+    }
+}
+
+/// Message for a tool that failed because a service it needs could not be reached.
+pub const DEPENDENCY_FAILURE: &str = "Chat tool dependency unavailable";
+
+/// The error codes the old gateway treated as a temporary dependency failure (connection refused,
+/// unreachable, timeout). An HTTP error status is not one.
+pub fn is_dependency_failure(code: &str) -> bool {
+    matches!(
+        code,
+        "ECONNREFUSED"
+            | "ECONNRESET"
+            | "ENOTFOUND"
+            | "EAI_AGAIN"
+            | "EPIPE"
+            | "EHOSTUNREACH"
+            | "ETIMEDOUT"
+            | "UND_ERR_CONNECT_TIMEOUT"
+            | "UND_ERR_HEADERS_TIMEOUT"
+            | "UND_ERR_BODY_TIMEOUT"
+            | "AbortError"
+    )
+}
+
+#[cfg(test)]
+mod dependency_tests {
+    use super::is_dependency_failure;
+
+    #[test]
+    fn only_the_old_connection_and_timeout_codes_are_temporary() {
+        for code in ["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "AbortError"] {
+            assert!(is_dependency_failure(code), "{code}");
+        }
+        for code in ["upstream_http_error", "HTTP_500", "HostError", ""] {
+            assert!(!is_dependency_failure(code), "{code}");
+        }
     }
 }
