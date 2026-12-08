@@ -72,6 +72,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod chat_archive;
+mod digest_mail;
 mod proactive_scan;
 mod settings_limit;
 mod runner_data;
@@ -151,6 +152,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 if let Some(queue) = HOST_JOBS.get() {
                     let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
                     proactive_scan::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
+                    digest_mail::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
                     if is_owner {
                         let _ = moss_host_jobs::upgrade_jobs::ensure_upgrade_schedule(queue, access.actor_user_id()).await;
                     }
@@ -804,9 +806,10 @@ fn main() {
                 )]
                 .into();
                 let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
+                let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
                 let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive)).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(digest)).await
                 {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),
