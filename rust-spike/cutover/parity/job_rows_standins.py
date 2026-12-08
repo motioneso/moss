@@ -411,7 +411,10 @@ def job_calendar_day_plan_apply(client, ctx):
     run_id, mark = _run_briefing(client, ctx, 'apply-on')
     op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 150)
     if not op:
-        return FAIL, 'the briefing run reserved no automatic day plan'
+        row = ctx['sql'](f"SELECT status || ' / ' || left(coalesce(source_metadata::text,''), 700) FROM app.briefing_runs WHERE id = '{run_id}'")
+        sw = client.call('GET', '/api/m/calendar/source-behaviors')[1]
+        st = client.call('GET', '/api/m/calendar/briefing-settings')[1]
+        return FAIL, f'the briefing run reserved no automatic day plan; run {row}; switches {sw}; settings {st}; calendar tasks {_calendar_tasks(ctx, mark)}'
     run = wait_job(client, kind, before)
     wrote = _poll('stand-in event', lambda: _written(ctx, mark), 60)
     if _calendar_tasks(ctx, mark) != 1:
