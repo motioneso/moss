@@ -171,6 +171,11 @@ def _scenario(client, ctx, source):
     out = store[source] = {'source': source}
     token = 'scanproof' + secrets.token_hex(3)
     _clear(sql)
+    if negative == 'nothing-planted':
+        # Earlier rows on this machine left their planted items behind, so the control removes them.
+        for stmt in ("DELETE FROM app.tasks WHERE title LIKE 'File the scanproof%'",
+                     "DELETE FROM app.email_messages WHERE subject LIKE 'Can you reply about scanproof%'"):
+            sql(stmt + ' RETURNING 1')
     # The row's own source is the only one switched on, unless the source-off control withholds it.
     _plant_preferences(sql, negative == 'quiet-hours', None if negative == 'source-off' else source,
                        anchor=token if source in ('notes', 'calendar') else None)
