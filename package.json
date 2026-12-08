@@ -135,6 +135,7 @@
     "test:rust-phase6-install-screens": "bash rust-spike/shell/tools/phase6-install-screens.sh",
     "test:rust-phase6-catalog-screens": "bash rust-spike/shell/tools/phase6-catalog-screens.sh",
     "test:rust-phase8-export-screen": "bash rust-spike/shell/tools/phase8-export-screen.sh",
+    "test:rust-phase8-export-notes": "bash rust-spike/shell/tools/phase8-export-notes-live.sh",
     "test:rust-phase6-catalog-and-review": "tsx rust-spike/module-host/tools/phase6-catalog-and-review-gate.ts",
     "test:rust-install-endpoints": "tsx rust-spike/module-host/tools/install-endpoints-gate.ts",
     "test:rust-calendar-review-live": "tsx modules/calendar/tools/review-live-gate.ts",
