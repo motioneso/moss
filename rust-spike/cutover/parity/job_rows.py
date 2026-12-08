@@ -177,9 +177,8 @@ def job_notes_sync_tick(client, ctx):
 
 
 def job_notes_sync_incomplete(client, ctx):
-    return INCOMPLETE, ('a sync of a folder holding a note fails on the test VM (the server logs a failed worker pass and the '
-                        'run keeps retrying); an empty folder completes but proves nothing about notes. Needs the embedding '
-                        'model fixture (phase 8 part 7)')
+    return INCOMPLETE, ('needs the model fixture: the test box has no internet, so with no embedding model set up the sync '
+                        'fails where the person can see it and the note is never indexed, as in the old app. Run with --fixture')
 
 
 def job_memory_vault_tick(client, ctx):
@@ -261,17 +260,44 @@ def job_google_incomplete(client, ctx):
     return INCOMPLETE, 'needs a signed-in Google account; no Google test server exists for the test VM'
 
 
+def _nothing_queued(ctx, kind):
+    pat = queue_like(kind)
+    jobs = int(ctx['sql'](f'SELECT count(*) FROM moss_queue.jobs WHERE queue LIKE {pat}')[0])
+    scheds = int(ctx['sql'](f'SELECT count(*) FROM moss_queue.schedules WHERE queue LIKE {pat}')[0])
+    return jobs, scheds
+
+
+def job_wellness_medication_reminder(client, ctx):
+    """Declared only, as in the old app: its manifest listed the queue but nothing ever queued it or ran a handler.
+    The row passes when, after the run's other rows used the app, no job, schedule or run of this kind exists."""
+    kind = 'wellness:wellness-medication-reminder'
+    jobs, scheds = _nothing_queued(ctx, kind)
+    runs = job_runs(client, kind)
+    return judge_none(jobs == 0 and scheds == 0 and not runs, f'{jobs} jobs, {scheds} schedules and {len(runs)} runs of the declared-only queue')
+
+
+def job_calendar_cache_evict(client, ctx):
+    """Equivalent by direct call. The old app queued this job after a chat delete (packages/chat/src/calendar-write-impl.ts:619,
+    gateway-services.ts:87); the Rust connectors delete evicts the cached event in the same call
+    (modules/connectors/src/calendar_writes.rs:466) and reports cacheMirror evicted. The row passes while nothing queues the kind."""
+    kind = 'calendar:calendar-cache-evict-event'
+    jobs, scheds = _nothing_queued(ctx, kind)
+    return judge_none(jobs == 0 and scheds == 0, f'{jobs} jobs and {scheds} schedules; the direct call should leave the queue unused')
+
+
+def judge_none(ok, why):
+    return (PASS, '') if ok else (FAIL, why)
+
+
 GROUP_C = {
     'job:connectors:email-monitor': job_email_monitor,
     'job:connectors:email-refresh-sweep': job_email_refresh_sweep,
     'job:connectors:calendar-monitor': job_google_incomplete,
     'job:connectors:google-sync-sweep': job_google_incomplete,
-    'job:calendar:calendar-cache-evict-event': lambda client, ctx: (
-        INCOMPLETE, 'nothing queues this job: the Rust calendar clears its cache by a direct call, so the handler never runs (finding for the calendar owner)'),
+    'job:calendar:calendar-cache-evict-event': job_calendar_cache_evict,
     'job:calendar:calendar-day-plan-apply': lambda client, ctx: (
         INCOMPLETE, 'runs only in the stand-in harness on a debug package (phase8_standins_linux.py --rows job:calendar:calendar-day-plan-apply --seal ...), which needs the Google stand-in; a plain job run has none'),
-    'job:wellness:wellness-medication-reminder': lambda client, ctx: (
-        INCOMPLETE, 'no Rust handler exists yet; it arrives with the wellness port (part 6u)'),
+    'job:wellness:wellness-medication-reminder': job_wellness_medication_reminder,
     'job:meetings:meetings.recording-notice': lambda client, ctx: (
         INCOMPLETE, 'queued only after a model reads a finished recording; the poster is proven by the meetings gate tests; a VM row needs model-fixture answers for a recording reading (not built)'),
 }

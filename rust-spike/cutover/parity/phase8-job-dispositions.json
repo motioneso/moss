@@ -55,13 +55,13 @@
       "scope": "manifest",
       "disposition": "ported",
       "rust": ["calendar:calendar-cache-evict-event"],
-      "trigger": "event: a calendar change removes one cached event",
-      "plant": "one cached calendar event owned by the account",
-      "result": "the cached event row is gone; another account's event is untouched",
+      "trigger": "event: a chat calendar delete removes the event in Google",
+      "plant": "none: the Rust delete evicts the cached event in the same call, so nothing is queued",
+      "result": "the queue stays unused after a delete; the eviction itself is proven by host tests only (visible event deleted, unseen event untouched)",
       "fixture": "none",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Equivalent by direct call. The old app queued this job after a delete (packages/chat/src/calendar-write-impl.ts:619 and calendar-apply-staging.ts:197, queued by gateway-services.ts:87) and reported cacheMirror queued. The Rust connectors delete calls the calendar evict in the same call (modules/connectors/src/calendar_writes.rs:466) and reports evicted. The person sees the same cache result, sooner. The queued handler stays for parity (modules/calendar/src/jobs.rs:118)."
     },
     "calendar:calendar-day-plan-apply": {
       "scope": "manifest",
@@ -485,15 +485,15 @@
     },
     "wellness:wellness-medication-reminder": {
       "scope": "manifest",
-      "disposition": "ported",
+      "disposition": "declared-only",
       "rust": ["wellness:wellness-medication-reminder"],
-      "trigger": "event: a dose time arrives",
-      "plant": "one medication with a dose due now",
-      "result": "an in-app reminder row",
+      "trigger": "none: declared only, as in the old app",
+      "plant": "none: nothing queues this kind",
+      "result": "no job, schedule or run of this kind exists; the old app never sent reminders",
       "fixture": "none",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "Declared only, matching the old app (the old app never queued it): the queue is listed (packages/wellness/src/manifest.ts:281, marked as a designed seam with no worker) and the feature text says nothing sends reminders yet (modules/wellness/moss.module.json). Nothing in packages or apps queues it, and the Rust module declares it with no handler. test_parity.py scans the source to keep it that way."
     },
     "connectors.email-refresh-account": {
       "scope": "host",

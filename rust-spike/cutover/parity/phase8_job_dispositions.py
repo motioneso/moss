@@ -4,7 +4,8 @@
 Checks, against the real tree:
   1. Every queue the TypeScript source names (queue constants, manifest jobs, external-module
      queues) is in the classification file or in the extra-queue list.
-  2. Each of the 78 job kinds has one disposition row: ported (named), missing (own build part in
+  2. Each of the 78 job kinds has one disposition row: ported (named), declared-only (the old app
+     declared it and never ran it), missing (own build part in
      the plan) or dropped (needs Ben's E8 ruling in phase8-e8-rulings.json).
   3. The generated checklist equals the dispositions minus ruled drops, and a server kind with
      no row fails the run.
@@ -105,6 +106,13 @@ def check(root, server_kinds=None, rulings=None):
                     bad.append(f'{k}: build part {part} is not in the plan')
                 elif f'`{k}`' not in line:
                     bad.append(f'{k}: build part {part} row does not name the kind')
+        elif r.get('disposition') == 'declared-only':
+            # The old app declared the kind and never ran it. The Rust side must do the same, and say so.
+            if not r.get('note') or 'old app' not in r['note']:
+                bad.append(f'{k}: declared-only but the note does not name the old-app evidence')
+            for ref in r.get('rust') or []:
+                if ':' in ref and not ref.startswith('rust-spike') and ref not in want:
+                    bad.append(f'{k}: Rust counterpart {ref} is not a declared job kind')
         elif r.get('disposition') == 'dropped':
             if r.get('e8') not in drops:
                 bad.append(f'{k}: dropped without a drop ruling from Ben')
@@ -196,6 +204,9 @@ def controls():
     def drop_without_ruling(tmp):
         edit_json(tmp / DISP, lambda d: d['rows']['chat.extract-facts'].update(disposition='dropped'))
 
+    def declared_only_without_evidence(tmp):
+        edit_json(tmp / DISP, lambda d: d['rows']['wellness:wellness-medication-reminder'].update(note='declared'))
+
     def missing_without_part(tmp):
         edit_json(tmp / DISP, lambda d: d['rows']['module-build'].update(buildPart=None))
 
@@ -206,6 +217,7 @@ def controls():
     expect('planted unmapped external-module queue', plant_external, 'meals.planted-queue')
     expect('disposition row removed', drop_row, 'chat.extract-facts')
     expect('drop with no ruling', drop_without_ruling, 'dropped without a drop ruling')
+    expect('declared-only kind with no old-app evidence', declared_only_without_evidence, 'does not name the old-app evidence')
     expect('missing kind with no build part', missing_without_part, 'no build part')
     expect('ported kind with no counterpart', ported_without_counterpart, 'names no Rust counterpart')
     expect('planted server kind missing from the checklist', lambda t: None, 'planted.server-kind',

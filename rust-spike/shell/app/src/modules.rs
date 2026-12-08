@@ -26,6 +26,7 @@ use moss_module_host::{
     },
     application::{Application, Configuration},
     folder_settings::{FolderSetting, FolderSettingsPorts},
+    folder_sync_status::FolderSyncStatusPorts,
     frame::AssetPolicy,
     linked_notes::{LinkedNotesPorts, PreferenceFolder, PreferenceFolders},
     memory_cleanup::{MemoryCleanupPorts, MemoryCleanupSource},
@@ -324,9 +325,9 @@ fn linked_notes(
     .with_private_export("notes", "private-export", private_base);
     let linked: Arc<dyn Ports> = Arc::new(LinkedNotesPorts::new(Arc::new(folders), next));
     // Notes folder browse, link and status. The setting keys are fixed here.
-    Ok(Arc::new(
+    let settings: Arc<dyn Ports> = Arc::new(
         FolderSettingsPorts::new(
-            database,
+            database.clone(),
             BTreeMap::from([(
                 ("notes".into(), "source".into()),
                 FolderSetting {
@@ -338,7 +339,13 @@ fn linked_notes(
             linked,
         )?
         .with_account_base(base),
-    ))
+    );
+    // The sync worker saves its outcome (counts or the failure line) as the last-sync status.
+    Ok(Arc::new(FolderSyncStatusPorts::new(
+        database,
+        BTreeMap::from([(("notes".into(), "source".into()), "notes-last-sync".into())]),
+        settings,
+    )?))
 }
 
 pub struct ServerModules {

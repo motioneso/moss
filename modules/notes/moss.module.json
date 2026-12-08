@@ -35,7 +35,8 @@
         "notes.remove",
         "index.sync-open",
         "index.sync-file",
-        "index.sync-cleanup"
+        "index.sync-cleanup",
+        "folder.record-sync"
       ],
       "resources": ["source", "private-export"]
     },

@@ -52,7 +52,7 @@ CONTROLS = {
     'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:host:chat.scheduled-read', 'job:notes:notes.sync'},
 }
 # Controls for rows that need no stand-in. Each must fail its own row and no other.
-ROW_CONTROLS = {'facts-unguarded': 'job:host:chat.extract-facts', 'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync', 'heartbeat-unguarded': 'job:host:chat.heartbeat-beat', 'no-start-schedule': 'job:host:chat.heartbeat-sweep', 'read-unguarded': 'job:host:chat.scheduled-read'}
+ROW_CONTROLS = {'notes-unguarded': 'job:notes:notes.sync', 'facts-unguarded': 'job:host:chat.extract-facts', 'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync', 'heartbeat-unguarded': 'job:host:chat.heartbeat-beat', 'no-start-schedule': 'job:host:chat.heartbeat-sweep', 'read-unguarded': 'job:host:chat.scheduled-read'}
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
                 'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
                 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:host:chat.heartbeat-sweep', 'job:host:chat.scheduled-read', 'job:host:chat.scheduled-read-bookkeeping', 'job:notes:notes.sync')

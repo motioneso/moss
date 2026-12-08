@@ -40,7 +40,7 @@ class Checklist(unittest.TestCase):
         import job_rows
         import phase8_jobs_linux as run
         self.assertIn('job:goals:goals-memory-sync', core.JOB_ROWS)
-        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'heartbeat-unguarded', 'no-start-schedule', 'read-unguarded'})
+        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'notes-unguarded', 'heartbeat-unguarded', 'no-start-schedule', 'read-unguarded'})
         self.assertTrue(set(run.ROW_CONTROLS.values()) <= set(core.JOB_ROWS))
         self.assertFalse(set(run.ROW_CONTROLS) & set(run.CONTROLS))
 
@@ -470,10 +470,37 @@ class ClockRowTests(unittest.TestCase):
         for fn in (job_rows.job_email_monitor, job_rows.job_email_refresh_sweep):
             self.assertEqual(fn(FakeJobClient(), {'sql': FakeSql(), 'mail': None})[0], core.INCOMPLETE)
 
+    def test_declared_only_wellness_reminder_is_never_queued_in_any_source(self):
+        import re
+        root = core.ROOT
+        hits = []
+        for base in ('packages', 'apps', 'modules'):
+            for f in (root / base).rglob('*'):
+                if f.suffix not in ('.ts', '.tsx', '.rs') or any(x in f.parts for x in ('node_modules', 'dist', 'target')):
+                    continue
+                if f.name.endswith(('.test.ts', '.test.tsx')) or 'tests' in f.parts:
+                    continue
+                text = f.read_text(errors='ignore')
+                for m in re.finditer(r'WELLNESS_MEDICATION_REMINDER_QUEUE|wellness-medication-reminder', text):
+                    hits.append(f'{f.relative_to(root)}:{text.count(chr(10), 0, m.start()) + 1}')
+        # The declaration and its export are the only mentions; a send or handler would add another file.
+        self.assertEqual(sorted({h.rsplit(':', 1)[0] for h in hits}),
+                         ['packages/wellness/src/index.ts', 'packages/wellness/src/manifest.ts'], hits)
+
+    def test_negative_control_a_queued_reminder_would_show_up_in_the_scan(self):
+        import re
+        self.assertTrue(re.search(r'WELLNESS_MEDICATION_REMINDER_QUEUE|wellness-medication-reminder', 'sendJob(boss, WELLNESS_MEDICATION_REMINDER_QUEUE, p)'))
+
+    def test_declared_only_and_direct_call_rows_pass_only_while_nothing_is_queued(self):
+        for rid, kind in (('job:wellness:wellness-medication-reminder', 'wellness:wellness-medication-reminder'),
+                          ('job:calendar:calendar-cache-evict-event', 'calendar:calendar-cache-evict-event')):
+            self.assertEqual(core.JOB_ROWS[rid](FakeJobClient(), {'sql': FakeSql({'SELECT count(*)': ['0']})})[0], core.PASS, rid)
+            self.assertEqual(core.JOB_ROWS[rid](FakeJobClient(), {'sql': FakeSql({'SELECT count(*)': ['1']})})[0], core.FAIL, rid)
+
     def test_every_row_that_cannot_run_says_why(self):
         for rid in ('job:people:sync-person-memory', 'job:notes:notes.sync', 'job:connectors:calendar-monitor',
-                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event',
-                    'job:meetings:meetings.recording-notice', 'job:wellness:wellness-medication-reminder'):
+                    'job:connectors:google-sync-sweep',
+                    'job:meetings:meetings.recording-notice'):
             status, why = core.JOB_ROWS[rid](FakeJobClient(), {})
             self.assertEqual(status, core.INCOMPLETE, rid)
             self.assertGreater(len(why), 20, rid)
