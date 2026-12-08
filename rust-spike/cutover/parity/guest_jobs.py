@@ -62,7 +62,10 @@ def rows(args):
            'fx': json.loads(fx_file.read_text()) if fx_file.is_file() and args.fixtures else None, 'negative': args.negative, 'only': args.only}
     core.run_jobs(checklist, c, ctx)
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]
-    out['isolation'] = isolation(c, args.negative == 'guard-removed')
+    try:
+        out['isolation'] = isolation(c, args.negative == 'guard-removed')
+    except Exception as e:
+        out['isolation'] = {'status': core.FAIL, 'reason': f'the isolation probe could not run: {e}'}
     Path(args.out).write_text(json.dumps(out, indent=1))
     for r in out['rows']:
         print(r['id'], r['status'], r['reason'])

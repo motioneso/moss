@@ -537,9 +537,21 @@ def _restart_server(client):
     env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
     units = [u for u in (HOME / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
     assert len(units) == 1, f'expected one Moss service unit, found {units}'
-    subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
-    fresh = make_client()
-    fresh.wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=240)
+    try:
+        subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
+    except subprocess.CalledProcessError:
+        shown = subprocess.run(['systemctl', '--user', 'status', units[0].name, '--no-pager'], capture_output=True, text=True, env=env)
+        raise AssertionError(f'the restart failed: {shown.stdout[-400:]}')
+    # The server rewrites its address file as it starts, so each try reads it again.
+    end = time.monotonic() + 240
+    while True:
+        try:
+            fresh = make_client()
+            fresh.wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=5)
+            break
+        except Exception:
+            assert time.monotonic() < end, 'the server did not answer within 240s of the restart'
+            time.sleep(3)
     # The restarted server may listen on a new port, and the rows after this one reuse this client.
     client.origin = fresh.origin
 
