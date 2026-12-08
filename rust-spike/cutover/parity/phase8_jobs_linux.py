@@ -49,13 +49,13 @@ CONTROLS = {
     'stop-speech': {'job:meetings:meetings.recording-import'},
     'stop-feed': {'job:news:news-refresh', 'job:news:news-revalidate'},
     'live-grant': {'job:meetings:meetings.capture-maintenance'},
-    'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:notes:notes.sync'},
+    'stop-model': {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:notes:notes.sync'},
 }
 # Controls for rows that need no stand-in. Each must fail its own row and no other.
-ROW_CONTROLS = {'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync'}
+ROW_CONTROLS = {'facts-unguarded': 'job:host:chat.extract-facts', 'skip-enqueue': 'job:goals:goals-memory-sync', 'changed-briefing': 'job:goals:goals-memory-sync'}
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
                 'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
-                'job:host:chat.embed-turn', 'job:notes:notes.sync')
+                'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:notes:notes.sync')
 
 
 def start_fixtures(vm, out, seal):

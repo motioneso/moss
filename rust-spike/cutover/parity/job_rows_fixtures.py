@@ -363,6 +363,34 @@ def job_chat_embed_turn(client, ctx):
     return judge_run(run, ok, f'chunks for the turn read {rows}, wanted one row from the proof embedding model')
 
 
+def job_chat_extract_facts(client, ctx):
+    """One saved turn that states a preference. The job must file the candidate and promote it to a fact for the
+    account. The fact is read back through the app's row-level-secured role, once as the owner and once as a
+    second account, which must see nothing."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'chat.extract-facts'
+    _plant_model_route(ctx, fx)
+    thread, ids = _plant_chat(ctx, [('user', 'Please remember that I prefer oat milk in my coffee.'), ('assistant', 'Noted, oat milk in your coffee.')])
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _start_host_job(ctx, 'chat.extract-facts', {'threadId': thread, 'userMessageId': ids[0], 'assistantMessageId': ids[1]})
+    run = _finished(client, kind, before, 150)
+    owner = _owner_id(ctx)
+    other = core_uuid()
+    facts = ("SELECT f.predicate || '/' || f.object_text || '/' || f.status FROM app.memory_facts f"
+             f" JOIN app.memory_fact_sources s ON s.fact_id = f.id JOIN app.memory_episodes e ON e.id = s.episode_id WHERE e.source_ref = {_q(thread)}")
+    mine = ctx['sql'](facts, 'jarvis_app_runtime', owner)
+    # The control reads the second account's view without the row guard, so the owner's fact shows through.
+    theirs = ctx['sql'](facts) if ctx.get('negative') == 'facts-unguarded' else ctx['sql'](facts, 'jarvis_app_runtime', other)
+    episodes = ctx['sql'](f"SELECT count(*) FROM app.memory_episodes WHERE source_ref = {_q(thread)}")
+    ok = mine == ['prefers/oat milk in coffee/active'] and theirs == []
+    if run is None:
+        return FAIL, f'no run ended; the account holds {mine} (episodes {episodes})'
+    return judge_run(run, ok, f'the account holds {mine}, a second account sees {theirs}; wanted one active preference only for the owner')
+
+
 def job_notes_sync(client, ctx):
     """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
     fx, why = _fx(ctx)
@@ -399,6 +427,7 @@ def job_notes_sync(client, ctx):
 core.JOB_ROWS.update({
     'job:host:chat.summarize-conversation': job_chat_summarize,
     'job:host:chat.embed-turn': job_chat_embed_turn,
+    'job:host:chat.extract-facts': job_chat_extract_facts,
     'job:notes:notes.sync': job_notes_sync,
     'job:meetings:meetings.recording-import': job_recording_import,
     'job:news:news-refresh': job_news_refresh,
