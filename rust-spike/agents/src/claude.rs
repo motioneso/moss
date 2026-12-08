@@ -151,12 +151,7 @@ impl ClaudeSession {
                         return Err(AgentError::Rpc(msg));
                     }
                     let final_text = v["result"].as_str().map(str::to_string).unwrap_or(text_out);
-                    // The result event reports the whole turn's counts.
-                    let u = &v["usage"];
-                    let (input, output) = (u["input_tokens"].as_u64(), u["output_tokens"].as_u64());
-                    let usage = (input.is_some() || output.is_some())
-                        .then_some(crate::driver::TurnUsage { input_tokens: input, output_tokens: output });
-                    let model = v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned());
+                    let (usage, model) = result_usage(&v);
                     return Ok(TurnOutcome {
                         text: final_text,
                         tools_used,
@@ -205,5 +200,41 @@ impl ClaudeSession {
 
     pub async fn shutdown(self) {
         self.lines.shutdown().await
+    }
+}
+
+/// Counts and model from a result event. Input counts include cached prompt tokens, which the
+/// event reports separately. The model is the one that wrote the most output.
+fn result_usage(v: &Value) -> (Option<crate::driver::TurnUsage>, Option<String>) {
+    let u = &v["usage"];
+    let output = u["output_tokens"].as_u64();
+    let parts = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map(|k| u[k].as_u64());
+    let input = parts.iter().any(Option::is_some).then(|| parts.iter().flatten().sum());
+    let usage = (input.is_some() || output.is_some())
+        .then_some(crate::driver::TurnUsage { input_tokens: input, output_tokens: output });
+    let model = v["modelUsage"]
+        .as_object()
+        .and_then(|m| m.iter().max_by_key(|(_, u)| u["outputTokens"].as_u64().unwrap_or(0)).map(|(k, _)| k.clone()));
+    (usage, model)
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    /// A real result event captured from `claude -p` in the runner's stream-json mode.
+    #[test]
+    fn a_real_result_event_gives_counts_and_model() {
+        let v: Value = serde_json::from_str(include_str!("../tests/fixtures/claude-result-event.json")).unwrap();
+        let (usage, model) = result_usage(&v);
+        let usage = usage.unwrap();
+        assert_eq!(usage.input_tokens, Some(2 + 19876));
+        assert_eq!(usage.output_tokens, Some(4));
+        assert_eq!(model.as_deref(), Some("claude-haiku-5-5"));
+    }
+
+    #[test]
+    fn no_usage_block_gives_none() {
+        assert_eq!(result_usage(&json!({"type": "result"})), (None, None));
     }
 }
