@@ -917,7 +917,7 @@ fn the_apply_job_rejects_unknown_fields_and_malformed_ids_before_any_call() {
 }
 
 #[test]
-fn dispatch_queues_one_apply_job_per_batch_with_metadata_only() {
+fn each_dispatch_queues_its_own_apply_job_with_metadata_only() {
     let s = addition_plan();
     let operation = reserve_auto(&s);
     let call = |s: &Script| -> Value {
@@ -927,11 +927,12 @@ fn dispatch_queues_one_apply_job_per_batch_with_metadata_only() {
         serde_json::from_str(&handle(s, "api", &payload).unwrap()).unwrap()
     };
     assert_eq!(call(&s), json!({"queued": true}));
-    assert_eq!(call(&s), json!({"queued": false}));
+    assert_eq!(call(&s), json!({"queued": true}));
     let queued = s.queued.borrow();
-    assert_eq!(queued.len(), 1);
+    assert_eq!(queued.len(), 2);
     assert_eq!(queued[0].0, "calendar-day-plan-apply");
-    assert_eq!(queued[0].1["idempotencyKey"], json!(operation));
+    assert_ne!(queued[0].1["idempotencyKey"], queued[1].1["idempotencyKey"]);
+    assert_ne!(queued[0].1["idempotencyKey"], json!(operation));
     assert_eq!(
         queued[0].1["params"],
         json!({"plan-id": PLAN, "operation-id": operation, "briefing-run-id": OP_RUN})

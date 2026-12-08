@@ -66,7 +66,7 @@ pub fn plan<H: Host + ?Sized>(host: &H, run_id: &str, definition_id: &str, metad
 }
 
 /// Queues Calendar's apply job for a reserved batch. Called once the run is stored, on a fresh
-/// fire and on a repeated one. Calendar keys the job by the batch, so repeats queue it once. A
+/// fire and on a repeated one. A repeat queues another job, and the batch still applies once. A
 /// failure fails the briefing job, and its retry resumes the same batch.
 pub fn dispatch<H: Host + ?Sized>(host: &H, record: &Value, run_id: &str) -> Result<()> {
     api(

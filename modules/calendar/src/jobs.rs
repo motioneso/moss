@@ -79,8 +79,8 @@ struct Dispatch {
     briefing_run_id: String,
 }
 
-/// Queues the apply job for one reserved batch. The batch's operation id is the queue key, so a
-/// repeated dispatch for the same batch leaves one job.
+/// Queues the apply job for one reserved batch. Each dispatch gets a fresh queue key, so a
+/// repeated dispatch queues another job. The batch's own operation id keeps the writes single.
 pub fn dispatch(host: &impl Host, input: Value) -> Result<Value> {
     let input: Dispatch = serde_json::from_value(input)?;
     if ![&input.plan_id, &input.operation_id, &input.briefing_run_id]
@@ -90,6 +90,10 @@ pub fn dispatch(host: &impl Host, input: Value) -> Result<Value> {
         return Err(Error::new(400, "Invalid day plan apply dispatch"));
     }
     let now = context(host, "read", "call")?["now"]
+        .as_str()
+        .ok_or_else(|| Error::new(503, "day plan apply is unavailable"))?
+        .to_owned();
+    let key = context(host, "uuid", "new")?["id"]
         .as_str()
         .ok_or_else(|| Error::new(503, "day plan apply is unavailable"))?
         .to_owned();
@@ -103,7 +107,7 @@ pub fn dispatch(host: &impl Host, input: Value) -> Result<Value> {
                 "operation-id": input.operation_id,
                 "briefing-run-id": input.briefing_run_id,
             },
-            "idempotencyKey": input.operation_id,
+            "idempotencyKey": key,
             "availableAt": now,
         }),
     )?;

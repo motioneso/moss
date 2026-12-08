@@ -667,12 +667,12 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
     api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     drain();
-    assert_eq!(writes(), baseline + 1, "one event, even though dispatch ran twice");
+    assert_eq!(writes(), baseline + 1, "two jobs queued, still one event");
     let done = item_status(&plan_p, &op_p);
     assert_eq!(done["status"], json!("completed"), "{done}");
     let created = stand_in.events.lock().unwrap().values().filter(|e| e["provenance"]["jarvisOperationId"] == json!(op_p)).count();
     assert_eq!(created, 1);
     let unfinished = api(f.a, "findUnfinishedBatch", json!({"planId":plan_p,"batchKey":"day-plan-auto:job-pass"})).unwrap();
     assert!(unfinished["operationId"].is_null(), "{unfinished}");
-    println!("GREEN apply job with trusted_auto: one provider event for the reserved block, operation completed, repeat dispatch queued one job");
+    println!("GREEN apply job with trusted_auto: one provider event for the reserved block, operation completed, repeat dispatch queued a second job that wrote nothing more");
 }

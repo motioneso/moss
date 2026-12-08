@@ -741,6 +741,7 @@
   "jobRetryDelays": {
     "calendar-day-plan-apply": 30
   },
+  "jobFixedRetryDelays": ["calendar-day-plan-apply"],
   "screens": {
     "/calendar": "ui/index.html",
     "/settings/calendar": "ui/settings.html",

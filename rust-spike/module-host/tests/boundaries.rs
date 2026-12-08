@@ -544,4 +544,18 @@ fn manifest_retry_waits_reach_the_queue_spec_and_failure_notices_name_declared_j
     assert!(manifest.validate(&moss).is_ok());
     manifest.job_failure_notices.insert("not-a-job".into());
     assert!(manifest.validate(&moss).is_err());
+    manifest.job_failure_notices.clear();
+    let backoff = |m: &moss_module_host::manifest::Manifest| {
+        moss_module_host::jobs::specs(m)
+            .into_iter()
+            .find(|s| s.name.ends_with(".sweep"))
+            .unwrap()
+            .retry_backoff
+    };
+    assert!(backoff(&manifest));
+    manifest.job_fixed_retry_delays.insert("sweep".into());
+    assert!(!backoff(&manifest));
+    assert!(manifest.validate(&moss).is_ok());
+    manifest.job_fixed_retry_delays.insert("not-a-job".into());
+    assert!(manifest.validate(&moss).is_err());
 }
