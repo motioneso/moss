@@ -1042,3 +1042,85 @@ fn wasm_ai_reply_carries_the_counts_the_provider_reported() {
     assert_eq!(out["text"], "counted");
     assert_eq!(out["usage"], json!({"inputTokens":12,"outputTokens":5}));
 }
+
+#[derive(Default)]
+struct ActivityLog(std::sync::Mutex<Vec<String>>);
+#[async_trait::async_trait]
+impl moss_module_host::ai::EmbeddingActivity for ActivityLog {
+    async fn record(&self, call: moss_module_host::ai::EmbeddingCall) {
+        self.0.lock().unwrap().push(format!(
+            "{}|{}|{}|{}|{}|{:?}|{:?}|{:?}",
+            call.actor, call.kind, call.action, call.outcome, call.model, call.action_code, call.input_tokens, call.output_tokens
+        ));
+    }
+}
+
+fn answer_rows<T: moss_platform_routing::CapabilityTransport + 'static>(
+    transport: T,
+    owner: uuid::Uuid,
+) -> Vec<String> {
+    let data = tempfile::tempdir().unwrap();
+    let log = Arc::new(ActivityLog::default());
+    let intelligence = moss_module_host::ai::RouterIntelligence::new(ActorModels, transport, NoEmbeddings)
+        .unwrap()
+        .with_activity(log.clone());
+    let services = services_for(data.path(), Arc::new(intelligence));
+    let mut m = common::manifest("1.0.0");
+    m.capabilities.push(Capability {
+        port: "ai".into(),
+        operations: ["generate".into()].into(),
+        resources: ["summarization".into()].into(),
+        allow_private: false,
+    });
+    let host = Host::new(Limits::default()).unwrap();
+    let r = json!({"operation":"generate","resource":"summarization","parameters":{"prompt":"Summarize this","maxOutputTokens":16}});
+    let _ = call(&host, services, &m, owner, "ai", r);
+    let rows = log.0.lock().unwrap().clone();
+    rows
+}
+
+#[test]
+fn wasm_ai_generate_leaves_one_activity_row_owned_by_the_caller() {
+    let me = uuid::Uuid::new_v4();
+    let rows = answer_rows(CountingAi, me);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0],
+        format!("{me}|structured|summarization|ok|host-selected|Some(\"structured.summarization\")|Some(12)|Some(5)")
+    );
+    // The row never carries the prompt or the reply.
+    assert!(!rows[0].contains("Summarize this") && !rows[0].contains("counted"));
+    // Control: a second account's call never names the first account.
+    let other = uuid::Uuid::new_v4();
+    let theirs = answer_rows(CountingAi, other);
+    assert!(theirs[0].starts_with(&other.to_string()) && !theirs[0].contains(&me.to_string()));
+}
+
+#[test]
+fn wasm_ai_generate_without_counts_leaves_empty_counts() {
+    let me = uuid::Uuid::new_v4();
+    let rows = answer_rows(RecordingAi, me);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].ends_with("|None|None"), "{}", rows[0]);
+}
+
+struct FailingAi;
+#[async_trait::async_trait]
+impl moss_platform_routing::CapabilityTransport for FailingAi {
+    async fn generate(
+        &self,
+        _: moss_platform_contracts::Actor,
+        _: &moss_platform_routing::Model,
+        _: &[moss_platform_routing::Turn],
+        _: u32,
+    ) -> std::result::Result<String, moss_platform_contracts::Error> {
+        Err(moss_platform_contracts::Error::Transport)
+    }
+}
+
+#[test]
+fn wasm_ai_generate_failure_leaves_an_error_row_without_counts() {
+    let rows = answer_rows(FailingAi, uuid::Uuid::new_v4());
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].contains("|error|host-selected|") && rows[0].ends_with("|None|None"), "{}", rows[0]);
+}

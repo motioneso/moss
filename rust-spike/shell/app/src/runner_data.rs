@@ -92,7 +92,23 @@ struct State {
     wake: Option<Arc<dyn Fn(uuid::Uuid) + Send + Sync>>,
 }
 
+/// What one finished agent turn reported, beyond its reply text.
+#[derive(Default)]
+struct TurnReport {
+    usage: Option<(Option<u64>, Option<u64>)>,
+    model: Option<String>,
+    tools: Vec<String>,
+    started: Option<Instant>,
+}
+
+/// Where a saved turn's activity row goes, and the runtime that writes it.
+struct ActivitySink {
+    writer: Arc<dyn moss_module_host::ai::EmbeddingActivity>,
+    runtime: tokio::runtime::Handle,
+}
+
 struct Inner {
+    activity: Option<ActivitySink>,
     root: PathBuf,
     account: String,
     tools: crate::chat_tools::Source,
@@ -122,6 +138,14 @@ impl RunnerShellData {
         Self::with_store(root, account, tools, limits, Arc::new(Memory::default()))
     }
 
+    /// Writes one activity row per saved agent turn. Needs a running runtime to write on.
+    pub fn with_activity(mut self, writer: Arc<dyn moss_module_host::ai::EmbeddingActivity>) -> Self {
+        if let (Ok(runtime), Some(inner)) = (tokio::runtime::Handle::try_current(), Arc::get_mut(&mut self.inner)) {
+            inner.activity = Some(ActivitySink { writer, runtime });
+        }
+        self
+    }
+
     /// Saves and reads the conversation through `store`.
     pub fn with_store(
         root: PathBuf,
@@ -133,6 +157,7 @@ impl RunnerShellData {
         Self {
             sample: StubShellData::default(),
             inner: Arc::new(Inner {
+                activity: None,
                 root,
                 account,
                 tools,
@@ -218,7 +243,7 @@ impl Inner {
     }
 
     #[cfg(unix)]
-    fn run_turn(&self, message: &SendMessage, turn_id: &str) -> Result<String, String> {
+    fn run_turn(&self, message: &SendMessage, turn_id: &str, report: &mut TurnReport) -> Result<String, String> {
         let secret = std::fs::read_to_string(self.root.join("runner.secret"))
             .map_err(|e| format!("cannot read the runner secret: {e}"))?;
         let stream = std::os::unix::net::UnixStream::connect(self.root.join("runner.sock"))
@@ -332,6 +357,15 @@ impl Inner {
                     }
                 }
                 Some("done") => {
+                    let u = &m["usage"];
+                    if u.is_object() {
+                        report.usage = Some((u["inputTokens"].as_u64(), u["outputTokens"].as_u64()));
+                    }
+                    report.model = m["model"].as_str().map(str::to_owned);
+                    report.tools = m["tools_used"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect())
+                        .unwrap_or_default();
                     break Ok(m["text"].as_str().unwrap_or_default().to_string());
                 }
                 Some("error") => {
@@ -349,7 +383,7 @@ impl Inner {
     }
 
     #[cfg(not(unix))]
-    fn run_turn(&self, _: &SendMessage, _: &str) -> Result<String, String> {
+    fn run_turn(&self, _: &SendMessage, _: &str, _: &mut TurnReport) -> Result<String, String> {
         Err("the runner is not built for this system yet".into())
     }
 
@@ -432,7 +466,41 @@ impl Inner {
         Ok(())
     }
 
-    fn finish_turn(&self, turn_id: &str, result: Result<String, String>) {
+    /// One answer row for a saved turn: model, counts, tool count and an owner-only detail of
+    /// the person's question and the tool names used. The reply text never goes in.
+    fn record_activity(&self, turn_id: &str, quote: &str, report: &TurnReport) {
+        let (Some(sink), Ok(actor)) = (&self.activity, uuid::Uuid::parse_str(&self.account)) else {
+            return;
+        };
+        let counts = moss_platform_routing::Usage {
+            input_tokens: report.usage.and_then(|u| u.0).and_then(|n| u32::try_from(n).ok()),
+            output_tokens: report.usage.and_then(|u| u.1).and_then(|n| u32::try_from(n).ok()),
+        };
+        let (input_tokens, output_tokens) = moss_module_host::ai::usage_columns(Some(counts));
+        let duration = report.started.map(|t| t.elapsed());
+        let model = report.model.clone().unwrap_or_else(|| "agent".into());
+        let mut steps: Vec<Value> = report.tools.iter().take(19).map(|t| json!({"title": t, "result": "Used."})).collect();
+        steps.push(json!({"title": "Answer", "result": format!("Answered. \u{b7} {model}")}));
+        let call = moss_module_host::ai::EmbeddingCall {
+            actor,
+            model,
+            action: "chat",
+            outcome: "ok",
+            result: "completed".into(),
+            kind: "chat",
+            action_code: Some("chat.answer"),
+            duration_ms: duration.and_then(|d| i32::try_from(d.as_millis()).ok()),
+            input_tokens,
+            output_tokens,
+            turn_id: Some(turn_id.to_owned()),
+            tools: i32::try_from(report.tools.len()).ok(),
+            detail: Some(moss_module_host::ai::ActivityDetail { quote: Some(quote.to_owned()), steps: Value::Array(steps) }),
+            ..Default::default()
+        };
+        sink.runtime.block_on(sink.writer.record(call));
+    }
+
+    fn finish_turn(&self, turn_id: &str, result: Result<String, String>, quote: &str, report: TurnReport) {
         let thread = self
             .state
             .lock()
@@ -447,8 +515,13 @@ impl Inner {
                 Ok(reply) => Outcome::Reply(reply),
                 Err(why) => Outcome::Failed(why),
             };
-            if let Err(e) = self.store.finish_turn(thread, turn_id, outcome) {
-                eprintln!("moss-server: could not save the reply: {e}");
+            match self.store.finish_turn(thread, turn_id, outcome) {
+                Ok(_) => {
+                    if result.is_ok() {
+                        self.record_activity(turn_id, quote, &report);
+                    }
+                }
+                Err(e) => eprintln!("moss-server: could not save the reply: {e}"),
             }
         }
         let mut st = self.state.lock().expect("chat lock");
@@ -634,9 +707,11 @@ impl RunnerShellData {
             }
         }
         let inner = self.inner.clone();
+        let quote = question.clone();
         std::thread::spawn(move || {
-            let result = inner.run_turn(&message, &turn_id);
-            inner.finish_turn(&turn_id, result);
+            let mut report = TurnReport { started: Some(Instant::now()), ..Default::default() };
+            let result = inner.run_turn(&message, &turn_id, &mut report);
+            inner.finish_turn(&turn_id, result, &quote, report);
         });
         Ok(Start::Started)
     }

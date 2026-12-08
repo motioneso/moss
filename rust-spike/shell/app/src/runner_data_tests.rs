@@ -435,8 +435,8 @@ mod socket {
         data.set_wake(Arc::new(move |id| seen.lock().unwrap().push(id)));
         let id = uuid::Uuid::new_v4();
         data.inner.state.lock().unwrap().waiting.insert(id);
-        data.inner.finish_turn("t1", Ok("done".into()));
-        data.inner.finish_turn("t2", Ok("done".into()));
+        data.inner.finish_turn("t1", Ok("done".into()), "q", Default::default());
+        data.inner.finish_turn("t2", Ok("done".into()), "q", Default::default());
         assert_eq!(*woken.lock().unwrap(), vec![id]);
     }
 
