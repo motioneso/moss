@@ -144,6 +144,22 @@ pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due
         .map(|_| ())
 }
 
+/// Queues one embed run for a saved reply, with the old app's payload (thread and reply ids).
+/// The key comes from the reply's id, so a retried save queues nothing new and a later reply
+/// queues its own run. The payload carries ids only.
+pub async fn enqueue_embed_turn(queue: &moss_platform_jobs::Queue, actor: Uuid, thread: Uuid, message: Uuid) -> Result<(), Error> {
+    queue
+        .enqueue(
+            Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            EMBED_TURN,
+            crate::payload_with(actor, EMBED_TURN, json!({ "threadId": thread, "messageId": message })),
+            Uuid::new_v5(&message, b"embed-turn"),
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
+}
+
 /// Drops C0 control characters except tab, newline and carriage return, as the old chunk writer did.
 fn strip_control(text: &str) -> String {
     text.chars()
