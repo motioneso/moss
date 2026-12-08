@@ -131,7 +131,7 @@ impl Pg {
     }
 
     /// Queues the jobs that follow a saved reply, as the old app did right after the commit.
-    /// Every job has a key that repeats on a retried save, and carries ids only.
+    /// Each job is keyed so one reply queues it at most once, and carries ids only.
     ///
     /// Old order and conditions (`packages/chat/src/live/persistence.ts`), all skipped for a
     /// private thread, which `finish_turn` never reaches:
