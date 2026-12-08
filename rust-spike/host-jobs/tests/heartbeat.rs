@@ -114,6 +114,11 @@ async fn fixture() -> Fixture {
     Fixture { root, jobs, producer, reader, model }
 }
 
+/// Removes queued heartbeat jobs so later test files in the same database start from an empty queue.
+async fn clear_queue(root: &Client) {
+    root.execute("DELETE FROM moss_queue.jobs WHERE queue LIKE 'chat.heartbeat%'", &[]).await.unwrap();
+}
+
 fn due(owner: Uuid) -> Value {
     json!({"resourceId": Uuid::new_v4(), "version": 0, "owner": owner.to_string()})
 }
@@ -176,6 +181,7 @@ async fn a_due_task_becomes_one_check_in_and_one_notification() {
 
     // Unread sources are named on the occurrence.
     assert_eq!(occurrence(&f.root, occ).await.2, vec!["calendar", "memory", "sports", "news"]);
+    clear_queue(&f.root).await;
 }
 
 #[tokio::test]
@@ -259,4 +265,5 @@ async fn two_sweeps_queue_one_beat_per_owner() {
         assert_eq!(n, 1, "one beat for each owner");
     }
     let _ = &f.producer;
+    clear_queue(&f.root).await;
 }
