@@ -102,6 +102,17 @@ pub type EventSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
 pub struct TurnOutcome {
     pub text: String,
     pub tools_used: Vec<String>,
+    /// Token counts the agent reported for the turn, when it reported any.
+    pub usage: Option<TurnUsage>,
+    /// The model the agent said it used, when it said.
+    pub model: Option<String>,
+}
+
+/// Token counts one agent turn reported. A side the agent left out stays `None`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct TurnUsage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
 }
 
 #[derive(Debug, thiserror::Error)]
