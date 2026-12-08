@@ -67,7 +67,7 @@ pub async fn enqueue_scheduled_read(queue: &Queue, actor: Uuid, reminder: Uuid, 
 }
 
 async fn enqueue_watchdog(queue: &Queue, actor: Uuid, reminder: Uuid, version: i32, message: Uuid, token: Option<Uuid>, generation: i32, at: DateTime<Utc>) -> Result<Uuid, Error> {
-    if !(1..=i32::MAX).contains(&generation) {
+    if !(1..=1_000_000).contains(&generation) {
         return Err(Error::Unavailable);
     }
     let mut params = json!({"resourceId": reminder, "version": version, "idempotencyKey": message, "step": generation});

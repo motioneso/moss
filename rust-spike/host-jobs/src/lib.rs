@@ -188,7 +188,7 @@ pub const KINDS: &[Kind] = &[
             ("version", Param::Int(0, 1_000_000)),
             ("idempotencyKey", Param::Uuid),
             ("operationId", Param::Uuid),
-            ("step", Param::Int(0, 2_147_483_647)),
+            ("step", Param::Int(0, 1_000_000)),
         ],
         retry_limit: 1,
         retry_delay: 15,
