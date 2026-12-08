@@ -28,7 +28,7 @@ impl SourceReader for ModuleReads {
         let reply = tokio::task::spawn_blocking(move || application.installer.run_chat_tool(&access, &module, &name, input))
             .await
             .map_err(|_| ())?
-            .map_err(|_| ())?;
-        reply.get("data").cloned().ok_or(())
+            .map_err(|error| eprintln!("moss-server: heartbeat read {tool} failed: {error:#}"))?;
+        reply.get("data").cloned().ok_or_else(|| eprintln!("moss-server: heartbeat read {tool} returned no data"))
     }
 }
