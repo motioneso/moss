@@ -684,27 +684,31 @@
     },
     "chat.scheduled-read": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": [
+        "rust-spike/host-jobs: HostJobs scheduled read (scheduled_read.rs, scheduled_report.rs)"
+      ],
+      "rustQueue": "chat.scheduled-read",
       "trigger": "schedule: per scheduled read",
-      "plant": "one scheduled read definition",
-      "result": "a report row from the model",
+      "plant": "one one-time scheduled read of a task, due in a second",
+      "result": "exactly one report message in the owner's chat, still one after a second job, none for a second account, and the failed-report message when the model is out of reach",
       "fixture": "model",
-      "buildPart": "6u13",
+      "buildPart": null,
       "e8": null,
-      "note": "The old classification file filed this under no outside service, but it asks the model for its report (packages/chat/src/scheduled-reads/report-generation.ts:75)."
+      "note": "The proof queues the read directly. The old classification file filed this under no outside service, but it asks the model for its report. The shell's task reader cannot tell a refused or temporary failure from a lasting one, so those branches are proved by the host tests only."
     },
     "chat.scheduled-read-bookkeeping": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs scheduled read bookkeeping (scheduled_read.rs)"],
+      "rustQueue": "chat.scheduled-read-bookkeeping",
       "trigger": "event: a scheduled read attempt outlives its lease",
-      "plant": "one scheduled read stuck running past its lease",
-      "result": "the stuck read finishes as failed with the interruption text, a repeating read's next run moves, and one reminder notification row exists",
+      "plant": "one scheduled read left running with its lease run out",
+      "result": "one recovery run finishes the occurrence with exactly one report, and a second wake adds nothing",
       "fixture": "none",
-      "buildPart": "6u14",
+      "buildPart": null,
       "e8": null,
-      "note": "A watchdog, not a stamp mover. Build with 6u13, after 6u05 and 6u11, reusing the reminder lock and notification pieces of chat.deliver-reminder and chat.notify-reminder."
+      "note": "A watchdog. The proof queues the wake directly with the key the row records. The interruption text for an exhausted recovery is proved by the host tests."
     },
     "chat.summarize-conversation": {
       "scope": "host",

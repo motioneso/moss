@@ -496,7 +496,7 @@ class ModelStandIn(unittest.TestCase):
 
     def test_negative_control_stop_model_targets_only_the_model_rows(self):
         import phase8_jobs_linux as run
-        self.assertEqual(run.CONTROLS['stop-model'], {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:notes:notes.sync'})
+        self.assertEqual(run.CONTROLS['stop-model'], {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:host:chat.scheduled-read', 'job:notes:notes.sync'})
 
 class StandInRows(unittest.TestCase):
     """The part 6s rows against a fake server. Each control must fail its row for its own reason."""
