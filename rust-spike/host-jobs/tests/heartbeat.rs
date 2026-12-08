@@ -169,8 +169,9 @@ async fn a_due_task_becomes_one_check_in_and_one_notification() {
     assert_eq!(findings, 1);
 
     // The schedule moved on, so an immediate second beat is not due.
-    let (again, _) = beat(&f, a).await;
-    assert_eq!(again, BeatResult::NotDue);
+    let mut params = due(a);
+    params["version"] = json!(1);
+    assert_eq!(f.jobs.run_beat(a, &params).await.unwrap(), BeatResult::NotDue);
     assert_eq!(messages(&f.root, a).await.len(), 1);
 
     // Unread sources are named on the occurrence.
