@@ -250,7 +250,12 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
                 if let Ok(ms) = std::env::var("JS307_PROVIDER_DELAY_MS") {
                     std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
                 }
-                let answer = json!({"choices":[{"message":{"content":"{\"text\":\"stretch\",\"status\":\"done\",\"listIds\":[],\"tagNames\":[]}"}}]}).to_string();
+                let first = requests.lock().unwrap().len() == 1;
+                let mut answer = json!({"choices":[{"message":{"content":"{\"text\":\"stretch\",\"status\":\"done\",\"listIds\":[],\"tagNames\":[]}"}}]});
+                if first {
+                    answer["usage"] = json!({"prompt_tokens":21,"completion_tokens":6});
+                }
+                let answer = answer.to_string();
                 let mut stream = stream;
                 let _ = write!(
                     stream,
@@ -332,11 +337,46 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
         assert_eq!(seen[0].2["model"], "test-model-189");
         assert!(seen[0].2["messages"][0]["content"].as_str().unwrap().contains("finished stretch tasks"));
     }
+    // A second call whose provider reports no counts.
+    let (status, body) = interpret();
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    // Activity rows, read back as the app role under row security: the owner sees one row per
+    // model call with the provider's counts (or none), a second account sees nothing.
+    let second = uuid::Uuid::new_v4();
+    runtime.block_on(async {
+        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
+        tokio::spawn(async move { let _ = connection.await; });
+        db.execute("INSERT INTO app.users(id,email,name) VALUES($1,'second-account@example.test','Second')", &[&second]).await.unwrap();
+    });
+    let rows_for = |who: uuid::Uuid| {
+        runtime.block_on(async {
+            let database = Database::connect(&app_url, 2, RuntimeRole::App).await.unwrap();
+            let cx = safety_core::db::DataContext::open(&database, &AccessContext::new(who, "ai-activity-proof")).await.unwrap();
+            cx.db()
+                .query("SELECT kind, action_code, outcome, input_tokens, output_tokens, model_name FROM app.moss_model_activity_log ORDER BY occurred_at, id", &[])
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| (r.get::<_, String>(0), r.get::<_, Option<String>>(1), r.get::<_, String>(2), r.get::<_, Option<i32>>(3), r.get::<_, Option<i32>>(4), r.get::<_, String>(5)))
+                .collect::<Vec<_>>()
+        })
+    };
+    let mine = rows_for(owner);
+    println!("ACTIVITY owner rows: {mine:?}");
+    assert_eq!(mine.len(), 2, "one row per model call: {mine:?}");
+    assert_eq!(mine[0].3, Some(21));
+    assert_eq!(mine[0].4, Some(6));
+    assert_eq!((mine[1].3, mine[1].4), (None, None), "no counts reported means empty counts");
+    assert!(mine.iter().all(|r| r.2 == "ok" && r.5 == "test-model-189"), "{mine:?}");
+    let theirs = rows_for(second);
+    println!("ACTIVITY second account rows: {theirs:?}");
+    assert!(theirs.is_empty(), "a second account must see none of it");
     // Disabling the provider closes the path again.
     seed("UPDATE app.ai_provider_configs SET status='disabled'");
     let (status, body) = interpret();
     assert_eq!(status, 503, "a disabled provider must fail closed: {body}");
-    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(requests.lock().unwrap().len(), 2);
     // A disabled explicit default must not hand the request to another active provider.
     let other: uuid::Uuid = uuid::Uuid::new_v4();
     let other_model: uuid::Uuid = uuid::Uuid::new_v4();
@@ -354,7 +394,7 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     });
     let (status, body) = interpret();
     assert_eq!(status, 503, "a disabled default must not fall back to another provider: {body}");
-    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(requests.lock().unwrap().len(), 2);
     let log = fs::read_to_string(root.join("server.log")).unwrap_or_default();
     assert!(!log.contains("TEST-NOT-A-REAL-KEY-189"));
     println!("PASS module AI over HTTPS: 401 signed out, 503 with no provider (nothing sent), 200 after the owner's provider exists with the stored key opened and the chosen model sent, 503 again once it is disabled");

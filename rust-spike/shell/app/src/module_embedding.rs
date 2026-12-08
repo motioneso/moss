@@ -646,6 +646,6 @@ mod tests {
             .await
             .unwrap()
             .get(0);
-        assert_eq!(owned, 3);
+        assert_eq!(owned, 4);
     }
 }
