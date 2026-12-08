@@ -53,6 +53,8 @@ fn candidate(source: &str, key: &str, summary: &str) -> Candidate {
         priority_reasons: json!(["due soon"]),
         target_at: None,
         expires_at: None,
+        occurred_at: None,
+        metadata: json!({}),
     }
 }
 
@@ -446,8 +448,17 @@ fn cards_and_feedback_follow_the_rules_privately() {
     );
     println!("signal changed only the signals table");
 
-    // A refresh queues a job that carries ids and a hashed key, never private text.
-    sql(include_str!("../../tasks/sql/0001_spike_job_queue.sql"));
+    // A refresh hands each scan to the job queue sink once, with the owner and the source only.
+    struct Recorder(std::sync::Mutex<Vec<(Uuid, String, String)>>);
+    #[async_trait::async_trait]
+    impl proactive_cards::ScanSink for Recorder {
+        async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String> {
+            assert!(key.starts_with("manual-refresh:"), "{key}");
+            self.0.lock().unwrap().push((actor, source.into(), reason.into()));
+            Ok(true)
+        }
+    }
+    let sink = Recorder(Default::default());
     set_pref(
         owner,
         "proactive.monitoring.v1",
@@ -455,18 +466,15 @@ fn cards_and_feedback_follow_the_rules_privately() {
     );
     let (status, queued) = call!(rt, database, owner, |cx| proactive_cards::refresh(
         cx,
-        &["tasks".to_string()]
+        &["tasks".to_string()],
+        &sink
     ));
     assert_eq!((status, queued["enqueued"].clone()), (202, json!(1)));
-    let (_, queued) = call!(rt, database, owner, |cx| proactive_cards::refresh(cx, &[]));
+    let (_, queued) = call!(rt, database, owner, |cx| proactive_cards::refresh(cx, &[], &sink));
     assert_eq!(queued["enqueued"], json!(0));
-    let payload: Value = rt
-        .block_on(bootstrap.query_one("SELECT data FROM spike_jobs.jobs WHERE queue='proactive-scan-source' ORDER BY created_at DESC LIMIT 1", &[]))
-        .map(|r| r.get(0))
-        .unwrap();
-    assert!(
-        !payload.to_string().contains("manual-refresh:"),
-        "the idempotency key must be stored hashed: {payload}"
+    assert_eq!(
+        *sink.0.lock().unwrap(),
+        vec![(owner, "tasks".to_string(), "manual-refresh".to_string())]
     );
 
     // Private text sits only in the two owning tables.

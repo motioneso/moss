@@ -7,7 +7,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   writeFileSync
 } from "node:fs";
 import { join } from "node:path";
@@ -348,7 +347,7 @@ try {
     console.log(
       `PASS ${role} ${width}: shell navigation, filters/no-results, own switch reload, screenshot paging, settings cog, overflow`
     );
-    // Slow the real transport, then remove real source configuration for the error path.
+    // Slow the real transport, then corrupt real source configuration for the error path.
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.emulateNetworkConditions", {
@@ -369,7 +368,8 @@ try {
       uploadThroughput: -1
     });
     const config = join(instance, "registry.json");
-    renameSync(config, config + ".held");
+    const held = readFileSync(config);
+    writeFileSync(config, "not json");
     try {
       await page.goto(`${origin}/settings/modules`);
       await expect(
@@ -382,7 +382,7 @@ try {
       ).toBeVisible();
       await page.screenshot({ path: join(out, `${role}-${width}-error.png`), fullPage: true });
     } finally {
-      renameSync(config + ".held", config);
+      writeFileSync(config, held);
     }
     await cdp.send("Network.emulateNetworkConditions", {
       offline: true,

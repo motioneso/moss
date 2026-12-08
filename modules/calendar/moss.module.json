@@ -32,8 +32,8 @@
     },
     {
       "port": "jobs",
-      "operations": ["enqueue"],
-      "resources": ["calendar-cache-evict-event"]
+      "operations": ["enqueue", "enqueue-options"],
+      "resources": ["calendar-cache-evict-event", "calendar-day-plan-apply"]
     },
     {
       "port": "kv",
@@ -211,6 +211,7 @@
     "createPlan": "1.0.0",
     "saveDraft": "1.0.0",
     "reserveAutoPlan": "1.0.0",
+    "dispatchDayPlanApply": "1.0.0",
     "findUnfinishedBatch": "1.0.0",
     "getSourceSwitches": "1.0.0",
     "setSourceSwitches": "1.0.0",
@@ -350,6 +351,11 @@
     {
       "id": "calendar.cache_eviction",
       "description": "A background job removes one cached calendar event for the account that queued it. An event the account cannot see is left untouched and reported as not removed, so one account can never remove or detect another account's event.",
+      "errors": []
+    },
+    {
+      "id": "calendar.day_plan_apply_job",
+      "description": "After a scheduled briefing reserves automatic time blocks, a background job writes them to the calendar for the account that owns the plan. It writes only when calendar writeback is set to auto, so a plan the person has not allowed to write on its own is denied and nothing reaches the calendar. A denied plan finishes with its reason saved on each block, and a temporary failure is tried again. One account's plan never writes to another account's calendar.",
       "errors": []
     },
     {
@@ -716,8 +722,26 @@
       "target-item-id": {
         "kind": "id"
       }
+    },
+    "calendar-day-plan-apply": {
+      "plan-id": {
+        "kind": "id"
+      },
+      "operation-id": {
+        "kind": "id"
+      },
+      "briefing-run-id": {
+        "kind": "id"
+      }
     }
   },
+  "jobRetries": {
+    "calendar-day-plan-apply": 3
+  },
+  "jobRetryDelays": {
+    "calendar-day-plan-apply": 30
+  },
+  "jobFixedRetryDelays": ["calendar-day-plan-apply"],
   "screens": {
     "/calendar": "ui/index.html",
     "/settings/calendar": "ui/settings.html",
@@ -736,7 +760,7 @@
       "id": "calendar.automation",
       "label": "Calendar",
       "path": "/settings/calendar",
-      "description": "Saved account lookahead, prep-task and time-block choices. Time-block mode also saves the matching writeback permission. Auto grants standing permission also honored by the existing app; Rust action execution remains open. Briefings can also change the Include in briefings and Use for planning switches, and only for your own account.",
+      "description": "Saved account lookahead, prep-task and time-block choices. Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Include in briefings and Use for planning switches, and only for your own account.",
       "scope": "user"
     }
   ],
@@ -747,5 +771,9 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "calendar-cache-evict-event": 300,
+    "calendar-day-plan-apply": 600
   }
 }

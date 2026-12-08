@@ -391,5 +391,8 @@
         "kind": "id"
       }
     }
+  },
+  "jobRetentions": {
+    "wellness-export": 300
   }
 }
