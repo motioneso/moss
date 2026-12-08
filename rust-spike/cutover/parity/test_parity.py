@@ -472,7 +472,7 @@ class ClockRowTests(unittest.TestCase):
 
     def test_every_row_that_cannot_run_says_why(self):
         for rid in ('job:people:sync-person-memory', 'job:notes:notes.sync', 'job:connectors:calendar-monitor',
-                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event', 'job:calendar:calendar-day-plan-apply',
+                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event',
                     'job:meetings:meetings.recording-notice', 'job:wellness:wellness-medication-reminder'):
             status, why = core.JOB_ROWS[rid](FakeJobClient(), {})
             self.assertEqual(status, core.INCOMPLETE, rid)
@@ -557,7 +557,7 @@ class StandInRows(unittest.TestCase):
 
     def test_every_row_has_a_check_and_the_plaid_rows_fail_without_a_bank(self):
         import job_rows_standins as si
-        self.assertEqual(len(si.STANDIN_ROWS), 11)
+        self.assertEqual(len(si.STANDIN_ROWS), 12)
         self.assertTrue(all(callable(f) for f in si.STANDIN_ROWS.values()))
 
         class Empty:
