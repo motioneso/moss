@@ -496,8 +496,26 @@ pub async fn start(
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
     let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, reads };
+    let producer = Arc::new(producer);
+    // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
+    let _ = jobs.save_sweep_schedule_at_start(&producer).await;
     tokio::spawn(work(worker, Arc::new(jobs), stop));
-    Ok(Arc::new(producer))
+    Ok(producer)
+}
+
+impl HostJobs {
+    /// Saves the heartbeat sweep under the instance owner, found through the worker-readable
+    /// owner function. A fresh install has no owner yet, so the sign-in path saves it then.
+    pub async fn save_sweep_schedule_at_start(&self, producer: &Queue) -> Result<(), Error> {
+        let cx = self.open_cx(Uuid::new_v4()).await?;
+        let owners = cx.db().query("SELECT id FROM app.upgrade_notify_owner_ids()", &[]).await;
+        cx.commit().await.ok();
+        let owner = owners.ok().and_then(|rows| rows.first().map(|r| r.get::<_, Uuid>(0)));
+        match owner {
+            Some(owner) => ensure_heartbeat_sweep_schedule(producer, owner).await,
+            None => Ok(()),
+        }
+    }
 }
 
 /// Saves the install-wide heartbeat sweep for the instance owner. Safe to repeat.

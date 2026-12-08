@@ -524,7 +524,47 @@ def job_chat_heartbeat_sweep(client, ctx):
         counts.append(len([i for i in rows if i not in seen]))
     # The isolation probe after this row expects every queued job to belong to the owner.
     ctx['sql'](f"DELETE FROM moss_queue.jobs WHERE actor_user_id = {_q(other)} RETURNING 1")
-    return judge_run(run, counts == [1, 1], f'two sweeps queued {counts} beats for the two owners; wanted one each')
+    verdict = judge_run(run, counts == [1, 1], f'two sweeps queued {counts} beats for the two owners; wanted one each')
+    if verdict[0] != PASS:
+        return verdict
+    return _sweep_after_restart(ctx, owner)
+
+
+def _restart_server():
+    """Restarts the Moss service on the guest, as a reboot would, and waits for it to answer."""
+    import os
+    from guest_setup_writes import FOLDER, client as make_client
+    env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+    units = [u for u in (HOME / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
+    assert len(units) == 1, f'expected one Moss service unit, found {units}'
+    subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
+    make_client().wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=240)
+
+
+def _sweep_after_restart(ctx, owner):
+    """The saved sweep schedule is removed, the server restarts, and nobody signs in. The server must save the
+    schedule again itself, and when it is due the sweep must run."""
+    sched = "FROM moss_queue.schedules WHERE queue = 'chat.heartbeat-sweep'"
+    done = "SELECT count(*) FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-sweep' AND state = 'completed'"
+    ctx['sql'](f"DELETE {sched} RETURNING 1")
+    try:
+        _restart_server()
+        if ctx.get('negative') == 'no-start-schedule':
+            ctx['sql'](f"DELETE {sched} RETURNING 1")
+        saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
+        if saved != 1:
+            return FAIL, f'after a restart with nobody signed in, {saved} sweep schedules were saved; wanted 1'
+        before = int(ctx['sql'](done)[0])
+        ctx['sql'](f"UPDATE moss_queue.schedules SET next_at = now() WHERE queue = 'chat.heartbeat-sweep' RETURNING 1")
+        end = time.monotonic() + 120
+        while int(ctx['sql'](done)[0]) <= before:
+            if time.monotonic() > end:
+                return FAIL, 'the saved sweep schedule came due after the restart but no sweep ran'
+            time.sleep(3)
+        return PASS, ''
+    finally:
+        # Later rows expect only their own queued jobs, so the schedule does not stay armed.
+        ctx['sql'](f"DELETE {sched} RETURNING 1")
 
 
 def job_notes_sync(client, ctx):

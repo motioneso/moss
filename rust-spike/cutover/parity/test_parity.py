@@ -40,7 +40,7 @@ class Checklist(unittest.TestCase):
         import job_rows
         import phase8_jobs_linux as run
         self.assertIn('job:goals:goals-memory-sync', core.JOB_ROWS)
-        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'heartbeat-unguarded'})
+        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'heartbeat-unguarded', 'no-start-schedule'})
         self.assertTrue(set(run.ROW_CONTROLS.values()) <= set(core.JOB_ROWS))
         self.assertFalse(set(run.ROW_CONTROLS) & set(run.CONTROLS))
 

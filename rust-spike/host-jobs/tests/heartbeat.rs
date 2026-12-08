@@ -267,3 +267,29 @@ async fn two_sweeps_queue_one_beat_per_owner() {
     let _ = &f.producer;
     clear_queue(&f.root).await;
 }
+
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn the_sweep_schedule_is_saved_at_start_with_nobody_signed_in() {
+    let f = fixture().await;
+    // Shares the single bootstrap owner with the upgrade proofs, so one test at a time holds it.
+    f.root.batch_execute("SELECT pg_advisory_lock(246249)").await.unwrap();
+    f.root.batch_execute("UPDATE app.users SET is_bootstrap_owner=false WHERE is_bootstrap_owner").await.unwrap();
+    f.root.batch_execute("DELETE FROM moss_queue.schedules WHERE queue='chat.heartbeat-sweep'").await.unwrap();
+    // No owner yet, as on a fresh install: nothing is saved and nothing fails.
+    f.jobs.save_sweep_schedule_at_start(&f.producer).await.unwrap();
+    let none: i64 = f.root.query_one("SELECT count(*) FROM moss_queue.schedules WHERE queue='chat.heartbeat-sweep'", &[]).await.unwrap().get(0);
+    assert_eq!(none, 0);
+    let owner = user(&f.root).await;
+    f.root.execute("UPDATE app.users SET is_bootstrap_owner=true WHERE id=$1", &[&owner]).await.unwrap();
+    // Twice, as on two restarts: one schedule, under the owner, on the five-minute cron.
+    f.jobs.save_sweep_schedule_at_start(&f.producer).await.unwrap();
+    f.jobs.save_sweep_schedule_at_start(&f.producer).await.unwrap();
+    let rows = f.root.query("SELECT actor_user_id, cron, timezone FROM moss_queue.schedules WHERE queue='chat.heartbeat-sweep'", &[]).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get::<_, Uuid>(0), owner);
+    assert_eq!(rows[0].get::<_, String>(1), "*/5 * * * *");
+    assert_eq!(rows[0].get::<_, String>(2), "UTC");
+    f.root.batch_execute("DELETE FROM moss_queue.schedules WHERE queue='chat.heartbeat-sweep'; UPDATE app.users SET is_bootstrap_owner=false WHERE is_bootstrap_owner").await.unwrap();
+    f.root.batch_execute("SELECT pg_advisory_unlock(246249)").await.unwrap();
+}
