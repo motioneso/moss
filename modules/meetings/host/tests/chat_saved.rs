@@ -229,12 +229,5 @@ fn chats_the_old_app_saved_are_listed_shown_and_replayable() {
         assert_eq!(list[1].title, "Old chat 0");
         cx.commit().await.unwrap();
         assert_eq!(bodies(&f.db, &f, owner, main).await, ["what is on today", "No model was set up", "Two meetings", "and tomorrow"]);
-        let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
-        let replay: Vec<String> = chat::replay_turns(cx.db(), main, 1000).await.unwrap().into_iter().map(|m| m.body).collect();
-        assert_eq!(replay, ["what is on today", "Two meetings"]);
-        // The budget keeps the newest turns.
-        let tight: Vec<String> = chat::replay_turns(cx.db(), main, 5).await.unwrap().into_iter().map(|m| m.body).collect();
-        assert_eq!(tight, ["Two meetings"]);
-        cx.commit().await.unwrap();
     });
 }

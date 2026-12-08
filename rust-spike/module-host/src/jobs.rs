@@ -64,7 +64,7 @@ pub fn specs(manifest: &Manifest) -> Vec<QueueSpec> {
                 }),
                 retry_limit: manifest.job_retries.get(name).copied().unwrap_or(3),
                 retry_delay_seconds: manifest.job_retry_delays.get(name).copied().unwrap_or(10),
-                retry_backoff: true,
+                retry_backoff: !manifest.job_fixed_retry_delays.contains(name),
                 lease_seconds: 60,
             }
         })

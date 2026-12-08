@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::chat_approvals::{self, Book, Record};
-use crate::chat_saved::{ChatStore, Outcome, Replay};
+use crate::chat_saved::{ChatStore, Outcome, Replay, VoiceBegin};
 #[cfg(test)]
 use crate::chat_saved::Memory;
 use moss_shell_contract::stub::StubShellData;
@@ -49,6 +49,22 @@ impl Default for Limits {
     }
 }
 
+/// How a turn begins. A voice request is claimed and saved on its reserved ids.
+enum Begin<'a> {
+    Drawer,
+    Voice(&'a moss_chat_store::voice::Request, uuid::Uuid),
+}
+
+/// How a start went. The drawer only ever sees `Started`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Start {
+    Started,
+    /// A turn is running, or Main is not the conversation shown.
+    Deferred,
+    /// A voice request that was no longer waiting.
+    Unclaimed,
+}
+
 struct OpenTurn {
     /// The saved conversation this turn belongs to.
     thread: uuid::Uuid,
@@ -71,9 +87,28 @@ struct State {
     agent_turns: usize,
     book: Book,
     completed: Vec<moss_shell_contract::CompletedWrite>,
+    /// Voice requests that found a turn running. They are offered again when it ends.
+    waiting: std::collections::HashSet<uuid::Uuid>,
+    wake: Option<Arc<dyn Fn(uuid::Uuid) + Send + Sync>>,
+}
+
+/// What one finished agent turn reported, beyond its reply text.
+#[derive(Default)]
+struct TurnReport {
+    usage: Option<(Option<u64>, Option<u64>)>,
+    model: Option<String>,
+    tools: Vec<String>,
+    started: Option<Instant>,
+}
+
+/// Where a saved turn's activity row goes, and the runtime that writes it.
+struct ActivitySink {
+    writer: Arc<dyn moss_module_host::ai::EmbeddingActivity>,
+    runtime: tokio::runtime::Handle,
 }
 
 struct Inner {
+    activity: Option<ActivitySink>,
     root: PathBuf,
     account: String,
     tools: crate::chat_tools::Source,
@@ -103,6 +138,14 @@ impl RunnerShellData {
         Self::with_store(root, account, tools, limits, Arc::new(Memory::default()))
     }
 
+    /// Writes one activity row per saved agent turn. Needs a running runtime to write on.
+    pub fn with_activity(mut self, writer: Arc<dyn moss_module_host::ai::EmbeddingActivity>) -> Self {
+        if let (Ok(runtime), Some(inner)) = (tokio::runtime::Handle::try_current(), Arc::get_mut(&mut self.inner)) {
+            inner.activity = Some(ActivitySink { writer, runtime });
+        }
+        self
+    }
+
     /// Saves and reads the conversation through `store`.
     pub fn with_store(
         root: PathBuf,
@@ -114,6 +157,7 @@ impl RunnerShellData {
         Self {
             sample: StubShellData::default(),
             inner: Arc::new(Inner {
+                activity: None,
                 root,
                 account,
                 tools,
@@ -186,8 +230,20 @@ impl Inner {
         Ok(self.thread())
     }
 
+    /// True when the runner's secret is readable and its socket accepts a connection.
     #[cfg(unix)]
-    fn run_turn(&self, message: &SendMessage, turn_id: &str) -> Result<String, String> {
+    fn runner_ready(&self) -> bool {
+        std::fs::read_to_string(self.root.join("runner.secret")).is_ok()
+            && std::os::unix::net::UnixStream::connect(self.root.join("runner.sock")).is_ok()
+    }
+
+    #[cfg(not(unix))]
+    fn runner_ready(&self) -> bool {
+        false
+    }
+
+    #[cfg(unix)]
+    fn run_turn(&self, message: &SendMessage, turn_id: &str, report: &mut TurnReport) -> Result<String, String> {
         let secret = std::fs::read_to_string(self.root.join("runner.secret"))
             .map_err(|e| format!("cannot read the runner secret: {e}"))?;
         let stream = std::os::unix::net::UnixStream::connect(self.root.join("runner.sock"))
@@ -301,6 +357,15 @@ impl Inner {
                     }
                 }
                 Some("done") => {
+                    let u = &m["usage"];
+                    if u.is_object() {
+                        report.usage = Some((u["inputTokens"].as_u64(), u["outputTokens"].as_u64()));
+                    }
+                    report.model = m["model"].as_str().map(str::to_owned);
+                    report.tools = m["tools_used"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect())
+                        .unwrap_or_default();
                     break Ok(m["text"].as_str().unwrap_or_default().to_string());
                 }
                 Some("error") => {
@@ -318,7 +383,7 @@ impl Inner {
     }
 
     #[cfg(not(unix))]
-    fn run_turn(&self, _: &SendMessage, _: &str) -> Result<String, String> {
+    fn run_turn(&self, _: &SendMessage, _: &str, _: &mut TurnReport) -> Result<String, String> {
         Err("the runner is not built for this system yet".into())
     }
 
@@ -401,7 +466,41 @@ impl Inner {
         Ok(())
     }
 
-    fn finish_turn(&self, turn_id: &str, result: Result<String, String>) {
+    /// One answer row for a saved turn: model, counts, tool count and an owner-only detail of
+    /// the person's question and the tool names used. The reply text never goes in.
+    fn record_activity(&self, turn_id: &str, quote: &str, report: &TurnReport) {
+        let (Some(sink), Ok(actor)) = (&self.activity, uuid::Uuid::parse_str(&self.account)) else {
+            return;
+        };
+        let counts = moss_platform_routing::Usage {
+            input_tokens: report.usage.and_then(|u| u.0).and_then(|n| u32::try_from(n).ok()),
+            output_tokens: report.usage.and_then(|u| u.1).and_then(|n| u32::try_from(n).ok()),
+        };
+        let (input_tokens, output_tokens) = moss_module_host::ai::usage_columns(Some(counts));
+        let duration = report.started.map(|t| t.elapsed());
+        let model = report.model.clone().unwrap_or_else(|| "agent".into());
+        let mut steps: Vec<Value> = report.tools.iter().take(19).map(|t| json!({"title": t, "result": "Used."})).collect();
+        steps.push(json!({"title": "Answer", "result": format!("Answered. \u{b7} {model}")}));
+        let call = moss_module_host::ai::EmbeddingCall {
+            actor,
+            model,
+            action: "chat",
+            outcome: "ok",
+            result: "completed".into(),
+            kind: "chat",
+            action_code: Some("chat.answer"),
+            duration_ms: duration.and_then(|d| i32::try_from(d.as_millis()).ok()),
+            input_tokens,
+            output_tokens,
+            turn_id: Some(turn_id.to_owned()),
+            tools: i32::try_from(report.tools.len()).ok(),
+            detail: Some(moss_module_host::ai::ActivityDetail { quote: Some(quote.to_owned()), steps: Value::Array(steps) }),
+            ..Default::default()
+        };
+        sink.runtime.block_on(sink.writer.record(call));
+    }
+
+    fn finish_turn(&self, turn_id: &str, result: Result<String, String>, quote: &str, report: TurnReport) {
         let thread = self
             .state
             .lock()
@@ -416,8 +515,13 @@ impl Inner {
                 Ok(reply) => Outcome::Reply(reply),
                 Err(why) => Outcome::Failed(why),
             };
-            if let Err(e) = self.store.finish_turn(thread, turn_id, outcome) {
-                eprintln!("moss-server: could not save the reply: {e}");
+            match self.store.finish_turn(thread, turn_id, outcome) {
+                Ok(_) => {
+                    if result.is_ok() {
+                        self.record_activity(turn_id, quote, &report);
+                    }
+                }
+                Err(e) => eprintln!("moss-server: could not save the reply: {e}"),
             }
         }
         let mut st = self.state.lock().expect("chat lock");
@@ -429,50 +533,55 @@ impl Inner {
         // No approval outlives its turn.
         st.book.void_turn(turn_id);
         st.turn = None;
-    }
-}
-
-impl RunnerShellData {
-    /// Changes the conversation the drawer shows. Never while a turn is running, because the
-    /// turn's reply belongs to the conversation it started in.
-    fn switch(
-        &self,
-        change: impl FnOnce(&dyn ChatStore) -> Result<Option<crate::chat_saved::View>, String>,
-    ) -> Result<ChatThread, ChatError> {
-        if self.inner.state.lock().expect("chat lock").turn.is_some() {
-            return Err(ChatError::Busy);
-        }
-        match change(&*self.inner.store) {
-            Ok(Some(_)) => Ok(self.inner.thread()),
-            Ok(None) => Err(ChatError::NotFound),
-            Err(e) => {
-                eprintln!("moss-server: could not change conversation: {e}");
-                Err(ChatError::Unavailable)
+        let waiting: Vec<uuid::Uuid> = st.waiting.drain().collect();
+        let wake = st.wake.clone();
+        drop(st);
+        // The chat is free, so each waiting voice request is offered again now.
+        if let Some(wake) = wake {
+            for request in waiting {
+                wake(request);
             }
         }
     }
 }
 
-impl ShellData for RunnerShellData {
-    fn shell(&self) -> ShellView {
-        self.sample.shell()
+impl RunnerShellData {
+    /// Sets what runs for each waiting voice request when the running turn ends.
+    pub fn set_wake(&self, wake: Arc<dyn Fn(uuid::Uuid) + Send + Sync>) {
+        self.inner.state.lock().expect("chat lock").wake = Some(wake);
     }
 
-    fn today(&self) -> TodayView {
-        self.sample.today()
+    /// Starts a Main turn for a stored voice request, the way the drawer starts one. Returns once
+    /// the turn is running. The turn saves its reply, queues the follow-up jobs and settles the
+    /// request on its own thread, exactly as a drawer turn does.
+    pub fn voice_load(&self, id: uuid::Uuid) -> Result<Option<moss_chat_store::voice::Request>, String> {
+        self.inner.store.voice_load(id)
     }
 
-    fn chat_thread(&self) -> ChatThread {
-        self.inner.thread()
+    pub fn voice_settle(&self, id: uuid::Uuid, how: moss_host_jobs::voice_request::Settle) -> Result<(), String> {
+        self.inner.store.voice_settle(id, how)
     }
 
-    fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
-        let turn_id = uuid::Uuid::new_v4().to_string();
+    pub fn start_voice_turn(&self, request: &moss_chat_store::voice::Request, boot: uuid::Uuid) -> Result<Start, String> {
+        let message = SendMessage { text: request.transcript.clone(), fresh_conversation: false };
+        self.start_turn(&message, request.turn_id.to_string(), Begin::Voice(request, boot)).map_err(|e| format!("{e:?}"))
+    }
+
+    /// Starts a turn on a background thread, as the drawer does. A voice request takes the same
+    /// path: it waits behind a running turn, replays the saved conversation to a fresh agent and
+    /// saves and queues its follow-ups through the same store.
+    fn start_turn(&self, message: &SendMessage, turn_id: String, begin: Begin<'_>) -> Result<Start, ChatError> {
         let mut message = message.clone();
         {
             let mut st = self.inner.state.lock().expect("chat lock");
             if st.turn.is_some() {
-                return Err(ChatError::Busy);
+                return match begin {
+                    Begin::Drawer => Err(ChatError::Busy),
+                    Begin::Voice(request, _) => {
+                        st.waiting.insert(request.id);
+                        Ok(Start::Deferred)
+                    }
+                };
             }
             if message.fresh_conversation {
                 st.book.clear();
@@ -548,7 +657,34 @@ impl ShellData for RunnerShellData {
                 }
             }
         }
-        let thread = match self.inner.store.begin_turn(&question, &turn_id) {
+        if let Begin::Voice(request, _) = begin {
+            // Main must be what the drawer shows. Anything else leaves the request waiting.
+            if thread != request.thread {
+                release(false);
+                return Ok(Start::Deferred);
+            }
+        }
+        if matches!(begin, Begin::Voice(..)) && !self.inner.runner_ready() {
+            // A runner that is down leaves the request queued, so the job offers it again.
+            release(false);
+            return Err(ChatError::Unavailable);
+        }
+        let begun = match begin {
+            Begin::Drawer => self.inner.store.begin_turn(&question, &turn_id),
+            Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
+                Ok(VoiceBegin::Started(thread)) => Ok(thread),
+                Ok(VoiceBegin::Unclaimed) => {
+                    release(false);
+                    return Ok(Start::Unclaimed);
+                }
+                Ok(VoiceBegin::Deferred) => {
+                    release(false);
+                    return Ok(Start::Deferred);
+                }
+                Err(e) => Err(e),
+            },
+        };
+        let thread = match begun {
             Ok(thread) => thread,
             Err(e) => {
                 eprintln!("moss-server: could not save the message: {e}");
@@ -571,10 +707,51 @@ impl ShellData for RunnerShellData {
             }
         }
         let inner = self.inner.clone();
+        let quote = question.clone();
         std::thread::spawn(move || {
-            let result = inner.run_turn(&message, &turn_id);
-            inner.finish_turn(&turn_id, result);
+            let mut report = TurnReport { started: Some(Instant::now()), ..Default::default() };
+            let result = inner.run_turn(&message, &turn_id, &mut report);
+            inner.finish_turn(&turn_id, result, &quote, report);
         });
+        Ok(Start::Started)
+    }
+
+    /// Changes the conversation the drawer shows. Never while a turn is running, because the
+    /// turn's reply belongs to the conversation it started in.
+    fn switch(
+        &self,
+        change: impl FnOnce(&dyn ChatStore) -> Result<Option<crate::chat_saved::View>, String>,
+    ) -> Result<ChatThread, ChatError> {
+        if self.inner.state.lock().expect("chat lock").turn.is_some() {
+            return Err(ChatError::Busy);
+        }
+        match change(&*self.inner.store) {
+            Ok(Some(_)) => Ok(self.inner.thread()),
+            Ok(None) => Err(ChatError::NotFound),
+            Err(e) => {
+                eprintln!("moss-server: could not change conversation: {e}");
+                Err(ChatError::Unavailable)
+            }
+        }
+    }
+}
+
+impl ShellData for RunnerShellData {
+    fn shell(&self) -> ShellView {
+        self.sample.shell()
+    }
+
+    fn today(&self) -> TodayView {
+        self.sample.today()
+    }
+
+    fn chat_thread(&self) -> ChatThread {
+        self.inner.thread()
+    }
+
+    fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        self.start_turn(message, turn_id, Begin::Drawer)?;
         Ok(self.inner.thread())
     }
 

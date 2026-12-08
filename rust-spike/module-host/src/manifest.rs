@@ -100,6 +100,9 @@ pub struct Manifest {
     /// attempt rolls back its own writes, so the module records the failure there.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub job_failure_notices: BTreeSet<String>,
+    /// Jobs that wait the same time before every retry; other jobs double the wait each time.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub job_fixed_retry_delays: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub policy_routes: BTreeMap<String, crate::account_contracts::PolicyRoute>,
 }
@@ -351,6 +354,12 @@ impl Manifest {
                 self.jobs.contains_key(job)
                     && (1..=MAX_JOB_RETRY_DELAY_SECONDS).contains(seconds),
                 "The module sets an unsupported retry wait"
+            );
+        }
+        for job in &self.job_fixed_retry_delays {
+            ensure!(
+                self.jobs.contains_key(job),
+                "The module asks for a fixed retry wait on an undeclared job"
             );
         }
         for job in &self.job_failure_notices {

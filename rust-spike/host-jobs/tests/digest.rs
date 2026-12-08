@@ -92,7 +92,7 @@ async fn the_digest_sends_one_mail_with_only_the_owners_new_notifications() {
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
     let fake = Arc::new(Fake { calls: Mutex::new(Vec::new()), answer: Mutex::new(0) });
     let port: Arc<dyn DigestPort> = fake.clone();
-    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, reads: None, digest: Some(port) };
+    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: Some(port) };
     let run = |owner: Uuid| {
         let (producer, queue, jobs) = (&producer, &queue, &jobs);
         async move {
@@ -177,7 +177,7 @@ async fn control_without_row_rules_the_second_account_leaks() {
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
     let fake = Arc::new(Fake { calls: Mutex::new(Vec::new()), answer: Mutex::new(0) });
     let port: Arc<dyn DigestPort> = fake.clone();
-    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, reads: None, digest: Some(port) };
+    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: Some(port) };
     enqueue_digest(&producer, a).await.unwrap();
     for _ in 0..4 {
         queue.run_one(&jobs).await.unwrap();

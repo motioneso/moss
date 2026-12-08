@@ -40,7 +40,7 @@ async fn fixture() -> Fixture {
     let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap();
     let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap();
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
-    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, reads: None, digest: None }, owner }
+    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: None }, owner }
 }
 
 impl Fixture {
@@ -176,7 +176,7 @@ async fn schedules_are_saved_once_and_fire_when_due() {
     let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap();
     let vaults_dir = std::env::temp_dir().join(format!("js484-sched-{}", Uuid::new_v4()));
     let export = Some(moss_host_jobs::export::ExportEnv { auth, vaults_dir });
-    let jobs = Arc::new(HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None, export, model: None, release: None, proactive: Default::default(), archive: None, reads: None, digest: None });
+    let jobs = Arc::new(HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None, export, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: None });
     let handle = tokio::spawn(work(worker, jobs, stop.clone()));
     let mut done = 0;
     for _ in 0..40 {

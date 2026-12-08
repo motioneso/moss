@@ -63,6 +63,18 @@
       "e8": null,
       "note": null
     },
+    "calendar:calendar-day-plan-apply": {
+      "scope": "manifest",
+      "disposition": "ported",
+      "rust": ["calendar:calendar-day-plan-apply"],
+      "trigger": "event: a briefing reserves an automatic day plan and queues the apply job",
+      "plant": "one reserved day plan with one event, writeback set to trusted_auto",
+      "result": "the event exists at the calendar service; an unapproved plan writes nothing",
+      "fixture": "standin",
+      "buildPart": "6u03",
+      "e8": null,
+      "note": "Queued by calendar through the briefing run; the reservation is committed by calendar before dispatch. Retry limit 3 and a fixed 30 s wait match the old queue, and each dispatch queues its own job as the old app did. The Rust queue keeps finished jobs; the old app deleted them after 600 s, which changes housekeeping only. The executor is found by operation id alone, equivalent to the old batch-key plus operation-id lookup."
+    },
     "commitments:commitments-email-judgement": {
       "scope": "manifest",
       "disposition": "ported",
@@ -557,18 +569,6 @@
       "e8": null,
       "note": null
     },
-    "calendar.day-plan-apply": {
-      "scope": "host",
-      "disposition": "missing",
-      "rust": [],
-      "trigger": "route: apply a saved day plan",
-      "plant": "one saved day plan with one event",
-      "result": "the event exists at the calendar service",
-      "fixture": "standin",
-      "buildPart": "6u03",
-      "e8": null,
-      "note": null
-    },
     "chat.archive-day": {
       "scope": "host",
       "disposition": "missing",
@@ -724,15 +724,16 @@
     },
     "chat.voice-request": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs voice_request (chat.voice-request)"],
+      "rustQueue": "chat.voice-request",
       "trigger": "route: a voice request is submitted",
       "plant": "one voice request",
       "result": "a reply row from the model",
       "fixture": "model",
-      "buildPart": "6u16",
+      "buildPart": null,
       "e8": null,
-      "note": "The old job hands the transcript to the live chat session manager. Rust has no chat turn runner yet, so there is nothing for the job to call."
+      "note": "Proven by the host-jobs database gate (tests/voice.rs) and the shell live proof (chat-voice-live.sh) with a stand-in agent behind the real runner. The packaged release server ships no chat runner or model, so no fresh-VM row exists yet."
     },
     "diagnostics.log_purge": {
       "scope": "host",
@@ -758,7 +759,7 @@
       "fixture": "none",
       "buildPart": "6u18",
       "e8": "E8-4",
-      "note": "Private notes files are not in the Rust archive yet: vault_files is empty and the manifest says so. The old archive carried them."
+      "note": null
     },
     "export.cleanup": {
       "scope": "host",

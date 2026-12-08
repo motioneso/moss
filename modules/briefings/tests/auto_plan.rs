@@ -58,6 +58,20 @@ fn a_succeeded_run_reserves_blocks_through_calendars_public_api_only() {
     let stored = fake.runs.borrow()[0]["source_metadata"].clone();
     assert_eq!(stored["dayPlanAuto"]["operationId"], "op-1");
     assert_eq!(stored["dayPlanAuto"].as_object().unwrap().len(), 3);
+    let dispatched: Vec<_> = calls.iter().filter(|(_, m, n, _)| m == "calendar" && n == "dispatchDayPlanApply").collect();
+    assert_eq!(dispatched.len(), 1);
+    assert_eq!(dispatched[0].0, A);
+    assert_eq!(dispatched[0].3["operationId"], "op-1");
+    assert_eq!(dispatched[0].3["planId"], "plan-1");
+}
+
+#[test]
+fn a_failed_dispatch_fails_the_job_so_it_retries() {
+    let (fake, id) = setup();
+    fake.answer(A, "calendar", "reserveAutoPlan", Some(reservation()));
+    fake.answer(A, "calendar", "dispatchDayPlanApply", None);
+    let params = json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"});
+    assert!(fake.deliver(&Signals("succeeded"), SCHEDULED, params).is_err());
 }
 
 #[test]
@@ -103,6 +117,8 @@ fn a_repeated_fire_resumes_the_unfinished_batch_and_adds_nothing() {
     assert_eq!(fake.runs.borrow().len(), 1);
     let reserves = fake.api_calls.borrow().iter().filter(|(_, _, n, _)| n == "reserveAutoPlan").count();
     assert_eq!(reserves, 1);
+    let dispatches = fake.api_calls.borrow().iter().filter(|(_, _, n, _)| n == "dispatchDayPlanApply").count();
+    assert_eq!(dispatches, 2, "the resumed batch is queued again; each dispatch queues a job and the batch still applies once");
 }
 
 #[test]

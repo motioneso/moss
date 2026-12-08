@@ -377,12 +377,22 @@ async fn advance(c: &Client, revision: i32, cadence: i16) -> Result<(), Error> {
     Ok(())
 }
 
-async fn finish(c: &Client, id: Uuid, outcome: &str, item_count: i16, message: Option<Uuid>, unavailable: &[&str]) -> Result<(), Error> {
+async fn finish(
+    c: &Client,
+    id: Uuid,
+    outcome: &str,
+    item_count: i16,
+    message: Option<Uuid>,
+    unavailable: &[&str],
+    usage: Option<crate::model_jobs::ModelUsage>,
+) -> Result<(), Error> {
     let unavailable: Vec<String> = unavailable.iter().map(|s| (*s).to_owned()).collect();
+    let (input_tokens, output_tokens) = crate::model_jobs::ModelUsage::columns(usage);
     c.execute(
-        "UPDATE app.heartbeat_occurrences SET outcome = $2, item_count = $3, finished_at = now(), message_id = $4, unavailable_sources = $5
+        "UPDATE app.heartbeat_occurrences SET outcome = $2, item_count = $3, finished_at = now(), message_id = $4, unavailable_sources = $5,
+             input_tokens = $6, output_tokens = $7
          WHERE id = $1 AND owner_user_id = app.current_actor_user_id() AND outcome = 'running'",
-        &[&id, &outcome, &item_count, &message, &unavailable],
+        &[&id, &outcome, &item_count, &message, &unavailable, &input_tokens, &output_tokens],
     )
     .await
     .map_err(db)?;
@@ -591,7 +601,7 @@ impl HostJobs {
         .map_err(db)?;
 
         let (Some(reader), Some(model), Some(_)) = (self.reads.clone(), self.model.clone(), self.queue.as_ref()) else {
-            finish(c, occurrence, "quiet", 0, None, &[]).await?;
+            finish(c, occurrence, "quiet", 0, None, &[], None).await?;
             advance(c, stored.revision, stored.cadence).await?;
             return Ok(BeatResult::Checked);
         };
@@ -616,6 +626,9 @@ impl HostJobs {
         let changed_list: Vec<&str> = changed.iter().copied().collect();
         let candidates = bound_candidates(filter_candidates(candidates, &load_mutes(c).await?, &load_settled(c, &changed_list).await?));
 
+        // Counts from the model call, once one has run.
+        let mut usage: Option<crate::model_jobs::ModelUsage> = None;
+
         // Ends a check that sends nothing.
         macro_rules! quiet {
             () => {{
@@ -623,7 +636,7 @@ impl HostJobs {
                     save_checkpoint(c, read, now).await?;
                 }
                 let outcome = if unavailable.is_empty() { "quiet" } else { "degraded" };
-                finish(c, occurrence, outcome, 0, None, &unavailable).await?;
+                finish(c, occurrence, outcome, 0, None, &unavailable, usage).await?;
                 advance(c, stored.revision, stored.cadence).await?;
                 return Ok(BeatResult::Checked);
             }};
@@ -634,16 +647,20 @@ impl HostJobs {
 
         let locale = OwnerLocale::from_saved(preference(c, "locale").await?.as_ref());
         if !reserve_attempt(c, occurrence, now, &locale.zone).await? {
-            finish(c, occurrence, "held_allowance", 0, None, &unavailable).await?;
+            finish(c, occurrence, "held_allowance", 0, None, &unavailable, None).await?;
             advance(c, stored.revision, stored.cadence).await?;
             return Ok(BeatResult::Checked);
         }
 
         let prompt = build_prompt(&candidates, &local_clock(now, &locale.zone));
-        let answer = tokio::time::timeout(GENERATION_TIMEOUT, model.generate(actor, Ability::JsonEconomy, &prompt, MAX_OUTPUT_TOKENS)).await;
-        let validated = answer.ok().and_then(Result::ok).and_then(|a| parse_model_json(&a)).and_then(|v| validate(&v, &candidates).ok());
+        let answer = tokio::time::timeout(GENERATION_TIMEOUT, model.generate_counted(actor, Ability::JsonEconomy, &prompt, MAX_OUTPUT_TOKENS))
+            .await
+            .ok()
+            .and_then(Result::ok);
+        usage = answer.as_ref().and_then(|a| a.usage);
+        let validated = answer.and_then(|a| parse_model_json(&a.text)).and_then(|v| validate(&v, &candidates).ok());
         let Some(validated) = validated else {
-            finish(c, occurrence, "failed", 0, None, &unavailable).await?;
+            finish(c, occurrence, "failed", 0, None, &unavailable, usage).await?;
             advance(c, stored.revision, stored.cadence).await?;
             return Ok(BeatResult::Checked);
         };
@@ -651,7 +668,7 @@ impl HostJobs {
         // The saved choices and mutes may have changed while the model ran.
         let current = find_settings(c, true).await?;
         if !current.as_ref().is_some_and(|s| s.enabled && s.revision == stored.revision) {
-            finish(c, occurrence, "quiet", 0, None, &[]).await?;
+            finish(c, occurrence, "quiet", 0, None, &[], usage).await?;
             return Ok(BeatResult::Stale);
         }
         let mutes = load_mutes(c).await?;
@@ -670,7 +687,7 @@ impl HostJobs {
         for read in &changed_reads {
             save_checkpoint(c, read, now).await?;
         }
-        finish(c, occurrence, "message", chosen.len() as i16, Some(message), &unavailable).await?;
+        finish(c, occurrence, "message", chosen.len() as i16, Some(message), &unavailable, usage).await?;
         advance(c, stored.revision, stored.cadence).await?;
         *out = Some(Published { occurrence, revision: stored.revision, message });
         Ok(BeatResult::Checked)

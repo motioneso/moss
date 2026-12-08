@@ -10,6 +10,7 @@ const suites = [
   "reading",
   "chat_store",
   "chat_saved",
+  "chat_voice",
   "ring",
   "capture",
   "devices"

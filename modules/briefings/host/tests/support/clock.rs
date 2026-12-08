@@ -54,6 +54,7 @@ pub fn application(
     let local = Arc::new(LocalPorts::new(data)?);
     let sql = Arc::new(DatabasePorts::new(database.clone(), local)?);
     let jobs = Arc::new(JobPorts::new(config.producer, database.clone(), sql)?);
+    let app_jobs = jobs.clone();
     let services = Arc::new(ServicePorts::new(
         data,
         config.cipher,
@@ -87,5 +88,6 @@ pub fn application(
     Ok(Application {
         installer,
         services,
+        jobs: app_jobs,
     })
 }

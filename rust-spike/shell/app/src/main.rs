@@ -72,6 +72,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod chat_archive;
+mod chat_voice;
 mod heartbeat_reads;
 mod digest_mail;
 mod proactive_scan;
@@ -89,26 +90,39 @@ struct Accounts {
     /// True when the server has an instance folder the module installer can work in.
     can_install_modules: bool,
     module_admin: Option<Arc<module_admin::Admin>>,
-    data: Mutex<HashMap<uuid::Uuid, Data>>,
+    data: Mutex<HashMap<uuid::Uuid, (Data, Option<Arc<runner_data::RunnerShellData>>)>>,
 }
 
 impl Accounts {
-    fn for_actor(&self, access: &AccessContext) -> Data {
+    fn account(&self, access: &AccessContext) -> (Data, Option<Arc<runner_data::RunnerShellData>>) {
         self.data
             .lock()
             .expect("account data lock")
             .entry(access.actor_user_id())
             .or_insert_with(|| match &self.runner {
-                Some(root) => Arc::new(runner_data::RunnerShellData::with_store(
-                    root.clone(),
-                    access.actor_user_id().to_string(),
-                    chat_tools::source(self.modules.clone(), access.clone()),
-                    runner_data::Limits::default(),
-                    Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
-                )) as Data,
-                None => Arc::new(StubShellData::default()) as Data,
+                Some(root) => {
+                    let runner = Arc::new(runner_data::RunnerShellData::with_store(
+                        root.clone(),
+                        access.actor_user_id().to_string(),
+                        chat_tools::source(self.modules.clone(), access.clone()),
+                        runner_data::Limits::default(),
+                        Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
+                    ).with_activity(Arc::new(module_embedding::ActivityRows { database: self.platform.app.clone() })));
+                    runner.set_wake(chat_voice::wake_when_free(access.actor_user_id()));
+                    (runner.clone() as Data, Some(runner))
+                }
+                None => (Arc::new(StubShellData::default()) as Data, None),
             })
             .clone()
+    }
+
+    fn for_actor(&self, access: &AccessContext) -> Data {
+        self.account(access).0
+    }
+
+    /// The account's chat runner, the one the drawer uses. None when no runner is connected.
+    fn runner_for(&self, access: &AccessContext) -> Option<Arc<runner_data::RunnerShellData>> {
+        self.account(access).1
     }
 }
 
@@ -758,7 +772,7 @@ fn main() {
             data: Mutex::new(HashMap::new()),
         });
         companion::register_revoker(&data);
-        let private = router(data, args.web.clone());
+        let private = router(data.clone(), args.web.clone());
         let private = match &loader {
             Some(_) => private.merge(modules::routes(modules.clone(), args.web.clone())),
             None => private,
@@ -818,11 +832,13 @@ fn main() {
                 ]
                 .into();
                 let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
+                let _ = chat_voice::RUNTIME.set(tokio::runtime::Handle::current());
+                let voice = Arc::new(chat_voice::RunnerTurns { accounts: data.clone() }) as moss_host_jobs::voice_request::Port;
                 let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
                 let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
                 let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(reads), Some(digest)).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(voice), Some(reads), Some(digest)).await
                 {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),
