@@ -740,19 +740,22 @@ def job_notes_sync(client, ctx):
     owner, other = _owner_id(ctx), core_uuid()
     chunks = (f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND embed_model_name = 'proof-embedding'"
               f" AND text LIKE {_q('%' + marker + '%')}")
-    # Stage one: nothing is set up, so linking queues a sync that has no model to use.
+    # Stage one: nothing is set up, so the tick's sync has no model to use.
     s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
     if s != 200:
         return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
-    end, early = time.monotonic() + 120, {}
+    advance_schedule(ctx, 'notes:notes.sync-tick')
+    end, early = time.monotonic() + 150, {}
     while time.monotonic() < end:
         early = _last_sync(client)
-        if early.get('errors'):
+        if early.get('lastError'):
             break
         time.sleep(3)
     runs = [r for r in job_runs(client, kind)]
+    raw = ctx['sql']("SELECT key || ' = ' || value_json::text FROM app.preferences WHERE key = 'notes-last-sync'")
+    print(f'    notes.sync saved status rows: {raw}')
     print(f'    notes.sync before any model: last sync {json.dumps(early)[:240]}; runs {[(r["state"], r.get("attempts"), r.get("failureCode")) for r in runs][:4]}')
-    if not early.get('errors') or early.get('ingested'):
+    if not early.get('lastError') or early.get('ingested'):
         return FAIL, f'with no model the last-sync status should report an error and nothing ingested, it reads {early}'
     if ctx['sql'](chunks) not in (['0'], []):
         return FAIL, 'a note chunk was stored before any model was set up'
@@ -774,7 +777,7 @@ def job_notes_sync(client, ctx):
     last = _last_sync(client)
     if run is None:
         return FAIL, f'no sync run ended; the owner reads {got}, last sync {last}'
-    ok = got not in ([], ['0']) and theirs in ([], ['0']) and bool(last.get('ingested')) and not last.get('errors')
+    ok = got not in ([], ['0']) and theirs in ([], ['0']) and bool(last.get('ingested')) and not last.get('errors') and not last.get('lastError')
     return judge_run(run, ok, f'the owner reads {got} chunks holding the note, a second account reads {theirs}, last sync {last}; wanted the note indexed for the owner only')
 
 
