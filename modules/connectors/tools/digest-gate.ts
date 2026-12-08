@@ -31,6 +31,9 @@ function cargo(args: string[], extra: Record<string, string> = {}) {
   });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
+// DIGEST_PROFILE=release-proof runs the row on the optimised build with assertions kept on.
+const profile = process.env.DIGEST_PROFILE ?? "dev";
+const serverDir = profile === "dev" ? "debug" : profile;
 cargo([
   "build",
   "--offline",
@@ -38,7 +41,9 @@ cargo([
   "--manifest-path",
   "rust-spike/shell/Cargo.toml",
   "-p",
-  "moss-server"
+  "moss-server",
+  "--profile",
+  profile
 ]);
 cargo([
   "build",
@@ -68,7 +73,7 @@ cargo(
     JS43_WORKER_URL: urls.worker,
     JS43_BOOTSTRAP_URL: urls.bootstrap,
     JS170_AUTH_URL: urls.auth,
-    JS170_SERVER: join(target, "debug/moss-server"),
+    JS170_SERVER: join(target, serverDir, "moss-server"),
     JS170_CERTIFICATE: join(target, "debug/moss-network")
   }
 );

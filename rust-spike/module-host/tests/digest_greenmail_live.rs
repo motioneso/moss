@@ -1,5 +1,5 @@
-//! Live proof for notifications.digest.compose. Real HTTPS moss-server (debug build, because the mail
-//! test setting is refused in a release build) with Email, Connectors, Calendar and Tasks installed,
+//! Live proof for notifications.digest.compose. Real HTTPS moss-server (a debug build, or the optimised release-proof build with assertions on,
+//! because the mail test setting is refused in the shipping release build) with Email, Connectors, Calendar and Tasks installed,
 //! real GreenMail container. The owner signs up as the IMAP account's own address, so the digest lands
 //! in the inbox the Email module reads. No stand-in mail server, no rewritten responses.
 mod common;
@@ -369,25 +369,43 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     note(&other, &tx, "must never reach the owner");
     // The digest is on, set for two minutes from now (UTC). The schedule appears when the owner opens the app.
     let when = chrono::Utc::now() + chrono::Duration::minutes(2);
-    let saved = |enabled: bool, at: &str| json!({"enabled":enabled,"cadence":"daily","scheduleMetadata":{"targetTime":at,"timezone":"UTC"}});
     let at = when.format("%H:%M").to_string();
-    sql(
-        "INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,'notifications:digest',$2::jsonb)",
-        vec![&owner, &saved(true, &at)],
-    );
-    let open_app = || {
-        let r = client.get(format!("{origin}/api/shell")).header("origin", &origin).header("cookie", &cookie).send().unwrap();
-        assert_eq!(r.status().as_u16(), 200);
+    let digest_route = |method: reqwest::Method, body: Option<Value>| {
+        let mut request = client.request(method, format!("{origin}/api/me/notification-digest-preference")).header("origin", &origin).header("cookie", &cookie);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().unwrap();
+        (response.status().as_u16(), response.text().unwrap())
+    };
+    let put_digest = |enabled: bool, cadence: &str, at: &str| {
+        digest_route(reqwest::Method::PUT, Some(json!({"digest":{"enabled":enabled,"cadence":cadence,"scheduleMetadata":{"targetTime":at,"timezone":"UTC"}}})))
     };
     let query = |q: &str| -> Vec<tokio_postgres::Row> { runtime.block_on(db.query(q, &[&owner])).unwrap() };
     let schedules = || query("SELECT cron, timezone FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue='notifications.digest.compose'");
     assert!(schedules().is_empty());
-    open_app();
+    let (status, text) = digest_route(reqwest::Method::GET, None);
+    assert_eq!(status, 200, "{text}");
+    let first_read = json_of(&text);
+    assert_eq!(first_read["digest"]["enabled"], false, "{text}");
+    assert_eq!(first_read["digest"]["available"], true, "mail account and notifying modules exist: {text}");
+    assert_eq!(first_read["digest"]["scheduleMetadata"], json!({"targetTime":"07:00","timezone":"UTC"}), "{text}");
+    println!("PASS the setting reads off, daily 07:00 UTC and available before it is saved");
+    let (status, text) = put_digest(true, "monthly", &at);
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(json_of(&text)["error"], "body/digest/cadence must be equal to one of the allowed values");
+    assert!(schedules().is_empty(), "a refused save changes nothing");
+    println!("PASS a bad save is refused with the old message and changes nothing");
+    let (status, text) = put_digest(true, "daily", &at);
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(json_of(&text)["digest"]["enabled"], true, "{text}");
     let sched = schedules();
-    assert_eq!(sched.len(), 1, "opening the app saves the digest schedule");
+    assert_eq!(sched.len(), 1, "saving the setting saves the digest schedule at once");
     let cron: String = sched[0].get(0);
-    println!("PASS opening the app saved one digest schedule: cron '{cron}' in {}", sched[0].get::<_, String>(1));
+    println!("PASS saving the setting through the route saved one digest schedule at once: cron '{cron}' in {}", sched[0].get::<_, String>(1));
     assert_eq!(cron, format!("{} {} * * *", when.format("%-M"), when.format("%-H")));
+    let (_, text) = digest_route(reqwest::Method::GET, None);
+    assert_eq!(json_of(&text)["digest"]["enabled"], true, "{text}");
 
     let done_jobs = || query("SELECT id FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue='notifications.digest.compose' AND state='completed'").len();
     let wait_jobs = |n: usize| {
@@ -462,13 +480,13 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
 
     // Control: the digest turned off. New notification, run, no mail, schedule removed on next open.
     let off_title = format!("DIGEST-WHILE-OFF-{run}");
-    sql("UPDATE app.preferences SET value_json = $2::jsonb WHERE owner_user_id=$1 AND key='notifications:digest'", vec![&owner, &saved(false, &at)]);
+    let (status, text) = put_digest(false, "daily", &at);
+    assert_eq!(status, 200, "{text}");
     note(&owner, &off_title, "should wait");
     rerun();
     assert!(digests(&off_title).is_empty(), "a digest that is off must not send");
-    open_app();
-    assert!(schedules().is_empty(), "turning the digest off removes the schedule at next open");
-    println!("PASS with the digest off a run sent nothing and the schedule was removed");
+    assert!(schedules().is_empty(), "turning the digest off removes the schedule at once");
+    println!("PASS with the digest off through the route a run sent nothing and the schedule was removed at once");
 
     let passwords = [password];
     for p in passwords {
@@ -477,5 +495,5 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         assert!(jobs.iter().all(|j| !j.contains(p) && !j.contains(&t1)), "job payloads hold no secret or text");
     }
     println!("PASS no mail password in the server log and no notification text in any job payload");
-    println!("NOT PROVEN: a release build (the mail test setting is debug-only), Google sending, a second person's own digest over HTTP, real provider mail servers");
+    println!("NOT PROVEN: the shipping release binary (it refuses the mail test setting by design), Google sending, a second person's own digest over HTTP, real provider mail servers");
 }
