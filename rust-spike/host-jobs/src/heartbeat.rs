@@ -177,12 +177,16 @@ fn plain_number(run: &str) -> String {
 }
 
 fn parse_moment(at: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(at).map(|t| t.with_timezone(&Utc)).ok().or_else(|| {
-        ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M"]
-            .iter()
-            .find_map(|f| chrono::NaiveDateTime::parse_from_str(at, f).ok())
-            .map(|n| n.and_utc())
-    })
+    DateTime::parse_from_rfc3339(at)
+        .map(|t| t.with_timezone(&Utc))
+        .ok()
+        .or_else(|| DateTime::parse_from_str(at, "%Y-%m-%dT%H:%M%:z").map(|t| t.with_timezone(&Utc)).ok())
+        .or_else(|| {
+            ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%MZ"]
+                .iter()
+                .find_map(|f| chrono::NaiveDateTime::parse_from_str(at, f).ok())
+                .map(|n| n.and_utc())
+        })
 }
 
 fn allowed_numbers(c: &Candidate) -> HashSet<String> {
@@ -523,6 +527,18 @@ impl HostJobs {
         let cx = self.open_cx(actor).await?;
         let mut published = None;
         let result = self.beat_inner(cx.db(), actor, occurrence, version, &mut published).await?;
+        if result == BeatResult::Duplicate {
+            // A retry after a crash between commit and queueing must still send the notification.
+            // The notify key is the message id, so queueing it twice is harmless.
+            if let Some(r) = cx
+                .db()
+                .query_opt("SELECT settings_revision, message_id FROM app.heartbeat_occurrences WHERE id = $1 AND outcome = 'message' AND message_id IS NOT NULL", &[&occurrence])
+                .await
+                .map_err(db)?
+            {
+                published = Some(Published { occurrence, revision: r.get(0), message: r.get(1) });
+            }
+        }
         cx.commit().await.map_err(db)?;
         if let (Some(p), Some(queue)) = (published, self.queue.as_ref()) {
             enqueue_notify(queue, actor, p.occurrence, p.revision, p.message).await?;

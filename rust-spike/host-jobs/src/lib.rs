@@ -250,7 +250,7 @@ pub const KINDS: &[Kind] = &[
         lease: 120,
         ..PUSH
     },
-    // One check per owner. The queue refuses a second pending beat, and a failed one retries once.
+    // One check per owner. The sweep skips owners with a pending or running beat, and a failed one retries once.
     Kind {
         queue: heartbeat::HEARTBEAT_BEAT,
         old_queue: "chat.heartbeat-beat",
