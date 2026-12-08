@@ -790,6 +790,31 @@ impl moss_platform_routing::CapabilityTransport for RecordingAi {
         Ok(actor.user_id().to_string())
     }
 }
+struct CountingAi;
+#[async_trait::async_trait]
+impl moss_platform_routing::CapabilityTransport for CountingAi {
+    async fn generate(
+        &self,
+        _: moss_platform_contracts::Actor,
+        _: &moss_platform_routing::Model,
+        _: &[moss_platform_routing::Turn],
+        _: u32,
+    ) -> std::result::Result<String, moss_platform_contracts::Error> {
+        Ok("plain".into())
+    }
+    async fn generate_counted(
+        &self,
+        _: moss_platform_contracts::Actor,
+        _: &moss_platform_routing::Model,
+        _: &[moss_platform_routing::Turn],
+        _: u32,
+    ) -> std::result::Result<moss_platform_routing::Generated, moss_platform_contracts::Error> {
+        Ok(moss_platform_routing::Generated {
+            text: "counted".into(),
+            usage: Some(moss_platform_routing::Usage { input_tokens: Some(12), output_tokens: Some(5) }),
+        })
+    }
+}
 struct NoEmbeddings;
 #[async_trait::async_trait]
 impl moss_module_host::ai::EmbeddingStore for NoEmbeddings {
@@ -835,6 +860,9 @@ fn wasm_ai_uses_phase2b_router_and_host_actor_model_selection() {
             actor.to_string()
         );
     }
+    // Control: a transport that reports no counts leaves the reply without a usage field.
+    let none = call(&host, services.clone(), &m, uuid::Uuid::new_v4(), "ai", r.clone()).unwrap();
+    assert!(none.get("usage").is_none());
     println!("PASS real Wasm + Phase2b Router: authenticated actor chooses account model, guest model name refused; AI transport is a test stand-in");
 }
 
@@ -993,4 +1021,24 @@ fn chat_capabilities_reports_search_ability_and_nothing_else() {
         json!({"model":{"webSearch":false}})
     );
     assert!(ask(Arc::new(SearchingAi(Some(true))), "other").is_err());
+}
+
+#[test]
+fn wasm_ai_reply_carries_the_counts_the_provider_reported() {
+    let data = tempfile::tempdir().unwrap();
+    let intelligence =
+        moss_module_host::ai::RouterIntelligence::new(ActorModels, CountingAi, NoEmbeddings).unwrap();
+    let services = services_for(data.path(), Arc::new(intelligence));
+    let mut m = common::manifest("1.0.0");
+    m.capabilities.push(Capability {
+        port: "ai".into(),
+        operations: ["generate".into()].into(),
+        resources: ["summarization".into()].into(),
+        allow_private: false,
+    });
+    let host = Host::new(Limits::default()).unwrap();
+    let r = json!({"operation":"generate","resource":"summarization","parameters":{"prompt":"Summarize this","maxOutputTokens":16}});
+    let out = call(&host, services, &m, uuid::Uuid::new_v4(), "ai", r).unwrap();
+    assert_eq!(out["text"], "counted");
+    assert_eq!(out["usage"], json!({"inputTokens":12,"outputTokens":5}));
 }
