@@ -99,19 +99,6 @@ pub struct Usage {
     pub input_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
 }
-impl Usage {
-    /// Saved columns follow the old app: no report, or a report of zero on both sides, is null.
-    pub fn columns(usage: Option<Usage>) -> (Option<i32>, Option<i32>) {
-        match usage {
-            Some(Usage { input_tokens, output_tokens })
-                if input_tokens.unwrap_or(0) != 0 || output_tokens.unwrap_or(0) != 0 =>
-            {
-                (input_tokens.map(|n| n as i32), output_tokens.map(|n| n as i32))
-            }
-            _ => (None, None),
-        }
-    }
-}
 /// A reply with the counts the provider gave for it, when it gave any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Generated {

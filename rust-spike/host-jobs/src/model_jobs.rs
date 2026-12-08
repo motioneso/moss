@@ -50,7 +50,7 @@ impl ModelUsage {
     pub fn columns(usage: Option<ModelUsage>) -> (Option<i32>, Option<i32>) {
         match usage {
             Some(u) if u.input_tokens.unwrap_or(0) != 0 || u.output_tokens.unwrap_or(0) != 0 => {
-                (u.input_tokens.map(|n| n as i32), u.output_tokens.map(|n| n as i32))
+                (u.input_tokens.and_then(|n| i32::try_from(n).ok()), u.output_tokens.and_then(|n| i32::try_from(n).ok()))
             }
             _ => (None, None),
         }
@@ -620,6 +620,7 @@ mod usage_tests {
         assert_eq!(ModelUsage::columns(some(Some(3), Some(4))), (Some(3), Some(4)));
         assert_eq!(ModelUsage::columns(some(Some(3), None)), (Some(3), None));
         assert_eq!(ModelUsage::columns(some(Some(0), Some(0))), (None, None));
+        assert_eq!(ModelUsage::columns(some(Some(u32::MAX), Some(1))), (None, Some(1)));
         assert_eq!(ModelUsage::columns(None), (None, None));
     }
 }
