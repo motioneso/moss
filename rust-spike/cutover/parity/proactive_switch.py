@@ -5,12 +5,14 @@ Rows
   switch-off   calendar is switched off through the settings route. A refresh then raises the tasks card and no
                calendar card, and queues only the tasks scan.
   switch-on    calendar is switched back on. A refresh brings the calendar card back.
+  briefing-zone  a new briefing is scheduled in "Europe/Paris" when the saved zone is written "europe/paris".
   zone         an overdue task is dated in the owner's saved zone. "asia/tokyo" and "Asia/Tokyo" must give the same
                text, and it must carry the Tokyo date, not the default zone's date.
 
 Controls (each must fail the row it names)
   switch-not-saved  the switch-off request is never sent, so the calendar card appears.
   zone-unknown      the saved zone is an unknown name, so the scan falls back to the default zone.
+  briefing-zone-unknown  the saved zone for the briefing is an unknown name, so it is not scheduled in Paris.
 """
 import json
 import secrets
@@ -22,9 +24,9 @@ from parity_core import FAIL, PASS
 import job_rows_proactive as base
 
 SETTINGS = '/api/me/proactive-monitoring-settings'
-ROWS = ('switch-off', 'switch-on', 'zone')
-CONTROLS = ('switch-not-saved', 'zone-unknown')
-CONTROL_ROW = {'switch-not-saved': 'switch-off', 'zone-unknown': 'zone'}
+ROWS = ('switch-off', 'switch-on', 'zone', 'briefing-zone')
+CONTROLS = ('switch-not-saved', 'zone-unknown', 'briefing-zone-unknown')
+CONTROL_ROW = {'switch-not-saved': 'switch-off', 'zone-unknown': 'zone', 'briefing-zone-unknown': 'briefing-zone'}
 ZONE = 'Asia/Tokyo'
 
 
@@ -143,6 +145,15 @@ def run(client, ctx):
     canonical = _overdue_summary(client, ctx, token, ZONE)
     ok = lower is not None and lower == canonical and lower.endswith(want)
     rows['zone'] = (PASS if ok else FAIL, f'lower-case zone: {lower!r}; canonical zone: {canonical!r}; wanted the same text ending in {want!r}')
+
+    # briefing-zone: a new briefing is scheduled in the saved zone's proper spelling
+    saved = 'nowhere/land' if negative == 'briefing-zone-unknown' else 'europe/paris'
+    _set_zone(sql, saved)
+    s, made = client.call('POST', '/api/m/briefings/definitions',
+                          {'title': 'Zone proof ' + token, 'briefingType': 'morning', 'cadence': 'daily'})
+    got = ((made.get('definition') or made) if isinstance(made, dict) else {}).get('scheduleMetadata', {}).get('timezone')
+    rows['briefing-zone'] = (PASS if s in (200, 201) and got == 'Europe/Paris' else FAIL,
+                             f'saved zone {saved!r}; new briefing HTTP {s}, scheduled in {got!r}; wanted \'Europe/Paris\'')
     return rows
 
 
