@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::chat_approvals::{self, Book, Record};
-use crate::chat_saved::{ChatStore, Outcome};
+use crate::chat_saved::{ChatStore, Outcome, Replay};
 #[cfg(test)]
 use crate::chat_saved::Memory;
 use moss_shell_contract::stub::StubShellData;
@@ -56,12 +56,19 @@ struct OpenTurn {
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
 }
 
+/// Rough tokens one agent session may hold before the next turn hands off to a fresh one.
+const SESSION_BUDGET_TOKENS: usize = 64_000;
+
 #[derive(Default)]
 struct State {
     turn: Option<OpenTurn>,
     /// The conversation the agent last answered in. The agent keeps one conversation per
     /// account, so a turn in any other conversation starts it fresh.
     agent_thread: Option<uuid::Uuid>,
+    /// Rough tokens the live agent session has been fed and has produced, and the turns it has
+    /// served. Counted as the old app counts them, one token per four characters.
+    agent_tokens: usize,
+    agent_turns: usize,
     book: Book,
     completed: Vec<moss_shell_contract::CompletedWrite>,
 }
@@ -415,8 +422,9 @@ impl Inner {
         }
         let mut st = self.state.lock().expect("chat lock");
         // A failed turn leaves the agent unsure what it saw, so the next turn replays again.
-        if result.is_err() {
-            st.agent_thread = None;
+        match &result {
+            Ok(reply) => st.agent_tokens += crate::chat_replay::estimate_tokens(reply),
+            Err(_) => st.agent_thread = None,
         }
         // No approval outlives its turn.
         st.book.void_turn(turn_id);
@@ -477,12 +485,74 @@ impl ShellData for RunnerShellData {
                 writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             });
         }
-        let mut unseen = false;
-        let thread = match self.inner.store.begin_turn(&message.text, &turn_id) {
+        let release = |agent_unsure: bool| {
+            let mut st = self.inner.state.lock().expect("chat lock");
+            st.turn = None;
+            if agent_unsure {
+                st.agent_thread = None;
+            }
+        };
+        let thread = match self.inner.store.current() {
+            Ok(thread) => thread,
+            Err(e) => {
+                eprintln!("moss-server: could not open the conversation: {e}");
+                release(false);
+                return Err(ChatError::Unavailable);
+            }
+        };
+        // The agent has not seen this conversation (first turn since a restart, or after a
+        // switch), so it gets the saved summary and turns first, as the old app replays them.
+        // This runs before the question is saved, so the question is never part of the replay.
+        // The unsaved store has one conversation (nil id) and never resets.
+        let question = message.text.clone();
+        let (unseen, session_due) = {
+            let st = self.inner.state.lock().expect("chat lock");
+            let unseen = !thread.is_nil() && st.agent_thread != Some(thread);
+            let due = !unseen
+                && !thread.is_nil()
+                && st.agent_turns >= 1
+                && st.agent_tokens + crate::chat_replay::estimate_tokens(&question) > SESSION_BUDGET_TOKENS;
+            (unseen, due)
+        };
+        let mut relaunched = unseen;
+        if session_due {
+            // A long session hands off to a fresh one once a summary makes that fit. Until then
+            // the healthy session keeps serving and a summary is requested.
+            match self.inner.store.rollover(thread) {
+                Ok(Some(block)) => {
+                    message.fresh_conversation = true;
+                    message.text = format!("{block}\n\n{}", message.text);
+                    relaunched = true;
+                    let mut st = self.inner.state.lock().expect("chat lock");
+                    st.book.clear();
+                    st.completed.clear();
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("moss-server: could not check the agent session size: {e}"),
+            }
+        }
+        if unseen {
+            message.fresh_conversation = true;
+            match self.inner.store.replay(thread) {
+                Ok(Replay::Block(block)) => message.text = format!("{block}\n\n{}", message.text),
+                Ok(Replay::Nothing) => {}
+                Ok(Replay::Refused(why)) => {
+                    // Nothing was saved or sent, so the person can ask again once it is condensed.
+                    release(true);
+                    return Err(ChatError::Refused(why));
+                }
+                Err(e) => {
+                    eprintln!("moss-server: could not replay saved chat: {e}");
+                    release(true);
+                    return Err(ChatError::Unavailable);
+                }
+            }
+        }
+        let thread = match self.inner.store.begin_turn(&question, &turn_id) {
             Ok(thread) => thread,
             Err(e) => {
                 eprintln!("moss-server: could not save the message: {e}");
-                self.inner.state.lock().expect("chat lock").turn = None;
+                release(false);
                 return Err(ChatError::Unavailable);
             }
         };
@@ -491,20 +561,13 @@ impl ShellData for RunnerShellData {
             if let Some(open) = st.turn.as_mut() {
                 open.thread = thread;
             }
-            // The unsaved store has one conversation (nil id) and never resets.
-            if !thread.is_nil() && st.agent_thread != Some(thread) {
-                message.fresh_conversation = true;
-                unseen = true;
-            }
             st.agent_thread = Some(thread);
-        }
-        // The agent has not seen this conversation (first turn since a restart, or after a
-        // switch), so it gets the saved turns first, as the old app replays them.
-        if unseen {
-            match self.inner.store.replay(thread) {
-                Ok(Some(block)) => message.text = format!("{block}\n\n{}", message.text),
-                Ok(None) => {}
-                Err(e) => eprintln!("moss-server: could not replay saved chat: {e}"),
+            if relaunched {
+                st.agent_tokens = crate::chat_replay::estimate_tokens(&message.text);
+                st.agent_turns = 1;
+            } else {
+                st.agent_tokens += crate::chat_replay::estimate_tokens(&question);
+                st.agent_turns += 1;
             }
         }
         let inner = self.inner.clone();

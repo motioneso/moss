@@ -31,6 +31,7 @@ mod data_export;
 mod push;
 mod chat_approvals;
 mod chat_completed;
+mod chat_replay;
 mod chat_saved;
 mod chat_tools;
 mod companion;
@@ -42,6 +43,9 @@ mod integrations;
 
 /// Producer queue for the host jobs; schedules are saved when an owner opens the app.
 static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();
+/// The model the summary job calls, when the install has an AI key. Chat asks it whether a
+/// summary can be made before queueing one.
+static SUMMARY_MODEL: std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> = std::sync::OnceLock::new();
 mod module_admin;
 mod module_ai;
 mod module_bootstrap;
@@ -95,7 +99,7 @@ impl Accounts {
                     access.actor_user_id().to_string(),
                     chat_tools::source(self.modules.clone(), access.clone()),
                     runner_data::Limits::default(),
-                    Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone())),
+                    Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
                 )) as Data,
                 None => Arc::new(StubShellData::default()) as Data,
             })
@@ -265,6 +269,9 @@ fn chat_error(error: ChatError) -> Response {
         ChatError::Busy | ChatError::Closed => StatusCode::CONFLICT,
         ChatError::NotFound => StatusCode::NOT_FOUND,
         ChatError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ChatError::Refused(why) => {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "error": why }))).into_response();
+        }
     }
     .into_response()
 }
@@ -783,6 +790,9 @@ fn main() {
                 let vaults_dir = settings.data.join("vault").join("private");
                 let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
                 let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
+                if let Some(model) = &model {
+                    let _ = SUMMARY_MODEL.set(model.clone());
+                }
                 let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
                     .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
                 let proactive: moss_host_jobs::proactive_scan::Providers = [(

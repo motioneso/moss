@@ -152,6 +152,14 @@ pub async fn send_message(text: String) -> Result<ChatThread, String> {
     if response.status() == 409 {
         return Err("busy".into());
     }
+    if response.status() == 503 {
+        if let Ok(body) = response.json::<serde_json::Value>().await {
+            if let Some(why) = body["error"].as_str() {
+                return Err(format!("refused:{why}"));
+            }
+        }
+        return Err("send answered 503".into());
+    }
     if !response.ok() {
         return Err(format!("send answered {}", response.status()));
     }
