@@ -15,13 +15,22 @@ use icu::datetime::{
 use icu::time::{DateTime as IcuDateTime, Time};
 use icu::locale::Locale;
 
+/// A saved zone name read ignoring case, as the old app's `Intl` does. `None` when unknown.
+pub fn parse_zone(name: &str) -> Option<chrono_tz::Tz> {
+    moss_zone::parse(name)
+}
+
+fn zone_or_default(name: &str) -> chrono_tz::Tz {
+    parse_zone(name).unwrap_or(chrono_tz::America::Los_Angeles)
+}
+
 /// A moment as a medium date in the owner's zone and region, for example "Dec 7, 2026" for
 /// en-US. Text that is not a date comes back unchanged.
 pub fn format_date(instant: &str, zone: &str, region: &str) -> String {
     let day = DateTime::parse_from_rfc3339(instant)
         .ok()
         .map(|t| {
-            let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+            let tz: chrono_tz::Tz = zone_or_default(zone);
             t.with_timezone(&tz).date_naive()
         })
         .or_else(|| NaiveDate::parse_from_str(instant, "%Y-%m-%d").ok());
@@ -52,7 +61,7 @@ pub fn format_date(instant: &str, zone: &str, region: &str) -> String {
 /// back unchanged.
 pub fn format_time(instant: &str, zone: &str, region: &str, twelve_hour: bool) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(instant) else { return instant.to_owned() };
-    let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    let tz: chrono_tz::Tz = zone_or_default(zone);
     let local = at.with_timezone(&tz).naive_local();
     let cycle = if twelve_hour { "h12" } else { "h23" };
     let locale: Locale = format!("{region}-u-hc-{cycle}")
@@ -79,7 +88,7 @@ pub fn format_time(instant: &str, zone: &str, region: &str, twelve_hour: bool) -
 /// unchanged.
 pub fn format_date_time(instant: &str, zone: &str, region: &str, hour12: bool) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(instant) else { return instant.to_owned() };
-    let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    let tz: chrono_tz::Tz = zone_or_default(zone);
     let clock = at.with_timezone(&tz).time();
     let Ok(time) = Time::try_new(clock.hour() as u8, clock.minute() as u8, 0, 0) else {
         return instant.to_owned();
@@ -114,7 +123,7 @@ pub fn format_date_time(instant: &str, zone: &str, region: &str, hour12: bool) -
 /// The calendar day of a moment in the owner's zone as `YYYY-MM-DD`, like `localDay` in the old app.
 pub fn local_day(instant: &str, zone: &str) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(instant) else { return instant.to_owned() };
-    let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    let tz: chrono_tz::Tz = zone_or_default(zone);
     at.with_timezone(&tz).format("%Y-%m-%d").to_string()
 }
 
@@ -130,6 +139,30 @@ pub fn title_order() -> impl Fn(&str, &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lower_case_zone_reads_like_the_canonical_one() {
+        let at = "2026-12-07T03:00:00Z";
+        assert_eq!(format_date(at, "america/los_angeles", "en-US"), format_date(at, "America/Los_Angeles", "en-US"));
+        assert_eq!(format_date(at, "asia/tokyo", "en-US"), "Dec 7, 2026");
+        assert_eq!(local_day(at, "asia/tokyo"), local_day(at, "Asia/Tokyo"));
+        assert_eq!(local_day(at, "ASIA/TOKYO"), "2026-12-07");
+        assert_eq!(
+            format_time(at, "europe/london", "en-GB", false),
+            format_time(at, "Europe/London", "en-GB", false)
+        );
+        assert_eq!(
+            format_date_time(at, "asia/tokyo", "en-US", true),
+            format_date_time(at, "Asia/Tokyo", "en-US", true)
+        );
+    }
+
+    #[test]
+    fn an_unknown_zone_reads_as_the_default() {
+        let at = "2026-12-07T03:00:00Z";
+        assert!(parse_zone("nowhere/land").is_none());
+        assert_eq!(local_day(at, "nowhere/land"), local_day(at, "America/Los_Angeles"));
+    }
 
     #[test]
     fn a_us_owner_reads_month_first() {

@@ -55,7 +55,8 @@ def main():
     for n in ('vm', 'package', 'fixture', 'commit', 'out'):
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--port', default='22')
-    ap.add_argument('--negative', choices=rows_mod.CONTROLS)
+    ap.add_argument('--switch', action='store_true', help='run the source-switch and lower-case zone rows (part 6u28s)')
+    ap.add_argument('--negative')
     ap.add_argument('--skip-setup', action='store_true')
     ap.add_argument('--mail-imap-port')
     ap.add_argument('--mail-smtp-port')
@@ -82,6 +83,23 @@ def main():
         r = vm.ssh(f'{GUEST}guest_proactive.py owner', check=False)
         assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
     vm.ssh('rm -f ~/proactive-out.json')
+    if o.switch:
+        import proactive_switch as sw
+        assert o.negative in (None, *sw.CONTROLS), f'unknown control {o.negative}'
+        flag = f' --negative {o.negative}' if o.negative else ''
+        r = vm.ssh(f'{GUEST}guest_proactive.py switch --out ~/proactive-out.json{flag}', check=False)
+        (out / 'run.txt').write_text(r.stdout + r.stderr)
+        got = vm.ssh('cat ~/proactive-out.json', check=False)
+        res = json.loads(got.stdout) if got.returncode == 0 else {}
+        verdict, note = (core.INCOMPLETE, 'the guest did not finish') if not res else sw.judge(
+            {k: v['status'] for k, v in res['rows'].items()}, o.negative)
+        (out / 'results.json').write_text(json.dumps({'commit': o.commit, 'negative': o.negative, 'verdict': verdict,
+                                                      'note': note, 'rows': res.get('rows', {})}, indent=1))
+        print(r.stdout.strip())
+        print(verdict, note)
+        return core.EXIT[verdict]
+    if o.negative:
+        assert o.negative in rows_mod.CONTROLS, f'unknown control {o.negative}'
     flag = f' --negative {o.negative}' if o.negative else ''
     tunnel = None
     if o.mail_imap_port and o.mail_smtp_port:

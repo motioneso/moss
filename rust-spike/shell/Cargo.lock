@@ -3836,6 +3836,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "moss-module-sdk",
+ "moss-zone",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3875,6 +3876,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "moss-module-sdk",
+ "moss-zone",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3914,6 +3916,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "moss-module-sdk",
+ "regex",
  "serde",
  "serde_json",
 ]
@@ -3950,6 +3953,7 @@ dependencies = [
  "moss-platform-contracts",
  "moss-platform-jobs",
  "moss-push",
+ "moss-zone",
  "portability",
  "reqwest",
  "safety-core",
@@ -4300,6 +4304,13 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "vault",
+]
+
+[[package]]
+name = "moss-zone"
+version = "0.1.0"
+dependencies = [
+ "chrono-tz",
 ]
 
 [[package]]
