@@ -1,5 +1,6 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
+pub mod archive_job;
 pub mod chat_jobs;
 pub mod export;
 pub mod export_sql;
@@ -39,6 +40,7 @@ pub enum Job {
     UpgradeCheck,
     UpgradeNotify,
     ProactiveScan,
+    ArchiveDay,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -220,6 +222,19 @@ pub const KINDS: &[Kind] = &[
         lease: 300,
         ..PURGE
     },
+    // A failed write is reported in the owner's archive status and never retried by the queue
+    // beyond the old app's two tries.
+    Kind {
+        queue: archive_job::ARCHIVE_DAY,
+        old_queue: "chat.archive-day",
+        job: Job::ArchiveDay,
+        // Days since 1970-01-01: a date as text cannot be a job parameter, and YYYYMMDD exceeds the cap.
+        params: &[("localDate", Param::Int(10_957, 999_999))],
+        retry_limit: 2,
+        retry_delay: 30,
+        lease: 120,
+        ..PUSH
+    },
     Kind {
         queue: export::EXPORT_CLEANUP,
         old_queue: "export.cleanup",
@@ -358,6 +373,8 @@ pub struct HostJobs {
     pub release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
     /// The sources the proactive scan can read. A source with no provider is skipped.
     pub proactive: proactive_scan::Providers,
+    /// The Notes module's daily archive writer. Absent means the archive kind fails without writing.
+    pub archive: Option<archive_job::Port>,
 }
 
 impl HostJobs {
@@ -392,6 +409,7 @@ impl JobHandler for HostJobs {
             Job::UpgradeCheck => self.upgrade_check(actor.user_id()).await,
             Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
             Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
+            Job::ArchiveDay => self.archive_day(actor.user_id(), params).await,
         }
     }
 }
@@ -423,6 +441,7 @@ pub async fn start(
     model: Option<Arc<dyn model_jobs::ModelPort>>,
     release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
     proactive: proactive_scan::Providers,
+    archive: Option<archive_job::Port>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -434,7 +453,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }

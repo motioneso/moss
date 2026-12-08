@@ -3,10 +3,11 @@
 
 use std::cmp::Ordering;
 
-use chrono::{DateTime, Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, NaiveDate, Timelike};
 use icu::calendar::Date;
 use icu::collator::{options::CollatorOptions, Collator, CollatorPreferences};
-use icu::datetime::{fieldsets::YMD, DateTimeFormatter};
+use icu::datetime::{fieldsets::{T, YMD}, DateTimeFormatter};
+use icu::time::{DateTime as IcuDateTime, Time};
 use icu::locale::Locale;
 
 /// A moment as a medium date in the owner's zone and region, for example "Dec 7, 2026" for
@@ -39,6 +40,33 @@ pub fn format_date(instant: &str, zone: &str, region: &str) -> String {
     DateTimeFormatter::try_new(locale.into(), YMD::medium())
         .map(|f| f.format(&date).to_string())
         .unwrap_or_else(|_| instant.to_owned())
+}
+
+/// A moment as a time of day in the owner's zone, region and 12 or 24 hour choice, matching
+/// `Intl.DateTimeFormat` with numeric hour and two-digit minute. Text that is not a moment comes
+/// back unchanged.
+pub fn format_time(instant: &str, zone: &str, region: &str, twelve_hour: bool) -> String {
+    let Ok(at) = DateTime::parse_from_rfc3339(instant) else { return instant.to_owned() };
+    let tz: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    let local = at.with_timezone(&tz).naive_local();
+    let cycle = if twelve_hour { "h12" } else { "h23" };
+    let locale: Locale = format!("{region}-u-hc-{cycle}")
+        .parse()
+        .or_else(|_| format!("en-US-u-hc-{cycle}").parse())
+        .expect("en-US with an hour cycle is a valid tag");
+    let stamp = Date::try_new_iso(local.year(), local.month() as u8, local.day() as u8).ok().and_then(|date| {
+        Time::try_new(local.hour() as u8, local.minute() as u8, 0, 0).ok().map(|time| IcuDateTime { date, time })
+    });
+    let Some(stamp) = stamp else { return instant.to_owned() };
+    let Ok(shown) = DateTimeFormatter::try_new(locale.into(), T::hm()).map(|f| f.format(&stamp).to_string()) else {
+        return instant.to_owned();
+    };
+    // Node writes a plain space before AM and PM, and pads a 24-hour hour only for US English.
+    let shown = shown.replace('\u{202f}', " ");
+    match shown.strip_prefix('0') {
+        Some(rest) if !twelve_hour && region != "en-US" => rest.to_owned(),
+        _ => shown,
+    }
 }
 
 /// The order `localeCompare` gives two titles with the default collation.
@@ -75,6 +103,23 @@ mod tests {
         assert_eq!(at("pt-BR"), "7 de mar. de 2026");
         assert_eq!(at("zh-CN"), "2026年3月7日");
         assert_eq!(format_date("2026-12-07T12:00:00Z", "UTC", "de-DE"), "7. Dez. 2026");
+    }
+
+    #[test]
+    fn times_follow_the_owners_region_and_clock_choice() {
+        let at = |r: &str, twelve: bool, t: &str| format_time(t, "Europe/London", r, twelve);
+        let (am, pm) = ("2026-12-07T09:05:00Z", "2026-12-07T21:05:00Z");
+        // Expected values come from Intl.DateTimeFormat with numeric hour and two-digit minute.
+        assert_eq!(at("en-US", true, am), "9:05 AM");
+        assert_eq!(at("en-US", true, pm), "9:05 PM");
+        assert_eq!(at("en-US", false, am), "09:05");
+        assert_eq!(at("en-GB", true, pm), "9:05 pm");
+        assert_eq!(at("en-GB", false, am), "9:05");
+        assert_eq!(at("en-GB", false, pm), "21:05");
+        assert_eq!(at("fr-FR", false, am), "9:05");
+        assert_eq!(at("de-DE", true, am), "9:05 AM");
+        assert_eq!(format_time("2026-06-07T09:05:00Z", "America/New_York", "en-US", true), "5:05 AM");
+        assert_eq!(format_time("soon", "UTC", "en-US", true), "soon");
     }
 
     #[test]
