@@ -49,6 +49,8 @@ struct Script {
     policy: RefCell<BTreeMap<String, String>>,
     provider: Provider,
     next: RefCell<u32>,
+    /// Every job the module queued through the jobs port.
+    queued: RefCell<Vec<(String, Value)>>,
 }
 
 fn matches(row: &Value, filter: &Value) -> bool {
@@ -153,6 +155,15 @@ impl Host for Script {
                 let tier = body["tier"].as_str().unwrap_or("ask_each_time").to_owned();
                 self.policy.borrow_mut().insert(family.to_string(), tier.clone());
                 return Ok(json!({"tier": tier}));
+            }
+            ("jobs", "enqueue-options", queue) => {
+                let key = body["idempotencyKey"].as_str().unwrap_or_default().to_owned();
+                let mut queued = self.queued.borrow_mut();
+                if queued.iter().any(|(_, sent)| sent["idempotencyKey"] == json!(key)) {
+                    return Ok(json!({"id": null}));
+                }
+                queued.push((queue.to_owned(), body.clone()));
+                return Ok(json!({"id": format!("job-{}", queued.len())}));
             }
             ("kv", "get", key) => {
                 return Ok(self.kv.borrow().get(key).cloned().unwrap_or(json!({})));
@@ -295,6 +306,7 @@ fn script(blocks: Vec<Value>) -> Script {
         ])),
         provider: Provider::default(),
         next: RefCell::new(0),
+        queued: RefCell::new(Vec::new()),
     };
     s.tables.borrow_mut().insert(
         "app.day_plans".into(),
@@ -764,4 +776,164 @@ fn a_planned_removal_deletes_the_provider_event_and_clears_the_block() {
     assert_eq!(mirrored["actual_placement"]["durationMinutes"], Value::Null);
     assert_eq!(mirrored["actual_placement"]["calendarEventRef"], Value::Null);
     let _ = B;
+}
+
+const OP_RUN: &str = "99999999-9999-4999-8999-999999999999";
+
+/// Reserves the saved plan's additions the way a scheduled briefing does and answers the
+/// operation id. Nothing executes until the job runs.
+fn reserve_auto(s: &Script) -> String {
+    let batch = moss_calendar::apply::reserve(
+        s,
+        PLAN,
+        serde_json::from_value(json!({
+            "expectedRevision": 3,
+            "idempotencyKey": format!("day-plan-auto:{OP_RUN}"),
+            "selectedBlockIds": [A],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    batch["id"].as_str().unwrap().to_owned()
+}
+
+fn job_payload(plan: &str, operation: &str) -> String {
+    json!({"queue":"calendar-day-plan-apply","parameters":{
+        "plan-id": plan, "operation-id": operation, "briefing-run-id": OP_RUN}})
+    .to_string()
+}
+
+fn run_job(s: &Script, plan: &str, operation: &str) -> std::result::Result<Value, String> {
+    handle(s, "job", &job_payload(plan, operation)).map(|r| serde_json::from_str(&r).unwrap())
+}
+
+fn trust_auto(s: &Script) {
+    s.policy
+        .borrow_mut()
+        .insert("calendar_writeback".into(), "trusted_auto".into());
+}
+
+#[test]
+fn the_apply_job_writes_a_reserved_batch_once_under_trusted_auto() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    assert_eq!(provider_writes(&s), 0);
+    let done = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(done, json!({"planId":PLAN,"operationId":operation,"status":"completed"}));
+    assert_eq!(provider_writes(&s), 1);
+    let events = s.provider.events.borrow();
+    assert_eq!(events.len(), 1);
+    let (id, event) = events.iter().next().unwrap();
+    assert!(id.starts_with("jap"));
+    assert_eq!(event["provenance"]["jarvisOperationId"], json!(operation));
+    drop(events);
+    let stored = s.tables.borrow()["app.day_plan_operation_items"].clone();
+    assert_eq!(stored[0]["outcome"], "applied");
+    // A retried or duplicated job reads the settled result and writes nothing more.
+    let again = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(again["status"], "completed");
+    assert_eq!(provider_writes(&s), 1);
+}
+
+#[test]
+fn the_apply_job_denies_a_batch_the_person_has_not_allowed_to_write_alone() {
+    // ask_each_time is enough for a watched route call but never for an unattended write.
+    let s = addition_plan();
+    let operation = reserve_auto(&s);
+    let done = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(done["status"], "denied");
+    assert_eq!(provider_writes(&s), 0);
+    assert!(s.provider.events.borrow().is_empty());
+    assert!(provider_calls(&s).iter().all(|(name, _)| name == "facts"));
+    let stored = s.tables.borrow()["app.day_plan_operation_items"].clone();
+    assert_eq!(stored[0]["outcome"], "failed");
+    assert_eq!(stored[0]["result"]["reason"], "access-denied");
+    let status = route(
+        &s,
+        "GET",
+        "/day-plans/:id/operations/:operation_id",
+        json!({"id": PLAN, "operation_id": operation}),
+        json!({}),
+    );
+    assert_eq!(status.0, 200, "{}", status.1);
+    assert_eq!(status.1["items"][0]["outcome"], "failed");
+}
+
+#[test]
+fn the_denial_names_the_trust_requirement_and_runs_before_other_access_checks() {
+    let s = addition_plan();
+    // Time blocking off would also deny, but the trust reason comes first.
+    s.kv.borrow_mut().insert(
+        "calendar.briefing-settings".into(),
+        json!({"calendar.time_block_mode": "off"}),
+    );
+    let operation = reserve_auto(&s);
+    let accounts = execution::availability(&s).unwrap();
+    let report = execution::execute(
+        &s,
+        &execution::Input {
+            plan_id: PLAN,
+            idempotency_key: None,
+            operation_id: Some(&operation),
+            item_ids: None,
+            change_auth: None,
+            accounts: &accounts,
+            automatic: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report["denialReason"],
+        "access-denied: automatic application requires trusted_auto calendar writeback"
+    );
+}
+
+#[test]
+fn the_apply_job_never_writes_for_a_plan_or_batch_the_account_cannot_see() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    // Another account's batch is absent from this account's rows, so the lookup fails and the
+    // job errors (and retries) without touching the calendar.
+    let foreign = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    assert!(run_job(&s, PLAN, foreign).is_err());
+    assert!(run_job(&s, foreign, &operation).is_err());
+    assert_eq!(provider_writes(&s), 0);
+    assert!(s.provider.events.borrow().is_empty());
+}
+
+#[test]
+fn the_apply_job_rejects_unknown_fields_and_malformed_ids_before_any_call() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    let extra = json!({"queue":"calendar-day-plan-apply","parameters":{
+        "plan-id": PLAN, "operation-id": operation, "briefing-run-id": OP_RUN, "title": "x"}})
+    .to_string();
+    assert!(handle(&s, "job", &extra).is_err());
+    assert!(run_job(&s, "not-an-id", &operation).is_err());
+    assert!(provider_calls(&s).is_empty());
+}
+
+#[test]
+fn dispatch_queues_one_apply_job_per_batch_with_metadata_only() {
+    let s = addition_plan();
+    let operation = reserve_auto(&s);
+    let call = |s: &Script| -> Value {
+        let payload = json!({"name":"dispatchDayPlanApply","parameters":{
+            "planId": PLAN, "operationId": operation, "briefingRunId": OP_RUN}})
+        .to_string();
+        serde_json::from_str(&handle(s, "api", &payload).unwrap()).unwrap()
+    };
+    assert_eq!(call(&s), json!({"queued": true}));
+    assert_eq!(call(&s), json!({"queued": false}));
+    let queued = s.queued.borrow();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].0, "calendar-day-plan-apply");
+    assert_eq!(queued[0].1["idempotencyKey"], json!(operation));
+    assert_eq!(
+        queued[0].1["params"],
+        json!({"plan-id": PLAN, "operation-id": operation, "briefing-run-id": OP_RUN})
+    );
 }

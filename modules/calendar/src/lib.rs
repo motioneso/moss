@@ -140,6 +140,7 @@ fn api(host: &impl Host, name: &str, input: Value) -> Result<Value> {
         "saveDraft" => plans::save(host, serde_json::from_value(input)?),
         "reserveAutoPlan" => Ok(json!({"reservation":auto_plan::reserve(host, serde_json::from_value(input)?)?})),
         "findUnfinishedBatch" => auto_plan::find_unfinished(host, serde_json::from_value(input)?),
+        "dispatchDayPlanApply" => jobs::dispatch(host, input),
         "getSourceSwitches" => source_switches(host, &input),
         "setSourceSwitches" => set_source_switches(host, input),
         "upsertCachedEvent" => cache::upsert(host, &input),
