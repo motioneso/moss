@@ -228,8 +228,8 @@ pub const KINDS: &[Kind] = &[
         queue: archive_job::ARCHIVE_DAY,
         old_queue: "chat.archive-day",
         job: Job::ArchiveDay,
-        // The day as a whole number such as 20261207, the only way a date fits a job parameter.
-        params: &[("localDate", Param::Int(20_000_101, 99_991_231))],
+        // Days since 1970-01-01: a date as text cannot be a job parameter, and YYYYMMDD exceeds the cap.
+        params: &[("localDate", Param::Int(10_957, 999_999))],
         retry_limit: 2,
         retry_delay: 30,
         lease: 120,

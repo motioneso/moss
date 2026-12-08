@@ -41,16 +41,20 @@ pub trait ArchivePort: Send + Sync {
     async fn write(&self, actor: Uuid, local_date: &str, folder: &str, sessions: Value) -> Result<Value, ArchiveFailure>;
 }
 
-/// The day as a whole number (`20261207`) because job parameters carry no text.
+/// The day as a count of days since 1970-01-01, because job parameters carry no text and
+/// whole numbers stop at one million.
 pub fn day_number(local_date: &str) -> Option<i64> {
     let day = NaiveDate::parse_from_str(local_date, "%Y-%m-%d").ok()?;
-    Some(i64::from(day.year()) * 10_000 + i64::from(day.month()) * 100 + i64::from(day.day()))
+    Some(i64::from(day.num_days_from_ce() - EPOCH_DAYS_FROM_CE))
 }
 
 fn day_text(number: i64) -> Option<String> {
-    let day = NaiveDate::from_ymd_opt((number / 10_000) as i32, (number / 100 % 100) as u32, (number % 100) as u32)?;
+    let day = NaiveDate::from_num_days_from_ce_opt(i32::try_from(number).ok()?.checked_add(EPOCH_DAYS_FROM_CE)?)?;
     Some(day.format("%Y-%m-%d").to_string())
 }
+
+/// `num_days_from_ce` of 1970-01-01.
+const EPOCH_DAYS_FROM_CE: i32 = 719_163;
 
 /// What the owner's saved locale says, with the old app's defaults for anything missing or bad.
 pub struct OwnerLocale {
@@ -262,10 +266,11 @@ mod tests {
 
     #[test]
     fn day_numbers_round_trip() {
-        assert_eq!(day_number("2026-12-07"), Some(20261207));
-        assert_eq!(day_text(20261207).as_deref(), Some("2026-12-07"));
+        assert_eq!(day_number("2026-12-07"), Some(20794));
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_text(20794).as_deref(), Some("2026-12-07"));
         assert_eq!(day_number("2026-13-07"), None);
-        assert_eq!(day_text(20261340), None);
+        assert_eq!(day_text(-999_999_999_999), None);
     }
 
     #[test]

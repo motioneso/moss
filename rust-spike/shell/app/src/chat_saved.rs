@@ -140,7 +140,7 @@ impl Pg {
     ///     `userMessageId`, `assistantMessageId`.
     ///  3. `chat.summarize-conversation`, when the uncovered turns outgrew the replay.
     ///  4. `chat.archive-day`, only when the owner's archive setting is on. Payload: actor and
-    ///     `localDate`, the owner's local day of the turn (a whole number such as 20261207).
+    ///     `localDate`, the owner's local day of the turn (days since 1970-01-01, because job parameters hold no text).
     ///
     /// Add the call for 2 ahead of 3 when that job lands.
     fn queue_follow_ups(&self, thread: Uuid, reply: Uuid, due: Option<SummaryDue>) {
