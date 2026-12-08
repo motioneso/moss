@@ -36,7 +36,7 @@ pub struct Read {
 
 impl Read {
     fn zone_ok(&self, zone: &str) -> bool {
-        self.known.iter().any(|k| k == zone)
+        self.known.iter().any(|k| k.eq_ignore_ascii_case(zone))
     }
 
     pub fn authority(&self) -> Authority {
@@ -59,12 +59,14 @@ pub async fn read(cx: &DataContext) -> Result<Read, ApiError> {
     let mut zones: Vec<String> = Vec::new();
     for v in [&profile, &locale].into_iter().flatten() {
         if let Some(z) = v.get("timezone").and_then(Value::as_str) {
-            zones.push(z.to_owned());
+            zones.push(z.to_lowercase());
         }
     }
     let known: Vec<String> = cx
         .db()
-        .query("SELECT name FROM pg_timezone_names WHERE name=ANY($1)", &[&zones])
+        .query("SELECT name FROM pg_timezone_names
+              WHERE lower(name)=ANY($1) AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'",
+            &[&zones])
         .await?
         .iter()
         .map(|r| r.get(0))
