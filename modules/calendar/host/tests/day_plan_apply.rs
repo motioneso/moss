@@ -89,7 +89,7 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         f.access(f.a),
         Configuration {
             migrations: Secret::new(std::env::var("JS48_BOOTSTRAP_URL").unwrap()),
-            producer: Secret::new(std::env::var("JS48_BOOTSTRAP_URL").unwrap()),
+            producer: Secret::new(std::env::var("JS48_APP_URL").unwrap()),
             cipher: Arc::new(SecretCipher::connectors(&Default::default()).unwrap()),
             intelligence: Arc::new(NoAi),
             version: "0.1.0".parse().unwrap(),
@@ -607,6 +607,9 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         let signals = json!([{"type":"prep_needed","summary":"Prep for review","suggestedActions":[],
             "followThrough":{"targetRef":format!("ref-{run_id}"),"intents":[{"kind":"block_time","targetRef":format!("ref-{run_id}"),"title":"t",
             "window":{"start":format!("{day}T09:00:00.000Z"),"end":format!("{day}T09:30:00.000Z"),"durationMinutes":30}}]}}]);
+        // This suite has no briefing-run lookup, so the plan exists before the run reserves.
+        let made = call(f.a, "POST", "/day-plans", json!({"date":day,"timeZone":"UTC"}));
+        assert_eq!(made["status"], 200, "{made}");
         let out = api(f.a, "reserveAutoPlan", json!({"runId":run_id,"definitionId":"job-definition","localDay":day,"timeZone":"UTC","signals":signals})).unwrap();
         let r = &out["reservation"];
         (r["planId"].as_str().unwrap().to_owned(), r["operationId"].as_str().expect("a reserved operation").to_owned())
@@ -619,11 +622,13 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
 
     // Without the trusted_auto tier the queued job writes nothing.
     let (plan_c, op_c) = reserve("job-control", "2031-03-05");
-    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_c,"operationId":op_c,"briefingRunId":"job-control"})).unwrap();
+    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_c,"operationId":op_c,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     drain();
     assert_eq!(writes(), baseline, "an automatic job wrote without trusted_auto");
-    assert_eq!(item_status(&plan_c, &op_c)["status"], json!("pending"), "{}", item_status(&plan_c, &op_c));
-    println!("GREEN apply job without trusted_auto: job ran, zero provider writes, operation still pending");
+    let denied = item_status(&plan_c, &op_c);
+    assert_eq!(denied["denial"]["remediationRef"], json!("calendar.automatic_planning_policy"), "{denied}");
+    assert_eq!(denied["items"][0]["result"]["reason"], json!("access-denied"), "{denied}");
+    println!("GREEN apply job without trusted_auto: job ran, zero provider writes, item recorded as denied");
 
     // Both accounts hold trusted_auto from here, so only row security can
     // stop the foreign account.
@@ -632,7 +637,7 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         assert_eq!(saved["status"], 200, "{saved}");
     }
     let (plan_f, op_f) = reserve("job-foreign", "2031-03-07");
-    api(f.b, "dispatchDayPlanApply", json!({"planId":plan_f,"operationId":op_f,"briefingRunId":"job-foreign"})).unwrap();
+    api(f.b, "dispatchDayPlanApply", json!({"planId":plan_f,"operationId":op_f,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     drain();
     assert_eq!(writes(), baseline, "another account's job wrote to the owner's calendar");
     let still = api(f.a, "findUnfinishedBatch", json!({"planId":plan_f,"batchKey":"day-plan-auto:job-foreign"})).unwrap();
@@ -641,8 +646,8 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
 
     // The owner's job with trusted_auto writes the event once.
     let (plan_p, op_p) = reserve("job-pass", "2031-03-06");
-    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":"job-pass"})).unwrap();
-    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":"job-pass"})).unwrap();
+    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     drain();
     assert_eq!(writes(), baseline + 1, "one event, even though dispatch ran twice");
     let done = item_status(&plan_p, &op_p);

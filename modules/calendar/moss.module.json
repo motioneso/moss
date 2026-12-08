@@ -32,7 +32,7 @@
     },
     {
       "port": "jobs",
-      "operations": ["enqueue"],
+      "operations": ["enqueue", "enqueue-options"],
       "resources": ["calendar-cache-evict-event", "calendar-day-plan-apply"]
     },
     {
