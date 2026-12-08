@@ -135,10 +135,12 @@ impl Fixture {
         self.reader.script.lock().unwrap().insert(owner, steps.into());
     }
 
-    /// Removes this test's queued jobs so later test files start from an empty queue.
+    /// Removes this test's queued jobs, and any delayed job left by earlier files, so later files start from an empty queue.
     async fn clear(&self) {
         let owners = self.owners.lock().unwrap().clone();
         self.root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id = ANY($1)", &[&owners]).await.unwrap();
+        // Earlier test files leave delayed jobs that fall due while this file runs and would crowd the next file's worker.
+        self.root.execute("DELETE FROM moss_queue.jobs WHERE state = 'pending'", &[]).await.unwrap();
     }
 
     async fn queued(&self, owner: Uuid, queue: &str) -> i64 {
