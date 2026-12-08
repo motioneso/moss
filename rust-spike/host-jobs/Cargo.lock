@@ -1993,6 +1993,7 @@ dependencies = [
  "moss-platform-contracts",
  "moss-platform-jobs",
  "moss-push",
+ "moss-zone",
  "portability",
  "reqwest",
  "safety-core",
@@ -2105,6 +2106,13 @@ dependencies = [
  "ring",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "moss-zone"
+version = "0.1.0"
+dependencies = [
+ "chrono-tz",
 ]
 
 [[package]]

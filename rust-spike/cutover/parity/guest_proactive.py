@@ -39,6 +39,20 @@ def rows(args):
     return 1 if any(r['status'] == core.FAIL for r in out['rows']) else 0
 
 
+def switch(args):
+    import proactive_switch
+    c = client()
+    sign_in(c, json.loads(ACCOUNT.read_text()))
+    c.wait('/api/modules/catalog-view', deadline=300)
+    open_admin()
+    rows_out = proactive_switch.run(c, {'sql': psql, 'negative': args.negative})
+    out = {'negative': args.negative, 'rows': {k: {'status': v[0], 'reason': v[1]} for k, v in rows_out.items()}}
+    Path(args.out).write_text(json.dumps(out, indent=1))
+    for k, v in out['rows'].items():
+        print(k, v['status'], v['reason'])
+    return 1 if any(v['status'] == core.FAIL for v in out['rows'].values()) else 0
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -47,5 +61,8 @@ if __name__ == '__main__':
     p.add_argument('--out', required=True)
     p.add_argument('--negative', choices=rows_mod.CONTROLS)
     p.add_argument('--mail', action='store_true')
+    w = sub.add_parser('switch')
+    w.add_argument('--out', required=True)
+    w.add_argument('--negative')
     a = ap.parse_args()
-    sys.exit({'owner': owner, 'rows': rows}[a.cmd](a))
+    sys.exit({'owner': owner, 'rows': rows, 'switch': switch}[a.cmd](a))

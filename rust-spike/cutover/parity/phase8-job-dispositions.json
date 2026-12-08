@@ -818,12 +818,13 @@
     },
     "notifications.digest.compose": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: digest_job (notifications.digest.compose)"],
+      "rustQueue": "notifications.digest.compose",
       "trigger": "schedule: per owner by cadence",
       "plant": "one owner with a digest cadence and two notifications",
-      "result": "a digest row summarising both",
-      "fixture": "model",
+      "result": "one mail to the owner naming both, sent through their mail account",
+      "fixture": "standin",
       "buildPart": "6u24",
       "e8": null,
       "note": null

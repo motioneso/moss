@@ -2,6 +2,8 @@
 //! from its own worker. Payloads carry the owner id and the kind, never content.
 pub mod archive_job;
 pub mod chat_jobs;
+pub mod digest_job;
+pub mod digest_settings;
 pub mod export;
 pub mod export_sql;
 pub mod extract_facts;
@@ -45,6 +47,7 @@ pub enum Job {
     ProactiveScan,
     ArchiveDay,
     VoiceRequest,
+    DigestCompose,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -264,6 +267,17 @@ pub const KINDS: &[Kind] = &[
         lease: 960,
         ..PUSH
     },
+    // No cron here: the schedule is per owner, from their saved digest setting, and comes from
+    // `digest_job::reconcile_schedule`. A failed send is not retried, so a mail never repeats.
+    Kind {
+        queue: digest_job::DIGEST_COMPOSE,
+        old_queue: "notifications.digest.compose",
+        job: Job::DigestCompose,
+        params: &[("reason", Param::Enum(&digest_job::REASONS))],
+        retry_limit: 0,
+        lease: 120,
+        ..PUSH
+    },
     Kind {
         queue: export::EXPORT_CLEANUP,
         old_queue: "export.cleanup",
@@ -406,6 +420,8 @@ pub struct HostJobs {
     pub archive: Option<archive_job::Port>,
     /// The drawer's turn runner. Absent means voice requests fail and retry without starting.
     pub voice: Option<voice_request::Port>,
+    /// The mail sender for the notification digest. Absent means the digest kind fails without sending.
+    pub digest: Option<digest_job::Port>,
 }
 
 impl HostJobs {
@@ -443,6 +459,7 @@ impl JobHandler for HostJobs {
             Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
             Job::ArchiveDay => self.archive_day(actor.user_id(), params).await,
             Job::VoiceRequest => self.voice_request(actor.user_id(), params).await,
+            Job::DigestCompose => self.digest_compose(actor.user_id()).await,
         }
     }
 }
@@ -476,6 +493,7 @@ pub async fn start(
     proactive: proactive_scan::Providers,
     archive: Option<archive_job::Port>,
     voice: Option<voice_request::Port>,
+    digest: Option<digest_job::Port>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -487,7 +505,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, digest };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
 }

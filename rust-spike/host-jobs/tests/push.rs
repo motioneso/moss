@@ -122,7 +122,7 @@ async fn fixture() -> Fixture {
     let producer = Arc::new(Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap());
     let worker = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
-    let jobs = HostJobs { db, ai_env: Some(ai_env()), queue: Some(worker.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None };
+    let jobs = HostJobs { db, ai_env: Some(ai_env()), queue: Some(worker.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, digest: None };
     Fixture { root, producer, worker, jobs, owner, tag }
 }
 
@@ -213,14 +213,14 @@ async fn deliver_proof(f: &Fixture) {
     assert_eq!(f.claims().await, 0);
 
     // Control: a handler that cannot open its keys fails its row.
-    let broken = HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 2, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None };
+    let broken = HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 2, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, digest: None };
     let third = f.notification("normal", None).await;
     let (state, code) = f.deliver(&broken, third).await;
     assert_eq!((state.as_str(), code.as_deref()), ("pending", Some("handler")), "broken handler must fail the row");
 }
 
 fn broken(db: Database) -> HostJobs {
-    HostJobs { db, ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None }
+    HostJobs { db, ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, digest: None }
 }
 
 async fn summary_proof(f: &Fixture) {

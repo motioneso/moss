@@ -66,7 +66,7 @@ async fn fixture() -> Fixture {
     let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
     let feed = Arc::new(Feed { latest: Mutex::new(None) });
     let release: Arc<dyn ReleasePort> = feed.clone();
-    let jobs = HostJobs { db, ai_env: None, queue: Some(worker.clone()), export: None, model: None, release: Some(release), proactive: Default::default(), archive: None, voice: None };
+    let jobs = HostJobs { db, ai_env: None, queue: Some(worker.clone()), export: None, model: None, release: Some(release), proactive: Default::default(), archive: None, voice: None, digest: None };
     Fixture { root, producer, worker, jobs, feed, owner }
 }
 

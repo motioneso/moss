@@ -75,7 +75,7 @@ impl OwnerLocale {
     pub fn from_saved(saved: Option<&Value>) -> Self {
         let field = |name: &str| saved.and_then(|v| v.get(name)).and_then(Value::as_str);
         let zone = field("timezone")
-            .filter(|z| z.len() <= 100 && z.trim().parse::<chrono_tz::Tz>().is_ok())
+            .filter(|z| z.len() <= 100 && crate::locale::parse_zone(z.trim()).is_some())
             .map_or(DEFAULT_ZONE, str::trim);
         let region = field("region").map(str::trim).filter(|r| !r.is_empty() && r.len() <= 35).unwrap_or(DEFAULT_REGION);
         // The old default clock is 24 hour.
@@ -83,7 +83,7 @@ impl OwnerLocale {
     }
 
     fn tz(&self) -> chrono_tz::Tz {
-        self.zone.parse().unwrap_or(chrono_tz::America::Los_Angeles)
+        crate::locale::parse_zone(&self.zone).unwrap_or(chrono_tz::America::Los_Angeles)
     }
 }
 

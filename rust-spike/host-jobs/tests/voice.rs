@@ -120,7 +120,7 @@ async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
     let app = Database::connect(&env("JS48_APP_URL"), 4, RuntimeRole::App).await.unwrap();
     let fake = Arc::new(Fake { app: app.clone(), calls: Mutex::new(Vec::new()), answer: Mutex::new(Ok(Dispatch::Started)) });
     let port: Arc<dyn VoiceTurns> = fake.clone();
-    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: Some(port) };
+    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: Some(port), digest: None };
     let run = |owner: Uuid, id: Uuid| {
         let (producer, queue, jobs) = (&producer, &queue, &jobs);
         async move {
