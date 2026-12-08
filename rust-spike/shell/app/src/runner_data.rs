@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::chat_approvals::{self, Book, Record};
-use crate::chat_saved::{ChatStore, Outcome, Replay};
+use crate::chat_saved::{ChatStore, Outcome, Replay, VoiceBegin};
 #[cfg(test)]
 use crate::chat_saved::Memory;
 use moss_shell_contract::stub::StubShellData;
@@ -47,6 +47,22 @@ impl Default for Limits {
             tick: TICK,
         }
     }
+}
+
+/// How a turn begins. A voice request is claimed and saved on its reserved ids.
+enum Begin<'a> {
+    Drawer,
+    Voice(&'a moss_chat_store::voice::Request, uuid::Uuid),
+}
+
+/// How a start went. The drawer only ever sees `Started`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Start {
+    Started,
+    /// A turn is running, or Main is not the conversation shown.
+    Deferred,
+    /// A voice request that was no longer waiting.
+    Unclaimed,
 }
 
 struct OpenTurn {
@@ -433,46 +449,26 @@ impl Inner {
 }
 
 impl RunnerShellData {
-    /// Changes the conversation the drawer shows. Never while a turn is running, because the
-    /// turn's reply belongs to the conversation it started in.
-    fn switch(
-        &self,
-        change: impl FnOnce(&dyn ChatStore) -> Result<Option<crate::chat_saved::View>, String>,
-    ) -> Result<ChatThread, ChatError> {
-        if self.inner.state.lock().expect("chat lock").turn.is_some() {
-            return Err(ChatError::Busy);
-        }
-        match change(&*self.inner.store) {
-            Ok(Some(_)) => Ok(self.inner.thread()),
-            Ok(None) => Err(ChatError::NotFound),
-            Err(e) => {
-                eprintln!("moss-server: could not change conversation: {e}");
-                Err(ChatError::Unavailable)
-            }
-        }
-    }
-}
-
-impl ShellData for RunnerShellData {
-    fn shell(&self) -> ShellView {
-        self.sample.shell()
+    /// Starts a Main turn for a stored voice request, the way the drawer starts one. Returns once
+    /// the turn is running. The turn saves its reply, queues the follow-up jobs and settles the
+    /// request on its own thread, exactly as a drawer turn does.
+    pub fn start_voice_turn(&self, request: &moss_chat_store::voice::Request, boot: uuid::Uuid) -> Result<Start, String> {
+        let message = SendMessage { text: request.transcript.clone(), fresh_conversation: false };
+        self.start_turn(&message, request.turn_id.to_string(), Begin::Voice(request, boot)).map_err(|e| format!("{e:?}"))
     }
 
-    fn today(&self) -> TodayView {
-        self.sample.today()
-    }
-
-    fn chat_thread(&self) -> ChatThread {
-        self.inner.thread()
-    }
-
-    fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
-        let turn_id = uuid::Uuid::new_v4().to_string();
+    /// Starts a turn on a background thread, as the drawer does. A voice request takes the same
+    /// path: it waits behind a running turn, replays the saved conversation to a fresh agent and
+    /// saves and queues its follow-ups through the same store.
+    fn start_turn(&self, message: &SendMessage, turn_id: String, begin: Begin<'_>) -> Result<Start, ChatError> {
         let mut message = message.clone();
         {
             let mut st = self.inner.state.lock().expect("chat lock");
             if st.turn.is_some() {
-                return Err(ChatError::Busy);
+                return match begin {
+                    Begin::Drawer => Err(ChatError::Busy),
+                    Begin::Voice(..) => Ok(Start::Deferred),
+                };
             }
             if message.fresh_conversation {
                 st.book.clear();
@@ -548,7 +544,29 @@ impl ShellData for RunnerShellData {
                 }
             }
         }
-        let thread = match self.inner.store.begin_turn(&question, &turn_id) {
+        if let Begin::Voice(request, _) = begin {
+            // Main must be what the drawer shows. Anything else leaves the request waiting.
+            if thread != request.thread {
+                release(false);
+                return Ok(Start::Deferred);
+            }
+        }
+        let begun = match begin {
+            Begin::Drawer => self.inner.store.begin_turn(&question, &turn_id),
+            Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
+                Ok(VoiceBegin::Started(thread)) => Ok(thread),
+                Ok(VoiceBegin::Unclaimed) => {
+                    release(false);
+                    return Ok(Start::Unclaimed);
+                }
+                Ok(VoiceBegin::Deferred) => {
+                    release(false);
+                    return Ok(Start::Deferred);
+                }
+                Err(e) => Err(e),
+            },
+        };
+        let thread = match begun {
             Ok(thread) => thread,
             Err(e) => {
                 eprintln!("moss-server: could not save the message: {e}");
@@ -575,6 +593,45 @@ impl ShellData for RunnerShellData {
             let result = inner.run_turn(&message, &turn_id);
             inner.finish_turn(&turn_id, result);
         });
+        Ok(Start::Started)
+    }
+
+    /// Changes the conversation the drawer shows. Never while a turn is running, because the
+    /// turn's reply belongs to the conversation it started in.
+    fn switch(
+        &self,
+        change: impl FnOnce(&dyn ChatStore) -> Result<Option<crate::chat_saved::View>, String>,
+    ) -> Result<ChatThread, ChatError> {
+        if self.inner.state.lock().expect("chat lock").turn.is_some() {
+            return Err(ChatError::Busy);
+        }
+        match change(&*self.inner.store) {
+            Ok(Some(_)) => Ok(self.inner.thread()),
+            Ok(None) => Err(ChatError::NotFound),
+            Err(e) => {
+                eprintln!("moss-server: could not change conversation: {e}");
+                Err(ChatError::Unavailable)
+            }
+        }
+    }
+}
+
+impl ShellData for RunnerShellData {
+    fn shell(&self) -> ShellView {
+        self.sample.shell()
+    }
+
+    fn today(&self) -> TodayView {
+        self.sample.today()
+    }
+
+    fn chat_thread(&self) -> ChatThread {
+        self.inner.thread()
+    }
+
+    fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        self.start_turn(message, turn_id, Begin::Drawer)?;
         Ok(self.inner.thread())
     }
 

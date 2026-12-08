@@ -1,0 +1,61 @@
+//! Voice requests from a finished recording: the queue the Meetings hand-off uses, and the
+//! runner a job starts the reply on.
+
+use std::sync::{Arc, OnceLock};
+
+use safety_core::access::AccessContext;
+use async_trait::async_trait;
+use moss_chat_store::voice::Request;
+use moss_host_jobs::voice_request::{enqueue_voice_request, Dispatch, VoiceTurns};
+use uuid::Uuid;
+
+use crate::runner_data::Start;
+use crate::Accounts;
+
+/// Queues the job for a stored request once the server's job queue is up. Before that it
+/// refuses, and the Meetings job retries the hand-off.
+pub struct HostVoiceQueue {
+    queue: &'static OnceLock<Arc<moss_platform_jobs::Queue>>,
+}
+
+/// The server's runtime, set once it is up. The hand-off runs on a module thread.
+pub static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+
+impl HostVoiceQueue {
+    pub fn new(queue: &'static OnceLock<Arc<moss_platform_jobs::Queue>>) -> Self {
+        Self { queue }
+    }
+}
+
+impl moss_meetings_host::chat::VoiceQueue for HostVoiceQueue {
+    fn schedule(&self, owner: Uuid, request: Uuid) -> anyhow::Result<()> {
+        let queue = self.queue.get().ok_or_else(|| anyhow::anyhow!("Chat awaits Main"))?;
+        let runtime = RUNTIME.get().ok_or_else(|| anyhow::anyhow!("Chat awaits Main"))?;
+        runtime
+            .block_on(enqueue_voice_request(queue, owner, request, 0))
+            .map_err(|_| anyhow::anyhow!("Voice request queue unavailable"))
+    }
+}
+
+/// The same per-account runner the drawer uses. One runner, so a job's turn and a drawer turn
+/// take turns and share the saved conversation.
+pub struct RunnerTurns {
+    pub accounts: Arc<Accounts>,
+}
+
+#[async_trait]
+impl VoiceTurns for RunnerTurns {
+    async fn submit(&self, owner: Uuid, request: &Request, boot: Uuid) -> Result<Dispatch, String> {
+        let access = AccessContext::new(owner, Uuid::new_v4());
+        let runner = self.accounts.runner_for(&access).ok_or("Chat is not connected to a runner")?;
+        let request = request.clone();
+        let started = tokio::task::spawn_blocking(move || runner.start_voice_turn(&request, boot))
+            .await
+            .map_err(|e| e.to_string())??;
+        Ok(match started {
+            Start::Started => Dispatch::Started,
+            Start::Deferred => Dispatch::Deferred,
+            Start::Unclaimed => Dispatch::Unclaimed,
+        })
+    }
+}

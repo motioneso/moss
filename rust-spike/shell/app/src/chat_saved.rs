@@ -43,6 +43,16 @@ pub struct View {
     pub messages: Vec<ChatMessage>,
 }
 
+/// How a voice turn's start went.
+pub enum VoiceBegin {
+    /// The request is claimed and the question saved with its reserved id.
+    Started(Uuid),
+    /// The request was no longer waiting.
+    Unclaimed,
+    /// Main is not the conversation the drawer shows, so the request stays queued.
+    Deferred,
+}
+
 pub enum Outcome<'a> {
     Reply(&'a str),
     Failed(&'a str),
@@ -58,6 +68,11 @@ pub trait ChatStore: Send + Sync {
     /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
     /// the runner's own error text stays out of the database.
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
+    /// Claims a voice request and saves its transcript as the question, on the message ids the
+    /// request reserved, in one step. Never leaves a claim without a saved question.
+    fn begin_voice_turn(&self, _: &moss_chat_store::voice::Request, _: Uuid) -> Result<VoiceBegin, String> {
+        Err("voice turns need the saved store".into())
+    }
     /// What to put ahead of the next message when the agent starts a conversation it has not
     /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
     /// does not fit is refused and a summary run is requested.
@@ -270,6 +285,26 @@ impl ChatStore for Pg {
         }))
     }
 
+    fn begin_voice_turn(&self, request: &moss_chat_store::voice::Request, boot: Uuid) -> Result<VoiceBegin, String> {
+        let (id, thread, turn) = (request.id, request.thread, request.turn_id);
+        self.run(move |db| Box::pin(async move {
+            store::lock_thread_selection(db).await?;
+            // Only Main as the drawer shows it takes a voice turn. Anything else waits, unchanged.
+            if store::find_current(db).await? != Some(thread) {
+                return Ok(VoiceBegin::Deferred);
+            }
+            let Some(claimed) = moss_chat_store::voice::claim(db, id, boot, chrono::Utc::now()).await? else {
+                return Ok(VoiceBegin::Unclaimed);
+            };
+            let tools = serde_json::json!({"selectedTools": [], "turnId": turn.to_string()});
+            store::insert_message(db, &store::NewMessage {
+                id: claimed.user_message, thread, role: store::Role::User, status: store::Status::Stored,
+                body: &claimed.transcript, origin: None, tool_metadata: Some(&tools), created_at: None,
+            }).await?;
+            Ok(VoiceBegin::Started(thread))
+        }))
+    }
+
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
         let turn = turn.to_owned();
         let reply = match outcome {
@@ -284,6 +319,16 @@ impl ChatStore for Pg {
             if !store::owns_thread(db, thread).await? {
                 return Ok(None);
             }
+            // A voice turn lands on the messages its request reserved, and settles the request in
+            // the same transaction. A turn that did not reply leaves the request interrupted.
+            let voice = match Uuid::parse_str(&turn) {
+                Ok(t) => moss_chat_store::voice::by_turn(db, thread, t).await?,
+                Err(_) => None,
+            };
+            if let Some(v) = voice.as_ref().filter(|_| !replied) {
+                moss_chat_store::voice::interrupt(db, v.id, chrono::Utc::now()).await?;
+            }
+            let reserved = voice.filter(|v| replied && matches!(v.state.as_str(), "dispatching" | "interrupted"));
             let (body, status, tools) = match reply.as_deref().filter(|r| !r.trim().is_empty()) {
                 Some(r) => (r, store::Status::Stored, serde_json::json!({"selectedTools": [], "turnId": turn})),
                 None => (
@@ -293,9 +338,12 @@ impl ChatStore for Pg {
                 ),
             };
             let reply_id = store::insert_message(db, &store::NewMessage {
-                id: Uuid::new_v4(), thread, role: store::Role::Assistant, status,
+                id: reserved.as_ref().map_or_else(Uuid::new_v4, |v| v.assistant_message), thread, role: store::Role::Assistant, status,
                 body, origin: None, tool_metadata: Some(&tools), created_at: None,
             }).await?;
+            if let Some(v) = &reserved {
+                moss_chat_store::voice::replied(db, v.id, chrono::Utc::now()).await?;
+            }
             store::touch_if_current(db, thread).await?;
             if !replied {
                 return Ok(None);

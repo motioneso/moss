@@ -624,10 +624,15 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
                 moss_meetings_host::device_store::DeviceStore::new(meetings_database.clone());
             let device_requests = safety_core::device_requests::DeviceRequests::shared();
             // Side notices are written into the owner's Main chat thread as that owner.
+            let voice_database = meetings_database.clone();
             let notice_chat = moss_meetings_host::chat::PgMainChat::new(meetings_database.clone())?;
             let services = Arc::new(
                 MeetingsPorts::new(meetings_database, services)?
                     .with_chat(Arc::new(notice_chat))
+                    .with_voice_chat(Arc::new(moss_meetings_host::chat::PgVoiceChat::new(
+                        voice_database,
+                        Arc::new(crate::chat_voice::HostVoiceQueue::new(&crate::HOST_JOBS)),
+                    )?))
                     .with_recordings(&settings.data.join("modules/files"))?
                     .with_devices(Arc::new(device_store.clone()))
                     .with_capture_authority(Arc::new(
