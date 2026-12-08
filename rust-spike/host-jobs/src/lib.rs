@@ -14,6 +14,8 @@ pub mod model_jobs;
 pub mod proactive_scan;
 pub mod push_jobs;
 pub mod reminder_deliver;
+pub mod scheduled_read;
+pub mod scheduled_report;
 pub mod sender;
 pub mod source_read;
 pub mod upgrade_jobs;
@@ -40,6 +42,8 @@ pub enum Job {
     NotifyReminder,
     HeartbeatNotify,
     DeliverReminder,
+    ScheduledRead,
+    ScheduledReadBookkeeping,
     ExportBuild,
     ExportCleanup,
     SummarizeConversation,
@@ -169,6 +173,32 @@ pub const KINDS: &[Kind] = &[
         params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
         retry_limit: 8,
         retry_delay: 15,
+        ..PUSH
+    },
+    Kind {
+        queue: scheduled_read::SCHEDULED_READ,
+        old_queue: "chat.scheduled-read",
+        job: Job::ScheduledRead,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        retry_limit: 1,
+        retry_delay: 15,
+        lease: 300,
+        ..PUSH
+    },
+    Kind {
+        queue: scheduled_read::SCHEDULED_READ_BOOKKEEPING,
+        old_queue: "chat.scheduled-read-bookkeeping",
+        job: Job::ScheduledReadBookkeeping,
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("version", Param::Int(0, 1_000_000)),
+            ("idempotencyKey", Param::Uuid),
+            ("operationId", Param::Uuid),
+            ("step", Param::Int(0, 1_000_000)),
+        ],
+        retry_limit: 1,
+        retry_delay: 15,
+        lease: 120,
         ..PUSH
     },
     // The summary job never retries. It queues its own follow-up run when a backlog remains.
@@ -477,6 +507,8 @@ impl JobHandler for HostJobs {
             Job::NotifyReminder => self.notify_reminder(actor.user_id(), params).await,
             Job::HeartbeatNotify => self.heartbeat_notify(actor.user_id(), params).await,
             Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
+            Job::ScheduledRead => self.scheduled_read(actor.user_id(), params).await.map(|_| ()),
+            Job::ScheduledReadBookkeeping => self.scheduled_read_bookkeeping(actor.user_id(), params).await.map(|_| ()),
             Job::ExportBuild => self.export_build(actor.user_id(), params).await,
             Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
             Job::SummarizeConversation => self.summarize_conversation(actor.user_id(), params).await,

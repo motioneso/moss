@@ -34,6 +34,21 @@ pub fn read_tool(source: &str) -> Option<&'static str> {
 #[async_trait]
 pub trait SourceReader: Send + Sync {
     async fn read(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ()>;
+
+    /// The same read, telling a refusal apart from a failure and a temporary failure from a lasting one.
+    /// A reader that cannot tell reports every error as a lasting failure.
+    async fn read_classified(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ReadFailure> {
+        self.read(actor, tool, input).await.map_err(|()| ReadFailure::Failed { retryable: false })
+    }
+}
+
+/// Why a read gave no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadFailure {
+    /// The module refused the owner access.
+    Refused,
+    /// The read itself failed. A retryable failure may succeed on a later try.
+    Failed { retryable: bool },
 }
 
 pub type Reader = Arc<dyn SourceReader>;

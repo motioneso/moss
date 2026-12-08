@@ -41,23 +41,23 @@ struct After {
     deliver: Option<(i32, DateTime<Utc>)>,
 }
 
-struct Due {
-    owner: Uuid,
-    thread: Uuid,
-    destination_title: Option<String>,
-    reserved: Uuid,
-    text: String,
-    state: String,
-    version: i32,
-    due_at: DateTime<Utc>,
-    deadline: Option<DateTime<Utc>>,
-    repeat_kind: Option<String>,
-    repeat_seconds: Option<i32>,
-    local_due: Option<String>,
-    time_zone: Option<String>,
+pub(crate) struct Due {
+    pub(crate) owner: Uuid,
+    pub(crate) thread: Uuid,
+    pub(crate) destination_title: Option<String>,
+    pub(crate) reserved: Uuid,
+    pub(crate) text: String,
+    pub(crate) state: String,
+    pub(crate) version: i32,
+    pub(crate) due_at: DateTime<Utc>,
+    pub(crate) deadline: Option<DateTime<Utc>>,
+    pub(crate) repeat_kind: Option<String>,
+    pub(crate) repeat_seconds: Option<i32>,
+    pub(crate) local_due: Option<String>,
+    pub(crate) time_zone: Option<String>,
 }
 
-async fn lock(cx: &DataContext, reminder: Uuid) -> Result<Option<Due>, Error> {
+pub(crate) async fn lock(cx: &DataContext, reminder: Uuid) -> Result<Option<Due>, Error> {
     let q = cx.db();
     chat_store::lock_thread_selection(q).await.map_err(db)?;
     q.query_one(
@@ -92,12 +92,12 @@ async fn lock(cx: &DataContext, reminder: Uuid) -> Result<Option<Due>, Error> {
     }))
 }
 
-async fn set_state(cx: &DataContext, reminder: Uuid, state: &str) -> Result<(), Error> {
+pub(crate) async fn set_state(cx: &DataContext, reminder: Uuid, state: &str) -> Result<(), Error> {
     let n = cx.db().execute("UPDATE app.chat_reminders SET state=$2 WHERE id=$1 AND state='queued'", &[&reminder, &state]).await.map_err(db)?;
     if n == 1 { Ok(()) } else { Err(Error::Database) }
 }
 
-async fn record_run(cx: &DataContext, due: &Due, reminder: Uuid, outcome: &str, late: bool, message: Option<Uuid>) -> Result<(), Error> {
+pub(crate) async fn record_run(cx: &DataContext, due: &Due, reminder: Uuid, outcome: &str, late: bool, message: Option<Uuid>) -> Result<(), Error> {
     cx.db()
         .execute(
             "INSERT INTO app.chat_reminder_runs(id,reminder_id,owner_user_id,version,due_at,at,outcome,message_id,late)
@@ -110,7 +110,7 @@ async fn record_run(cx: &DataContext, due: &Due, reminder: Uuid, outcome: &str, 
 }
 
 /// The first occurrence after `now` that keeps the saved cadence.
-async fn next_occurrence(cx: &DataContext, due: &Due, now: DateTime<Utc>) -> Result<(DateTime<Utc>, Option<String>), Error> {
+pub(crate) async fn next_occurrence(cx: &DataContext, due: &Due, now: DateTime<Utc>) -> Result<(DateTime<Utc>, Option<String>), Error> {
     match due.repeat_kind.as_deref() {
         Some("interval") => {
             let step = i64::from(due.repeat_seconds.ok_or(Error::InvalidPayload)?);
@@ -205,16 +205,8 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
         set_state(cx, reminder, "expired").await?;
         return Ok(After::default());
     }
-    let main_only = due.destination_title.is_none();
-    let target = cx
-        .db()
-        .query_opt(
-            "SELECT id FROM app.chat_threads WHERE id=$1 AND owner_user_id=$2 AND incognito=false AND surface='drawer' AND ($3 = false OR is_main = true) FOR SHARE",
-            &[&due.thread, &actor, &main_only],
-        )
-        .await
-        .map_err(db)?;
-    if target.is_none() {
+    let target = destination_ok(cx, &due).await?;
+    if !target {
         set_state(cx, reminder, "failed").await?;
         return Ok(After::default());
     }
@@ -249,7 +241,21 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
     Ok(after)
 }
 
-async fn mark_delivered(cx: &DataContext, reminder: Uuid, late: bool) -> Result<(), Error> {
+/// Whether the owner's drawer chat can still take the message. Locks the thread row shared.
+pub(crate) async fn destination_ok(cx: &DataContext, due: &Due) -> Result<bool, Error> {
+    let main_only = due.destination_title.is_none();
+    let row = cx
+        .db()
+        .query_opt(
+            "SELECT id FROM app.chat_threads WHERE id=$1 AND owner_user_id=$2 AND incognito=false AND surface='drawer' AND ($3 = false OR is_main = true) FOR SHARE",
+            &[&due.thread, &due.owner, &main_only],
+        )
+        .await
+        .map_err(db)?;
+    Ok(row.is_some())
+}
+
+pub(crate) async fn mark_delivered(cx: &DataContext, reminder: Uuid, late: bool) -> Result<(), Error> {
     let n = cx
         .db()
         .execute("UPDATE app.chat_reminders SET state='delivered', delivered_at=now(), late=$2 WHERE id=$1 AND state='queued'", &[&reminder, &late])
