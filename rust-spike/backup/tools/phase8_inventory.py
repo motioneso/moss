@@ -138,7 +138,7 @@ class Inventory(Stack):
         expect(all(k["disposition"] for k in report["jobKinds"]), "every job kind has a disposition")
         expect(report["database"]["accounts"] == 1 and report["ledgers"]["core"]["rows"] > 0, "account count and migration ledger counted")
         checklist = report["parityChecklist"]
-        expect(len(checklist["manifestKinds"]) == 41, "checklist source lists all 41 manifest job kinds")
+        expect(len(checklist["manifestKinds"]) == 42, "checklist source lists all 42 manifest job kinds")
         uncovered = {k.get("kind") or k.get("queue") for k in checklist["needOutsideServiceNoFixture"]}
         expect({"news:news-refresh", "meetings:meetings.recording-import", "system.upgrade-check"} <= uncovered,
                "checklist source names kinds that need an outside service with no fixture")
