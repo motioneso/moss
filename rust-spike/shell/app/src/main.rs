@@ -73,6 +73,7 @@ mod modules;
 mod proactive_feedback;
 mod chat_archive;
 mod proactive_scan;
+mod proactive_sources;
 mod settings_limit;
 mod runner_data;
 mod updates;
@@ -799,11 +800,13 @@ fn main() {
                 }
                 let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
                     .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
-                let proactive: moss_host_jobs::proactive_scan::Providers = [(
-                    "tasks".to_owned(),
-                    Arc::new(proactive_scan::TasksSignals { modules: modules.clone() })
-                        as Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>,
-                )]
+                type Provider = Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>;
+                let proactive: moss_host_jobs::proactive_scan::Providers = [
+                    ("tasks".to_owned(), Arc::new(proactive_scan::TasksSignals { modules: modules.clone() }) as Provider),
+                    ("calendar".to_owned(), Arc::new(proactive_sources::CalendarSignals { modules: modules.clone() }) as Provider),
+                    ("notes".to_owned(), Arc::new(proactive_sources::NotesSignals { modules: modules.clone() }) as Provider),
+                    ("email".to_owned(), Arc::new(proactive_sources::EmailSignals { modules: modules.clone() }) as Provider),
+                ]
                 .into();
                 let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
                 let mut private = private;

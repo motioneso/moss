@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""phase8_proactive (part 6u28a): the scheduled proactive scan and the refresh button on one fresh VM.
+"""phase8_proactive (parts 6u28a and 6u28b): the scheduled proactive scan and the refresh button on one fresh VM.
 
   phase8_proactive_linux.py --vm USER@HOST [--port N] --package DEB --fixture BIN --commit SHA --out DIR
-      [--negative quiet-hours] [--expect-fail] [--skip-setup]
+      [--negative quiet-hours|source-off|nothing-planted] [--expect-fail] [--skip-setup]
+      [--mail-imap-port N --mail-smtp-port N]
 
-The guest plants one owner with the tasks source on and one task due in two hours, opens the app so the scan
-schedule is saved, makes it due, and waits for the one run. The cards route must then list one card for the task.
-Refresh is pressed on a clean slate and must also produce a card. `--negative quiet-hours` plants a quiet window
-around the run, so the card is held back. `--expect-fail` is for the build from before this part, where refresh
+For each source in turn (tasks, calendar, notes, email) the guest plants one owner with only that source on and
+one item that should raise a card, opens the app so the scan schedule is saved, makes it due, and waits for the
+one run. The cards route must then list one card for the item. Refresh is pressed on a clean slate and must also
+produce a card. Email needs the GreenMail ports. `--negative quiet-hours` plants a quiet window around the run, so
+every card is held back. `--negative source-off` leaves the row's own source switched off, so nothing is scheduled. `--expect-fail` is for the build from before this part, where refresh
 queued into a table nothing read.
 Exit 0 pass, 1 fail, 3 incomplete.
 """
@@ -20,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import parity_core as core  # noqa: E402
 import job_rows_proactive as rows_mod  # noqa: E402
+import time  # noqa: E402
 from phase8_jobs_linux import Vm  # noqa: E402
 
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
@@ -29,7 +32,13 @@ def judge(rows, negative, expect_fail=False):
     """Verdict from the guest's rows. Pure, so the controls are unit-testable."""
     by = {r['id']: r['status'] for r in rows}
     if set(by) != rows_mod.ROWS:
-        return core.INCOMPLETE, 'the guest did not report the scan row'
+        return core.INCOMPLETE, 'the guest did not report every scan row'
+    if negative == 'quiet-hours':
+        # Quiet hours hold cards back, so only the rows that raise cards must fail; notes and email stay as they were.
+        want = {rows_mod.ROW, *(rows_mod.SOURCE_ROWS[s] for s in rows_mod.CARD_SOURCES)}
+        if all(by[i] == core.FAIL for i in want) and all(by[i] == core.PASS for i in by if i not in want):
+            return core.FAIL, 'control failed the card rows, as it must'
+        return core.INCOMPLETE, 'control did not fail the card rows'
     if negative or expect_fail:
         if all(s == core.FAIL for s in by.values()):
             return core.FAIL, 'control failed the row, as it must'
@@ -48,6 +57,8 @@ def main():
     ap.add_argument('--port', default='22')
     ap.add_argument('--negative', choices=rows_mod.CONTROLS)
     ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--mail-imap-port')
+    ap.add_argument('--mail-smtp-port')
     ap.add_argument('--expect-fail', action='store_true', help='run against the build from before this part')
     o = ap.parse_args()
     out = Path(o.out)
@@ -72,7 +83,20 @@ def main():
         assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
     vm.ssh('rm -f ~/proactive-out.json')
     flag = f' --negative {o.negative}' if o.negative else ''
-    r = vm.ssh(f'{GUEST}guest_proactive.py rows --out ~/proactive-out.json{flag}', check=False)
+    tunnel = None
+    if o.mail_imap_port and o.mail_smtp_port:
+        tunnel = vm.tunnel(o.mail_imap_port, o.mail_smtp_port)
+        flag += ' --mail'
+        end = time.monotonic() + 30
+        while vm.ssh('timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/1143"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the mail tunnel did not come up'
+            time.sleep(1)
+    try:
+        r = vm.ssh(f'{GUEST}guest_proactive.py rows --out ~/proactive-out.json{flag}', check=False)
+    finally:
+        if tunnel:
+            tunnel.terminate()
+            tunnel.wait(10)
     (out / 'run.txt').write_text(r.stdout + r.stderr)
     got = vm.ssh('cat ~/proactive-out.json', check=False)
     res = json.loads(got.stdout) if got.returncode == 0 else {}

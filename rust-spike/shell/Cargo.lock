@@ -4246,6 +4246,7 @@ dependencies = [
  "moss-shell-contract",
  "moss-sports-host",
  "portability",
+ "regex",
  "reqwest",
  "safety-core",
  "serde",

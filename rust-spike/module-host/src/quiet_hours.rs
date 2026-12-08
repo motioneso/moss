@@ -261,6 +261,11 @@ impl Saved {
             .to_owned()
     }
 
+    /// Whether the owner reads a 12-hour clock. Only "12" says so; the default is 24-hour.
+    pub fn owner_hour12(&self) -> bool {
+        self.locale.as_ref().and_then(|v| v.get("dateFormat")).and_then(Value::as_str) == Some("12")
+    }
+
     pub fn resolve(&self) -> Resolved {
         resolve(
             self.profile.as_ref(),
