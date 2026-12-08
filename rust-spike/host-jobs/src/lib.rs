@@ -5,12 +5,14 @@ pub mod chat_jobs;
 pub mod export;
 pub mod export_sql;
 pub mod extract_facts;
+pub mod heartbeat;
 pub mod locale;
 pub mod model_jobs;
 pub mod proactive_scan;
 pub mod push_jobs;
 pub mod reminder_deliver;
 pub mod sender;
+pub mod source_read;
 pub mod upgrade_jobs;
 
 use std::{collections::HashMap, sync::Arc};
@@ -43,6 +45,8 @@ pub enum Job {
     UpgradeNotify,
     ProactiveScan,
     ArchiveDay,
+    HeartbeatBeat,
+    HeartbeatSweep,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -246,6 +250,27 @@ pub const KINDS: &[Kind] = &[
         lease: 120,
         ..PUSH
     },
+    // One check per owner. The queue refuses a second pending beat, and a failed one retries once.
+    Kind {
+        queue: heartbeat::HEARTBEAT_BEAT,
+        old_queue: "chat.heartbeat-beat",
+        job: Job::HeartbeatBeat,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
+        retry_limit: 1,
+        retry_delay: 30,
+        lease: 300,
+        ..PUSH
+    },
+    // One sweep for the whole install. `ensure_heartbeat_sweep_schedule` saves it for the instance
+    // owner only, so it has no per-person cron here.
+    Kind {
+        queue: heartbeat::HEARTBEAT_SWEEP,
+        old_queue: "chat.heartbeat-sweep",
+        job: Job::HeartbeatSweep,
+        retry_limit: 0,
+        lease: 120,
+        ..PUSH
+    },
     Kind {
         queue: export::EXPORT_CLEANUP,
         old_queue: "export.cleanup",
@@ -386,6 +411,8 @@ pub struct HostJobs {
     pub proactive: proactive_scan::Providers,
     /// The Notes module's daily archive writer. Absent means the archive kind fails without writing.
     pub archive: Option<archive_job::Port>,
+    /// Reads each module's heartbeat tool as the owner. Absent means a beat only records a quiet check.
+    pub reads: Option<source_read::Reader>,
 }
 
 impl HostJobs {
@@ -422,6 +449,8 @@ impl JobHandler for HostJobs {
             Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
             Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
             Job::ArchiveDay => self.archive_day(actor.user_id(), params).await,
+            Job::HeartbeatBeat => self.heartbeat_beat(actor.user_id(), params).await,
+            Job::HeartbeatSweep => self.heartbeat_sweep(actor.user_id()).await,
         }
     }
 }
@@ -454,6 +483,7 @@ pub async fn start(
     release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
     proactive: proactive_scan::Providers,
     archive: Option<archive_job::Port>,
+    reads: Option<source_read::Reader>,
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
@@ -465,7 +495,22 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, reads };
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(Arc::new(producer))
+}
+
+/// Saves the install-wide heartbeat sweep for the instance owner. Safe to repeat.
+pub async fn ensure_heartbeat_sweep_schedule(queue: &Queue, owner: Uuid) -> Result<(), Error> {
+    queue
+        .ensure_schedule(
+            Actor::from_authenticated_session(owner, Uuid::new_v4()),
+            Uuid::new_v5(&owner, heartbeat::HEARTBEAT_SWEEP.as_bytes()),
+            heartbeat::HEARTBEAT_SWEEP,
+            payload(owner, heartbeat::HEARTBEAT_SWEEP),
+            heartbeat::SWEEP_CRON,
+            "UTC",
+            Utc::now(),
+        )
+        .await
 }

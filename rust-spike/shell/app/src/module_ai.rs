@@ -275,6 +275,7 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         let (capability, tier) = match ability {
             Ability::Summarization => (Capability::Summarization, Tier::Economy),
             Ability::Json => (Capability::Json, Tier::Interactive),
+            Ability::JsonEconomy => (Capability::Json, Tier::Economy),
         };
         let turn = moss_platform_routing::Turn {
             role: moss_platform_routing::TurnRole::User,
