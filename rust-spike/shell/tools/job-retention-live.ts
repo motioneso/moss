@@ -96,7 +96,7 @@ async function start(withModules = false) {
   );
   server = spawn(join(bin, "moss-server"), args, {
     stdio: ["ignore", "ignore", openSync(join(root, "server.log"), "a")],
-    env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram }
+    env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram, MOSS_TEST_REFRESH_DIAGNOSTICS: "1" }
   });
   for (let i = 0; i < 300; i++) {
     assert(server.exitCode === null, "server exited at start");
@@ -104,11 +104,19 @@ async function start(withModules = false) {
     await delay(200);
     assert(i < 299, "server start deadline");
   }
-  for (let i = 0; withModules && i < 300; i++) {
+  for (let i = 0; withModules && i < 150; i++) {
     if (readFileSync(join(root, "server.log"), "utf8").includes("module host is running")) return;
     await delay(1000);
   }
-  assert(!withModules, "module host never came up");
+  if (withModules) {
+    console.log(
+      "DIAG server.log",
+      spawnSync("tail", ["-n", "20", join(root, "server.log")], { encoding: "utf8" }).stdout.slice(
+        -3000
+      )
+    );
+    throw new Error("module host never came up");
+  }
 }
 async function stop(p?: ChildProcess) {
   if (p && p.exitCode === null) {
