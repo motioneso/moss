@@ -173,7 +173,7 @@ pub const KINDS: &[Kind] = &[
         queue: model_jobs::EMBED_TURN,
         old_queue: "chat.embed-turn",
         job: Job::EmbedTurn,
-        params: &[("threadId", Param::Uuid)],
+        params: &[("threadId", Param::Uuid), ("messageId", Param::Uuid)],
         retry_limit: 3,
         retry_delay: 30,
         lease: 120,

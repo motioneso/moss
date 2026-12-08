@@ -130,6 +130,37 @@ impl Pg {
         self.block(model_jobs::enqueue_summary(queue, self.access.actor_user_id(), due)).is_ok()
     }
 
+    /// Queues the jobs that follow a saved reply, as the old app did right after the commit.
+    /// Each job is keyed so one reply queues it at most once, and carries ids only.
+    ///
+    /// Old order and conditions (`packages/chat/src/live/persistence.ts`), all skipped for a
+    /// private thread, which `finish_turn` never reaches:
+    ///  1. `chat.embed-turn`, always.
+    ///  2. `chat.extract-facts`, always. Not ported yet (6u07). Payload: actor, thread,
+    ///     `userMessageId`, `assistantMessageId`.
+    ///  3. `chat.summarize-conversation`, when the uncovered turns outgrew the replay.
+    ///  4. `chat.archive-day`, only when the owner's archive setting is on. Not ported yet (6u04).
+    ///     Payload: actor and `localDate`, the owner's local day of the turn.
+    ///
+    /// Add the calls for 2 and 4 here, in that order, when those jobs land.
+    fn queue_follow_ups(&self, thread: Uuid, reply: Uuid, due: Option<SummaryDue>) {
+        let actor = self.access.actor_user_id();
+        if let Some(queue) = self.summaries.and_then(|s| s.queue.get()) {
+            if self.block(model_jobs::enqueue_embed_turn(queue, actor, thread, reply)).is_err() {
+                eprintln!("moss-server: could not queue a chat embedding");
+            }
+        }
+        let can = match self.summaries.and_then(|s| s.model.get()) {
+            Some(model) => self.block(model.can_summarize(actor)),
+            None => false,
+        };
+        if let Some(due) = due.filter(|_| can) {
+            if !self.queue_summary(&due) {
+                eprintln!("moss-server: could not queue a chat summary");
+            }
+        }
+    }
+
     /// The text for a replay that cannot fit, after requesting the summary run that would let
     /// the next resume fit.
     fn refuse(&self, due: Option<SummaryDue>) -> &'static str {
@@ -220,7 +251,7 @@ impl ChatStore for Pg {
             }
         };
         let replied = reply.as_deref().is_some_and(|r| !r.trim().is_empty());
-        let due = self.run(move |db| Box::pin(async move {
+        let saved = self.run(move |db| Box::pin(async move {
             if !store::owns_thread(db, thread).await? {
                 return Ok(None);
             }
@@ -232,7 +263,7 @@ impl ChatStore for Pg {
                     serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true}),
                 ),
             };
-            store::insert_message(db, &store::NewMessage {
+            let reply_id = store::insert_message(db, &store::NewMessage {
                 id: Uuid::new_v4(), thread, role: store::Role::Assistant, status,
                 body, origin: None, tool_metadata: Some(&tools), created_at: None,
             }).await?;
@@ -240,18 +271,12 @@ impl ChatStore for Pg {
             if !replied {
                 return Ok(None);
             }
-            Ok(store::summary_state(db, thread).await?.and_then(|state| due_of(thread, &state)))
+            let due = store::summary_state(db, thread).await?.and_then(|state| due_of(thread, &state));
+            Ok(Some((reply_id, due)))
         }))?;
-        // Queued after the reply is committed, so the run reads the finished turn.
-        let can = match self.summaries.and_then(|s| s.model.get()) {
-            Some(model) => self.block(model.can_summarize(self.access.actor_user_id())),
-            None => false,
-        };
-        if let Some(due) = due.filter(|_| can) {
-            if !self.queue_summary(&due) {
-                eprintln!("moss-server: could not queue a chat summary");
-            }
-        }
+        let Some((reply_id, due)) = saved else { return Ok(()) };
+        // Queued after the reply is committed, so each run reads the finished turn.
+        self.queue_follow_ups(thread, reply_id, due);
         Ok(())
     }
 
