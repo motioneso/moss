@@ -384,9 +384,9 @@ def _owner(ctx):
 
 def _queue_apply(ctx, p, op, actor=None):
     """Queues the apply job as the product's briefing step does, with the three ids and nothing else."""
-    from job_rows_fixtures import _enqueue_any
+    from job_rows_fixtures import _enqueue_any, installed_manifest_hash
     params = {'plan-id': p['plan'], 'operation-id': op, 'briefing-run-id': str(uuid.uuid4())}
-    ctx['sql'](_enqueue_any('calendar', 'calendar-day-plan-apply', params, actor) + ' RETURNING 1')
+    ctx['sql'](_enqueue_any('calendar', 'calendar-day-plan-apply', params, actor, installed_manifest_hash(ctx, 'calendar')) + ' RETURNING 1')
 
 
 def _item(ctx, op):

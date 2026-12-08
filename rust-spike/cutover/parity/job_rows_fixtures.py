@@ -233,12 +233,23 @@ def job_capture_maintenance(client, ctx):
     return judge_run(run, got == ['revoked/expired'], f'the grant reads {got}, wanted revoked/expired')
 
 
-def _enqueue_any(module, kind, params, actor=None):
+def installed_manifest_hash(ctx, module):
+    """The module's manifest hash as the server computes it: sha256 of the installed manifest as compact,
+    key-sorted JSON. The catalog keeps the manifest in plain jsonb for every module that is not local."""
+    import hashlib as h
+    rows = ctx['sql'](f"SELECT (state->'installed'->{_q(module)}->'manifest')::text FROM moss_modules.catalog WHERE id = true")
+    assert rows and rows[0] != '', f'no installed manifest for {module}'
+    text = json.dumps(json.loads(rows[0]), sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return 'sha256:' + h.sha256(text.encode()).hexdigest()
+
+
+def _enqueue_any(module, kind, params, actor=None, manifest_hash=None):
     """Like _enqueue, for a module that has queued nothing yet. The envelope is copied from the newest job of any
     module and only the queue name and parameters change. `actor` queues the job as another account."""
     import hashlib as h
     queue = f"m-{h.sha256(module.encode()).hexdigest()[:32]}.{kind}"
-    payload = (f"jsonb_set(payload, '{{params}}', {_q(json.dumps(params))}::jsonb) || jsonb_build_object('jobKind', {_q(queue)}::text)")
+    payload = (f"jsonb_set(payload, '{{params}}', {_q(json.dumps(params))}::jsonb) || jsonb_build_object('jobKind', {_q(queue)}::text, 'moduleId', {_q(queue.split('.')[0])}::text"
+               + (f", 'manifestHash', {_q(manifest_hash)}::text" if manifest_hash else '') + ')')
     who = _q(actor) + '::uuid' if actor else 'actor_user_id'
     return (f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
             f" retry_delay_seconds, retry_backoff, lease_seconds) SELECT gen_random_uuid(), {who}, {_q(queue)}, gen_random_uuid(),"
