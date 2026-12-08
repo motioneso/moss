@@ -92,18 +92,43 @@ fn is_urgent(lower: &str) -> bool {
     lower.contains("urgent") || lower.contains("asap") || lower.contains("deadline") || timed || has_by_date(lower)
 }
 
-const SECRET_QUERY: [&str; 8] =
-    ["token", "access_token", "session", "auth", "api_key", "apikey", "secret", "code"];
-const SECRET_WORDS: [&str; 9] = [
-    "password", "passwd", "api key", "api_key", "api-key", "secret key", "auth token", "session token", "private key",
+/// Query names that mark a link as carrying a credential. A name matches by prefix, so
+/// `auth_token` and `sessionid` count.
+const SECRET_QUERY: [&str; 10] =
+    ["token", "access_token", "session", "auth", "api_key", "apikey", "secret", "code", "client_secret", "refresh_token"];
+/// Words that, once followed by a separator and a value, mark a whole line as a secret.
+const SECRET_SINGLE: [&str; 2] = ["password", "passwd"];
+/// Two-part names with one optional underscore, hyphen or space between the parts.
+const SECRET_PAIRS: [(&str, &str); 6] = [
+    ("api", "key"), ("secret", "key"), ("auth", "token"), ("session", "token"), ("private", "key"), ("access", "token"),
 ];
 
 fn link_has_secret(link: &str) -> bool {
-    let Some((_, query)) = link.split_once('?') else { return false };
-    query.split(['&', '#']).any(|pair| {
-        let name = pair.split('=').next().unwrap_or("").to_lowercase();
-        SECRET_QUERY.contains(&name.as_str()) || name == "client_secret" || name == "refresh_token"
-    })
+    let lower = link.to_lowercase();
+    lower
+        .match_indices(['?', '&'])
+        .any(|(i, _)| SECRET_QUERY.iter().any(|name| lower[i + 1..].starts_with(name)))
+}
+
+/// True when a secret name sits at `from`, followed by an optional gap, `:` or `=`, and a value.
+fn value_follows(lower: &str, from: usize) -> bool {
+    let rest = lower[from..].trim_start();
+    (rest.starts_with(':') || rest.starts_with('=')) && !rest[1..].trim_start().is_empty()
+}
+
+fn assigns_secret(lower: &str) -> bool {
+    let single = SECRET_SINGLE.iter().any(|w| lower.match_indices(w).any(|(i, _)| value_follows(lower, i + w.len())));
+    single
+        || SECRET_PAIRS.iter().any(|(a, b)| {
+            lower.match_indices(a).any(|(i, _)| {
+                let after = &lower[i + a.len()..];
+                let gap = after.chars().next().filter(|c| *c == '_' || *c == '-' || c.is_whitespace());
+                let tail = after.strip_prefix(gap.unwrap_or('\0')).filter(|_| gap.is_some());
+                [Some(after), tail].into_iter().flatten().any(|t| {
+                    t.starts_with(b) && value_follows(lower, lower.len() - t.len() + b.len())
+                })
+            })
+        })
 }
 
 /// Removes links that carry credentials, bearer values and lines that assign a secret.
@@ -111,12 +136,7 @@ pub fn sanitize(text: &str) -> String {
     let mut lines = Vec::new();
     for line in text.lines() {
         let lower = line.to_lowercase();
-        let assigns = SECRET_WORDS.iter().chain(["access token", "access_token"].iter()).any(|w| {
-            lower.find(w).is_some_and(|i| {
-                let rest = lower[i + w.len()..].trim_start();
-                (rest.starts_with(':') || rest.starts_with('=')) && rest[1..].trim().len() > 0
-            })
-        });
+        let assigns = assigns_secret(&lower);
         if assigns {
             lines.push("[redacted]".to_string());
             continue;

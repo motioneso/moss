@@ -113,3 +113,14 @@ fn urgent_words_match_where_the_old_patterns_did() {
     let kinds: Vec<_> = out["signals"].as_array().unwrap().iter().map(|s| s["stableKey"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["email:h1", "email:h2", "email:h3"]);
 }
+
+#[test]
+fn secret_names_match_by_prefix_and_on_every_occurrence() {
+    assert_eq!(sanitize("see https://x/cb?authorization=ZZ now"), "see [link removed] now");
+    assert_eq!(sanitize("go https://x/a?b=1&sessionid=ZZ"), "go [link removed]");
+    for line in ["apikey=abc", "secret_key=abc", "auth_token: abc", "session_token=abc", "private_key = abc", "API Key: abc"] {
+        assert_eq!(sanitize(line), "[redacted]", "{line}");
+    }
+    assert_eq!(sanitize("your password reset link, password: hunter2"), "[redacted]");
+    assert_eq!(sanitize("password reset instructions"), "password reset instructions");
+}
