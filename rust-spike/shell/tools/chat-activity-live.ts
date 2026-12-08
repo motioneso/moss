@@ -235,6 +235,15 @@ try {
     await delay(2000);
     rows = await scoped(owner, logSql);
   }
+  if (rows.length === 0) {
+    const thread = await call("GET", "/api/chat/thread", cookie);
+    console.log("DIAG send", sent.status, JSON.stringify(sent.data).slice(0, 300));
+    console.log("DIAG thread", JSON.stringify(thread.data).slice(0, 1200));
+    for (const f of ["server.log", "runner.log"]) {
+      const t = spawnSync("tail", ["-n", "15", join(root, f)], { encoding: "utf8" }).stdout;
+      console.log(`DIAG ${f}`, t.replace(/\s+$/, "").slice(-1500));
+    }
+  }
   console.log("ACTIVITY owner rows:", JSON.stringify(rows));
   const detail = await scoped(
     owner,
