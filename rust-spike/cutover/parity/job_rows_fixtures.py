@@ -428,7 +428,9 @@ def _second_account(ctx):
     title = 'OTHER-ACCOUNT-ONLY ' + secrets.token_hex(3)
     ctx['sql'](f"INSERT INTO app.users SELECT (jsonb_populate_record(NULL::app.users, to_jsonb(u) || jsonb_build_object('id', {_q(other)}::text,"
                f" 'email', {_q('second-' + other[:8] + '@proof.test')}))).* FROM app.users u WHERE u.id = {_q(owner)} RETURNING 1")
-    ctx['sql'](f"INSERT INTO app.tasks(id, owner_user_id, title, due_at) VALUES({_q(tid)}, {_q(other)}, {_q(title)}, now() + interval '2 hours') RETURNING 1")
+    lid = core_uuid()
+    ctx['sql'](f"INSERT INTO app.task_lists(id, owner_user_id, name) VALUES({_q(lid)}, {_q(other)}, 'Personal') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.tasks(id, owner_user_id, list_id, title, due_at) VALUES({_q(tid)}, {_q(other)}, {_q(lid)}, {_q(title)}, now() + interval '2 hours') RETURNING 1")
     return other, title
 
 
