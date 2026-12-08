@@ -77,3 +77,7 @@ path = "tests/outlook_write_refusal.rs"
 [[test]]
 name = "work_mail"
 path = "tests/work_mail.rs"
+
+[[test]]
+name = "digest_mail"
+path = "tests/digest_mail.rs"

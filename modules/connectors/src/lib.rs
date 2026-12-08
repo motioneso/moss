@@ -10,6 +10,7 @@ pub mod calendar_context;
 pub mod calendar_writes;
 pub mod chat;
 pub mod email_context;
+pub mod digest_mail;
 pub mod email_writes;
 pub mod live_tools;
 pub mod monitors;
@@ -128,6 +129,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "listSavedEmailContext" => email_context::list_saved(host, input["connectorAccountId"].as_str().unwrap_or("")),
         "prepareChatAction" => chat::prepare(host, input),
         "prepareEmailAction" => email_writes::prepare(host, input),
+        "sendDigestMail" => digest_mail::send(host, input),
         "createCalendarEvent" => calendar_writes::create(host, input),
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
         "rescheduleCalendarEvent" => calendar_writes::reschedule(host, input),

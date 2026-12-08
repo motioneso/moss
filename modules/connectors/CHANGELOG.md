@@ -1,5 +1,9 @@
 # Connectors package
 
+## 0.7.4
+
+- A new public call sends the notification digest by email through the first active Google account, else the first active IMAP account, and says plainly when no account can send.
+
 ## 0.7.3
 
 - Required modules are installed automatically after owner setup on a fresh native installation.
