@@ -185,6 +185,20 @@ pub async fn reconcile_schedule(queue: &Queue, owner: Uuid, preference: &Prefere
         .await
 }
 
+/// Queues one digest run now, for the proof and for a manual trigger. Each call has its own key.
+pub async fn enqueue_digest(queue: &Queue, owner: Uuid) -> Result<(), Error> {
+    queue
+        .enqueue(
+            Actor::from_authenticated_session(owner, Uuid::new_v4()),
+            DIGEST_COMPOSE,
+            crate::payload_with(owner, DIGEST_COMPOSE, json!({ "reason": "scheduled-digest" })),
+            Uuid::new_v4(),
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
+}
+
 /// What `app.preferences` holds for the owner, or the old app's default when nothing is saved.
 pub async fn read_preference(cx: &safety_core::db::DataContext, owner: Uuid) -> Result<Preference, Error> {
     let row = cx
