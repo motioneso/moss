@@ -43,6 +43,8 @@ fn signals(metadata: &Value) -> Vec<Value> {
 /// The record kept with the run, or `None` when nothing was planned. It holds ids and a key only.
 fn record(result: &Value) -> Option<Value> {
     let plan_id = result["planId"].as_str()?;
+    // A suggestion-only plan, or a lost revision race, has no operation to apply.
+    result["operationId"].as_str()?;
     Some(json!({"planId": plan_id, "operationId": result["operationId"], "batchKey": result["batchKey"]}))
 }
 

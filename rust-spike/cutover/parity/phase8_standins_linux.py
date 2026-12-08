@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE))
 import parity_core as core  # noqa: E402
 import standins_host as host  # noqa: E402
 import job_rows_standins as rows_mod  # noqa: E402
+import proof_fixtures  # noqa: E402
 from phase8_jobs_linux import Vm, SSH  # noqa: E402
 
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
@@ -29,6 +30,8 @@ MAIL_PASS = rows_mod.MAIL_ROWS | {'job:host:connectors.email-refresh-account'}
 RELEASE_ROWS = sorted(rows_mod.MAIL_ROWS | {'job:host:connectors.email-refresh-account'} | rows_mod.GOOGLE_ROWS
                       | rows_mod.OUTLOOK_ROWS | rows_mod.PLAID_ROWS)
 DEBUG_ROWS = sorted(rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS | rows_mod.PLAID_ROWS)
+# Debug-only rows that run only when asked for with --rows, because they need the model fixture or take long.
+EXTRA_DEBUG_ROWS = {'job:calendar:calendar-day-plan-apply'}
 # Each control names the rows that must fail while the others keep their verdict.
 CONTROLS = {
     'wrong-mail-password': ('release', rows_mod.MAIL_ROWS),
@@ -39,7 +42,7 @@ CONTROLS = {
 }
 
 
-def judge(build, rows, leaks, negative):
+def judge(build, rows, leaks, negative, required=None):
     """Verdict from the guest's rows. Pure, so the controls are unit-testable."""
     by = {r['id']: r for r in rows}
     if leaks:
@@ -55,7 +58,7 @@ def judge(build, rows, leaks, negative):
     ran = [r for r in rows if r['status'] == core.PASS]
     if not ran:
         return core.INCOMPLETE, 'no row passed'
-    required = rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS)
+    required = set(required) if required else (rows_mod.MAIL_ROWS if build == 'release' else set(DEBUG_ROWS))
     if all(by.get(i, {}).get('status') == core.PASS for i in required):
         return core.PASS, ''
     return core.INCOMPLETE, 'some rows did not pass'
@@ -68,6 +71,8 @@ def main():
     ap.add_argument('--port', default='22')
     ap.add_argument('--negative', choices=sorted(CONTROLS))
     ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--seal', help='the seal-ai-credential binary; starts the model fixture and gives the server an AI key in the same restart')
+    ap.add_argument('--rows', help='comma-separated row ids to run (debug build); the others are left out of the verdict')
     ap.add_argument('--prepare-only', action='store_true', help='install and create the owner, then stop with the VM left as is')
     o = ap.parse_args()
     assert o.build in ('release', 'debug')
@@ -97,10 +102,16 @@ def main():
     sec = host.make_secrets()
     mail = host.GreenMail(sec, f'js6s-gm-{o.build}')
     stand = host.StandIns(o.standins_bin, sec)
+    model = proof_fixtures.Model() if o.seal else None
     tunnels = []
     try:
         stand.mail = mail
         wanted = RELEASE_ROWS if o.build == 'release' else DEBUG_ROWS
+        if o.rows:
+            wanted = o.rows.split(',')
+            unknown = set(wanted) - set(RELEASE_ROWS) - EXTRA_DEBUG_ROWS
+            assert not unknown, f'unknown rows: {sorted(unknown)}'
+            assert o.build == 'debug' or not (set(wanted) & (rows_mod.GOOGLE_ROWS | EXTRA_DEBUG_ROWS)), 'those rows need the debug build'
         not_here = {}
         if o.build == 'release':
             for rid in rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS:
@@ -108,7 +119,7 @@ def main():
                     not_here[rid] = 'proven on the debug build of the same commit (E9): only a debug build accepts this stand-in'
         cfg = {'build': o.build, 'commit': o.commit, 'rows': wanted, 'notHere': not_here, 'secrets': sec,
                'mailAddress': mail.address, 'guestGoogle': host.GUEST_GOOGLE, 'guestOutlook': host.GUEST_OUTLOOK,
-               'guestPlaid': host.GUEST_PLAID}
+               'guestPlaid': host.GUEST_PLAID, 'modelPort': proof_fixtures.MODEL_PORT if model else None}
         fd, tmp = tempfile.mkstemp(prefix='si-', dir=out)
         with os.fdopen(fd, 'w') as f:
             json.dump(cfg, f)
@@ -116,6 +127,10 @@ def main():
         os.unlink(tmp)
         vm.ssh('chmod 600 ~/standins.json')
         fwd = ['-R', f'127.0.0.1:1143:127.0.0.1:{mail.imap}', '-R', f'127.0.0.1:1025:127.0.0.1:{mail.smtp}', *stand.forwards()]
+        if model:
+            fwd += ['-R', f'127.0.0.1:{proof_fixtures.MODEL_PORT}:127.0.0.1:{model.port}']
+            vm.scp(o.seal, '~/p/seal-ai-credential')
+            vm.ssh('chmod +x ~/p/seal-ai-credential')
         import subprocess
         t = subprocess.Popen(['ssh', *SSH, '-p', vm.port, '-N', '-o', 'ExitOnForwardFailure=yes', *fwd, vm.host], stdin=subprocess.DEVNULL)
         tunnels.append(t)
@@ -139,6 +154,8 @@ def main():
             t.wait(10)
         if stand:
             stand.stop()
+        if model:
+            model.up = False
         mail.stop()
         mail.release()
     host_leaks = host.leaks(list(sec.values()), {'run.txt': (out / 'run.txt').read_text(), 'jobs': json.dumps(res)})
@@ -146,7 +163,7 @@ def main():
     if not res:
         verdict, note = core.INCOMPLETE, 'the guest did not finish'
     else:
-        verdict, note = judge(o.build, res['rows'], leaks, o.negative)
+        verdict, note = judge(o.build, res['rows'], leaks, o.negative, wanted if o.rows else None)
     (out / 'results.json').write_text(json.dumps({'build': o.build, 'commit': o.commit, 'negative': o.negative, 'verdict': verdict,
                                                   'note': note, 'rows': res.get('rows', []), 'leaks': leaks}, indent=1))
     print(r.stdout.strip())

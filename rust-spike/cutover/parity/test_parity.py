@@ -606,6 +606,30 @@ class StandInVerdict(unittest.TestCase):
         none_failed = [{'id': i, 'status': core.PASS} for i in si.MAIL_ROWS]
         self.assertEqual(run.judge('release', none_failed, [], 'stop-greenmail')[0], core.INCOMPLETE)
 
+    def test_a_chosen_row_set_is_judged_alone(self):
+        import phase8_standins_linux as run
+        apply_row = 'job:calendar:calendar-day-plan-apply'
+        rows = [{'id': apply_row, 'status': core.PASS}]
+        self.assertEqual(run.judge('debug', rows, [], None, {apply_row})[0], core.PASS)
+        self.assertEqual(run.judge('debug', rows, [], None)[0], core.INCOMPLETE)
+        self.assertEqual(run.judge('debug', [{'id': apply_row, 'status': core.FAIL}], [], None, {apply_row})[0], core.FAIL)
+
+    def test_apply_job_is_queued_as_the_given_account_with_three_ids(self):
+        import job_rows_fixtures as fx
+        sql = fx._enqueue_any('calendar', 'calendar-day-plan-apply', {'plan-id': 'p', 'operation-id': 'o', 'briefing-run-id': 'b'}, 'aaaaaaaa-0000-0000-0000-000000000000')
+        self.assertIn("'aaaaaaaa-0000-0000-0000-000000000000'::uuid", sql)
+        self.assertIn('.calendar-day-plan-apply', sql)
+        own = fx._enqueue_any('calendar', 'calendar-day-plan-apply', {}, None)
+        self.assertIn('SELECT gen_random_uuid(), actor_user_id,', own)
+
+    def test_stand_in_read_back_returns_the_next_events_line(self):
+        import standins_host as host
+        p = host.Proc(['python3', '-c', "import sys\nfor l in sys.stdin:\n print('noise'); print('events [{\"id\": \"jap1\"}]', flush=True)"])
+        try:
+            self.assertEqual(p.ask('dump-events', 'events '), '[{"id": "jap1"}]')
+        finally:
+            p.stop()
+
     def test_generated_secrets_are_unique_per_run(self):
         import standins_host as host
         a, b = host.make_secrets(), host.make_secrets()

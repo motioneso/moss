@@ -233,6 +233,19 @@ def job_capture_maintenance(client, ctx):
     return judge_run(run, got == ['revoked/expired'], f'the grant reads {got}, wanted revoked/expired')
 
 
+def _enqueue_any(module, kind, params, actor=None):
+    """Like _enqueue, for a module that has queued nothing yet. The envelope is copied from the newest job of any
+    module and only the queue name and parameters change. `actor` queues the job as another account."""
+    import hashlib as h
+    queue = f"m-{h.sha256(module.encode()).hexdigest()[:32]}.{kind}"
+    payload = (f"jsonb_set(payload, '{{params}}', {_q(json.dumps(params))}::jsonb) || jsonb_build_object('jobKind', {_q(queue)}::text)")
+    who = _q(actor) + '::uuid' if actor else 'actor_user_id'
+    return (f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
+            f" retry_delay_seconds, retry_backoff, lease_seconds) SELECT gen_random_uuid(), {who}, {_q(queue)}, gen_random_uuid(),"
+            f" {payload}, 'pending', now(), 0, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds"
+            f" FROM moss_queue.jobs WHERE queue LIKE 'm-%' ORDER BY run_at DESC LIMIT 1")
+
+
 def _enqueue(client, ctx, module, kind, params):
     """An INSERT for one module queue job. Its envelope (module hash, retry columns) is copied from a job the
     server queued itself, because the server refuses a job stamped with another version of the module."""

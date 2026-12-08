@@ -336,6 +336,117 @@ STANDIN_ROWS = {
 }
 
 
+# ---- Calendar day-plan apply (JS-511) ----
+
+APPLY_KIND = 'calendar:calendar-day-plan-apply'
+
+
+def _google_events(ctx):
+    """Every event the Google stand-in holds, read back through the host control server."""
+    req = urllib.request.Request(f'http://127.0.0.1:{CONTROL}/read/google', data=b'', method='POST')
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def _plan_for_day(client, days_ahead, title):
+    """A day plan with one pending 30-minute block, made through the Calendar routes. Returns ids and the title."""
+    import datetime
+    day = (datetime.date.today() + datetime.timedelta(days=days_ahead)).isoformat()
+    s, made = client.call('POST', '/api/m/calendar/day-plans', {'date': day, 'timeZone': 'UTC'})
+    assert s in (200, 201), f'creating the day plan returned HTTP {s}: {json.dumps(made)[:200]}'
+    plan = made['plan']
+    block = str(uuid.uuid4())
+    s, saved = client.call('PATCH', f"/api/m/calendar/day-plans/{plan['id']}/draft", {
+        'date': day, 'timeZone': 'UTC', 'expectedRevision': plan['revision'],
+        'blocks': [{'id': block, 'kind': 'focus', 'taskId': None, 'title': title,
+                    'pendingChange': {'kind': 'add', 'startsAt': f'{day}T10:00:00Z', 'durationMinutes': 30}}]})
+    assert s == 200, f'saving the draft returned HTTP {s}: {json.dumps(saved)[:200]}'
+    return {'plan': plan['id'], 'block': block, 'revision': saved['plan']['revision'], 'day': day}
+
+
+def _reserve(ctx, p):
+    """The reserved automatic batch the briefing would leave. No route reserves without also running it, so the
+    batch header is written by the database admin in the shape the Calendar module stores."""
+    op = str(uuid.uuid4())
+    snapshot = json.dumps({'intent': [p['block']], 'selection': [{
+        'blockId': p['block'], 'kind': 'add', 'startsAt': f"{p['day']}T10:00:00Z", 'durationMinutes': 30}]})
+    owner = _owner(ctx)
+    ctx['sql']("INSERT INTO app.day_plan_operations(id,plan_id,owner_user_id,operation_key,kind,idempotency_key,expected_revision,outcome,selection_snapshot)"
+               f" VALUES('{op}','{p['plan']}','{owner}',NULL,'apply','job-row-{op}',{p['revision']},'pending',"
+               f"'{snapshot}'::jsonb) RETURNING 1")
+    return op
+
+
+def _owner(ctx):
+    from job_rows import _owner_id
+    return _owner_id(ctx)
+
+
+def _queue_apply(ctx, p, op, actor=None):
+    """Queues the apply job as the product's briefing step does, with the three ids and nothing else."""
+    from job_rows_fixtures import _enqueue_any
+    params = {'plan-id': p['plan'], 'operation-id': op, 'briefing-run-id': str(uuid.uuid4())}
+    ctx['sql'](_enqueue_any('calendar', 'calendar-day-plan-apply', params, actor) + ' RETURNING 1')
+
+
+def _item(ctx, op):
+    got = ctx['sql'](f"SELECT outcome || '/' || coalesce(result::text,'') FROM app.day_plan_operation_items WHERE operation_id = '{op}'")
+    return got[0] if got else ''
+
+
+def _set_writeback(client, mode):
+    s, _ = client.call('PATCH', '/api/m/calendar/briefing-settings', {'timeBlockMode': mode})
+    assert s == 200, f'setting the writeback mode returned HTTP {s}'
+
+
+def _has_title(ctx, title):
+    return [e for e in _google_events(ctx) if title in json.dumps(e)]
+
+
+def job_calendar_day_plan_apply(client, ctx):
+    """The queued apply job writes one Google event at the stand-in when the writeback tier is trusted_auto. With
+    the tier off it writes nothing and the item reads access-denied. A job queued as another account writes nothing."""
+    kind = APPLY_KIND
+    _google_account(client, ctx)
+    # Pass case.
+    _set_writeback(client, 'auto')
+    title_on = marker('apply-on')
+    on = _plan_for_day(client, 30, title_on)
+    op_on = _reserve(ctx, on)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _queue_apply(ctx, on, op_on)
+    run = wait_job(client, kind, before)
+    wrote = _poll('stand-in event', lambda: _has_title(ctx, title_on), 60)
+    verdict, why = judge_run(run, len(wrote or []) == 1 and str(wrote[0].get('id', '')).startswith('jap'),
+                             f'wanted one event with a jap id at the stand-in, found {wrote}')
+    if verdict != PASS:
+        return verdict, why
+    # Control one: tier off writes nothing and the item reads access-denied.
+    _set_writeback(client, 'suggest')
+    title_off = marker('apply-off')
+    off = _plan_for_day(client, 31, title_off)
+    op_off = _reserve(ctx, off)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _queue_apply(ctx, off, op_off)
+    run = wait_job(client, kind, before)
+    got = _item(ctx, op_off)
+    if run['state'] != 'completed' or not got.startswith('failed/') or 'access-denied' not in got or _has_title(ctx, title_off):
+        return FAIL, f'tier off: run {run["state"]}, item {got!r}, events with the title {len(_has_title(ctx, title_off))}'
+    # Control two: a job queued as another account writes nothing and does not complete.
+    _set_writeback(client, 'auto')
+    title_other = marker('apply-other')
+    other = _plan_for_day(client, 32, title_other)
+    op_other = _reserve(ctx, other)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _queue_apply(ctx, other, op_other, actor=str(uuid.uuid4()))
+    run = wait_job(client, kind, before, deadline=600)
+    if run['state'] == 'completed' or _has_title(ctx, title_other):
+        return FAIL, f'other account: run {run["state"]}, events with the title {len(_has_title(ctx, title_other))}'
+    return PASS, ''
+
+STANDIN_ROWS['job:calendar:calendar-day-plan-apply'] = job_calendar_day_plan_apply
+
+
 GOOGLE_ROWS = {'job:connectors:google-sync', 'job:connectors:email-refresh-google', 'job:host:connectors.google-sync-continuation',
                'job:connectors:google-sync-sweep', 'job:connectors:calendar-monitor', 'job:host:connectors.email-refresh-account'}
 MAIL_ROWS = {'job:connectors:imap-sync', 'job:connectors:email-refresh-imap'}

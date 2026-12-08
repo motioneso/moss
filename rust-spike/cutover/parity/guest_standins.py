@@ -59,12 +59,22 @@ def setup(args):
     cfg = load()
     c = client()
     signed_in = sign_in(c, json.loads(ACCOUNT.read_text()))
-    restart({
+    patch = {
         'test_only_google_token_url': f"http://127.0.0.1:{cfg['guestGoogle']}/token",
         'outlook_browser': {'endpoint': f"http://127.0.0.1:{cfg['guestOutlook']}/", 'owner': owner_id(signed_in),
                             'account': 'person@example.invalid'},
         'test_only_plaid_url': f"http://127.0.0.1:{cfg['guestPlaid']}",
-    })
+    }
+    if cfg.get('modelPort'):
+        # The model fixture needs an AI key, set in the same restart as the stand-ins.
+        key_file = Path.home() / '.moss-proof-ai-key'
+        if not key_file.is_file():
+            import secrets
+            old = os.umask(0o077)
+            key_file.write_text(secrets.token_hex(24) + '\n')
+            os.umask(old)
+        patch['ai_key'] = key_file.read_text().strip()
+    restart(patch)
     print('stand-ins ready')
     return 0
 
@@ -97,7 +107,8 @@ def rows(args):
         si_ctx = {'googleId': sec['googleId'], 'googleSecret': sec['googleSecret'] + ('x' if wrong == 'wrong-google-secret' else ''),
                   'plaidId': sec['plaidId'], 'plaidPrivate': sec['plaidPrivate'],
                   'plaidSecret': sec['plaidSecret'] + ('x' if wrong == 'wrong-plaid-secret' else '')}
-    ctx = {'sql': psql, 'mail': mail, 'si': si_ctx or {}, 'negative': wrong}
+    fx = {'modelPort': cfg['modelPort']} if cfg.get('modelPort') else None
+    ctx = {'sql': psql, 'mail': mail, 'si': si_ctx or {}, 'fx': fx, 'negative': wrong}
     wanted = set(cfg['rows'])
     checklist = [r for r in core.build_checklist() if r.id in wanted]
     missing = wanted - {r.id for r in checklist}
