@@ -90,6 +90,10 @@ pub struct PrepareJobs {
     pub model: Arc<dyn SortModel>,
 }
 
+fn db_err<E>(_: E) -> QueueError {
+    QueueError::Database
+}
+
 fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
@@ -121,7 +125,6 @@ impl PrepareJobs {
 
     pub async fn run(&self, actor: Uuid, connection_id: &str, op: PrepareOp) -> Result<PrepareOutcome, QueueError> {
         let access = Self::access(actor);
-        let db_err = |_| QueueError::Database;
 
         let cx = DataContext::open(&self.db, &access).await.map_err(db_err)?;
         let first = self.first_transaction(&cx, actor, connection_id, op).await;
@@ -237,7 +240,6 @@ impl PrepareJobs {
         id: &str,
         op: PrepareOp,
     ) -> Result<Result<(Vec<String>, Option<String>), PrepareOutcome>, QueueError> {
-        let db_err = |_| QueueError::Database;
         let Some(row) = store::get(cx.db(), id, false).await.map_err(db_err)? else {
             return Ok(Err(PrepareOutcome::NothingToPrepare));
         };
