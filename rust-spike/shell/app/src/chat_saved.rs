@@ -139,10 +139,10 @@ impl Pg {
     ///  2. `chat.extract-facts`, always. Not ported yet (6u07). Payload: actor, thread,
     ///     `userMessageId`, `assistantMessageId`.
     ///  3. `chat.summarize-conversation`, when the uncovered turns outgrew the replay.
-    ///  4. `chat.archive-day`, only when the owner's archive setting is on. Not ported yet (6u04).
-    ///     Payload: actor and `localDate`, the owner's local day of the turn.
+    ///  4. `chat.archive-day`, only when the owner's archive setting is on. Payload: actor and
+    ///     `localDate`, the owner's local day of the turn (a whole number such as 20261207).
     ///
-    /// Add the calls for 2 and 4 here, in that order, when those jobs land.
+    /// Add the call for 2 ahead of 3 when that job lands.
     fn queue_follow_ups(&self, thread: Uuid, reply: Uuid, due: Option<SummaryDue>) {
         let actor = self.access.actor_user_id();
         if let Some(queue) = self.summaries.and_then(|s| s.queue.get()) {
@@ -158,6 +158,25 @@ impl Pg {
             if !self.queue_summary(&due) {
                 eprintln!("moss-server: could not queue a chat summary");
             }
+        }
+        self.queue_archive_day(reply);
+    }
+
+    /// Queues the day's archive run when the owner's setting is on.
+    fn queue_archive_day(&self, reply: Uuid) {
+        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else { return };
+        let actor = self.access.actor_user_id();
+        let now = chrono::Utc::now();
+        let day = match self.run(move |db| Box::pin(moss_host_jobs::archive_job::local_day_if_enabled(db, actor, now))) {
+            Ok(Some(day)) => day,
+            Ok(None) => return,
+            Err(_) => {
+                eprintln!("moss-server: could not read the chat archive setting");
+                return;
+            }
+        };
+        if self.block(moss_host_jobs::archive_job::enqueue_archive_day(queue, actor, &day, reply)).is_err() {
+            eprintln!("moss-server: could not queue the chat archive");
         }
     }
 

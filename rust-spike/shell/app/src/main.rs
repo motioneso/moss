@@ -71,6 +71,7 @@ mod module_trust;
 mod module_updates;
 mod modules;
 mod proactive_feedback;
+mod chat_archive;
 mod proactive_scan;
 mod settings_limit;
 mod runner_data;
@@ -802,9 +803,10 @@ fn main() {
                         as Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>,
                 )]
                 .into();
+                let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
                 let mut private = private;
                 if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive).await
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive)).await
                 {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),
