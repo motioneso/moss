@@ -138,11 +138,11 @@ async fn save(State(state): State<std::sync::Arc<Routes>>, Extension(access): Ex
             return Err(ApiError::http(422, why.refusal()));
         }
         digest_settings::write_preference(&cx, &next).await.map_err(internal)?;
-        cx.commit().await?;
-        // The schedule follows the saved setting right away.
+        // The schedule follows the saved setting right away. A failure here drops the save.
         if let Some(queue) = state.queue.get() {
             digest_job::reconcile_schedule(queue, owner, &next).await.map_err(internal)?;
         }
+        cx.commit().await?;
         Ok::<_, ApiError>(json!({"digest": digest_settings::dto(&next, why)}))
     }
     .await;
