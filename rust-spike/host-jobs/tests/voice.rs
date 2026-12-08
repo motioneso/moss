@@ -1,0 +1,125 @@
+//! Database proofs for `chat.voice-request`. Run only through scripts/run-gate.sh.
+use async_trait::async_trait;
+use chrono::Utc;
+use moss_chat_store::voice::{self, Input, Request};
+use moss_host_jobs::voice_request::{boot_id, enqueue_voice_request, Dispatch, VoiceTurns};
+use moss_host_jobs::{queue_specs, HostJobs};
+use moss_platform_jobs::{Queue, Role};
+use safety_core::db::{Database, RuntimeRole};
+use std::sync::{Arc, Mutex};
+use tokio_postgres::{Client, NoTls};
+use uuid::Uuid;
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+}
+
+/// Records each offer and answers with what the test set.
+struct Fake {
+    calls: Mutex<Vec<(Uuid, String)>>,
+    answer: Mutex<Result<Dispatch, String>>,
+}
+
+#[async_trait]
+impl VoiceTurns for Fake {
+    async fn submit(&self, owner: Uuid, request: &Request, _boot: Uuid) -> Result<Dispatch, String> {
+        self.calls.lock().unwrap().push((owner, request.transcript.clone()));
+        match &*self.answer.lock().unwrap() {
+            Ok(Dispatch::Started) => Ok(Dispatch::Started),
+            Ok(Dispatch::Deferred) => Ok(Dispatch::Deferred),
+            Ok(Dispatch::Unclaimed) => Ok(Dispatch::Unclaimed),
+            Err(e) => Err(e.clone()),
+        }
+    }
+}
+
+async fn owner_with_main(root: &Client) -> (Uuid, Uuid) {
+    let id = Uuid::new_v4();
+    root.execute("INSERT INTO app.users(id,email,name) VALUES($1,$2,'Voice Owner')", &[&id, &format!("{id}@example.test")]).await.unwrap();
+    let thread = Uuid::new_v4();
+    root.execute(
+        "INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at) VALUES ($1,$2,'Main',false,'drawer',true,now())",
+        &[&thread, &id],
+    )
+    .await
+    .unwrap();
+    (id, thread)
+}
+
+async fn request(root: &Client, thread: Uuid, recording: &str, text: &str) -> Uuid {
+    let input = Input {
+        source_device_id: "ring",
+        recording_id: recording,
+        source_fingerprint: &"a".repeat(64),
+        transcript_revision: 1,
+        transcript: text,
+        captured_at: Some(Utc::now()),
+        automatic: true,
+    };
+    let (row, _) = voice::admit(root, thread, &input, Utc::now()).await.unwrap().unwrap();
+    assert_eq!(row.state, "queued");
+    row.id
+}
+
+async fn state(root: &Client, id: Uuid) -> String {
+    root.query_one("SELECT state::text FROM app.chat_voice_requests WHERE id=$1", &[&id]).await.unwrap().get(0)
+}
+
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
+    assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+    tokio::spawn(async move {
+        let _ = c.await;
+    });
+    root.batch_execute("SELECT pg_advisory_lock(246248)").await.unwrap();
+    let ready: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    if !ready {
+        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+    }
+    root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
+
+    let ((a, ta), (b, _tb)) = (owner_with_main(&root).await, owner_with_main(&root).await);
+    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap();
+    let queue = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
+    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
+    let fake = Arc::new(Fake { calls: Mutex::new(Vec::new()), answer: Mutex::new(Ok(Dispatch::Started)) });
+    let port: Arc<dyn VoiceTurns> = fake.clone();
+    let jobs = HostJobs { db, ai_env: None, queue: Some(queue.clone()), export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: Some(port) };
+    let run = |owner: Uuid, id: Uuid| {
+        let (producer, queue, jobs) = (&producer, &queue, &jobs);
+        async move {
+            enqueue_voice_request(producer, owner, id, 0).await.unwrap();
+            for _ in 0..3 {
+                queue.run_one(jobs).await.unwrap();
+            }
+        }
+    };
+
+    // The owner's job offers the transcript from their own row, once.
+    let first = request(&root, ta, "rec-1", "remind me to call the dentist").await;
+    run(a, first).await;
+    assert_eq!(*fake.calls.lock().unwrap(), vec![(a, "remind me to call the dentist".to_owned())]);
+
+    // A job for another account's request finds no row and offers nothing.
+    let second = request(&root, ta, "rec-2", "this belongs to the first account").await;
+    run(b, second).await;
+    assert_eq!(fake.calls.lock().unwrap().len(), 1, "the second account's job never saw the first account's row");
+    assert_eq!(state(&root, second).await, "queued");
+
+    // A start that fails before the claim leaves the row queued for the queue's retry.
+    *fake.answer.lock().unwrap() = Err("runner down".into());
+    run(a, second).await;
+    assert_eq!(state(&root, second).await, "queued");
+
+    // A row another server run left dispatching is interrupted, not offered again.
+    let third = request(&root, ta, "rec-3", "left over from the last run").await;
+    let other_boot = Uuid::new_v4();
+    assert_ne!(other_boot, boot_id());
+    voice::claim(&root, third, other_boot, Utc::now()).await.unwrap().unwrap();
+    let before = fake.calls.lock().unwrap().len();
+    run(a, third).await;
+    assert_eq!(state(&root, third).await, "interrupted");
+    assert_eq!(fake.calls.lock().unwrap().len(), before);
+}

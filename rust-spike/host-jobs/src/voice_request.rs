@@ -18,9 +18,12 @@ use crate::HostJobs;
 
 pub const VOICE_REQUEST: &str = "chat.voice-request";
 
-/// The old queue's retry policy: 20,160 retries a minute apart is two weeks.
-pub const RETRY_LIMIT: u32 = 20_160;
+/// The old queue retried 20,160 times a minute apart, which is two weeks. The queue table caps
+/// its own retries at 100, so the job re-queues itself each minute until the request is two
+/// weeks old.
+pub const RETRY_LIMIT: u32 = 100;
 pub const RETRY_DELAY_SECONDS: u32 = 60;
+pub const RETRY_WINDOW_DAYS: i64 = 14;
 /// How long a request waits when Main cannot take it yet.
 pub const DEFER_SECONDS: i64 = 15;
 
@@ -108,7 +111,12 @@ impl HostJobs {
                 // Only queued work is retryable. A claim that went through stays interrupted.
                 let cx = self.open_cx(actor).await?;
                 voice::interrupt(cx.db(), id, Utc::now()).await.map_err(db)?;
+                let still_queued = voice::get(cx.db(), id, false).await.map_err(db)?.is_some_and(|r| r.state == "queued");
                 cx.commit().await.map_err(db)?;
+                if still_queued && Utc::now() - request.created_at < Duration::days(RETRY_WINDOW_DAYS) {
+                    let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
+                    return enqueue_voice_request(queue, actor, id, RETRY_DELAY_SECONDS.into()).await;
+                }
                 Err(Error::Unavailable)
             }
         }
