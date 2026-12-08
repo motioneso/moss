@@ -30,4 +30,5 @@ const run = spawnSync(
     }
   }
 );
+if (run.error || run.signal) console.error("cargo did not finish", run.error?.message, run.signal);
 process.exit(run.status ?? 1);
