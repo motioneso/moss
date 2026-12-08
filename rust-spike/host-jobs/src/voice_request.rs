@@ -40,9 +40,26 @@ pub enum Dispatch {
     Started,
 }
 
-/// The drawer's turn runner, as a job reaches it.
+/// A change to a request that the job decides on and the port applies.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settle {
+    /// A request an earlier server run left dispatching, or one whose start failed.
+    Interrupt,
+    /// A queued request that needs the person to confirm before it is sent.
+    Hold,
+}
+
+/// The drawer's turn runner, as a job reaches it. The runner opens the owner's data as the app
+/// role, which is the only role allowed to read and change voice requests. The job's own role
+/// can read one column of the table, so every row read and write goes through this port.
 #[async_trait]
 pub trait VoiceTurns: Send + Sync {
+    /// The owner's request, or `None` when it is not theirs or is gone.
+    async fn load(&self, owner: Uuid, request: Uuid) -> Result<Option<Request>, String>;
+
+    /// Interrupts or holds the request. Only a dispatching request is interrupted.
+    async fn settle(&self, owner: Uuid, request: Uuid, how: Settle) -> Result<(), String>;
+
     /// Starts a Main turn for `owner` with the request's transcript, unless one is running. Claims
     /// the request first, so a repeat offer starts nothing. An error before the claim leaves the
     /// request queued.
@@ -81,21 +98,23 @@ impl HostJobs {
 
         let cx = self.open_cx(actor).await?;
         let owner = cx.db().query_opt("SELECT status FROM app.get_user_by_id($1::uuid)", &[&actor]).await.map_err(db)?;
+        cx.commit().await.map_err(db)?;
         if owner.is_none_or(|r| r.get::<_, String>(0) != "active") {
             return Err(Error::Unavailable);
         }
+        let unavailable = |why: String| {
+            eprintln!("moss-server: voice request could not be read: {why}");
+            Error::Unavailable
+        };
         let now = Utc::now();
-        let Some(request) = voice::get(cx.db(), id, true).await.map_err(db)? else { return cx.commit().await.map_err(db) };
+        let Some(request) = port.load(actor, id).await.map_err(unavailable)? else { return Ok(()) };
         if request.state == "dispatching" && request.dispatch_boot != Some(boot) {
             // Another run left it dispatching, and any effect it had is unknown.
-            voice::interrupt(cx.db(), id, now).await.map_err(db)?;
-            return cx.commit().await.map_err(db);
+            return port.settle(actor, id, Settle::Interrupt).await.map_err(unavailable);
         }
         if request.state == "queued" && voice::needs_confirmation(&request, now) {
-            voice::hold_for_confirmation(cx.db(), id, now).await.map_err(db)?;
-            return cx.commit().await.map_err(db);
+            return port.settle(actor, id, Settle::Hold).await.map_err(unavailable);
         }
-        cx.commit().await.map_err(db)?;
         if request.state != "queued" {
             return Ok(());
         }
@@ -109,10 +128,8 @@ impl HostJobs {
             Err(why) => {
                 eprintln!("moss-server: voice request could not start: {why}");
                 // Only queued work is retryable. A claim that went through stays interrupted.
-                let cx = self.open_cx(actor).await?;
-                voice::interrupt(cx.db(), id, Utc::now()).await.map_err(db)?;
-                let still_queued = voice::get(cx.db(), id, false).await.map_err(db)?.is_some_and(|r| r.state == "queued");
-                cx.commit().await.map_err(db)?;
+                port.settle(actor, id, Settle::Interrupt).await.map_err(unavailable)?;
+                let still_queued = port.load(actor, id).await.map_err(unavailable)?.is_some_and(|r| r.state == "queued");
                 if still_queued && Utc::now() - request.created_at < Duration::days(RETRY_WINDOW_DAYS) {
                     let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
                     return enqueue_voice_request(queue, actor, id, RETRY_DELAY_SECONDS.into()).await;

@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use safety_core::access::AccessContext;
 use async_trait::async_trait;
 use moss_chat_store::voice::Request;
-use moss_host_jobs::voice_request::{enqueue_voice_request, Dispatch, VoiceTurns};
+use moss_host_jobs::voice_request::{enqueue_voice_request, Dispatch, Settle, VoiceTurns};
 use uuid::Uuid;
 
 use crate::runner_data::Start;
@@ -43,11 +43,27 @@ pub struct RunnerTurns {
     pub accounts: Arc<Accounts>,
 }
 
+impl RunnerTurns {
+    fn runner(&self, owner: Uuid) -> Result<Arc<crate::runner_data::RunnerShellData>, String> {
+        let access = AccessContext::new(owner, Uuid::new_v4());
+        self.accounts.runner_for(&access).ok_or_else(|| "Chat is not connected to a runner".to_owned())
+    }
+}
+
 #[async_trait]
 impl VoiceTurns for RunnerTurns {
+    async fn load(&self, owner: Uuid, request: Uuid) -> Result<Option<Request>, String> {
+        let runner = self.runner(owner)?;
+        tokio::task::spawn_blocking(move || runner.voice_load(request)).await.map_err(|e| e.to_string())?
+    }
+
+    async fn settle(&self, owner: Uuid, request: Uuid, how: Settle) -> Result<(), String> {
+        let runner = self.runner(owner)?;
+        tokio::task::spawn_blocking(move || runner.voice_settle(request, how)).await.map_err(|e| e.to_string())?
+    }
+
     async fn submit(&self, owner: Uuid, request: &Request, boot: Uuid) -> Result<Dispatch, String> {
-        let access = AccessContext::new(owner, Uuid::new_v4());
-        let runner = self.accounts.runner_for(&access).ok_or("Chat is not connected to a runner")?;
+        let runner = self.runner(owner)?;
         let request = request.clone();
         let started = tokio::task::spawn_blocking(move || runner.start_voice_turn(&request, boot))
             .await

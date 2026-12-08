@@ -452,6 +452,14 @@ impl RunnerShellData {
     /// Starts a Main turn for a stored voice request, the way the drawer starts one. Returns once
     /// the turn is running. The turn saves its reply, queues the follow-up jobs and settles the
     /// request on its own thread, exactly as a drawer turn does.
+    pub fn voice_load(&self, id: uuid::Uuid) -> Result<Option<moss_chat_store::voice::Request>, String> {
+        self.inner.store.voice_load(id)
+    }
+
+    pub fn voice_settle(&self, id: uuid::Uuid, how: moss_host_jobs::voice_request::Settle) -> Result<(), String> {
+        self.inner.store.voice_settle(id, how)
+    }
+
     pub fn start_voice_turn(&self, request: &moss_chat_store::voice::Request, boot: uuid::Uuid) -> Result<Start, String> {
         let message = SendMessage { text: request.transcript.clone(), fresh_conversation: false };
         self.start_turn(&message, request.turn_id.to_string(), Begin::Voice(request, boot)).map_err(|e| format!("{e:?}"))

@@ -73,6 +73,13 @@ pub trait ChatStore: Send + Sync {
     fn begin_voice_turn(&self, _: &moss_chat_store::voice::Request, _: Uuid) -> Result<VoiceBegin, String> {
         Err("voice turns need the saved store".into())
     }
+    /// The owner's voice request, for the job that offers it.
+    fn voice_load(&self, _: Uuid) -> Result<Option<moss_chat_store::voice::Request>, String> {
+        Err("voice requests need the saved store".into())
+    }
+    fn voice_settle(&self, _: Uuid, _: moss_host_jobs::voice_request::Settle) -> Result<(), String> {
+        Err("voice requests need the saved store".into())
+    }
     /// What to put ahead of the next message when the agent starts a conversation it has not
     /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
     /// does not fit is refused and a summary run is requested.
@@ -282,6 +289,21 @@ impl ChatStore for Pg {
             }).await?;
             store::name_from_first_question(db, thread, &text).await?;
             Ok(thread)
+        }))
+    }
+
+    fn voice_load(&self, id: Uuid) -> Result<Option<moss_chat_store::voice::Request>, String> {
+        self.run(move |db| Box::pin(async move { moss_chat_store::voice::get(db, id, false).await }))
+    }
+
+    fn voice_settle(&self, id: Uuid, how: moss_host_jobs::voice_request::Settle) -> Result<(), String> {
+        use moss_host_jobs::voice_request::Settle;
+        self.run(move |db| Box::pin(async move {
+            let now = chrono::Utc::now();
+            match how {
+                Settle::Interrupt => moss_chat_store::voice::interrupt(db, id, now).await,
+                Settle::Hold => moss_chat_store::voice::hold_for_confirmation(db, id, now).await,
+            }
         }))
     }
 
