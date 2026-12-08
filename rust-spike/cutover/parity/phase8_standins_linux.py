@@ -31,7 +31,7 @@ RELEASE_ROWS = sorted(rows_mod.MAIL_ROWS | {'job:host:connectors.email-refresh-a
                       | rows_mod.OUTLOOK_ROWS | rows_mod.PLAID_ROWS)
 DEBUG_ROWS = sorted(rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS | rows_mod.PLAID_ROWS)
 # Debug-only rows that run only when asked for with --rows, because they need the model fixture or take long.
-EXTRA_DEBUG_ROWS = {'job:calendar:calendar-day-plan-apply'}
+EXTRA_DEBUG_ROWS = {'job:calendar:calendar-day-plan-apply', 'job:meetings:meetings.recording-notice'}
 # Each control names the rows that must fail while the others keep their verdict.
 CONTROLS = {
     'wrong-mail-password': ('release', rows_mod.MAIL_ROWS),
