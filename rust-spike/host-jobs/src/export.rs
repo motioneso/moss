@@ -496,6 +496,43 @@ mod tests {
         assert_eq!(chat_export_text(same.clone()), same);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_note_is_left_out_and_marks_the_archive_partial() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("js508-unreadable-{}", uuid::Uuid::new_v4()));
+        let me = uuid::Uuid::new_v4();
+        let folder = base.join(me.to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("good.md"), b"GOOD-NOTE").unwrap();
+        let locked = folder.join("locked.md");
+        std::fs::write(&locked, b"LOCKED-SECRET").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&locked).is_ok() {
+            // Running as a user who ignores file modes; the read cannot be made to fail here.
+            std::fs::remove_dir_all(&base).unwrap();
+            return;
+        }
+        let vaults = vault::Vaults::create(&base).unwrap();
+        let ctx = vault::VaultContext::for_access(&vaults, &access_context::AccessContext::new(me, uuid::Uuid::new_v4())).unwrap();
+        let notes = collect_owned_markdown(&ctx);
+        let (mut manifest, mut files) = (String::new(), String::new());
+        write_node(&notes_manifest(&notes), 0, &mut manifest);
+        write_node(&notes_files(&notes), 0, &mut files);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+
+        assert_eq!((notes.status, notes.complete, notes.eligible), ("partial", false, Some(2)));
+        assert_eq!(notes.files.len(), 1);
+        assert_eq!(notes.files[0].path, "good.md");
+        assert!(manifest.contains("\"status\": \"partial\"") && manifest.contains("\"complete\": false"));
+        assert!(manifest.contains("\"reason\": \"read-failed\""));
+        let archive = format!("{manifest}{files}");
+        for leak in ["LOCKED-SECRET", "Permission denied", "os error", base.to_str().unwrap()] {
+            assert!(!archive.contains(leak), "archive must not carry {leak}");
+        }
+    }
+
     #[test]
     fn sections_keep_the_old_order() {
         let node = obj([("z", Node::Json(json!([]))), ("a", obj([("k", Node::Json(json!({"b": 1})))]))]);
