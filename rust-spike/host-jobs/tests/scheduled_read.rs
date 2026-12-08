@@ -10,6 +10,7 @@ use moss_platform_jobs::{Queue, Role};
 use safety_core::db::{Database, RuntimeRole};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
@@ -31,6 +32,8 @@ struct Reader {
     script: Mutex<HashMap<Uuid, VecDeque<Reply>>>,
     blocked: Mutex<HashSet<Uuid>>,
     calls: Mutex<Vec<(Uuid, String)>>,
+    /// The owner's first read waits until the flag is set.
+    hold: Mutex<Option<(Uuid, Arc<AtomicBool>)>>,
 }
 
 #[async_trait]
@@ -41,6 +44,15 @@ impl SourceReader for Reader {
 
     async fn read_classified(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ReadFailure> {
         self.calls.lock().unwrap().push((actor, tool.to_owned()));
+        let held = {
+            let mut hold = self.hold.lock().unwrap();
+            if hold.as_ref().is_some_and(|(owner, _)| *owner == actor) { hold.take().map(|(_, flag)| flag) } else { None }
+        };
+        if let Some(flag) = held {
+            while !flag.load(Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        }
         if self.blocked.lock().unwrap().contains(&actor) {
             std::future::pending::<()>().await;
         }
@@ -110,7 +122,7 @@ async fn build(db_url: &str, role: RuntimeRole, unscoped: bool) -> Fixture {
     root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
     let queue = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
     let db = if unscoped { Database::unconnected(db_url, role) } else { Database::connect(db_url, 8, role).await.unwrap() };
-    let reader = Arc::new(Reader { script: Mutex::new(HashMap::new()), blocked: Mutex::new(HashSet::new()), calls: Mutex::new(Vec::new()) });
+    let reader = Arc::new(Reader { script: Mutex::new(HashMap::new()), blocked: Mutex::new(HashSet::new()), calls: Mutex::new(Vec::new()), hold: Mutex::new(None) });
     let model = Arc::new(Model { up: Mutex::new(true), present: Mutex::new(true), calls: Mutex::new(0) });
     let jobs = Arc::new(HostJobs {
         db,
@@ -629,4 +641,81 @@ async fn the_owner_checks_hold_without_row_security() {
     assert_eq!(own_wake.as_ref().ok(), Some(&Recovery::RecoveryDispatched), "owner wake: {own_wake:?}");
     assert_eq!(own_read.as_deref().ok(), Some("success"), "owner read: {own_read:?}");
     assert_eq!(own_bodies, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn a_late_first_run_cannot_post_after_the_recovery_run() {
+    let f = fixture().await;
+    let a = f.user().await;
+    f.script(a, vec![Reply::Task("Renew the passport", "todo")]);
+    let release = Arc::new(AtomicBool::new(false));
+    *f.reader.hold.lock().unwrap() = Some((a, release.clone()));
+    let p = plant(&f, a, Plan::default()).await;
+    settle().await;
+
+    // The first run stalls inside its read while its lease runs out.
+    let jobs = f.jobs.clone();
+    let params = read_params(&p, 1, None);
+    let first = tokio::spawn(async move { jobs.scheduled_read(a, &params).await });
+    wait_running(&f, &p).await;
+    f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
+    let dispatched = f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await;
+    let recovery = f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await;
+    let after_recovery = f.bodies(a).await.len();
+
+    // The stalled run wakes up and tries to save its own result.
+    release.store(true, Ordering::SeqCst);
+    let late = first.await.unwrap();
+    let bodies = f.bodies(a).await.len();
+    let row = attempt_row(&f, &p).await;
+    f.clear().await;
+
+    assert_eq!(dispatched.as_ref().ok(), Some(&Recovery::RecoveryDispatched), "{dispatched:?}");
+    assert_eq!(recovery.as_deref().ok(), Some("success"), "{recovery:?}");
+    assert_eq!(after_recovery, 1);
+    assert_ne!(late.as_deref().ok(), Some("success"), "the late run must not report success: {late:?}");
+    assert_eq!(bodies, 1, "the late run must not post a second message");
+    assert_eq!((row.0.as_str(), row.1, row.2.as_deref()), ("terminal", 2, Some("success")));
+}
+
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn renewing_the_lease_keeps_the_read_alive_and_a_stale_token_cannot() {
+    let f = fixture().await;
+    let (a, b) = (f.user().await, f.user().await);
+    f.script(a, vec![Reply::Task("Book the dentist", "todo")]);
+    let release = Arc::new(AtomicBool::new(false));
+    *f.reader.hold.lock().unwrap() = Some((a, release.clone()));
+    let p = plant(&f, a, Plan::default()).await;
+    settle().await;
+    let jobs = f.jobs.clone();
+    let params = read_params(&p, 1, None);
+    let run = tokio::spawn(async move { jobs.scheduled_read(a, &params).await });
+    wait_running(&f, &p).await;
+    let token: Uuid = f.root.query_one("SELECT attempt_token FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&p.reminder]).await.unwrap().get(0);
+    let attempt = moss_host_jobs::scheduled_read::Attempt { message: p.reserved, token, ordinal: 1, version: 1 };
+
+    // A lease about to run out is pushed out by a renewal.
+    f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() + interval '2 seconds' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
+    let renewed = f.jobs.renew_attempt(a, p.reminder, &attempt).await;
+    let left: f64 = f.root.query_one("SELECT extract(epoch FROM attempt_lease_until - now())::float8 FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&p.reminder]).await.unwrap().get(0);
+    let stale = moss_host_jobs::scheduled_read::Attempt { token: Uuid::new_v4(), ..attempt };
+    let stale_renewal = f.jobs.renew_attempt(a, p.reminder, &stale).await;
+    let other_account = f.jobs.renew_attempt(b, p.reminder, &attempt).await;
+    let waiting = f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await;
+
+    // An expired lease cannot be renewed.
+    f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
+    let expired = f.jobs.renew_attempt(a, p.reminder, &attempt).await;
+    release.store(true, Ordering::SeqCst);
+    let _ = run.await;
+    f.clear().await;
+
+    assert_eq!(renewed.as_ref().ok(), Some(&true), "{renewed:?}");
+    assert!(left > 60.0, "the lease should be pushed out to about 90 seconds, got {left}");
+    assert_eq!(stale_renewal.as_ref().ok(), Some(&false), "{stale_renewal:?}");
+    assert_eq!(other_account.as_ref().ok(), Some(&false), "{other_account:?}");
+    assert_eq!(waiting.as_ref().ok(), Some(&Recovery::Waiting), "a live lease keeps the watchdog waiting: {waiting:?}");
+    assert_eq!(expired.as_ref().ok(), Some(&false), "{expired:?}");
 }
