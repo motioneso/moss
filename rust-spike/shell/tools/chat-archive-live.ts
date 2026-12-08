@@ -217,13 +217,15 @@ try {
   const stand = join(process.cwd(), "rust-spike/shell/tools/chat_saved_stand_in_agent.py");
   chmodSync(stand, 0o755);
   mkdirSync(runnerDir, { recursive: true, mode: 0o700 });
-  mkdirSync(join(root, "signin"), { recursive: true, mode: 0o700 });
-  const account = {
-    kind: "claude",
-    program: stand,
-    sign_in_home: join(root, "signin"),
-    person_home: false,
-    model: null
+  const account = (who: "A" | "B" | "C") => {
+    mkdirSync(join(root, `signin-${who}`), { recursive: true, mode: 0o700 });
+    return {
+      kind: "claude",
+      program: stand,
+      sign_in_home: join(root, `signin-${who}`),
+      person_home: false,
+      model: null
+    };
   };
   writeFileSync(
     join(root, "runner.json"),
@@ -231,7 +233,7 @@ try {
       root: runnerDir,
       gateway_bin: join(target, "debug/moss-tool-gateway"),
       confine_bin: null,
-      accounts: { [id.A]: account, [id.B]: account, [id.C]: account }
+      accounts: { [id.A]: account("A"), [id.B]: account("B"), [id.C]: account("C") }
     }),
     { mode: 0o600 }
   );
