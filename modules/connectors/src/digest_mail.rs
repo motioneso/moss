@@ -1,4 +1,4 @@
-//! The host-only `digest` call, absent from `provides`. Sends the notification digest to the signed-in person's own address
+//! The host-only digest call, absent from `provides`. Sends the notification digest to the signed-in person's own address
 //! through their first active Google account, else their first active IMAP account. It
 //! applies none of the reply path's gates because the digest is a scheduled send the person
 //! switched on in Settings. The recipient comes from the caller (the host reads it from the
@@ -7,6 +7,9 @@ use crate::email_writes::subject_header;
 use crate::{kv, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Value};
+
+/// Host-only handler address, not a job queue any module can enqueue.
+pub const QUEUE: &str = "connectors.digest-mail";
 
 const BODY_MAX: usize = 200_000;
 

@@ -100,9 +100,9 @@ fn other_modules_cannot_reach_the_send_through_the_api_path() {
 }
 
 #[test]
-fn the_host_digest_kind_sends() {
+fn the_host_job_address_sends() {
     let h = script(json!([{"id":"i1","status":"active","providerType":"imap"}]));
-    let out = moss_connectors::handle(&h, "digest", &input().to_string()).unwrap();
+    let out = moss_connectors::handle(&h, "job", &{ let mut v = input(); v["queue"] = json!("connectors.digest-mail"); v }.to_string()).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"sent":true}));
     assert!(write(&h).is_some());
 }
