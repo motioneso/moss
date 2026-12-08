@@ -172,11 +172,16 @@ struct Planted {
 
 /// Plants a due scheduled read. Callers wait for `settle` so the one-second delay has passed.
 async fn plant(f: &Fixture, owner: Uuid, plan: Plan) -> Planted {
-    let thread = Uuid::new_v4();
-    f.root
-        .execute("INSERT INTO app.chat_threads(id,owner_user_id,title,is_main) VALUES($1,$2,'Chat',$3)", &[&thread, &owner, &!plan.side_thread])
-        .await
-        .unwrap();
+    let main = !plan.side_thread;
+    let existing = if main { f.root.query_opt("SELECT id FROM app.chat_threads WHERE owner_user_id=$1 AND is_main", &[&owner]).await.unwrap() } else { None };
+    let thread = match existing {
+        Some(row) => row.get(0),
+        None => {
+            let id = Uuid::new_v4();
+            f.root.execute("INSERT INTO app.chat_threads(id,owner_user_id,title,is_main) VALUES($1,$2,'Chat',$3)", &[&id, &owner, &main]).await.unwrap();
+            id
+        }
+    };
     let source = Uuid::new_v4();
     f.root
         .execute("INSERT INTO app.chat_messages(id,thread_id,owner_user_id,role,status,body,model_metadata) VALUES($1,$2,$3,'user','stored','read my task',$4)", &[&source, &thread, &owner, &json!({})])
