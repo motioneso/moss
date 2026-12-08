@@ -237,7 +237,7 @@ fn int_param(params: &Value, name: &str) -> Result<i64, Error> {
 }
 
 impl HostJobs {
-    fn model_port(&self) -> Result<Arc<dyn ModelPort>, Error> {
+    pub(crate) fn model_port(&self) -> Result<Arc<dyn ModelPort>, Error> {
         self.model.clone().ok_or(Error::Unavailable)
     }
 
