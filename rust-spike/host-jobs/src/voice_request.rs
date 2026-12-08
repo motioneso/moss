@@ -24,7 +24,7 @@ pub const VOICE_REQUEST: &str = "chat.voice-request";
 pub const RETRY_LIMIT: u32 = 100;
 pub const RETRY_DELAY_SECONDS: u32 = 60;
 /// How long one request may keep being offered again, in seconds.
-pub const RETRY_WINDOW_SECONDS: i64 = 14 * 86_400;
+pub const RETRY_WINDOW_MINUTES: i64 = 14 * 24 * 60;
 /// How long after a turn starts the job looks again. A server restart mid-turn leaves the
 /// request dispatching, and this look is what interrupts it.
 pub const WATCH_SECONDS: i64 = 120;
@@ -84,7 +84,7 @@ pub async fn enqueue_voice_request(queue: &moss_platform_jobs::Queue, actor: Uui
     offer(queue, actor, request, delay_seconds, 0).await
 }
 
-/// `waited` is how many seconds this request has already been offered again. It travels in the
+/// `waited` is how many minutes this request has already been offered again. It travels in the
 /// payload, so a request whose row cannot be read still stops after two weeks.
 async fn offer(queue: &moss_platform_jobs::Queue, actor: Uuid, request: Uuid, delay_seconds: i64, waited: i64) -> Result<(), Error> {
     let key = if delay_seconds == 0 && waited == 0 { request } else { Uuid::new_v4() };
@@ -104,10 +104,11 @@ impl HostJobs {
     /// Offers the request again after `delay`, unless two weeks have passed.
     async fn offer_again(&self, actor: Uuid, id: Uuid, delay: i64, waited: i64) -> Result<(), Error> {
         let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
-        if waited + delay > RETRY_WINDOW_SECONDS {
+        let waited = waited + (delay + 59) / 60;
+        if waited > RETRY_WINDOW_MINUTES {
             return Err(Error::Unavailable);
         }
-        offer(queue, actor, id, delay, waited + delay).await
+        offer(queue, actor, id, delay, waited).await
     }
 
     pub(crate) async fn voice_request(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
