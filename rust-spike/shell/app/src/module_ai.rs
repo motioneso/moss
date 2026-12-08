@@ -243,6 +243,9 @@ impl EmbeddingStore for NoEmbeddings {
 }
 
 pub fn intelligence(database: Database, cipher: SecretCipher) -> Result<Arc<dyn Intelligence>> {
+    let activity = Arc::new(crate::module_embedding::ActivityRows {
+        database: database.clone(),
+    });
     let store = AiStore {
         database,
         cipher: Arc::new(cipher),
@@ -250,13 +253,16 @@ pub fn intelligence(database: Database, cipher: SecretCipher) -> Result<Arc<dyn 
     let transport = HttpAdapters::new(store.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
     let speech = Arc::new(store.clone());
     Ok(Arc::new(
-        RouterIntelligence::new(store, transport, NoEmbeddings)?.with_transcription(speech),
+        RouterIntelligence::new(store, transport, NoEmbeddings)?
+            .with_transcription(speech)
+            .with_activity(activity),
     ))
 }
 
 /// The model access background jobs use. Text goes through the capability router and vectors
 /// through the account's embedding source, so a job never names a provider or a model.
 struct JobModel<E> {
+    activity: Arc<dyn moss_module_host::ai::EmbeddingActivity>,
     router: moss_platform_routing::Router<AiStore, HttpAdapters<AiStore>>,
     embeddings: E,
 }
@@ -291,16 +297,43 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
             role: moss_platform_routing::TurnRole::User,
             content: prompt.to_owned(),
         };
-        let done = self
+        let started = std::time::Instant::now();
+        let (model, done) = self
             .router
-            .generate_at_counted(
+            .generate_traced(
                 Actor::from_authenticated_session(actor, Uuid::new_v4()),
                 capability,
                 tier,
                 &[turn],
                 max_tokens,
             )
-            .await?;
+            .await;
+        let (input_tokens, output_tokens) = match &done {
+            Ok(g) => moss_module_host::ai::usage_columns(g.usage),
+            Err(_) => (None, None),
+        };
+        self.activity
+            .record(moss_module_host::ai::EmbeddingCall {
+                actor,
+                model: model.unwrap_or_else(|| "unavailable".into()),
+                action: match ability {
+                    Ability::Summarization => "summarization",
+                    _ => "structured",
+                },
+                outcome: if done.is_ok() { "ok" } else { "error" },
+                result: if done.is_ok() { "completed" } else { "failed" }.into(),
+                kind: "structured",
+                action_code: Some(match ability {
+                    Ability::Summarization => "structured.summarization",
+                    _ => "structured.task",
+                }),
+                failure_code: done.as_ref().err().map(|e| moss_module_host::ai::failure_code_for(e, false)),
+                duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
+                input_tokens,
+                output_tokens,
+            })
+            .await;
+        let done = done?;
         Ok(Answer {
             text: done.text,
             usage: done.usage.map(|u| ModelUsage { input_tokens: u.input_tokens, output_tokens: u.output_tokens }),
@@ -365,12 +398,16 @@ pub fn job_model<E: EmbeddingStore + 'static>(
     cipher: SecretCipher,
     embeddings: E,
 ) -> Result<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> {
+    let activity = Arc::new(crate::module_embedding::ActivityRows {
+        database: database.clone(),
+    });
     let store = AiStore {
         database,
         cipher: Arc::new(cipher),
     };
     let transport = HttpAdapters::new(store.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(Arc::new(JobModel {
+        activity,
         router: moss_platform_routing::Router { store, transport },
         embeddings,
     }))

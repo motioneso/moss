@@ -218,8 +218,8 @@ impl EmbeddingStore for SettingsEmbeddings {
     }
 }
 
-/// Writes one model activity row per embedding call. The row holds the model name, a fixed
-/// action word and the outcome, never any text.
+/// Writes one model activity row per model call (embedding, transcription or answer). The row
+/// holds the model name, fixed words, the outcome and token counts, never any text.
 pub struct ActivityRows {
     pub database: Database,
 }
@@ -236,13 +236,20 @@ impl EmbeddingActivity for ActivityRows {
             .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
             cx.db()
                 .execute(
-                    "INSERT INTO app.moss_model_activity_log (owner_user_id, kind, action, outcome, model_name, result) \
-                     VALUES (app.current_actor_user_id(), 'embedding', $1, $2, $3, $4)",
+                    "INSERT INTO app.moss_model_activity_log (owner_user_id, kind, action, outcome, model_name, result, \
+                     action_code, failure_code, duration_ms, input_tokens, output_tokens) \
+                     VALUES (app.current_actor_user_id(), $5, $1, $2, $3, $4, $6, $7, $8, $9, $10)",
                     &[
                         &call.action,
                         &call.outcome,
                         &call.model.chars().take(200).collect::<String>(),
                         &call.result.chars().take(500).collect::<String>(),
+                        &(if call.kind.is_empty() { "embedding" } else { call.kind }),
+                        &call.action_code,
+                        &call.failure_code,
+                        &call.duration_ms,
+                        &call.input_tokens,
+                        &call.output_tokens,
                     ],
                 )
                 .await?;
@@ -498,5 +505,84 @@ async fn save(
             StatusCode::SERVICE_UNAVAILABLE,
             "The embedding settings could not be saved",
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use safety_core::db::RuntimeRole;
+    use tokio_postgres::NoTls;
+
+    fn env(name: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+    }
+
+    /// Rows one person can read back through their own row-security view.
+    async fn visible(database: &Database, who: uuid::Uuid) -> Vec<(String, String, Option<i32>, Option<i32>, Option<String>)> {
+        let cx = DataContext::open(database, &AccessContext::new(who, "activity-proof")).await.unwrap();
+        let rows = cx
+            .db()
+            .query(
+                "SELECT kind, model_name, input_tokens, output_tokens, action_code FROM app.moss_model_activity_log ORDER BY occurred_at, id",
+                &[],
+            )
+            .await
+            .unwrap();
+        rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))).collect()
+    }
+
+    /// Run only through the gate (needs the throwaway database).
+    #[tokio::test]
+    #[ignore]
+    async fn answer_rows_hold_counts_and_stay_with_their_owner() {
+        assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+        let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+        tokio::spawn(async move {
+            let _ = c.await;
+        });
+        let (me, other) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        for id in [me, other] {
+            root.execute(
+                "INSERT INTO app.users(id,email,name,is_instance_admin) VALUES($1,$2,'Activity',false)",
+                &[&id, &format!("{id}@example.test")],
+            )
+            .await
+            .unwrap();
+        }
+        let database = Database::connect(&env("JS48_APP_URL"), 2, RuntimeRole::App).await.unwrap();
+        let rows = ActivityRows { database: database.clone() };
+        let answer = |input_tokens, output_tokens, model: &str| EmbeddingCall {
+            actor: me,
+            model: model.into(),
+            action: "structured",
+            outcome: "ok",
+            result: "completed".into(),
+            kind: "structured",
+            action_code: Some("structured.task"),
+            duration_ms: Some(7),
+            input_tokens,
+            output_tokens,
+            ..Default::default()
+        };
+        rows.record(answer(Some(12), Some(5), "counted-model")).await;
+        rows.record(answer(None, None, "no-usage-model")).await;
+        rows.record(EmbeddingCall { actor: me, model: "e".into(), action: "embed query", outcome: "ok", ..Default::default() }).await;
+
+        let mine = visible(&database, me).await;
+        assert_eq!(mine.len(), 3);
+        assert_eq!(mine[0], ("structured".into(), "counted-model".into(), Some(12), Some(5), Some("structured.task".into())));
+        assert_eq!(mine[1], ("structured".into(), "no-usage-model".into(), None, None, Some("structured.task".into())));
+        // Embedding rows still land as before.
+        assert_eq!(mine[2].0, "embedding");
+        // Control: another person sees none of it.
+        assert!(visible(&database, other).await.is_empty());
+        // The row has an owner and no text columns beyond the fixed words.
+        let owned: i64 = root
+            .query_one("SELECT count(*) FROM app.moss_model_activity_log WHERE owner_user_id=$1 AND result IN ('completed','')", &[&me])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(owned, 3);
     }
 }
