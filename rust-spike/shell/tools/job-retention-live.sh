@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 [[ "${JARVIS_GATE_RUN:-}" == 1 ]] || { echo 'Use scripts/run-gate.sh' >&2; exit 4; }
 : "${CARGO_TARGET_DIR:?Use a task-owned target}"
+: "${RUSTUP_HOME:?Set RUSTUP_HOME to a rustup home that has the wasm32 targets}"
 export CARGO_BUILD_JOBS=4
 scratch=$(mktemp -d "$CARGO_TARGET_DIR/native-bundle.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
