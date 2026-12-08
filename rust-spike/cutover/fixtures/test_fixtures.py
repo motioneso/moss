@@ -85,6 +85,16 @@ class Fixtures(unittest.TestCase):
         got = json.loads(ask('Write setup notes for one tool of a connected service, for a chat classifier.'))
         self.assertEqual(sorted(got), ['description', 'replyTemplate'])
 
+    def test_heartbeat_prompt_picks_every_listed_item(self):
+        m, _, murl = run('model')
+        self.addCleanup(lambda s=m: (s.shutdown(), s.server_close()))
+        prompt = 'Pick which of these items the owner should hear about now, and write one short note for each.\nItems: [{"findingId":"a1","title":"x"},{"findingId":"b2","title":"y"}]'
+        out = smoke.call('POST', murl + '/v1/chat/completions', {'model': 'x', 'messages': [{'role': 'user', 'content': prompt}]})[1]['choices'][0]['message']['content']
+        self.assertTrue(out.startswith('```json'))
+        got = json.loads(out.strip('`').removeprefix('json').strip())
+        self.assertEqual([i['findingId'] for i in got['selected']], ['a1', 'b2'])
+        self.assertFalse(any(c.isdigit() for i in got['selected'] for c in i['note']))
+
     def test_negative_control_push_peer_rejects_other_paths(self):
         p, _, purl = run('push')
         self.addCleanup(lambda s=p: (s.shutdown(), s.server_close()))
