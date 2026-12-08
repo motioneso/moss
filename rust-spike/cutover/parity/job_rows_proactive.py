@@ -21,6 +21,7 @@ import secrets
 from pathlib import Path
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import parity_core as core
 from parity_core import FAIL, job_runs, judge_run, wait_job
@@ -28,6 +29,8 @@ from job_rows import advance_schedule
 
 KIND = 'proactive.scan-source'
 ROW = 'job:host:proactive-scan-source'
+# The zone the scan uses for an owner who has saved none (DEFAULT_ZONE in module-host quiet_hours).
+SCAN_ZONE = 'America/Los_Angeles'
 SOURCES = ('tasks', 'calendar', 'notes', 'email')
 SOURCE_ROWS = {s: f'{ROW}:{s}' for s in SOURCES}
 ROWS = {ROW, *SOURCE_ROWS.values()}
@@ -114,12 +117,20 @@ def _plant_tasks(client, ctx, token):
     assert s in (200, 201), f'planting the task returned HTTP {s}: {made}'
 
 
+def _same_local_day(now, delta):
+    """now + delta, pulled back to just before local midnight in the scan's default zone. An event on the
+    next local day scores 10 lower and could not raise a card, so the proof would depend on the hour it runs."""
+    local = now.astimezone(ZoneInfo(SCAN_ZONE))
+    midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return min(now + delta, midnight.astimezone(timezone.utc) - timedelta(seconds=30)).replace(microsecond=0)
+
+
 def _plant_calendar(client, ctx, token):
     """No Rust route creates calendar events, so the admin plants one on an inert account, as a sync would."""
     sql = ctx['sql']
     owner = "(SELECT id FROM app.users ORDER BY created_at LIMIT 1)"
     sql(f"INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret) VALUES('{IDS['calendar_account']}','google-calendar',{owner},ARRAY['https://www.googleapis.com/auth/calendar'],'active','{{}}'::jsonb) ON CONFLICT (id) DO NOTHING RETURNING 1")
-    start = datetime.now(timezone.utc) + timedelta(minutes=45)
+    start = _same_local_day(datetime.now(timezone.utc), timedelta(minutes=45))
     sql("INSERT INTO app.calendar_events(id,connector_account_id,owner_user_id,title,starts_at,ends_at,location,external_id) "
         f"VALUES(gen_random_uuid(),'{IDS['calendar_account']}',{owner},'Review {token} plan','{start.isoformat()}','{(start + timedelta(hours=1)).isoformat()}','Room 4','scanproof-{token}') RETURNING 1")
 

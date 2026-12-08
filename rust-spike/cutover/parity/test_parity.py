@@ -713,5 +713,15 @@ class ProactiveRows(unittest.TestCase):
         self.assertEqual(run.judge(every(core.PASS)[:1], None)[0], core.INCOMPLETE)
 
 
+
+class SameLocalDayTest(unittest.TestCase):
+    def test_the_planted_event_stays_before_local_midnight(self):
+        from datetime import datetime, timedelta, timezone
+        import job_rows_proactive as j
+        late = datetime(2026, 12, 8, 7, 20, tzinfo=timezone.utc)  # 23:20 in Los Angeles
+        self.assertEqual(j._same_local_day(late, timedelta(minutes=45)), datetime(2026, 12, 8, 7, 59, 30, tzinfo=timezone.utc))
+        noon = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(j._same_local_day(noon, timedelta(minutes=45)), noon + timedelta(minutes=45))
+
 if __name__ == '__main__':
     unittest.main()
