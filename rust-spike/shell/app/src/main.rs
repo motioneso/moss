@@ -106,6 +106,7 @@ impl Accounts {
                         runner_data::Limits::default(),
                         Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
                     ));
+                    runner.set_wake(chat_voice::wake_when_free(access.actor_user_id()));
                     (runner.clone() as Data, Some(runner))
                 }
                 None => (Arc::new(StubShellData::default()) as Data, None),

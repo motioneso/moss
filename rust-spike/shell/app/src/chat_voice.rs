@@ -75,3 +75,18 @@ impl VoiceTurns for RunnerTurns {
         })
     }
 }
+
+/// Offers a waiting voice request again as soon as the running turn ends. The job's own 15
+/// second retry stays as the fallback.
+pub fn wake_when_free(owner: Uuid) -> Arc<dyn Fn(Uuid) + Send + Sync> {
+    Arc::new(move |request| {
+        let Some(runtime) = RUNTIME.get() else { return };
+        runtime.spawn(async move {
+            if let Some(queue) = crate::HOST_JOBS.get() {
+                if let Err(e) = enqueue_voice_request(queue, owner, request, 1).await {
+                    eprintln!("moss-server: could not wake a waiting voice request: {e:?}");
+                }
+            }
+        });
+    })
+}

@@ -87,6 +87,9 @@ struct State {
     agent_turns: usize,
     book: Book,
     completed: Vec<moss_shell_contract::CompletedWrite>,
+    /// Voice requests that found a turn running. They are offered again when it ends.
+    waiting: std::collections::HashSet<uuid::Uuid>,
+    wake: Option<Arc<dyn Fn(uuid::Uuid) + Send + Sync>>,
 }
 
 struct Inner {
@@ -457,10 +460,24 @@ impl Inner {
         // No approval outlives its turn.
         st.book.void_turn(turn_id);
         st.turn = None;
+        let waiting: Vec<uuid::Uuid> = st.waiting.drain().collect();
+        let wake = st.wake.clone();
+        drop(st);
+        // The chat is free, so each waiting voice request is offered again now.
+        if let Some(wake) = wake {
+            for request in waiting {
+                wake(request);
+            }
+        }
     }
 }
 
 impl RunnerShellData {
+    /// Sets what runs for each waiting voice request when the running turn ends.
+    pub fn set_wake(&self, wake: Arc<dyn Fn(uuid::Uuid) + Send + Sync>) {
+        self.inner.state.lock().expect("chat lock").wake = Some(wake);
+    }
+
     /// Starts a Main turn for a stored voice request, the way the drawer starts one. Returns once
     /// the turn is running. The turn saves its reply, queues the follow-up jobs and settles the
     /// request on its own thread, exactly as a drawer turn does.
@@ -487,7 +504,10 @@ impl RunnerShellData {
             if st.turn.is_some() {
                 return match begin {
                     Begin::Drawer => Err(ChatError::Busy),
-                    Begin::Voice(..) => Ok(Start::Deferred),
+                    Begin::Voice(request, _) => {
+                        st.waiting.insert(request.id);
+                        Ok(Start::Deferred)
+                    }
                 };
             }
             if message.fresh_conversation {
