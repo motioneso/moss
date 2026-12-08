@@ -1,0 +1,461 @@
+"""Job rows that need a stand-in outside service (part 6s): mail, Google and Outlook.
+
+Each row plants a fresh random marker at the stand-in, starts the kind the way the product does, waits for the
+run, then reads the marker back through the product's own Email or Calendar routes. A run that completes
+without the marker fails. `ctx['si']` holds the per-run credentials and ports (see standins_host.py).
+The Plaid rows save the stand-in keys through the admin Keys form route, then connect a bank and sync.
+"""
+import json
+import re
+import secrets
+import smtplib
+import time
+import urllib.request
+import uuid
+
+import parity_core as core
+from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
+from job_rows import advance_schedule, release_delayed
+
+CONTROL = 5395
+MAIL_IMAP, MAIL_SMTP = 1143, 1025
+
+def _control(path, line=''):
+    req = urllib.request.Request(f'http://127.0.0.1:{CONTROL}{path}', data=line.encode(), method='POST')
+    with urllib.request.urlopen(req, timeout=20) as r:
+        assert r.status == 200
+
+
+def _stand(ctx, name, line):
+    _control(f'/cmd/{name}', line)
+
+
+def marker(tag):
+    return f'JS6S-{tag}-{secrets.token_hex(4)}'
+
+
+def _poll(what, check, deadline=120):
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        got = check()
+        if got:
+            return got
+        time.sleep(2)
+    return None
+
+
+def _saved_subjects(client):
+    s, body = client.call('GET', '/api/m/email/messages')
+    return {m.get('subject', '') for m in (body.get('messages') or [])} if s == 200 else set()
+
+
+def _saved_titles(client):
+    s, body = client.call('GET', '/api/m/calendar/events')
+    return {e.get('title', '') for e in (body.get('events') or [])} if s == 200 else set()
+
+
+def _account(client, aid):
+    s, body = client.call('GET', '/api/m/connectors/accounts')
+    return next((a for a in (body.get('accounts') or []) if a.get('id') == aid), {}) if s == 200 else {}
+
+
+# ---- mail ----
+
+def _send_mail(ctx, subject):
+    user = ctx['mail']['username']
+    for attempt in range(12):
+        try:
+            with smtplib.SMTP('127.0.0.1', MAIL_SMTP, timeout=20) as s:
+                s.sendmail('sender@greenmail.test', user, f'From: sender@greenmail.test\r\nTo: {user}\r\nSubject: {subject}\r\n\r\n{subject}\r\n')
+            return
+        except (smtplib.SMTPException, OSError):
+            if attempt == 11:
+                raise
+            time.sleep(2)
+
+
+def _stop_mail_if_asked(ctx):
+    """The stop-greenmail control: the mail server goes away after the marker is planted."""
+    if ctx.get('negative') == 'stop-greenmail':
+        _control('/stop/mail')
+
+
+def _mail_account(client, ctx):
+    """One mail account per run, added with the run's login. A refused login fails the row."""
+    if ctx.get('mail_acct'):
+        return ctx['mail_acct']
+    s, out = client.call('POST', '/api/m/connectors/imap/connect', {'providerId': core.MAIL_PROVIDER, **ctx['mail']})
+    assert s == 201, f'adding the mail account returned HTTP {s}'
+    aid = out['account']['id']
+    done = _poll('first mail sync', lambda: _account(client, aid).get('lastSyncFinishedAt'), 90)
+    assert done, 'the first mail sync never finished'
+    ctx['mail_acct'] = aid
+    return aid
+
+
+def job_imap_sync(client, ctx):
+    kind = 'connectors:imap-sync'
+    aid = _mail_account(client, ctx)
+    subject = marker('imap')
+    _send_mail(ctx, subject)
+    _stop_mail_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    ok = bool(_poll('message', lambda: subject in _saved_subjects(client), 30))
+    return judge_run(run, ok, f'the planted message {subject} was not saved through Email')
+
+
+def _refresh(client, ctx, kinds):
+    """Asks for a refresh and returns (refresh state, runs by kind). Waits for every kind to finish."""
+    before = {k: {r['id'] for r in job_runs(client, k)} for k in kinds}
+    s, made = client.call('POST', '/api/m/connectors/email-refresh', {'idempotencyKey': str(uuid.uuid4())})
+    assert s == 202, f'asking for a refresh returned HTTP {s}'
+    runs = {k: wait_job(client, k, before[k]) for k in kinds}
+    state = _poll('refresh', lambda: (lambda r: r if r.get('status') in ('succeeded', 'failed', 'partial') else None)(
+        client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])[1]), 60) or {}
+    return state, runs
+
+
+def _refresh_upserts(state, account_id):
+    for a in state.get('accounts') or []:
+        if a.get('accountId', a.get('id')) == account_id:
+            return (a.get('counts') or {}).get('emailUpserted', 0)
+    return 0
+
+
+def job_email_refresh_imap(client, ctx):
+    kind = 'connectors:email-refresh-imap'
+    aid = _mail_account(client, ctx)
+    subject = marker('refresh-imap')
+    _send_mail(ctx, subject)
+    _stop_mail_if_asked(ctx)
+    state, runs = _refresh(client, ctx, [kind])
+    n = _refresh_upserts(state, aid)
+    ok = n >= 1 and bool(_poll('message', lambda: subject in _saved_subjects(client), 30))
+    return judge_run(runs[kind], ok, f'{n} messages counted for the refresh and {subject} not read back through Email')
+
+
+# ---- Google ----
+
+def _google_account(client, ctx):
+    if ctx.get('google_acct'):
+        return ctx['google_acct']
+    si = ctx['si']
+    s, out = client.call('POST', '/api/m/connectors/google/authorize', {'clientId': si['googleId'], 'clientSecret': si['googleSecret']})
+    assert s == 200, f'starting Google sign-in returned HTTP {s}'
+    state = dict(p.split('=', 1) for p in out['authUrl'].split('?', 1)[1].split('&'))['state']
+    s, done = client.call('POST', '/api/m/connectors/google/complete', {'redirectUrl': f'http://localhost:1/?code=live-proof-code&state={state}'})
+    assert s == 201, f'finishing Google sign-in returned HTTP {s}'
+    aid = done['account']['id']
+    assert _poll('first sync', lambda: _account(client, aid).get('lastSyncStatus') == 'success', 120), 'the first Google sync never succeeded'
+    s, _ = client.call('PATCH', f'/api/m/connectors/accounts/{aid}', {'scopes': ['https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/calendar']})
+    assert s == 200, f'setting scopes returned HTTP {s}'
+    s, _ = client.call('PUT', f'/api/m/connectors/accounts/{aid}/feature-grants', {'calendar': True})
+    assert s == 200, f'turning Calendar on returned HTTP {s}'
+    ctx['google_acct'] = aid
+    return aid
+
+
+def _google_sync(client):
+    s, _ = client.call('POST', '/api/m/connectors/google/sync', {})
+    assert s == 202, f'asking for a Google sync returned HTTP {s}'
+
+
+def job_google_sync(client, ctx):
+    kind = 'connectors:google-sync'
+    _google_account(client, ctx)
+    title, subject = marker('event'), marker('gmail')
+    _stand(ctx, 'google', f'event {title} 2')
+    _stand(ctx, 'google', f'message {subject}')
+    before = {r['id'] for r in job_runs(client, kind)}
+    _google_sync(client)
+    run = wait_job(client, kind, before)
+    ok = bool(_poll('both', lambda: title in _saved_titles(client) and subject in _saved_subjects(client), 120))
+    return judge_run(run, ok, f'event {title} and message {subject} were not both saved')
+
+
+def job_google_continuation(client, ctx):
+    """More messages than one run reads (10 a run). The follow-up runs must read the rest."""
+    kind = 'connectors:google-sync'
+    _google_account(client, ctx)
+    tag = marker('page')
+    subjects = [f'{tag}-{i}' for i in range(25)]
+    for s in subjects:
+        _stand(ctx, 'google', f'message {s}')
+    before = {r['id'] for r in job_runs(client, kind)}
+    _google_sync(client)
+    got = _poll('all', lambda: set(subjects) <= _saved_subjects(client), 240)
+    runs = [r for r in job_runs(client, kind) if r['id'] not in before]
+    done = [r for r in runs if r['state'] == 'completed']
+    if not got:
+        return FAIL, f'only part of the 25 planted messages were saved after {len(done)} runs'
+    if len(done) < 3:
+        return FAIL, f'all messages saved but only {len(done)} runs finished, so no follow-up run proved the page limit'
+    return PASS, ''
+
+
+def job_google_sweep(client, ctx):
+    """A healthy account's sweep runs cleanly and starts no extra sync. The restart branch is not exercised."""
+    kind = 'connectors:google-sync-sweep'
+    aid = _google_account(client, ctx)
+    syncs = {r['id'] for r in job_runs(client, 'connectors:google-sync')}
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    row = _account(client, aid)
+    extra = [r for r in job_runs(client, 'connectors:google-sync') if r['id'] not in syncs]
+    ok = row.get('status') == 'active' and row.get('lastSyncStatus') in ('success', 'partial') and not extra
+    return judge_run(run, ok, f"account {row.get('status')}/{row.get('lastSyncStatus')}, {len(extra)} unexpected sync runs")
+
+
+def job_calendar_monitor(client, ctx):
+    kind = 'connectors:calendar-monitor'
+    aid = _google_account(client, ctx)
+    key = f'connector.{aid}.monitor_status'
+    ctx['sql'](f"DELETE FROM app.preferences WHERE key = '{key}'")
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    saved = ctx['sql'](f"SELECT value_json::text FROM app.preferences WHERE key = '{key}'")
+    ok = bool(saved) and '"lastRunAt"' in saved[0] and any(f'"status": "{v}"' in saved[0] for v in ('ok', 'degraded', 'gap'))
+    return judge_run(run, ok, f'no saved monitor outcome after the run: {saved}')
+
+
+def job_email_refresh_account(client, ctx):
+    """One refresh across a mail and a Google account. Passes only when both halves ran and saved their marker."""
+    if not ctx.get('si') or not ctx['si'].get('googleId'):
+        return INCOMPLETE, 'mail half only: the Google half is proven on the debug build (E9)'
+    kinds = ['connectors:email-refresh-imap', 'connectors:email-refresh-google']
+    mail, google = _mail_account(client, ctx), _google_account(client, ctx)
+    m_sub, g_sub = marker('both-imap'), marker('both-gmail')
+    _send_mail(ctx, m_sub)
+    _stand(ctx, 'google', f'message {g_sub}')
+    _stop_mail_if_asked(ctx)
+    state, runs = _refresh(client, ctx, kinds)
+    bad = [k for k in kinds if runs[k]['state'] != 'completed']
+    if bad:
+        return FAIL, f'refresh run did not complete: {bad}'
+    counts = (_refresh_upserts(state, mail), _refresh_upserts(state, google))
+    ok = all(n >= 1 for n in counts) and bool(_poll('both', lambda: {m_sub, g_sub} <= _saved_subjects(client), 60))
+    return judge_run(runs[kinds[0]], ok, f'counts mail/google {counts}; both markers must be saved')
+
+
+# ---- Outlook ----
+
+def job_outlook_calendar(client, ctx):
+    kind = 'connectors:outlook-calendar'
+    title = marker('outlook')
+    if ctx.get('negative') == 'outlook-signed-out':
+        _stand(ctx, 'outlook', 'sign-out')
+    _stand(ctx, 'outlook', f'event {uuid.uuid4().hex[:8]} {title}')
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, _ = client.call('POST', '/api/m/connectors/outlook-calendar/connect')
+    assert s in (200, 202), f'connecting Outlook returned HTTP {s}'
+    run = wait_job(client, kind, before)
+    ok = bool(_poll('event', lambda: title in _saved_titles(client), 90))
+    return judge_run(run, ok, f'event {title} was not saved to Calendar')
+
+
+def job_email_refresh_google(client, ctx):
+    kind = 'connectors:email-refresh-google'
+    aid = _google_account(client, ctx)
+    subject = marker('refresh-gmail')
+    _stand(ctx, 'google', f'message {subject}')
+    state, runs = _refresh(client, ctx, [kind])
+    n = _refresh_upserts(state, aid)
+    ok = n >= 1 and bool(_poll('message', lambda: subject in _saved_subjects(client), 60))
+    return judge_run(runs[kind], ok, f'{n} messages counted and {subject} not read back through Email')
+
+
+# ---- Plaid ----
+
+def _save_plaid_keys(client, ctx):
+    """Installs Finance the way the install screen does, then saves the stand-in keys through the Keys form route.
+    Returns a failure text or None."""
+    missing = core.install_optional(client, ['finance'])
+    if missing:
+        return f'Finance did not install: {missing}'
+    for field, key in (('clientId', 'plaidId'), ('clientSecret', 'plaidSecret')):
+        s, _ = client.call('PUT', f'/api/modules/finance/keys/plaid-keys/{field}', {'value': ctx['si'][key]})
+        if s != 200:
+            return f'saving {field} through the Keys form returned HTTP {s}'
+    return None
+
+
+def _finance_text(client, path):
+    s, body = client.call('GET', path)
+    return json.dumps(body) if s == 200 else ''
+
+
+def job_finance_connect_poll(client, ctx):
+    kind = 'finance:finance.connect-poll'
+    bad = _save_plaid_keys(client, ctx)
+    if bad:
+        return FAIL, bad
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, reply = client.call('POST', '/api/m/finance/finance/connect/start', {})
+    if s not in (200, 201, 202):
+        return FAIL, f'starting the bank connection returned HTTP {s} (a wrong key is refused here): {json.dumps(reply)[:200]}'
+    _stand(ctx, 'plaid', 'finish')
+    release_delayed(ctx, kind)
+    run = wait_job(client, kind, before)
+    private = ctx['si']['plaidPrivate']
+    ok = bool(_poll('item', lambda: '"accounts": []' not in _finance_text(client, '/api/m/finance/finance/accounts')
+                    and f'Merchant {private}' in _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11'), 60))
+    return judge_run(run, ok, 'no connected account and stored transaction after the poll')
+
+
+def job_finance_sync_run(client, ctx):
+    kind = 'finance:finance.sync-run'
+    private = ctx['si']['plaidPrivate']
+    if f'Merchant {private}' not in _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11'):
+        return FAIL, 'no bank is connected, so there is nothing to sync'
+    _stand(ctx, 'plaid', 'new-tx')
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    ok = bool(_poll('tx', lambda: f'{private} 3' in _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11'), 60))
+    seen = _finance_text(client, '/api/m/finance/finance/transactions?month=2026-11').replace(private, '<P>')
+    names = sorted({seen[max(0, m.start() - 12):m.end() + 8] for m in re.finditer(r'<P>', seen)})
+    return judge_run(run, ok, f'the new bank transaction was not stored (stored: {names})')
+
+
+STANDIN_ROWS = {
+    'job:connectors:imap-sync': job_imap_sync,
+    'job:connectors:email-refresh-imap': job_email_refresh_imap,
+    'job:host:connectors.email-refresh-account': job_email_refresh_account,
+    'job:connectors:google-sync': job_google_sync,
+    'job:host:connectors.google-sync-continuation': job_google_continuation,
+    'job:connectors:google-sync-sweep': job_google_sweep,
+    'job:connectors:calendar-monitor': job_calendar_monitor,
+    'job:connectors:email-refresh-google': job_email_refresh_google,
+    'job:connectors:outlook-calendar': job_outlook_calendar,
+    'job:finance:finance.connect-poll': job_finance_connect_poll,
+    'job:finance:finance.sync-run': job_finance_sync_run,
+}
+
+
+# ---- Calendar day-plan apply (JS-511) ----
+
+APPLY_KIND = 'calendar:calendar-day-plan-apply'
+
+
+def _google_events(ctx):
+    """Every event the Google stand-in holds, read back through the host control server."""
+    req = urllib.request.Request(f'http://127.0.0.1:{CONTROL}/read/google', data=b'', method='POST')
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def _plan_for_day(client, days_ahead, title):
+    """A day plan with one pending 30-minute block, made through the Calendar routes. Returns ids and the title."""
+    import datetime
+    day = (datetime.date.today() + datetime.timedelta(days=days_ahead)).isoformat()
+    s, made = client.call('POST', '/api/m/calendar/day-plans', {'date': day, 'timeZone': 'UTC'})
+    assert s in (200, 201), f'creating the day plan returned HTTP {s}: {json.dumps(made)[:200]}'
+    plan = made['plan']
+    s, saved = client.call('PATCH', f"/api/m/calendar/day-plans/{plan['id']}/draft", {
+        'date': day, 'timeZone': 'UTC', 'expectedRevision': plan['revision'],
+        'blocks': [{'id': None, 'kind': 'focus', 'taskId': None, 'title': title,
+                    'pendingChange': {'kind': 'add', 'startsAt': f'{day}T10:00:00Z', 'durationMinutes': 30}}]})
+    assert s == 200, f'saving the draft returned HTTP {s}: {json.dumps(saved)[:200]}'
+    block = saved['plan']['blocks'][0]['id']
+    return {'plan': plan['id'], 'block': block, 'revision': saved['plan']['revision'], 'day': day}
+
+
+def _reserve(ctx, p):
+    """The reserved automatic batch the briefing would leave. No route reserves without also running it, so the
+    batch header is written by the database admin in the shape the Calendar module stores."""
+    op = str(uuid.uuid4())
+    snapshot = json.dumps({'intent': [p['block']], 'selection': [{
+        'blockId': p['block'], 'kind': 'add', 'startsAt': f"{p['day']}T10:00:00Z", 'durationMinutes': 30}]})
+    owner = _owner(ctx)
+    ctx['sql']("INSERT INTO app.day_plan_operations(id,plan_id,owner_user_id,operation_key,kind,idempotency_key,expected_revision,outcome,selection_snapshot)"
+               f" VALUES('{op}','{p['plan']}','{owner}',NULL,'apply','job-row-{op}',{p['revision']},'pending',"
+               f"'{snapshot}'::jsonb) RETURNING 1")
+    return op
+
+
+def _owner(ctx):
+    from job_rows import _owner_id
+    return _owner_id(ctx)
+
+
+def _queue_apply(ctx, p, op, actor=None):
+    """Queues the apply job as the product's briefing step does, with the three ids and nothing else."""
+    from job_rows_fixtures import _enqueue_any, installed_manifest_hash
+    params = {'plan-id': p['plan'], 'operation-id': op, 'briefing-run-id': str(uuid.uuid4())}
+    ctx['sql'](_enqueue_any('calendar', 'calendar-day-plan-apply', params, actor, installed_manifest_hash(ctx, 'calendar')) + ' RETURNING 1')
+
+
+def _item(ctx, op):
+    got = ctx['sql'](f"SELECT outcome || '/' || coalesce(result::text,'') FROM app.day_plan_operation_items WHERE operation_id = '{op}'")
+    return got[0] if got else ''
+
+
+def _set_writeback(client, mode):
+    s, _ = client.call('PATCH', '/api/m/calendar/briefing-settings', {'timeBlockMode': mode})
+    assert s == 200, f'setting the writeback mode returned HTTP {s}'
+
+
+def _has_title(ctx, title):
+    return [e for e in _google_events(ctx) if title in json.dumps(e)]
+
+
+def job_calendar_day_plan_apply(client, ctx):
+    """The queued apply job writes one Google event at the stand-in when the writeback tier is trusted_auto. With
+    the tier off it writes nothing and the item reads access-denied. A job queued as another account writes nothing."""
+    kind = APPLY_KIND
+    _google_account(client, ctx)
+    # Pass case.
+    _set_writeback(client, 'auto')
+    title_on = marker('apply-on')
+    on = _plan_for_day(client, 30, title_on)
+    op_on = _reserve(ctx, on)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _queue_apply(ctx, on, op_on)
+    run = wait_job(client, kind, before)
+    wrote = _poll('stand-in event', lambda: _has_title(ctx, title_on), 60)
+    verdict, why = judge_run(run, len(wrote or []) == 1 and str(wrote[0].get('id', '')).startswith('jap'),
+                             f'wanted one event with a jap id at the stand-in, found {wrote}')
+    if verdict != PASS:
+        return verdict, why
+    # Control one: tier off writes nothing and the item reads access-denied.
+    _set_writeback(client, 'suggest')
+    title_off = marker('apply-off')
+    off = _plan_for_day(client, 31, title_off)
+    op_off = _reserve(ctx, off)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _queue_apply(ctx, off, op_off)
+    run = wait_job(client, kind, before)
+    got = _item(ctx, op_off)
+    if run['state'] != 'completed' or not got.startswith('failed/') or 'access-denied' not in got or _has_title(ctx, title_off):
+        return FAIL, f'tier off: run {run["state"]}, item {got!r}, events with the title {len(_has_title(ctx, title_off))}'
+    # Control two: a job queued as another account writes nothing and does not complete.
+    _set_writeback(client, 'auto')
+    title_other = marker('apply-other')
+    other = _plan_for_day(client, 32, title_other)
+    op_other = _reserve(ctx, other)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _queue_apply(ctx, other, op_other, actor=str(uuid.uuid4()))
+    # The server never starts a run for a job queued as an account that does not own the plan, so the wait times out.
+    try:
+        run = wait_job(client, kind, before, deadline=90)
+    except AssertionError as e:
+        if 'no finished run' not in str(e):
+            raise
+        run = {'state': 'no run'}
+    if run['state'] == 'completed' or _has_title(ctx, title_other):
+        return FAIL, f'other account: run {run["state"]}, events with the title {len(_has_title(ctx, title_other))}'
+    return PASS, ''
+
+STANDIN_ROWS['job:calendar:calendar-day-plan-apply'] = job_calendar_day_plan_apply
+
+
+GOOGLE_ROWS = {'job:connectors:google-sync', 'job:connectors:email-refresh-google', 'job:host:connectors.google-sync-continuation',
+               'job:connectors:google-sync-sweep', 'job:connectors:calendar-monitor', 'job:host:connectors.email-refresh-account'}
+MAIL_ROWS = {'job:connectors:imap-sync', 'job:connectors:email-refresh-imap'}
+OUTLOOK_ROWS = {'job:connectors:outlook-calendar'}
+PLAID_ROWS = {'job:finance:finance.connect-poll', 'job:finance:finance.sync-run'}
+core.JOB_ROWS.update(STANDIN_ROWS)

@@ -110,12 +110,13 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
         ensure!(max > 0 && max <= 32768, "Invalid output limit");
         let actor =
             Actor::from_authenticated_session(scope.access().actor_user_id(), uuid::Uuid::new_v4());
-        let text = self.runtime.block_on(async {
+        let done = self.runtime.block_on(async {
             tokio::time::timeout(
                 scope.remaining(),
-                self.router.generate(
+                self.router.generate_at_counted(
                     actor,
                     capability,
+                    moss_platform_routing::Tier::Interactive,
                     &[Turn {
                         role: TurnRole::User,
                         content: prompt.into(),
@@ -129,7 +130,12 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
                 anyhow::anyhow!("The configured AI service could not complete the request")
             })
         })?;
-        Ok(json!({"text":text}))
+        let mut reply = json!({"text":done.text});
+        // Counts appear only when the provider gave them, so a guest can tell none from zero.
+        if let Some(usage) = done.usage {
+            reply["usage"] = json!({"inputTokens":usage.input_tokens,"outputTokens":usage.output_tokens});
+        }
+        Ok(reply)
     }
     fn embed(&self, scope: &CallScope, r: &Request) -> Result<Value> {
         embed_via(&self.runtime, &self.embeddings, self.activity.as_ref(), scope, r)
@@ -298,6 +304,65 @@ async fn request_vector(
         .as_array()
         .context("Invalid embedding response")?;
     check_vector(vector)
+}
+
+/// One document vector with the model name and version stored beside it.
+pub struct EmbeddedDocument {
+    pub vector: Vec<f64>,
+    pub model: String,
+    pub version: String,
+}
+
+/// Embeds one document text for a background job, through the account's configured source.
+pub async fn embed_document<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Document).await
+}
+
+/// Embeds one search question for a background job, through the account's configured source.
+pub async fn embed_query_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Query).await
+}
+
+async fn embed_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+    kind: EmbeddingKind,
+) -> Result<EmbeddedDocument> {
+    ensure!(!text.is_empty(), "Embedding text required");
+    tokio::time::timeout(wait, async {
+        let input = format!("{}{text}", kind.prefix());
+        if let Some(device) = embeddings.on_device(actor.clone()).await? {
+            let vector = tokio::task::spawn_blocking(move || {
+                device.embed(&input, wait).map_err(|e| anyhow::anyhow!(e))
+            })
+            .await
+            .map_err(|_| anyhow::anyhow!("Embedding service unavailable"))??;
+            let numbers: Vec<Value> = vector.iter().map(|n| json!(f64::from(*n))).collect();
+            return Ok(EmbeddedDocument {
+                vector: check_vector(&numbers)?,
+                model: DEFAULT_EMBEDDING_MODEL.to_owned(),
+                version: DEFAULT_EMBEDDING_VERSION.to_owned(),
+            });
+        }
+        let endpoint = embeddings.for_actor(actor).await?;
+        let (model, version) = endpoint.provenance();
+        let vector = request_vector(&endpoint, &input, wait).await?;
+        Ok(EmbeddedDocument { vector, model, version })
+    })
+    .await
+    .context("Embedding deadline exceeded")?
 }
 
 fn embed_via<E: EmbeddingStore>(

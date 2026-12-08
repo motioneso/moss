@@ -287,7 +287,7 @@ impl Host {
         ensure!(
             matches!(
                 kind,
-                "route" | "api" | "job" | "tool" | "event" | "install" | "health"
+                "route" | "api" | "job" | "job-failed" | "tool" | "event" | "install" | "health"
             ),
             "Unknown module handler"
         );

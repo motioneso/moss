@@ -28,6 +28,7 @@ async fn main() {
                 }
                 ["fail", n, code] => shared.fail_item(n.parse().unwrap_or(0), code),
                 ["paginate"] => shared.paginate(),
+                ["new-tx"] => shared.new_tx(),
                 ["mutate-once"] => shared.mutate_once(),
                 _ => {}
             }
