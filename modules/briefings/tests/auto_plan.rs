@@ -118,7 +118,7 @@ fn a_repeated_fire_resumes_the_unfinished_batch_and_adds_nothing() {
     let reserves = fake.api_calls.borrow().iter().filter(|(_, _, n, _)| n == "reserveAutoPlan").count();
     assert_eq!(reserves, 1);
     let dispatches = fake.api_calls.borrow().iter().filter(|(_, _, n, _)| n == "dispatchDayPlanApply").count();
-    assert_eq!(dispatches, 2, "the resumed batch is queued again; the shared key keeps it to one job");
+    assert_eq!(dispatches, 2, "the resumed batch is queued again; each dispatch queues a job and the batch still applies once");
 }
 
 #[test]
