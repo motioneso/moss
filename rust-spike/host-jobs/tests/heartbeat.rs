@@ -109,6 +109,7 @@ async fn fixture() -> Fixture {
         release: None,
         proactive: Default::default(),
         archive: None,
+        voice: None,
         reads: Some(reader.clone()),
         digest: None,
     };

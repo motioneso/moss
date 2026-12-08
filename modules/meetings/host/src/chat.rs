@@ -3,6 +3,7 @@
 use access_context::AccessContext;
 use anyhow::{bail, ensure, Result};
 use moss_chat_store as chat_store;
+use moss_chat_store::voice as voice_store;
 use safety_core::db::{DataContext, Database};
 use serde_json::Value;
 use uuid::Uuid;
@@ -97,11 +98,66 @@ pub trait VoiceChat: Send + Sync {
     fn hand_off(&self, owner: Uuid, request: &VoiceRequest) -> Result<String>;
 }
 
-/// Used until Chat is ported. The job keeps the transcript and retries.
+/// Used when no chat is connected. The job keeps the transcript and retries.
 pub struct NoVoiceChat;
 impl VoiceChat for NoVoiceChat {
     fn hand_off(&self, _: Uuid, _: &VoiceRequest) -> Result<String> {
         bail!("Chat awaits Main")
+    }
+}
+
+/// Queues the job that turns a stored voice request into a reply. Carries the request id only.
+pub trait VoiceQueue: Send + Sync {
+    fn schedule(&self, owner: Uuid, request: Uuid) -> Result<()>;
+}
+
+/// Writes the request row in the owner's Main thread as that owner, under row-level security,
+/// then queues its job. A repeat of the same recording returns the same id, and queues the job
+/// again only while the request is still waiting, so a hand-off that failed to queue recovers on
+/// the Meetings job's retry. Admission is Chat's: every spoken request auto-sends and a
+/// transcript with no words is stored as `no-speech`, whatever state Meetings guessed.
+pub struct PgVoiceChat {
+    database: Database,
+    queue: std::sync::Arc<dyn VoiceQueue>,
+    runtime: tokio::runtime::Runtime,
+}
+impl PgVoiceChat {
+    pub fn new(database: Database, queue: std::sync::Arc<dyn VoiceQueue>) -> Result<Self> {
+        Ok(Self { database, queue, runtime: tokio::runtime::Runtime::new()? })
+    }
+
+    async fn admit(&self, owner: Uuid, request: &VoiceRequest<'_>) -> Result<(Uuid, bool)> {
+        let captured_at = match request.captured_at {
+            Some(at) => Some(chrono::DateTime::parse_from_rfc3339(at).map_err(|_| anyhow::anyhow!("Invalid voice request"))?.to_utc()),
+            None => None,
+        };
+        let input = voice_store::Input {
+            source_device_id: request.source_device_id,
+            recording_id: request.recording_id,
+            source_fingerprint: request.fingerprint,
+            transcript_revision: 1,
+            transcript: request.transcript,
+            captured_at,
+            automatic: request.automatic,
+        };
+        let cx = DataContext::open(&self.database, &AccessContext::new(owner, "meetings-chat-voice")).await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
+        let thread = chat_store::ensure_main(cx.db()).await?;
+        let (row, _) = match voice_store::admit(cx.db(), thread, &input, chrono::Utc::now()).await? {
+            Ok(admitted) => admitted,
+            Err(voice_store::Refused::Invalid) => bail!("Invalid voice request"),
+            Err(voice_store::Refused::Conflict) => bail!("Voice request source or transcript changed"),
+        };
+        cx.commit().await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
+        Ok((row.id, row.state == "queued"))
+    }
+}
+impl VoiceChat for PgVoiceChat {
+    fn hand_off(&self, owner: Uuid, request: &VoiceRequest) -> Result<String> {
+        let (id, queued) = self.runtime.block_on(self.admit(owner, request))?;
+        if queued {
+            self.queue.schedule(owner, id)?;
+        }
+        Ok(id.to_string())
     }
 }
 

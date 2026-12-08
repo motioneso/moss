@@ -16,6 +16,7 @@ pub mod reminder_deliver;
 pub mod sender;
 pub mod source_read;
 pub mod upgrade_jobs;
+pub mod voice_request;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -47,6 +48,7 @@ pub enum Job {
     UpgradeNotify,
     ProactiveScan,
     ArchiveDay,
+    VoiceRequest,
     HeartbeatBeat,
     HeartbeatSweep,
     DigestCompose,
@@ -70,6 +72,8 @@ pub struct Kind {
     pub params: &'static [(&'static str, Param)],
     pub retry_limit: u32,
     pub retry_delay: u32,
+    /// Whether each retry waits twice as long as the last.
+    pub backoff: bool,
     pub lease: u32,
 }
 
@@ -82,6 +86,7 @@ const PURGE: Kind = Kind {
     params: &[],
     retry_limit: 3,
     retry_delay: 300,
+    backoff: true,
     lease: 300,
 };
 
@@ -253,6 +258,19 @@ pub const KINDS: &[Kind] = &[
         lease: 120,
         ..PUSH
     },
+    // Retried every minute for two weeks, as the old queue did. A busy chat is not a failure:
+    // the job queues its own delayed offer instead.
+    Kind {
+        queue: voice_request::VOICE_REQUEST,
+        old_queue: "chat.voice-request",
+        job: Job::VoiceRequest,
+        params: &[("resourceId", Param::Uuid), ("waited", Param::Int(0, 80_640))],
+        retry_limit: voice_request::RETRY_LIMIT,
+        retry_delay: voice_request::RETRY_DELAY_SECONDS,
+        backoff: false,
+        lease: 960,
+        ..PUSH
+    },
     // One check per owner. The sweep skips owners with a pending or running beat, and a failed one retries once.
     Kind {
         queue: heartbeat::HEARTBEAT_BEAT,
@@ -339,7 +357,7 @@ pub fn queue_specs() -> Vec<QueueSpec> {
             params_schema: k.params_schema(),
             retry_limit: k.retry_limit,
             retry_delay_seconds: k.retry_delay,
-            retry_backoff: true,
+            retry_backoff: k.backoff,
             lease_seconds: k.lease,
         })
         .collect()
@@ -425,6 +443,8 @@ pub struct HostJobs {
     pub proactive: proactive_scan::Providers,
     /// The Notes module's daily archive writer. Absent means the archive kind fails without writing.
     pub archive: Option<archive_job::Port>,
+    /// The drawer's turn runner. Absent means voice requests fail and retry without starting.
+    pub voice: Option<voice_request::Port>,
     /// Reads each module's heartbeat tool as the owner. Absent means a beat only records a quiet check.
     pub reads: Option<source_read::Reader>,
     /// The mail sender for the notification digest. Absent means the digest kind fails without sending.
@@ -465,6 +485,7 @@ impl JobHandler for HostJobs {
             Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
             Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
             Job::ArchiveDay => self.archive_day(actor.user_id(), params).await,
+            Job::VoiceRequest => self.voice_request(actor.user_id(), params).await,
             Job::HeartbeatBeat => self.heartbeat_beat(actor.user_id(), params).await,
             Job::HeartbeatSweep => self.heartbeat_sweep(actor.user_id()).await,
             Job::DigestCompose => self.digest_compose(actor.user_id()).await,
@@ -500,6 +521,7 @@ pub async fn start(
     release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
     proactive: proactive_scan::Providers,
     archive: Option<archive_job::Port>,
+    voice: Option<voice_request::Port>,
     reads: Option<source_read::Reader>,
     digest: Option<digest_job::Port>,
 ) -> Result<Arc<Queue>, String> {
@@ -513,7 +535,7 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, reads, digest };
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, reads, digest };
     let producer = Arc::new(producer);
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
     let _ = jobs.save_sweep_schedule_at_start(&producer).await;

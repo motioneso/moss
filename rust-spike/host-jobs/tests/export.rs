@@ -115,7 +115,7 @@ async fn fixture() -> Fixture {
     let auth = Database::connect(&env("JS48_AUTH_URL"), 2, RuntimeRole::Auth).await.unwrap();
     let vaults = std::env::temp_dir().join(format!("js484-vaults-{}", Uuid::new_v4()));
     let export = Some(ExportEnv { auth, vaults_dir: vaults.clone() });
-    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export, model: None, release: None, proactive: Default::default(), archive: None, reads: None, digest: None }, vaults, a, b }
+    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: None }, vaults, a, b }
 }
 
 impl Fixture {
