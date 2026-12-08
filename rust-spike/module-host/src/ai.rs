@@ -300,6 +300,65 @@ async fn request_vector(
     check_vector(vector)
 }
 
+/// One document vector with the model name and version stored beside it.
+pub struct EmbeddedDocument {
+    pub vector: Vec<f64>,
+    pub model: String,
+    pub version: String,
+}
+
+/// Embeds one document text for a background job, through the account's configured source.
+pub async fn embed_document<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Document).await
+}
+
+/// Embeds one search question for a background job, through the account's configured source.
+pub async fn embed_query_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Query).await
+}
+
+async fn embed_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+    kind: EmbeddingKind,
+) -> Result<EmbeddedDocument> {
+    ensure!(!text.is_empty(), "Embedding text required");
+    tokio::time::timeout(wait, async {
+        let input = format!("{}{text}", kind.prefix());
+        if let Some(device) = embeddings.on_device(actor.clone()).await? {
+            let vector = tokio::task::spawn_blocking(move || {
+                device.embed(&input, wait).map_err(|e| anyhow::anyhow!(e))
+            })
+            .await
+            .map_err(|_| anyhow::anyhow!("Embedding service unavailable"))??;
+            let numbers: Vec<Value> = vector.iter().map(|n| json!(f64::from(*n))).collect();
+            return Ok(EmbeddedDocument {
+                vector: check_vector(&numbers)?,
+                model: DEFAULT_EMBEDDING_MODEL.to_owned(),
+                version: DEFAULT_EMBEDDING_VERSION.to_owned(),
+            });
+        }
+        let endpoint = embeddings.for_actor(actor).await?;
+        let (model, version) = endpoint.provenance();
+        let vector = request_vector(&endpoint, &input, wait).await?;
+        Ok(EmbeddedDocument { vector, model, version })
+    })
+    .await
+    .context("Embedding deadline exceeded")?
+}
+
 fn embed_via<E: EmbeddingStore>(
     runtime: &Runtime,
     embeddings: &E,

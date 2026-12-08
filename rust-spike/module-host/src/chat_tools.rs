@@ -155,7 +155,7 @@ impl Installer {
             _ => fallback().into(),
         }
     }
-    fn chat_services(&self) -> Result<std::sync::Arc<crate::services::ServicePorts>> {
+    pub(crate) fn chat_services(&self) -> Result<std::sync::Arc<crate::services::ServicePorts>> {
         self.chat_services
             .read()
             .map_err(|_| anyhow::anyhow!("Chat services are busy"))?
