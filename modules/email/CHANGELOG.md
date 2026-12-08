@@ -3,7 +3,7 @@
 ## 0.5.2
 
 - `collectMonitorSignals` can read the clock, so the proactive scan can collect email signals on a real install.
-- Secret scrubbing for signal text matches the old patterns: names match by prefix, and every occurrence on a line counts.
+- Secret scrubbing for signal text uses the old patterns: links in brackets or capitals, bearer values across any white space, a password on the line after its label, and CR, U+2028 and U+2029 line ends.
 
 ## 0.5.1
 

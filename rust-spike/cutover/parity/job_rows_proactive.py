@@ -88,6 +88,7 @@ def _plant_preferences(sql, quiet_window, on, anchor=None):
 def _clear(sql):
     for stmt in ('DELETE FROM app.proactive_cards', 'DELETE FROM app.proactive_monitor_state',
                  "DELETE FROM app.calendar_events WHERE external_id LIKE 'scanproof%'",
+                 "DELETE FROM app.email_messages WHERE subject LIKE 'Can you reply about scanproof%'",
                  "DELETE FROM app.memory_chunks WHERE source_path LIKE 'notes/scanproof%'",
                  "DELETE FROM app.memory_file_index WHERE source_path LIKE 'notes/scanproof%'",
                  f"DELETE FROM moss_queue.jobs WHERE queue='{KIND}'", f"DELETE FROM moss_queue.schedules WHERE queue='{KIND}'"):

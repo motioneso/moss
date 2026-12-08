@@ -2,7 +2,9 @@
 //! public API. Both read only the signed-in person's cached mail and hand back trimmed shapes.
 use crate::{kv, Error, Result};
 use moss_module_sdk::Host;
+use regex::Regex;
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
 /// Longest body excerpt handed to a thread judgement, per message.
 pub const THREAD_EXCERPT_CAP: usize = 4_000;
@@ -92,71 +94,36 @@ fn is_urgent(lower: &str) -> bool {
     lower.contains("urgent") || lower.contains("asap") || lower.contains("deadline") || timed || has_by_date(lower)
 }
 
-/// Query names that mark a link as carrying a credential. A name matches by prefix, so
-/// `auth_token` and `sessionid` count.
-const SECRET_QUERY: [&str; 10] =
-    ["token", "access_token", "session", "auth", "api_key", "apikey", "secret", "code", "client_secret", "refresh_token"];
-/// Words that, once followed by a separator and a value, mark a whole line as a secret.
-const SECRET_SINGLE: [&str; 2] = ["password", "passwd"];
-/// Two-part names with one optional underscore, hyphen or space between the parts.
-const SECRET_PAIRS: [(&str, &str); 6] = [
-    ("api", "key"), ("secret", "key"), ("auth", "token"), ("session", "token"), ("private", "key"), ("access", "token"),
-];
+/// JavaScript treats U+FEFF as white space and ends a line at CR, LF, U+2028 and U+2029. The
+/// patterns spell that out because the regex crate does neither.
+const WS: &str = r"[\s\x{FEFF}]";
+const NOT_WS: &str = r"[^\s\x{FEFF}]";
+const NOT_EOL: &str = r"[^\n\r\x{2028}\x{2029}]";
 
-fn link_has_secret(link: &str) -> bool {
-    let lower = link.to_lowercase();
-    lower
-        .match_indices(['?', '&'])
-        .any(|(i, _)| SECRET_QUERY.iter().any(|name| lower[i + 1..].starts_with(name)))
-}
-
-/// True when a secret name sits at `from`, followed by an optional gap, `:` or `=`, and a value.
-fn value_follows(lower: &str, from: usize) -> bool {
-    let rest = lower[from..].trim_start();
-    (rest.starts_with(':') || rest.starts_with('=')) && !rest[1..].trim_start().is_empty()
-}
-
-fn assigns_secret(lower: &str) -> bool {
-    let single = SECRET_SINGLE.iter().any(|w| lower.match_indices(w).any(|(i, _)| value_follows(lower, i + w.len())));
-    single
-        || SECRET_PAIRS.iter().any(|(a, b)| {
-            lower.match_indices(a).any(|(i, _)| {
-                let after = &lower[i + a.len()..];
-                let gap = after.chars().next().filter(|c| *c == '_' || *c == '-' || c.is_whitespace());
-                let tail = after.strip_prefix(gap.unwrap_or('\0')).filter(|_| gap.is_some());
-                [Some(after), tail].into_iter().flatten().any(|t| {
-                    t.starts_with(b) && value_follows(lower, lower.len() - t.len() + b.len())
-                })
-            })
-        })
+fn patterns() -> &'static [Regex; 3] {
+    static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let (ws, non_ws, non_eol) = (WS, NOT_WS, NOT_EOL);
+        [
+            Regex::new(&format!(
+                r"(?i)https?://{non_ws}*[?&](token|access_token|session|auth|api_key|apikey|secret|client_secret|code|refresh_token){non_ws}*"
+            )),
+            Regex::new(&format!(r"(?i)(?-u:\b)bearer{ws}+{non_ws}{{6,}}")),
+            // Group 1 keeps the line break the line starts after, so only the line is replaced.
+            Regex::new(&format!(
+                r"(?im)(^|[\r\x{{2028}}\x{{2029}}]){non_eol}*(password|passwd|api[_\s\x{{FEFF}}-]?key|secret[_\s\x{{FEFF}}-]?key|auth[_\s\x{{FEFF}}-]?token|session[_\s\x{{FEFF}}-]?token|bearer{ws}+{non_ws}{{6,}}|private[_\s\x{{FEFF}}-]?key|access[_\s\x{{FEFF}}-]?token){ws}*[:=]{ws}*{non_ws}+{non_eol}*"
+            )),
+        ]
+        .map(|p| p.expect("the redaction patterns are valid"))
+    })
 }
 
 /// Removes links that carry credentials, bearer values and lines that assign a secret.
 pub fn sanitize(text: &str) -> String {
-    let mut lines = Vec::new();
-    for line in text.lines() {
-        let lower = line.to_lowercase();
-        let assigns = assigns_secret(&lower);
-        if assigns {
-            lines.push("[redacted]".to_string());
-            continue;
-        }
-        let mut words = Vec::new();
-        let mut parts = line.split(' ').peekable();
-        while let Some(word) = parts.next() {
-            let is_link = word.starts_with("http://") || word.starts_with("https://");
-            if is_link && link_has_secret(word) {
-                words.push("[link removed]".to_string());
-            } else if word.eq_ignore_ascii_case("bearer") && parts.peek().is_some_and(|n| n.len() >= 6) {
-                parts.next();
-                words.push("[redacted]".to_string());
-            } else {
-                words.push(word.to_string());
-            }
-        }
-        lines.push(words.join(" "));
-    }
-    lines.join("\n")
+    let [link, bearer, line] = patterns();
+    let text = link.replace_all(text, "[link removed]");
+    let text = bearer.replace_all(&text, "[redacted]");
+    line.replace_all(&text, "${1}[redacted]").into_owned()
 }
 
 /// The first `units` UTF-16 units, as `String.prototype.slice(0, units)` takes them. A pair cut

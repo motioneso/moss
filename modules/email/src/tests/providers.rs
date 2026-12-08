@@ -126,6 +126,19 @@ fn secret_names_match_by_prefix_and_on_every_occurrence() {
 }
 
 #[test]
+fn scrubbing_matches_the_old_patterns_on_links_bearers_and_line_ends() {
+    assert_eq!(sanitize("see (https://x/a?token=ZZ) ok"), "see ([link removed] ok");
+    assert_eq!(sanitize("HTTPS://x/a?token=ZZ"), "[link removed]");
+    assert_eq!(sanitize("<https://x?token=1>"), "<[link removed]");
+    assert_eq!(sanitize("bearer  abcdefgh"), "[redacted]");
+    assert_eq!(sanitize("Bearer\nabcdefgh"), "[redacted]");
+    assert_eq!(sanitize("Password:\nhunter2"), "[redacted]");
+    assert_eq!(sanitize("a\r\nb\r\n"), "a\r\nb\r\n");
+    assert_eq!(sanitize("a\rpassword: x"), "a\r[redacted]");
+    assert_eq!(sanitize("go https://x/a?api_key=ZZ"), "go [link removed]");
+}
+
+#[test]
 fn titles_are_cut_by_utf16_units_like_the_old_slice() {
     let emoji = format!("urgent {}", "😀".repeat(150));
     let accents = format!("urgent {}", "é".repeat(300));
