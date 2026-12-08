@@ -25,6 +25,8 @@ pub const PREFERENCE_KEY: &str = "notifications:digest";
 pub const REASONS: [&str; 1] = ["scheduled-digest"];
 
 /// Rows read per run. A full batch moves the watermark to the last row read.
+/// The daily 07:00 default, used when the saved time is missing or unreadable.
+pub const DEFAULT_CRON: &str = "0 7 * * *";
 pub const BATCH_SIZE: i64 = 50;
 
 const DEFAULT_BASE_URL: &str = "http://localhost:3000";
@@ -128,7 +130,7 @@ fn base_url() -> String {
 /// because the queue's cron reader counts days from Sunday = 1.
 pub fn cron_for(weekly: bool, schedule: &Map<String, Value>) -> Result<String, Error> {
     let time = schedule.get("targetTime").and_then(Value::as_str).and_then(parse_time);
-    let Some((hour, minute)) = time else { return Ok("0 7 * * *".into()) };
+    let Some((hour, minute)) = time else { return Ok(DEFAULT_CRON.into()) };
     if !weekly {
         return Ok(format!("{minute} {hour} * * *"));
     }
