@@ -234,11 +234,13 @@ impl EmbeddingActivity for ActivityRows {
             )
             .await
             .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-            cx.db()
-                .execute(
+            let facts = call.tools.map(|n| json!({ "tools": n }));
+            let id: uuid::Uuid = cx
+                .db()
+                .query_one(
                     "INSERT INTO app.moss_model_activity_log (owner_user_id, kind, action, outcome, model_name, result, \
-                     action_code, failure_code, duration_ms, input_tokens, output_tokens) \
-                     VALUES (app.current_actor_user_id(), $5, $1, $2, $3, $4, $6, $7, $8, $9, $10)",
+                     action_code, failure_code, duration_ms, input_tokens, output_tokens, turn_id, fact_counts) \
+                     VALUES (app.current_actor_user_id(), $5, $1, $2, $3, $4, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
                     &[
                         &call.action,
                         &call.outcome,
@@ -250,9 +252,21 @@ impl EmbeddingActivity for ActivityRows {
                         &call.duration_ms,
                         &call.input_tokens,
                         &call.output_tokens,
+                        &call.turn_id.as_ref().map(|t| t.chars().take(128).collect::<String>()),
+                        &facts,
                     ],
                 )
-                .await?;
+                .await?
+                .get(0);
+            if let Some(detail) = &call.detail {
+                cx.db()
+                    .execute(
+                        "INSERT INTO app.moss_activity_detail (activity_id, owner_user_id, quote, steps) \
+                         VALUES ($1, app.current_actor_user_id(), $2, $3)",
+                        &[&id, &detail.quote.as_deref().map(quote_bound), &detail.steps],
+                    )
+                    .await?;
+            }
             cx.commit()
                 .await
                 .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
@@ -260,6 +274,15 @@ impl EmbeddingActivity for ActivityRows {
         };
         let _ = write.await;
     }
+}
+
+/// The quote column holds at most 2000 bytes, cut on a character edge.
+fn quote_bound(text: &str) -> String {
+    let mut end = text.len().min(2000);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
 }
 
 fn say(status: StatusCode, message: &str) -> Response {
@@ -569,7 +592,47 @@ mod tests {
         rows.record(answer(None, None, "no-usage-model")).await;
         rows.record(EmbeddingCall { actor: me, model: "e".into(), action: "embed query", outcome: "ok", ..Default::default() }).await;
 
+        // A saved chat turn: counts, tool count, and an owner-only detail with the question.
+        rows.record(EmbeddingCall {
+            actor: me,
+            model: "chat-model".into(),
+            action: "chat",
+            outcome: "ok",
+            result: "completed".into(),
+            kind: "chat",
+            action_code: Some("chat.answer"),
+            input_tokens: Some(40),
+            output_tokens: Some(9),
+            turn_id: Some("turn-1".into()),
+            tools: Some(2),
+            detail: Some(moss_module_host::ai::ActivityDetail {
+                quote: Some("what is on today".into()),
+                steps: serde_json::json!([{"title": "Answer", "result": "Answered."}]),
+            }),
+            ..Default::default()
+        })
+        .await;
+        let chat = root
+            .query_one(
+                "SELECT l.input_tokens, l.output_tokens, l.fact_counts->>'tools', d.quote \
+                 FROM app.moss_model_activity_log l JOIN app.moss_activity_detail d ON d.owner_user_id=l.owner_user_id \
+                 WHERE l.owner_user_id=$1 AND l.kind='chat'",
+                &[&me],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (chat.get::<_, Option<i32>>(0), chat.get::<_, Option<i32>>(1), chat.get::<_, Option<String>>(2), chat.get::<_, Option<String>>(3)),
+            (Some(40), Some(9), Some("2".into()), Some("what is on today".into()))
+        );
+        let other_detail: i64 = {
+            let cx = DataContext::open(&database, &AccessContext::new(other, "activity-proof")).await.unwrap();
+            cx.db().query_one("SELECT count(*) FROM app.moss_activity_detail", &[]).await.unwrap().get(0)
+        };
+        assert_eq!(other_detail, 0);
+
         let mine = visible(&database, me).await;
+        let mine: Vec<_> = mine.into_iter().filter(|r| r.0 != "chat").collect();
         assert_eq!(mine.len(), 3);
         assert_eq!(mine[0], ("structured".into(), "counted-model".into(), Some(12), Some(5), Some("structured.task".into())));
         assert_eq!(mine[1], ("structured".into(), "no-usage-model".into(), None, None, Some("structured.task".into())));

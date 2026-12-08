@@ -149,6 +149,7 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
                 duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
                 input_tokens,
                 output_tokens,
+                ..Default::default()
             }));
         }
         let done = done.map_err(|_| {
@@ -273,6 +274,19 @@ pub struct EmbeddingCall {
     pub duration_ms: Option<i32>,
     pub input_tokens: Option<i32>,
     pub output_tokens: Option<i32>,
+    /// Joins an answer row to the chat turn it belongs to.
+    pub turn_id: Option<String>,
+    /// How many tools the turn used, saved as the row's fact count.
+    pub tools: Option<i32>,
+    /// The owner-only detail kept for 30 days beside the row.
+    pub detail: Option<ActivityDetail>,
+}
+
+/// The words quoted and the steps taken for one row. Owner-only, expires after 30 days.
+pub struct ActivityDetail {
+    pub quote: Option<String>,
+    /// A JSON array of `{title, result}` steps.
+    pub steps: Value,
 }
 
 /// What gets saved for provider counts: nothing reported, or zero on both sides, saves null,

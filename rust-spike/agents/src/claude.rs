@@ -151,9 +151,17 @@ impl ClaudeSession {
                         return Err(AgentError::Rpc(msg));
                     }
                     let final_text = v["result"].as_str().map(str::to_string).unwrap_or(text_out);
+                    // The result event reports the whole turn's counts.
+                    let u = &v["usage"];
+                    let (input, output) = (u["input_tokens"].as_u64(), u["output_tokens"].as_u64());
+                    let usage = (input.is_some() || output.is_some())
+                        .then_some(crate::driver::TurnUsage { input_tokens: input, output_tokens: output });
+                    let model = v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned());
                     return Ok(TurnOutcome {
                         text: final_text,
                         tools_used,
+                        usage,
+                        model,
                     });
                 }
                 _ => {}

@@ -331,6 +331,7 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
                 duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
                 input_tokens,
                 output_tokens,
+                ..Default::default()
             })
             .await;
         let done = done?;
