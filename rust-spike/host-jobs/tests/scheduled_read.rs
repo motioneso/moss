@@ -93,6 +93,10 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
+    build(&env("JS48_WORKER_URL"), RuntimeRole::Worker, false).await
+}
+
+async fn build(db_url: &str, role: RuntimeRole, unscoped: bool) -> Fixture {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
     let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
     tokio::spawn(async move {
@@ -105,7 +109,7 @@ async fn fixture() -> Fixture {
     }
     root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
     let queue = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
-    let db = Database::connect(&env("JS48_WORKER_URL"), 8, RuntimeRole::Worker).await.unwrap();
+    let db = if unscoped { Database::unconnected(db_url, role) } else { Database::connect(db_url, 8, role).await.unwrap() };
     let reader = Arc::new(Reader { script: Mutex::new(HashMap::new()), blocked: Mutex::new(HashSet::new()), calls: Mutex::new(Vec::new()) });
     let model = Arc::new(Model { up: Mutex::new(true), present: Mutex::new(true), calls: Mutex::new(0) });
     let jobs = Arc::new(HostJobs {
@@ -573,5 +577,23 @@ async fn a_lost_follow_up_is_queued_again_by_the_next_wake() {
     assert_eq!(f.queued(a, "chat.notify-reminder").await, 1, "queued again once, not per wake");
     assert_eq!(f.bodies(a).await.len(), 1);
     let _ = SCHEDULED_READ_BOOKKEEPING;
+    f.clear().await;
+}
+
+/// Row security already hides other accounts' rows. This runs on a connection that skips it, so only the code's own owner checks stand in the way.
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn the_owner_checks_hold_without_row_security() {
+    let f = build(&env("JS48_BOOTSTRAP_URL"), RuntimeRole::Worker, true).await;
+    let (a, b) = (f.user().await, f.user().await);
+    f.script(a, vec![Reply::Task("Private task", "todo")]);
+    f.script(b, vec![Reply::Task("Other task", "todo")]);
+    let p = plant(&f, a, Plan::default()).await;
+    settle().await;
+    assert_eq!(f.jobs.scheduled_read(b, &read_params(&p, 1, None)).await.unwrap(), "inactive");
+    assert_eq!(f.jobs.recover_occurrence(b, p.reminder, p.reserved).await.unwrap(), Recovery::Inactive);
+    assert_eq!(attempt_row(&f, &p).await.0, "ready");
+    assert!(f.bodies(a).await.is_empty() && f.bodies(b).await.is_empty());
+    assert!(f.reader.calls.lock().unwrap().is_empty(), "nothing was read for the wrong account");
     f.clear().await;
 }
