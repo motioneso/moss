@@ -465,7 +465,7 @@ async fn a_repeating_read_is_quiet_until_something_changes() {
     let task = report::Task { id: String::new(), title: "Ship it".into(), status: "todo".into() };
     let unchanged = plant(&f, a, Plan { repeating: true, ..Plan::default() }).await;
     let baseline = plant(&f, a, Plan { repeating: true, ..Plan::default() }).await;
-    let changed = plant(&f, a, Plan { repeating: true, key: Some("an older observation"), ..Plan::default() }).await;
+    let changed = plant(&f, a, Plan { repeating: true, key: Some("0000000000000000000000000000000000000000000000000000000000000000"), ..Plan::default() }).await;
     settle().await;
     let item: Uuid = f.root.query_one("SELECT item_id FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&unchanged.reminder]).await.unwrap().get(0);
     let key = report::observation_key(&report::Task { id: item.to_string(), ..task });
