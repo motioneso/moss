@@ -76,6 +76,9 @@ pub struct Kind {
     /// Whether each retry waits twice as long as the last.
     pub backoff: bool,
     pub lease: u32,
+    /// Seconds a finished row stays before the worker deletes it, as the old queue's
+    /// `deleteAfterSeconds` did.
+    pub retention: u32,
 }
 
 const PURGE: Kind = Kind {
@@ -89,6 +92,7 @@ const PURGE: Kind = Kind {
     retry_delay: 300,
     backoff: true,
     lease: 300,
+    retention: moss_platform_contracts::DEFAULT_RETENTION_SECONDS,
 };
 
 const PUSH: Kind = Kind { retry_limit: 3, retry_delay: 30, lease: 60, ..PURGE };
@@ -125,6 +129,7 @@ pub const KINDS: &[Kind] = &[
         old_queue: "diagnostics.log_purge",
         cron: Some(DIAGNOSTICS_LOG_PURGE_CRON),
         purge: Some("SELECT app.purge_diagnostic_log(make_interval(days => 7), 50000)"),
+        retention: 300,
         ..PURGE
     },
     Kind {
@@ -132,6 +137,7 @@ pub const KINDS: &[Kind] = &[
         old_queue: "system.focus-judgment-purge",
         cron: Some(FOCUS_JUDGMENT_PURGE_CRON),
         purge: Some("SELECT app.purge_expired_focus_judgments()"),
+        retention: 86400,
         ..PURGE
     },
     Kind {
@@ -169,6 +175,7 @@ pub const KINDS: &[Kind] = &[
         params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
         retry_limit: 8,
         retry_delay: 15,
+        retention: 86400,
         ..PUSH
     },
     // The summary job never retries. It queues its own follow-up run when a backlog remains.
@@ -184,6 +191,7 @@ pub const KINDS: &[Kind] = &[
         ],
         retry_limit: 0,
         lease: 180,
+        retention: 600,
         ..PUSH
     },
     Kind {
@@ -194,6 +202,7 @@ pub const KINDS: &[Kind] = &[
         retry_limit: 3,
         retry_delay: 30,
         lease: 120,
+        retention: 600,
         ..PUSH
     },
     Kind {
@@ -203,6 +212,7 @@ pub const KINDS: &[Kind] = &[
         params: &[("threadId", Param::Uuid), ("userMessageId", Param::Uuid), ("assistantMessageId", Param::Uuid)],
         retry_limit: 2,
         lease: 120,
+        retention: 600,
         ..PUSH
     },
     // A failed export is marked failed and the person starts a new one, so it never retries.
@@ -213,6 +223,7 @@ pub const KINDS: &[Kind] = &[
         params: &[("jobId", Param::Uuid)],
         retry_limit: 0,
         lease: 900,
+        retention: 300,
         ..PUSH
     },
     // One daily check for the whole install. `ensure_upgrade_schedule` saves it for the instance
@@ -222,6 +233,7 @@ pub const KINDS: &[Kind] = &[
         old_queue: "system.upgrade-check",
         job: Job::UpgradeCheck,
         retry_limit: 3,
+        retention: 86400,
         ..PUSH
     },
     Kind {
@@ -229,6 +241,7 @@ pub const KINDS: &[Kind] = &[
         old_queue: "system.upgrade-notify",
         job: Job::UpgradeNotify,
         retry_limit: 3,
+        retention: 86400,
         ..PUSH
     },
     // No cron here: `ensure_schedules` would save a source-less schedule for every owner. The
@@ -257,6 +270,7 @@ pub const KINDS: &[Kind] = &[
         retry_limit: 2,
         retry_delay: 30,
         lease: 120,
+        retention: 600,
         ..PUSH
     },
     // Retried every minute for two weeks, as the old queue did. A busy chat is not a failure:
@@ -270,6 +284,7 @@ pub const KINDS: &[Kind] = &[
         retry_delay: voice_request::RETRY_DELAY_SECONDS,
         backoff: false,
         lease: 960,
+        retention: 3600,
         ..PUSH
     },
     // One check per owner. The sweep skips owners with a pending or running beat, and a failed one retries once.
@@ -281,6 +296,7 @@ pub const KINDS: &[Kind] = &[
         retry_limit: 1,
         retry_delay: 30,
         lease: 300,
+        retention: 600,
         ..PUSH
     },
     // One sweep for the whole install. `ensure_heartbeat_sweep_schedule` saves it for the instance
@@ -291,6 +307,7 @@ pub const KINDS: &[Kind] = &[
         job: Job::HeartbeatSweep,
         retry_limit: 0,
         lease: 120,
+        retention: 300,
         ..PUSH
     },
     // No cron here: the schedule is per owner, from their saved digest setting, and comes from
@@ -311,6 +328,7 @@ pub const KINDS: &[Kind] = &[
         job: Job::ExportCleanup,
         retry_limit: 0,
         lease: 300,
+        retention: 300,
         ..PUSH
     },
 ];
@@ -360,6 +378,7 @@ pub fn queue_specs() -> Vec<QueueSpec> {
             retry_delay_seconds: k.retry_delay,
             retry_backoff: k.backoff,
             lease_seconds: k.lease,
+            retention_seconds: k.retention,
         })
         .collect()
 }

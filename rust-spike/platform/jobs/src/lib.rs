@@ -9,7 +9,20 @@ use tokio_postgres::{Client, NoTls, Transaction};
 use uuid::Uuid;
 
 pub mod import;
-pub const MIGRATION: &str = include_str!("../sql/0001_queue.sql");
+/// Adds finished-job retention to a queue table made before it existed. Safe to repeat.
+pub const RETENTION_MIGRATION: &str = include_str!("../sql/0002_retention.sql");
+/// The whole queue schema for a fresh database.
+pub const MIGRATION: &str = concat!(
+    include_str!("../sql/0001_queue.sql"),
+    "\n",
+    include_str!("../sql/0002_retention.sql")
+);
+/// Rows deleted per statement, so a large backlog never holds the table for long.
+const PURGE_BATCH: i64 = 500;
+/// Batches one sweep may run before it yields to the next pass.
+const PURGE_BATCHES_PER_SWEEP: u32 = 20;
+/// Least time between sweeps on one queue handle.
+const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Producer,
@@ -19,6 +32,7 @@ pub struct Queue {
     client: Mutex<Client>,
     specs: BTreeMap<String, QueueSpec>,
     role: Role,
+    last_sweep: std::sync::Mutex<Option<std::time::Instant>>,
 }
 pub struct ClaimedJob {
     pub id: Uuid,
@@ -64,6 +78,7 @@ impl Queue {
             client: Mutex::new(client),
             specs: declared,
             role,
+            last_sweep: std::sync::Mutex::new(None),
         })
     }
     fn spec(&self, name: &str) -> Result<&QueueSpec, Error> {
@@ -143,6 +158,8 @@ impl Queue {
     }
     pub async fn run_one(&self, handler: &dyn JobHandler) -> Result<bool, Error> {
         let Some(job) = self.claim().await? else {
+            // Idle is the cheap moment to clear finished rows. A failed sweep never stops work.
+            let _ = self.sweep_finished().await;
             return Ok(false);
         };
         let execution = handler.execute_in_data_context(job.actor, &job.metadata);
@@ -159,6 +176,39 @@ impl Queue {
         };
         self.finish(&job, result.is_ok()).await?;
         Ok(true)
+    }
+    /// Deletes one bounded batch of finished rows (completed or failed for good) whose own
+    /// retention has passed, for the queues this handle declares. Queued, running and retrying
+    /// rows are never touched. Returns the number deleted. Safe to repeat.
+    pub async fn purge_finished(&self, batch: i64) -> Result<u64, Error> {
+        if self.role != Role::Worker {
+            return Err(Error::Unavailable);
+        }
+        let names: Vec<String> = self.specs.keys().cloned().collect();
+        self.client.lock().await.execute(
+            "DELETE FROM moss_queue.jobs WHERE id IN (SELECT id FROM moss_queue.jobs WHERE state IN ('completed','failed') AND queue=ANY($1) AND finished_at IS NOT NULL AND finished_at + make_interval(secs=>retention_seconds) <= clock_timestamp() ORDER BY finished_at,id LIMIT $2 FOR UPDATE SKIP LOCKED)",
+            &[&names, &batch],
+        ).await.map_err(database)
+    }
+    /// Runs `purge_finished` in batches, at most once a minute per handle. The first call
+    /// runs at once.
+    pub async fn sweep_finished(&self) -> Result<u64, Error> {
+        {
+            let mut last = self.last_sweep.lock().map_err(|_| Error::Unavailable)?;
+            if last.is_some_and(|at| at.elapsed() < SWEEP_EVERY) {
+                return Ok(0);
+            }
+            *last = Some(std::time::Instant::now());
+        }
+        let mut total = 0;
+        for _ in 0..PURGE_BATCHES_PER_SWEEP {
+            let n = self.purge_finished(PURGE_BATCH).await?;
+            total += n;
+            if n < PURGE_BATCH as u64 {
+                break;
+            }
+        }
+        Ok(total)
     }
     pub async fn schedule(
         &self,
@@ -297,7 +347,7 @@ async fn insert(
 ) -> Result<Option<Uuid>, Error> {
     let value = serde_json::to_value(payload).map_err(|_| Error::InvalidPayload)?;
     let id = Uuid::new_v4();
-    let row=tx.query_opt("INSERT INTO moss_queue.jobs(id,actor_user_id,queue,idempotency_key,payload,run_at,retry_limit,retry_delay_seconds,retry_backoff,lease_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(actor_user_id,queue,idempotency_key) DO NOTHING RETURNING id",&[&id,&payload.actor_user_id(),&spec.name,&key,&value,&at,&(spec.retry_limit as i32),&(spec.retry_delay_seconds as i32),&spec.retry_backoff,&(spec.lease_seconds as i32)]).await.map_err(database)?;
+    let row=tx.query_opt("INSERT INTO moss_queue.jobs(id,actor_user_id,queue,idempotency_key,payload,run_at,retry_limit,retry_delay_seconds,retry_backoff,lease_seconds,retention_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(actor_user_id,queue,idempotency_key) DO NOTHING RETURNING id",&[&id,&payload.actor_user_id(),&spec.name,&key,&value,&at,&(spec.retry_limit as i32),&(spec.retry_delay_seconds as i32),&spec.retry_backoff,&(spec.lease_seconds as i32),&(spec.retention_seconds as i32)]).await.map_err(database)?;
     Ok(row.map(|r| r.get(0)))
 }
 pub fn next_occurrence(

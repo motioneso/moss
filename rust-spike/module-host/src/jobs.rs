@@ -17,6 +17,8 @@ use tokio::runtime::Runtime;
 pub const MIGRATION: &str = include_str!("../sql/0003_queue_join.sql");
 /// The queue tables the module host needs, for installers that prepare a database.
 pub const QUEUE_MIGRATION: &str = moss_platform_jobs::MIGRATION;
+/// Adds finished-job retention to a queue table made before it existed. Safe to repeat.
+pub const QUEUE_RETENTION_MIGRATION: &str = moss_platform_jobs::RETENTION_MIGRATION;
 pub fn module_key(id: &str) -> String {
     format!("m-{}", &crate::trust::digest(id.as_bytes())[..32])
 }
@@ -66,6 +68,11 @@ pub fn specs(manifest: &Manifest) -> Vec<QueueSpec> {
                 retry_delay_seconds: manifest.job_retry_delays.get(name).copied().unwrap_or(10),
                 retry_backoff: !manifest.job_fixed_retry_delays.contains(name),
                 lease_seconds: 60,
+                retention_seconds: manifest
+                    .job_retentions
+                    .get(name)
+                    .copied()
+                    .unwrap_or(moss_platform_contracts::DEFAULT_RETENTION_SECONDS),
             }
         })
         .collect()
@@ -245,6 +252,8 @@ impl Installer {
         // Scheduling belongs to the server worker, not a connected desktop page. Use the
         // same active declarations and database fences for ticking and claiming work.
         runtime.block_on(queue.tick())?;
+        // Finished rows past their retention go first; a failed sweep never blocks the job.
+        let _ = runtime.block_on(queue.sweep_finished());
         let Some(job) = runtime.block_on(queue.claim())? else {
             return Ok(false);
         };

@@ -96,6 +96,10 @@ pub struct Manifest {
     /// Seconds before the first retry per declared job; jobs not listed use the host default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub job_retry_delays: BTreeMap<String, u32>,
+    /// Seconds a finished job row is kept before the worker deletes it, per declared job; jobs
+    /// not listed keep it seven days, as the old queue did.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub job_retentions: BTreeMap<String, u32>,
     /// Jobs whose module is told, in its own committed call, after an attempt fails. A failed
     /// attempt rolls back its own writes, so the module records the failure there.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -354,6 +358,13 @@ impl Manifest {
                 self.jobs.contains_key(job)
                     && (1..=MAX_JOB_RETRY_DELAY_SECONDS).contains(seconds),
                 "The module sets an unsupported retry wait"
+            );
+        }
+        for (job, seconds) in &self.job_retentions {
+            ensure!(
+                self.jobs.contains_key(job)
+                    && *seconds <= moss_platform_contracts::MAX_RETENTION_SECONDS,
+                "The module sets an unsupported finished-job retention"
             );
         }
         for job in &self.job_fixed_retry_delays {

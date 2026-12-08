@@ -1000,5 +1000,9 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "tasks-recurrence": 60,
+    "tasks-deferred-status": 60
   }
 }

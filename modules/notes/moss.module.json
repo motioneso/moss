@@ -400,5 +400,8 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "notes.sync": 300
   }
 }
