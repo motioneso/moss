@@ -47,6 +47,9 @@ pub fn declared_routes() -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// The old classifier queues deleted finished jobs after five minutes.
+const RETENTION_SECONDS: u32 = 300;
+
 fn spec(name: &str, fields: BTreeMap<String, ParamSchema>) -> QueueSpec {
     QueueSpec {
         name: name.to_owned(),
@@ -57,6 +60,7 @@ fn spec(name: &str, fields: BTreeMap<String, ParamSchema>) -> QueueSpec {
         retry_delay_seconds: 0,
         retry_backoff: false,
         lease_seconds: 1800,
+        retention_seconds: RETENTION_SECONDS,
     }
 }
 

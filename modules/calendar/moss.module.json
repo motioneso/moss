@@ -771,5 +771,9 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "calendar-cache-evict-event": 300,
+    "calendar-day-plan-apply": 600
   }
 }

@@ -30,6 +30,8 @@ const run = spawnSync(
     "--test",
     "digest",
     "--test",
+    "retention",
+    "--test",
     "scheduled_read",
     "--test",
     "digest",

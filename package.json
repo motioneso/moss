@@ -105,6 +105,7 @@
     "test:rust-chat-saved": "MEETINGS_ONLY=chat_saved tsx modules/meetings/tools/gate.ts",
     "test:rust-chat-voice": "MEETINGS_ONLY=chat_voice tsx modules/meetings/tools/gate.ts",
     "test:rust-chat-activity-live": "tsx rust-spike/shell/tools/chat-activity-live.ts",
+    "test:rust-job-retention-live": "bash rust-spike/shell/tools/job-retention-live.sh",
     "test:rust-chat-saved-live": "bash rust-spike/shell/tools/chat-saved-live.sh",
     "test:rust-chat-summary-live": "bash rust-spike/shell/tools/chat-summary-live.sh",
     "test:rust-chat-followups-live": "bash rust-spike/shell/tools/chat-followups-live.sh",

@@ -877,5 +877,16 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "imap-sync": 300,
+    "google-sync": 300,
+    "google-sync-sweep": 300,
+    "email-monitor": 300,
+    "calendar-monitor": 300,
+    "outlook-calendar": 300,
+    "email-refresh-google": 300,
+    "email-refresh-imap": 300,
+    "email-refresh-sweep": 300
   }
 }

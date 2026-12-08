@@ -559,3 +559,26 @@ fn manifest_retry_waits_reach_the_queue_spec_and_failure_notices_name_declared_j
     manifest.job_fixed_retry_delays.insert("not-a-job".into());
     assert!(manifest.validate(&moss).is_err());
 }
+
+#[test]
+fn manifest_job_retentions_reach_the_queue_spec_and_are_bounded() {
+    let mut manifest = common::manifest("1.0.0");
+    manifest.jobs.entry("sweep".into()).or_default();
+    let keep = |m: &moss_module_host::manifest::Manifest| {
+        moss_module_host::jobs::specs(m)
+            .into_iter()
+            .find(|s| s.name.ends_with(".sweep"))
+            .unwrap()
+            .retention_seconds
+    };
+    let moss = "0.1.0".parse().unwrap();
+    assert_eq!(keep(&manifest), 604_800);
+    manifest.job_retentions.insert("sweep".into(), 300);
+    assert_eq!(keep(&manifest), 300);
+    assert!(manifest.validate(&moss).is_ok());
+    manifest.job_retentions.insert("sweep".into(), moss_platform_contracts::MAX_RETENTION_SECONDS + 1);
+    assert!(manifest.validate(&moss).is_err());
+    manifest.job_retentions.clear();
+    manifest.job_retentions.insert("not-a-job".into(), 300);
+    assert!(manifest.validate(&moss).is_err());
+}
