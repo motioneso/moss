@@ -4,6 +4,7 @@
 //! Every function takes the client of an open data context, so the signed-in owner's row-level
 //! security applies and each call joins the caller's transaction. Nothing here opens a
 //! connection, commits or switches roles.
+pub mod voice;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use tokio_postgres::{Client, Error};
