@@ -480,7 +480,10 @@ def job_chat_heartbeat_beat(client, ctx):
         occ = ctx['sql'](f"SELECT string_agg(outcome || ':' || item_count, ',') FROM app.heartbeat_occurrences WHERE owner_user_id = {_q(owner)}")
         return FAIL, (f'owner holds {mine} check-ins ({carries} naming the task), {notes} notification jobs, the other account\'s task '
                       f'appeared {leaked} times and the other account sees {theirs}; wanted 1, 1, 1, 0 and 0. '
-                      f'Beat run: {json.dumps(run)[:300]}. Occurrences: {occ}')
+                      f'Beat run: {json.dumps(run)[:300]}. Occurrences: {occ}. '
+                      f'Settings: {ctx["sql"](f"SELECT sources::text || enabled::text FROM app.heartbeat_settings WHERE owner_user_id = {_q(owner)}")}. '
+                      f'Task: {ctx["sql"](f"SELECT status || due_at::text FROM app.tasks WHERE title = {_q(title)}")}. '
+                      f'Checkpoints: {ctx["sql"](f"SELECT string_agg(source, chr(44)) FROM app.heartbeat_source_checkpoints WHERE owner_user_id = {_q(owner)}")}')
     # A muted topic: a new due task carrying the muted word must add nothing.
     ctx['sql'](f"INSERT INTO app.heartbeat_mutes(id, owner_user_id, scope, topic, label) VALUES({_q(core_uuid())}, {_q(owner)}, 'topic', 'quietword', 'quietword') RETURNING 1")
     s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'quietword errand ' + secrets.token_hex(3), 'dueAt': due})
