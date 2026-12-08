@@ -27,18 +27,6 @@ assert(port, "devports claim");
 const origin = `https://localhost:${port}`;
 let server: ChildProcess | undefined;
 
-for (const [manifest, args] of [
-  ["rust-spike/shell/Cargo.toml", ["build", "--release", "-p", "moss-server"]],
-  ["rust-spike/network/Cargo.toml", ["build", "--release", "--bin", "moss-network"]]
-] as const) {
-  const r = spawnSync(
-    "cargo",
-    ["+1.95.0", ...args, "--offline", "--locked", "--manifest-path", manifest],
-    { stdio: "inherit" }
-  );
-  assert.equal(r.status, 0, `build ${manifest}`);
-}
-
 function call(method: string, path: string, cookie?: string, body?: unknown) {
   return new Promise<{ status: number; data: Record<string, unknown>; cookie: string }>(
     (resolve, reject) => {
