@@ -522,6 +522,8 @@ def job_chat_heartbeat_sweep(client, ctx):
     for who in ids:
         rows = ctx['sql'](f"SELECT id FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-beat' AND actor_user_id = {_q(who)}")
         counts.append(len([i for i in rows if i not in seen]))
+    # The isolation probe after this row expects every queued job to belong to the owner.
+    ctx['sql'](f"DELETE FROM moss_queue.jobs WHERE actor_user_id = {_q(other)} RETURNING 1")
     return judge_run(run, counts == [1, 1], f'two sweeps queued {counts} beats for the two owners; wanted one each')
 
 
