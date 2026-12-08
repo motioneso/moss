@@ -202,6 +202,18 @@ impl Inner {
         Ok(self.thread())
     }
 
+    /// True when the runner's secret is readable and its socket accepts a connection.
+    #[cfg(unix)]
+    fn runner_ready(&self) -> bool {
+        std::fs::read_to_string(self.root.join("runner.secret")).is_ok()
+            && std::os::unix::net::UnixStream::connect(self.root.join("runner.sock")).is_ok()
+    }
+
+    #[cfg(not(unix))]
+    fn runner_ready(&self) -> bool {
+        false
+    }
+
     #[cfg(unix)]
     fn run_turn(&self, message: &SendMessage, turn_id: &str) -> Result<String, String> {
         let secret = std::fs::read_to_string(self.root.join("runner.secret"))
@@ -558,6 +570,11 @@ impl RunnerShellData {
                 release(false);
                 return Ok(Start::Deferred);
             }
+        }
+        if matches!(begin, Begin::Voice(..)) && !self.inner.runner_ready() {
+            // A runner that is down leaves the request queued, so the job offers it again.
+            release(false);
+            return Err(ChatError::Unavailable);
         }
         let begun = match begin {
             Begin::Drawer => self.inner.store.begin_turn(&question, &turn_id),

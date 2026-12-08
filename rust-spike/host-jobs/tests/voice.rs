@@ -166,4 +166,17 @@ async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
     run(a, third).await;
     assert_eq!(state(&root, third).await, "interrupted");
     assert_eq!(fake.calls.lock().unwrap().len(), before);
+
+    // This run's own turn is watched while recent, and interrupted once it is 15 minutes old.
+    let fourth = request(&app, a, ta, "rec-4", "a turn that never settled").await;
+    let cx = DataContext::open(&app, &AccessContext::new(a, Uuid::new_v4())).await.unwrap();
+    voice::claim(cx.db(), fourth, boot_id(), Utc::now()).await.unwrap().unwrap();
+    cx.commit().await.unwrap();
+    run(a, fourth).await;
+    assert_eq!((state(&root, fourth).await.as_str(), waiting(&root, fourth).await), ("dispatching", 1));
+    let cx = DataContext::open(&app, &AccessContext::new(a, Uuid::new_v4())).await.unwrap();
+    cx.db().execute("UPDATE app.chat_voice_requests SET dispatched_at = now() - interval '20 minutes' WHERE id = $1", &[&fourth]).await.unwrap();
+    cx.commit().await.unwrap();
+    run(a, fourth).await;
+    assert_eq!(state(&root, fourth).await, "interrupted");
 }

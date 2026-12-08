@@ -24,7 +24,12 @@ pub const VOICE_REQUEST: &str = "chat.voice-request";
 pub const RETRY_LIMIT: u32 = 100;
 pub const RETRY_DELAY_SECONDS: u32 = 60;
 /// How long one request may keep being offered again, in seconds.
-pub const RETRY_WINDOW_MINUTES: i64 = 14 * 24 * 60;
+/// The wait counter counts quarter minutes, so a 15 second defer is not rounded up to a minute.
+pub const WAIT_UNIT_SECONDS: i64 = 15;
+pub const RETRY_WINDOW_UNITS: i64 = 14 * 24 * 60 * 60 / WAIT_UNIT_SECONDS;
+/// A started turn that has not settled its request after this long is treated as lost, as the
+/// old job's 15 minute expiry did.
+pub const TURN_LOST_SECONDS: i64 = 900;
 /// How long after a turn starts the job looks again. A server restart mid-turn leaves the
 /// request dispatching, and this look is what interrupts it.
 pub const WATCH_SECONDS: i64 = 120;
@@ -84,7 +89,7 @@ pub async fn enqueue_voice_request(queue: &moss_platform_jobs::Queue, actor: Uui
     offer(queue, actor, request, delay_seconds, 0).await
 }
 
-/// `waited` is how many minutes this request has already been offered again. It travels in the
+/// `waited` is how many 15 second units this request has already been offered again. It travels in the
 /// payload, so a request whose row cannot be read still stops after two weeks.
 async fn offer(queue: &moss_platform_jobs::Queue, actor: Uuid, request: Uuid, delay_seconds: i64, waited: i64) -> Result<(), Error> {
     let key = if delay_seconds == 0 && waited == 0 { request } else { Uuid::new_v4() };
@@ -104,8 +109,8 @@ impl HostJobs {
     /// Offers the request again after `delay`, unless two weeks have passed.
     async fn offer_again(&self, actor: Uuid, id: Uuid, delay: i64, waited: i64) -> Result<(), Error> {
         let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
-        let waited = waited + (delay + 59) / 60;
-        if waited > RETRY_WINDOW_MINUTES {
+        let waited = waited + (delay + WAIT_UNIT_SECONDS - 1) / WAIT_UNIT_SECONDS;
+        if waited > RETRY_WINDOW_UNITS {
             return Err(Error::Unavailable);
         }
         offer(queue, actor, id, delay, waited).await
@@ -144,7 +149,15 @@ impl HostJobs {
                     Err(Error::Unavailable)
                 });
             }
-            // This run's turn is still going. Its finish settles the request.
+            // This run's turn is still going and its finish settles the request. A turn that
+            // never settled it (a failed save, a dead thread) is interrupted after 15 minutes.
+            let lost = request.dispatched_at.is_some_and(|at| (now - at).num_seconds() > TURN_LOST_SECONDS);
+            if lost {
+                return port.settle(actor, id, Settle::Interrupt).await.or_else(|why| {
+                    trouble(why);
+                    Err(Error::Unavailable)
+                });
+            }
             return again(WATCH_SECONDS).await;
         }
         if request.state == "queued" && voice::needs_confirmation(&request, now) {

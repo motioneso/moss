@@ -47,10 +47,11 @@ pub struct Request {
     pub state: String,
     pub dispatch_boot: Option<Uuid>,
     pub created_at: DateTime<Utc>,
+    pub dispatched_at: Option<DateTime<Utc>>,
     fingerprint: String,
 }
 
-const COLUMNS: &str = "id, thread_id, transcript, captured_at, automatic, auto_send, confirmed_at, turn_id, user_message_id, assistant_message_id, state, dispatch_boot_id, created_at, fingerprint";
+const COLUMNS: &str = "id, thread_id, transcript, captured_at, automatic, auto_send, confirmed_at, turn_id, user_message_id, assistant_message_id, state, dispatch_boot_id, created_at, dispatched_at, fingerprint";
 
 fn request(r: &tokio_postgres::Row) -> Request {
     Request {
@@ -67,7 +68,8 @@ fn request(r: &tokio_postgres::Row) -> Request {
         state: r.get(10),
         dispatch_boot: r.get(11),
         created_at: r.get(12),
-        fingerprint: r.get(13),
+        dispatched_at: r.get(13),
+        fingerprint: r.get(14),
     }
 }
 
@@ -239,7 +241,7 @@ mod tests {
         Request {
             id: Uuid::nil(), thread: Uuid::nil(), transcript: "hi".into(), captured_at: captured, automatic, auto_send,
             confirmed_at: confirmed, turn_id: Uuid::nil(), user_message: Uuid::nil(), assistant_message: Uuid::nil(),
-            state: "queued".into(), dispatch_boot: None, created_at: Utc::now(), fingerprint: String::new(),
+            state: "queued".into(), dispatch_boot: None, created_at: Utc::now(), dispatched_at: None, fingerprint: String::new(),
         }
     }
 
