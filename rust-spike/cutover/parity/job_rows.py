@@ -268,6 +268,8 @@ GROUP_C = {
     'job:connectors:google-sync-sweep': job_google_incomplete,
     'job:calendar:calendar-cache-evict-event': lambda client, ctx: (
         INCOMPLETE, 'nothing queues this job: the Rust calendar clears its cache by a direct call, so the handler never runs (finding for the calendar owner)'),
+    'job:calendar:calendar-day-plan-apply': lambda client, ctx: (
+        INCOMPLETE, 'queued only after a briefing run reserves an automatic day plan, which needs model-fixture answers in the VM (not built); the job itself is proven on a real database by the calendar gate (trusted tier, second-account control)'),
     'job:wellness:wellness-medication-reminder': lambda client, ctx: (
         INCOMPLETE, 'no Rust handler exists yet; it arrives with the wellness port (part 6u)'),
     'job:meetings:meetings.recording-notice': lambda client, ctx: (

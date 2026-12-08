@@ -73,7 +73,7 @@
       "fixture": "none-needed"
     },
     "calendar.day-plan-apply": {
-      "rust": [],
+      "rust": ["calendar:calendar-day-plan-apply"],
       "outside": "Google calendar API",
       "fixture": "standin"
     },
@@ -439,6 +439,10 @@
     "calendar:calendar-cache-evict-event": {
       "outside": "none",
       "fixture": "none-needed"
+    },
+    "calendar:calendar-day-plan-apply": {
+      "outside": "Google calendar API",
+      "fixture": "standin"
     },
     "commitments:commitments-email-judgement": {
       "outside": "model provider",
