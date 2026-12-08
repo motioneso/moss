@@ -118,6 +118,11 @@ fn failure(reason: Reason, tool: &Tool) -> Failure {
     Failure { reason, fingerprint: crate::prepare::definition_fingerprint(tool), failed_at: now_iso() }
 }
 
+/// The classifier runs only while the connection is enabled, switched on and error free.
+fn classifier_active(row: &store::Row) -> bool {
+    row.enabled && row.classifier_enabled && row.last_error.is_none()
+}
+
 impl PrepareJobs {
     fn access(actor: Uuid) -> AccessContext {
         AccessContext::new(actor, Uuid::new_v4())
@@ -150,6 +155,10 @@ impl PrepareJobs {
                 cx.commit().await.map_err(db_err)?;
                 continue;
             };
+            if !classifier_active(&row) {
+                cx.commit().await.map_err(db_err)?;
+                return Ok(PrepareOutcome::SwitchedOff);
+            }
             let Some(tool) = targets_for(&row, op).into_iter().find(|t| t.name == name) else {
                 cx.commit().await.map_err(db_err)?;
                 continue;
@@ -243,7 +252,7 @@ impl PrepareJobs {
         let Some(row) = store::get(cx.db(), id, false).await.map_err(db_err)? else {
             return Ok(Err(PrepareOutcome::NothingToPrepare));
         };
-        if !row.classifier_enabled {
+        if !classifier_active(&row) {
             return Ok(Err(PrepareOutcome::SwitchedOff));
         }
         let targets = targets_for(&row, op);
