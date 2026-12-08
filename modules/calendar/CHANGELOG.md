@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.35.0
+
+- Add the public `getBriefingSettings` call. It returns the caller's own saved look-ahead days, prep task mode and time block mode (or the defaults), so a briefing run attaches the automatic actions the person chose.
+
 ## 0.34.1
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

@@ -1,5 +1,9 @@
 # Briefings package
 
+## 0.1.2
+
+- A morning run follows the person's saved Calendar prep task and time block choices, as the earlier briefing did. Signals set to automatic get their task made and their time block attached, so a run with planning on reserves its day plan by itself.
+
 ## 0.1.1
 
 - Offer validated Rust chat tools and approval cards where actions ask first.
