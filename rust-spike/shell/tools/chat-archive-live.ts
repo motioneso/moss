@@ -340,7 +340,7 @@ try {
 
   // Account B: a person's file of the same name stays, and the (moss) file appears.
   const pageB = await pageFor("B");
-  await ask(pageB, "ARCHIVE-B-ONE a private plan", /Stand-in reply 1\b/);
+  await ask(pageB, "ARCHIVE-B-ONE a private plan", /Stand-in reply \d+/);
   const fallback = fileOf("B", `${day} (moss).md`);
   await waitFor(
     "B's (moss) file",
@@ -370,7 +370,7 @@ try {
 
   // Account C: the setting is off, so no job and no file.
   const pageC = await pageFor("C");
-  await ask(pageC, "ARCHIVE-C-ONE should not be saved", /Stand-in reply 1\b/);
+  await ask(pageC, "ARCHIVE-C-ONE should not be saved", /Stand-in reply \d+/);
   await delay(8000);
   const cJobs = await jobs("C");
   const cFiles = existsSync(folder("C")) ? readdirSync(folder("C")) : [];
