@@ -718,15 +718,16 @@
     },
     "chat.voice-request": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: HostJobs voice_request (chat.voice-request)"],
+      "rustQueue": "chat.voice-request",
       "trigger": "route: a voice request is submitted",
       "plant": "one voice request",
       "result": "a reply row from the model",
       "fixture": "model",
-      "buildPart": "6u16",
+      "buildPart": null,
       "e8": null,
-      "note": "The old job hands the transcript to the live chat session manager. Rust has no chat turn runner yet, so there is nothing for the job to call."
+      "note": "Proven by the host-jobs database gate (tests/voice.rs) and the shell live proof (chat-voice-live.sh) with a stand-in agent behind the real runner. The packaged release server ships no chat runner or model, so no fresh-VM row exists yet."
     },
     "diagnostics.log_purge": {
       "scope": "host",
