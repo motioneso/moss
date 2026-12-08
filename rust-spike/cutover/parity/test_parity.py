@@ -40,7 +40,7 @@ class Checklist(unittest.TestCase):
         import job_rows
         import phase8_jobs_linux as run
         self.assertIn('job:goals:goals-memory-sync', core.JOB_ROWS)
-        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'heartbeat-unguarded', 'no-start-schedule'})
+        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'heartbeat-unguarded', 'no-start-schedule', 'read-unguarded'})
         self.assertTrue(set(run.ROW_CONTROLS.values()) <= set(core.JOB_ROWS))
         self.assertFalse(set(run.ROW_CONTROLS) & set(run.CONTROLS))
 
@@ -472,7 +472,7 @@ class ClockRowTests(unittest.TestCase):
 
     def test_every_row_that_cannot_run_says_why(self):
         for rid in ('job:people:sync-person-memory', 'job:notes:notes.sync', 'job:connectors:calendar-monitor',
-                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event', 'job:calendar:calendar-day-plan-apply',
+                    'job:connectors:google-sync-sweep', 'job:calendar:calendar-cache-evict-event',
                     'job:meetings:meetings.recording-notice', 'job:wellness:wellness-medication-reminder'):
             status, why = core.JOB_ROWS[rid](FakeJobClient(), {})
             self.assertEqual(status, core.INCOMPLETE, rid)
@@ -496,7 +496,7 @@ class ModelStandIn(unittest.TestCase):
 
     def test_negative_control_stop_model_targets_only_the_model_rows(self):
         import phase8_jobs_linux as run
-        self.assertEqual(run.CONTROLS['stop-model'], {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:notes:notes.sync'})
+        self.assertEqual(run.CONTROLS['stop-model'], {'job:host:chat.summarize-conversation', 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:host:chat.scheduled-read', 'job:notes:notes.sync'})
 
 class StandInRows(unittest.TestCase):
     """The part 6s rows against a fake server. Each control must fail its row for its own reason."""
@@ -557,7 +557,7 @@ class StandInRows(unittest.TestCase):
 
     def test_every_row_has_a_check_and_the_plaid_rows_fail_without_a_bank(self):
         import job_rows_standins as si
-        self.assertEqual(len(si.STANDIN_ROWS), 11)
+        self.assertEqual(len(si.STANDIN_ROWS), 12)
         self.assertTrue(all(callable(f) for f in si.STANDIN_ROWS.values()))
 
         class Empty:
@@ -605,6 +605,30 @@ class StandInVerdict(unittest.TestCase):
         self.assertEqual(run.judge('release', wider, [], 'stop-greenmail')[0], core.INCOMPLETE)
         none_failed = [{'id': i, 'status': core.PASS} for i in si.MAIL_ROWS]
         self.assertEqual(run.judge('release', none_failed, [], 'stop-greenmail')[0], core.INCOMPLETE)
+
+    def test_a_chosen_row_set_is_judged_alone(self):
+        import phase8_standins_linux as run
+        apply_row = 'job:calendar:calendar-day-plan-apply'
+        rows = [{'id': apply_row, 'status': core.PASS}]
+        self.assertEqual(run.judge('debug', rows, [], None, {apply_row})[0], core.PASS)
+        self.assertEqual(run.judge('debug', rows, [], None)[0], core.INCOMPLETE)
+        self.assertEqual(run.judge('debug', [{'id': apply_row, 'status': core.FAIL}], [], None, {apply_row})[0], core.FAIL)
+
+    def test_apply_job_is_queued_as_the_given_account_with_three_ids(self):
+        import job_rows_fixtures as fx
+        sql = fx._enqueue_any('calendar', 'calendar-day-plan-apply', {'plan-id': 'p', 'operation-id': 'o', 'briefing-run-id': 'b'}, 'aaaaaaaa-0000-0000-0000-000000000000')
+        self.assertIn("'aaaaaaaa-0000-0000-0000-000000000000'::uuid", sql)
+        self.assertIn('.calendar-day-plan-apply', sql)
+        own = fx._enqueue_any('calendar', 'calendar-day-plan-apply', {}, None)
+        self.assertIn('SELECT gen_random_uuid(), actor_user_id,', own)
+
+    def test_stand_in_read_back_returns_the_next_events_line(self):
+        import standins_host as host
+        p = host.Proc(['python3', '-c', "import sys\nfor l in sys.stdin:\n print('noise'); print('events [{\"id\": \"jap1\"}]', flush=True)"])
+        try:
+            self.assertEqual(p.ask('dump-events', 'events '), '[{"id": "jap1"}]')
+        finally:
+            p.stop()
 
     def test_generated_secrets_are_unique_per_run(self):
         import standins_host as host

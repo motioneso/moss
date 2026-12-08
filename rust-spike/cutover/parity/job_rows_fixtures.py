@@ -16,6 +16,7 @@ import json
 import secrets
 import subprocess
 import time
+import uuid
 import urllib.request
 from pathlib import Path
 
@@ -231,6 +232,30 @@ def job_capture_maintenance(client, ctx):
     run = wait_job(client, kind, before, deadline=120)
     got = ctx['sql'](f"SELECT status || '/' || coalesce((state_json::jsonb)->>'revocationReason','') FROM app.meeting_capture_grants WHERE id = {_q(grant)}")
     return judge_run(run, got == ['revoked/expired'], f'the grant reads {got}, wanted revoked/expired')
+
+
+def installed_manifest_hash(ctx, module):
+    """The module's manifest hash as the server computes it: sha256 of the installed manifest as compact,
+    key-sorted JSON. The catalog keeps the manifest in plain jsonb for every module that is not local."""
+    import hashlib as h
+    rows = ctx['sql'](f"SELECT (state->'installed'->{_q(module)}->'manifest')::text FROM moss_modules.catalog WHERE id = true")
+    assert rows and rows[0] != '', f'no installed manifest for {module}'
+    text = json.dumps(json.loads(rows[0]), sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return 'sha256:' + h.sha256(text.encode()).hexdigest()
+
+
+def _enqueue_any(module, kind, params, actor=None, manifest_hash=None):
+    """Like _enqueue, for a module that has queued nothing yet. The envelope is copied from the newest job of any
+    module and only the queue name and parameters change. `actor` queues the job as another account."""
+    import hashlib as h
+    queue = f"m-{h.sha256(module.encode()).hexdigest()[:32]}.{kind}"
+    payload = (f"jsonb_set(payload, '{{params}}', {_q(json.dumps(params))}::jsonb) || jsonb_build_object('jobKind', {_q(queue)}::text, 'moduleId', {_q(queue.split('.')[0])}::text"
+               + (f", 'manifestHash', {_q(manifest_hash)}::text" if manifest_hash else '') + ')')
+    who = _q(actor) + '::uuid' if actor else 'actor_user_id'
+    return (f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
+            f" retry_delay_seconds, retry_backoff, lease_seconds) SELECT gen_random_uuid(), {who}, {_q(queue)}, gen_random_uuid(),"
+            f" {payload}, 'pending', now(), 0, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds"
+            f" FROM moss_queue.jobs WHERE queue LIKE 'm-%' ORDER BY run_at DESC LIMIT 1")
 
 
 def _enqueue(client, ctx, module, kind, params):
@@ -582,6 +607,135 @@ def _sweep_after_restart(client, ctx, owner):
         ctx['sql'](f"DELETE {sched} RETURNING 1")
 
 
+# ---- scheduled task reads (part 6u13 and 6u14) --------------------------------------------------------
+
+READ_FAILED_TEXT = "I read the task, but couldn't produce a reliable report."
+INTERRUPTED_TEXT = 'This task check was interrupted before its result was saved.'
+
+
+def _plant_read(client, ctx, owner, title):
+    """One task, one chat message to answer, and a one-time scheduled read of that task that is due in a second.
+    Returns (reminder id, reserved message id, task id)."""
+    s, made = client.call('POST', '/api/m/tasks/tasks', {'title': title})
+    if s not in (200, 201):
+        return None
+    task = (made.get('task') or made)['id']
+    reminder, reserved, source = core_uuid(), core_uuid(), core_uuid()
+    thread = ctx['sql'](f"SELECT id FROM app.chat_threads WHERE owner_user_id = {_q(owner)} AND is_main")
+    if not thread:
+        thread = [core_uuid()]
+        ctx['sql'](f"INSERT INTO app.chat_threads(id, owner_user_id, title, is_main) VALUES({_q(thread[0])}, {_q(owner)}, 'Chat', true) RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.chat_messages(id, thread_id, owner_user_id, role, status, body, model_metadata)"
+               f" VALUES({_q(source)}, {_q(thread[0])}, {_q(owner)}, 'user', 'stored', 'read my task', '{{}}'::jsonb) RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.chat_reminders(id, owner_user_id, thread_id, source_message_id, reserved_message_id, reminder_text, delay_seconds, due_at, timing)"
+               f" VALUES({_q(reminder)}, {_q(owner)}, {_q(thread[0])}, {_q(source)}, {_q(reserved)}, 'Check the task', 1, now(), 'relative') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.chat_scheduled_reads(reminder_id, owner_user_id, operation, item_id) VALUES({_q(reminder)}, {_q(owner)}, 'tasks.get', {_q(task)}) RETURNING 1")
+    time.sleep(1.5)
+    return reminder, reserved, task
+
+
+def _read_job(ctx, queue, reminder, reserved=None, token=None, step=None):
+    params = {'resourceId': reminder, 'version': 1}
+    if reserved:
+        params['idempotencyKey'] = reserved
+    if token:
+        params['operationId'] = token
+    if step:
+        params['step'] = step
+    _start_host_job(ctx, queue, params)
+
+
+def _reports(ctx, reserved, guarded_as=None):
+    """Messages stored under the occurrence's reserved id, as the owner or as the account named."""
+    q = f"SELECT count(*) FROM app.chat_messages WHERE id = {_q(reserved)}"
+    return int(ctx['sql'](q, 'jarvis_app_runtime', guarded_as)[0]) if guarded_as else int(ctx['sql'](q)[0])
+
+
+def _posted(ctx, owner, since, title):
+    """Every non-user message the owner got since `since` that is this occurrence's report or one of its failure texts."""
+    return int(ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND role <> 'user' AND created_at >= {_q(since)}"
+                          f" AND (body LIKE {_q('%' + title + '%')} OR body LIKE 'I read the task, but%' OR body LIKE 'This task check was interrupted%')")[0])
+
+
+def job_chat_scheduled_read(client, ctx):
+    """A one-time scheduled read. The read job must leave exactly one report in the owner's chat, still one after a
+    second job for the same occurrence, and invisible to a second account. Then, with the model out of reach, a new
+    occurrence must end with the failed-report message and not with silence."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    _plant_model_route(ctx, fx)
+    owner = _owner_id(ctx)
+    other, _ = _second_account(ctx)
+    title = 'Proof scheduled read ' + secrets.token_hex(3)
+    since = ctx['sql']("SELECT clock_timestamp()")[0]
+    planted = _plant_read(client, ctx, owner, title)
+    if not planted:
+        return FAIL, 'planting the task returned an error'
+    reminder, reserved, _task = planted
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, 'chat.scheduled-read')}
+    _read_job(ctx, 'chat.scheduled-read', reminder)
+    run = _finished(client, 'chat.scheduled-read', before, 150)
+    body = ctx['sql'](f"SELECT body FROM app.chat_messages WHERE id = {_q(reserved)}")
+    if run is None or _posted(ctx, owner, since, title) != 1 or not body or title not in body[0]:
+        return FAIL, f'the owner holds {_posted(ctx, owner, since, title)} messages for the occurrence (wanted 1 naming the task); body: {body[:1]}'
+    # A second job for the same occurrence must add nothing.
+    before = {r['id'] for r in job_runs(client, 'chat.scheduled-read')}
+    _read_job(ctx, 'chat.scheduled-read', reminder)
+    _finished(client, 'chat.scheduled-read', before, 150)
+    theirs = _reports(ctx, reserved, other) if ctx.get('negative') != 'read-unguarded' else _reports(ctx, reserved)
+    if _posted(ctx, owner, since, title) != 1 or theirs != 0:
+        return FAIL, f'after a second job the owner holds {_posted(ctx, owner, since, title)} messages and the other account sees {theirs}; wanted 1 and 0'
+    # The model out of reach: the provider points at a closed port, as a stopped fixture does.
+    ctx['sql']("UPDATE app.ai_provider_configs SET base_url = 'http://127.0.0.1:1/' WHERE display_name = 'Proof model' RETURNING 1")
+    try:
+        down = _plant_read(client, ctx, owner, 'Proof model down ' + secrets.token_hex(3))
+        before = {r['id'] for r in job_runs(client, 'chat.scheduled-read')}
+        _read_job(ctx, 'chat.scheduled-read', down[0])
+        run = _finished(client, 'chat.scheduled-read', before, 150)
+        text = ctx['sql'](f"SELECT body FROM app.chat_messages WHERE id = {_q(down[1])}")
+    finally:
+        ctx['sql'](f"UPDATE app.ai_provider_configs SET base_url = {_q('http://127.0.0.1:%d/' % fx['modelPort'])} WHERE display_name = 'Proof model' RETURNING 1")
+    if run is None or not text or READ_FAILED_TEXT not in text[0]:
+        return FAIL, f'with the model out of reach the occurrence ended with {text[:1] or "no message"}; wanted the failed-report message'
+    return judge_run(run, True)
+
+
+def job_chat_scheduled_read_bookkeeping(client, ctx):
+    """A read left running with its lease run out. The watchdog wake must hand it to one recovery run, which must
+    finish it with exactly one report. Waking the watchdog again must add nothing."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    _plant_model_route(ctx, fx)
+    owner = _owner_id(ctx)
+    title = 'Proof stuck read ' + secrets.token_hex(3)
+    since = ctx['sql']("SELECT clock_timestamp()")[0]
+    planted = _plant_read(client, ctx, owner, title)
+    if not planted:
+        return FAIL, 'planting the task returned an error'
+    reminder, reserved, _task = planted
+    token = core_uuid()
+    key = str(uuid.uuid5(uuid.UUID(reserved), f'watchdog:{token}:1'))
+    ctx['sql'](f"UPDATE app.chat_scheduled_reads SET attempt_message_id = {_q(reserved)}, attempt_count = 1, attempt_state = 'running',"
+               f" attempt_token = {_q(token)}, attempt_version = 1, attempt_lease_until = now() - interval '5 seconds',"
+               f" watchdog_token = {_q(token)}, watchdog_generation = 1, watchdog_job_id = {_q(key)} WHERE reminder_id = {_q(reminder)} RETURNING 1")
+    ran = None
+    for _ in range(2):
+        before = {r['id'] for r in job_runs(client, 'chat.scheduled-read-bookkeeping')}
+        _read_job(ctx, 'chat.scheduled-read-bookkeeping', reminder, reserved, token, 1)
+        ran = _finished(client, 'chat.scheduled-read-bookkeeping', before, 150)
+        if ran is None:
+            return FAIL, 'a watchdog wake never ended'
+        time.sleep(4)
+    count = _posted(ctx, owner, since, title)
+    body = ctx['sql'](f"SELECT body FROM app.chat_messages WHERE id = {_q(reserved)}")
+    state = ctx['sql'](f"SELECT attempt_state || ',' || attempt_count FROM app.chat_scheduled_reads WHERE reminder_id = {_q(reminder)}")
+    return judge_run(ran, count == 1 and state == ['terminal,2'] and bool(body) and title in body[0],
+                     f'the occurrence holds {count} messages (body {body[:1]}) and ends as {state}; wanted 1 naming the task and terminal,2')
+
+
 def job_notes_sync(client, ctx):
     """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
     fx, why = _fx(ctx)
@@ -622,6 +776,8 @@ core.JOB_ROWS.update({
     'job:host:integrations.classifier-prepare': job_integrations_classifier_prepare,
     'job:host:chat.heartbeat-beat': job_chat_heartbeat_beat,
     'job:host:chat.heartbeat-sweep': job_chat_heartbeat_sweep,
+    'job:host:chat.scheduled-read': job_chat_scheduled_read,
+    'job:host:chat.scheduled-read-bookkeeping': job_chat_scheduled_read_bookkeeping,
     'job:notes:notes.sync': job_notes_sync,
     'job:meetings:meetings.recording-import': job_recording_import,
     'job:news:news-refresh': job_news_refresh,

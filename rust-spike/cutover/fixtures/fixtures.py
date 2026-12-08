@@ -50,6 +50,12 @@ def heartbeat_answer(prompt):
     return '```json\n' + json.dumps(reply) + '\n```'
 
 
+def scheduled_read_answer(prompt):
+    """Answers the task-report prompt with the task it names, its status, and a one-line summary."""
+    src = json.loads([x for x in prompt.splitlines() if x.startswith('Source: ')][-1][len('Source: '):])
+    return json.dumps({'taskId': src['id'], 'status': src['status'], 'summary': f"{src['title']} is {src['status']}."})
+
+
 class State:
     def __init__(self, kind, path):
         self.kind = kind
@@ -159,6 +165,8 @@ def make_handler(state):
                     msg, finish = {'role': 'assistant', 'content': json.dumps({'summary': 'fixture summary'})}, 'stop'
                 elif 'Extract durable memory candidates from one chat turn.' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps([FACT_CANDIDATE])}, 'stop'
+                elif 'Report the observed status of this one task' in prompt_text(body):
+                    msg, finish = {'role': 'assistant', 'content': scheduled_read_answer(prompt_text(body))}, 'stop'
                 elif 'Pick which of these items the owner should hear about now' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': heartbeat_answer(prompt_text(body))}, 'stop'
                 elif 'Write setup notes for one tool of a connected service' in prompt_text(body):

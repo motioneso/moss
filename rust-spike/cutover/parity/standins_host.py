@@ -101,6 +101,19 @@ class Proc:
         self.p.stdin.write(line + '\n')
         self.p.stdin.flush()
 
+    def ask(self, line, prefix, deadline=20):
+        """Sends one command and returns what follows the next output line that starts with `prefix`."""
+        self.lines.clear()
+        self.send(line)
+        end = time.monotonic() + deadline
+        while time.monotonic() < end:
+            ln = self.p.stdout.readline()
+            if not ln:
+                break
+            if ln.startswith(prefix):
+                return ln[len(prefix):].strip()
+        raise AssertionError(f'stand-in never answered {line!r} with {prefix!r}')
+
     def stop(self):
         if self.p.poll() is None:
             self.p.terminate()
@@ -144,6 +157,8 @@ class StandIns:
             def do_POST(self):
                 n = int(self.headers.get('content-length') or 0)
                 line = self.rfile.read(n).decode().strip()
+                if self.path == '/read/google':
+                    return self._reply(200, standins.google.ask('dump-events', 'events '))
                 m = re.fullmatch(r'/(cmd|stop)/(google|outlook|plaid|mail)', self.path)
                 if not m:
                     return self._reply(404, 'unknown')
