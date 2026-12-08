@@ -38,10 +38,39 @@ pub struct Embedded {
     pub version: String,
 }
 
+/// Token counts a provider reported for one answer. A side it left out stays `None`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModelUsage {
+    pub input_tokens: Option<u32>,
+    pub output_tokens: Option<u32>,
+}
+
+impl ModelUsage {
+    /// What gets saved: nothing reported, or zero on both sides, saves null, as the old app did.
+    pub fn columns(usage: Option<ModelUsage>) -> (Option<i32>, Option<i32>) {
+        match usage {
+            Some(u) if u.input_tokens.unwrap_or(0) != 0 || u.output_tokens.unwrap_or(0) != 0 => {
+                (u.input_tokens.map(|n| n as i32), u.output_tokens.map(|n| n as i32))
+            }
+            _ => (None, None),
+        }
+    }
+}
+
+/// One text answer with the counts the provider gave for it, when it gave any.
+pub struct Answer {
+    pub text: String,
+    pub usage: Option<ModelUsage>,
+}
+
 #[async_trait]
 pub trait ModelPort: Send + Sync {
     /// One text answer from the model the router picks for this ability.
     async fn generate(&self, actor: Uuid, ability: Ability, prompt: &str, max_tokens: u32) -> Result<String, Error>;
+    /// Like `generate`, with the provider's token counts. The default reports none.
+    async fn generate_counted(&self, actor: Uuid, ability: Ability, prompt: &str, max_tokens: u32) -> Result<Answer, Error> {
+        Ok(Answer { text: self.generate(actor, ability, prompt, max_tokens).await?, usage: None })
+    }
     /// The id of the model the router would pick for a structured (JSON) answer, if any.
     async fn json_model(&self, _actor: Uuid) -> Option<String> {
         None
@@ -578,5 +607,19 @@ mod due_tests {
         assert!(due_through(&small).is_none());
         let big: Vec<(Uuid, usize)> = (1..=60).map(|i| (Uuid::from_u128(i), 400)).collect();
         assert!(due_through(&big).is_some());
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::ModelUsage;
+
+    #[test]
+    fn columns_follow_the_old_app() {
+        let some = |i, o| Some(ModelUsage { input_tokens: i, output_tokens: o });
+        assert_eq!(ModelUsage::columns(some(Some(3), Some(4))), (Some(3), Some(4)));
+        assert_eq!(ModelUsage::columns(some(Some(3), None)), (Some(3), None));
+        assert_eq!(ModelUsage::columns(some(Some(0), Some(0))), (None, None));
+        assert_eq!(ModelUsage::columns(None), (None, None));
     }
 }

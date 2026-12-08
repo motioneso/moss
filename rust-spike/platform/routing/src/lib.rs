@@ -93,6 +93,31 @@ impl Resolution {
 pub trait ConfigurationStore: Send + Sync {
     async fn for_actor(&self, actor: Actor) -> Result<Configuration, Error>;
 }
+/// Token counts a provider reported for one reply. A side the provider left out stays `None`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: Option<u32>,
+    pub output_tokens: Option<u32>,
+}
+impl Usage {
+    /// Saved columns follow the old app: no report, or a report of zero on both sides, is null.
+    pub fn columns(usage: Option<Usage>) -> (Option<i32>, Option<i32>) {
+        match usage {
+            Some(Usage { input_tokens, output_tokens })
+                if input_tokens.unwrap_or(0) != 0 || output_tokens.unwrap_or(0) != 0 =>
+            {
+                (input_tokens.map(|n| n as i32), output_tokens.map(|n| n as i32))
+            }
+            _ => (None, None),
+        }
+    }
+}
+/// A reply with the counts the provider gave for it, when it gave any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Generated {
+    pub text: String,
+    pub usage: Option<Usage>,
+}
 #[async_trait]
 pub trait CapabilityTransport: Send + Sync {
     async fn generate(
@@ -102,6 +127,17 @@ pub trait CapabilityTransport: Send + Sync {
         messages: &[Turn],
         max_output_tokens: u32,
     ) -> Result<String, Error>;
+    /// The reply with provider usage. A transport that cannot report usage returns none.
+    async fn generate_counted(
+        &self,
+        actor: Actor,
+        model: &Model,
+        messages: &[Turn],
+        max_output_tokens: u32,
+    ) -> Result<Generated, Error> {
+        let text = self.generate(actor, model, messages, max_output_tokens).await?;
+        Ok(Generated { text, usage: None })
+    }
 }
 #[derive(Serialize, Deserialize)]
 pub struct Turn {
@@ -138,6 +174,19 @@ impl<S: ConfigurationStore, T: CapabilityTransport> Router<S, T> {
         messages: &[Turn],
         max_output_tokens: u32,
     ) -> Result<String, Error> {
+        self.generate_at_counted(actor, capability, tier, messages, max_output_tokens)
+            .await
+            .map(|g| g.text)
+    }
+    /// Like `generate_at`, also returning provider usage.
+    pub async fn generate_at_counted(
+        &self,
+        actor: Actor,
+        capability: Capability,
+        tier: Tier,
+        messages: &[Turn],
+        max_output_tokens: u32,
+    ) -> Result<Generated, Error> {
         let config = self.store.for_actor(actor).await?;
         let mut selected = resolve(&config, capability, tier);
         if capability == Capability::Chat {
@@ -147,7 +196,7 @@ impl<S: ConfigurationStore, T: CapabilityTransport> Router<S, T> {
         }
         let model = selected.model.ok_or(Error::Unavailable)?;
         self.transport
-            .generate(actor, &model, messages, max_output_tokens)
+            .generate_counted(actor, &model, messages, max_output_tokens)
             .await
     }
 }

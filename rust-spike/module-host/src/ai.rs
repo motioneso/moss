@@ -110,12 +110,13 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
         ensure!(max > 0 && max <= 32768, "Invalid output limit");
         let actor =
             Actor::from_authenticated_session(scope.access().actor_user_id(), uuid::Uuid::new_v4());
-        let text = self.runtime.block_on(async {
+        let done = self.runtime.block_on(async {
             tokio::time::timeout(
                 scope.remaining(),
-                self.router.generate(
+                self.router.generate_at_counted(
                     actor,
                     capability,
+                    moss_platform_routing::Tier::Interactive,
                     &[Turn {
                         role: TurnRole::User,
                         content: prompt.into(),
@@ -129,7 +130,12 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
                 anyhow::anyhow!("The configured AI service could not complete the request")
             })
         })?;
-        Ok(json!({"text":text}))
+        let mut reply = json!({"text":done.text});
+        // Counts appear only when the provider gave them, so a guest can tell none from zero.
+        if let Some(usage) = done.usage {
+            reply["usage"] = json!({"inputTokens":usage.input_tokens,"outputTokens":usage.output_tokens});
+        }
+        Ok(reply)
     }
     fn embed(&self, scope: &CallScope, r: &Request) -> Result<Value> {
         embed_via(&self.runtime, &self.embeddings, self.activity.as_ref(), scope, r)
