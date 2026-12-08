@@ -755,7 +755,7 @@
       "fixture": "none",
       "buildPart": "6u18",
       "e8": "E8-4",
-      "note": "Private notes files are not in the Rust archive yet: vault_files is empty and the manifest says so. The old archive carried them."
+      "note": null
     },
     "export.cleanup": {
       "scope": "host",
