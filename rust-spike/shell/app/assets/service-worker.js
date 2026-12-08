@@ -1,3 +1,4 @@
+/* global self, caches */
 // Replacement for the service worker the Docker-era app installed.
 // It caches nothing and has no fetch handler, so every request goes to the server.
 // It stays registered so existing push subscriptions keep working.
@@ -13,7 +14,9 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
       .then(() => self.clients.matchAll({ type: "window" }))
-      .then((windows) => Promise.all(windows.map((client) => client.navigate(client.url).catch(() => undefined))))
+      .then((windows) =>
+        Promise.all(windows.map((client) => client.navigate(client.url).catch(() => undefined)))
+      )
   );
 });
 

@@ -1,3 +1,4 @@
+/* global document */
 (() => {
   const KEY = "moss.settings.export-job-id";
   const $ = (id) => document.getElementById(id);
@@ -27,7 +28,9 @@
   const forget = () => {
     try {
       localStorage.removeItem(KEY);
-    } catch {}
+    } catch {
+      // ignored on purpose
+    }
     clearTimeout(timer);
     show("idle");
   };
@@ -65,7 +68,9 @@
     const { jobId } = await res.json();
     try {
       localStorage.setItem(KEY, jobId);
-    } catch {}
+    } catch {
+      // ignored on purpose
+    }
     check(jobId);
   }
   $("prepare").addEventListener("click", start);
@@ -77,7 +82,9 @@
   let stored = null;
   try {
     stored = localStorage.getItem(KEY);
-  } catch {}
+  } catch {
+    // ignored on purpose
+  }
   show("idle");
   if (stored) check(stored);
 })();

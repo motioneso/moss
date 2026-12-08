@@ -1,16 +1,10 @@
 /** Real Rust dev instance + signed fixture records. No request interception or response rewriting. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import {
-  chromium,
-  expect as playwrightExpect,
-  type BrowserContext,
-  type Page
-} from "@playwright/test";
+import { chromium, expect as playwrightExpect } from "@playwright/test";
 import { getMossDatabaseUrls } from "../../../packages/db/src/urls.js";
 
 const expect = playwrightExpect.configure({ timeout: 60_000 });
