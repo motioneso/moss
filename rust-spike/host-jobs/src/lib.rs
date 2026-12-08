@@ -6,6 +6,7 @@ pub mod digest_job;
 pub mod digest_settings;
 pub mod export;
 pub mod export_sql;
+pub mod export_vault;
 pub mod extract_facts;
 pub mod heartbeat;
 pub mod locale;

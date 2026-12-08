@@ -14,6 +14,7 @@ use uuid::Uuid;
 use vault::{VaultContext, VaultError, Vaults};
 
 use crate::export_sql::QUERIES;
+use crate::export_vault::{collect_owned_markdown, OwnedNotes};
 use crate::HostJobs;
 
 pub const EXPORT_BUILD: &str = "export.build";
@@ -101,6 +102,7 @@ async fn run_query(client: &Client, queries: &[(&str, &str)], name: &str, owner:
 /// An ordered JSON tree, so the archive keeps the old section order.
 enum Node {
     Obj(Vec<(&'static str, Node)>),
+    List(Vec<Node>),
     Json(Value),
 }
 
@@ -125,6 +127,18 @@ fn write_node(node: &Node, depth: usize, out: &mut String) {
             out.push_str(&pad);
             out.push('}');
         }
+        Node::List(items) if items.is_empty() => out.push_str("[]"),
+        Node::List(items) => {
+            out.push_str("[\n");
+            for (i, child) in items.iter().enumerate() {
+                out.push_str(&pad);
+                out.push_str("  ");
+                write_node(child, depth + 1, out);
+                out.push_str(if i + 1 == items.len() { "\n" } else { ",\n" });
+            }
+            out.push_str(&pad);
+            out.push(']');
+        }
         Node::Json(value) => {
             let text = serde_json::to_string_pretty(value).expect("json");
             out.push_str(&text.replace('\n', &format!("\n{pad}")));
@@ -132,11 +146,51 @@ fn write_node(node: &Node, depth: usize, out: &mut String) {
     }
 }
 
+fn text(s: &str) -> Node {
+    Node::Json(json!(s))
+}
+
+fn notes_manifest(notes: &OwnedNotes) -> Node {
+    obj([
+        ("scope", text("owned-markdown")),
+        ("root", text("private-vault")),
+        ("extension", text(".md")),
+        ("status", text(notes.status)),
+        ("complete", Node::Json(json!(notes.complete))),
+        ("eligibleFileCount", Node::Json(json!(notes.eligible))),
+        ("includedCount", Node::Json(json!(notes.files.len()))),
+        (
+            "excludedFiles",
+            Node::List(notes.excluded.iter().map(|e| obj([("path", text(&e.path)), ("reason", text(e.reason))])).collect()),
+        ),
+        ("limitations", Node::List(notes.limitations().into_iter().map(text).collect())),
+        ("sizePolicy", text(OwnedNotes::size_policy())),
+    ])
+}
+
+fn notes_files(notes: &OwnedNotes) -> Node {
+    Node::List(
+        notes
+            .files
+            .iter()
+            .map(|f| {
+                obj([
+                    ("path", text(&f.path)),
+                    ("encoding", text("base64")),
+                    ("content", text(&f.content_base64)),
+                    ("byteLength", Node::Json(json!(f.byte_length))),
+                    ("sha256", text(&f.sha256)),
+                ])
+            })
+            .collect(),
+    )
+}
+
 /// Reads every row set for one owner and lays out the archive text. `app` is the client whose
 /// row security limits the read to the owner; `auth` reads the sign-in tables. The caller opens
 /// the transaction on `app`.
-pub async fn build_archive(app: &Client, auth: &Client, owner: Uuid, now: DateTime<Utc>) -> Result<String, Error> {
-    build_archive_with(QUERIES, app, auth, owner, now).await
+pub async fn build_archive(app: &Client, auth: &Client, owner: Uuid, now: DateTime<Utc>, notes: &OwnedNotes) -> Result<String, Error> {
+    build_archive_with(QUERIES, app, auth, owner, now, notes).await
 }
 
 /// The same, over a given query list. Tests use it to break a query on purpose.
@@ -146,6 +200,7 @@ pub async fn build_archive_with(
     auth: &Client,
     owner: Uuid,
     now: DateTime<Utc>,
+    notes: &OwnedNotes,
 ) -> Result<String, Error> {
     app.batch_execute("SET LOCAL TIME ZONE 'UTC'").await.map_err(db)?;
     let mut rows: Map<String, Value> = Map::new();
@@ -294,23 +349,13 @@ pub async fn build_archive_with(
         ("briefings", obj([("definitions", take("briefingDefinitions")), ("runs", take("briefingRuns"))])),
         ("focus_judgments", take("focusJudgments")),
         ("backtrack_segments", take("backtrackSegments")),
-        ("vault_files", Node::Json(json!([]))),
+        ("vault_files", notes_files(notes)),
     ]);
     let archive = obj([
         ("format", Node::Json(json!("jarvis-archive/v1"))),
         ("exportedAt", Node::Json(json!(now.to_rfc3339_opts(SecondsFormat::Millis, true)))),
         ("userId", Node::Json(json!(owner))),
-        (
-            "manifest",
-            obj([(
-                "vaultFiles",
-                Node::Json(json!({
-                    "status": "unavailable",
-                    "complete": false,
-                    "limitation": "Private notes files are not part of this export yet."
-                })),
-            )]),
-        ),
+        ("manifest", obj([("vaultFiles", notes_manifest(notes))])),
         ("sections", sections),
     ]);
     let mut out = String::new();
@@ -345,11 +390,18 @@ impl HostJobs {
         vault.write(&archive_path(job, "json"), text.as_bytes()).map_err(db)
     }
 
+    fn export_collect_notes(&self, env: &ExportEnv, actor: Uuid) -> Result<OwnedNotes, Error> {
+        let vaults = Vaults::create(&env.vaults_dir).map_err(db)?;
+        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4())).map_err(db)?;
+        Ok(collect_owned_markdown(&vault))
+    }
+
     async fn export_read_and_store(&self, env: &ExportEnv, actor: Uuid, job: Uuid) -> Result<(), Error> {
         let auth = env.auth.auth_client().await.map_err(db)?;
         let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)?;
         let now = Utc::now();
-        let text = build_archive(cx.db(), &auth, actor, now).await?;
+        let notes = self.export_collect_notes(env, actor)?;
+        let text = build_archive(cx.db(), &auth, actor, now, &notes).await?;
         cx.commit().await.map_err(db)?;
         self.export_write(env, actor, job, &text).await?;
         let expires = now + Duration::hours(KEEP_HOURS);
@@ -442,6 +494,43 @@ mod tests {
         assert_eq!(out["toolMetadata"], json!({"a": 1}));
         let same = json!({"body": "Hi", "toolMetadata": {"a": 1}});
         assert_eq!(chat_export_text(same.clone()), same);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_note_is_left_out_and_marks_the_archive_partial() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("js508-unreadable-{}", uuid::Uuid::new_v4()));
+        let me = uuid::Uuid::new_v4();
+        let folder = base.join(me.to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("good.md"), b"GOOD-NOTE").unwrap();
+        let locked = folder.join("locked.md");
+        std::fs::write(&locked, b"LOCKED-SECRET").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&locked).is_ok() {
+            // Running as a user who ignores file modes; the read cannot be made to fail here.
+            std::fs::remove_dir_all(&base).unwrap();
+            return;
+        }
+        let vaults = vault::Vaults::create(&base).unwrap();
+        let ctx = vault::VaultContext::for_access(&vaults, &access_context::AccessContext::new(me, uuid::Uuid::new_v4())).unwrap();
+        let notes = collect_owned_markdown(&ctx);
+        let (mut manifest, mut files) = (String::new(), String::new());
+        write_node(&notes_manifest(&notes), 0, &mut manifest);
+        write_node(&notes_files(&notes), 0, &mut files);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+
+        assert_eq!((notes.status, notes.complete, notes.eligible), ("partial", false, Some(2)));
+        assert_eq!(notes.files.len(), 1);
+        assert_eq!(notes.files[0].path, "good.md");
+        assert!(manifest.contains("\"status\": \"partial\"") && manifest.contains("\"complete\": false"));
+        assert!(manifest.contains("\"reason\": \"read-failed\""));
+        let archive = format!("{manifest}{files}");
+        for leak in ["LOCKED-SECRET", "Permission denied", "os error", base.to_str().unwrap()] {
+            assert!(!archive.contains(leak), "archive must not carry {leak}");
+        }
     }
 
     #[test]
