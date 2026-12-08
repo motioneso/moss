@@ -16,8 +16,9 @@ pub struct ModuleReads {
 #[async_trait]
 impl SourceReader for ModuleReads {
     async fn read(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ()> {
-        let (module, name) = tool.split_once('.').ok_or(())?;
-        let (module, name) = (module.to_owned(), name.to_owned());
+        let (module, _) = tool.split_once('.').ok_or(())?;
+        // The module's tool table is keyed by the full `module.tool` name.
+        let (module, name) = (module.to_owned(), tool.to_owned());
         let application = self
             .modules
             .lock()
