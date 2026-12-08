@@ -96,6 +96,8 @@ def run(client, ctx):
     base._clear(sql)
     sql('DELETE FROM app.preferences WHERE key=\'locale\' RETURNING 1')
     sql("DELETE FROM app.tasks WHERE title LIKE 'File the switchproof%' OR title LIKE 'Overdue switchproof%' RETURNING 1")
+    # A calendar event only scores high enough for a card when it matches a priority anchor.
+    base._plant_preferences(sql, False, None, anchor=token)
     _plant(sql, calendar_on=True)
     rows = {}
     # Tasks stay on throughout, so a calendar-only silence cannot be a dead scan.
