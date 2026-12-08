@@ -104,6 +104,7 @@
     "test:rust-chat-saved-live": "bash rust-spike/shell/tools/chat-saved-live.sh",
     "test:rust-chat-summary-live": "bash rust-spike/shell/tools/chat-summary-live.sh",
     "test:rust-chat-followups-live": "bash rust-spike/shell/tools/chat-followups-live.sh",
+    "test:rust-chat-archive-live": "bash rust-spike/shell/tools/chat-archive-live.sh",
     "test:rust-meetings-live": "bash modules/meetings/tools/live.sh",
     "test:rust-meetings-oracle": "tsx modules/meetings/tools/transcript-oracle.ts check",
     "test:rust-meetings-oracle-write": "tsx modules/meetings/tools/transcript-oracle.ts write",
