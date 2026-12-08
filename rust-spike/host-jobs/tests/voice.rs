@@ -83,6 +83,17 @@ async fn request(db: &Database, owner: Uuid, thread: Uuid, recording: &str, text
     row.id
 }
 
+/// Jobs still waiting to offer this request again.
+async fn waiting(root: &Client, id: Uuid) -> i64 {
+    root.query_one(
+        "SELECT count(*) FROM moss_queue.jobs WHERE queue='chat.voice-request' AND state='pending' AND payload->'params'->>'resourceId' = $1",
+        &[&id.to_string()],
+    )
+    .await
+    .unwrap()
+    .get(0)
+}
+
 async fn state(root: &Client, id: Uuid) -> String {
     root.query_one("SELECT state::text FROM app.chat_voice_requests WHERE id=$1", &[&id]).await.unwrap().get(0)
 }
@@ -124,6 +135,7 @@ async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
     let first = request(&app, a, ta, "rec-1", "remind me to call the dentist").await;
     run(a, first).await;
     assert_eq!(*fake.calls.lock().unwrap(), vec![(a, "remind me to call the dentist".to_owned())]);
+    assert_eq!(waiting(&root, first).await, 1, "a started turn leaves a look-in job, so a restart mid-turn is caught");
 
     // A job for another account's request finds no row and offers nothing.
     let second = request(&app, a, ta, "rec-2", "this belongs to the first account").await;
@@ -135,6 +147,13 @@ async fn the_voice_job_offers_the_owners_own_request_and_settles_failures() {
     *fake.answer.lock().unwrap() = Err("runner down".into());
     run(a, second).await;
     assert_eq!(state(&root, second).await, "queued");
+    assert_eq!(waiting(&root, second).await, 1, "the failed start is offered again, not dropped");
+
+    // A busy Main defers: the row stays queued and one later offer is waiting.
+    let busy = request(&app, a, ta, "rec-busy", "asked while a turn runs").await;
+    *fake.answer.lock().unwrap() = Ok(Dispatch::Deferred);
+    run(a, busy).await;
+    assert_eq!((state(&root, busy).await.as_str(), waiting(&root, busy).await), ("queued", 1));
 
     // A row another server run left dispatching is interrupted, not offered again.
     let third = request(&app, a, ta, "rec-3", "left over from the last run").await;

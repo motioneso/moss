@@ -257,7 +257,7 @@ pub const KINDS: &[Kind] = &[
         queue: voice_request::VOICE_REQUEST,
         old_queue: "chat.voice-request",
         job: Job::VoiceRequest,
-        params: &[("resourceId", Param::Uuid)],
+        params: &[("resourceId", Param::Uuid), ("waited", Param::Int(0, 1_209_600))],
         retry_limit: voice_request::RETRY_LIMIT,
         retry_delay: voice_request::RETRY_DELAY_SECONDS,
         backoff: false,

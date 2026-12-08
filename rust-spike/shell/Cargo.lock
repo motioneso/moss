@@ -3864,6 +3864,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "serde_json",
+ "sha2 0.10.9",
  "tokio-postgres",
  "uuid",
 ]
@@ -3914,6 +3915,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "moss-module-sdk",
+ "regex",
  "serde",
  "serde_json",
 ]
@@ -4013,6 +4015,7 @@ dependencies = [
  "access-context",
  "anyhow",
  "base64 0.22.1",
+ "chrono",
  "deadpool-postgres",
  "moss-chat-store",
  "moss-meetings-module",
