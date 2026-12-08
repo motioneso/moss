@@ -146,20 +146,24 @@ mod tests {
         put(&base, me, "workflows/z.md", b"z");
         put(&base, me, "notes.txt", b"t");
         put(&base, me, "UPPER.MD", b"u");
+        put(&base, me, ".obsidian/app.json", b"{}");
+        put(&base, me, ".hidden.md", b"h");
+        put(&base, me, "caf\u{e9} notes/r\u{e9}sum\u{e9} one.md", b"r");
         put(&base, other, "theirs.md", b"theirs");
         #[cfg(unix)]
         std::os::unix::fs::symlink(base.join(other.to_string()).join("theirs.md"), base.join(me.to_string()).join("link.md")).unwrap();
 
         let notes = collect_owned_markdown(&open(&base, me));
         let paths: Vec<&str> = notes.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["a.md", "b/two.md"]);
-        assert_eq!(notes.files[0].content_base64, "b25l");
-        assert_eq!(notes.files[0].sha256, "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed");
-        assert_eq!((notes.status, notes.complete, notes.eligible), ("complete", true, Some(2)));
+        assert_eq!(paths, [".hidden.md", "a.md", "b/two.md", "caf\u{e9} notes/r\u{e9}sum\u{e9} one.md"]);
+        assert_eq!(notes.files[1].content_base64, "b25l");
+        assert_eq!(notes.files[1].sha256, "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed");
+        assert_eq!((notes.status, notes.complete, notes.eligible), ("complete", true, Some(4)));
         let left: Vec<(&str, &str)> = notes.excluded.iter().map(|e| (e.path.as_str(), e.reason)).collect();
         assert_eq!(
             left,
             [
+                (".obsidian/app.json", "not-markdown"),
                 ("UPPER.MD", "not-markdown"),
                 ("attachments/x.md", "non-note-storage"),
                 ("notes.txt", "not-markdown"),

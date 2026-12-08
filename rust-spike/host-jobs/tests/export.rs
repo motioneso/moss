@@ -244,14 +244,18 @@ async fn build_writes_the_owners_archive_and_nothing_of_anyone_else_or_any_secre
     for secret in ["CONNSECRET-", "AICRED-", "PWHASH-", "SESSTOKEN-"] {
         assert!(!text.contains(secret), "{secret} is in the export");
     }
-    for secret in ["B-SECRET-NOTE", "theirs.md"] {
-        assert!(!text.contains(secret), "{secret} is in the export");
-    }
-
-    // The owner's notes are there, in path order, with matching bytes and checksums.
+    // Note contents are base64 in the archive, so the second person's note is looked for in
+    // the decoded bytes as well as the text.
     use base64::{engine::general_purpose::STANDARD, Engine};
     use sha2::{Digest, Sha256};
     let files = archive["sections"]["vault_files"].as_array().unwrap();
+    for file in files {
+        let decoded = String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(!decoded.contains("B-SECRET-NOTE"), "second person's note is in the export");
+    }
+    assert!(!text.contains("theirs.md"), "second person's note path is in the export");
+
+    // The owner's notes are there, in path order, with matching bytes and checksums.
     let paths: Vec<&str> = files.iter().map(|x| x["path"].as_str().unwrap()).collect();
     assert_eq!(paths, ["journal/second.md", "notes/first.md"]);
     for file in files {
@@ -288,6 +292,22 @@ async fn the_isolation_and_secret_checks_fail_when_a_guard_is_removed() {
     let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap().auth_client().await.unwrap();
     let text = build_archive_with(&borrowed(&broken), &f.root, &auth, f.a.id, Utc::now(), &OwnedNotes::unavailable()).await.unwrap();
     assert!(text.contains(&b_task), "control: without both guards the second person's task must appear");
+
+    // Another person's vault read into this person's archive shows up in the decoded bytes.
+    let lent = {
+        let vaults = vault::Vaults::create(&f.vaults).unwrap();
+        let theirs = vault::VaultContext::for_access(&vaults, &AccessContext::new(f.b.id, Uuid::new_v4())).unwrap();
+        theirs.create_dir("notes").unwrap();
+        theirs.write("notes/theirs.md", b"B-SECRET-NOTE").unwrap();
+        moss_host_jobs::export_vault::collect_owned_markdown(&theirs)
+    };
+    let text = build_archive_with(QUERIES, &f.root, &auth, f.a.id, Utc::now(), &lent).await.unwrap();
+    let archive: Value = serde_json::from_str(&text).unwrap();
+    let leaked = archive["sections"]["vault_files"].as_array().unwrap().iter().any(|file| {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap()).unwrap().contains("B-SECRET-NOTE")
+    });
+    assert!(leaked, "control: a lent vault must trip the decoded-content check");
 
     // A secret column added back to a query shows up in the text.
     let leaky: Vec<(&str, String)> = QUERIES
