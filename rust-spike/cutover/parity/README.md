@@ -166,7 +166,7 @@ Host purge rows open the app first, because the app saves each owner's purge sch
 
 Goals memory sync (`job:goals:goals-memory-sync`, no fixture): plants one goal through the route and renames it (creating queues nothing, as the old route did), then expects a memory entry found by the alias `jarvis_goal:<id>` whose summary is the briefing, and the goal stamped with the version it wrote. Archiving the goal must then forget the entry. A last check blocks goal entries in Memory, renames a second goal, and expects the goal to record an error class (`MemoryError`, or `HostError` when the fault never reaches the module) although the failed attempt rolled back. Controls: `skip-enqueue` makes the queue drop the new job (a save that queued nothing), `changed-briefing` expects a different text. Each must fail only this row, with isolation passing. Run it alone with `--only job:goals:goals-memory-sync`, so another row's failure cannot mark the run incomplete.
 
-Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, calendar-cache-evict-event (nothing queues it), meetings.recording-notice (needs the model fixture, routed to part 6r), wellness-medication-reminder (no Rust handler until part 6u).
+Left incomplete, each with its reason in the report: notes.sync (fails on the VM with a note in the folder; needs the model fixture), sync-person-memory, meetings.recording-notice (needs the model fixture, routed to part 6r). calendar-cache-evict-event passes as an equivalent (the Rust delete evicts in the same call) and wellness-medication-reminder passes as declared only, as in the old app; both pass while nothing is queued.
 
 ## Stand-in job batch (part 6s)
 
