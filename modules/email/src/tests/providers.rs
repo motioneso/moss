@@ -124,3 +124,15 @@ fn secret_names_match_by_prefix_and_on_every_occurrence() {
     assert_eq!(sanitize("your password reset link, password: hunter2"), "[redacted]");
     assert_eq!(sanitize("password reset instructions"), "password reset instructions");
 }
+
+#[test]
+fn titles_are_cut_by_utf16_units_like_the_old_slice() {
+    let emoji = format!("urgent {}", "😀".repeat(150));
+    let accents = format!("urgent {}", "é".repeat(300));
+    let rows = json!([recent(&emoji, None, "h1"), recent(&accents, None, "h2")]);
+    let out = api(&host(rows), "collectMonitorSignals", json!({"accountIds":["a1"],"maxSignals":10})).unwrap();
+    let titles: Vec<&str> = out["signals"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+    // 7 units, then 96 whole pairs (192 units), then half a pair that cannot be kept.
+    assert_eq!(titles[0], format!("urgent {}\u{FFFD}", "😀".repeat(96)));
+    assert_eq!(titles[1], format!("urgent {}", "é".repeat(193)));
+}

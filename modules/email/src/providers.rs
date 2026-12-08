@@ -159,8 +159,11 @@ pub fn sanitize(text: &str) -> String {
     lines.join("\n")
 }
 
-fn cut(text: &str, chars: usize) -> String {
-    text.chars().take(chars).collect()
+/// The first `units` UTF-16 units, as `String.prototype.slice(0, units)` takes them. A pair cut
+/// in half becomes U+FFFD, since a Rust string cannot hold half a pair.
+fn cut(text: &str, units: usize) -> String {
+    let kept: Vec<u16> = text.encode_utf16().take(units).collect();
+    String::from_utf16_lossy(&kept)
 }
 
 fn plus_days(time: &str, days: i64) -> Option<String> {

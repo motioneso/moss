@@ -70,17 +70,25 @@ fn slice_units(text: &str, count: usize) -> String {
     String::from_utf16_lossy(&units)
 }
 
+/// JavaScript treats U+FEFF as white space and ends a line at CR, LF, U+2028 and U+2029. The
+/// patterns spell that out because the regex crate does neither.
+const WS: &str = r"[\s\x{FEFF}]";
+const NOT_WS: &str = r"[^\s\x{FEFF}]";
+const NOT_EOL: &str = r"[^\n\r\x{2028}\x{2029}]";
+
 fn patterns() -> &'static [Regex; 3] {
     static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
     PATTERNS.get_or_init(|| {
+        let (ws, non_ws, non_eol) = (WS, NOT_WS, NOT_EOL);
         [
-            Regex::new(
-                r"(?i)https?://\S*[?&](token|access_token|session|auth|api_key|apikey|secret|client_secret|code|refresh_token)\S*",
-            ),
-            Regex::new(r"(?i)\bbearer\s+\S{6,}"),
-            Regex::new(
-                r"(?im)^.*(password|passwd|api[_\s-]?key|secret[_\s-]?key|auth[_\s-]?token|session[_\s-]?token|bearer\s+\S{6,}|private[_\s-]?key|access[_\s-]?token)\s*[:=]\s*\S+.*$",
-            ),
+            Regex::new(&format!(
+                r"(?i)https?://{non_ws}*[?&](token|access_token|session|auth|api_key|apikey|secret|client_secret|code|refresh_token){non_ws}*"
+            )),
+            Regex::new(&format!(r"(?i)(?-u:\b)bearer{ws}+{non_ws}{{6,}}")),
+            // Group 1 keeps the line break the line starts after, so only the line is replaced.
+            Regex::new(&format!(
+                r"(?im)(^|[\r\x{{2028}}\x{{2029}}]){non_eol}*(password|passwd|api[_\s\x{{FEFF}}-]?key|secret[_\s\x{{FEFF}}-]?key|auth[_\s\x{{FEFF}}-]?token|session[_\s\x{{FEFF}}-]?token|bearer{ws}+{non_ws}{{6,}}|private[_\s\x{{FEFF}}-]?key|access[_\s\x{{FEFF}}-]?token){ws}*[:=]{ws}*{non_ws}+{non_eol}*"
+            )),
         ]
         .map(|p| p.expect("the redaction patterns are valid"))
     })
@@ -91,7 +99,7 @@ pub fn sanitize_snippet(text: &str) -> String {
     let [link, bearer, line] = patterns();
     let text = link.replace_all(text, "[link removed]");
     let text = bearer.replace_all(&text, "[redacted]");
-    line.replace_all(&text, "[redacted]").into_owned()
+    line.replace_all(&text, "${1}[redacted]").into_owned()
 }
 
 fn at_location(location: Option<&str>) -> String {
@@ -324,6 +332,14 @@ impl SignalProvider for EmailSignals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_line_is_redacted_where_javascript_ends_lines() {
+        assert_eq!(sanitize_snippet("title\r\npassword: x"), "title\r\n[redacted]");
+        assert_eq!(sanitize_snippet("a\rpassword: x\rb"), "a\r[redacted]\rb");
+        assert_eq!(sanitize_snippet("a\u{2028}api key=1\u{2029}b"), "a\u{2028}[redacted]\u{2029}b");
+        assert_eq!(sanitize_snippet("meeting about passwords"), "meeting about passwords");
+    }
 
     fn input(region: &str, hour12: bool) -> ProviderInput {
         ProviderInput {
