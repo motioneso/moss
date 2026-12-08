@@ -581,6 +581,7 @@ async fn a_lost_follow_up_is_queued_again_by_the_next_wake() {
 }
 
 /// Row security already hides other accounts' rows. This runs on a connection that skips it, so only the code's own owner checks stand in the way.
+/// Every call runs before any assertion, and the owner's own run on the same connection must still succeed.
 #[tokio::test]
 #[ignore = "needs the gate's database"]
 async fn the_owner_checks_hold_without_row_security() {
@@ -588,12 +589,44 @@ async fn the_owner_checks_hold_without_row_security() {
     let (a, b) = (f.user().await, f.user().await);
     f.script(a, vec![Reply::Task("Private task", "todo")]);
     f.script(b, vec![Reply::Task("Other task", "todo")]);
+    f.reader.blocked.lock().unwrap().insert(a);
     let p = plant(&f, a, Plan::default()).await;
     settle().await;
-    assert_eq!(f.jobs.scheduled_read(b, &read_params(&p, 1, None)).await.unwrap(), "inactive");
-    assert_eq!(f.jobs.recover_occurrence(b, p.reminder, p.reserved).await.unwrap(), Recovery::Inactive);
-    assert_eq!(attempt_row(&f, &p).await.0, "ready");
-    assert!(f.bodies(a).await.is_empty() && f.bodies(b).await.is_empty());
-    assert!(f.reader.calls.lock().unwrap().is_empty(), "nothing was read for the wrong account");
+
+    // The wrong account tries the first read and the recovery on a ready occurrence.
+    let wrong_read = f.jobs.scheduled_read(b, &read_params(&p, 1, None)).await;
+    let wrong_recover = f.jobs.recover_occurrence(b, p.reminder, p.reserved).await;
+    let ready = attempt_row(&f, &p).await.0;
+
+    // The owner's run dies holding its lease. The wrong account wakes the watchdog.
+    let jobs = f.jobs.clone();
+    let params = read_params(&p, 1, None);
+    let run = tokio::spawn(async move { jobs.scheduled_read(a, &params).await });
+    wait_running(&f, &p).await;
+    run.abort();
+    f.reader.blocked.lock().unwrap().clear();
+    f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
+    let wake = wake_params(&f, &p).await;
+    let wrong_wake = f.jobs.scheduled_read_bookkeeping(b, &wake).await;
+    let wrong_recover_running = f.jobs.recover_occurrence(b, p.reminder, p.reserved).await;
+    let running = attempt_row(&f, &p).await.0;
+    let wrong_reads = f.reader.calls.lock().unwrap().iter().filter(|c| c.0 == b).count();
+    let wrong_bodies = f.bodies(b).await.len();
+
+    // The owner's own wake and read on this connection still work.
+    let own_wake = f.jobs.scheduled_read_bookkeeping(a, &wake).await;
+    let own_read = f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await;
+    let own_bodies = f.bodies(a).await.len();
     f.clear().await;
+
+    assert_eq!(wrong_read.as_deref().ok(), Some("inactive"), "wrong account read: {wrong_read:?}");
+    assert_eq!(wrong_recover.as_ref().ok(), Some(&Recovery::Inactive), "wrong account recover: {wrong_recover:?}");
+    assert_eq!(ready, "ready");
+    assert_eq!(wrong_wake.as_ref().ok(), Some(&Recovery::Inactive), "wrong account wake: {wrong_wake:?}");
+    assert_eq!(wrong_recover_running.as_ref().ok(), Some(&Recovery::Inactive), "wrong account recover on a running read: {wrong_recover_running:?}");
+    assert_eq!(running, "running");
+    assert_eq!((wrong_reads, wrong_bodies), (0, 0), "nothing was read or posted for the wrong account");
+    assert_eq!(own_wake.as_ref().ok(), Some(&Recovery::RecoveryDispatched), "owner wake: {own_wake:?}");
+    assert_eq!(own_read.as_deref().ok(), Some("success"), "owner read: {own_read:?}");
+    assert_eq!(own_bodies, 1);
 }

@@ -627,6 +627,12 @@ def _reports(ctx, reserved, guarded_as=None):
     return int(ctx['sql'](q, 'jarvis_app_runtime', guarded_as)[0]) if guarded_as else int(ctx['sql'](q)[0])
 
 
+def _posted(ctx, owner, since, title):
+    """Every non-user message the owner got since `since` that is this occurrence's report or one of its failure texts."""
+    return int(ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND role <> 'user' AND created_at >= {_q(since)}"
+                          f" AND (body LIKE {_q('%' + title + '%')} OR body LIKE 'I read the task, but%' OR body LIKE 'This task check was interrupted%')")[0])
+
+
 def job_chat_scheduled_read(client, ctx):
     """A one-time scheduled read. The read job must leave exactly one report in the owner's chat, still one after a
     second job for the same occurrence, and invisible to a second account. Then, with the model out of reach, a new
@@ -638,6 +644,7 @@ def job_chat_scheduled_read(client, ctx):
     owner = _owner_id(ctx)
     other, _ = _second_account(ctx)
     title = 'Proof scheduled read ' + secrets.token_hex(3)
+    since = ctx['sql']("SELECT clock_timestamp()")[0]
     planted = _plant_read(client, ctx, owner, title)
     if not planted:
         return FAIL, 'planting the task returned an error'
@@ -647,15 +654,15 @@ def job_chat_scheduled_read(client, ctx):
     _read_job(ctx, 'chat.scheduled-read', reminder)
     run = _finished(client, 'chat.scheduled-read', before, 150)
     body = ctx['sql'](f"SELECT body FROM app.chat_messages WHERE id = {_q(reserved)}")
-    if run is None or _reports(ctx, reserved) != 1 or not body or title not in body[0]:
-        return FAIL, f'the owner holds {_reports(ctx, reserved)} reports for the occurrence (wanted 1 naming the task); body: {body[:1]}'
+    if run is None or _posted(ctx, owner, since, title) != 1 or not body or title not in body[0]:
+        return FAIL, f'the owner holds {_posted(ctx, owner, since, title)} messages for the occurrence (wanted 1 naming the task); body: {body[:1]}'
     # A second job for the same occurrence must add nothing.
     before = {r['id'] for r in job_runs(client, 'chat.scheduled-read')}
     _read_job(ctx, 'chat.scheduled-read', reminder)
     _finished(client, 'chat.scheduled-read', before, 150)
     theirs = _reports(ctx, reserved, other) if ctx.get('negative') != 'read-unguarded' else _reports(ctx, reserved)
-    if _reports(ctx, reserved) != 1 or theirs != 0:
-        return FAIL, f'after a second job the owner holds {_reports(ctx, reserved)} reports and the other account sees {theirs}; wanted 1 and 0'
+    if _posted(ctx, owner, since, title) != 1 or theirs != 0:
+        return FAIL, f'after a second job the owner holds {_posted(ctx, owner, since, title)} messages and the other account sees {theirs}; wanted 1 and 0'
     # The model out of reach: the provider points at a closed port, as a stopped fixture does.
     ctx['sql']("UPDATE app.ai_provider_configs SET base_url = 'http://127.0.0.1:1/' WHERE display_name = 'Proof model' RETURNING 1")
     try:
@@ -674,8 +681,14 @@ def job_chat_scheduled_read(client, ctx):
 def job_chat_scheduled_read_bookkeeping(client, ctx):
     """A read left running with its lease run out. The watchdog wake must hand it to one recovery run, which must
     finish it with exactly one report. Waking the watchdog again must add nothing."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    _plant_model_route(ctx, fx)
     owner = _owner_id(ctx)
-    planted = _plant_read(client, ctx, owner, 'Proof stuck read ' + secrets.token_hex(3))
+    title = 'Proof stuck read ' + secrets.token_hex(3)
+    since = ctx['sql']("SELECT clock_timestamp()")[0]
+    planted = _plant_read(client, ctx, owner, title)
     if not planted:
         return FAIL, 'planting the task returned an error'
     reminder, reserved, _task = planted
@@ -692,9 +705,11 @@ def job_chat_scheduled_read_bookkeeping(client, ctx):
         if ran is None:
             return FAIL, 'a watchdog wake never ended'
         time.sleep(4)
-    count = _reports(ctx, reserved)
+    count = _posted(ctx, owner, since, title)
+    body = ctx['sql'](f"SELECT body FROM app.chat_messages WHERE id = {_q(reserved)}")
     state = ctx['sql'](f"SELECT attempt_state || ',' || attempt_count FROM app.chat_scheduled_reads WHERE reminder_id = {_q(reminder)}")
-    return judge_run(ran, count == 1 and state == ['terminal,2'], f'the occurrence holds {count} reports and ends as {state}; wanted 1 and terminal,2')
+    return judge_run(ran, count == 1 and state == ['terminal,2'] and bool(body) and title in body[0],
+                     f'the occurrence holds {count} messages (body {body[:1]}) and ends as {state}; wanted 1 naming the task and terminal,2')
 
 
 def job_notes_sync(client, ctx):

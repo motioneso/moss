@@ -705,7 +705,7 @@
       "trigger": "event: a scheduled read attempt outlives its lease",
       "plant": "one scheduled read left running with its lease run out",
       "result": "one recovery run finishes the occurrence with exactly one report, and a second wake adds nothing",
-      "fixture": "none",
+      "fixture": "model",
       "buildPart": null,
       "e8": null,
       "note": "A watchdog. The proof queues the wake directly with the key the row records. The interruption text for an exhausted recovery is proved by the host tests."
