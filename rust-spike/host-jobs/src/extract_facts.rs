@@ -18,6 +18,28 @@ use crate::HostJobs;
 
 pub const EXTRACT_FACTS: &str = "chat.extract-facts";
 
+/// The payload and key for one saved turn's extraction run. Ids only. The key comes from the
+/// reply's id, so one reply queues at most one run.
+pub fn extract_facts_job(actor: Uuid, thread: Uuid, user_message: Uuid, assistant_message: Uuid) -> (Value, Uuid) {
+    let params = json!({ "threadId": thread, "userMessageId": user_message, "assistantMessageId": assistant_message });
+    (crate::payload_with(actor, EXTRACT_FACTS, params), Uuid::new_v5(&assistant_message, b"extract-facts"))
+}
+
+/// Queues one extraction run for a saved turn.
+pub async fn enqueue_extract_facts(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    thread: Uuid,
+    user_message: Uuid,
+    assistant_message: Uuid,
+) -> Result<(), Error> {
+    let (payload, key) = extract_facts_job(actor, thread, user_message, assistant_message);
+    queue
+        .enqueue(moss_platform_contracts::Actor::from_authenticated_session(actor, Uuid::new_v4()), EXTRACT_FACTS, payload, key, Utc::now())
+        .await
+        .map(|_| ())
+}
+
 const MAX_OUTPUT_TOKENS: u32 = 512;
 const MAX_CANDIDATES_PER_TURN: usize = 8;
 const SENSITIVE: &str = moss_chat_store::SENSITIVE;
