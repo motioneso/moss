@@ -184,6 +184,32 @@ impl Queue {
         tx.commit().await.map_err(database)?;
         Ok(())
     }
+    /// Like `schedule`, but a repeat with the same cron and timezone keeps the saved next run, so
+    /// reopening the app never pushes a pending run further out.
+    pub async fn ensure_schedule(
+        &self,
+        actor: Actor,
+        id: Uuid,
+        name: &str,
+        payload: Value,
+        expression: &str,
+        timezone: &str,
+        after: DateTime<Utc>,
+    ) -> Result<(), Error> {
+        let spec = self.spec(name)?;
+        let metadata = spec.parse_payload(payload)?;
+        if metadata.actor_user_id() != actor.user_id() {
+            return Err(Error::InvalidPayload);
+        }
+        let at = next_occurrence(expression, timezone, after)?;
+        let payload = serde_json::to_value(metadata).map_err(|_| Error::InvalidPayload)?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await.map_err(database)?;
+        scope(&tx, actor).await?;
+        tx.execute("INSERT INTO moss_queue.schedules(id,actor_user_id,queue,payload,cron,timezone,next_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET queue=excluded.queue,payload=excluded.payload,cron=excluded.cron,timezone=excluded.timezone,next_at=CASE WHEN moss_queue.schedules.cron=excluded.cron AND moss_queue.schedules.timezone=excluded.timezone AND moss_queue.schedules.disabled_reason IS NULL THEN moss_queue.schedules.next_at ELSE excluded.next_at END,disabled_reason=NULL",&[&id,&actor.user_id(),&name,&payload,&expression,&timezone,&at]).await.map_err(database)?;
+        tx.commit().await.map_err(database)?;
+        Ok(())
+    }
     pub async fn unschedule(&self, actor: Actor, id: Uuid) -> Result<bool, Error> {
         if self.role != Role::Producer {
             return Err(Error::Unavailable);

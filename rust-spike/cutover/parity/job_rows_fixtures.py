@@ -1,0 +1,630 @@
+"""Job rows that need a local stand-in for an outside service (part 6p).
+
+recording-import   a speech server on the host. The row uploads a phone ring recording through the real
+                   upload route, and the meeting transcript must hold the speech server's own answer.
+news-refresh       an https feed on the host. The server reaches it through the proof-only `fixture-web`
+news-revalidate    build seam. The overview must list the feed's stories, and a source marked unavailable
+                   must read healthy again after the daily check.
+capture-maintenance a capture grant past its end time, planted in the database. No product route starts a
+                   capture on the packaged server, so the plant stands in for the Mac that would.
+
+`ctx['fx']` is the host fixture description (None when the run has no fixtures). `ctx['negative']` names a
+control that stops a stand-in or changes the plant, so the row it targets must fail.
+"""
+import hashlib
+import json
+import secrets
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+import parity_core as core
+from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
+from job_rows import advance_schedule, _owner_id
+
+HOME = Path.home()
+# Modules the fixture rows need installed first (they ship in the package but are not installed by default).
+FIXTURE_MODULES = {'meetings', 'news'}
+FEED_URL = 'https://feeds.proof.test/rss.xml'
+
+
+def _fx(ctx):
+    fx = ctx.get('fx')
+    return fx, (None if fx else 'no local fixtures were set up for this run (pass --fixtures)')
+
+
+def _stop(ctx, name):
+    """Stops one host stand-in through the control tunnel."""
+    port = ctx['fx']['controlPort']
+    urllib.request.urlopen(f'http://127.0.0.1:{port}/stop-{name}', timeout=10).read()
+
+
+def _q(text):
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+# ---- recording-import -------------------------------------------------------------------------------
+
+def _wav(ms):
+    body = ms * 32
+    head = (b'RIFF' + (36 + body).to_bytes(4, 'little') + b'WAVEfmt ' + (16).to_bytes(4, 'little')
+            + (1).to_bytes(2, 'little') + (1).to_bytes(2, 'little') + (16000).to_bytes(4, 'little')
+            + (32000).to_bytes(4, 'little') + (2).to_bytes(2, 'little') + (16).to_bytes(2, 'little')
+            + b'data' + body.to_bytes(4, 'little'))
+    return head + bytes(body)
+
+
+def _sidecar(start, ms):
+    return (f'{{"record":["{start}","start"]}},{{"btn":["{start + 1}","1"]}},{{"record":["{start + ms // 1000}","end"]}},'
+            f'{{"duration":["{start + ms // 1000}","{ms}"]}}').encode()
+
+
+def _plant_speech_route(ctx, fx):
+    """The packaged install has no route that sets an AI provider. The provider, its sealed key and one
+    speech model are written by the database admin, with the key sealed the way the server seals it."""
+    ai_key = (HOME / '.moss-proof-ai-key').read_text().strip()
+    sealed = subprocess.run([str(HOME / 'p/seal-ai-credential')], input='proof-speech-key', text=True, capture_output=True,
+                            env={'JARVIS_AI_SECRET_KEY': ai_key}, check=True).stdout.strip()
+    owner, provider, model = _owner_id(ctx), core_uuid(), core_uuid()
+    ctx['sql']("DELETE FROM app.ai_configured_models WHERE display_name = 'Proof speech' RETURNING 1")
+    ctx['sql']("DELETE FROM app.ai_provider_configs WHERE display_name = 'Proof speech' RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential,purpose)"
+               f" VALUES({_q(provider)},{_q(owner)},'openai-compatible','Proof speech',{_q('http://127.0.0.1:%d' % fx['speechPort'])},{_q(sealed)}::jsonb,'voice') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities)"
+               f" VALUES({_q(model)},{_q(provider)},{_q(owner)},'proof-speech','Proof speech',ARRAY['transcription']) RETURNING 1")
+
+
+def core_uuid():
+    import uuid
+    return str(uuid.uuid4())
+
+
+def _device(client):
+    """Pairs an Android phone through the product's own pairing routes (create, approve as the owner, redeem)."""
+    import base64
+    verifier = core_uuid()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+    s, attempt = client.call('POST', '/api/companion/pair', {'deviceName': 'Proof ring phone', 'platform': 'android', 'appVersion': '1',
+                                                             'osVersion': '14', 'verifierHash': challenge})
+    assert s == 200, f'pairing attempt returned HTTP {s}: {json.dumps(attempt)[:160]}'
+    code = attempt['approvalPath'].split('code=')[1]
+    s, _ = client.call('POST', '/api/companion/pair/decide', {'code': code, 'decision': 'approve'})
+    assert s == 200, f'approving the phone returned HTTP {s}'
+    s, issued = client.call('POST', '/api/companion/pair/redeem', {'attemptId': attempt['attemptId'], 'verifier': verifier})
+    assert s == 200 and issued.get('status') == 'issued', f'redeeming the phone returned HTTP {s}'
+    return issued['device']['id']
+
+
+def job_recording_import(client, ctx):
+    """Runs once per run. The capture row calls it too, to get a queued Meetings job to copy the envelope from."""
+    if 'import_result' not in ctx:
+        ctx['import_result'] = _recording_import(client, ctx)
+    return ctx['import_result']
+
+
+def _recording_import(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'meetings:meetings.recording-import'
+    _plant_speech_route(ctx, fx)
+    device = _device(client)
+    if ctx.get('negative') == 'stop-speech':
+        _stop(ctx, 'speech')
+    # 25 s of audio is two transcription windows of at most 20 s.
+    ms, files = 25_000, {}
+    files['packets'], files['sidecar'], files['wav'] = bytes([0, 3, 1, 2, 3, 1, 2, 4, 5]), _sidecar(1_700_000_000, ms), _wav(ms)
+    recording = f'{1_700_000_000:010d}_ring-' + secrets.token_hex(4)
+    info = {k: {'byteLength': len(v), 'sha256': hashlib.sha256(v).hexdigest()} for k, v in files.items()}
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, made = client.call('POST', '/api/m/meetings/recording-uploads',
+                          {'version': 3, 'sourceDeviceId': device, 'recordingId': recording, 'destination': {'intent': 'meeting'}, **info})
+    if s != 201:
+        return FAIL, f'reserving the upload returned HTTP {s}: {json.dumps(made)[:160]}'
+    upload, chunk = made['id'], int(made.get('chunkBytes') or 1_000_000)
+    for name, data in files.items():
+        for i in range(0, max(len(data), 1), chunk):
+            s, out = client.call_raw('PUT', f'/api/m/meetings/recording-uploads/{upload}/{name}/{i // chunk}', data[i:i + chunk])
+            if s != 200:
+                return FAIL, f'sending {name} part {i // chunk} returned HTTP {s}: {json.dumps(out)[:160]}'
+    s, done = client.call('POST', f'/api/m/meetings/recording-uploads/{upload}/finalize')
+    if s != 200 or not (done or {}).get('ready'):
+        return FAIL, f'finalize returned HTTP {s}: {json.dumps(done)[:160]}'
+    run = wait_job(client, kind, before, deadline=240)
+    end, state, meeting = time.monotonic() + 60, {}, None
+    while time.monotonic() < end:
+        s, state = client.call('GET', f'/api/m/meetings/recording-imports/{upload}')
+        if s == 200 and state.get('state') in ('complete', 'failed'):
+            break
+        time.sleep(2)
+    meeting = state.get('meetingId') if isinstance(state, dict) else None
+    text = ''
+    if meeting:
+        s, text = client.call('GET', f'/api/m/meetings/records/{meeting}/transcript?maxSegments=50&maxCharacters=20000')
+        text = json.dumps(text)
+    return judge_run(run, fx['speechMarker'] in text, f'import state {state.get("state") if isinstance(state, dict) else state}, transcript lacks the speech server answer')
+
+
+# ---- news -------------------------------------------------------------------------------------------
+
+def _news_source(client, ctx):
+    """Saves the local feed as a news source once per run. Returns (error, nothing)."""
+    if ctx.get('news'):
+        return ctx['news'], None
+    owner = _owner_id(ctx)
+    # No model is set up, so a new site gets its policy verdict from a remembered one.
+    ctx['sql'](f"INSERT INTO app.news_policy_verdicts(owner_user_id,canonical_domain,fingerprint,verdict,expires_at)"
+               f" VALUES({_q(owner)},'feeds.proof.test','host-ai-v1','approved',now()+interval '1 hour')"
+               f" ON CONFLICT (owner_user_id, canonical_domain) DO UPDATE SET fingerprint = 'host-ai-v1', verdict = 'approved', expires_at = now()+interval '1 hour' RETURNING 1")
+    # A rerun on the same instance starts from no saved copy of the feed.
+    ctx['sql']("DELETE FROM app.news_custom_sources WHERE canonical_domain = 'feeds.proof.test' RETURNING 1")
+    ctx['sql'](f"DELETE FROM app.news_compilation_snapshots WHERE owner_user_id = {_q(owner)} RETURNING 1")
+    s, shown = client.call('POST', '/api/m/news/sources/preview', {'input': FEED_URL})
+    if s != 200 or shown.get('status') != 'ok':
+        return None, f'previewing the local feed returned HTTP {s} {json.dumps(shown)[:160]}'
+    if ctx.get('negative') == 'stop-feed':
+        _stop(ctx, 'feed')
+    s, saved = client.call('POST', '/api/m/news/sources', {'confirmationId': shown['confirmationId']})
+    if s != 201:
+        return None, f'saving the local feed returned HTTP {s} {json.dumps(saved)[:160]}'
+    ctx['news'] = saved['source']['id']
+    return ctx['news'], None
+
+
+def job_news_refresh(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'news:news-refresh'
+    before = {r['id'] for r in job_runs(client, kind)}
+    source, err = _news_source(client, ctx)
+    if err:
+        return FAIL, err
+    run = wait_job(client, kind, before, deadline=240)
+    end, seen = time.monotonic() + (45 if ctx.get('negative') == 'stop-feed' else 120), False
+    while time.monotonic() < end and not seen:
+        s, page = client.call('GET', '/api/m/news/overview')
+        seen = s == 200 and fx['feedMarker'] in json.dumps(page)
+        if not seen:
+            time.sleep(3)
+    return judge_run(run, seen, 'the overview lists no story from the local feed')
+
+
+def job_news_revalidate(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'news:news-revalidate'
+    source, err = _news_source(client, ctx)
+    if err:
+        return FAIL, err
+    pick = f"id = {_q(source)}"
+    ctx['sql'](f"UPDATE app.news_custom_sources SET health_status = 'temporarily_unavailable' WHERE {pick} RETURNING 1")
+    before = {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before, deadline=240)
+    got = ctx['sql'](f"SELECT health_status FROM app.news_custom_sources WHERE {pick}")
+    return judge_run(run, got == ['healthy'], f'the source reads {got}, wanted healthy')
+
+
+# ---- capture-maintenance ----------------------------------------------------------------------------
+
+def job_capture_maintenance(client, ctx):
+    """A grant whose end time has passed, with the job queued for it. The check must revoke it."""
+    kind = 'meetings:meetings.capture-maintenance'
+    s, made = client.call('POST', '/api/m/meetings/records', {'requestKey': core_uuid(), 'title': 'capture proof ' + secrets.token_hex(3)})
+    if s not in (200, 201):
+        return FAIL, f'making the meeting returned HTTP {s}: {json.dumps(made)[:160]}'
+    meeting = (made.get('record') or made.get('meeting') or made)['id']
+    owner, grant, device = _owner_id(ctx), core_uuid(), core_uuid()
+    live = ctx.get('negative') == 'live-grant'
+    ends = "now() + interval '1 hour'" if live else "now() - interval '1 minute'"
+    state = json.dumps({'maintenanceSequence': 0, 'automaticRecoveryCount': 0, 'gaps': [], 'gapLimitReached': False,
+                        'generation': 0, 'desired': 'idle', 'originAt': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - 600)),
+                        'epochs': [], 'stopCutoffMs': None})
+    claim = "now() + interval '1 hour'" if live else 'NULL'
+    ctx['sql'](f"INSERT INTO app.meeting_capture_grants(id,meeting_id,owner_user_id,device_id,device_name,verifier_hash,status,expires_at,claim_expires_at,state_json,capability_revision)"
+               f" VALUES({_q(grant)},{_q(meeting)},{_q(owner)},{_q(device)},'Proof Mac',{_q(secrets.token_hex(32))},'approved',{ends},{claim},{_q(state)},1) RETURNING 1")
+    before = {r['id'] for r in job_runs(client, kind)}
+    ctx['sql'](_enqueue(client, ctx, 'meetings', 'meetings.capture-maintenance', {'grant-id': grant, 'sequence': 0}) + ' RETURNING 1')
+    run = wait_job(client, kind, before, deadline=120)
+    got = ctx['sql'](f"SELECT status || '/' || coalesce((state_json::jsonb)->>'revocationReason','') FROM app.meeting_capture_grants WHERE id = {_q(grant)}")
+    return judge_run(run, got == ['revoked/expired'], f'the grant reads {got}, wanted revoked/expired')
+
+
+def _enqueue(client, ctx, module, kind, params):
+    """An INSERT for one module queue job. Its envelope (module hash, retry columns) is copied from a job the
+    server queued itself, because the server refuses a job stamped with another version of the module."""
+    import hashlib as h
+    key = 'm-' + h.sha256(module.encode()).hexdigest()[:32]
+    like = _q(key + '.%')
+    if not ctx['sql'](f"SELECT 1 FROM moss_queue.jobs WHERE queue LIKE {like} LIMIT 1"):
+        job_recording_import(client, ctx)
+    queue = f'{key}.{kind}'
+    payload = (f"jsonb_set(payload, '{{params}}', {_q(json.dumps(params))}::jsonb) || jsonb_build_object('jobKind', {_q(queue)}::text)")
+    return (f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
+            f" retry_delay_seconds, retry_backoff, lease_seconds) SELECT gen_random_uuid(), actor_user_id, {_q(queue)}, gen_random_uuid(),"
+            f" {payload}, 'pending', now(), 0, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds"
+            f" FROM moss_queue.jobs WHERE queue LIKE {like} ORDER BY run_at DESC LIMIT 1")
+
+
+# ---- model jobs (part 6r-a) -------------------------------------------------------------------------
+
+HOST_MANIFEST = 'sha256:' + hashlib.sha256(b'moss-host-jobs').hexdigest()
+
+
+def _plant_model_route(ctx, fx):
+    """The packaged install has no route that sets an assistant model, so the provider (key sealed the way the
+    server seals it) and one model are written by the database admin. The server then picks it through the
+    capability router, as it would for a real provider."""
+    ai_key = (HOME / '.moss-proof-ai-key').read_text().strip()
+    sealed = subprocess.run([str(HOME / 'p/seal-ai-credential')], input='proof-model-key', text=True, capture_output=True,
+                            env={'JARVIS_AI_SECRET_KEY': ai_key}, check=True).stdout.strip()
+    owner, provider, model = _owner_id(ctx), core_uuid(), core_uuid()
+    ctx['sql']("DELETE FROM app.ai_configured_models WHERE display_name = 'Proof model' RETURNING 1")
+    ctx['sql']("DELETE FROM app.ai_provider_configs WHERE display_name = 'Proof model' RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential,purpose)"
+               f" VALUES({_q(provider)},{_q(owner)},'openai-compatible','Proof model',{_q('http://127.0.0.1:%d/' % fx['modelPort'])},{_q(sealed)}::jsonb,'assistant') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities)"
+               f" VALUES({_q(model)},{_q(provider)},{_q(owner)},'proof-model','Proof model',ARRAY['chat','summarization','json']) RETURNING 1")
+
+
+def _set_embedding_endpoint(client, fx):
+    """Points embeddings at the model fixture through the product's own settings route."""
+    s, out = client.call('PUT', '/api/m/memory/embedding',
+                         {'url': 'http://127.0.0.1:%d/v1/embeddings' % fx['modelPort'], 'model': 'proof-embedding',
+                          'apiKey': 'proof-embedding-key', 'confirmOffDevice': True})
+    return None if s == 200 else f'saving the embedding endpoint returned HTTP {s}: {json.dumps(out)[:160]}'
+
+
+def _plant_chat(ctx, turns):
+    """One conversation with stored turns. Nothing on the packaged server saves a chat turn yet, so the
+    database admin writes them. Returns (thread id, [message ids])."""
+    owner, thread = _owner_id(ctx), core_uuid()
+    ctx['sql'](f"INSERT INTO app.chat_threads(id,owner_user_id,title) VALUES({_q(thread)},{_q(owner)},'job proof') RETURNING 1")
+    ids = []
+    for i, (role, body) in enumerate(turns):
+        mid = core_uuid()
+        ids.append(mid)
+        ctx['sql'](f"INSERT INTO app.chat_messages(id,thread_id,owner_user_id,role,status,body,created_at)"
+                   f" VALUES({_q(mid)},{_q(thread)},{_q(owner)},{_q(role)},'stored',{_q(body)},now() - interval '{60 - i} seconds') RETURNING 1")
+    return thread, ids
+
+
+def _start_host_job(ctx, queue, params):
+    """Queues one host job directly. The envelope is the one the server's own queue writes for a host kind."""
+    owner = _owner_id(ctx)
+    payload = {'actorUserId': owner, 'moduleId': queue.split('.')[0], 'jobKind': queue, 'manifestHash': HOST_MANIFEST}
+    if params:
+        payload['params'] = params
+    ctx['sql'](f"INSERT INTO moss_queue.jobs (id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit,"
+               f" retry_delay_seconds, retry_backoff, lease_seconds) VALUES (gen_random_uuid(), {_q(owner)}, {_q(queue)}, gen_random_uuid(),"
+               f" {_q(json.dumps(payload))}::jsonb, 'pending', now(), 0, 0, 30, true, 120) RETURNING 1")
+
+
+def _finished(client, kind, before, deadline):
+    """The run this row started once it ends, or None when none ends in time (a model that is gone keeps a job retrying)."""
+    try:
+        return wait_job(client, kind, before, deadline=deadline)
+    except AssertionError:
+        return None
+
+
+def _stop_model_if_asked(ctx):
+    if ctx.get('negative') == 'stop-model':
+        _stop(ctx, 'model')
+
+
+def job_chat_summarize(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'chat.summarize-conversation'
+    _plant_model_route(ctx, fx)
+    thread, ids = _plant_chat(ctx, [('user', 'We should plan the garden. I prefer tomatoes.'), ('assistant', 'Noted, tomatoes first.'),
+                                     ('user', 'Also remember the shed needs a new door.'), ('assistant', 'I will remember the shed door.')])
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _start_host_job(ctx, 'chat.summarize-conversation', {'threadId': thread, 'expectedRevision': 0,
+                                                          'expectedCoveredThroughMessageId': '00000000-0000-4000-8000-000000000000',
+                                                          'throughMessageId': ids[-1]})
+    run = _finished(client, kind, before, 150)
+    got = ctx['sql'](f"SELECT coalesce(conversation_summary,'') || '/' || summary_revision || '/' || coalesce(summary_covered_through_message_id::text,'')"
+                     f" FROM app.chat_threads WHERE id = {_q(thread)}")
+    ok = got == [f'fixture summary/1/{ids[-1]}']
+    if run is None:
+        return FAIL, f'no run ended; the thread reads {got}'
+    return judge_run(run, ok, f'the thread reads {got}, wanted the fixture summary at revision 1 covering the last turn')
+
+
+def job_chat_embed_turn(client, ctx):
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'chat.embed-turn'
+    err = _set_embedding_endpoint(client, fx)
+    if err:
+        return FAIL, err
+    thread, _ = _plant_chat(ctx, [('user', 'Which tomatoes grow best in shade?'), ('assistant', 'Cherry tomatoes cope with part shade.')])
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _start_host_job(ctx, 'chat.embed-turn', {'threadId': thread})
+    run = _finished(client, kind, before, 150)
+    rows = ctx['sql'](f"SELECT count(*) || '/' || max(embed_model_name) FROM app.memory_chunks WHERE source_kind = 'chat' AND source_path = {_q(thread)}")
+    ok = rows == ['1/proof-embedding']
+    if run is None:
+        return FAIL, f'no run ended; chunks read {rows}'
+    if run['state'] == 'completed' and ok:
+        # A repeat on unchanged text must leave the one row alone.
+        again = {r['id'] for r in job_runs(client, kind)}
+        _start_host_job(ctx, 'chat.embed-turn', {'threadId': thread})
+        _finished(client, kind, again, 90)
+        rows = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'chat' AND source_path = {_q(thread)}")
+        ok = rows == ['1']
+    return judge_run(run, ok, f'chunks for the turn read {rows}, wanted one row from the proof embedding model')
+
+
+def job_chat_extract_facts(client, ctx):
+    """One saved turn that states a preference. The job must file the candidate and promote it to a fact for the
+    account. The fact is read back through the app's row-level-secured role, once as the owner and once as a
+    second account, which must see nothing."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'chat.extract-facts'
+    _plant_model_route(ctx, fx)
+    thread, ids = _plant_chat(ctx, [('user', 'Please remember that I prefer oat milk in my coffee.'), ('assistant', 'Noted, oat milk in your coffee.')])
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    _start_host_job(ctx, 'chat.extract-facts', {'threadId': thread, 'userMessageId': ids[0], 'assistantMessageId': ids[1]})
+    run = _finished(client, kind, before, 150)
+    owner = _owner_id(ctx)
+    other = core_uuid()
+    facts = ("SELECT f.predicate || '/' || f.object_text || '/' || f.status FROM app.memory_facts f"
+             f" JOIN app.memory_fact_sources s ON s.fact_id = f.id JOIN app.memory_episodes e ON e.id = s.episode_id WHERE e.source_ref = {_q(thread)}")
+    mine = ctx['sql'](facts, 'jarvis_app_runtime', owner)
+    # The control reads the second account's view without the row guard, so the owner's fact shows through.
+    theirs = ctx['sql'](facts) if ctx.get('negative') == 'facts-unguarded' else ctx['sql'](facts, 'jarvis_app_runtime', other)
+    episodes = ctx['sql'](f"SELECT count(*) FROM app.memory_episodes WHERE source_ref = {_q(thread)}")
+    ok = mine == ['prefers/oat milk in coffee/active'] and theirs == []
+    if run is None:
+        return FAIL, f'no run ended; the account holds {mine} (episodes {episodes})'
+    return judge_run(run, ok, f'the account holds {mine}, a second account sees {theirs}; wanted one active preference only for the owner')
+
+
+def job_integrations_classifier_prepare(client, ctx):
+    """One connection with one tool. Switching its classifier on through the app queues a sort, and the finished sort
+    queues the preparation. The model's setup notes must land on the connection, and a second account must not see them."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'integrations.classifier-prepare'
+    _plant_model_route(ctx, fx)
+    owner, other, conn = _owner_id(ctx), core_uuid(), core_uuid()
+    tool = {'name': 'turn_on', 'description': 'Turn a light on', 'group': 'lights', 'readOnly': False,
+            'inputSchema': {'type': 'object', 'properties': {'light': {'type': 'string'}}, 'required': ['light']}}
+    ctx['sql'](f"INSERT INTO app.integration_connections(id,owner_user_id,name,kind,url,discovered_tools,enabled_tools)"
+               f" VALUES({_q(conn)},{_q(owner)},'Proof lights','mcp','http://127.0.0.1:9/',{_q(json.dumps([tool]))}::jsonb,ARRAY['turn_on']) RETURNING 1")
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, out = client.call('PATCH', f'/api/integrations/{conn}', {'classifierEnabled': True})
+    if s != 200:
+        return FAIL, f'switching the classifier on returned HTTP {s}: {json.dumps(out)[:120]}'
+    run = _finished(client, kind, before, 150)
+    read = f"SELECT classifier_preparation->'entries'->'turn_on'->>'description' FROM app.integration_connections WHERE id = {_q(conn)}"
+    mine = ctx['sql'](read, 'jarvis_app_runtime', owner)
+    theirs = ctx['sql'](read, 'jarvis_app_runtime', other)
+    ok = mine == ['Turn one light on.'] and theirs == []
+    if run is None:
+        return FAIL, f'no preparation run ended; the connection holds {mine}'
+    return judge_run(run, ok, f'the connection holds {mine}, a second account sees {theirs}; wanted the setup notes only for the owner')
+
+
+# ---- heartbeat check-ins (part 6u08 and 6u10) --------------------------------------------------------
+
+def _second_account(ctx):
+    """A second account made by copying the first one's row with a new id and address, plus a due task of its own
+    whose title the owner's check-in must never carry. Returns (account id, task title)."""
+    owner, other, tid = _owner_id(ctx), core_uuid(), core_uuid()
+    title = 'OTHER-ACCOUNT-ONLY ' + secrets.token_hex(3)
+    ctx['sql'](f"INSERT INTO app.users SELECT (jsonb_populate_record(NULL::app.users, to_jsonb(u) || jsonb_build_object('id', {_q(other)}::text,"
+               f" 'email', {_q('second-' + other[:8] + '@proof.test')}))).* FROM app.users u WHERE u.id = {_q(owner)} RETURNING 1")
+    lid = core_uuid()
+    ctx['sql'](f"INSERT INTO app.task_lists(id, owner_user_id, name) VALUES({_q(lid)}, {_q(other)}, 'Personal') RETURNING 1")
+    ctx['sql'](f"INSERT INTO app.tasks(id, owner_user_id, list_id, title, due_at) VALUES({_q(tid)}, {_q(other)}, {_q(lid)}, {_q(title)}, now() + interval '2 hours') RETURNING 1")
+    return other, title
+
+
+def _beat(client, ctx, owner):
+    """Makes the owner due, queues one beat for the revision the settings hold, and returns its finished run."""
+    ctx['sql'](f"UPDATE app.heartbeat_settings SET next_due_at = now() - interval '1 minute' WHERE owner_user_id = {_q(owner)} RETURNING 1")
+    rev = ctx['sql'](f"SELECT revision FROM app.heartbeat_settings WHERE owner_user_id = {_q(owner)}")
+    before = {r['id'] for r in job_runs(client, 'chat.heartbeat-beat')}
+    _start_host_job(ctx, 'chat.heartbeat-beat', {'resourceId': core_uuid(), 'version': int(rev[0]) if rev else 0})
+    return _finished(client, 'chat.heartbeat-beat', before, 150)
+
+
+def _check_ins(ctx, owner, actor=None, guarded=True):
+    """How many check-in messages the account sees, and how many of those name `mark`."""
+    q = (f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)}"
+         f" AND model_metadata->'origin'->>'kind' = 'heartbeat'")
+    return int(ctx['sql'](q, 'jarvis_app_runtime', actor or owner)[0]) if guarded else int(ctx['sql'](q)[0])
+
+
+def job_chat_heartbeat_beat(client, ctx):
+    """One due task. The beat must publish one check-in in the owner's chat and queue one notification. A second
+    account's due task must not appear in it, and the second account must not see the check-in. Then a used-up
+    allowance and a muted topic must each add nothing."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    _plant_model_route(ctx, fx)
+    owner = _owner_id(ctx)
+    other, other_title = _second_account(ctx)
+    title = 'Proof dentist ' + secrets.token_hex(3)
+    due = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3 * 3600))
+    s, made = client.call('POST', '/api/m/tasks/tasks', {'title': title, 'dueAt': due})
+    if s not in (200, 201):
+        return FAIL, f'planting the due task returned HTTP {s}: {json.dumps(made)[:120]}'
+    _stop_model_if_asked(ctx)
+    run = _beat(client, ctx, owner)
+    mine = _check_ins(ctx, owner)
+    carries = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND model_metadata->'origin'->>'kind' = 'heartbeat'"
+                         f" AND body LIKE {_q('%' + title + '%')}")[0]
+    leaked = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND body LIKE {_q('%' + other_title + '%')}")[0]
+    notes = ctx['sql'](f"SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = {_q(owner)} AND queue = 'chat.heartbeat-notify'")[0]
+    # The control reads the second account's view without the row guard, so the owner's check-in shows through.
+    theirs = _check_ins(ctx, owner, other, guarded=ctx.get('negative') != 'heartbeat-unguarded')
+    if run is None:
+        return FAIL, f'no beat run ended; the owner holds {mine} check-ins'
+    if not (mine == 1 and carries == '1' and leaked == '0' and notes == '1' and theirs == 0):
+        occ = ctx['sql'](f"SELECT string_agg(outcome || ':' || item_count, ',') FROM app.heartbeat_occurrences WHERE owner_user_id = {_q(owner)}")
+        return FAIL, (f'owner holds {mine} check-ins ({carries} naming the task), {notes} notification jobs, the other account\'s task '
+                      f'appeared {leaked} times and the other account sees {theirs}; wanted 1, 1, 1, 0 and 0. '
+                      f'Beat run: {json.dumps(run)[:300]}. Occurrences: {occ}. '
+                      f'Settings: {ctx["sql"](f"SELECT sources::text || enabled::text FROM app.heartbeat_settings WHERE owner_user_id = {_q(owner)}")}. '
+                      f'Task: {ctx["sql"](f"SELECT status || due_at::text FROM app.tasks WHERE title = {_q(title)}")}. '
+                      f'Checkpoints: {ctx["sql"](f"SELECT string_agg(source, chr(44)) FROM app.heartbeat_source_checkpoints WHERE owner_user_id = {_q(owner)}")}')
+    # A muted topic: a new due task carrying the muted word must add nothing.
+    ctx['sql'](f"INSERT INTO app.heartbeat_mutes(id, owner_user_id, scope, topic, label) VALUES({_q(core_uuid())}, {_q(owner)}, 'topic', 'quietword', 'quietword') RETURNING 1")
+    s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'quietword errand ' + secrets.token_hex(3), 'dueAt': due})
+    run = _beat(client, ctx, owner)
+    held = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND body LIKE '%quietword%'")[0]
+    if run is None or _check_ins(ctx, owner) != 1 or held != '0':
+        return FAIL, f'a muted topic still left {_check_ins(ctx, owner)} check-ins, {held} naming it (wanted 1 and 0)'
+    # A used-up allowance: the owner has spent every send for the days around today.
+    ctx['sql']("INSERT INTO app.heartbeat_allowance_charges(owner_user_id, local_date, occurrence_id, attempt)"
+               f" SELECT {_q(owner)}, current_date + d, gen_random_uuid(), a FROM generate_series(-1, 1) d, generate_series(1, 12) a RETURNING 1")
+    s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'Allowance probe ' + secrets.token_hex(3), 'dueAt': due})
+    run = _beat(client, ctx, owner)
+    if run is None or _check_ins(ctx, owner) != 1:
+        return FAIL, f'a used-up allowance still left {_check_ins(ctx, owner)} check-ins (wanted 1)'
+    ctx['sql'](f"DELETE FROM app.heartbeat_allowance_charges WHERE owner_user_id = {_q(owner)} RETURNING 1")
+    return judge_run(run, True)
+
+
+def job_chat_heartbeat_sweep(client, ctx):
+    """Two owners, both due. Two sweeps must queue exactly one beat for each of them."""
+    owner = _owner_id(ctx)
+    other, _ = _second_account(ctx)
+    ids = (owner, other)
+    ctx['sql'](f"DELETE FROM app.heartbeat_settings WHERE owner_user_id IN ({_q(owner)}, {_q(other)}) RETURNING 1")
+    seen = {r[0] for r in [[x] for x in ctx['sql']("SELECT id FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-beat'")]}
+    run = None
+    for _ in range(2):
+        before = {r['id'] for r in job_runs(client, 'chat.heartbeat-sweep')}
+        _start_host_job(ctx, 'chat.heartbeat-sweep', {})
+        run = _finished(client, 'chat.heartbeat-sweep', before, 150)
+        if run is None:
+            return FAIL, 'a sweep run never ended'
+    counts = []
+    for who in ids:
+        rows = ctx['sql'](f"SELECT id FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-beat' AND actor_user_id = {_q(who)}")
+        counts.append(len([i for i in rows if i not in seen]))
+    # The isolation probe after this row expects every queued job to belong to the owner.
+    ctx['sql'](f"DELETE FROM moss_queue.jobs WHERE actor_user_id = {_q(other)} RETURNING 1")
+    verdict = judge_run(run, counts == [1, 1], f'two sweeps queued {counts} beats for the two owners; wanted one each')
+    if verdict[0] != PASS:
+        return verdict
+    return _sweep_after_restart(client, ctx, owner)
+
+
+def _restart_server(client):
+    """Restarts the Moss service on the guest, as a reboot would, and waits for it to answer."""
+    import os
+    from guest_setup_writes import FOLDER, client as make_client
+    env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+    units = [u for u in (HOME / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
+    assert len(units) == 1, f'expected one Moss service unit, found {units}'
+    try:
+        subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
+    except subprocess.CalledProcessError:
+        shown = subprocess.run(['systemctl', '--user', 'status', units[0].name, '--no-pager'], capture_output=True, text=True, env=env)
+        raise AssertionError(f'the restart failed: {shown.stdout[-400:]}')
+    # The server rewrites its address file as it starts, so each try reads it again.
+    end = time.monotonic() + 240
+    while True:
+        try:
+            fresh = make_client()
+            fresh.wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=5)
+            break
+        except Exception:
+            assert time.monotonic() < end, 'the server did not answer within 240s of the restart'
+            time.sleep(3)
+    # The restarted server may listen on a new port, and the rows after this one reuse this client.
+    client.origin = fresh.origin
+
+
+def _sweep_after_restart(client, ctx, owner):
+    """The saved sweep schedule is removed, the server restarts, and nobody signs in. The server must save the
+    schedule again itself, and when it is due the sweep must run."""
+    sched = "FROM moss_queue.schedules WHERE queue = 'chat.heartbeat-sweep'"
+    done = "SELECT count(*) FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-sweep' AND state = 'completed'"
+    ctx['sql'](f"DELETE {sched} RETURNING 1")
+    try:
+        _restart_server(client)
+        if ctx.get('negative') == 'no-start-schedule':
+            ctx['sql'](f"DELETE {sched} RETURNING 1")
+        saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
+        if saved != 1:
+            return FAIL, f'after a restart with nobody signed in, {saved} sweep schedules were saved; wanted 1'
+        before = int(ctx['sql'](done)[0])
+        ctx['sql'](f"UPDATE moss_queue.schedules SET next_at = now() WHERE queue = 'chat.heartbeat-sweep' RETURNING 1")
+        end = time.monotonic() + 120
+        while int(ctx['sql'](done)[0]) <= before:
+            if time.monotonic() > end:
+                return FAIL, 'the saved sweep schedule came due after the restart but no sweep ran'
+            time.sleep(3)
+        return PASS, ''
+    finally:
+        # Later rows expect only their own queued jobs, so the schedule does not stay armed.
+        ctx['sql'](f"DELETE {sched} RETURNING 1")
+
+
+def job_notes_sync(client, ctx):
+    """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'notes:notes.sync'
+    err = _set_embedding_endpoint(client, fx)
+    if err:
+        return FAIL, err
+    s, listing = client.call('GET', '/api/m/notes/notes-source/directories')
+    if s != 200 or not listing.get('directories'):
+        return FAIL, f'no notes root offered: HTTP {s}'
+    import os
+    path = os.path.join(listing['directories'][0]['path'], 'job-notes')
+    os.makedirs(path, exist_ok=True)
+    marker = 'syncproof-' + secrets.token_hex(4)
+    with open(os.path.join(path, f'{marker}.md'), 'w') as f:
+        f.write(f'# Garden {marker}\n\nThe shed door needs paint before spring.\n')
+    # Linking queues a first sync, so the stop has to come before it.
+    _stop_model_if_asked(ctx)
+    s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
+    if s != 200:
+        return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
+    before = {r['id'] for r in job_runs(client, kind)}
+    tick = 'notes:notes.sync-tick'
+    advance_schedule(ctx, tick)
+    run = _finished(client, kind, before, 150)
+    got = ctx['sql'](f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND embed_model_name = 'proof-embedding' AND text LIKE {_q('%' + marker + '%')}")
+    if run is None:
+        return FAIL, f'no sync run ended; chunks for the file read {got}'
+    return judge_run(run, got not in ([], ['0']), f'no chunk from the proof embedding model holds the file text (chunks read {got})')
+
+
+core.JOB_ROWS.update({
+    'job:host:chat.summarize-conversation': job_chat_summarize,
+    'job:host:chat.embed-turn': job_chat_embed_turn,
+    'job:host:chat.extract-facts': job_chat_extract_facts,
+    'job:host:integrations.classifier-prepare': job_integrations_classifier_prepare,
+    'job:host:chat.heartbeat-beat': job_chat_heartbeat_beat,
+    'job:host:chat.heartbeat-sweep': job_chat_heartbeat_sweep,
+    'job:notes:notes.sync': job_notes_sync,
+    'job:meetings:meetings.recording-import': job_recording_import,
+    'job:news:news-refresh': job_news_refresh,
+    'job:news:news-revalidate': job_news_revalidate,
+    'job:meetings:meetings.capture-maintenance': job_capture_maintenance,
+})
