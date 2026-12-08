@@ -769,6 +769,10 @@ def job_notes_sync(client, ctx):
     end = time.monotonic() + 150
     while time.monotonic() < end and ctx['sql'](chunks) in (['0'], []):
         time.sleep(3)
+    # The worker saves the status after its last database step, so wait for the failure line to clear.
+    end = time.monotonic() + 60
+    while time.monotonic() < end and not (_last_sync(client).get('ingested') and not _last_sync(client).get('lastError')):
+        time.sleep(2)
     done = [r for r in job_runs(client, kind) if r['state'] == 'completed']
     run = done[0] if done else None
     got = ctx['sql'](chunks, 'jarvis_app_runtime', owner)

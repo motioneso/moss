@@ -57,7 +57,7 @@
       "rust": ["calendar:calendar-cache-evict-event"],
       "trigger": "event: a chat calendar delete removes the event in Google",
       "plant": "none: the Rust delete evicts the cached event in the same call, so nothing is queued",
-      "result": "the cached event is gone after the delete; the queue stays unused; the handler is proven by host tests (visible event deleted, unseen event untouched)",
+      "result": "the queue stays unused after a delete; the eviction itself is proven by host tests only (visible event deleted, unseen event untouched)",
       "fixture": "none",
       "buildPart": null,
       "e8": null,
