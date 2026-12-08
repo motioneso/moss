@@ -23,6 +23,8 @@ const run = spawnSync(
     "proactive",
     "--test",
     "archive",
+    "--test",
+    "heartbeat",
     "--",
     "--ignored",
     "--nocapture",
