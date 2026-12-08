@@ -527,10 +527,10 @@ def job_chat_heartbeat_sweep(client, ctx):
     verdict = judge_run(run, counts == [1, 1], f'two sweeps queued {counts} beats for the two owners; wanted one each')
     if verdict[0] != PASS:
         return verdict
-    return _sweep_after_restart(ctx, owner)
+    return _sweep_after_restart(client, ctx, owner)
 
 
-def _restart_server():
+def _restart_server(client):
     """Restarts the Moss service on the guest, as a reboot would, and waits for it to answer."""
     import os
     from guest_setup_writes import FOLDER, client as make_client
@@ -538,17 +538,20 @@ def _restart_server():
     units = [u for u in (HOME / '.config/systemd/user').glob('*.service') if str(FOLDER) in u.read_text()]
     assert len(units) == 1, f'expected one Moss service unit, found {units}'
     subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
-    make_client().wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=240)
+    fresh = make_client()
+    fresh.wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=240)
+    # The restarted server may listen on a new port, and the rows after this one reuse this client.
+    client.origin = fresh.origin
 
 
-def _sweep_after_restart(ctx, owner):
+def _sweep_after_restart(client, ctx, owner):
     """The saved sweep schedule is removed, the server restarts, and nobody signs in. The server must save the
     schedule again itself, and when it is due the sweep must run."""
     sched = "FROM moss_queue.schedules WHERE queue = 'chat.heartbeat-sweep'"
     done = "SELECT count(*) FROM moss_queue.jobs WHERE queue = 'chat.heartbeat-sweep' AND state = 'completed'"
     ctx['sql'](f"DELETE {sched} RETURNING 1")
     try:
-        _restart_server()
+        _restart_server(client)
         if ctx.get('negative') == 'no-start-schedule':
             ctx['sql'](f"DELETE {sched} RETURNING 1")
         saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
