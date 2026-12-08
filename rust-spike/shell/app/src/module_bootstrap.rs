@@ -13,6 +13,11 @@ mod compiled {
     include!(concat!(env!("OUT_DIR"), "/compiled_bundle.rs"));
 }
 
+/// The release-compiled bundle. Empty on developer builds.
+pub(crate) fn release() -> moss_module_host::bundle::Bundle<'static> {
+    compiled::release()
+}
+
 pub fn has_bundle() -> bool {
     !compiled::release().packages.is_empty()
 }
@@ -47,13 +52,9 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     }
     let owner = settings.admin_user_id.context("Missing module owner")?;
     let access = AccessContext::new(owner, "native-bundle-bootstrap");
-    let cipher = SecretCipher::connectors(
-        &[(
-            "JARVIS_CONNECTOR_SECRET_KEY".into(),
-            settings.connector_key.clone(),
-        )]
-        .into(),
-    )
+    let cipher = SecretCipher::connectors(&crate::modules::connector_keyring_env(
+        &settings.connector_key,
+    ))
     .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let catalog =
         PostgresCatalog::new(database.clone(), access.clone())?.with_cipher(Arc::new(cipher));

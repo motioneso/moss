@@ -1,0 +1,455 @@
+//! The drawer's conversations, saved in Postgres.
+//!
+//! Every call opens its own short data context for the signed-in owner and commits before it
+//! returns, so no transaction (or the thread-selection lock) is held across a turn.
+//! `ChatStore` is the seam: `Pg` saves, `Memory` keeps the list for the process only and backs
+//! the tests that run without a database.
+
+use std::sync::{Arc, Mutex, OnceLock};
+
+use moss_chat_store as store;
+use moss_host_jobs::extract_facts;
+use moss_host_jobs::model_jobs::{self, SummaryDue};
+
+use crate::chat_replay;
+use moss_shell_contract::{ChatMessage, ChatRole, ChatThreadSummary};
+use safety_core::access::AccessContext;
+use safety_core::db::DataContext;
+use safety_core::http::Platform;
+use uuid::Uuid;
+
+/// The old app lists every conversation, so imported chats all show.
+const LIST_LIMIT: i64 = i64::MAX;
+
+/// What a fresh agent session is handed back from a saved conversation.
+pub enum Replay {
+    /// Nothing saved to hand over.
+    Nothing,
+    /// The summary and saved turns to put ahead of the next message.
+    Block(String),
+    /// Too long to hand over. The text says why, in the old app's words.
+    Refused(&'static str),
+}
+
+/// The job queue and the summary model, which the server starts after the chat store exists.
+#[derive(Clone, Copy)]
+pub struct Summaries {
+    pub queue: &'static OnceLock<Arc<moss_platform_jobs::Queue>>,
+    pub model: &'static OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>>,
+}
+
+/// What the drawer shows: one conversation and its messages.
+pub struct View {
+    pub messages: Vec<ChatMessage>,
+}
+
+pub enum Outcome<'a> {
+    Reply(&'a str),
+    Failed(&'a str),
+}
+
+pub trait ChatStore: Send + Sync {
+    /// The current conversation, creating Main when the owner has none.
+    fn view(&self) -> Result<View, String>;
+    /// The conversation the next message goes to, creating Main when the owner has none.
+    fn current(&self) -> Result<Uuid, String>;
+    /// Saves the person's message in the current conversation and returns that conversation.
+    fn begin_turn(&self, text: &str, turn: &str) -> Result<Uuid, String>;
+    /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
+    /// the runner's own error text stays out of the database.
+    fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
+    /// What to put ahead of the next message when the agent starts a conversation it has not
+    /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
+    /// does not fit is refused and a summary run is requested.
+    fn replay(&self, thread: Uuid) -> Result<Replay, String>;
+    /// For a long-running agent session. The replay to start a fresh session from, when a summary
+    /// is accepted and the replay fits. Otherwise a summary run is requested and `None` is
+    /// returned, so the healthy session keeps serving.
+    fn rollover(&self, thread: Uuid) -> Result<Option<String>, String>;
+
+    fn threads(&self) -> Result<Vec<ChatThreadSummary>, String>;
+    fn open_side_chat(&self) -> Result<View, String>;
+    /// `None` when the conversation is not the owner's.
+    fn select(&self, thread: Uuid) -> Result<Option<View>, String>;
+}
+
+fn role(r: store::Role) -> ChatRole {
+    match r {
+        store::Role::User => ChatRole::User,
+        store::Role::Assistant => ChatRole::Assistant,
+    }
+}
+
+async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, tokio_postgres::Error> {
+    let messages = store::messages(db, thread)
+        .await?
+        .into_iter()
+        .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body })
+        .collect();
+    Ok(View { messages })
+}
+
+pub struct Pg {
+    platform: Arc<Platform>,
+    access: AccessContext,
+    runtime: tokio::runtime::Handle,
+    summaries: Option<Summaries>,
+}
+
+/// The summary run due for a thread's counted turns, if their uncovered part outgrew the replay.
+fn due_of(thread: Uuid, state: &store::SummaryState) -> Option<SummaryDue> {
+    let (_, uncovered) = state.split();
+    let sizes: Vec<(Uuid, usize)> = uncovered.iter().map(|t| (t.id, t.tokens())).collect();
+    let through = model_jobs::due_through(&sizes)?;
+    Some(SummaryDue { thread, revision: state.revision, covered: state.frontier, through })
+}
+
+/// The user message a reply answers: the nearest user message before it.
+fn user_before(messages: &[store::StoredMessage], reply: Uuid) -> Option<Uuid> {
+    let at = messages.iter().position(|m| m.id == reply)?;
+    messages[..at].iter().rev().find(|m| matches!(m.role, store::Role::User)).map(|m| m.id)
+}
+
+impl Pg {
+    /// Call from inside the server's runtime.
+    pub fn new(platform: Arc<Platform>, access: AccessContext) -> Self {
+        Self { platform, access, runtime: tokio::runtime::Handle::current(), summaries: None }
+    }
+
+    /// Lets this store queue summary runs once the server's job queue and model exist.
+    pub fn with_summaries(mut self, summaries: Summaries) -> Self {
+        self.summaries = Some(summaries);
+        self
+    }
+
+    /// Runs a future to its end from a plain thread or from a runtime worker.
+    fn block<T>(&self, work: impl std::future::Future<Output = T>) -> T {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(|| self.runtime.block_on(work))
+        } else {
+            self.runtime.block_on(work)
+        }
+    }
+
+    /// Queues a summary run. Only ids and counters go into the job.
+    fn queue_summary(&self, due: &SummaryDue) -> bool {
+        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else { return false };
+        self.block(model_jobs::enqueue_summary(queue, self.access.actor_user_id(), due)).is_ok()
+    }
+
+    /// Queues the jobs that follow a saved reply, as the old app did right after the commit.
+    /// Each job is keyed so one reply queues it at most once, and carries ids only.
+    ///
+    /// Old order and conditions (`packages/chat/src/live/persistence.ts`), all skipped for a
+    /// private thread, which `finish_turn` never reaches:
+    ///  1. `chat.embed-turn`, always.
+    ///  2. `chat.extract-facts`, always. Payload: actor, thread, `userMessageId`,
+    ///     `assistantMessageId`.
+    ///  3. `chat.summarize-conversation`, when the uncovered turns outgrew the replay.
+    ///  4. `chat.archive-day`, only when the owner's archive setting is on. Not ported yet (6u04).
+    ///     Payload: actor and `localDate`, the owner's local day of the turn.
+    ///
+    /// Add the call for 4 here, last, when that job lands.
+    fn queue_follow_ups(&self, thread: Uuid, user: Option<Uuid>, reply: Uuid, due: Option<SummaryDue>) {
+        let actor = self.access.actor_user_id();
+        if let Some(queue) = self.summaries.and_then(|s| s.queue.get()) {
+            if self.block(model_jobs::enqueue_embed_turn(queue, actor, thread, reply)).is_err() {
+                eprintln!("moss-server: could not queue a chat embedding");
+            }
+        }
+        if let (Some(queue), Some(user)) = (self.summaries.and_then(|s| s.queue.get()), user) {
+            if self.block(extract_facts::enqueue_extract_facts(queue, actor, thread, user, reply)).is_err() {
+                eprintln!("moss-server: could not queue a fact extraction");
+            }
+        }
+        let can = match self.summaries.and_then(|s| s.model.get()) {
+            Some(model) => self.block(model.can_summarize(actor)),
+            None => false,
+        };
+        if let Some(due) = due.filter(|_| can) {
+            if !self.queue_summary(&due) {
+                eprintln!("moss-server: could not queue a chat summary");
+            }
+        }
+    }
+
+    /// The text for a replay that cannot fit, after requesting the summary run that would let
+    /// the next resume fit.
+    fn refuse(&self, due: Option<SummaryDue>) -> &'static str {
+        let Some(due) = due else { return chat_replay::COULD_NOT_CONDENSE };
+        let Some(summaries) = self.summaries else { return chat_replay::COULD_NOT_CONDENSE };
+        let Some(model) = summaries.model.get() else { return chat_replay::NEEDS_SUMMARY_MODEL };
+        if !self.block(model.can_summarize(self.access.actor_user_id())) {
+            return chat_replay::NEEDS_SUMMARY_MODEL;
+        }
+        if self.queue_summary(&due) { chat_replay::TOO_LONG_TO_RESUME } else { chat_replay::COULD_NOT_CONDENSE }
+    }
+
+    /// The memory block a fresh agent session starts with: saved facts and passages recalled from
+    /// past conversations, when the owner allows them. Empty when there is nothing to recall. A
+    /// question vector that cannot be made, or a search that fails, leaves out the passages only.
+    fn memory_seed(&self) -> Result<String, String> {
+        let (recall, facts_on) = self.run(|db| Box::pin(store::memory_settings(db)))?;
+        if !recall {
+            return Ok(String::new());
+        }
+        let facts = if facts_on { self.run(|db| Box::pin(store::active_facts(db)))? } else { Vec::new() };
+        let actor = self.access.actor_user_id();
+        let vector = self
+            .summaries
+            .and_then(|s| s.model.get())
+            .map(|model| self.block(model.embed_query(actor, "past conversations")));
+        let passages = match vector {
+            Some(Ok(done)) => {
+                let literal = format!("[{}]", done.vector.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
+                match self.run(move |db| Box::pin(async move { store::recall_candidates(db, &literal).await })) {
+                    Ok(found) => store::rank_candidates(found),
+                    Err(_) => {
+                        eprintln!("moss-server: could not search past conversations for the memory block");
+                        Vec::new()
+                    }
+                }
+            }
+            _ => Vec::new(),
+        };
+        Ok(chat_replay::memory_seed(&passages, &facts))
+    }
+
+    /// Runs one short transaction. Safe from a plain thread and from a runtime worker.
+    fn run<T: Send>(&self, f: impl for<'a> FnOnce(&'a tokio_postgres::Client) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, tokio_postgres::Error>> + Send + 'a>> + Send) -> Result<T, String> {
+        let work = async {
+            let cx = DataContext::open(&self.platform.app, &self.access).await.map_err(|e| format!("{e:?}"))?;
+            let out = f(cx.db()).await.map_err(|e| e.to_string())?;
+            cx.commit().await.map_err(|e| format!("{e:?}"))?;
+            Ok::<T, String>(out)
+        };
+        self.block(work)
+    }
+}
+
+impl ChatStore for Pg {
+    fn view(&self) -> Result<View, String> {
+        self.run(|db| Box::pin(async move {
+            let thread = store::ensure_current(db).await?;
+            view_of(db, thread).await
+        }))
+    }
+
+    fn current(&self) -> Result<Uuid, String> {
+        self.run(|db| Box::pin(async move { store::ensure_current(db).await }))
+    }
+
+    fn begin_turn(&self, text: &str, turn: &str) -> Result<Uuid, String> {
+        let (text, turn) = (text.to_owned(), turn.to_owned());
+        self.run(move |db| Box::pin(async move {
+            let thread = store::ensure_current(db).await?;
+            let tools = serde_json::json!({"selectedTools": [], "turnId": turn});
+            store::insert_message(db, &store::NewMessage {
+                id: Uuid::new_v4(), thread, role: store::Role::User, status: store::Status::Stored,
+                body: &text, origin: None, tool_metadata: Some(&tools), created_at: None,
+            }).await?;
+            store::name_from_first_question(db, thread, &text).await?;
+            Ok(thread)
+        }))
+    }
+
+    fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
+        let turn = turn.to_owned();
+        let reply = match outcome {
+            Outcome::Reply(r) => Some(r.to_owned()),
+            Outcome::Failed(why) => {
+                eprintln!("moss-server: chat turn failed: {why}");
+                None
+            }
+        };
+        let replied = reply.as_deref().is_some_and(|r| !r.trim().is_empty());
+        let saved = self.run(move |db| Box::pin(async move {
+            if !store::owns_thread(db, thread).await? {
+                return Ok(None);
+            }
+            let (body, status, tools) = match reply.as_deref().filter(|r| !r.trim().is_empty()) {
+                Some(r) => (r, store::Status::Stored, serde_json::json!({"selectedTools": [], "turnId": turn})),
+                None => (
+                    store::INTERRUPTED_REPLY_TEXT,
+                    store::Status::Error,
+                    serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true}),
+                ),
+            };
+            let reply_id = store::insert_message(db, &store::NewMessage {
+                id: Uuid::new_v4(), thread, role: store::Role::Assistant, status,
+                body, origin: None, tool_metadata: Some(&tools), created_at: None,
+            }).await?;
+            store::touch_if_current(db, thread).await?;
+            if !replied {
+                return Ok(None);
+            }
+            let due = store::summary_state(db, thread).await?.and_then(|state| due_of(thread, &state));
+            let user = user_before(&store::messages(db, thread).await?, reply_id);
+            Ok(Some((reply_id, user, due)))
+        }))?;
+        let Some((reply_id, user, due)) = saved else { return Ok(()) };
+        // Queued after the reply is committed, so each run reads the finished turn.
+        self.queue_follow_ups(thread, user, reply_id, due);
+        Ok(())
+    }
+
+    fn rollover(&self, thread: Uuid) -> Result<Option<String>, String> {
+        let measured = self.run(move |db| Box::pin(async move {
+            let Some(state) = store::summary_state(db, thread).await? else { return Ok(None) };
+            let (summary, uncovered) = state.split();
+            let accepted = summary.is_some();
+            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+            // A fresh launch's memory seed may use its whole budget, so check the worst case.
+            let fits = accepted && chat_replay::fits(chat_replay::SEED_BUDGET_TOKENS, summary_tokens, replay_tokens);
+            Ok(Some((fits, due_of(thread, &state))))
+        }))?;
+        let Some((fits, due)) = measured else { return Ok(None) };
+        if !fits {
+            if let Some(due) = due {
+                let can = match self.summaries.and_then(|s| s.model.get()) {
+                    Some(model) => self.block(model.can_summarize(self.access.actor_user_id())),
+                    None => false,
+                };
+                if can && !self.queue_summary(&due) {
+                    eprintln!("moss-server: could not queue a chat summary");
+                }
+            }
+            return Ok(None);
+        }
+        Ok(match self.replay(thread)? {
+            Replay::Block(block) => Some(block),
+            _ => None,
+        })
+    }
+
+    fn replay(&self, thread: Uuid) -> Result<Replay, String> {
+        enum Read {
+            Block(Option<String>),
+            TooLong(Option<SummaryDue>),
+        }
+        // Recalled memory comes first, as in the old launch. A database error stops the launch.
+        let seed = self.memory_seed()?;
+        let seed_tokens = chat_replay::estimate_tokens(&seed);
+        let read = self.run(move |db| Box::pin(async move {
+            // No turn of this conversation is running, so a question without a reply is a turn
+            // an earlier run left unfinished. It replays as the question plus the interrupted note.
+            if store::repair_interrupted(db, thread).await? > 0 {
+                eprintln!("moss-server: stored interrupted-reply notes for unfinished turns");
+            }
+            let Some(state) = store::summary_state(db, thread).await? else { return Ok(Read::Block(None)) };
+            let (summary, uncovered) = state.split();
+            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+            if !chat_replay::fits(seed_tokens, summary_tokens, replay_tokens) {
+                return Ok(Read::TooLong(due_of(thread, &state)));
+            }
+            Ok(Read::Block(chat_replay::handover(&seed, summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
+        }))?;
+        Ok(match read {
+            Read::Block(Some(block)) => Replay::Block(block),
+            Read::Block(None) => Replay::Nothing,
+            Read::TooLong(due) => Replay::Refused(self.refuse(due)),
+        })
+    }
+
+    fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
+        self.run(|db| Box::pin(async move {
+            let current = store::find_current(db).await?;
+            Ok(store::list_threads(db, LIST_LIMIT).await?
+                .into_iter()
+                .map(|t| ChatThreadSummary { id: t.id.to_string(), title: t.title, is_main: t.is_main, current: Some(t.id) == current })
+                .collect())
+        }))
+    }
+
+    fn open_side_chat(&self) -> Result<View, String> {
+        self.run(|db| Box::pin(async move {
+            let thread = store::open_side_chat(db).await?;
+            view_of(db, thread).await
+        }))
+    }
+
+    fn select(&self, thread: Uuid) -> Result<Option<View>, String> {
+        self.run(move |db| Box::pin(async move {
+            if !store::select_thread(db, thread).await? {
+                return Ok(None);
+            }
+            Ok(Some(view_of(db, thread).await?))
+        }))
+    }
+}
+
+/// Keeps one conversation in memory. Nothing survives the process. Tests only.
+#[cfg(test)]
+#[derive(Default)]
+pub struct Memory {
+    messages: Mutex<Vec<ChatMessage>>,
+}
+
+#[cfg(test)]
+impl ChatStore for Memory {
+    fn view(&self) -> Result<View, String> {
+        Ok(View { messages: self.messages.lock().expect("memory chat").clone() })
+    }
+    fn current(&self) -> Result<Uuid, String> {
+        Ok(Uuid::nil())
+    }
+    fn begin_turn(&self, text: &str, _: &str) -> Result<Uuid, String> {
+        let mut m = self.messages.lock().expect("memory chat");
+        let n = m.len();
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::User, text: text.to_owned() });
+        Ok(Uuid::nil())
+    }
+    fn finish_turn(&self, _: Uuid, _: &str, outcome: Outcome<'_>) -> Result<(), String> {
+        let mut m = self.messages.lock().expect("memory chat");
+        let n = m.len();
+        let text = match outcome {
+            Outcome::Reply(r) => r.to_owned(),
+            Outcome::Failed(why) => format!("Moss could not reach your agent: {why}"),
+        };
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text });
+        Ok(())
+    }
+    fn replay(&self, _: Uuid) -> Result<Replay, String> {
+        Ok(Replay::Nothing)
+    }
+    fn rollover(&self, _: Uuid) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
+        Ok(Vec::new())
+    }
+    fn open_side_chat(&self) -> Result<View, String> {
+        Err("side chats need the saved store".into())
+    }
+    fn select(&self, _: Uuid) -> Result<Option<View>, String> {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod follow_up_tests {
+    use super::*;
+
+    fn msg(id: u128, user: bool) -> store::StoredMessage {
+        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new() }
+    }
+
+    #[test]
+    fn a_saved_turn_queues_the_fact_job_with_ids_only() {
+        let (actor, thread) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let messages = [msg(10, true), msg(11, false), msg(12, true), msg(13, false)];
+        let user = user_before(&messages, Uuid::from_u128(13)).expect("user message");
+        assert_eq!(user, Uuid::from_u128(12));
+
+        let (payload, key) = extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13));
+        let params = &payload["params"];
+        assert_eq!(params["threadId"], thread.to_string());
+        assert_eq!(params["userMessageId"], user.to_string());
+        assert_eq!(params["assistantMessageId"], Uuid::from_u128(13).to_string());
+        assert_eq!(params.as_object().map(|o| o.len()), Some(3));
+        assert_eq!(key, extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13)).1);
+        assert_ne!(key, extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(11)).1);
+    }
+}

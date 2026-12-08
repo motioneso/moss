@@ -1,0 +1,452 @@
+//! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
+//! from its own worker. Payloads carry the owner id and the kind, never content.
+pub mod chat_jobs;
+pub mod export;
+pub mod export_sql;
+pub mod extract_facts;
+pub mod locale;
+pub mod model_jobs;
+pub mod proactive_scan;
+pub mod push_jobs;
+pub mod reminder_deliver;
+pub mod sender;
+pub mod upgrade_jobs;
+
+use std::{collections::HashMap, sync::Arc};
+
+use async_trait::async_trait;
+use access_context::AccessContext;
+use chrono::Utc;
+use moss_platform_contracts::{Actor, Error, Metadata, ParamSchema, QueueSpec};
+use moss_platform_jobs::{JobHandler, Queue};
+use safety_core::db::{DataContext, Database};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+/// What a kind does when it runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    Purge,
+    PushDeliver,
+    PushSummary,
+    NotifyReminder,
+    HeartbeatNotify,
+    DeliverReminder,
+    ExportBuild,
+    ExportCleanup,
+    SummarizeConversation,
+    EmbedTurn,
+    ExtractFacts,
+    UpgradeCheck,
+    UpgradeNotify,
+    ProactiveScan,
+}
+
+/// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
+#[derive(Clone, Copy)]
+pub enum Param {
+    Uuid,
+    Int(i64, i64),
+    Enum(&'static [&'static str]),
+}
+
+/// One host kind: its queue, the old queue it replaces, and its cron when it runs on a schedule.
+pub struct Kind {
+    pub queue: &'static str,
+    pub old_queue: &'static str,
+    pub cron: Option<&'static str>,
+    pub purge: Option<&'static str>,
+    pub job: Job,
+    pub params: &'static [(&'static str, Param)],
+    pub retry_limit: u32,
+    pub retry_delay: u32,
+    pub lease: u32,
+}
+
+const PURGE: Kind = Kind {
+    queue: "",
+    old_queue: "",
+    cron: None,
+    purge: None,
+    job: Job::Purge,
+    params: &[],
+    retry_limit: 3,
+    retry_delay: 300,
+    lease: 300,
+};
+
+const PUSH: Kind = Kind { retry_limit: 3, retry_delay: 30, lease: 60, ..PURGE };
+
+pub const AI_PURGE_AUDIT_LOG: &str = "ai.purge-audit-log";
+pub const AI_PURGE_ACTIVITY_DETAIL: &str = "ai.purge-activity-detail";
+pub const DIAGNOSTICS_LOG_PURGE: &str = "diagnostics.log_purge";
+pub const FOCUS_JUDGMENT_PURGE: &str = "system.focus-judgment-purge";
+
+pub const AI_PURGE_AUDIT_LOG_CRON: &str = "0 3 * * *";
+pub const AI_PURGE_ACTIVITY_DETAIL_CRON: &str = "0 3 * * *";
+pub const DIAGNOSTICS_LOG_PURGE_CRON: &str = "43 * * * *";
+pub const FOCUS_JUDGMENT_PURGE_CRON: &str = "15 3 * * *";
+
+/// Every host kind this crate runs. A purge runs one no-argument database function that picks
+/// its own cutoff, so a job can never widen it.
+pub const KINDS: &[Kind] = &[
+    Kind {
+        queue: AI_PURGE_AUDIT_LOG,
+        old_queue: "ai-purge-audit-log",
+        cron: Some(AI_PURGE_AUDIT_LOG_CRON),
+        purge: Some("SELECT app.purge_expired_moss_action_audit_log()"),
+        ..PURGE
+    },
+    Kind {
+        queue: AI_PURGE_ACTIVITY_DETAIL,
+        old_queue: "ai-purge-activity-detail",
+        cron: Some(AI_PURGE_ACTIVITY_DETAIL_CRON),
+        purge: Some("SELECT app.purge_expired_moss_activity_detail()"),
+        ..PURGE
+    },
+    Kind {
+        queue: DIAGNOSTICS_LOG_PURGE,
+        old_queue: "diagnostics.log_purge",
+        cron: Some(DIAGNOSTICS_LOG_PURGE_CRON),
+        purge: Some("SELECT app.purge_diagnostic_log(make_interval(days => 7), 50000)"),
+        ..PURGE
+    },
+    Kind {
+        queue: FOCUS_JUDGMENT_PURGE,
+        old_queue: "system.focus-judgment-purge",
+        cron: Some(FOCUS_JUDGMENT_PURGE_CRON),
+        purge: Some("SELECT app.purge_expired_focus_judgments()"),
+        ..PURGE
+    },
+    Kind {
+        queue: push_jobs::PUSH_DELIVER,
+        old_queue: "notifications.push.deliver",
+        job: Job::PushDeliver,
+        params: &[("notificationId", Param::Uuid)],
+        ..PUSH
+    },
+    Kind {
+        queue: push_jobs::PUSH_SUMMARY,
+        old_queue: "notifications.push.summary",
+        job: Job::PushSummary,
+        params: &[("releaseDay", Param::Int(0, 1_000_000)), ("releaseSecond", Param::Int(0, 86_399))],
+        ..PUSH
+    },
+    Kind {
+        queue: chat_jobs::NOTIFY_REMINDER,
+        old_queue: "chat.notify-reminder",
+        job: Job::NotifyReminder,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        ..PUSH
+    },
+    Kind {
+        queue: chat_jobs::HEARTBEAT_NOTIFY,
+        old_queue: "chat.heartbeat-notify",
+        job: Job::HeartbeatNotify,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        ..PUSH
+    },
+    Kind {
+        queue: reminder_deliver::DELIVER_REMINDER,
+        old_queue: "chat.deliver-reminder",
+        job: Job::DeliverReminder,
+        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
+        retry_limit: 8,
+        retry_delay: 15,
+        ..PUSH
+    },
+    // The summary job never retries. It queues its own follow-up run when a backlog remains.
+    Kind {
+        queue: model_jobs::SUMMARIZE,
+        old_queue: "chat.summarize-conversation",
+        job: Job::SummarizeConversation,
+        params: &[
+            ("threadId", Param::Uuid),
+            ("expectedRevision", Param::Int(0, 1_000_000)),
+            ("expectedCoveredThroughMessageId", Param::Uuid),
+            ("throughMessageId", Param::Uuid),
+        ],
+        retry_limit: 0,
+        lease: 180,
+        ..PUSH
+    },
+    Kind {
+        queue: model_jobs::EMBED_TURN,
+        old_queue: "chat.embed-turn",
+        job: Job::EmbedTurn,
+        params: &[("threadId", Param::Uuid), ("messageId", Param::Uuid)],
+        retry_limit: 3,
+        retry_delay: 30,
+        lease: 120,
+        ..PUSH
+    },
+    Kind {
+        queue: extract_facts::EXTRACT_FACTS,
+        old_queue: "chat.extract-facts",
+        job: Job::ExtractFacts,
+        params: &[("threadId", Param::Uuid), ("userMessageId", Param::Uuid), ("assistantMessageId", Param::Uuid)],
+        retry_limit: 2,
+        lease: 120,
+        ..PUSH
+    },
+    // A failed export is marked failed and the person starts a new one, so it never retries.
+    Kind {
+        queue: export::EXPORT_BUILD,
+        old_queue: "export.build",
+        job: Job::ExportBuild,
+        params: &[("jobId", Param::Uuid)],
+        retry_limit: 0,
+        lease: 900,
+        ..PUSH
+    },
+    // One daily check for the whole install. `ensure_upgrade_schedule` saves it for the instance
+    // owner only, so it has no per-person cron here.
+    Kind {
+        queue: upgrade_jobs::UPGRADE_CHECK,
+        old_queue: "system.upgrade-check",
+        job: Job::UpgradeCheck,
+        retry_limit: 3,
+        ..PUSH
+    },
+    Kind {
+        queue: upgrade_jobs::UPGRADE_NOTIFY,
+        old_queue: "system.upgrade-notify",
+        job: Job::UpgradeNotify,
+        retry_limit: 3,
+        ..PUSH
+    },
+    // No cron here: `ensure_schedules` would save a source-less schedule for every owner. The
+    // per-source schedules come from `proactive_scan::reconcile_schedules`.
+    Kind {
+        queue: proactive_scan::PROACTIVE_SCAN,
+        old_queue: "proactive-scan-source",
+        job: Job::ProactiveScan,
+        params: &[
+            ("source", Param::Enum(&proactive_scan::SCAN_SOURCES)),
+            ("reason", Param::Enum(&proactive_scan::SCAN_REASONS)),
+        ],
+        retry_limit: 2,
+        retry_delay: 60,
+        lease: 300,
+        ..PURGE
+    },
+    Kind {
+        queue: export::EXPORT_CLEANUP,
+        old_queue: "export.cleanup",
+        cron: Some(export::EXPORT_CLEANUP_CRON),
+        job: Job::ExportCleanup,
+        retry_limit: 0,
+        lease: 300,
+        ..PUSH
+    },
+];
+
+impl Kind {
+    fn params_schema(&self) -> Option<ParamSchema> {
+        if self.params.is_empty() {
+            return None;
+        }
+        Some(ParamSchema::Object {
+            fields: self
+                .params
+                .iter()
+                .map(|(name, p)| {
+                    let schema = match p {
+                        Param::Uuid => ParamSchema::Uuid,
+                        Param::Int(min, max) => ParamSchema::Integer { min: *min, max: *max },
+                        Param::Enum(values) => ParamSchema::Enum {
+                            values: values.iter().map(|v| (*v).to_owned()).collect(),
+                        },
+                    };
+                    ((*name).to_owned(), schema)
+                })
+                .collect(),
+        })
+    }
+}
+
+fn module_of(queue: &str) -> &str {
+    queue.split_once('.').map_or(queue, |(module, _)| module)
+}
+
+/// Fixed hash that stands in for a manifest: host kinds have none.
+pub fn manifest_hash() -> String {
+    format!("sha256:{:x}", Sha256::digest(b"moss-host-jobs"))
+}
+
+pub fn queue_specs() -> Vec<QueueSpec> {
+    KINDS
+        .iter()
+        .map(|k| QueueSpec {
+            name: k.queue.to_owned(),
+            module_id: module_of(k.queue).to_owned(),
+            job_kinds: vec![k.queue.to_owned()],
+            params_schema: k.params_schema(),
+            retry_limit: k.retry_limit,
+            retry_delay_seconds: k.retry_delay,
+            retry_backoff: true,
+            lease_seconds: k.lease,
+        })
+        .collect()
+}
+
+fn payload(actor: Uuid, queue: &str) -> serde_json::Value {
+    json!({
+        "actorUserId": actor,
+        "moduleId": module_of(queue),
+        "jobKind": queue,
+        "manifestHash": manifest_hash(),
+    })
+}
+
+pub(crate) fn payload_with(actor: Uuid, queue: &str, params: serde_json::Value) -> serde_json::Value {
+    let mut p = payload(actor, queue);
+    p["params"] = params;
+    p
+}
+
+/// Saves this owner's schedule for every scheduled kind. Safe to repeat: each schedule has a
+/// fixed id, so a repeat keeps the saved next run.
+pub async fn ensure_schedules(queue: &Queue, actor: Uuid) -> Result<(), Error> {
+    for kind in KINDS {
+        let Some(cron) = kind.cron else { continue };
+        let id = Uuid::new_v5(&actor, kind.queue.as_bytes());
+        queue
+            .ensure_schedule(
+                Actor::from_authenticated_session(actor, Uuid::new_v4()),
+                id,
+                kind.queue,
+                payload(actor, kind.queue),
+                cron,
+                "UTC",
+                Utc::now(),
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+/// Queues one run now, for the proof and for a manual trigger.
+pub async fn enqueue_now(queue: &Queue, actor: Uuid, kind: &str) -> Result<(), Error> {
+    queue
+        .enqueue(
+            Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            kind,
+            payload(actor, kind),
+            Uuid::new_v4(),
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
+}
+
+/// Queues one export build for the owner's pending job.
+pub async fn enqueue_export(queue: &Queue, actor: Uuid, job_id: Uuid) -> Result<(), Error> {
+    queue
+        .enqueue(
+            Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            export::EXPORT_BUILD,
+            payload_with(actor, export::EXPORT_BUILD, json!({ "jobId": job_id })),
+            job_id,
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
+}
+
+pub struct HostJobs {
+    pub db: Database,
+    /// The install's key settings, which open the sealed push key and device subscriptions.
+    pub ai_env: Option<HashMap<String, String>>,
+    /// Lets a job queue follow-up jobs.
+    pub queue: Option<Arc<Queue>>,
+    /// What the data export needs. Absent means the export kinds fail without doing anything.
+    pub export: Option<export::ExportEnv>,
+    /// The model jobs' only way to a model. Absent means those kinds fail without doing anything.
+    pub model: Option<Arc<dyn model_jobs::ModelPort>>,
+    /// Where the update check learns the latest release. Absent means the check does nothing.
+    pub release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
+    /// The sources the proactive scan can read. A source with no provider is skipped.
+    pub proactive: proactive_scan::Providers,
+}
+
+impl HostJobs {
+    async fn purge(&self, actor: Uuid, statement: &str) -> Result<(), Error> {
+        let access = AccessContext::new(actor, Uuid::new_v4());
+        let cx = DataContext::open(&self.db, &access).await.map_err(|_| Error::Database)?;
+        cx.db().query_one(statement, &[]).await.map_err(|_| Error::Database)?;
+        cx.commit().await.map_err(|_| Error::Database)
+    }
+}
+
+#[async_trait]
+impl JobHandler for HostJobs {
+    async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), Error> {
+        let kind = KINDS.iter().find(|k| k.queue == metadata.job_kind()).ok_or(Error::InvalidPayload)?;
+        let none = serde_json::Value::Null;
+        let params = metadata.params().unwrap_or(&none);
+        match kind.job {
+            Job::Purge => match kind.purge {
+                Some(statement) => self.purge(actor.user_id(), statement).await,
+                None => Err(Error::InvalidPayload),
+            },
+            Job::PushDeliver => self.push_deliver(actor.user_id(), params).await,
+            Job::PushSummary => self.push_summary(actor.user_id(), params).await,
+            Job::NotifyReminder => self.notify_reminder(actor.user_id(), params).await,
+            Job::HeartbeatNotify => self.heartbeat_notify(actor.user_id(), params).await,
+            Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
+            Job::ExportBuild => self.export_build(actor.user_id(), params).await,
+            Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
+            Job::SummarizeConversation => self.summarize_conversation(actor.user_id(), params).await,
+            Job::EmbedTurn => self.embed_turn(actor.user_id(), params).await,
+            Job::ExtractFacts => self.extract_facts(actor.user_id(), params).await,
+            Job::UpgradeCheck => self.upgrade_check(actor.user_id()).await,
+            Job::UpgradeNotify => self.upgrade_notify(actor.user_id()).await,
+            Job::ProactiveScan => self.proactive_scan(actor.user_id(), params).await,
+        }
+    }
+}
+
+/// Runs queued jobs and fires due schedules until `stop` is set.
+pub async fn work(
+    queue: Arc<Queue>,
+    jobs: Arc<HostJobs>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) {
+    use std::sync::atomic::Ordering;
+    while !stop.load(Ordering::Relaxed) {
+        let _ = queue.tick().await;
+        match queue.run_one(jobs.as_ref()).await {
+            Ok(true) => continue,
+            _ => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+        }
+    }
+}
+
+/// Opens the worker queue and database, starts the job loop, and returns the producer queue
+/// that `ensure_schedules` uses.
+pub async fn start(
+    producer_url: &str,
+    worker_url: &str,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    ai_env: Option<HashMap<String, String>>,
+    export: Option<export::ExportEnv>,
+    model: Option<Arc<dyn model_jobs::ModelPort>>,
+    release: Option<Arc<dyn upgrade_jobs::ReleasePort>>,
+    proactive: proactive_scan::Providers,
+) -> Result<Arc<Queue>, String> {
+    use moss_platform_jobs::Role;
+    use safety_core::db::RuntimeRole;
+    let producer = Queue::connect(producer_url, Role::Producer, queue_specs())
+        .await
+        .map_err(|_| "host jobs queue".to_owned())?;
+    let worker = Queue::connect(worker_url, Role::Worker, queue_specs())
+        .await
+        .map_err(|_| "host jobs worker queue".to_owned())?;
+    let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
+    let worker = Arc::new(worker);
+    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive };
+    tokio::spawn(work(worker, Arc::new(jobs), stop));
+    Ok(Arc::new(producer))
+}
