@@ -86,6 +86,12 @@ async fn the_archive_job_reads_only_the_owners_day_and_records_status() {
     let ta = thread(&root, a, "Trip plan", false).await;
     turn(&root, a, ta, "user", "Where should we stay?", "2026-12-07T14:00:00Z").await;
     turn(&root, a, ta, "assistant", "Near the station.", "2026-12-07T14:00:05Z").await;
+    root.execute(
+        "UPDATE app.chat_messages SET tool_metadata = '{\"visualReplyV1\":{\"fallbackText\":\"VISUAL-FALLBACK map of the station\"}}' WHERE thread_id=$1 AND role = 'assistant'",
+        &[&ta],
+    )
+    .await
+    .unwrap();
     turn(&root, a, ta, "user", "tomorrow's question", "2026-12-08T14:00:00Z").await;
     let private = thread(&root, a, "Private", true).await;
     turn(&root, a, private, "user", "incognito words", "2026-12-07T15:00:00Z").await;
@@ -136,6 +142,7 @@ async fn the_archive_job_reads_only_the_owners_day_and_records_status() {
         assert_eq!((calls[0].0, calls[0].1.as_str(), calls[0].2.as_str()), (a, "2026-12-07", "Moss/Chats"));
         let text = calls[0].3.to_string();
         assert!(text.contains("Where should we stay?") && text.contains("Near the station."), "{text}");
+        assert!(text.contains("VISUAL-FALLBACK map of the station"), "assistant visual reply text is kept: {text}");
         assert!(!text.contains("second account") && !text.contains("tomorrow") && !text.contains("incognito"), "{text}");
         assert_eq!(calls[0].3[0]["timeLabel"], "9:00 AM");
     }

@@ -56,6 +56,14 @@ fn day_text(number: i64) -> Option<String> {
 /// `num_days_from_ce` of 1970-01-01.
 const EPOCH_DAYS_FROM_CE: i32 = 719_163;
 
+/// An assistant body followed by its visual reply's plain fallback text, as the old archive did.
+fn with_visual_text(body: String, visual: Option<&Value>) -> String {
+    match visual.and_then(|v| v.get("fallbackText")).and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        Some(fallback) => format!("{body}\n\n{fallback}"),
+        None => body,
+    }
+}
+
 /// What the owner's saved locale says, with the old app's defaults for anything missing or bad.
 pub struct OwnerLocale {
     pub zone: String,
@@ -203,7 +211,7 @@ impl HostJobs {
         let found = cx
             .db()
             .query(
-                "SELECT m.thread_id, t.title, min(m.created_at) OVER (PARTITION BY m.thread_id), m.role::text, m.body, m.created_at
+                "SELECT m.thread_id, t.title, min(m.created_at) OVER (PARTITION BY m.thread_id), m.role::text, m.body, m.created_at, m.tool_metadata->'visualReplyV1'
                    FROM app.chat_messages m
                    JOIN app.chat_threads t ON t.id = m.thread_id
                   WHERE m.owner_user_id = app.current_actor_user_id()
@@ -221,7 +229,13 @@ impl HostJobs {
         cx.commit().await.map_err(db)?;
         let rows: Vec<Row> = found
             .iter()
-            .map(|r| Row { thread: r.get(0), title: r.get(1), thread_first: r.get(2), role: r.get(3), body: r.get(4), created: r.get(5) })
+            .map(|r| {
+                let role: String = r.get(3);
+                let body: String = r.get(4);
+                let visual: Option<Value> = r.get(6);
+                let body = if role == "assistant" { with_visual_text(body, visual.as_ref()) } else { body };
+                Row { thread: r.get(0), title: r.get(1), thread_first: r.get(2), role, body, created: r.get(5) }
+            })
             .collect();
         let sessions = build_sessions(&rows, &local_date, &locale);
         if sessions.is_empty() {
@@ -262,6 +276,14 @@ mod tests {
 
     fn us() -> OwnerLocale {
         OwnerLocale::from_saved(Some(&json!({"timezone": "America/New_York", "region": "en-US", "dateFormat": "12"})))
+    }
+
+    #[test]
+    fn a_visual_reply_adds_its_fallback_text() {
+        let visual = json!({"fallbackText": "A chart of sales"});
+        assert_eq!(with_visual_text("Here".into(), Some(&visual)), "Here\n\nA chart of sales");
+        assert_eq!(with_visual_text("Here".into(), Some(&json!({"fallbackText": ""}))), "Here");
+        assert_eq!(with_visual_text("Here".into(), None), "Here");
     }
 
     #[test]
