@@ -793,15 +793,15 @@
     },
     "integrations.classifier-prepare": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
-      "trigger": "event: a connection is connected",
-      "plant": "one connection with mail",
-      "result": "the connection is ready to sort",
+      "disposition": "ported",
+      "rust": ["rust-spike/integrations/host: PrepareJobs (prepare, retry, model_ready)"],
+      "trigger": "event: a sort finishes, or the person changes which tools are on",
+      "plant": "one connection with one tool and its classifier switched on",
+      "result": "the connection is ready to sort, with setup notes for the tool",
       "fixture": "model",
-      "buildPart": "6u22",
+      "buildPart": null,
       "e8": null,
-      "note": "Rust declares the queue (rust-spike/integrations/host/src/manifest.rs) but nothing queues or handles it."
+      "note": "Every finished sort queues one preparation, as does a tool-choice change, a kept-out tool coming back, a retry, and the detail read once a model exists."
     },
     "module-build": {
       "scope": "host",

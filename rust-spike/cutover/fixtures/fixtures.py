@@ -38,6 +38,8 @@ REPLY = 'fixture reply'
 FACT_CANDIDATE = {'kind': 'fact', 'action': 'create', 'fact': {'subject': 'self', 'predicate': 'prefers', 'objectText': 'oat milk in coffee'},
                   'provenance': 'volunteered', 'confidence': 0.95, 'importance': 0.6,
                   'sourceExcerpt': 'I prefer oat milk in my coffee', 'rationale': 'The user said so directly.'}
+# What the model answers when asked to write setup notes for one connected tool.
+TOOL_NOTES = {'description': 'Turn one light on.', 'replyTemplate': 'Turned the light on.'}
 
 
 class State:
@@ -149,6 +151,8 @@ def make_handler(state):
                     msg, finish = {'role': 'assistant', 'content': json.dumps({'summary': 'fixture summary'})}, 'stop'
                 elif 'Extract durable memory candidates from one chat turn.' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps([FACT_CANDIDATE])}, 'stop'
+                elif 'Write setup notes for one tool of a connected service' in prompt_text(body):
+                    msg, finish = {'role': 'assistant', 'content': json.dumps(TOOL_NOTES)}, 'stop'
                 else:
                     msg, finish = {'role': 'assistant', 'content': f'{REPLY} from {body.get("model")}'}, 'stop'
                 return self.send(200, {'id': 'chatcmpl-fixture', 'object': 'chat.completion',

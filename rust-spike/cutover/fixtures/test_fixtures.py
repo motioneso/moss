@@ -77,6 +77,14 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]['fact']['predicate'], 'prefers')
 
+    def test_tool_notes_prompt_gets_description_and_template(self):
+        m, _, murl = run('model')
+        self.addCleanup(lambda s=m: (s.shutdown(), s.server_close()))
+        ask = lambda t: smoke.call('POST', murl + '/v1/chat/completions',
+                                   {'model': 'x', 'messages': [{'role': 'user', 'content': t}]})[1]['choices'][0]['message']['content']
+        got = json.loads(ask('Write setup notes for one tool of a connected service, for a chat classifier.'))
+        self.assertEqual(sorted(got), ['description', 'replyTemplate'])
+
     def test_negative_control_push_peer_rejects_other_paths(self):
         p, _, purl = run('push')
         self.addCleanup(lambda s=p: (s.shutdown(), s.server_close()))

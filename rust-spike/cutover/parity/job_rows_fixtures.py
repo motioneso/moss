@@ -391,6 +391,34 @@ def job_chat_extract_facts(client, ctx):
     return judge_run(run, ok, f'the account holds {mine}, a second account sees {theirs}; wanted one active preference only for the owner')
 
 
+def job_integrations_classifier_prepare(client, ctx):
+    """One connection with one tool. Switching its classifier on through the app queues a sort, and the finished sort
+    queues the preparation. The model's setup notes must land on the connection, and a second account must not see them."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
+    kind = 'integrations.classifier-prepare'
+    _plant_model_route(ctx, fx)
+    owner, other, conn = _owner_id(ctx), core_uuid(), core_uuid()
+    tool = {'name': 'turn_on', 'description': 'Turn a light on', 'group': 'lights', 'readOnly': False,
+            'inputSchema': {'type': 'object', 'properties': {'light': {'type': 'string'}}, 'required': ['light']}}
+    ctx['sql'](f"INSERT INTO app.integration_connections(id,owner_user_id,name,kind,url,discovered_tools,enabled_tools)"
+               f" VALUES({_q(conn)},{_q(owner)},'Proof lights','mcp','http://127.0.0.1:9/',{_q(json.dumps([tool]))}::jsonb,ARRAY['turn_on']) RETURNING 1")
+    _stop_model_if_asked(ctx)
+    before = {r['id'] for r in job_runs(client, kind)}
+    s, out = client.call('PATCH', f'/api/integrations/{conn}', {'classifierEnabled': True})
+    if s != 200:
+        return FAIL, f'switching the classifier on returned HTTP {s}: {json.dumps(out)[:120]}'
+    run = _finished(client, kind, before, 150)
+    read = f"SELECT classifier_preparation->'entries'->'turn_on'->>'description' FROM app.integration_connections WHERE id = {_q(conn)}"
+    mine = ctx['sql'](read, 'jarvis_app_runtime', owner)
+    theirs = ctx['sql'](read, 'jarvis_app_runtime', other)
+    ok = mine == ['Turn one light on.'] and theirs == []
+    if run is None:
+        return FAIL, f'no preparation run ended; the connection holds {mine}'
+    return judge_run(run, ok, f'the connection holds {mine}, a second account sees {theirs}; wanted the setup notes only for the owner')
+
+
 def job_notes_sync(client, ctx):
     """A linked notes folder holding one new file. The sync must index it, which needs the embedding model."""
     fx, why = _fx(ctx)
@@ -428,6 +456,7 @@ core.JOB_ROWS.update({
     'job:host:chat.summarize-conversation': job_chat_summarize,
     'job:host:chat.embed-turn': job_chat_embed_turn,
     'job:host:chat.extract-facts': job_chat_extract_facts,
+    'job:host:integrations.classifier-prepare': job_integrations_classifier_prepare,
     'job:notes:notes.sync': job_notes_sync,
     'job:meetings:meetings.recording-import': job_recording_import,
     'job:news:news-refresh': job_news_refresh,

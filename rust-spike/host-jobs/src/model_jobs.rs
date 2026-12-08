@@ -40,6 +40,10 @@ pub struct Embedded {
 pub trait ModelPort: Send + Sync {
     /// One text answer from the model the router picks for this ability.
     async fn generate(&self, actor: Uuid, ability: Ability, prompt: &str, max_tokens: u32) -> Result<String, Error>;
+    /// The id of the model the router would pick for a structured (JSON) answer, if any.
+    async fn json_model(&self, _actor: Uuid) -> Option<String> {
+        None
+    }
     /// Whether a model the router would pick can summarise for this account.
     async fn can_summarize(&self, _actor: Uuid) -> bool {
         true

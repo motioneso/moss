@@ -291,6 +291,11 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
             .await
     }
 
+    async fn json_model(&self, actor: Uuid) -> Option<String> {
+        let config = self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await.ok()?;
+        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive).model.map(|m| m.provider_model_id)
+    }
+
     async fn can_summarize(&self, actor: Uuid) -> bool {
         match self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await {
             Ok(config) => moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy).model.is_some(),

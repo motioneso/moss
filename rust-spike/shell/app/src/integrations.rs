@@ -1,7 +1,7 @@
 //! Connected-tool routes and the sort worker, served by the host.
 //!
-//! No chat model router exists in this server yet, so sorting reports "no model" and the sort
-//! state stays honest until one is wired in.
+//! Sorting and preparation use the model router when the server has one, and report "no model"
+//! otherwise.
 use std::{
     sync::{atomic::AtomicBool, atomic::Ordering, Arc},
     time::Duration,
@@ -9,9 +9,11 @@ use std::{
 
 use async_trait::async_trait;
 use axum::Router;
+use moss_host_jobs::model_jobs::{Ability, ModelPort};
 use moss_integrations::sortmap::SortedBy;
 use moss_integrations_host::{
-    jobs::SortJobs,
+    jobs::{IntegrationJobs, SortJobs},
+    prepare_jobs::PrepareJobs,
     manifest::queue_specs,
     mcp::McpDiscoverer,
     ports::{ModelFailure, SortModel},
@@ -24,7 +26,7 @@ use safety_core::{
 };
 use uuid::Uuid;
 
-/// Stands in until a chat model router exists.
+/// Used when the server has no model router.
 struct NoModel;
 
 #[async_trait]
@@ -37,9 +39,28 @@ impl SortModel for NoModel {
     }
 }
 
+/// The router-backed model, as the sort and preparation jobs use it.
+struct RouterModel(Arc<dyn ModelPort>);
+
+#[async_trait]
+impl SortModel for RouterModel {
+    async fn select(&self, actor: Uuid) -> Option<SortedBy> {
+        let model = self.0.json_model(actor).await?;
+        Some(SortedBy { model, provider: "router".to_owned() })
+    }
+    async fn run(&self, actor: Uuid, prompt: &str, max_output_tokens: u32) -> Result<String, ModelFailure> {
+        match self.0.generate(actor, Ability::Json, prompt, max_output_tokens).await {
+            Ok(text) => Ok(text),
+            Err(moss_platform_contracts::Error::Unavailable) => Err(ModelFailure::NotReady),
+            Err(_) => Err(ModelFailure::Error),
+        }
+    }
+}
+
 pub struct Wiring {
     pub producer_url: String,
     pub worker_url: String,
+    pub model: Option<Arc<dyn ModelPort>>,
 }
 
 /// Builds the routes and starts the worker loop, which stops when `stop` is set.
@@ -70,11 +91,19 @@ pub async fn routes(
         .await
         .map_err(|_| "integrations worker queue".to_owned())?;
     let worker_db = Database::connect(&wiring.worker_url, 4, RuntimeRole::Worker).await?;
-    let model: Arc<dyn SortModel> = Arc::new(NoModel);
-    let jobs = SortJobs {
-        db: worker_db,
-        cipher: cipher.clone(),
-        model: model.clone(),
+    let model: Arc<dyn SortModel> = match wiring.model {
+        Some(port) => Arc::new(RouterModel(port)),
+        None => Arc::new(NoModel),
+    };
+    let producer = Arc::new(producer);
+    let jobs = IntegrationJobs {
+        sort: SortJobs {
+            db: worker_db.clone(),
+            cipher: cipher.clone(),
+            model: model.clone(),
+            queue: Some(producer.clone()),
+        },
+        prepare: PrepareJobs { db: worker_db, cipher: cipher.clone(), model: model.clone() },
     };
     tokio::spawn(async move {
         while !stop.load(Ordering::Relaxed) {
@@ -89,6 +118,6 @@ pub async fn routes(
         cipher,
         discoverer: Arc::new(McpDiscoverer::default()),
         model,
-        queue: Some(Arc::new(producer)),
+        queue: Some(producer),
     })))
 }
