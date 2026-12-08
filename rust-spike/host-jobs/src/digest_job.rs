@@ -153,12 +153,15 @@ fn parse_time(raw: &str) -> Option<(u32, u32)> {
     (hour <= 23 && minute <= 59).then_some((hour, minute))
 }
 
-/// The saved time zone when the system knows it, else UTC.
+/// The saved time zone in its proper spelling when the system knows it, else UTC. A lower-case
+/// name is turned into the proper one here, because the schedule only accepts that spelling.
 pub fn zone_for(schedule: &Map<String, Value>) -> String {
-    match schedule.get("timezone").and_then(Value::as_str) {
-        Some(z) if !z.trim().is_empty() && z.parse::<chrono_tz::Tz>().is_ok() => z.to_owned(),
-        _ => "UTC".to_owned(),
-    }
+    schedule
+        .get("timezone")
+        .and_then(Value::as_str)
+        .and_then(moss_zone::canonical)
+        .unwrap_or("UTC")
+        .to_owned()
 }
 
 fn schedule_id(owner: Uuid) -> Uuid {
@@ -403,6 +406,7 @@ mod tests {
         let meta = |v: Value| v.as_object().unwrap().clone();
         assert_eq!(zone_for(&meta(json!({"timezone": "America/New_York"}))), "America/New_York");
         assert_eq!(zone_for(&meta(json!({"timezone": "Not/AZone"}))), "UTC");
+        assert_eq!(zone_for(&meta(json!({"timezone": "america/new_york"}))), "America/New_York");
         assert_eq!(zone_for(&meta(json!({"timezone": "  "}))), "UTC");
         assert_eq!(zone_for(&meta(json!({}))), "UTC");
     }

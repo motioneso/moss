@@ -1605,7 +1605,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "moss-module-sdk",
- "regex",
  "serde",
  "serde_json",
 ]

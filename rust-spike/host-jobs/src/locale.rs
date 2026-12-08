@@ -15,10 +15,9 @@ use icu::datetime::{
 use icu::time::{DateTime as IcuDateTime, Time};
 use icu::locale::Locale;
 
-/// A saved zone name read the way the old app's `Intl` does, so "america/los_angeles" names the
-/// same zone as "America/Los_Angeles". `None` when the name is unknown.
+/// A saved zone name read ignoring case, as the old app's `Intl` does. `None` when unknown.
 pub fn parse_zone(name: &str) -> Option<chrono_tz::Tz> {
-    chrono_tz::Tz::from_str_insensitive(name).ok()
+    moss_zone::parse(name)
 }
 
 fn zone_or_default(name: &str) -> chrono_tz::Tz {
