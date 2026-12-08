@@ -73,7 +73,7 @@
       "fixture": "standin",
       "buildPart": "6u03",
       "e8": null,
-      "note": null
+      "note": "Queued by calendar through the briefing run; the reservation is committed by calendar before dispatch. The host retry default (backoff, 30 s) and finished-job retention (old app 600 s) differ from the old queue and are unmeasured. The executor is found by operation id alone, equivalent to the old batch-key plus operation-id lookup."
     },
     "commitments:commitments-email-judgement": {
       "scope": "manifest",
