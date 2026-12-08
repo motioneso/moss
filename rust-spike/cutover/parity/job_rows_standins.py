@@ -424,9 +424,11 @@ def _apply_row(client, ctx):
     op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 150)
     if not op:
         row = ctx['sql'](f"SELECT status || ' / ' || left(coalesce(source_metadata::text,''), 700) FROM app.briefing_runs WHERE id = '{run_id}'")
+        sig = ctx['sql'](f"SELECT substr(source_metadata::text, greatest(position('followThrough' in source_metadata::text) - 400, 1), 1100) FROM app.briefing_runs WHERE id = '{run_id}'")
+        plans = ctx['sql']("SELECT local_day::text || ' rev ' || revision || ' blocks ' || (SELECT count(*) FROM app.day_plan_blocks b WHERE b.plan_id = p.id) FROM app.day_plans p ORDER BY local_day DESC LIMIT 3")
         sw = client.call('GET', '/api/m/calendar/source-behaviors')[1]
         st = client.call('GET', '/api/m/calendar/briefing-settings')[1]
-        return FAIL, f'the briefing run reserved no automatic day plan; run {row}; switches {sw}; settings {st}; calendar tasks {_calendar_tasks(ctx, mark)}'
+        return FAIL, f'the briefing run reserved no automatic day plan; run {row}; switches {sw}; settings {st}; calendar tasks {_calendar_tasks(ctx, mark)}; signals {sig}; plans {plans}'
     run = wait_job(client, kind, before)
     wrote = _poll('stand-in event', lambda: _written(ctx, mark), 60)
     if _calendar_tasks(ctx, mark) != 1:
