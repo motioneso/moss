@@ -44,7 +44,12 @@ async fn read(
         let _ = crate::module_refresh::open(&admin, &slot, &access).await;
     }
     let source_config = module_sources::read(&admin.instance);
-    let source_error = source_config.is_err();
+    // No registry file is a normal state; only an unreadable one is an error.
+    let source_error = source_config.is_err()
+        && admin
+            .instance
+            .join(module_admin::REGISTRY_FILE)
+            .exists();
     let sources = source_config.unwrap_or_default();
     let failures: Vec<String> = {
         let report = admin
@@ -169,6 +174,20 @@ fn project(
                 error: Some("Registry unavailable. Try again.".into()),
             }),
         }
+    }
+    // Cached modules appear for the owner while this install has never seen a registry.
+    if can_manage {
+        let offers = crate::module_bundled::offers(&host, access);
+        if let Some(first) = offers.first() {
+            if !view.sources.iter().any(|s| s.id == first.source) {
+                view.sources.push(SourceView {
+                    id: first.source.clone(),
+                    name: crate::module_bundled::SOURCE_NAME.into(),
+                    error: None,
+                });
+            }
+        }
+        view.modules.extend(offers);
     }
     // Installed records remain visible when their source is offline, removed, or no longer offers them.
     for active in &installed {
