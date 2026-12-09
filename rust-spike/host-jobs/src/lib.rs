@@ -642,13 +642,7 @@ impl HostJobs {
         let cx = self.open_cx(Uuid::new_v4()).await?;
         let owners = cx.db().query("SELECT id FROM app.upgrade_notify_owner_ids()", &[]).await;
         cx.commit().await.ok();
-        let owner = match owners {
-            Ok(rows) => rows.first().map(|r| r.get::<_, Uuid>(0)),
-            Err(why) => {
-                eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": why.to_string()}));
-                return Err(Error::Database);
-            }
-        };
+        let owner = first_owner(owners.map(|rows| rows.iter().map(|r| r.get::<_, Uuid>(0)).collect()))?;
         match owner {
             Some(owner) => {
                 let saved = ensure_heartbeat_sweep_schedule(producer, owner).await;
@@ -661,6 +655,18 @@ impl HostJobs {
                 eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save_no_owner"}));
                 Ok(())
             }
+        }
+    }
+}
+
+/// The first owner from a lookup, or `None` on a fresh install. A failed lookup is an error, so the
+/// start-up save retries instead of treating it as "no owner".
+fn first_owner<E: std::fmt::Display>(lookup: Result<Vec<Uuid>, E>) -> Result<Option<Uuid>, Error> {
+    match lookup {
+        Ok(owners) => Ok(owners.first().copied()),
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": why.to_string()}));
+            Err(Error::Database)
         }
     }
 }
@@ -682,6 +688,14 @@ pub async fn ensure_heartbeat_sweep_schedule(queue: &Queue, owner: Uuid) -> Resu
 
 #[cfg(test)]
 mod start_save_tests {
+    #[test]
+    fn a_failed_owner_lookup_is_an_error_not_no_owner() {
+        assert!(matches!(super::first_owner::<String>(Err("boom".into())), Err(super::Error::Database)));
+        assert!(matches!(super::first_owner::<String>(Ok(vec![])), Ok(None)));
+        let id = uuid::Uuid::new_v4();
+        assert!(matches!(super::first_owner::<String>(Ok(vec![id])), Ok(Some(x)) if x == id));
+    }
+
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;

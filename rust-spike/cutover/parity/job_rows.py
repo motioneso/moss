@@ -239,8 +239,8 @@ def job_email_monitor(client, ctx):
 
 
 def job_email_refresh_sweep(client, ctx):
-    """A refresh was asked for and finished. The every-minute sweep must then run cleanly and leave that
-    refresh finished. It proves the sweep schedule and a clean pass, not recovery of a stuck refresh."""
+    """A refresh was asked for. The every-minute sweep must run cleanly and the refresh must finish
+    succeeded. It proves the sweep schedule and a clean pass, not recovery of a stuck refresh."""
     kind = 'connectors:email-refresh-sweep'
     account, why = _mail_account(client, ctx)
     if not account:
@@ -249,23 +249,21 @@ def job_email_refresh_sweep(client, ctx):
     s, made = client.call('POST', '/api/m/connectors/email-refresh', {'idempotencyKey': str(uuid.uuid4())})
     if s != 202:
         return FAIL, f'asking for a refresh returned HTTP {s}: {json.dumps(made)[:120]}'
-    # The sweep is checked against a refresh that has finished. A debug package can take minutes to
-    # dispatch and run one, so the refresh is awaited for up to ten minutes instead of racing the sweep.
-    end = time.monotonic() + 600
-    finished = False
-    while time.monotonic() < end:
-        s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
-        if s == 200 and state.get('status') in ('succeeded', 'failed', 'partial'):
-            finished = True
-            break
-        time.sleep(3)
-    if not finished:
-        return FAIL, 'the refresh did not finish within 600s, so the sweep was not checked'
+    # The sweep stops and removes its own schedule once every refresh is done, so it runs first, while
+    # the refresh is still pending. The refresh outcome is read after that, once it finishes. A debug
+    # package can take minutes to run one, so it is awaited for up to ten minutes.
     before = {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
-    s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
-    return judge_run(run, s == 200 and state.get('status') == 'succeeded', f'refresh read back as HTTP {s} {state}'[:200])
+    end = time.monotonic() + 600
+    while True:
+        s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
+        if s == 200 and state.get('status') in ('succeeded', 'failed', 'partial'):
+            break
+        if time.monotonic() >= end:
+            return FAIL, 'the refresh did not finish within 600s'
+        time.sleep(3)
+    return judge_run(run, state.get('status') == 'succeeded', f'refresh read back as HTTP {s} {state}'[:200])
 
 
 def job_google_incomplete(client, ctx):
