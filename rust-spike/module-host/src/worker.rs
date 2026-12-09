@@ -45,9 +45,12 @@ impl Worker {
         thread::Builder::new()
             .name("moss-module-warmup".into())
             .spawn(move || {
-                if compiler.warm_up().is_err() {
-                    safety_core::http::log(serde_json::json!({"event":"module_warm_up_failed"}));
-                }
+                let began = std::time::Instant::now();
+                let failed = compiler.warm_up().is_err();
+                safety_core::http::log(serde_json::json!({
+                    "event":"module_warm_up_done","failed":failed,
+                    "elapsedMs":began.elapsed().as_millis() as u64,
+                }));
                 warming.store(true, Ordering::SeqCst);
             })?;
         Self::spawn(
