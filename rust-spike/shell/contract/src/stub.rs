@@ -1,7 +1,5 @@
 use std::sync::Mutex;
 
-use chrono::{Local, Timelike};
-
 use crate::*;
 
 /// Sample messages kept before the oldest are dropped.
@@ -39,14 +37,6 @@ fn link(path: &str, label: &str, icon: &str) -> NavLink {
     }
 }
 
-fn greeting() -> &'static str {
-    match Local::now().hour() {
-        5..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
-    }
-}
-
 impl ShellData for StubShellData {
     fn shell(&self) -> ShellView {
         ShellView {
@@ -54,6 +44,7 @@ impl ShellData for StubShellData {
             account: Account {
                 display_name: "Sam Rivera".into(),
                 unread_notifications: 2,
+                owner_id: String::new(),
                 is_admin: false,
             },
             nav: vec![
@@ -83,68 +74,6 @@ impl ShellData for StubShellData {
             ],
             chat_unread: 1,
             sample_data: true,
-        }
-    }
-
-    fn today(&self) -> TodayView {
-        TodayView {
-            hero: TodayHero {
-                greeting: format!("{}, Sam", greeting()),
-                headline: "A LIGHT".into(),
-                headline_accent: "DAY".into(),
-                summary: "Two things on the plan and 1 event on the calendar.".into(),
-                weather_note: Some("Weather isn't set up yet.".into()),
-            },
-            timeline: vec![
-                TimelineSlot {
-                    kind: SlotKind::Committed,
-                    start: "09:30".into(),
-                    end: "10:30".into(),
-                    title: "Plan the garden beds for spring".into(),
-                    duration_minutes: 60,
-                    detail: Some("Home".into()),
-                },
-                TimelineSlot {
-                    kind: SlotKind::Event,
-                    start: "14:00".into(),
-                    end: "14:30".into(),
-                    title: "Call with the plumber about the quote".into(),
-                    duration_minutes: 30,
-                    detail: Some("Phone".into()),
-                },
-                TimelineSlot {
-                    kind: SlotKind::Proposed,
-                    start: "15:00".into(),
-                    end: "15:45".into(),
-                    title: "Grocery run for the week".into(),
-                    duration_minutes: 45,
-                    detail: Some("Errands".into()),
-                },
-            ],
-            timeline_closing: Some("The evening is open. No more commitments after 15:45.".into()),
-            quick_actions: Some(QuickActionGroup {
-                title: "Wellness".into(),
-                actions: vec![
-                    QuickAction {
-                        label: "Medications".into(),
-                        sub: None,
-                        control: QuickActionControl::Add {
-                            label: "Log medication".into(),
-                        },
-                    },
-                    QuickAction {
-                        label: "Mood check-in".into(),
-                        sub: Some("Record how you feel.".into()),
-                        control: QuickActionControl::Button {
-                            text: "Check in".into(),
-                        },
-                    },
-                ],
-            }),
-            quiet_line: Some(
-                "Nothing else yet today: no briefing, nothing pressing, and no evening review."
-                    .into(),
-            ),
         }
     }
 

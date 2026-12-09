@@ -27,7 +27,9 @@ pub async fn list(State(data): State<Arc<Accounts>>, headers: HeaderMap) -> Repl
     let owner = browser_actor(&data, &headers).await?.actor_user_id();
     let found = devices(&data).list(owner).await.map_err(internal)?;
     let mut reply = Json(json!({ "devices": found })).into_response();
-    reply.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse().expect("header"));
+    reply
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().expect("header"));
     Ok(reply)
 }
 
@@ -47,15 +49,26 @@ pub async fn rename(
     trusted_origin(&data, &headers)?;
     let owner = browser_actor(&data, &headers).await?.actor_user_id();
     if name.is_empty() || name.chars().count() > 64 {
-        return Err(ApiError::http(400, "Pick a name between 1 and 64 characters"));
+        return Err(ApiError::http(
+            400,
+            "Pick a name between 1 and 64 characters",
+        ));
     }
-    if !devices(&data).rename(owner, id, &name).await.map_err(internal)? {
+    if !devices(&data)
+        .rename(owner, id, &name)
+        .await
+        .map_err(internal)?
+    {
         return Err(unknown());
     }
     Ok(Json(json!({ "device": { "id": id, "displayName": name } })).into_response())
 }
 
-pub async fn unlink(State(data): State<Arc<Accounts>>, headers: HeaderMap, Path(id): Path<Uuid>) -> Reply {
+pub async fn unlink(
+    State(data): State<Arc<Accounts>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Reply {
     trusted_origin(&data, &headers)?;
     let owner = browser_actor(&data, &headers).await?.actor_user_id();
     if !pairing(&data).unlink(owner, id).await.map_err(internal)? {
