@@ -57,7 +57,12 @@ impl JsonLines {
         let secrets: Vec<String> = spec
             .env
             .iter()
-            .filter(|(k, _)| matches!(k.as_str(), "MOSS_AI_KEY" | "CLAUDE_CODE_OAUTH_TOKEN"))
+            .filter(|(k, _)| {
+                matches!(
+                    k.as_str(),
+                    "MOSS_AI_KEY" | "CLAUDE_CODE_OAUTH_TOKEN" | "ANTHROPIC_AUTH_TOKEN"
+                )
+            })
             .map(|(_, v)| v.clone())
             .collect();
         let error_secrets = secrets.clone();

@@ -83,6 +83,7 @@ mod proactive_sources;
 mod settings_limit;
 mod runner_config;
 mod runner_credential;
+mod runner_relay;
 mod runner_data;
 mod updates;
 
@@ -264,7 +265,8 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     // takes effect without a restart.
                     if let Some(runner) = &d.runner {
                         if !runner_config::sync(&d.platform.app, runner, &access).await {
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"message":"The agent could not be connected. Check AI settings and try again."}))).into_response();
+                            let message = runner_config::failure_message(&d.platform.app, &access).await;
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"message":message}))).into_response();
                         }
                     }
                     match data.send_message(&body) {

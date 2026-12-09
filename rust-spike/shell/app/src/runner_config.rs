@@ -6,8 +6,9 @@
 //!
 //! The file holds program/model metadata and a per-account home, with no credential. The server
 //! opens the selected provider row under the requesting account, then configures that runner
-//! account over its authenticated local socket. The runner supplies the credential in the
-//! agent's environment (legacy acp-launch-credential.ts).
+//! account over its authenticated local socket. An owner receives its own credential; a shared
+//! provider gives the member only a scoped local relay bearer. The provider secret stays in the
+//! server for that path. Legacy parity: acp-launch-credential.ts and acp-host.ts.
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -37,10 +38,11 @@ pub struct Choice {
     pub program_name: &'static str,
     pub model: Option<String>,
     pub provider: Option<uuid::Uuid>,
+    pub shared: bool,
 }
 
-/// The account's chat agent, or None when no signed-in-agent provider is saved. The account's own
-/// provider is required. Shared provider metadata never grants a member its credential.
+/// The account's chat agent, including administrator-shared providers visible under RLS.
+/// A shared choice uses the server relay; it never grants the member its owner's credential.
 pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice> {
     let cx = DataContext::open(db, access).await.ok()?;
     let rows = cx
@@ -50,7 +52,7 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                     (SELECT m.provider_model_id FROM app.ai_configured_models m \
                       WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
                         AND (pin.model IS NULL OR m.id::text = pin.model) \
-                      ORDER BY m.created_at, m.id LIMIT 1), p.id \
+                      ORDER BY m.created_at, m.id LIMIT 1), p.id, p.owner_user_id <> app.current_actor_user_id() \
              FROM app.ai_provider_configs p \
              CROSS JOIN (SELECT COALESCE( \
                   (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
@@ -61,7 +63,7 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                       WHERE selected.id::text=(SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id=app.current_actor_user_id() AND key=$1) \
                         AND selected.status='active' AND source.status='active' AND source.purpose='assistant' \
                         AND selected.allow_user_override AND 'chat'=ANY(selected.capabilities)) END) AS model) pin \
-             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' AND p.owner_user_id = app.current_actor_user_id() \
+             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' \
                AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
                    WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id'), p.id::text) \
                AND (pin.model IS NULL OR EXISTS (SELECT 1 FROM app.ai_configured_models m \
@@ -80,6 +82,7 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
             program_name,
             model: Some(model),
             provider: Some(row.get(2)),
+            shared: row.get(3),
         })
     })
 }
@@ -193,6 +196,17 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
     true
 }
 
+pub async fn failure_message(db: &Database, access: &AccessContext) -> &'static str {
+    if read_choice(db, access)
+        .await
+        .is_some_and(|choice| choice.shared && choice.kind == "codex")
+    {
+        "Shared Codex sign-in cannot be used safely yet. Ask an administrator to connect another chat agent."
+    } else {
+        "The agent could not be connected. Check AI settings and try again."
+    }
+}
+
 /// Creates `<runner>/accounts/<id>/home` and makes it and the two folders above it owner-only.
 pub(crate) fn make_private_dir(home: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
@@ -240,6 +254,7 @@ mod tests {
             program_name: "claude",
             model: Some(model.into()),
             provider: None,
+            shared: false,
         }
     }
 

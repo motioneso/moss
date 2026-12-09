@@ -7,6 +7,7 @@ use serde::Deserialize;
 pub enum Credential {
     Subscription { token: String },
     Compatible { key: String, address: String },
+    ClaudeRelay { token: String, address: String },
 }
 
 impl Credential {
@@ -16,6 +17,15 @@ impl Credential {
             (Self::Subscription { token }, AgentKind::Claude) => {
                 spec.env
                     .push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.clone()));
+                spec.env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
+            }
+            (Self::ClaudeRelay { token, address }, AgentKind::Claude) => {
+                // The Anthropic SDK's configured-base bearer path, not the owner's OAuth
+                // token. Only this account's scoped relay authorization reaches the agent.
+                spec.env
+                    .push(("ANTHROPIC_AUTH_TOKEN".into(), token.clone()));
+                spec.env
+                    .push(("ANTHROPIC_BASE_URL".into(), address.clone()));
                 spec.env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
             }
             (Self::Compatible { key, address }, AgentKind::OpenCode) => {
@@ -42,7 +52,7 @@ impl Credential {
 impl Drop for Credential {
     fn drop(&mut self) {
         let text = match self {
-            Self::Subscription { token } => token,
+            Self::Subscription { token } | Self::ClaudeRelay { token, .. } => token,
             Self::Compatible { key, .. } => key,
         };
         // Keep this crate independent of the database/cipher; erase owned bytes on drop.
@@ -73,6 +83,37 @@ pub fn scrub(value: &mut serde_json::Value, secret: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_claude_launch_uses_only_the_local_relay_authorization() {
+        let credential = super::Credential::ClaudeRelay {
+            token: "local-relay-bearer".into(),
+            address: "http://127.0.0.1:1".into(),
+        };
+        let mut spec = crate::driver::LaunchSpec {
+            kind: crate::driver::AgentKind::Claude,
+            program: "/unused".into(),
+            cwd: "/unused".into(),
+            env: vec![],
+            model: Some("selected-model".into()),
+            tools: None,
+            confinement: None,
+        };
+        credential.apply(&mut spec).unwrap();
+        assert!(spec
+            .env
+            .iter()
+            .any(|(name, value)| name == "ANTHROPIC_AUTH_TOKEN" && value == "local-relay-bearer"));
+        assert!(spec
+            .env
+            .iter()
+            .any(|(name, _)| name == "ANTHROPIC_BASE_URL"));
+        assert!(!spec
+            .env
+            .iter()
+            .any(|(name, _)| name == "CLAUDE_CODE_OAUTH_TOKEN" || name == "ANTHROPIC_API_KEY"));
+        assert!(!format!("{spec:?}").contains("local-relay-bearer"));
+    }
+
     #[test]
     fn an_echoed_credential_cannot_become_a_reply_or_tool_argument() {
         let mut value =

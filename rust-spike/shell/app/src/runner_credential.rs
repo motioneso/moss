@@ -28,6 +28,16 @@ pub async fn sync(
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let owner: uuid::Uuid = row.get(3);
+    if owner != access.actor_user_id() {
+        // A member can approve a shell inside its agent. Only a model-scoped local bearer
+        // reaches that process; the provider secret is opened by the server relay itself.
+        anyhow::ensure!(
+            stored != json!({}),
+            "Shared imported sign-in must be reconnected by its owner"
+        );
+        let credential = crate::runner_relay::credential(db, root, access, choice).await?;
+        return send(root, &access.actor_user_id().to_string(), credential).await;
+    }
     let cipher = if stored == json!({}) && auth == "cli" {
         None
     } else {
@@ -45,7 +55,7 @@ pub async fn sync(
     send(root, &access.actor_user_id().to_string(), credential).await
 }
 
-fn cipher(root: &Path) -> anyhow::Result<SecretCipher> {
+pub(crate) fn cipher(root: &Path) -> anyhow::Result<SecretCipher> {
     let key = crate::modules::ai_secret()
         .or_else(|| {
             root.parent()
@@ -147,6 +157,7 @@ mod tests {
                 program_name: kind,
                 model: Some("test-model".into()),
                 provider: Some(uuid::Uuid::new_v4()),
+                shared: false,
             };
             let open = |actor| {
                 open_credential(
