@@ -241,10 +241,33 @@ impl Installer {
             "Recovery is pending"
         );
         let state = self.catalog.load()?;
+        let warm = self
+            .warm
+            .read()
+            .map_err(|_| anyhow::anyhow!("Warm-up state is busy"))?
+            .clone();
+        let deps: crate::warmup::Dependencies = state
+            .installed
+            .values()
+            .filter(|m| !m.is_blocked())
+            .map(|m| {
+                let calls = m
+                    .manifest
+                    .requires
+                    .keys()
+                    .chain(m.manifest.optional_requires.keys())
+                    .filter(|id| state.installed.get(*id).is_some_and(|d| !d.is_blocked()))
+                    .cloned()
+                    .collect();
+                (m.manifest.id.clone(), calls)
+            })
+            .collect();
+        // While start-up compilation runs, only modules already compiled get jobs.
         let declarations: Vec<_> = state
             .installed
             .values()
             .filter(|m| !m.is_blocked())
+            .filter(|m| crate::warmup::ready(&deps, warm.as_ref(), &m.manifest.id))
             .flat_map(|m| specs(&m.manifest))
             .collect();
         let runtime = Runtime::new()?;
@@ -270,6 +293,11 @@ impl Installer {
             .find(|m| module_key(&m.manifest.id) == envelope["moduleId"].as_str().unwrap_or(""))
             .context("The job's module is not active")?;
         let reached = std::cell::Cell::new(false);
+        // The turn's start, in microseconds since the epoch, so a module can tell whether it took
+        // a claim during the turn that failed.
+        let turn_started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_micros() as u64);
         let result = (|| {
             ensure!(
                 envelope["manifestHash"] == manifest_hash(&module.manifest),
@@ -319,7 +347,7 @@ impl Installer {
                         job.actor.request_id().to_string(),
                     ),
                     "job-failed",
-                    &json!({"queue":local,"parameters":params,"error":code}).to_string(),
+                    &json!({"queue":local,"parameters":params,"error":code,"turnStartedMicros":turn_started}).to_string(),
                 );
             }
         }

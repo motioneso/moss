@@ -92,6 +92,7 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 _ => mail_sync::handle(host, payload),
             }
         }
+        "job-failed" => mail_sync::failed(host, payload),
         "tool" => {
             let input: Value =
                 serde_json::from_str(payload).map_err(|_| "Invalid connectors request")?;

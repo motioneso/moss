@@ -221,6 +221,10 @@ impl Host {
         cache.insert(key, component.clone());
         Ok(component)
     }
+    /// Fills the compiled-code caches so a later call skips compilation.
+    pub fn warm(&self, wasm: &[u8]) -> Result<()> {
+        self.compile(wasm).map(|_| ())
+    }
     pub fn validate(&self, wasm: &[u8], manifest: &Manifest) -> Result<()> {
         let component = self.compile(wasm)?;
         for (name, _) in component.component_type().imports(&self.engine) {
@@ -745,5 +749,43 @@ mod column_name_tests {
         assert!(reject_context_outside_columns(&top).is_err());
         let sql = json!({"values":{"a":1},"sql":"select 1"});
         assert!(reject_context_outside_columns(&sql).is_err());
+    }
+}
+
+#[cfg(test)]
+mod compiled_cache_tests {
+    use super::*;
+
+    #[test]
+    fn a_second_host_finds_the_code_the_first_compiled() {
+        let dir = std::env::temp_dir().join(format!("moss-cc-{}", uuid::Uuid::new_v4()));
+        let key = || safety_core::secret::Secret::new("k".repeat(40));
+        let files = || std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
+        let first = Host::cached(Limits::default(), &dir, key()).unwrap();
+        first.warm(b"(component)").unwrap();
+        assert_eq!(files(), 1);
+        let second = Host::cached(Limits::default(), &dir, key()).unwrap();
+        second.warm(b"(component)").unwrap();
+        assert_eq!(files(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_planted_cache_file_is_rejected_and_rebuilt() {
+        let dir = std::env::temp_dir().join(format!("moss-cc-{}", uuid::Uuid::new_v4()));
+        let key = safety_core::secret::Secret::new("k".repeat(40));
+        let host = Host::cached(Limits::default(), &dir, key).unwrap();
+        host.warm(b"(component)").unwrap();
+        let file = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let mut planted = std::fs::read(&file).unwrap();
+        // The first 32 bytes are the signature. Code that still loads but carries a wrong signature
+        // must be refused.
+        planted[0] ^= 0xff;
+        std::fs::write(&file, &planted).unwrap();
+        // A new host has an empty memory cache, so it must read the disk file and refuse it.
+        let key = safety_core::secret::Secret::new("k".repeat(40));
+        Host::cached(Limits::default(), &dir, key).unwrap().warm(b"(component)").unwrap();
+        assert_ne!(std::fs::read(&file).unwrap(), planted);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

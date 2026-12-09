@@ -200,7 +200,8 @@ impl Ports for ConnectorsPorts {
             ) => worker,
             _ => &self.database,
         };
-        self.runtime.block_on(async {
+        let began = std::time::Instant::now();
+        let outcome: Result<Value> = self.runtime.block_on(async {
             tokio::time::timeout(scope.remaining(), async {
                 let cx = DataContext::open_bounded(database, scope.access(), scope.remaining())
                     .await
@@ -239,7 +240,16 @@ impl Ports for ConnectorsPorts {
             })
             .await
             .map_err(|_| anyhow::anyhow!("Connectors deadline expired"))?
-        })
+        });
+        if let Err(e) = &outcome {
+            // Only the resource name and timing are logged, never the error text.
+            let _ = e;
+            safety_core::http::log(serde_json::json!({
+                "event":"connectors_call_failed","resource":request.resource,
+                "elapsedMs":began.elapsed().as_millis() as u64,
+            }));
+        }
+        outcome
     }
     fn finish_call(&self, scope: &CallScope, success: bool) -> Result<()> {
         self.next.finish_call(scope, success)
