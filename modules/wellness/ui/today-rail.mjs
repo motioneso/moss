@@ -1,4 +1,4 @@
-/* global document, window, Element, HTMLElement, ResizeObserver */
+/* global document, Element, HTMLElement, ResizeObserver */
 // Quick actions on Today. The medications dialog and the check-in dialog are the
 // Wellness screen's own, so a dose or a check-in saved here is the same record.
 import { moduleClient } from "./guest-bridge.mjs";
