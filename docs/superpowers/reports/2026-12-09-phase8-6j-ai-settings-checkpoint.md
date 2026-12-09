@@ -1,6 +1,6 @@
 # Phase 8 part 6j: AI settings and agent sign-in
 
-JS-526 remains in progress until the fresh-VM screen journey and final independent review finish. The earlier partial checkpoint has been extended with agent sign-in and live chat configuration. This report distinguishes source tracing, local tests and installed proof.
+AI setup, agent sign-in and live runner configuration are implemented. The fresh Ubuntu VM journey below uses the real screens and model fixture. Final independent review is recorded on the reviewed commit in Herdr; acceptance remains with the person.
 
 ## Built behavior
 
@@ -36,20 +36,41 @@ These are claims about the code read and tested here. External vendor CLI intern
 - HTTP adapters: 7 tests pass; removing output protection fails on `provider credential escaped into a module result`; restoration passes. Subscription Authorization sensitivity and omission from the request body are checked.
 - Runner configuration: 5 tests pass. Model-selection regression: 1 passes, covering disabled overrides, disallowed models, stale choices, JSON routing and administrator pins. Authentication URL allowlist: 1 passes.
 - Parity harness: 105 tests pass. Model fixtures: 10 tests pass. App-map integrity: 22 tests pass.
-- Native server and UI checks pass. The final WebAssembly build and installed journey are still running.
-- Changed JavaScript/TypeScript lint and Prettier checks pass. Design-token and UI-class audits pass; the Impeccable source detector reports no findings. Rendered desktop/phone audits remain pending.
+- Native server and UI checks, WebAssembly builds and the unsigned Debian package build pass. The final heading correction also builds as WebAssembly.
+- Changed JavaScript/TypeScript lint and Prettier checks pass. Design-token and UI-class audits pass; the Impeccable source detector reports no findings. Rendered results are below.
 - The isolated `verify:foundation` run stopped on four existing explicit-`any` errors in unchanged `chat-activity-live.ts` and `chat-archive-live.ts`. No live development database was used. The earlier repository typecheck passed; the unchanged job-disposition inventory exceeds the repository file-size limit.
 
 ## Reviews
 
-Round 1 identified administrator-visible CLI fallback and personal-choice routing regressions; both were corrected. Its minor findings were also addressed. Round 2 identified a personal-override gate bypass and stale-selection behavior; both were corrected and locally tested. The coordinator authorized a third round, reserved for the final implementation after installed proof. It has not run yet.
+Round 1 identified administrator-visible CLI fallback and personal-choice routing regressions; both were corrected. Its minor findings were also addressed. Round 2 identified a personal-override gate bypass and stale-selection behavior; both were corrected and locally tested. The coordinator authorized a third round for the final implementation after installed proof. Its findings and reviewed commit are recorded separately in Herdr.
 
-## Not proven yet
+## Installed proof
 
-- Fresh unsigned Linux package installation and real desktop/phone screen proof.
-- Same-account chat failure before sign-in and success afterward.
-- The screen-selected model reaching both a module AI job and a chat turn at the local fixture, including chat-tools task read-back.
-- A second authenticated account failing to read the first account's provider secret.
-- Rendered design-system and Impeccable audit results.
-- Final independent review, the full foundation gate, Windows/macOS behavior and live vendor authentication.
-- Other subscription adapters, full provider editing/removal, exact provider-reported price ordering, and legacy API schema parity.
+The disposable Ubuntu 24.04 VM started without Moss programs or data. Its copy-on-write base remained unchanged. This branch built its own unsigned debug Debian package with all 20 normal first-party module packages and the supplied prebuilt PostgreSQL/updater. No provider or model table was seeded by a test.
+
+The first unoptimized debug server spent several minutes validating modules. The same server source was rebuilt with optimized `cranelift-codegen` and `regalloc2` dependencies, retaining validation, and installed from its rebuilt package. The guest binary digest matched the packaged server. The last screen-only correction was rebuilt into the package and its packaged web assets copied into the guest's existing same-version program folder; the normal bootstrap deliberately does not replace an already selected version. Accounts and choices were retained throughout this test-VM refresh.
+
+- The owner was created through the setup page. Before sign-in, a message sent through the real chat drawer finished with the interrupted-reply message and no model fixture call. The AI DTO reported `chatReady: false` and no providers/models.
+- The owner clicked Install and Sign in on the fixture agent row. The real dialog displayed the allowlisted authorization link, accepted a generated code, polled completion and showed Connected. The fixture agent replaces external vendor authentication in this offline rehearsal; the dialog and server path are real.
+- The owner selected the discovered model and clicked Save as chat model, then Send a test message. The same account received `fixture reply from fixture-model`; the screen showed Chat works and enabled Continue. The fixture recorded that model through the runner.
+- The owner added a compatible endpoint through Name, Address and API key. The generated key was never printed; the input cleared. Its discovered model was selected and saved through the screen. Both resulting provider rows belonged to the owner and held AES-256-GCM envelopes with 12-byte IVs and 16-byte tags. The runner file contained only `kind`, `model`, `person_home`, `program` and `sign_in_home` metadata fields.
+- Meetings was installed through the product's review/approve operation API. Posting a synthetic transcript through its real public API queued `meetings:meetings.stop-summary`; the job completed on its first attempt. The model fixture recorded the selected model, and the real outputs route returned the stored summary artifact with Fixture overview and cited evidence.
+- A real chat-drawer turn requested `tasks_create` with a unique title. The fixture received the selected model with that tool offered and returned the tool call. The actual Tasks route contained the new title and the thread contained the answer. The existing `chat_row.judge` returned pass; its provider-seeding runner was never used. Task creation completed under the existing tool policy without a pending approval card.
+- A second non-admin identity was created by the test fixture, copying a password hash inside SQL without reading it. That account signed in through the page. Its provider/model responses contained neither credential fields nor the owner's generated API key. Login begin and model refresh returned 403; setting the owner's default returned 422. Public provider names remained visible under existing RLS policy; provider-row invisibility is not claimed.
+
+Full desktop and phone captures, sanitized command output, fixture receipts, package digest and the before/after pair are published in the task's single Proof artifact. No screenshot contains a submitted key or code.
+
+## Rendered design-system and Impeccable audit
+
+The agreed two-column desktop layout becomes one column at 390 pixels. The subscription row, API form, model chooser, chat check and setup actions remain in their intended groups. Shared Masthead/brief title styles corrected a missing display-font finding; Archivo loaded after the correction. Phone inputs, selects and buttons measured 44 pixels high, no horizontal overflow occurred, and no checked text was below 11 pixels. The sign-in dialog fit the phone viewport, isolated the background and closed with Escape.
+
+The AI surface and sign-in dialog have zero axe violations at the tested desktop/phone sizes; the phone dark theme also has zero. Axe leaves paper-texture contrast for manual review. Computed text against its nearest opaque ground measured at least 4.66:1 in light mode and 6.33:1 in dark mode; the texture itself was not pixel-measured. Reduced motion was enabled. Source token/class audits and the Impeccable detector pass.
+
+Impeccable audit: accessibility 3/4, performance 3/4, responsive 4/4, theming 4/4, implementation integrity 4/4 (18/20). The whole-page desktop scan also finds the unchanged shared sidebar's muted labels at 4.45:1. That existing frame contrast issue is outside this lane and remains recorded; no whole-page WCAG conformance claim is made. Cold debug bundle startup and texture contrast prevent an unqualified performance/accessibility score.
+
+## Not proven
+
+- Live vendor authentication, external vendor CLI internals and optional logging/caching behavior; the VM used the repository's stand-in agent and local model fixture.
+- Other subscription adapters, full provider editing/removal, exact provider-reported price ordering, full legacy API schema parity, and Windows/macOS behavior.
+- Full foundation gate: four existing explicit-`any` errors remain in unchanged chat proof scripts. The unchanged job-disposition inventory also exceeds the repository file-size limit.
+- Whole-page accessibility conformance: existing sidebar contrast and pixel-measured paper-texture contrast remain outside the proven AI controls.
