@@ -126,6 +126,7 @@ function render() {
   if (keep) slot.replaceWith(keep);
   else
     mountCheckins(slot, {
+      api,
       openAi: () =>
         moduleClient()
           .navigate("/settings/ai")

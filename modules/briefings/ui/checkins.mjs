@@ -1,7 +1,4 @@
-import { briefingsApi } from "./api.mjs";
-import { moduleClient } from "./guest-bridge.mjs";
-
-const api = briefingsApi(moduleClient());
+let api;
 const esc = (s) =>
   String(s).replace(
     /[&<>"']/g,
@@ -150,7 +147,8 @@ function quietRow(q) {
 
 const message = (e, fallback) => (e instanceof Error && e.message ? e.message : fallback);
 
-export async function mountCheckins(host, { openAi } = {}) {
+export async function mountCheckins(host, { api: client, openAi } = {}) {
+  api = client;
   const paint = () => {
     host.innerHTML = view();
     wire();
