@@ -23,7 +23,7 @@ async fn seeds_and_promotes_only_a_verified_newer_copy_of_the_same_shared_accoun
     let member = Uuid::new_v4();
     let peer = Uuid::new_v4();
     let unrelated = Uuid::new_v4();
-    Home::open(&root, owner, true)
+    Home::canonical(&root, owner, true)
         .unwrap()
         .write(&login("shared-fixture", 10, "signed"))
         .unwrap();
@@ -38,12 +38,12 @@ async fn seeds_and_promotes_only_a_verified_newer_copy_of_the_same_shared_accoun
     sync_with(&root, owner, member, |_| async { true })
         .await
         .unwrap();
-    assert!(read(&root, owner).unwrap().issued == 20.);
+    assert!(canonical(&root, owner).unwrap().issued == 20.);
     assert!(read(&root, member).unwrap().issued == 20.);
     assert!(read(&root, member)
         .unwrap()
         .raw
-        .matches(read(&root, owner).unwrap().raw.expose_secret()));
+        .matches(canonical(&root, owner).unwrap().raw.expose_secret()));
     // A fabricated newer same-account JWT cannot replace the shared source, or the last
     // potentially valid refreshed copy in its own home while key verification is unavailable.
     Home::open(&root, peer, true)
@@ -53,7 +53,7 @@ async fn seeds_and_promotes_only_a_verified_newer_copy_of_the_same_shared_accoun
     sync_with(&root, owner, peer, |_| async { false })
         .await
         .unwrap();
-    assert!(read(&root, owner).unwrap().issued == 20.);
+    assert!(canonical(&root, owner).unwrap().issued == 20.);
     assert!(read(&root, peer).unwrap().issued == 30.);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -69,7 +69,7 @@ async fn missing_shared_login_preserves_personal_copy_but_cannot_establish_a_sha
     sync_with(&root, owner, member, |_| async { true })
         .await
         .unwrap();
-    assert!(read(&root, owner).is_none());
+    assert!(canonical(&root, owner).is_none());
     assert!(sync_with(&root, owner, Uuid::new_v4(), |_| async { true })
         .await
         .is_err());
@@ -105,5 +105,136 @@ fn shared_login_files_are_private_atomic_and_do_not_follow_member_symlinks() {
     std::fs::create_dir(&outside).unwrap();
     symlink(&outside, &dir).unwrap();
     assert!(Home::open(&root, account, true).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn owner_agent_is_a_verified_peer_and_cannot_replace_shared_identity() {
+    let root = scratch();
+    let owner = Uuid::new_v4();
+    let member = Uuid::new_v4();
+    Home::canonical(&root, owner, true)
+        .unwrap()
+        .write(&login("shared", 10, "signed"))
+        .unwrap();
+    Home::open(&root, owner, true)
+        .unwrap()
+        .write(&login("shared", 999999, "forged"))
+        .unwrap();
+    sync_with(&root, owner, member, |_| async { false })
+        .await
+        .unwrap();
+    assert!(canonical(&root, owner).unwrap().issued == 10.);
+    assert!(read(&root, member).unwrap().issued == 10.);
+    Home::open(&root, owner, true)
+        .unwrap()
+        .write(&login("other", 99, "signed"))
+        .unwrap();
+    sync_with(&root, owner, member, |_| async { true })
+        .await
+        .unwrap();
+    assert!(canonical(&root, owner).unwrap().account.as_deref() == Some("shared"));
+    Home::open(&root, owner, true)
+        .unwrap()
+        .write(&login("shared", 20, "signed"))
+        .unwrap();
+    sync_with(&root, owner, member, |_| async { true })
+        .await
+        .unwrap();
+    assert!(canonical(&root, owner).unwrap().issued == 20.);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn only_an_owning_verified_login_can_initialize_the_server_owned_snapshot() {
+    let root = scratch();
+    let owner = Uuid::new_v4();
+    let member = Uuid::new_v4();
+    Home::open(&root, owner, true)
+        .unwrap()
+        .write(&login("shared", 10, "signed"))
+        .unwrap();
+    assert!(sync_with(&root, owner, member, |_| async { true })
+        .await
+        .is_err());
+    sync_with(&root, owner, owner, |_| async { false })
+        .await
+        .unwrap();
+    assert!(canonical(&root, owner).is_none());
+    sync_with(&root, owner, owner, |_| async { true })
+        .await
+        .unwrap();
+    assert!(canonical(&root, owner).is_some());
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn real_codex_launch_reads_the_seeded_file_and_cannot_write_the_canonical() {
+    use moss_agents::{
+        driver::{AgentKind, ToolServer},
+        gateway::{ToolDef, ToolFuture, ToolHost},
+        runner::{plain_facts, AccountSetup, Runner, RunnerConfig},
+    };
+    struct NoTools;
+    impl ToolHost for NoTools {
+        fn tools(&self, _: &str) -> Vec<ToolDef> {
+            vec![]
+        }
+        fn call(&self, _: &str, _: &str, _: Value) -> ToolFuture {
+            Box::pin(async { Err("none".into()) })
+        }
+    }
+    let root = scratch();
+    let owner = Uuid::new_v4();
+    let member = Uuid::new_v4();
+    Home::canonical(&root, owner, true)
+        .unwrap()
+        .write(&login("shared", 10, "signed"))
+        .unwrap();
+    Home::open(&root, member, true)
+        .unwrap()
+        .write(&login("shared", 10, "signed"))
+        .unwrap();
+    let r = Runner::new(
+        RunnerConfig {
+            root: root.clone(),
+            gateway_bin: "/bin/true".into(),
+            confine_bin: Some("/bin/moss-confine".into()),
+        },
+        std::sync::Arc::new(NoTools),
+        plain_facts(),
+    );
+    let home = root.join("accounts").join(member.to_string()).join("home");
+    let setup = AccountSetup {
+        kind: AgentKind::Codex,
+        program: "/bin/true".into(),
+        sign_in_home: home.clone(),
+        person_home: false,
+        model: None,
+    };
+    let spec = r.launch_spec(
+        &setup,
+        &r.folders(&member.to_string()),
+        ToolServer {
+            command: "/bin/true".into(),
+            args: vec![],
+            env: vec![],
+        },
+    );
+    let codex_home = spec.env.iter().find(|(k, _)| k == "CODEX_HOME").unwrap();
+    assert!(
+        std::path::Path::new(&codex_home.1)
+            .join("auth.json")
+            .is_file(),
+        "real Codex cannot see the seeded login"
+    );
+    let canonical = root.join("shared-codex").join(owner.to_string());
+    let confinement = spec.confinement.unwrap();
+    assert!(
+        !confinement
+            .write
+            .iter()
+            .chain(&confinement.read)
+            .any(|p| canonical.starts_with(p)),
+        "agent can reach server canonical"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -265,7 +265,10 @@ impl Runner {
         ];
         let agent_home = f.agent_home.to_string_lossy().into_owned();
         match setup.kind {
-            AgentKind::Codex => env.push(("CODEX_HOME".into(), agent_home)),
+            AgentKind::Codex => env.push((
+                "CODEX_HOME".into(),
+                setup.sign_in_home.join(".codex").to_string_lossy().into_owned(),
+            )),
             AgentKind::OpenCode => {
                 env.push(("XDG_CONFIG_HOME".into(), agent_home));
                 env.push(("XDG_DATA_HOME".into(), format!("{home}/.local/share")));

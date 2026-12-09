@@ -12,6 +12,21 @@ pub struct Home(File);
 #[cfg(unix)]
 impl Home {
     pub fn open(root: &Path, account: uuid::Uuid, create: bool) -> std::io::Result<Self> {
+        Self::directories(
+            root,
+            &[
+                "accounts".into(),
+                account.to_string(),
+                "home".into(),
+                ".codex".into(),
+            ],
+            create,
+        )
+    }
+    pub fn canonical(root: &Path, owner: uuid::Uuid, create: bool) -> std::io::Result<Self> {
+        Self::directories(root, &["shared-codex".into(), owner.to_string()], create)
+    }
+    fn directories(root: &Path, names: &[String], create: bool) -> std::io::Result<Self> {
         use std::os::{
             fd::{AsRawFd, FromRawFd},
             unix::fs::OpenOptionsExt,
@@ -20,13 +35,8 @@ impl Home {
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(root)?;
-        for name in [
-            "accounts".to_string(),
-            account.to_string(),
-            "home".into(),
-            ".codex".into(),
-        ] {
-            let name = std::ffi::CString::new(name).unwrap();
+        for name in names {
+            let name = std::ffi::CString::new(name.as_str()).unwrap();
             if create {
                 let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };
                 if result != 0
@@ -128,6 +138,11 @@ pub struct Home;
 #[cfg(not(unix))]
 impl Home {
     pub fn open(_: &Path, _: uuid::Uuid, _: bool) -> std::io::Result<Self> {
+        Err(std::io::Error::other(
+            "Shared Codex file access unavailable",
+        ))
+    }
+    pub fn canonical(_: &Path, _: uuid::Uuid, _: bool) -> std::io::Result<Self> {
         Err(std::io::Error::other(
             "Shared Codex file access unavailable",
         ))

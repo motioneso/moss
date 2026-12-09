@@ -52,6 +52,14 @@ fn read(root: &Path, account: Uuid) -> Option<Login> {
         .flatten()
         .and_then(parse)
 }
+fn canonical(root: &Path, owner: Uuid) -> Option<Login> {
+    Home::canonical(root, owner, false)
+        .ok()?
+        .read()
+        .ok()
+        .flatten()
+        .and_then(parse)
+}
 pub async fn sync(root: &Path, owner: Uuid, actor: Uuid) -> anyhow::Result<()> {
     sync_with(root, owner, actor, |token| async move {
         crate::codex_verify::verify(root, &token).await
@@ -64,11 +72,22 @@ where
     Fut: std::future::Future<Output = bool>,
 {
     let _guard = SYNC.lock().await;
-    let mut shared = read(root, owner);
+    let mut shared = canonical(root, owner);
     let current = read(root, actor);
+    // One-time adoption of an existing native owner login. Only an owning request can
+    // establish this identity, and even this initial snapshot must pass signature checks.
+    // The canonical then lives outside all agents' writable grants; owner is a peer too.
+    if shared.is_none() && actor == owner {
+        if let Some(candidate) = current.as_ref().filter(|login| login.account.is_some()) {
+            if verify(candidate.access.expose_secret().to_string()).await {
+                Home::canonical(root, owner, true)?.write(&candidate.raw)?;
+                shared = canonical(root, owner);
+            }
+        }
+    }
     let Some(source) = shared.as_ref() else {
         // Like the old app: preserve an existing usable personal copy, but never let it choose
-        // a new shared identity. Only the administrator's completed sign-in establishes that.
+        // a new shared identity. Only a verified owning request can initialize the native canonical snapshot.
         anyhow::ensure!(
             current.is_some(),
             "Ask an administrator to reconnect the chat agent"
@@ -88,9 +107,6 @@ where
             else {
                 continue;
             };
-            if account == owner {
-                continue;
-            }
             if let Some(candidate) =
                 read(root, account).filter(|candidate| newer(candidate, source))
             {
@@ -102,7 +118,7 @@ where
     for candidate in candidates {
         if verify(candidate.access.expose_secret().to_string()).await {
             // A durable atomic source replacement precedes seeding any other home.
-            Home::open(root, owner, true)?.write(&candidate.raw)?;
+            Home::canonical(root, owner, true)?.write(&candidate.raw)?;
             shared = Some(candidate);
             break;
         }
