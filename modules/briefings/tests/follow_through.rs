@@ -97,6 +97,16 @@ fn another_accounts_choices_never_apply() {
 }
 
 #[test]
+fn a_calendar_that_cannot_be_asked_reads_as_the_suggest_only_defaults() {
+    let fake = base();
+    feed(&fake, A);
+    fake.answer(A, "calendar", "getBriefingSettings", None);
+    run(&fake);
+    assert!(calls(&fake, "tasks", "createCalendarTask").is_empty(), "defaults only suggest, so no task is made");
+    assert_eq!(fake.runs.borrow()[0]["status"], "succeeded");
+}
+
+#[test]
 fn a_task_that_cannot_be_made_fails_the_run() {
     let fake = base();
     feed(&fake, A);

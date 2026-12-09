@@ -9,7 +9,10 @@ use moss_module_sdk::{Host, Result};
 use serde_json::{json, Value};
 
 /// The person's saved prep task mode, time block mode and look-ahead. A person who saved nothing,
-/// or a Calendar that cannot be asked, reads as the defaults, which only suggest.
+/// or a Calendar that cannot be asked, reads as the defaults, which only suggest. The old briefing
+/// read the saved choices straight from the database (`compose-shared.ts:436`) and let a database
+/// error fail the run. A refused call here cannot be told from Calendar not being installed, which
+/// must not fail every briefing, so it reads as the defaults.
 pub fn read_settings<H: Host + ?Sized>(host: &H) -> CalendarSettings {
     let saved = api(host, "calendar", "getBriefingSettings", json!({})).ok().map(|r| r["settings"].clone());
     let mut settings = CalendarSettings::default();
