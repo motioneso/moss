@@ -52,13 +52,74 @@ def judge(rows, negative):
     return core.FAIL, 'a row failed'
 
 
+def start_proxy(local_port):
+    """A CONNECT proxy that sends every browser connection to the tunnel's local end.
+
+    The server only answers on its own address (127.0.0.1 and its own port), but that port may be taken on this
+    host, so the tunnel listens elsewhere and the browser reaches it through this proxy.
+    """
+    import socket
+    import socketserver
+    import threading
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            head = b''
+            while b'\r\n\r\n' not in head:
+                chunk = self.request.recv(4096)
+                if not chunk:
+                    return
+                head += chunk
+            upstream = socket.create_connection(('127.0.0.1', local_port))
+            self.request.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
+
+            def pump(a, b):
+                try:
+                    while True:
+                        data = a.recv(65536)
+                        if not data:
+                            break
+                        b.sendall(data)
+                except OSError:
+                    pass
+                finally:
+                    for sock in (a, b):
+                        try:
+                            sock.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+
+            t = threading.Thread(target=pump, args=(upstream, self.request), daemon=True)
+            t.start()
+            pump(self.request, upstream)
+            t.join(5)
+            upstream.close()
+
+    class Server(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+    server = Server(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def free_port():
+    import socket
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
 def run_browser(vm, out, negative):
     from playwright.sync_api import sync_playwright
     info = json.loads(vm.ssh(f'{GUEST}guest_checkins.py info').stdout.strip().splitlines()[-1])
     origin = info['origin']
     port = re.search(r':(\d+)', origin).group(1)
-    tunnel = subprocess.Popen(['ssh', *core_ssh(), '-p', vm.port, '-N', '-L', f'{port}:127.0.0.1:{port}', vm.host],
+    local = free_port()
+    tunnel = subprocess.Popen(['ssh', *core_ssh(), '-p', vm.port, '-N', '-L', f'{local}:127.0.0.1:{port}', vm.host],
                               stdin=subprocess.DEVNULL)
+    proxy = start_proxy(local)
     rows, notes = {}, {}
 
     def sql(statement):
@@ -71,12 +132,14 @@ def run_browser(vm, out, negative):
         import time
         time.sleep(2)
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = p.chromium.launch(proxy={'server': f'http://127.0.0.1:{proxy.server_address[1]}', 'bypass': '<-loopback>'})
             ctx = browser.new_context(ignore_https_errors=True, viewport={'width': 1200, 'height': 1000})
-            r = ctx.request.post(origin + '/api/auth/sign-in/email', data={'email': info['email'], 'password': info['password']},
-                                 headers={'Origin': origin})
-            assert r.status == 200, f'sign-in returned HTTP {r.status}'
             page = ctx.new_page()
+            page.goto(origin + '/')
+            status = page.evaluate("""async (body) => (await fetch('/api/auth/sign-in/email', {method: 'POST',
+                headers: {'content-type': 'application/json'}, body: JSON.stringify(body)})).status""",
+                                   {'email': info['email'], 'password': info['password']})
+            assert status == 200, f'sign-in returned HTTP {status}'
 
             def open_page():
                 page.goto(origin + '/settings/briefings')
@@ -140,6 +203,7 @@ def run_browser(vm, out, negative):
             page.screenshot(path=str(out / 'checkins-phone.png'), full_page=True)
             browser.close()
     finally:
+        proxy.shutdown()
         tunnel.terminate()
         tunnel.wait(10)
     return rows, notes
