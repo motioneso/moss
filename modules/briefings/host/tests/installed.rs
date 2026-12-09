@@ -896,7 +896,7 @@ fn a_refused_day_plan_leaves_no_run_on_the_real_database_roles() {
     let run = morning_run(&w, w.f.a, true);
     let stored: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap().get(0);
     assert_eq!(stored, 0, "a refused plan left a half-made briefing");
-    let notes: i64 = w.count("SELECT count(*) FROM app.notifications WHERE owner_user_id=$1", w.f.a);
+    let notes: i64 = w.count("SELECT count(*) FROM app.notifications WHERE recipient_user_id=$1 AND module_id='briefings'", w.f.a);
     assert_eq!(notes, 0);
     println!("PASS installed refused plan: no run and no notice remain");
 }
