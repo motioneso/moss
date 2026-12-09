@@ -493,7 +493,8 @@ def _notice_diagnosis(client, ctx):
     _, thread = client.call('GET', '/api/chat/thread')
     mine = [(m.get('role'), (m.get('text') or '')[:60]) for m in thread.get('messages') or []]
     rows = ctx['sql']("SELECT count(*) || ' notices, ' || (SELECT count(*) FROM app.chat_messages) || ' messages, '"
-                      " || (SELECT count(*) FROM app.meeting_recording_metadata) || ' recordings' FROM app.chat_module_notices")
+                      " || (SELECT count(*) FROM app.meeting_recording_metadata) || ' recordings, notice kinds '"
+                      " || coalesce((SELECT string_agg(module_id || '/' || notice_kind, ',') FROM app.chat_module_notices), '') FROM app.chat_module_notices")
     return f'; thread shows {mine}; database holds {rows}'
 
 
@@ -548,7 +549,7 @@ def job_meetings_recording_notice(client, ctx):
                              f'wanted one notice naming the recording and its side, found {len(posted)}: {posted}')
     if verdict != PASS:
         if not posted:
-            why += _notice_diagnosis(client, ctx)
+            why += _notice_diagnosis(client, ctx) + f'; job run {json.dumps(run)[:400]}'
         return verdict, why
     # Control two: another account sees no notice and none of the owner's runs.
     second = _second_account(ctx)
