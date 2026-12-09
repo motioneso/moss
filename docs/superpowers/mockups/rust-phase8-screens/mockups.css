@@ -303,8 +303,10 @@ main {
   width: 100%;
   min-width: 0;
 }
-.entry .jds-select {
+.entry .jds-selectwrap,
+.entry .jds-input {
   width: auto;
+  min-width: 140px;
 }
 textarea.jds-input {
   min-height: 88px;
@@ -335,7 +337,7 @@ textarea.jds-input {
   font-weight: 600;
 }
 .failure {
-  color: var(--danger);
+  color: var(--danger-fg);
 }
 .result {
   padding-top: var(--space-5);
@@ -548,6 +550,21 @@ summary {
 }
 .group .section-label {
   margin-bottom: var(--space-1);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+}
+.settings-cols > .group + .group {
+  margin-top: 0;
+}
+.entry + .actions {
+  margin-top: var(--space-4);
+}
+.group.variants {
+  border-top: 0;
+  padding-top: 0;
+}
+.cmd-grid--solo {
+  grid-template-columns: minmax(0, 1fr);
 }
 .entry-name {
   display: grid;
@@ -612,8 +629,8 @@ summary {
   font-size: var(--text-xs);
 }
 .drawer {
-  max-width: 420px;
-  margin-left: auto;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -628,7 +645,14 @@ summary {
   border-bottom: 1px solid var(--border);
 }
 .drawer__body {
+  flex: 1;
   padding: var(--space-6) var(--space-4);
+}
+.drawer__composer {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
 }
 .mail {
   max-width: 760px;
@@ -641,6 +665,7 @@ summary {
   padding: var(--space-5) 0 0;
   border-top: 1px solid var(--border);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font: var(--text-sm)/1.7 var(--font-sans);
 }
 .cog svg {

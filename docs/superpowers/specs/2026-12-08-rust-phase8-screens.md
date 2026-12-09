@@ -195,8 +195,25 @@ rows join the Briefings settings entry when 6u28 ships.
 
 ### Gemini design review
 
-Findings and what was done with each are filled in below.
+13 findings (1 blocker, 8 major, 4 minor). All fixed in the mockups:
+
+- Hero briefing link used an invented class and failed contrast in Sage; now the real hero's
+  link-style button.
+- Group headings now use the display face, larger than row labels.
+- Save and Reload sit 16px below the last row; the conflict state gained its Reload button.
+- Settings columns start level; the right column no longer drops.
+- Time field and selects size to their content; selects carry the shared chevron wrapper.
+- Chat drawers fill two columns and carry the close button and composer.
+- Fresh Today drops the empty section index and the empty rail column.
+- Failure text uses the danger text colour.
+- One hairline above the API key disclosure; the digest body wraps long words on phone.
+- Today's loading state is a skeleton instead of a note.
+
+Declined: none. The drawer stays a draft drawing; row 6j builds it from the shared chat drawer.
 
 ### Impeccable audit
 
-Findings and fixes are filled in below.
+Score 19/20. No invented shared classes. The detector's nine hits trace to shared Park Press
+styles (Today's gold rule, uppercase eyebrow tracking, the shared dialog shadow, the bone
+ground), so they are kept. One open item for row 6m: the desktop Medications "+" is 13px wide,
+as in the shipped Today; the phone target is already 44px.

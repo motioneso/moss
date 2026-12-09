@@ -150,11 +150,21 @@
                   <div class="section-label">Chat model</div>
                   <label class="field"
                     >Model
-                    <select class="jds-select" aria-label="Chat model">
-                      <option>Claude · lite-1</option>
-                      <option>Claude · pro-1</option>
-                    </select></label
-                  >
+                    <span class="jds-selectwrap"
+                      ><select class="jds-select" aria-label="Chat model">
+                        <option>Claude · lite-1</option>
+                        <option>Claude · pro-1</option></select
+                      ><span class="jds-selectwrap__chev" aria-hidden="true"
+                        ><svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        >
+                          <path d="m6 9 6 6 6-6" /></svg></span></span
+                  ></label>
                   <div class="actions">
                     <a class="jds-btn jds-btn--quiet jds-btn--sm" href="#p1">Refresh models</a>
                   </div>
@@ -292,7 +302,7 @@
             </div>
             <span class="where">Desktop and phone</span>
           </header>
-          <div class="thirds">
+          <div class="choices">
             <div class="drawer">
               <div class="drawer__head">
                 <strong>Moss</strong
@@ -308,17 +318,39 @@
                   </div>
                 </div>
               </div>
+              <div class="drawer__composer">
+                <input
+                  class="jds-input"
+                  type="text"
+                  aria-label="Message Moss"
+                  placeholder="Message Moss"
+                  disabled
+                />
+                <button class="jds-btn jds-btn--primary" type="button" disabled>Send</button>
+              </div>
             </div>
             <div class="drawer">
               <div class="drawer__head">
-                <strong>Moss</strong><span class="meta">Claude · lite-1</span>
+                <span><strong>Moss</strong> <span class="meta">Claude · lite-1</span></span
+                ><button class="jds-iconbtn jds-iconbtn--sm" type="button" aria-label="Close chat">
+                  ×
+                </button>
               </div>
               <div class="drawer__body stack">
                 <p><strong>You</strong><br />Add a task to call the plumber tomorrow.</p>
                 <p>
                   <strong>Moss</strong><br />Added "Call the plumber" for tomorrow.
-                  <a href="#p1-chat">Open task</a>
+                  <button class="jds-btn jds-btn--link" type="button">Open task</button>
                 </p>
+              </div>
+              <div class="drawer__composer">
+                <input
+                  class="jds-input"
+                  type="text"
+                  aria-label="Message Moss"
+                  placeholder="Message Moss"
+                />
+                <button class="jds-btn jds-btn--primary" type="button">Send</button>
               </div>
             </div>
           </div>
@@ -440,7 +472,9 @@
             <div class="state-grid">
               <div>
                 <h3>Loading</h3>
-                <p role="status">The hero band shows empty until Today answers.</p>
+                <div class="kept-lines" role="status" aria-label="Loading Today">
+                  <span></span><span></span>
+                </div>
               </div>
               <div>
                 <h3>Error</h3>
@@ -487,12 +521,8 @@
                   >
                 </div>
               </section>
-              <nav class="cmd-sections today-hero__sections" aria-label="Sections">
-                <span class="today-hero__sections-label">In this briefing</span>
-                <a href="#p2-fresh">Your day &amp; preparation</a>
-              </nav>
               <div class="cmd-wrap">
-                <div class="cmd-grid" data-mode="day">
+                <div class="cmd-grid cmd-grid--solo" data-mode="day">
                   <div class="cmd-main">
                     <section class="today-quiet-line" id="start-here" aria-label="Your day so far">
                       <p class="cmd-empty today-quiet-line__text" role="status">
@@ -598,7 +628,7 @@
                         ><span class="jds-switch__thumb"></span></span
                     ></label>
                   </div>
-                  <div class="actions group">
+                  <div class="actions">
                     <a class="jds-btn jds-btn--primary" href="#p3">Save</a
                     ><a class="jds-btn jds-btn--quiet" href="#p3">Discard changes</a>
                   </div>
@@ -653,12 +683,23 @@
                   </div>
                   <div class="entry">
                     <strong>Cards a day</strong>
-                    <select class="jds-select" aria-label="Cards a day">
-                      <option>4</option>
-                      <option selected>8</option>
-                      <option>12</option>
-                      <option>20</option>
-                    </select>
+                    <span class="jds-selectwrap"
+                      ><select class="jds-select" aria-label="Cards a day">
+                        <option>4</option>
+                        <option selected>8</option>
+                        <option>12</option>
+                        <option>20</option></select
+                      ><span class="jds-selectwrap__chev" aria-hidden="true"
+                        ><svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        >
+                          <path d="m6 9 6 6 6-6" /></svg></span
+                    ></span>
                   </div>
                   <div class="entry">
                     <div class="entry-name">
@@ -692,7 +733,9 @@
                 <p role="alert" class="failure">
                   Alert settings changed while saving. Reload and try again.
                 </p>
-                <p role="alert" class="failure">Could not stop that job. Try again.</p>
+                <div class="actions">
+                  <button class="jds-btn jds-btn--primary jds-btn--sm" type="button">Reload</button>
+                </div>
               </div>
             </div>
           </details>
@@ -721,19 +764,41 @@
                 <div class="section-label">Follow-through</div>
                 <div class="entry">
                   <strong>Prep tasks</strong>
-                  <select class="jds-select" aria-label="Prep tasks">
-                    <option>Off</option>
-                    <option selected>Suggest</option>
-                    <option>Auto</option>
-                  </select>
+                  <span class="jds-selectwrap"
+                    ><select class="jds-select" aria-label="Prep tasks">
+                      <option>Off</option>
+                      <option selected>Suggest</option>
+                      <option>Auto</option></select
+                    ><span class="jds-selectwrap__chev" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="m6 9 6 6 6-6" /></svg></span
+                  ></span>
                 </div>
                 <div class="entry">
                   <strong>Time blocks</strong>
-                  <select class="jds-select" aria-label="Time blocks">
-                    <option>Off</option>
-                    <option>Suggest</option>
-                    <option selected>Auto</option>
-                  </select>
+                  <span class="jds-selectwrap"
+                    ><select class="jds-select" aria-label="Time blocks">
+                      <option>Off</option>
+                      <option>Suggest</option>
+                      <option selected>Auto</option></select
+                    ><span class="jds-selectwrap__chev" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="m6 9 6 6 6-6" /></svg></span
+                  ></span>
                 </div>
               </div>
               <div class="group">
@@ -827,9 +892,20 @@
                 </div>
                 <div class="entry">
                   <strong>Send day</strong>
-                  <select class="jds-select" aria-label="Digest send day" disabled>
-                    <option>Monday</option>
-                  </select>
+                  <span class="jds-selectwrap"
+                    ><select class="jds-select" aria-label="Digest send day" disabled>
+                      <option>Monday</option></select
+                    ><span class="jds-selectwrap__chev" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="m6 9 6 6 6-6" /></svg></span
+                  ></span>
                 </div>
               </div>
               <div class="group">
