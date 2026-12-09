@@ -19,7 +19,8 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use uuid::Uuid;
 
-pub const MODEL_KEY: &str = "ai.selected_model_id";
+pub const MODEL_KEY: &str = "chat.modelOverride";
+pub const OVERRIDE_KEY: &str = "ai.chat_model_override.enabled";
 pub struct Settings {
     pub database: Database,
     pub cipher: Option<SecretCipher>,
@@ -41,12 +42,26 @@ fn unavailable() -> Response {
         "AI settings could not be read or saved. Try again.",
     )
 }
+pub async fn overrides_enabled(cx: &DataContext) -> Result<bool, tokio_postgres::Error> {
+    Ok(cx
+        .db()
+        .query_opt(
+            "SELECT value FROM app.instance_settings WHERE key=$1",
+            &[&OVERRIDE_KEY],
+        )
+        .await?
+        .is_some_and(|row| row.get::<_, Value>(0)["value"].as_bool() == Some(true)))
+}
 async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Value> {
     let cx = DataContext::open(&settings.database, access)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let providers = cx.db().query("SELECT id, display_name, base_url FROM app.ai_provider_configs WHERE status='active' AND purpose='assistant' ORDER BY display_name,id", &[]).await?;
-    let models = cx.db().query("SELECT m.id, m.display_name, p.display_name, m.status='disabled' FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$1 AND app.current_actor_is_admin())) ORDER BY p.display_name,m.display_name,m.id", &[&access.actor_user_id()]).await?;
+    let override_enabled = overrides_enabled(&cx).await?;
+    let mut models = cx.db().query("SELECT m.id, m.display_name, p.display_name, m.status='disabled' FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE p.status='active' AND p.purpose='assistant' AND m.allow_user_override AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$1 AND app.current_actor_is_admin())) ORDER BY p.display_name,m.display_name,m.id", &[&access.actor_user_id()]).await?;
+    if !override_enabled {
+        models.clear();
+    }
     let selected = cx
         .db()
         .query_opt(
@@ -54,7 +69,13 @@ async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Val
             &[&MODEL_KEY, &access.actor_user_id()],
         )
         .await?
-        .map(|r| r.get::<_, Value>(0));
+        .map(|r| r.get::<_, Value>(0))
+        .filter(|value| {
+            models.iter().any(|row| {
+                !row.get::<_, bool>(3)
+                    && value.as_str() == Some(row.get::<_, Uuid>(0).to_string().as_str())
+            })
+        });
     let admin: bool = cx
         .db()
         .query_one("SELECT app.current_actor_is_admin()", &[])
@@ -64,7 +85,7 @@ async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Val
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     Ok(
-        json!({"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some()}),
+        json!({"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled}),
     )
 }
 async fn read(
@@ -245,7 +266,8 @@ async fn choose(
         let locks = cx.db().query("SELECT value_json FROM app.preferences WHERE owner_user_id=$1 AND key=ANY($2::text[])", &[&access.actor_user_id(), &vec!["ai.admin_pinned_model_id", "ai.admin_pinned_provider_id"]]).await?;
         anyhow::ensure!(!locks.iter().any(|r| !r.get::<_, Value>(0).is_null()), "Model locked");
         if let Some(id)=choice.model_id {
-            let row=cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$2 AND app.current_actor_is_admin()))",&[&id,&access.actor_user_id()]).await?;
+            anyhow::ensure!(overrides_enabled(&cx).await?, "Personal model choice disabled");
+            let row=cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.status='active' AND p.purpose='assistant' AND m.allow_user_override AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$2 AND app.current_actor_is_admin()))",&[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(),"Model unavailable");
             // The administrator explicitly enables a discovered model for chat when saving it.
             cx.db().execute("UPDATE app.ai_configured_models SET status='active',updated_at=now() WHERE id=$1 AND owner_user_id=$2 AND status='disabled' AND app.current_actor_is_admin()", &[&id,&access.actor_user_id()]).await?;

@@ -25,6 +25,7 @@ struct Settings {
     selected_model_id: Option<String>,
     can_add_provider: bool,
     credential_storage_ready: bool,
+    override_enabled: bool,
 }
 async fn write(path: &str, method: &str, body: Value) -> Result<Settings, String> {
     let request = if method == "PUT" {
@@ -163,6 +164,7 @@ pub fn AiSettings() -> impl IntoView {
                     </section>
                 </div>
                 <section class="jds-brief"><h2>"Chat model"</h2><p>"API-key chat isn't available here yet."</p><p>"Choose a model that supports chat. Saving a disabled model enables it for chat."</p>
+                    <Show when=move ||settings.get().is_some_and(|s|!s.override_enabled)><p>"Personal model choices are turned off by an administrator."</p></Show>
                     <div class="ai-settings-form">
                         <Field><FormLabel control_id="ai-model">"Model"</FormLabel><select id="ai-model" class="jds-select" disabled=move ||pending.get() prop:value=move ||selected.get() on:change=move |e|selected.set(event_target_value(&e))>
                             <option value="">"Use the default"</option>

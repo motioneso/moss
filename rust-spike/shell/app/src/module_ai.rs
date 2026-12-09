@@ -7,7 +7,7 @@ use moss_module_host::ai::{EmbeddingEndpoint, EmbeddingStore, Intelligence, Rout
 use moss_module_host::transcribe::{TranscriptionRoute, TranscriptionStore};
 use moss_platform_adapters::{Endpoint, EndpointStore, HttpAdapters, Protocol, Secret};
 use moss_platform_contracts::{Actor, Error};
-use moss_platform_routing::{Binding, Capability, Configuration, ConfigurationStore, Model, Provider, Tier};
+use moss_platform_routing::{Capability, Configuration, ConfigurationStore, Model, Provider, Tier};
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -104,7 +104,7 @@ impl ConfigurationStore for AiStore {
                 "SELECT id, provider_config_id, provider_model_id, capabilities, \
                         status::text, tier, \
                         to_char(released_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), allow_user_override \
                  FROM app.ai_configured_models",
                 &[],
             )
@@ -132,7 +132,7 @@ impl ConfigurationStore for AiStore {
                 default_sentinel: false,
                 shared_transcription_eligible: false,
                 voice_endpoint: !owner.assistant,
-                allow_user_override: false,
+                allow_user_override: m.get(8),
                 released_at: m.get(6),
                 created_at: m.get(7),
             });
@@ -156,19 +156,16 @@ impl ConfigurationStore for AiStore {
                 _ => selected_model = id,
             }
         }
+        config.override_enabled = crate::ai_settings::overrides_enabled(&cx).await.map_err(|_| Error::Database)?;
         apply_chat_selection(&mut config, selected_model);
         cx.commit().await.map_err(|_| Error::Database)?;
         Ok(config)
     }
 }
 
-// A personal chat choice is not an administrator restriction on other capabilities.
+// The router's personal override path enforces the administrator switch and model flag.
 fn apply_chat_selection(config: &mut Configuration, model: Option<Uuid>) {
-    if config.pinned_model.is_none() && config.pinned_provider.is_none() {
-        if let Some(model_id) = model {
-            config.chat_binding = Some(Binding::Model { model_id });
-        }
-    }
+    config.chat_override = model;
 }
 
 #[async_trait]
@@ -451,37 +448,51 @@ mod selection_tests {
     }
 
     #[test]
-    fn choosing_chat_keeps_other_capability_routes_available() {
+    fn personal_chat_choice_respects_gates_and_falls_back_without_blocking_json() {
         let chat = Uuid::new_v4();
-        let json = Uuid::new_v4();
+        let fallback = Uuid::new_v4();
+        let provider = Uuid::new_v4();
         let mut config = Configuration {
             models: vec![
                 model(chat, Uuid::new_v4(), vec![Capability::Chat]),
-                model(json, Uuid::new_v4(), vec![Capability::Json]),
+                model(fallback, provider, vec![Capability::Chat, Capability::Json]),
             ],
+            default_provider: Some(provider),
+            override_enabled: true,
             ..Configuration::default()
         };
+        config.models[0].allow_user_override = true;
         apply_chat_selection(&mut config, Some(chat));
-        assert_eq!(
-            moss_platform_routing::resolve(&config, Capability::Chat, Tier::Interactive)
-                .model
-                .unwrap()
-                .id,
-            chat
-        );
+        assert_eq!(moss_platform_routing::chat_model(&config).unwrap().id, chat);
         assert_eq!(
             moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
                 .model
                 .unwrap()
                 .id,
-            json
+            fallback
         );
-        config.pinned_model = Some(json);
-        apply_chat_selection(&mut config, Some(chat));
-        assert!(
-            moss_platform_routing::resolve(&config, Capability::Chat, Tier::Interactive)
-                .model
-                .is_none()
+        config.override_enabled = false;
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+        config.override_enabled = true;
+        config.models[0].allow_user_override = false;
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+        config.models[0].allow_user_override = true;
+        config.models[0].active = false;
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+        config.models[0].active = true;
+        config.pinned_model = Some(fallback);
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
         );
     }
 }

@@ -54,7 +54,12 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
              CROSS JOIN (SELECT COALESCE( \
                   (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
                   CASE WHEN (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id') IS NULL \
-                    THEN (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = $1) END) AS model) pin \
+                    AND EXISTS (SELECT 1 FROM app.instance_settings WHERE key=$2 AND value->'value'='true'::jsonb) \
+                    THEN (SELECT selected.id::text FROM app.ai_configured_models selected \
+                      JOIN app.ai_provider_configs source ON source.id=selected.provider_config_id \
+                      WHERE selected.id::text=(SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id=app.current_actor_user_id() AND key=$1) \
+                        AND selected.status='active' AND source.status='active' AND source.purpose='assistant' \
+                        AND selected.allow_user_override AND 'chat'=ANY(selected.capabilities)) END) AS model) pin \
              WHERE p.auth_method = 'cli' AND p.status = 'active' AND p.purpose = 'assistant' \
                AND p.acp_agent_id IS NOT NULL \
                AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
@@ -63,7 +68,7 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                     WHERE m.provider_config_id = p.id AND m.status = 'active' \
                       AND m.id::text = pin.model AND 'chat' = ANY(m.capabilities))) \
              ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, p.is_instance_default DESC, p.updated_at DESC, p.id",
-            &[&crate::ai_settings::MODEL_KEY],
+            &[&crate::ai_settings::MODEL_KEY, &crate::ai_settings::OVERRIDE_KEY],
         )
         .await
         .ok()?;
