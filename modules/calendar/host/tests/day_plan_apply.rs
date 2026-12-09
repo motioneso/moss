@@ -609,7 +609,11 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
             }
         }
     };
-    let reserve = |run_id: &str, day: &str| -> (String, String) {
+    let reserve = |label: &str, day: &str| -> (String, String) {
+        // A stored briefing run has a UUID id, which the plan records as its source.
+        let run_id = Uuid::new_v4().to_string();
+        let run_id = run_id.as_str();
+        let _ = label;
         let signals = json!([{"type":"prep_needed","summary":"Prep for review","suggestedActions":[],
             "followThrough":{"targetRef":format!("ref-{run_id}"),"intents":[{"kind":"block_time","targetRef":format!("ref-{run_id}"),"title":"t",
             "window":{"start":format!("{day}T09:00:00.000Z"),"end":format!("{day}T09:30:00.000Z"),"durationMinutes":30}}]}}]);
