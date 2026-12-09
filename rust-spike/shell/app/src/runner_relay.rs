@@ -33,6 +33,24 @@ struct Grant {
     kind: &'static str,
     refreshed: Instant,
 }
+impl Grant {
+    fn authorize(&mut self, uri: &Uri, body: &Value) -> Result<(), StatusCode> {
+        if self.refreshed.elapsed() >= LIFETIME {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        if uri
+            .query()
+            .is_some_and(|query| self.kind != "claude" || query != "beta=true")
+            || body["model"].as_str() != Some(&self.model)
+            || !allowed_path(self.kind, uri.path())
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        // Idle expiry: model calls between tool approvals keep a long turn authorized.
+        self.refreshed = Instant::now();
+        Ok(())
+    }
+}
 struct Relay {
     database: Database,
     root: PathBuf,
@@ -142,29 +160,21 @@ async fn forward(
     let Some(token) = token else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let grants = relay.grants.lock().await;
-    let Some(grant) = grants
-        .get(&token)
-        .filter(|grant| grant.refreshed.elapsed() < LIFETIME)
-    else {
+    let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let mut grants = relay.grants.lock().await;
+    let Some(grant) = grants.get_mut(&token) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    if let Err(status) = grant.authorize(&uri, &body) {
+        return status.into_response();
+    }
     let access = grant.access.clone();
     let provider = grant.provider;
     let model = grant.model.clone();
     let kind = grant.kind;
     drop(grants);
-    let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if uri
-        .query()
-        .is_some_and(|query| kind != "claude" || query != "beta=true")
-        || body["model"].as_str() != Some(&model)
-        || !allowed_path(kind, uri.path())
-    {
-        return StatusCode::FORBIDDEN.into_response();
-    }
     let Ok(_permit) = relay.requests.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
@@ -311,6 +321,9 @@ async fn transmit(
     Ok((content_type, output))
 }
 fn echoes(output: &[u8], key: &str) -> bool {
+    if key.is_empty() {
+        return false;
+    }
     fn value_echoes(value: &Value, key: &str) -> bool {
         match value {
             Value::String(v) => v.contains(key),
@@ -334,8 +347,66 @@ fn echoes(output: &[u8], key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn allowed_model_calls_renew_idle_expiry_but_denied_calls_do_not() {
+        let mut grant = Grant {
+            access: AccessContext::new(Uuid::new_v4(), "idle-test"),
+            provider: Uuid::new_v4(),
+            model: "selected-model".into(),
+            kind: "opencode",
+            refreshed: Instant::now() - LIFETIME + Duration::from_secs(1),
+        };
+        let uri = "/v1/chat/completions".parse::<Uri>().unwrap();
+        let before = grant.refreshed;
+        assert_eq!(
+            grant.authorize(&uri, &json!({"model":"wrong-model"})),
+            Err(StatusCode::FORBIDDEN)
+        );
+        assert_eq!(grant.refreshed, before);
+        grant
+            .authorize(&uri, &json!({"model":"selected-model"}))
+            .unwrap();
+        assert!(grant.refreshed.elapsed() < Duration::from_secs(1));
+        grant.refreshed = Instant::now() - LIFETIME;
+        assert_eq!(
+            grant.authorize(&uri, &json!({"model":"selected-model"})),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+    }
     #[tokio::test]
-    async fn shared_codex_login_is_refused_before_any_file_or_database_access() {
+    async fn a_keyless_shared_provider_can_return_a_reply() {
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        )
+        .parse()
+        .unwrap();
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async { Json(json!({"reply":"keyless local reply"})) }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let result = transmit(
+            &reqwest::Client::new(),
+            url,
+            &Secret::new(""),
+            "opencode",
+            json!({"model":"selected-model"}),
+            &HeaderMap::new(),
+        )
+        .await;
+        server.abort();
+        assert!(result.is_ok(), "keyless shared provider reply was refused");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.unwrap().1).unwrap()["reply"],
+            "keyless local reply"
+        );
+    }
+    #[tokio::test]
+    async fn codex_cannot_receive_a_relay_bearer() {
         let choice = crate::runner_config::Choice {
             kind: "codex",
             program_name: "codex",

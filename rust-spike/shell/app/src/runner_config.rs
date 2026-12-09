@@ -197,14 +197,21 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
 }
 
 pub async fn failure_message(db: &Database, access: &AccessContext) -> &'static str {
-    if read_choice(db, access)
-        .await
-        .is_some_and(|choice| choice.shared && choice.kind == "codex")
-    {
-        "Shared Codex sign-in cannot be used safely yet. Ask an administrator to connect another chat agent."
-    } else {
-        "The agent could not be connected. Check AI settings and try again."
+    if let Some(choice) = read_choice(db, access).await {
+        if choice.shared {
+            let imported = if let (Some(provider), Ok(cx)) =
+                (choice.provider, DataContext::open(db, access).await)
+            {
+                cx.db().query_opt("SELECT encrypted_credential='{}'::jsonb AND auth_method='cli' FROM app.ai_provider_configs WHERE id=$1", &[&provider]).await.ok().flatten().is_some_and(|row| row.get::<_, bool>(0))
+            } else {
+                false
+            };
+            if imported || choice.kind == "codex" {
+                return "Ask an administrator to reconnect this chat agent in AI settings, then try again.";
+            }
+        }
     }
+    "The agent could not be connected. Check AI settings and try again."
 }
 
 /// Creates `<runner>/accounts/<id>/home` and makes it and the two folders above it owner-only.

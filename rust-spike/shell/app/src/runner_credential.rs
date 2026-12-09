@@ -28,6 +28,12 @@ pub async fn sync(
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let owner: uuid::Uuid = row.get(3);
+    if choice.kind == "codex" {
+        // Explicit shared-login exception: members can read their copy (Ben, 2026-12-09).
+        // Refresh promotion checks signed identity/issue time; no raw login enters this socket.
+        crate::codex_shared::sync(root, owner, access.actor_user_id()).await?;
+        return send(root, &access.actor_user_id().to_string(), Value::Null).await;
+    }
     if owner != access.actor_user_id() {
         // A member can approve a shell inside its agent. Only a model-scoped local bearer
         // reaches that process; the provider secret is opened by the server relay itself.
