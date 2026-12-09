@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -58,9 +59,9 @@ def strip_quarantine(*paths):
         sh('xattr', '-dr', 'com.apple.quarantine', p, check=False)
 
 
-def install_package(dmg, mount='/tmp/moss-parity-mount'):
+def install_package(dmg, mount=None):
     """Mount the disk image and copy Moss.app to Applications, as the drag install does."""
-    Path(mount).mkdir(exist_ok=True)
+    mount = mount or tempfile.mkdtemp(prefix='moss-parity-mount-')
     sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg)
     try:
         sh('ditto', Path(mount) / 'Moss.app', APP)
@@ -74,8 +75,11 @@ def reset():
     try:
         sh(program_dir() / 'moss-launcher', 'service-stop', FOLDER, check=False)
         sh(program_dir() / 'moss-launcher', 'service-remove', FOLDER, check=False)
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         pass
+    # A login file left behind after the app is gone would start a dead service.
+    for plist in (HOME / 'Library/LaunchAgents').glob('moss-server-*.plist'):
+        plist.unlink(missing_ok=True)
     sh('security', 'delete-generic-password', '-s', KEYCHAIN_NAME, '-a', KEYCHAIN_NAME, check=False)
     sh('rm', '-rf', FOLDER, APP, *[HOME / n for n in PRIVATE])
 

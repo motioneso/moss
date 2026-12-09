@@ -100,7 +100,8 @@ class Install(unittest.TestCase):
 
     def test_reset_clears_service_keychain_instance_and_app(self):
         rec = Recorder()
-        with mock.patch.object(guest_mac, 'sh', rec), mock.patch.object(guest_mac, 'program_dir', lambda: Path('/p')):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(guest_mac, 'HOME', Path(d)), \
+                mock.patch.object(guest_mac, 'sh', rec), mock.patch.object(guest_mac, 'program_dir', lambda: Path('/p')):
             guest_mac.reset()
         flat = [' '.join(c) for c in rec.calls]
         self.assertTrue(any('moss-launcher service-stop' in c for c in flat))
@@ -111,8 +112,9 @@ class Install(unittest.TestCase):
 
     def test_reset_on_a_machine_with_no_install_does_not_crash(self):
         rec = Recorder()
-        with mock.patch.object(guest_mac, 'sh', rec):
-            guest_mac.reset()  # no selector file exists in the test sandbox's /Applications
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(guest_mac, 'HOME', Path(d)), \
+                mock.patch.object(guest_mac, 'sh', rec):
+            guest_mac.reset()
         self.assertIn('rm', rec.names())
 
     def test_migrate_keys_writes_words_privately(self):

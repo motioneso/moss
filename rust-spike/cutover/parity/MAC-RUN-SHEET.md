@@ -26,11 +26,12 @@ Not driven on the VM, same as on Linux: chat with a real model, phone sharing, r
 
 ### 2. Get the two files into the VM (5 to 15 minutes, depends on the download)
 
-1. In Safari inside the VM, open each link and download the file.
-2. Safari may unzip them by itself. If you see plain folders in Downloads, that is fine. If you still see `.zip` files, double-click each one.
-3. You should end up with two folders in Downloads, `moss-parity` and `phase8-mac-parity-inputs`.
+1. On your MacBook, download the two files from the links the coordinator sends. GitHub may ask you to sign in, and the package link expires after 7 days.
+2. In UTM, open the VM settings, then Sharing, and pick a folder. Put the two files in that folder. Start the VM. The folder shows in Finder under Locations.
+3. Copy both files into the VM's Downloads folder.
+4. Double-click each `.zip` to unzip it. You should end up with two folders in Downloads, `moss-parity` and `phase8-mac-parity-inputs`.
 
-If the links will not load in the VM, download the two files on your MacBook and share them into the VM with UTM's shared folder (VM settings, Sharing, pick a folder; it shows in the VM under Locations). Copy the two files into Downloads.
+If the shared folder does not appear, try Safari inside the VM with the same links, and tell the coordinator.
 
 ### 3. Open Terminal and check Python (1 minute, or 10 if it needs installing)
 
@@ -56,7 +57,7 @@ What happens, with no clicks needed:
 2. It makes a test setup and starts its own database (about 3 to 5 minutes).
 3. It runs every check (about 15 to 30 minutes). The terminal looks quiet for long stretches. That is normal.
 
-One box may appear: macOS asking if Moss may use a Keychain item. Click Always Allow. If it asks for a password, use the VM user's password. Take a screenshot of the box.
+A box may appear asking if Moss may use a Keychain item. It is unlikely, but if it does, click Always Allow. If it asks for a password, use the VM user's password. Take a screenshot of the box.
 
 At the end the terminal prints a line like `{"pass": N, "fail": 0, "incomplete": M} incomplete`. Screenshot it.
 
