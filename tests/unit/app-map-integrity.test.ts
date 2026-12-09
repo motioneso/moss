@@ -64,6 +64,7 @@ describe("app-map integrity and truthfulness", () => {
         "../../rust-spike/network/src/web.rs",
         "../../rust-spike/shell/app/src/main.rs",
         "../../rust-spike/shell/app/src/backups.rs",
+        "../../rust-spike/shell/app/src/data_export.rs",
         "../../rust-spike/shell/app/src/updates.rs"
       ].flatMap((file) => [
         ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\.route\(\s*"([^" ]+)"/g)
@@ -138,8 +139,10 @@ describe("app-map integrity and truthfulness", () => {
       "rust-modules-installed",
       "rust-modules-browse",
       "rust-module-detail",
+      "rust-ai-settings",
       "rust-sign-in",
       "rust-today",
+      "rust-data-export",
       "rust-desktop-restore",
       "rust-docker-import",
       "rust-desktop-connect",
@@ -149,6 +152,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-desktop-updates"
     ]);
     expect(rustMap.settings.map((entry) => entry.id)).toEqual([
+      "rust-ai-model-choice",
       "rust-module-account-switch",
       "rust-module-server-controls",
       "rust-module-settings-cog",

@@ -22,6 +22,9 @@ pub struct Config {
     pub origins: Vec<String>,
     #[serde(default)]
     pub sharing: bool,
+    /// Set when this server took over an address that clients reached over plain http.
+    #[serde(default)]
+    pub redirect_plain_http: bool,
     pub certificate: PathBuf,
     pub private_key: PathBuf,
     pub credentials: PathBuf,
@@ -34,6 +37,33 @@ struct Credentials {
     auth_url: String,
     auth_secret: String,
     connector_key: String,
+    #[serde(default)]
+    module_connector_key: Option<String>,
+    #[serde(default)]
+    module_connector_key_id: Option<String>,
+    #[serde(default)]
+    module_connector_keys_retired: Option<String>,
+}
+
+/// The old app's connector key variables for `key`: its id and every retired key it still
+/// held, so connector credentials sealed before a rotation keep opening. The id and retired
+/// keys belong to `imported`; any other key gets neither.
+pub fn connector_keyring_env(
+    key: &str,
+    imported: Option<&str>,
+    id: Option<&str>,
+    retired: Option<&str>,
+) -> std::collections::HashMap<String, String> {
+    let mut env = std::collections::HashMap::from([("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())]);
+    if imported == Some(key) {
+        if let Some(id) = id.filter(|id| !id.is_empty()) {
+            env.insert("JARVIS_CONNECTOR_SECRET_KEY_ID".into(), id.into());
+        }
+        if let Some(retired) = retired.filter(|r| !r.is_empty()) {
+            env.insert("JARVIS_CONNECTOR_SECRET_KEYS".into(), retired.into());
+        }
+    }
+    env
 }
 
 impl Config {
@@ -137,7 +167,14 @@ impl Config {
         env.insert("BETTER_AUTH_SECRET".into(), c.auth_secret);
         // Select Secure cookies for native TLS; no proxy headers are trusted.
         env.insert("JARVIS_TRUST_PROXY".into(), "loopback".into());
-        env.insert("JARVIS_CONNECTOR_SECRET_KEY".into(), c.connector_key);
+        // The retired keys ride with the key they were imported beside (the module key).
+        let imported = c.module_connector_key.as_deref().unwrap_or(&c.connector_key);
+        env.extend(connector_keyring_env(
+            &c.connector_key,
+            Some(imported),
+            c.module_connector_key_id.as_deref(),
+            c.module_connector_keys_retired.as_deref(),
+        ));
         env.insert("JARVIS_AUTH_BASE_URL".into(), self.origins[0].clone());
         env.insert("JARVIS_AUTH_TRUSTED_ORIGINS".into(), self.origins.join(","));
         let app = Database::connect(&c.app_url, 8, RuntimeRole::App)
@@ -270,6 +307,14 @@ fn can_rename_in(dir: &Path) -> bool {
 pub struct ModuleSecrets {
     pub connector_key: String,
     pub ai_key: Option<String>,
+    /// Id the old app gave the current AI key. Absent means the default.
+    pub ai_key_id: Option<String>,
+    /// Retired AI keys as the old app's JSON object of {id: secret}.
+    pub ai_keys_retired: Option<String>,
+    /// Id the old app gave the current connector key. Absent means the default.
+    pub connector_key_id: Option<String>,
+    /// Retired connector keys as the old app's JSON object of {id: secret}.
+    pub connector_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -323,23 +368,6 @@ impl Config {
     /// present: connector key, module AI key if any, and the app address that
     /// the module settings used to repeat as their producer address.
     pub fn module_secrets(&self) -> Result<ModuleSecrets, String> {
-        #[derive(Deserialize)]
-        struct OnlyKeys {
-            connector_key: String,
-            #[serde(default)]
-            module_ai_key: Option<String>,
-            app_url: String,
-            #[serde(default)]
-            module_migrations_url: Option<String>,
-            #[serde(default)]
-            module_worker_url: Option<String>,
-            #[serde(default)]
-            module_embeddings_key: Option<String>,
-            #[serde(default)]
-            module_producer_url: Option<String>,
-            #[serde(default)]
-            module_connector_key: Option<String>,
-        }
         let raw = private_read(&self.credentials)?;
         let plain = if is_bundle(&raw) {
             let instance = self
@@ -364,24 +392,58 @@ impl Config {
         } else {
             raw
         };
-        let parsed: OnlyKeys =
-            serde_json::from_slice(&plain).map_err(|_| "Invalid credential file")?;
-        Ok(ModuleSecrets {
-            // Module-specific values ride in the bundle when they differ
-            // from the credentials file's own values, and win here.
-            connector_key: parsed.module_connector_key.unwrap_or(parsed.connector_key),
-            ai_key: parsed.module_ai_key,
-            producer_url: parsed.module_producer_url.unwrap_or(parsed.app_url),
-            migrations_url: parsed.module_migrations_url,
-            worker_url: parsed.module_worker_url,
-            embeddings_api_key: parsed.module_embeddings_key,
-        })
+        module_secrets_from_plain(&plain)
     }
 
     /// The connector key from the credentials, opening a wrapped bundle if present.
     pub fn connector_key(&self) -> Result<String, String> {
         Ok(self.module_secrets()?.connector_key)
     }
+}
+
+/// Reads the module secrets out of opened credentials.
+pub fn module_secrets_from_plain(plain: &[u8]) -> Result<ModuleSecrets, String> {
+    #[derive(Deserialize)]
+    struct OnlyKeys {
+        connector_key: String,
+        #[serde(default)]
+        module_ai_key: Option<String>,
+        #[serde(default)]
+        module_ai_key_id: Option<String>,
+        #[serde(default)]
+        module_ai_keys_retired: Option<String>,
+        #[serde(default)]
+        module_connector_key_id: Option<String>,
+        #[serde(default)]
+        module_connector_keys_retired: Option<String>,
+        app_url: String,
+        #[serde(default)]
+        module_migrations_url: Option<String>,
+        #[serde(default)]
+        module_worker_url: Option<String>,
+        #[serde(default)]
+        module_embeddings_key: Option<String>,
+        #[serde(default)]
+        module_producer_url: Option<String>,
+        #[serde(default)]
+        module_connector_key: Option<String>,
+    }
+    let parsed: OnlyKeys =
+        serde_json::from_slice(plain).map_err(|_| "Invalid credential file")?;
+    Ok(ModuleSecrets {
+        // Module-specific values ride in the bundle when they differ
+        // from the credentials file's own values, and win here.
+        connector_key: parsed.module_connector_key.unwrap_or(parsed.connector_key),
+        ai_key: parsed.module_ai_key,
+        ai_key_id: parsed.module_ai_key_id,
+        ai_keys_retired: parsed.module_ai_keys_retired,
+        connector_key_id: parsed.module_connector_key_id,
+        connector_keys_retired: parsed.module_connector_keys_retired,
+        producer_url: parsed.module_producer_url.unwrap_or(parsed.app_url),
+        migrations_url: parsed.module_migrations_url,
+        worker_url: parsed.module_worker_url,
+        embeddings_api_key: parsed.module_embeddings_key,
+    })
 }
 
 #[cfg(test)]

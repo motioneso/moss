@@ -1,7 +1,7 @@
 //! Calls to the Moss server. Same origin in the browser and in the desktop window.
 
 use gloo_net::http::Request;
-use moss_shell_contract::{ChatThread, SendMessage, ShellView, TodayView};
+use moss_shell_contract::{ChatThread, ChatThreadSummary, SendMessage, ShellView};
 use serde::de::DeserializeOwned;
 
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
@@ -64,8 +64,22 @@ pub async fn module_navigation() -> Vec<ModuleNav> {
     vec![]
 }
 
-pub async fn today() -> Result<TodayView, String> {
-    get("/api/today").await
+/// GET a JSON route that belongs to an optional package. A 404 means the package is not
+/// installed and gives `Ok(None)`. Any other failure is an error.
+pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, String> {
+    let response = Request::get(path).send().await.map_err(|e| e.to_string())?;
+    if response.status() == 404 {
+        return Ok(None);
+    }
+    if !response.ok() {
+        if response.status() == 401 {
+            if let Some(window) = web_sys::window() {
+                let _ = window.location().set_href("/sign-in");
+            }
+        }
+        return Err(format!("{path} answered {}", response.status()));
+    }
+    response.json().await.map(Some).map_err(|e| e.to_string())
 }
 
 /// One forecast day from the Weather package.
@@ -112,6 +126,32 @@ pub async fn chat_thread() -> Result<ChatThread, String> {
     get("/api/chat/thread").await
 }
 
+/// The owner's saved conversations, Main first.
+pub async fn chat_threads() -> Result<Vec<ChatThreadSummary>, String> {
+    get("/api/chat/threads").await
+}
+
+async fn post_thread(path: &str) -> Result<ChatThread, String> {
+    let response = Request::post(path).send().await.map_err(|e| e.to_string())?;
+    if response.status() == 409 {
+        return Err("busy".into());
+    }
+    if !response.ok() {
+        return Err(format!("{path} answered {}", response.status()));
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// Starts a side chat and returns it as the shown conversation.
+pub async fn new_side_chat() -> Result<ChatThread, String> {
+    post_thread("/api/chat/threads").await
+}
+
+/// Shows one saved conversation.
+pub async fn select_thread(id: &str) -> Result<ChatThread, String> {
+    post_thread(&format!("/api/chat/threads/{id}/select")).await
+}
+
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
 pub async fn send_message(text: String) -> Result<ChatThread, String> {
     let response = Request::post("/api/chat/messages")
@@ -125,6 +165,14 @@ pub async fn send_message(text: String) -> Result<ChatThread, String> {
         .map_err(|e| e.to_string())?;
     if response.status() == 409 {
         return Err("busy".into());
+    }
+    if response.status() == 503 {
+        if let Ok(body) = response.json::<serde_json::Value>().await {
+            if let Some(why) = body["error"].as_str() {
+                return Err(format!("refused:{why}"));
+            }
+        }
+        return Err("send answered 503".into());
     }
     if !response.ok() {
         return Err(format!("send answered {}", response.status()));
