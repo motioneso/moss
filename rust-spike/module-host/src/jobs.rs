@@ -320,6 +320,8 @@ impl Installer {
         // A failed attempt rolls back its own writes. A module that asked for a notice gets one
         // more call, committed on its own, carrying only the error code the module chose.
         if let Err(error) = &result {
+            // DIAG-TEMP
+            safety_core::http::log(serde_json::json!({"event":"diag_job_failed","queue":job.metadata.job_kind(),"error":format!("{error:#}").chars().take(300).collect::<String>()}));
             let local = job
                 .metadata
                 .job_kind()
