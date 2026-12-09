@@ -3,7 +3,7 @@ import type { ModuleFeatureManifest } from "@moss/module-sdk";
 export const HEARTBEAT_FEATURE: ModuleFeatureManifest = {
   id: "chat.heartbeat_settings",
   description:
-    "Briefings settings (the cog in the Briefings header) > Moss check-ins switches periodic check-ins on or off, sets frequency (30 or 60 minutes) and picks sources (Calendar, Tasks, Memory, Sports, News). Status, muted topics and scheduled jobs sit beside it.",
+    "Briefings settings (cog in the Briefings header) > Moss check-ins switches check-ins on or off, sets frequency (30 or 60 minutes) and picks sources (Calendar, Tasks, Memory, Sports, News). Status and muted topics sit beside it.",
   featureFlagId: "chat.module",
   errors: [
     {

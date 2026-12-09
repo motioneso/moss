@@ -412,7 +412,9 @@ describe("app-map integrity and truthfulness", () => {
       ...webRoutes.map((r) => r.path),
       // Same runtime-contributed workshop route as above: invisible to this test's
       // static import but reachable in the app, so an error link there stays valid.
-      "/workshop"
+      "/workshop",
+      // The Briefings module declares this settings screen in its own manifest.
+      "/settings/briefings"
     ]);
     const validSectionPattern = /^\/settings\?section=([a-z0-9_-]+)(&module=([a-z0-9_-]+))?$/;
 
