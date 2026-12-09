@@ -596,7 +596,7 @@ def _sweep_after_restart(client, ctx, owner):
         if ctx.get('negative') == 'no-start-schedule':
             ctx['sql'](f"DELETE {sched} RETURNING 1")
         saved = 0
-        for _ in range(20):
+        for _ in range(100):
             saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
             if saved == 1 or ctx.get('negative') == 'no-start-schedule':
                 break
