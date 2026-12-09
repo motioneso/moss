@@ -488,6 +488,15 @@ def _notices_for(client, meeting):
     return [m['text'] for m in thread.get('messages') or [] if f'/meetings?id={meeting}' in m.get('text', '')]
 
 
+def _notice_diagnosis(client, ctx):
+    """What the database and the chat route hold when no notice shows, so a failed run explains itself."""
+    _, thread = client.call('GET', '/api/chat/thread')
+    mine = [(m.get('role'), (m.get('text') or '')[:60]) for m in thread.get('messages') or []]
+    rows = ctx['sql']("SELECT count(*) || ' notices, ' || (SELECT count(*) FROM app.chat_messages) || ' messages, '"
+                      " || (SELECT count(*) FROM app.meeting_recording_metadata) || ' recordings' FROM app.chat_module_notices")
+    return f'; thread shows {mine}; database holds {rows}'
+
+
 def _notice_jobs(ctx):
     return int(ctx['sql']("SELECT count(*) FROM moss_queue.jobs WHERE queue LIKE '%.meetings.recording-notice'")[0])
 
@@ -538,6 +547,8 @@ def job_meetings_recording_notice(client, ctx):
     verdict, why = judge_run(run, len(posted) == 1 and ' as work.' in posted[0] and 'Fixture recording' in posted[0],
                              f'wanted one notice naming the recording and its side, found {len(posted)}: {posted}')
     if verdict != PASS:
+        if not posted:
+            why += _notice_diagnosis(client, ctx)
         return verdict, why
     # Control two: another account sees no notice and none of the owner's runs.
     second = _second_account(ctx)
