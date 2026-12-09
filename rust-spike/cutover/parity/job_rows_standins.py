@@ -167,7 +167,11 @@ def _other_google(ctx, tag):
     _stand(ctx, 'google', f'issue-code {code}')
     _stand(ctx, 'google', f'event {marker("seed")} 3')
     second, uid = _second_account(ctx)
-    return second, uid, _google_signin(second, ctx, code), code
+    aid = _google_signin(second, ctx, code)
+    # Calendar is switched on after the first sync, so a second sync is what saves the events.
+    _google_sync(second)
+    _poll('second events', lambda: bool(_saved_titles(second)), 120)
+    return second, uid, aid, code
 
 
 def _google_sync(client):
