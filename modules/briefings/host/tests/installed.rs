@@ -81,6 +81,9 @@ impl World {
         Self::with_clock(zone, None)
     }
     fn with_clock(zone: &str, now: Option<clock::Clock>) -> Self {
+        Self::with_parts(zone, now, None)
+    }
+    fn with_parts(zone: &str, now: Option<clock::Clock>, feed: Option<clock::Feed>) -> Self {
         let f = support::Fixture::new();
         f.rt.block_on(async {
             // The queue tables are created once per database, however many tests run here.
@@ -107,9 +110,12 @@ impl World {
         let reg = tempfile::tempdir().unwrap();
         let bytes = moss_briefings_host::package::pack(&root(), &component()).unwrap();
         let (key, publisher, artifact) = registry::publish(reg.path(), &bytes);
-        let open = |data: &std::path::Path, database, admin, config| match now {
-            Some(now) => clock::application(data, database, admin, config, now),
-            None => Application::open_extended(data, database, admin, config),
+        let open = |data: &std::path::Path, database, admin, config| match (now, feed) {
+            (None, None) => Application::open_extended(data, database, admin, config),
+            (now, feed) => {
+                let now = now.unwrap_or_else(|| Arc::new(std::sync::Mutex::new("2026-11-11T08:00:00Z".to_owned())));
+                clock::application_with(data, database, admin, config, now, feed)
+            }
         };
         let app = open(
             dir.path(),
@@ -163,6 +169,11 @@ impl World {
         for _ in 0..6 {
             self.app.installer.run_job(&worker).unwrap();
         }
+    }
+    /// Like `work`, for a job that is meant to fail. Returns how many passes reported a failure.
+    fn work_allowing_failure(&self) -> usize {
+        let worker = Secret::new(std::env::var("JS48_WORKER_URL").unwrap());
+        (0..6).filter(|_| self.app.installer.run_job(&worker).is_err()).count()
     }
     fn count(&self, sql: &str, who: uuid::Uuid) -> i64 {
         self.f.rt.block_on(self.f.root.query_one(sql, &[&who])).unwrap().get(0)
@@ -816,5 +827,76 @@ fn dismissed_items_stay_hidden_for_their_owner_only_and_undo_brings_them_back() 
     println!("GREEN: Undo brings the item, the entry and the run back");
 }
 
-#[path = "chat.rs"]
+#[path = "installed/chat.rs"]
 mod chat;
+
+/// Other modules' public answers for one morning run: a meeting that needs prep, both of the
+/// person's follow-through choices on automatic, and Calendar's plan reservation.
+fn calendar_feed(refuse: bool, seen: Arc<std::sync::Mutex<Vec<String>>>) -> clock::Feed {
+    Arc::new(move |request| {
+        if request.operation != "call" {
+            return None;
+        }
+        let name = request.parameters["name"].as_str()?;
+        seen.lock().unwrap().push(format!("{}:{name}", request.resource));
+        let meeting = json!({"id":"e1","title":"Client demo prep","startsAt":"2026-11-11T14:00:00.000Z","endsAt":"2026-11-11T15:00:00.000Z",
+            "attendeeCount":6,"location":"","summary":"","bodyExcerpt":""});
+        Some(Ok(match (request.resource.as_str(), name) {
+            ("tasks", "listBriefingTasks") => json!({"items": []}),
+            ("tasks", "createCalendarTask") => json!({"task": {"id": uuid::Uuid::new_v4()}}),
+            ("connectors", "listCalendarContext") => json!({"items": [meeting], "accounts": [], "gaps": []}),
+            ("connectors", "listEmailContext") => json!({"items": [], "accounts": [], "gaps": []}),
+            ("calendar", "getSourceSwitches") => json!({"briefings": true, "planning": true}),
+            ("calendar", "getBriefingSettings") => json!({"settings": {"lookaheadDays": 2, "prepTaskMode": "auto", "timeBlockMode": "auto"}}),
+            ("calendar", "reserveAutoPlan") if refuse => return Some(Err(anyhow::anyhow!("Calendar refused the plan"))),
+            ("calendar", "reserveAutoPlan") => json!({"reservation": {"planId": uuid::Uuid::new_v4(), "autoBlockIds": [], "suggestBlockIds": [],
+                "operationId": uuid::Uuid::new_v4(), "batchKey": "day-plan-auto:run", "revisionRace": false}}),
+            ("calendar", "dispatchDayPlanApply") => json!({"queued": true}),
+            _ => return None,
+        }))
+    })
+}
+
+fn morning_run(w: &World, who: uuid::Uuid, allow_failure: bool) -> uuid::Uuid {
+    *w.ai.reply.lock().unwrap() = Some("A steady morning.".to_owned());
+    let made = w.call(who, "POST", "/definitions", json!({"title":"Plan proof","briefingType":"morning","cadence":"manual"}));
+    assert_eq!(made["status"], 201, "{made}");
+    let id = made["body"]["definition"]["id"].as_str().unwrap().to_owned();
+    let queued = w.call(who, "POST", &format!("/definitions/{id}/run"), json!({}));
+    assert_eq!(queued["status"], 202, "{queued}");
+    let run = queued["body"]["runId"].as_str().unwrap().parse::<uuid::Uuid>().unwrap();
+    if allow_failure {
+        assert!(w.work_allowing_failure() > 0, "the job was meant to fail");
+    } else {
+        w.work();
+    }
+    run
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_manual_morning_run_reserves_its_day_plan_on_the_real_database_roles() {
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let w = World::with_parts("UTC", None, Some(calendar_feed(false, seen.clone())));
+    let run = morning_run(&w, w.f.a, false);
+    let rows = w.f.rt.block_on(w.f.root.query("SELECT source_metadata FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap();
+    assert_eq!(rows.len(), 1, "the run was not stored; calls seen: {:?}", seen.lock().unwrap());
+    let meta: Value = rows[0].get(0);
+    assert!(meta["dayPlanAuto"]["operationId"].is_string(), "{meta}");
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.contains(&"calendar:reserveAutoPlan".to_owned()) && seen.contains(&"calendar:dispatchDayPlanApply".to_owned()), "{seen:?}");
+    println!("PASS installed morning run: the plan is reserved and stored with the run on the real roles");
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_refused_day_plan_leaves_no_run_on_the_real_database_roles() {
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let w = World::with_parts("UTC", None, Some(calendar_feed(true, seen.clone())));
+    let run = morning_run(&w, w.f.a, true);
+    let stored: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap().get(0);
+    assert_eq!(stored, 0, "a refused plan left a half-made briefing");
+    let notes: i64 = w.count("SELECT count(*) FROM app.notifications WHERE recipient_user_id=$1 AND module_id='briefings'", w.f.a);
+    assert_eq!(notes, 0);
+    println!("PASS installed refused plan: no run and no notice remain");
+}

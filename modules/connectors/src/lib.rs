@@ -10,6 +10,7 @@ pub mod calendar_context;
 pub mod calendar_writes;
 pub mod chat;
 pub mod email_context;
+pub mod digest_mail;
 pub mod email_writes;
 pub mod live_tools;
 pub mod monitors;
@@ -82,6 +83,12 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 Some(monitors::EMAIL_QUEUE | monitors::CALENDAR_QUEUE) => monitors::handle(host, payload),
                 Some(refresh::SWEEP) => refresh::handle(host, payload),
                 Some(outlook::QUEUE) => outlook::handle(host, payload),
+                // Host-only: other modules reach Connectors only through "api" names in `provides`.
+                Some(digest_mail::SENDER_QUEUE) => live(digest_mail::has_sender(host)),
+                Some(digest_mail::QUEUE) => {
+                    let input: Value = serde_json::from_str(payload).map_err(|_| "Invalid connectors request")?;
+                    live(digest_mail::send(host, &input))
+                }
                 _ => mail_sync::handle(host, payload),
             }
         }
@@ -126,6 +133,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "listCalendarContext" => calendar_context::list(host, input),
         "listEmailContext" => email_context::list(host, input),
         "listSavedEmailContext" => email_context::list_saved(host, input["connectorAccountId"].as_str().unwrap_or("")),
+        "listGrantedAccounts" => grants::granted_accounts(host, input["feature"].as_str().unwrap_or("")),
         "prepareChatAction" => chat::prepare(host, input),
         "prepareEmailAction" => email_writes::prepare(host, input),
         "createCalendarEvent" => calendar_writes::create(host, input),
