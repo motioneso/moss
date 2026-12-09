@@ -8,7 +8,7 @@ The host drives a browser against the guest's server through an ssh tunnel on th
 matches. The guest answers the questions the page cannot (a sweep run, a planted muted topic).
 
 Rows
-  settings-saved   Moss check-ins is on, Every 30 minutes and Memory are changed, Save is pressed, the page reloads,
+  settings-saved   Moss check-ins is on, Every hour and Memory off are changed, Save is pressed, the page reloads,
                    and the page shows the same choices again. The stored row agrees.
   mute-roundtrip   a muted topic is planted, the page lists it, Unmute removes it, and after a reload it is still gone.
   off-stops-beats  while check-ins are on the sweep queues one beat for the owner. After the page switches them off and
@@ -140,6 +140,8 @@ def run_browser(vm, out, negative):
                 headers: {'content-type': 'application/json'}, body: JSON.stringify(body)})).status""",
                                    {'email': info['email'], 'password': info['password']})
             assert status == 200, f'sign-in returned HTTP {status}'
+            sql(f"DELETE FROM app.heartbeat_mutes WHERE owner_user_id = {OWNER} RETURNING 1")
+            sql(f"DELETE FROM app.heartbeat_settings WHERE owner_user_id = {OWNER} RETURNING 1")
 
             def open_page():
                 page.goto(origin + '/settings/briefings')
@@ -147,25 +149,31 @@ def run_browser(vm, out, negative):
                 frame.get_by_role('heading', name=re.compile('Moss check-ins')).wait_for(timeout=60000)
                 return frame
 
+            def flip(frame, label, want):
+                box = frame.get_by_label(label, exact=True)
+                if box.is_checked() != want:
+                    frame.locator(f'label.jds-switch:has(input[aria-label="{label}"])').click()
+                assert box.is_checked() == want, f'{label} did not switch'
+
             def checked(frame, label):
                 return frame.get_by_label(label, exact=True).is_checked()
 
             f = open_page()
             page.screenshot(path=str(out / 'checkins-initial.png'))
             # settings-saved
-            f.get_by_label('Check in automatically', exact=True).check()
-            f.get_by_role('button', name='Every 30 minutes').click()
-            f.get_by_label('Memory', exact=True).check()
+            flip(f, 'Check in automatically', True)
+            f.get_by_role('button', name='Every hour').click()
+            flip(f, 'Memory', False)
             if negative != 'source-not-saved':
                 f.get_by_role('button', name='Save', exact=True).first.click()
                 f.get_by_role('button', name='Save', exact=True).first.wait_for(state='visible')
                 page.wait_for_timeout(1500)
             f = open_page()
-            same = (checked(f, 'Check in automatically') and checked(f, 'Memory')
-                    and f.get_by_role('button', name='Every 30 minutes').get_attribute('aria-pressed') == 'true')
+            same = (checked(f, 'Check in automatically') and not checked(f, 'Memory')
+                    and f.get_by_role('button', name='Every hour').get_attribute('aria-pressed') == 'true')
             stored = sql(f"SELECT enabled || ',' || cadence_minutes || ',' || (sources->>'memory') FROM app.heartbeat_settings WHERE owner_user_id = {OWNER}")
-            rows['settings-saved'] = core.PASS if same and stored == 'true,30,true' else core.FAIL
-            notes['settings-saved'] = f'page shows the saved choices: {same}; stored row: {stored!r}; wanted true,30,true'
+            rows['settings-saved'] = core.PASS if same and stored == 'true,60,false' else core.FAIL
+            notes['settings-saved'] = f'page shows the saved choices: {same}; stored row: {stored!r}; wanted true,60,false'
             page.screenshot(path=str(out / 'checkins-saved.png'))
 
             # mute-roundtrip
@@ -186,7 +194,7 @@ def run_browser(vm, out, negative):
             on = sweep()
             sql(f"UPDATE app.heartbeat_settings SET next_due_at = now() - interval '1 minute' WHERE owner_user_id = {OWNER} RETURNING 1")
             f = open_page()
-            f.get_by_label('Check in automatically', exact=True).uncheck()
+            flip(f, 'Check in automatically', False)
             if negative != 'off-not-saved':
                 f.get_by_role('button', name='Save', exact=True).first.click()
                 page.wait_for_timeout(1500)
