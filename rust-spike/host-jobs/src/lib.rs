@@ -590,7 +590,9 @@ pub async fn start(
     let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, reads, digest };
     let producer = Arc::new(producer);
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
-    let _ = jobs.save_sweep_schedule_at_start(&producer).await;
+    if let Err(error) = jobs.save_sweep_schedule_at_start(&producer).await {
+        eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_start_save_failed", "error": error.to_string()}));
+    }
     tokio::spawn(work(worker, Arc::new(jobs), stop));
     Ok(producer)
 }
@@ -602,10 +604,23 @@ impl HostJobs {
         let cx = self.open_cx(Uuid::new_v4()).await?;
         let owners = cx.db().query("SELECT id FROM app.upgrade_notify_owner_ids()", &[]).await;
         cx.commit().await.ok();
-        let owner = owners.ok().and_then(|rows| rows.first().map(|r| r.get::<_, Uuid>(0)));
+        let owner = match owners {
+            Ok(rows) => rows.first().map(|r| r.get::<_, Uuid>(0)),
+            Err(error) => {
+                eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": error.to_string()}));
+                None
+            }
+        };
         match owner {
-            Some(owner) => ensure_heartbeat_sweep_schedule(producer, owner).await,
-            None => Ok(()),
+            Some(owner) => {
+                let saved = ensure_heartbeat_sweep_schedule(producer, owner).await;
+                eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save", "ok": saved.is_ok()}));
+                saved
+            }
+            None => {
+                eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save_no_owner"}));
+                Ok(())
+            }
         }
     }
 }

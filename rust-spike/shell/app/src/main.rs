@@ -837,9 +837,12 @@ fn main() {
                 let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
                 let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
                 let mut private = private;
-                if let Ok(queue) =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(voice), Some(reads), Some(digest)).await
-                {
+                let started =
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(voice), Some(reads), Some(digest)).await;
+                if let Err(why) = &started {
+                    eprintln!("moss-server: host jobs did not start: {why}");
+                }
+                if let Ok(queue) = started {
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),
                         queue: queue.clone(),
