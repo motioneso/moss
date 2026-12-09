@@ -176,9 +176,10 @@ mod socket {
                 .unwrap();
         data.send_message(&fresh).unwrap();
         let t = wait_for(&data, "second reply", |t| !t.running);
-        assert_eq!(t.messages.len(), 2);
-        assert_eq!(t.messages[0].text, "read it again");
-        assert_eq!(t.messages[1].text, "read complete");
+        // The flag resets the agent's context only. Saved messages stay.
+        assert_eq!(t.messages.len(), 4);
+        assert_eq!(t.messages[2].text, "read it again");
+        assert_eq!(t.messages[3].text, "read complete");
         task.join().unwrap();
     }
 
@@ -426,6 +427,20 @@ mod socket {
     }
 
     #[test]
+    fn a_waiting_voice_request_is_woken_once_when_the_running_turn_ends() {
+        let rig = Rig::new();
+        let data = rig.data(Limits::default());
+        let woken = Arc::new(Mutex::new(Vec::<uuid::Uuid>::new()));
+        let seen = woken.clone();
+        data.set_wake(Arc::new(move |id| seen.lock().unwrap().push(id)));
+        let id = uuid::Uuid::new_v4();
+        data.inner.state.lock().unwrap().waiting.insert(id);
+        data.inner.finish_turn("t1", Ok("done".into()), "q", Default::default());
+        data.inner.finish_turn("t2", Ok("done".into()), "q", Default::default());
+        assert_eq!(*woken.lock().unwrap(), vec![id]);
+    }
+
+    #[test]
     fn a_second_message_while_a_turn_runs_is_refused() {
         let rig = Rig::new();
         let listener = rig.listener.try_clone().unwrap();
@@ -568,6 +583,7 @@ mod socket {
         {
             let mut st = data.inner.state.lock().unwrap();
             st.turn = Some(OpenTurn {
+                thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(mine))),
             });
             st.book.add(crate::chat_approvals::Record {
