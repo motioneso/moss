@@ -244,10 +244,6 @@ impl Ports for ConnectorsPorts {
             .await
             .map_err(|_| anyhow::anyhow!("Connectors deadline expired"))?
         });
-        if request.resource.starts_with("connectors.imap-") {
-            // DIAG-TEMP
-            safety_core::http::log(serde_json::json!({"event":"diag_call","resource":request.resource,"elapsedMs":began.elapsed().as_millis() as u64,"ok":outcome.is_ok(),"remainingMs":scope.remaining().as_millis() as u64}));
-        }
         if let Err(e) = &outcome {
             // The resource name and the error text carry no mail content or credentials.
             safety_core::http::log(serde_json::json!({

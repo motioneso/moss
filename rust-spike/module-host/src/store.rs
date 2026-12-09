@@ -187,6 +187,19 @@ impl Installer {
         }
         Ok(installer)
     }
+    /// Compiles every active module so the first job turn never pays for it.
+    pub fn warm_up(&self) -> Result<()> {
+        for module in self.catalog.load()?.installed.values() {
+            if module.is_blocked() {
+                continue;
+            }
+            let package = self.read_package_trusted(&module.digest)?;
+            if let Some(wasm) = package.files.get("code/module.wasm") {
+                self.host.warm(wasm)?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn disk_lock(&self, exclusive: bool) -> Result<std::fs::File> {
         let file = std::fs::OpenOptions::new()
             .create(true)
