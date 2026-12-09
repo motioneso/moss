@@ -600,11 +600,18 @@ def run_sharing(row):
     return row.set(INCOMPLETE, 'sharing needs the OS permission prompt; not driven on a headless guest')
 
 
-def run_chat(client, row):
-    """Chat with tools passes only on a recorded tool call and the row it wrote."""
-    # A fresh install has no AI provider, so a tool call cannot be recorded without the model fixture.
-    # That is a missing fixture, not a product failure, so the row stays open.
-    return row.set(INCOMPLETE, 'needs the model fixture planned for phase 8 part 7; a fresh install has no AI provider')
+def run_chat(client, row, turn=None):
+    """Chat with tools passes only on a recorded tool call and the row it wrote.
+
+    `turn` runs one real chat turn on the guest and returns (ok, reason); see chat_row.py. Without
+    it there is no model to talk to: a missing fixture, so the row stays open, never a pass on sample replies."""
+    if turn is None:
+        return row.set(INCOMPLETE, 'no model fixture was given, so no real chat turn was sent')
+    try:
+        ok, why = turn(client)
+    except Exception as e:  # a broken setup is a failed row, not a crashed run
+        return row.set(FAIL, f'chat turn setup failed: {e}'[:300])
+    return row.set(PASS) if ok else row.set(FAIL, why[:300])
 
 
 def run_backup(client, rows):

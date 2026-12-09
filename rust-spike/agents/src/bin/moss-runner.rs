@@ -1,6 +1,14 @@
 //! The runner process. Owns every account's agent; the app talks to it over a private socket.
 //!
 //!   moss-runner <config.json>
+//!   moss-runner --instance <folder>
+//!
+//! The second form is the packaged service. The root is `<folder>/runner`, the tool gateway and
+//! the confinement launcher sit beside this program, and the accounts come from
+//! `<folder>/runner/accounts.json` (`{"accounts": {...}}`, same entries as below). The server
+//! rewrites that file when a person saves a model. The runner picks up a change on the next
+//! chat op and restarts the agent of any account whose entry changed. A missing file means no
+//! accounts.
 //!
 //! Config: `{"root": DIR, "gateway_bin": PATH, "confine_bin": PATH|null,
 //!           "accounts": {"<user-id>": {"kind": "claude", "program": PATH,
@@ -87,23 +95,32 @@ enum Op {
     },
 }
 
-#[tokio::main]
-async fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| die("usage: moss-runner <config.json>"));
-    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| die(&format!("config: {e}")));
-    let cfg: Config = serde_json::from_str(&raw).unwrap_or_else(|e| die(&format!("config: {e}")));
-    std::fs::create_dir_all(&cfg.root).unwrap_or_else(|e| die(&format!("root: {e}")));
-    let accounts: HashMap<String, AccountSetup> = cfg
-        .accounts
+/// The accounts the runner serves. A file-backed set is re-read when the file changes.
+struct Accounts {
+    file: Option<PathBuf>,
+    state: Mutex<AccountsState>,
+}
+
+#[derive(Default)]
+struct AccountsState {
+    stamp: Option<(std::time::SystemTime, u64)>,
+    map: HashMap<String, AccountSetup>,
+}
+
+fn parse_accounts(raw: &str) -> Result<HashMap<String, AccountSetup>, String> {
+    #[derive(Deserialize)]
+    struct File {
+        accounts: HashMap<String, AgentConfig>,
+    }
+    let file: File = serde_json::from_str(raw).map_err(|e| format!("accounts: {e}"))?;
+    file.accounts
         .into_iter()
         .map(|(account, agent)| {
             if !valid_account(&account) {
-                die("invalid configured account id");
+                return Err("invalid configured account id".to_string());
             }
-            let kind = AgentKind::parse(&agent.kind).unwrap_or_else(|| die("account agent.kind"));
-            (
+            let kind = AgentKind::parse(&agent.kind).ok_or("account agent.kind")?;
+            Ok((
                 account,
                 AccountSetup {
                     kind,
@@ -112,9 +129,115 @@ async fn main() {
                     person_home: agent.person_home,
                     model: agent.model,
                 },
-            )
+            ))
         })
-        .collect();
+        .collect()
+}
+
+impl Accounts {
+    fn fixed(map: HashMap<String, AccountSetup>) -> Self {
+        Self {
+            file: None,
+            state: Mutex::new(AccountsState { stamp: None, map }),
+        }
+    }
+
+    fn from_file(path: PathBuf) -> Self {
+        let this = Self {
+            file: Some(path),
+            state: Mutex::default(),
+        };
+        this.refresh();
+        this
+    }
+
+    /// Re-reads the file when it changed. Returns the accounts whose entry changed or went away.
+    /// A file that cannot be read or parsed leaves the last good set in place.
+    fn refresh(&self) -> Vec<String> {
+        let Some(path) = &self.file else {
+            return Vec::new();
+        };
+        let stamp = std::fs::metadata(path)
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        let mut state = self.state.lock().unwrap();
+        if stamp == state.stamp {
+            return Vec::new();
+        }
+        let fresh = match stamp {
+            None => HashMap::new(),
+            Some(_) => match std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|raw| parse_accounts(&raw))
+            {
+                Ok(map) => map,
+                Err(e) => {
+                    // The detail can echo file text, so only the kind of failure is logged.
+                    eprintln!("moss-runner: accounts file not used: {}", e.split(':').next().unwrap_or("error"));
+                    state.stamp = stamp;
+                    return Vec::new();
+                }
+            },
+        };
+        let changed = state
+            .map
+            .iter()
+            .filter(|(account, old)| {
+                fresh.get(*account).map(|new| {
+                    (new.kind, &new.program, &new.sign_in_home, new.person_home, &new.model)
+                        != (old.kind, &old.program, &old.sign_in_home, old.person_home, &old.model)
+                }) != Some(false)
+            })
+            .map(|(account, _)| account.clone())
+            .collect();
+        state.map = fresh;
+        state.stamp = stamp;
+        changed
+    }
+
+    fn get(&self, account: &str) -> Option<AccountSetup> {
+        self.state.lock().unwrap().map.get(account).cloned()
+    }
+
+    fn any_person_home(&self) -> bool {
+        self.state.lock().unwrap().map.values().any(|s| s.person_home)
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let mut args = std::env::args().skip(1);
+    let first = args
+        .next()
+        .unwrap_or_else(|| die("usage: moss-runner <config.json> | --instance <folder>"));
+    let (cfg, accounts) = if first == "--instance" {
+        let folder = PathBuf::from(
+            args.next()
+                .unwrap_or_else(|| die("--instance needs a folder")),
+        );
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(PathBuf::from))
+            .unwrap_or_else(|| die("cannot find the program folder"));
+        let root = folder.join("runner");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| die(&format!("root: {e}")));
+        set_private_dir(&root);
+        let confine = exe.join("moss-confine");
+        let cfg = Config {
+            gateway_bin: exe.join("moss-tool-gateway"),
+            confine_bin: confine.is_file().then_some(confine),
+            accounts: HashMap::new(),
+            root: root.clone(),
+        };
+        (cfg, Accounts::from_file(root.join("accounts.json")))
+    } else {
+        let raw = std::fs::read_to_string(&first).unwrap_or_else(|e| die(&format!("config: {e}")));
+        let cfg: Config =
+            serde_json::from_str(&raw).unwrap_or_else(|e| die(&format!("config: {e}")));
+        let accounts = parse_accounts(&raw).unwrap_or_else(|e| die(&e));
+        (cfg, Accounts::fixed(accounts))
+    };
+    std::fs::create_dir_all(&cfg.root).unwrap_or_else(|e| die(&format!("root: {e}")));
     let accounts = Arc::new(accounts);
     let runner = Arc::new(Runner::new(
         RunnerConfig {
@@ -126,7 +249,7 @@ async fn main() {
         plain_facts(),
     ));
     let status = moss_agents::confine::status();
-    if accounts.values().any(|s| s.person_home) {
+    if accounts.any_person_home() {
         eprintln!(
             "moss-runner: confinement on {}: not a boundary (the agent signs in from the person's own \
              home folder, so it can read it and write files that run at login)",
@@ -164,7 +287,7 @@ async fn main() {
 async fn serve(
     stream: tokio::net::UnixStream,
     runner: Arc<Runner>,
-    accounts: Arc<HashMap<String, AccountSetup>>,
+    accounts: Arc<Accounts>,
     secret: Arc<String>,
 ) -> std::io::Result<()> {
     let (read, mut write) = stream.into_split();
@@ -194,8 +317,15 @@ async fn serve(
     let active: Arc<Mutex<Option<Arc<ToolBridge>>>> = Arc::default();
     let mut chat_task: Option<(String, tokio::task::JoinHandle<()>)> = None;
     while let Ok(Some(line)) = lines.next_line().await {
-        match serde_json::from_str::<Op>(&line) {
-            Ok(Op::Chat { ref account, .. }) if !accounts.contains_key(account) => {
+        let op = serde_json::from_str::<Op>(&line);
+        if matches!(op, Ok(Op::Chat { .. })) {
+            // A saved model change reaches the runner here. Changed accounts restart fresh.
+            for changed in accounts.refresh() {
+                runner.stop(&changed).await;
+            }
+        }
+        match op {
+            Ok(Op::Chat { ref account, .. }) if accounts.get(account).is_none() => {
                 let _ = out_tx.send(json!({"event": "error", "message": "This runner has no agent for that account."}));
             }
             Ok(Op::Chat {
@@ -219,7 +349,7 @@ async fn serve(
                 ));
                 *active.lock().unwrap() = Some(bridge.clone());
                 let active_turn = active.clone();
-                let setup = Arc::new(accounts[&account].clone());
+                let setup = Arc::new(accounts.get(&account).expect("checked above"));
                 let (runner, setup, out, pending, next_id) = (
                     runner.clone(),
                     setup.clone(),
@@ -383,6 +513,16 @@ fn set_private(path: &std::path::Path) {
     let _ = path;
 }
 
+fn set_private_dir(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 fn die(msg: &str) -> ! {
     eprintln!("moss-runner: {msg}");
     std::process::exit(2);
@@ -407,7 +547,7 @@ mod tests {
         let task = tokio::spawn(serve(
             server,
             runner,
-            Arc::new(HashMap::new()),
+            Arc::new(Accounts::fixed(HashMap::new())),
             Arc::new("expected".into()),
         ));
         let (read, mut write) = client.into_split();
@@ -424,6 +564,33 @@ mod tests {
             .unwrap();
         assert!(first.is_none(), "wrong hello secret opened a turn socket");
         task.await.unwrap().unwrap();
+    }
+
+    fn entry(model: &str) -> String {
+        format!(
+            r#"{{"accounts":{{"alice":{{"kind":"claude","program":"/claude","sign_in_home":"/a","model":"{model}"}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn the_accounts_file_is_reread_and_changed_accounts_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("accounts.json");
+        let accounts = Accounts::from_file(path.clone());
+        assert!(accounts.get("alice").is_none(), "a missing file means no accounts");
+        std::fs::write(&path, entry("m1")).unwrap();
+        assert!(accounts.refresh().is_empty(), "a new account has no running agent to stop");
+        assert_eq!(accounts.get("alice").unwrap().model.as_deref(), Some("m1"));
+        assert!(accounts.refresh().is_empty(), "an unchanged file reports nothing");
+        std::fs::write(&path, entry("m22")).unwrap();
+        assert_eq!(accounts.refresh(), vec!["alice".to_string()]);
+        assert_eq!(accounts.get("alice").unwrap().model.as_deref(), Some("m22"));
+        std::fs::write(&path, "not json at all, longer than before").unwrap();
+        assert!(accounts.refresh().is_empty());
+        assert!(accounts.get("alice").is_some(), "a bad file keeps the last good set");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(accounts.refresh(), vec!["alice".to_string()]);
+        assert!(accounts.get("alice").is_none());
     }
 
     #[tokio::test]
