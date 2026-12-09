@@ -17,7 +17,7 @@ checklist item. No responses are intercepted or faked.
 | `phase8-job-schedules.json`, `phase8_job_schedules.py` | Port plan 3.3: each TypeScript schedule against its Rust one (`pnpm test:rust-phase8-job-schedules`).          |
 
 Parts 6b (Windows) and 6c (Mac) add their own guest driver and orchestrator and import
-`parity_core` unchanged.
+`parity_core` unchanged. The Mac driver is `guest_mac.py`; see "Mac run (part 6c)" below.
 
 ## Checklist
 
@@ -229,3 +229,20 @@ type and 20 for an anchor, and a card needs 65, so those two sources stay in the
 the old runtime too). Their rows pass when the scan runs, the source's scan state is saved without an error, and no
 card appears. The calendar row plants an anchor named for the event, which lifts the event into the high band. The
 quiet-hours control must fail only the aggregate, tasks and calendar rows.
+
+## Mac run (part 6c)
+
+`guest_mac.py all --inputs DIR --out FILE` runs on a clean macOS machine. It mounts the disk image, copies
+Moss.app to Applications, creates the test instance with the fixture, moves its keys into the login
+Keychain, starts the login service (a LaunchAgent) and calls `guest_linux.run` with the Mac instance
+folder, so the rows and the results file are the Linux ones. Standard library only.
+
+The disk image and the fixture can only be built on a Mac. The CI job `mac_package` builds both and
+uploads them as the artifact `phase8-mac-parity-inputs`. `phase8_parity_mac_pack.py --out DIR` zips the
+runner files, module manifests and classification list into `moss-parity-mac.zip`. `MAC-RUN-SHEET.md` is
+the sheet for the person doing the run.
+
+Tests: `test_guest_mac.py` (in `pnpm test:rust-phase8-parity`) checks the Mac paths against the Rust
+sources, the install, reset and setup order, and that the Mac results file matches Linux's. A single
+VM has no chat model, sharing prompt, second machine or browser, so those rows stay incomplete as on Linux.
+Not proven without a Mac: the real hdiutil, Keychain and launchctl calls, and the 20 to 40 minute timing.

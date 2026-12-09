@@ -179,9 +179,11 @@ def today_browser(origin, acct):
     return drive
 
 
-def run(args):
-    origin = json.loads((FOLDER / 'running.json').read_text())['origin']
-    ca = FOLDER / 'tls/certificate.pem'
+def run(args, folder=None):
+    """Shared by the macOS guest, which passes its own instance folder."""
+    folder = folder or FOLDER
+    origin = json.loads((folder / 'running.json').read_text())['origin']
+    ca = folder / 'tls/certificate.pem'
     saved = HOME / '.moss-parity-account'
     if saved.is_file():
         acct = json.loads(saved.read_text())
