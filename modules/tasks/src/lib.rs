@@ -68,6 +68,8 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
                 Reference(Reference),
                 #[serde(rename = "createMeetingTask")]
                 MeetingTask(MeetingTask),
+                #[serde(rename = "createCalendarTask")]
+                CalendarTask(CalendarTask),
                 #[serde(rename = "listBriefingTasks")]
                 Briefing(briefing_api::BriefingTasks),
                 #[serde(rename = "listDriftTasks")]
@@ -84,6 +86,12 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
                 due_at: Option<String>,
                 source_ref: String,
                 external_key: String,
+            }
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct CalendarTask {
+                title: String,
+                source_ref: String,
             }
             #[derive(serde::Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -139,12 +147,23 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
                     .map_err(|_| moss_module_sdk::Error::new("Meeting task unavailable"))?;
                 return Ok(serde_json::json!({"task":{"id":task.id}}).to_string());
             }
+            if let Api::CalendarTask(m) = api {
+                let (title, source_ref) = (m.title.trim(), m.source_ref.trim());
+                if title.is_empty() || title.chars().count() > 500 || source_ref.is_empty() {
+                    return Err(moss_module_sdk::Error::new("Calendar task is invalid"));
+                }
+                let task = repository::Repository::new(host)
+                    .create_calendar_task(title, source_ref)
+                    .map_err(|_| moss_module_sdk::Error::new("Calendar task unavailable"))?;
+                return Ok(serde_json::json!({"task":{"id":task.id}}).to_string());
+            }
             Ok(match api {
                 Api::Prepare(request) => {
                     approval::prepare(host, &request.tool, &request.input_json)
                 }
                 Api::Reference(_)
                 | Api::MeetingTask(_)
+                | Api::CalendarTask(_)
                 | Api::Briefing(_)
                 | Api::Drift(_)
                 | Api::SetStatus(_)

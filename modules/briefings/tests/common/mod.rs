@@ -293,6 +293,8 @@ impl Fake {
                 self.runs.borrow_mut().push(row.clone());
                 vec![row]
             }
+            // The database role may insert and read runs but holds no UPDATE grant on them.
+            ("app.briefing_runs", Kind::Update) => panic!("permission denied for table briefing_runs"),
             ("app.briefing_runs", Kind::Select) => {
                 let mut rows: Vec<Value> = self
                     .runs

@@ -113,13 +113,26 @@ fn a_blocked_or_failed_run_never_reaches_calendar() {
 }
 
 #[test]
-fn a_calendar_failure_does_not_lose_the_briefing() {
+fn a_refused_plan_request_fails_the_job_so_the_run_rolls_back() {
+    // The TypeScript briefing planned inside the run's transaction, so a refusal failed the run.
     let (fake, id) = setup();
     fake.answer(A, "calendar", "reserveAutoPlan", None);
+    let params = json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"});
+    assert!(fake.deliver(&Signals("succeeded"), SCHEDULED, params).is_err());
+    // The host rolls a failed attempt back, so no briefing, notification or last-run stamp stays.
+    assert!(fake.runs.borrow().is_empty());
+    assert!(fake.notifications.borrow().is_empty());
+    assert!(fake.definitions.borrow()[0]["last_run_at"].is_null());
+}
+
+#[test]
+fn the_plan_record_is_stored_with_the_run_and_the_run_is_never_updated() {
+    // The real database role cannot update a run, so the record must go in with the insert.
+    let (fake, id) = setup();
+    fake.answer(A, "calendar", "reserveAutoPlan", Some(reservation()));
     let out = fire(&fake, &id);
-    assert_eq!(out["status"], "created");
-    assert_eq!(fake.runs.borrow().len(), 1);
-    assert!(out.get("dayPlanAuto").is_none());
+    assert_eq!(out["dayPlanAuto"]["planId"], "plan-1");
+    assert_eq!(fake.runs.borrow()[0]["source_metadata"]["dayPlanAuto"]["operationId"], "op-1");
 }
 
 #[test]

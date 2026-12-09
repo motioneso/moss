@@ -93,3 +93,7 @@ path = "../tests/today.rs"
 [[test]]
 name = "catch_up"
 path = "../tests/catch_up.rs"
+
+[[test]]
+name = "follow_through"
+path = "../tests/follow_through.rs"
