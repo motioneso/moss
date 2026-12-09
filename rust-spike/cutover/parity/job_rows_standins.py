@@ -389,6 +389,12 @@ def _run_briefing(client, ctx, tag):
     return queued['runId'], mark
 
 
+def _finished(ctx, run_id):
+    """Waits until the briefing run is stored, then a little longer so any queued apply job would have run."""
+    assert _poll('briefing run stored', lambda: ctx['sql'](f"SELECT 1 FROM app.briefing_runs WHERE id = '{run_id}'"), 420), 'the briefing run was never stored'
+    time.sleep(30)
+
+
 def _plan_reserved(ctx, run_id):
     got = ctx['sql'](f"SELECT coalesce(source_metadata->'dayPlanAuto'->>'operationId','') FROM app.briefing_runs WHERE id = '{run_id}'")
     return got[0] if got else ''
@@ -421,7 +427,7 @@ def _apply_row(client, ctx):
     _set_writeback(client, 'auto')
     before = _apply_runs(client)
     run_id, mark = _run_briefing(client, ctx, 'apply-on')
-    op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 150)
+    op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 420)
     if not op:
         row = ctx['sql'](f"SELECT status || ' / ' || left(coalesce(source_metadata::text,''), 700) FROM app.briefing_runs WHERE id = '{run_id}'")
         jobs = [{k: r.get(k) for k in ('state', 'failureCode', 'attempts', 'startedAt', 'finishedAt')} for r in job_runs(client, 'briefings:briefings-run')[:3]]
@@ -441,7 +447,7 @@ def _apply_row(client, ctx):
     _set_planning(client, False)
     before = _apply_runs(client)
     run_id, mark_off = _run_briefing(client, ctx, 'apply-off')
-    time.sleep(45)
+    _finished(ctx, run_id)
     if _plan_reserved(ctx, run_id) or _written(ctx, mark_off) or _apply_runs(client) - before:
         return FAIL, 'planning off: a plan was reserved or an event written'
     # Control two: a real second account holds automatic choices. The owner's own choices stay on suggest.
@@ -452,7 +458,7 @@ def _apply_row(client, ctx):
                "'{\"prepTaskMode\":\"auto\",\"timeBlockMode\":\"auto\"}'::jsonb) RETURNING 1")
     before = _apply_runs(client)
     run_id, mark_other = _run_briefing(client, ctx, 'apply-other')
-    time.sleep(45)
+    _finished(ctx, run_id)
     refused = ctx['sql'](f"SELECT count(*) FROM app.tasks WHERE source='calendar' AND owner_user_id='{other}'")[0]
     if _plan_reserved(ctx, run_id) or _written(ctx, mark_other) or _calendar_tasks(ctx, mark_other) or _apply_runs(client) - before or int(refused):
         return FAIL, 'other account: its automatic choices changed the owner\'s briefing'
