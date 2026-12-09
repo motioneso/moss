@@ -88,9 +88,11 @@ pub async fn load() -> Result<TodayData, String> {
         .await?
         .map(|e| e.events)
         .unwrap_or_default();
-    let wellness = api::get_optional::<serde_json::Value>("/api/m/wellness/wellness/local-day")
-        .await?
-        .is_some();
+    // A Wellness failure only hides the rail. It never blanks the hero.
+    let wellness = matches!(
+        api::get_optional::<serde_json::Value>("/api/m/wellness/wellness/local-day").await,
+        Ok(Some(_))
+    );
     let briefing = hero_briefing::load_state(zone.as_deref()).await;
 
     let zone_ref = zone.as_deref();

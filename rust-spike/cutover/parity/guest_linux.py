@@ -140,6 +140,7 @@ def today_browser(origin, acct):
 
     def drive(marker):
         out = home / 'today-browser.json'
+        out.unlink(missing_ok=True)
         env = dict(os.environ, NODE_PATH=str(home / 'node_modules'))
         account = home / '.moss-parity-account'
         r = subprocess.run(['node', str(script), origin, str(account), str(out), marker], env=env, text=True,

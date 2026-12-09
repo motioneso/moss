@@ -332,16 +332,22 @@ pub fn first_name(name: &str) -> String {
 /// The line above the headline. A briefing title follows the greeting only while that
 /// briefing is switched on.
 pub fn eyebrow(mode: Mode, name: &str, hour: u32, morning_on: bool) -> String {
-    let who = first_name(name);
+    let who = |hello: &str| {
+        if name.trim().is_empty() {
+            hello.to_string()
+        } else {
+            format!("{hello}, {}", first_name(name))
+        }
+    };
     if mode == Mode::Evening {
-        return format!("Good evening, {who} / Evening wind-down");
+        return format!("{} / Evening wind-down", who("Good evening"));
     }
-    let hello = greeting(hour);
+    let hello = who(greeting(hour));
     if morning_on {
         let title = if hour < 12 { "Morning briefing" } else { "Today's briefing" };
-        format!("{hello}, {who} / {title}")
+        format!("{hello} / {title}")
     } else {
-        format!("{hello}, {who}")
+        hello
     }
 }
 
@@ -507,7 +513,7 @@ mod tests {
         assert_eq!(eyebrow(Mode::Day, "sam jones", 9, true), "Good morning, Sam / Morning briefing");
         assert_eq!(eyebrow(Mode::Day, "sam jones", 14, true), "Good afternoon, Sam / Today's briefing");
         assert_eq!(eyebrow(Mode::Day, "sam jones", 9, false), "Good morning, Sam");
-        assert_eq!(eyebrow(Mode::Evening, "", 20, true), "Good evening, There / Evening wind-down");
+        assert_eq!(eyebrow(Mode::Evening, "", 20, true), "Good evening / Evening wind-down");
     }
 
     #[test]
@@ -531,5 +537,17 @@ mod tests {
     fn next_day_rolls_months_and_years() {
         assert_eq!(next_day("2026-12-31").as_deref(), Some("2027-01-01"));
         assert_eq!(next_day("2028-02-28").as_deref(), Some("2028-02-29"));
+    }
+}
+
+#[cfg(test)]
+mod empty_name_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_display_name_drops_the_name() {
+        assert_eq!(eyebrow(Mode::Day, "  ", 9, false), "Good morning");
+        assert_eq!(eyebrow(Mode::Evening, "", 20, false), "Good evening / Evening wind-down");
+        assert_eq!(eyebrow(Mode::Day, "ann lee", 9, true), "Good morning, Ann / Morning briefing");
     }
 }

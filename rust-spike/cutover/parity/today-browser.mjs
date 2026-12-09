@@ -50,7 +50,10 @@ try {
 
   // Wellness quick actions live in a module frame inside the rail.
   const slot = page.locator('[data-module-section="wellness"] iframe').first();
-  obs.rail = (await slot.count()) > 0;
+  obs.rail = await slot
+    .waitFor({ timeout: 20000 })
+    .then(() => true)
+    .catch(() => false);
   if (obs.rail) {
     const med = await context.request.post(`${origin}/api/m/wellness/wellness/medications`, {
       headers,

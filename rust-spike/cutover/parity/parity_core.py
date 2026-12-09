@@ -438,10 +438,12 @@ SAMPLE_TODAY_TEXT = ('A LIGHT', 'Plan the garden beds', 'Call with the plumber',
                      'Good afternoon, Sam', 'Good morning, Sam', 'Good evening, Sam')
 
 
-def judge_today(row, obs):
+def judge_today(row, obs, marker=None):
     """Turns what the browser saw on the real Today screen into a verdict. Every leg must hold."""
     if not isinstance(obs, dict) or not obs.get('before') or not obs.get('after'):
         return row.set(FAIL, 'the browser run did not return what the screen showed')
+    if marker is not None and obs.get('marker') != marker:
+        return row.set(FAIL, 'the browser results belong to a different run')
     text = obs['before'].get('text', '') + ' ' + obs['after'].get('text', '')
     seen = [t for t in SAMPLE_TODAY_TEXT if t in text]
     if seen:
@@ -470,7 +472,7 @@ def run_today(client, row, browser=None):
         return row.set(FAIL, f'the browser run crashed: {e}')
     if obs is None:
         return row.set(INCOMPLETE, 'Today is checked in a browser and this machine has no browser tooling')
-    return judge_today(row, obs)
+    return judge_today(row, obs, marker)
 
 
 JOB_STATUS = '/api/jobs/status'

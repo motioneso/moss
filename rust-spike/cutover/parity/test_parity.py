@@ -228,6 +228,16 @@ class Today(unittest.TestCase):
         core.run_today(FakeClient(None), row, lambda marker: None)
         self.assertEqual(row.status, 'incomplete')
 
+    def test_negative_control_results_from_another_run_fail(self):
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row, lambda marker: dict(self.GOOD, marker='old-run'))
+        self.assertEqual(row.status, 'fail')
+
+    def test_results_from_this_run_pass(self):
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row, lambda marker: dict(self.GOOD, marker=marker))
+        self.assertEqual(row.status, 'pass')
+
     def test_browser_crash_fails(self):
         def boom(marker):
             raise RuntimeError('x')
