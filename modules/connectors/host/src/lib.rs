@@ -56,13 +56,18 @@ pub struct ConnectorsPorts {
 
 /// The cipher the old server used for connector secrets, from the same key setting.
 pub fn connector_cipher(key: &str) -> Result<JsonSecretCipher> {
-    let env = [("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())].into();
+    connector_cipher_from_env(&[("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())].into())
+}
+
+/// The same cipher from the old app's key variables, so secrets sealed under a retired key
+/// still open. `env` holds the key, its id and the retired list.
+pub fn connector_cipher_from_env(env: &HashMap<String, String>) -> Result<JsonSecretCipher> {
     let ring = resolve_keyring(
         "JARVIS_CONNECTOR_SECRET_KEY",
         "JARVIS_CONNECTOR_SECRET_KEY_ID",
         "JARVIS_CONNECTOR_SECRET_KEYS",
         "jarv1s-development-connector-secret",
-        &env,
+        env,
     )
     .map_err(|_| anyhow::anyhow!("Invalid connector key"))?;
     Ok(JsonSecretCipher::new(ring, "connector secret"))
@@ -83,6 +88,13 @@ impl ConnectorsPorts {
             outlook: None,
             outlook_runs: outlook_scan::OutlookRuns::default(),
         })
+    }
+
+    /// Replaces the cipher with one built from the old app's key variables, so connected
+    /// accounts sealed before a key rotation keep opening.
+    pub fn with_keyring(mut self, env: &HashMap<String, String>) -> Result<Self> {
+        self.cipher = connector_cipher_from_env(env)?;
+        Ok(self)
     }
 
     /// A token for the person's Google account, refreshed when close to expiry. Concurrent

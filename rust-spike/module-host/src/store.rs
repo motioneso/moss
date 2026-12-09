@@ -75,6 +75,14 @@ pub trait Lifecycle: Send + Sync {
 
     fn is_admin(&self, access: &AccessContext) -> Result<bool>;
     fn pause_jobs(&self, id: &str) -> Result<()>;
+    /// Cancels the module's waiting jobs (running ones finish). `actor` limits it to one account.
+    fn cancel_waiting_jobs(&self, _id: &str, _actor: Option<uuid::Uuid>) -> Result<()> {
+        Ok(())
+    }
+    /// Deletes expired rows of paused modules, which the worker role cannot see.
+    fn sweep_paused_jobs(&self) -> Result<()> {
+        Ok(())
+    }
     fn resume_jobs(&self, id: &str) -> Result<()>;
     fn snapshot(&self, id: &str) -> Result<String>;
     fn migrate(&self, new: &Package, old: Option<&Installed>) -> Result<()>;

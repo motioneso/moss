@@ -89,6 +89,7 @@ fn main() {
         listen: ([127, 0, 0, 1], port).into(),
         origins,
         sharing: false,
+        redirect_plain_http: false,
         certificate: folder.join("tls/certificate.pem"),
         private_key: folder.join("tls/key.pem"),
         credentials: folder.join("credentials.json"),
