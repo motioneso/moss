@@ -240,22 +240,27 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
         deadline: &deadline,
     };
     let mut composed = composer.compose(host, &subject)?;
-    // A succeeded run hands its calendar signals to Calendar, which places the day plan blocks.
-    let mut day_plan_auto = None;
-    if composed.status == "succeeded" {
-        day_plan_auto = auto_plan::plan(host, &run_id, &fire.definition_id, &composed.source_metadata, &now)?;
-        if let (Some(record), Some(into)) = (&day_plan_auto, composed.source_metadata.as_object_mut()) {
-            into.insert("dayPlanAuto".into(), record.clone());
-        }
-    }
     // An overrun fails here, before anything is stored, so the run rolls back.
     deadline.check(host)?;
     persist(host, &definition, &run_id, kind, &composed, &now)?;
     let mut outcome = Outcome::of("created", Some(run_id.clone()));
-    if let Some(record) = &day_plan_auto {
-        auto_plan::dispatch(host, record, &run_id)?;
+    // A succeeded run hands its calendar signals to Calendar, which places the day plan blocks.
+    // Calendar only accepts a stored run, so this follows the insert. A refusal fails the job and
+    // rolls the run back, as the TypeScript briefing did.
+    if composed.status == "succeeded" {
+        if let Some(record) = auto_plan::plan(host, &run_id, &fire.definition_id, &composed.source_metadata, &now)? {
+            if let Some(into) = composed.source_metadata.as_object_mut() {
+                into.insert("dayPlanAuto".into(), record.clone());
+            }
+            let keep = Query::update(
+                Filter::eq("id", run_id.as_str()),
+                values(vec![("source_metadata", composed.source_metadata.clone())]),
+            );
+            Client(host).query(TABLE, &keep)?;
+            auto_plan::dispatch(host, &record, &run_id)?;
+            outcome.day_plan_auto = Some(record);
+        }
     }
-    outcome.day_plan_auto = day_plan_auto;
     if fire.scheduled && composed.status == "succeeded" {
         // Metadata only. The same key never makes a second notification.
         host.call(

@@ -49,7 +49,7 @@ fn record(result: &Value) -> Option<Value> {
 }
 
 /// Asks Calendar to reserve this run's blocks. It runs only for a succeeded run, and not when the
-/// person turned planning off. A failed Calendar call never loses the briefing.
+/// person turned planning off. A refused Calendar call is an error, so the run rolls back.
 pub fn plan<H: Host + ?Sized>(host: &H, run_id: &str, definition_id: &str, metadata: &Value, now: &str) -> Result<Option<Value>> {
     let signals = signals(metadata);
     if signals.is_empty() || !switches(host).planning {
@@ -63,8 +63,8 @@ pub fn plan<H: Host + ?Sized>(host: &H, run_id: &str, definition_id: &str, metad
         "calendar",
         "reserveAutoPlan",
         json!({"runId": run_id, "definitionId": definition_id, "localDay": day, "timeZone": zone, "signals": signals}),
-    );
-    Ok(reserved.ok().and_then(|r| record(&r["reservation"])))
+    )?;
+    Ok(record(&reserved["reservation"]))
 }
 
 /// Queues Calendar's apply job for a reserved batch. Called once the run is stored, on a fresh

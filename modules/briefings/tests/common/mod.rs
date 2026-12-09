@@ -293,6 +293,18 @@ impl Fake {
                 self.runs.borrow_mut().push(row.clone());
                 vec![row]
             }
+            ("app.briefing_runs", Kind::Update) => {
+                let mut out = vec![];
+                for row in self.runs.borrow_mut().iter_mut() {
+                    if row["owner_user_id"] == actor && matches(row, &query.filter) {
+                        for (k, v) in &query.values {
+                            row[k.as_str()] = v.clone();
+                        }
+                        out.push(row.clone());
+                    }
+                }
+                out
+            }
             ("app.briefing_runs", Kind::Select) => {
                 let mut rows: Vec<Value> = self
                     .runs
@@ -378,6 +390,13 @@ impl Host for Fake {
                 self.api_calls.borrow_mut().push((actor.into(), resource.into(), name.clone(), parameters["parameters"].clone()));
                 if resource == "tasks" && self.tasks.borrow().is_some() {
                     return self.tasks_answer(actor, &name, &parameters["parameters"]);
+                }
+                // Calendar accepts a plan request only for a briefing run that is already stored.
+                if resource == "calendar" && name == "reserveAutoPlan" {
+                    let run = parameters["parameters"]["runId"].as_str().unwrap_or("");
+                    if !self.runs.borrow().iter().any(|row| row["id"] == run) {
+                        return Err(moss_module_sdk::Error::new("briefing run is not available"));
+                    }
                 }
                 let found = self.answers.borrow().iter().rev().find(|(p, m, n, _)| p == actor && m == resource && *n == name).cloned();
                 match found {
