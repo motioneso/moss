@@ -34,6 +34,11 @@ pub struct BriefingTasks {
     ids: Option<Vec<String>>,
 }
 
+/// The proactive scan asks for the owner's overdue and at-risk tasks. It takes no options.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriftTasks {}
+
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum BriefingStatus {
@@ -94,6 +99,33 @@ fn item(t: &Value, rich: bool) -> Value {
             "id":t["id"],"title":t["title"],"status":t["status"],
             "dueAt":t["dueAt"],"priority":t["priority"]})
     }
+}
+
+/// Overdue and at-risk tasks, after rolling recurring series forward. Only the fields the scan
+/// scores and shows are returned.
+pub fn drift_tasks<H: Host + ?Sized>(host: &H, _: DriftTasks) -> Result<Value> {
+    let repo = Repository::new(host);
+    let unavailable = |_| fail("Drift tasks unavailable");
+    let now = repo
+        .now()
+        .map_err(unavailable)?
+        .parse::<chrono::DateTime<chrono::Utc>>()
+        .map_err(|_| fail("Drift tasks unavailable"))?;
+    crate::roll_forward::roll_forward_owned(&repo).map_err(unavailable)?;
+    let pick = |tasks: Vec<Task>| -> Vec<Value> {
+        tasks
+            .iter()
+            .map(|t| {
+                let d = t.dto(&[]);
+                json!({"id":d["id"],"title":d["title"],"priority":d["priority"],
+                    "dueAt":d["dueAt"],"doAt":d["doAt"],"effort":d["effort"]})
+            })
+            .collect()
+    };
+    Ok(json!({
+        "overdue": pick(crate::drift::overdue(&repo, now).map_err(unavailable)?),
+        "atRisk": pick(crate::drift::at_risk(&repo, now).map_err(unavailable)?),
+    }))
 }
 
 pub fn list_tasks<H: Host + ?Sized>(host: &H, b: BriefingTasks) -> Result<Value> {

@@ -30,6 +30,7 @@ pub struct PostgresLifecycle {
     files: FileLifecycle,
     data: PathBuf,
     catalog_codec: crate::catalog_storage::Codec,
+    last_paused_sweep: std::sync::Mutex<Option<std::time::Instant>>,
 }
 impl PostgresLifecycle {
     /// The privileged address belongs to the host's migration service, not a runtime pool.
@@ -41,6 +42,7 @@ impl PostgresLifecycle {
             files: FileLifecycle::new(data, Default::default())?,
             data: data.into(),
             catalog_codec: Default::default(),
+            last_paused_sweep: Default::default(),
         })
     }
     pub fn with_cipher(
@@ -67,6 +69,22 @@ impl PostgresLifecycle {
         Ok(vault::Root::open(
             &self.data.join("modules/snapshots").join(id).join(snapshot),
         )?)
+    }
+}
+impl PostgresLifecycle {
+    /// Deletes expired rows of paused modules at once, without the once-a-minute limit.
+    pub fn sweep_paused_now(&self) -> Result<()> {
+        self.runtime.block_on(async {
+            let db = self.privileged().await?;
+            for _ in 0..20 {
+                let n = db.execute(
+                    "DELETE FROM moss_queue.jobs WHERE id IN (SELECT id FROM moss_queue.jobs WHERE payload->>'moduleId' IN (SELECT module_id FROM moss_modules.paused_modules) AND ((state IN ('completed','failed','cancelled') AND finished_at IS NOT NULL AND finished_at + make_interval(secs=>retention_seconds) <= clock_timestamp()) OR (state='pending' AND expires_at <= clock_timestamp())) LIMIT 500 FOR UPDATE SKIP LOCKED)",
+                    &[],
+                ).await?;
+                if n < 500 { break; }
+            }
+            Ok::<_, anyhow::Error>(())
+        })
     }
 }
 impl Lifecycle for PostgresLifecycle {
@@ -103,6 +121,25 @@ impl Lifecycle for PostgresLifecycle {
                 .map_err(|_| anyhow::anyhow!("Could not finish the administrator check"))?;
             Ok(admin)
         })
+    }
+    fn cancel_waiting_jobs(&self, id: &str, actor: Option<uuid::Uuid>) -> Result<()> {
+        self.runtime.block_on(async {
+            self.privileged().await?.execute(
+                "UPDATE moss_queue.jobs SET state='cancelled' WHERE state='pending' AND payload->>'moduleId'=$1 AND ($2::uuid IS NULL OR actor_user_id=$2)",
+                &[&crate::jobs::module_key(id), &actor],
+            ).await?;
+            Ok::<_, anyhow::Error>(())
+        })
+    }
+    fn sweep_paused_jobs(&self) -> Result<()> {
+        {
+            let mut last = self.last_paused_sweep.lock().map_err(|_| anyhow::anyhow!("Sweep is busy"))?;
+            if last.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60)) {
+                return Ok(());
+            }
+            *last = Some(std::time::Instant::now());
+        }
+        self.sweep_paused_now()
     }
     fn pause_jobs(&self, id: &str) -> Result<()> {
         self.runtime.block_on(async {self.privileged().await?.execute("INSERT INTO moss_modules.paused_modules(module_id) VALUES($1) ON CONFLICT DO NOTHING",&[&crate::jobs::module_key(id)]).await?;Ok::<_,anyhow::Error>(())})?;
