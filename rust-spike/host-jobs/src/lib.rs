@@ -589,10 +589,50 @@ pub async fn start(
     let worker = Arc::new(worker);
     let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, reads, digest };
     let producer = Arc::new(producer);
+    let jobs = Arc::new(jobs);
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
-    let _ = jobs.save_sweep_schedule_at_start(&producer).await;
-    tokio::spawn(work(worker, Arc::new(jobs), stop));
+    // One try now. A failure is logged and retried in the background until it saves, so a slow or
+    // briefly unavailable database cannot leave check-ins unscheduled until someone signs in.
+    if let Err(error) = jobs.save_sweep_schedule_at_start(&producer).await {
+        log_start_save_failure(error);
+        let (jobs, producer, stop) = (jobs.clone(), producer.clone(), stop.clone());
+        tokio::spawn(async move {
+            retry_until_saved(
+                || jobs.save_sweep_schedule_at_start(&producer),
+                &stop,
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(60),
+            )
+            .await;
+        });
+    }
+    tokio::spawn(work(worker, jobs, stop));
     Ok(producer)
+}
+
+fn log_start_save_failure(error: Error) {
+    eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_start_save_failed", "error": error.to_string()}));
+}
+
+/// Repeats `attempt` with a doubling pause until it succeeds or `stop` is set. Returns whether it saved.
+pub(crate) async fn retry_until_saved<F, Fut>(mut attempt: F, stop: &std::sync::atomic::AtomicBool, first: std::time::Duration, max: std::time::Duration) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), Error>>,
+{
+    let mut pause = first;
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        tokio::time::sleep(pause).await;
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
+        match attempt().await {
+            Ok(()) => return true,
+            Err(error) => log_start_save_failure(error),
+        }
+        pause = (pause * 2).min(max);
+    }
+    false
 }
 
 impl HostJobs {
@@ -602,10 +642,31 @@ impl HostJobs {
         let cx = self.open_cx(Uuid::new_v4()).await?;
         let owners = cx.db().query("SELECT id FROM app.upgrade_notify_owner_ids()", &[]).await;
         cx.commit().await.ok();
-        let owner = owners.ok().and_then(|rows| rows.first().map(|r| r.get::<_, Uuid>(0)));
+        let owner = first_owner(owners.map(|rows| rows.iter().map(|r| r.get::<_, Uuid>(0)).collect()))?;
         match owner {
-            Some(owner) => ensure_heartbeat_sweep_schedule(producer, owner).await,
-            None => Ok(()),
+            Some(owner) => {
+                let saved = ensure_heartbeat_sweep_schedule(producer, owner).await;
+                if saved.is_ok() {
+                    eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save", "ok": true}));
+                }
+                saved
+            }
+            None => {
+                eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save_no_owner"}));
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The first owner from a lookup, or `None` on a fresh install. A failed lookup is an error, so the
+/// start-up save retries instead of treating it as "no owner".
+fn first_owner<E: std::fmt::Display>(lookup: Result<Vec<Uuid>, E>) -> Result<Option<Uuid>, Error> {
+    match lookup {
+        Ok(owners) => Ok(owners.first().copied()),
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": why.to_string()}));
+            Err(Error::Database)
         }
     }
 }
@@ -623,4 +684,56 @@ pub async fn ensure_heartbeat_sweep_schedule(queue: &Queue, owner: Uuid) -> Resu
             Utc::now(),
         )
         .await
+}
+
+#[cfg(test)]
+mod start_save_tests {
+    #[test]
+    fn a_failed_owner_lookup_is_an_error_not_no_owner() {
+        assert!(matches!(super::first_owner::<String>(Err("boom".into())), Err(super::Error::Database)));
+        assert!(matches!(super::first_owner::<String>(Ok(vec![])), Ok(None)));
+        let id = uuid::Uuid::new_v4();
+        assert!(matches!(super::first_owner::<String>(Ok(vec![id])), Ok(Some(x)) if x == id));
+    }
+
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn retries_a_failed_save_until_it_succeeds() {
+        let calls = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        let saved = retry_until_saved(
+            || {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                async move { if n < 2 { Err(Error::Database) } else { Ok(()) } }
+            },
+            &stop,
+            Duration::from_millis(1),
+            Duration::from_millis(4),
+        )
+        .await;
+        assert!(saved);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn stops_retrying_when_the_server_stops() {
+        let calls = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        let saved = retry_until_saved(
+            || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                stop.store(true, Ordering::SeqCst);
+                async { Err(Error::Database) }
+            },
+            &stop,
+            Duration::from_millis(1),
+            Duration::from_millis(4),
+        )
+        .await;
+        assert!(!saved);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 }
