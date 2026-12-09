@@ -67,7 +67,10 @@ def turn(session, text, update):
     tools = session['gateway'].call('tools/list', {})['tools'] if session['gateway'] else []
     offered = [{'type': 'function', 'function': {'name': t['name'], 'description': t.get('description', ''),
                                                  'parameters': t.get('inputSchema', {'type': 'object'})}} for t in tools]
-    messages = [{'role': 'user', 'content': text}]
+    # After a restart the server sends the earlier conversation first, so the new message is the last
+    # line that starts with the command.
+    lines = [l for l in text.splitlines() if l.startswith('CALL_TOOL ')]
+    messages = [{'role': 'user', 'content': lines[-1] if lines else text}]
     for step in range(3):
         # Tools are offered on the first request only. After a tool result the fixture answers in words.
         out = fixture('/v1/chat/completions', {'model': session['model'], 'messages': messages,
