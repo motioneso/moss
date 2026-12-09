@@ -6,7 +6,7 @@ export const RUST_AI_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - AI settings",
     description:
-      "Settings / AI lets an administrator add their own compatible API endpoint and key. Add and check reads that endpoint's model list before saving. Choose a model and Save model to pin it for this account; Use the default clears that choice. Reload models reads the saved list. Each account sees only its own providers in this screen. Subscription sign-in and API-key chat are not available here yet.",
+      "Settings / AI lets an administrator add their own compatible API endpoint and key. Add and check reads that endpoint's model list before saving. Discovered models start disabled; choose a chat-capable model and Save as chat model to enable it and save this account's choice; Use the default clears that choice. Reload models reads the saved list. The screen lists provider metadata available to this account, including administrator connections. If this install cannot store credentials yet, the form says so. Subscription sign-in and API-key chat are not available here yet.",
     path: "/settings/ai",
     scope: "user"
   }
@@ -18,7 +18,7 @@ export const RUST_AI_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "AI model choice",
     description:
-      "Choose one of this account's saved active chat models and save it. The capability router uses this account's pin and the CLI runner follows it on the next turn. API endpoints do not yet serve drawer chat. Adding providers requires administrator access. If a model is unavailable, reload the list and choose again; if settings cannot be read, Retry.",
+      "Choose an available chat model and save it. Saving a disabled model requires its administrator owner and enables it for chat. The choice applies to chat; other module capabilities keep their existing routes. The CLI runner follows the choice on the next turn. API endpoints do not yet serve drawer chat. Adding providers requires administrator access. If a model is unavailable, reload the list and choose again; if settings cannot be read, Retry.",
     path: "/settings/ai",
     scope: "user"
   }

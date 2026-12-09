@@ -5,9 +5,9 @@ JS-526 is **not feature complete**. This checkpoint uses the brief's explicit on
 ## Implemented slice
 
 - Native `/settings/ai` has an administrator's compatible-endpoint form and an account model selector. Provider model IDs come from the entered endpoint's model-list response, rather than a built-in model list. The screen explicitly says subscription sign-in and API-key chat are unavailable.
-- The native handlers open `DataContext` with the authenticated account's `AccessContext`. Reads additionally filter provider/model ownership. Provider creation retains the old app's administrator permission and writes the provider plus discovered chat models in one transaction. These statements describe code paths, not a proven two-account RLS journey.
-- A personal `ai.selected_model_id` preference feeds the native capability router. Existing administrator model/provider restrictions take priority. Discovered models advertise chat only; no JSON, vision or other capabilities are guessed.
-- The existing CLI runner configuration reader follows the selected model, rejects a different account's CLI provider, and avoids falling back to a CLI provider when an API model was explicitly selected. Saving requests a configuration sync. API endpoints still do not provide drawer chat.
+- The native handlers open `DataContext` with the authenticated account's `AccessContext`. Reads retain the existing RLS visibility of administrator provider metadata. Provider creation retains the old app's administrator permission and writes the provider plus discovered models in one transaction. Discovered models start disabled; an administrator explicitly enables a chosen model for chat. With no credential-storage key provisioned, the screen shows that connections are unavailable instead of an endless read error. These statements describe code paths, not a proven two-account RLS journey.
+- A personal `ai.selected_model_id` preference sets the native router's chat binding. Existing administrator model/provider restrictions take priority. Other capabilities keep their existing routing ladder. A discovered model becomes chat-eligible only after its administrator chooses Save as chat model; no other capabilities are inferred.
+- The existing CLI runner configuration reader follows the selected model, preserves the existing fallback to RLS-visible administrator CLI providers with a separate sign-in home for each account, and avoids falling back to a CLI provider when an API model was explicitly selected. Saving requests a configuration sync. API endpoints still do not provide drawer chat.
 - Core app-map declarations and the expected Rust route list describe this limited behavior.
 
 ## Old-app references
@@ -26,19 +26,24 @@ The runner path was read in `rust-spike/shell/app/src/runner_config.rs`, `rust-s
 
 ## Checks from this work
 
-- Native server and UI: `cargo +1.95.0 check --offline --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-server -p moss-shell-ui -j 4` passed, with existing warnings.
+- Native server and UI (including a separate WebAssembly target check): `cargo +1.95.0 check --offline --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-server -p moss-shell-ui -j 4` passed, with existing warnings.
 - Native AI settings tests: 2 passed. With sealing removed, the credential test failed with `plaintext storage refused` (exit 101); after restoration, both tests passed again.
-- Existing runner configuration tests: 5 passed.
+- Existing runner configuration tests: 5 passed. The new router regression test checks that a personal chat choice leaves JSON routing available and preserves administrator restrictions.
 - App-map integrity: 22 passed.
 - Changed TypeScript lint and Prettier checks passed. Design-token and UI-class audits passed. The Impeccable detector returned no findings on the new source/CSS; this does not establish rendered visual quality or accessibility.
 - Repository-wide `pnpm typecheck` passed. Repository-wide lint fails on four existing explicit `any` uses in the unchanged chat activity/archive live-proof scripts.
 - Repository-wide file-size check fails on the unchanged `rust-spike/cutover/parity/phase8-job-dispositions.json` (1,234 lines). The files added by this checkpoint are below the limit.
 
+## Review fixes
+
+Round 1 found two major regressions: loss of the existing administrator-visible CLI fallback and treating a personal chat choice as an all-capability administrator pin. Both were corrected. The three minor findings were also addressed: truthful missing-key state, disabled-by-default discovery with explicit activation, and one Settings navigation section with unrelated formatting changes removed. The final round reviews the corrected commit.
+
 ## Not done / not proven
 
 - Subscription agent discovery, install, sign-in dialog, stop/retry/logout and agent-secret AES-256-GCM custody.
 - First-chat setup prompt, Check chat, readiness states and API-key drawer chat.
-- Full provider editing/removal, fresh model refresh and capability discovery beyond chat.
+- Full provider editing/removal, fresh model refresh and actual capability verification. Enabling a discovered model relies on administrator confirmation that it supports chat.
+- Automatic provisioning of the AI credential-storage key on a fresh install. Without it, adding a provider is unavailable; existing settings can still be read.
 - Native API contract/manifest parity with the existing TypeScript schemas.
 - Actual database writes, runtime RLS isolation, another account's denied read, restart persistence and concurrent saves.
 - Chosen-model receipt at a real model fixture for both a module AI job and a chat turn; before-sign-in failure and after-sign-in success.

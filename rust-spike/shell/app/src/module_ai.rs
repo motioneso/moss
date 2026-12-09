@@ -7,7 +7,7 @@ use moss_module_host::ai::{EmbeddingEndpoint, EmbeddingStore, Intelligence, Rout
 use moss_module_host::transcribe::{TranscriptionRoute, TranscriptionStore};
 use moss_platform_adapters::{Endpoint, EndpointStore, HttpAdapters, Protocol, Secret};
 use moss_platform_contracts::{Actor, Error};
-use moss_platform_routing::{Capability, Configuration, ConfigurationStore, Model, Provider, Tier};
+use moss_platform_routing::{Binding, Capability, Configuration, ConfigurationStore, Model, Provider, Tier};
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -140,11 +140,7 @@ impl ConfigurationStore for AiStore {
         let pins = db
             .query(
                 "SELECT key, value_json FROM app.preferences WHERE key = ANY($1)",
-                &[&vec![
-                    PIN_MODEL,
-                    PIN_PROVIDER,
-                    crate::ai_settings::MODEL_KEY,
-                ]],
+                &[&vec![PIN_MODEL, PIN_PROVIDER, crate::ai_settings::MODEL_KEY]],
             )
             .await
             .map_err(|_| Error::Database)?;
@@ -160,11 +156,18 @@ impl ConfigurationStore for AiStore {
                 _ => selected_model = id,
             }
         }
-        if config.pinned_model.is_none() && config.pinned_provider.is_none() {
-            config.pinned_model = selected_model;
-        }
+        apply_chat_selection(&mut config, selected_model);
         cx.commit().await.map_err(|_| Error::Database)?;
         Ok(config)
+    }
+}
+
+// A personal chat choice is not an administrator restriction on other capabilities.
+fn apply_chat_selection(config: &mut Configuration, model: Option<Uuid>) {
+    if config.pinned_model.is_none() && config.pinned_provider.is_none() {
+        if let Some(model_id) = model {
+            config.chat_binding = Some(Binding::Model { model_id });
+        }
     }
 }
 
@@ -285,9 +288,7 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         prompt: &str,
         max_tokens: u32,
     ) -> Result<String, Error> {
-        self.generate_counted(actor, ability, prompt, max_tokens)
-            .await
-            .map(|a| a.text)
+        self.generate_counted(actor, ability, prompt, max_tokens).await.map(|a| a.text)
     }
 
     async fn generate_counted(
@@ -338,10 +339,7 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
                     Ability::Summarization => "structured.summarization",
                     _ => "structured.task",
                 }),
-                failure_code: done
-                    .as_ref()
-                    .err()
-                    .map(|e| moss_module_host::ai::failure_code_for(e, false)),
+                failure_code: done.as_ref().err().map(|e| moss_module_host::ai::failure_code_for(e, false)),
                 duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
                 input_tokens,
                 output_tokens,
@@ -351,37 +349,18 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         let done = done?;
         Ok(Answer {
             text: done.text,
-            usage: done.usage.map(|u| ModelUsage {
-                input_tokens: u.input_tokens,
-                output_tokens: u.output_tokens,
-            }),
+            usage: done.usage.map(|u| ModelUsage { input_tokens: u.input_tokens, output_tokens: u.output_tokens }),
         })
     }
 
     async fn json_model(&self, actor: Uuid) -> Option<String> {
-        let config = self
-            .router
-            .store
-            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
-            .await
-            .ok()?;
-        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
-            .model
-            .map(|m| m.provider_model_id)
+        let config = self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await.ok()?;
+        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive).model.map(|m| m.provider_model_id)
     }
 
     async fn can_summarize(&self, actor: Uuid) -> bool {
-        match self
-            .router
-            .store
-            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
-            .await
-        {
-            Ok(config) => {
-                moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy)
-                    .model
-                    .is_some()
-            }
+        match self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await {
+            Ok(config) => moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy).model.is_some(),
             Err(_) => false,
         }
     }
@@ -445,4 +424,64 @@ pub fn job_model<E: EmbeddingStore + 'static>(
         router: moss_platform_routing::Router { store, transport },
         embeddings,
     }))
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    fn model(id: Uuid, provider: Uuid, capabilities: Vec<Capability>) -> Model {
+        Model {
+            id,
+            provider_id: provider,
+            provider_model_id: id.to_string(),
+            capabilities,
+            tier: Tier::Interactive,
+            active: true,
+            provider_active: true,
+            assistant: true,
+            automatic_eligible: true,
+            default_sentinel: false,
+            shared_transcription_eligible: false,
+            voice_endpoint: false,
+            allow_user_override: false,
+            released_at: None,
+            created_at: "2026-12-09".into(),
+        }
+    }
+
+    #[test]
+    fn choosing_chat_keeps_other_capability_routes_available() {
+        let chat = Uuid::new_v4();
+        let json = Uuid::new_v4();
+        let mut config = Configuration {
+            models: vec![
+                model(chat, Uuid::new_v4(), vec![Capability::Chat]),
+                model(json, Uuid::new_v4(), vec![Capability::Json]),
+            ],
+            ..Configuration::default()
+        };
+        apply_chat_selection(&mut config, Some(chat));
+        assert_eq!(
+            moss_platform_routing::resolve(&config, Capability::Chat, Tier::Interactive)
+                .model
+                .unwrap()
+                .id,
+            chat
+        );
+        assert_eq!(
+            moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
+                .model
+                .unwrap()
+                .id,
+            json
+        );
+        config.pinned_model = Some(json);
+        apply_chat_selection(&mut config, Some(chat));
+        assert!(
+            moss_platform_routing::resolve(&config, Capability::Chat, Tier::Interactive)
+                .model
+                .is_none()
+        );
+    }
 }

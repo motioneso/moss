@@ -39,7 +39,7 @@ pub struct Choice {
 }
 
 /// The account's chat agent, or None when no signed-in-agent provider is saved. The account's own
-/// provider is used; another account's CLI provider is never a sign-in for this account.
+/// provider is preferred, then an administrator-visible provider. Sign-in homes stay per account.
 pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice> {
     let cx = DataContext::open(db, access).await.ok()?;
     let rows = cx
@@ -55,15 +55,14 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                   (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
                   CASE WHEN (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id') IS NULL \
                     THEN (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = $1) END) AS model) pin \
-             WHERE p.owner_user_id = app.current_actor_user_id() \
-               AND p.auth_method = 'cli' AND p.status = 'active' AND p.purpose = 'assistant' \
+             WHERE p.auth_method = 'cli' AND p.status = 'active' AND p.purpose = 'assistant' \
                AND p.acp_agent_id IS NOT NULL \
                AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
                    WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id'), p.id::text) \
                AND (pin.model IS NULL OR EXISTS (SELECT 1 FROM app.ai_configured_models m \
                     WHERE m.provider_config_id = p.id AND m.status = 'active' \
                       AND m.id::text = pin.model AND 'chat' = ANY(m.capabilities))) \
-             ORDER BY p.is_instance_default DESC, p.updated_at DESC, p.id",
+             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, p.is_instance_default DESC, p.updated_at DESC, p.id",
             &[&crate::ai_settings::MODEL_KEY],
         )
         .await

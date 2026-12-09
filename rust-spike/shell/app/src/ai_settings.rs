@@ -22,7 +22,7 @@ use uuid::Uuid;
 pub const MODEL_KEY: &str = "ai.selected_model_id";
 pub struct Settings {
     pub database: Database,
-    pub cipher: SecretCipher,
+    pub cipher: Option<SecretCipher>,
     pub runner: Option<PathBuf>,
 }
 pub fn routes(settings: Settings) -> Router {
@@ -45,8 +45,8 @@ async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Val
     let cx = DataContext::open(&settings.database, access)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let providers = cx.db().query("SELECT id, display_name, base_url FROM app.ai_provider_configs WHERE owner_user_id=$1 AND status='active' AND purpose='assistant' ORDER BY display_name,id", &[&access.actor_user_id()]).await?;
-    let models = cx.db().query("SELECT m.id, m.display_name, p.display_name FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.owner_user_id=$1 AND m.status='active' AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities) ORDER BY p.display_name,m.display_name,m.id", &[&access.actor_user_id()]).await?;
+    let providers = cx.db().query("SELECT id, display_name, base_url FROM app.ai_provider_configs WHERE status='active' AND purpose='assistant' ORDER BY display_name,id", &[]).await?;
+    let models = cx.db().query("SELECT m.id, m.display_name, p.display_name, m.status='disabled' FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$1 AND app.current_actor_is_admin())) ORDER BY p.display_name,m.display_name,m.id", &[&access.actor_user_id()]).await?;
     let selected = cx
         .db()
         .query_opt(
@@ -64,7 +64,7 @@ async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Val
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     Ok(
-        json!({"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin}),
+        json!({"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some()}),
     )
 }
 async fn read(
@@ -154,6 +154,12 @@ async fn add(
     Extension(access): Extension<AccessContext>,
     body: Bytes,
 ) -> Response {
+    let Some(cipher) = settings.cipher.as_ref() else {
+        return failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AI connections aren't available on this install yet.",
+        );
+    };
     let Ok(input) = serde_json::from_slice::<NewProvider>(&body) else {
         return failure(
             StatusCode::BAD_REQUEST,
@@ -204,12 +210,12 @@ async fn add(
     let Ok(cx) = DataContext::open(&settings.database, &access).await else {
         return unavailable();
     };
-    let sealed = seal_credential(&settings.cipher, key);
+    let sealed = seal_credential(cipher, key);
     let provider = Uuid::new_v4();
     let result = async {
         cx.db().execute("INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential) VALUES($1,$2,'openai-compatible',$3,$4,$5)", &[&provider,&access.actor_user_id(),&input.name.trim(),&input.address.trim_end_matches('/'),&sealed]).await?;
         for model in models {
-            cx.db().execute("INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities) VALUES($1,$2,$3,$4,$4,ARRAY['chat'])", &[&Uuid::new_v4(),&provider,&access.actor_user_id(),&model]).await?;
+            cx.db().execute("INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities,status) VALUES($1,$2,$3,$4,$4,ARRAY['chat'],'disabled')", &[&Uuid::new_v4(),&provider,&access.actor_user_id(),&model]).await?;
         }
         cx.commit().await.map_err(|_|anyhow::anyhow!("Database unavailable"))?;
         Ok::<_,anyhow::Error>(())
@@ -239,8 +245,10 @@ async fn choose(
         let locks = cx.db().query("SELECT value_json FROM app.preferences WHERE owner_user_id=$1 AND key=ANY($2::text[])", &[&access.actor_user_id(), &vec!["ai.admin_pinned_model_id", "ai.admin_pinned_provider_id"]]).await?;
         anyhow::ensure!(!locks.iter().any(|r| !r.get::<_, Value>(0).is_null()), "Model locked");
         if let Some(id)=choice.model_id {
-            let row=cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND m.owner_user_id=$2 AND m.status='active' AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities)",&[&id,&access.actor_user_id()]).await?;
+            let row=cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$2 AND app.current_actor_is_admin()))",&[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(),"Model unavailable");
+            // The administrator explicitly enables a discovered model for chat when saving it.
+            cx.db().execute("UPDATE app.ai_configured_models SET status='active',updated_at=now() WHERE id=$1 AND owner_user_id=$2 AND status='disabled' AND app.current_actor_is_admin()", &[&id,&access.actor_user_id()]).await?;
         }
         cx.db().execute("INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,$2,$3) ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json,revision=app.preferences.revision+1,updated_at=now()",&[&access.actor_user_id(),&MODEL_KEY,&json!(choice.model_id)]).await?;
         cx.commit().await.map_err(|_|anyhow::anyhow!("Database unavailable"))?;

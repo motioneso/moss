@@ -5,10 +5,12 @@ use moss_module_ui::{Button, ButtonType, ButtonVariant, Field, FormLabel};
 use serde::Deserialize;
 use serde_json::{json, Value};
 #[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Model {
     id: String,
     name: String,
     provider: String,
+    needs_activation: bool,
 }
 #[derive(Clone, Deserialize)]
 struct Provider {
@@ -22,6 +24,7 @@ struct Settings {
     providers: Vec<Provider>,
     selected_model_id: Option<String>,
     can_add_provider: bool,
+    credential_storage_ready: bool,
 }
 async fn write(path: &str, method: &str, body: Value) -> Result<Settings, String> {
     let request = if method == "PUT" {
@@ -147,7 +150,7 @@ pub fn AiSettings() -> impl IntoView {
                         {move ||settings.get().map(|v|view!{
                             <For each=move ||v.providers.clone() key=|p|p.id.clone() let:p><div class="catalog-row"><strong>{p.name}</strong></div></For>
                         })}
-                        <Show when=move ||settings.get().is_some_and(|s|s.can_add_provider)>
+                        <Show when=move ||settings.get().is_some_and(|s|s.can_add_provider && s.credential_storage_ready)>
                             <form class="ai-settings-form" on:submit=add>
                                 <Field><FormLabel control_id="ai-name">"Name"</FormLabel><input id="ai-name" class="jds-input" required maxlength="128" disabled=move ||pending.get() prop:value=move ||name.get() on:input=move |e|name.set(event_target_value(&e))/></Field>
                                 <Field><FormLabel control_id="ai-address">"Address"</FormLabel><input id="ai-address" class="jds-input" type="url" required placeholder="https://your-endpoint.example" disabled=move ||pending.get() prop:value=move ||address.get() on:input=move |e|address.set(event_target_value(&e))/></Field>
@@ -155,16 +158,17 @@ pub fn AiSettings() -> impl IntoView {
                                 <Button kind=ButtonType::Submit disabled=pending>"Add and check"</Button>
                             </form>
                         </Show>
+                        <Show when=move ||settings.get().is_some_and(|s|s.can_add_provider && !s.credential_storage_ready)><p>"AI connections aren't available on this install yet."</p></Show>
                         <Show when=move ||settings.get().is_some_and(|s|!s.can_add_provider)><p>"Ask an administrator to add a provider."</p></Show>
                     </section>
                 </div>
-                <section class="jds-brief"><h2>"Chat model"</h2><p>"API-key chat isn't available here yet."</p>
+                <section class="jds-brief"><h2>"Chat model"</h2><p>"API-key chat isn't available here yet."</p><p>"Choose a model that supports chat. Saving a disabled model enables it for chat."</p>
                     <div class="ai-settings-form">
                         <Field><FormLabel control_id="ai-model">"Model"</FormLabel><select id="ai-model" class="jds-select" disabled=move ||pending.get() prop:value=move ||selected.get() on:change=move |e|selected.set(event_target_value(&e))>
                             <option value="">"Use the default"</option>
-                            {move ||settings.get().map(|v|v.models.into_iter().map(|m|view!{<option value=m.id.clone() selected=move ||selected.get()==m.id>{format!("{} · {}",m.provider,m.name)}</option>}).collect_view())}
+                            {move ||settings.get().map(|v|v.models.into_iter().map(|m|view!{<option value=m.id.clone() selected=move ||selected.get()==m.id>{format!("{} · {}{}",m.provider,m.name,if m.needs_activation {" · not enabled"} else {""})}</option>}).collect_view())}
                         </select></Field>
-                        <div class="catalog-actions"><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|reload.run(()))>"Reload models"</Button><Button disabled=Signal::derive(move ||pending.get() ||settings.get().is_none()) on_click=save>"Save model"</Button></div>
+                        <div class="catalog-actions"><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|reload.run(()))>"Reload models"</Button><Button disabled=Signal::derive(move ||pending.get() ||settings.get().is_none()) on_click=save>"Save as chat model"</Button></div>
                     </div>
                 </section>
             </div>
