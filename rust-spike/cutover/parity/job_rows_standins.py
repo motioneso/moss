@@ -386,6 +386,7 @@ def _run_briefing(client, ctx, tag):
     ctx['step'] = 'starting the briefing run'
     s, queued = client.call('POST', f'/api/m/briefings/definitions/{did}/run', {}, timeout=240)
     assert s == 202, f'running the briefing returned HTTP {s}: {json.dumps(queued)[:200]}'
+    ctx['last_queue'] = (did, queued.get('jobId'), queued['runId'])
     return queued['runId'], mark
 
 
@@ -434,7 +435,9 @@ def _apply_row(client, ctx):
         logs = subprocess.run(['journalctl', '--user', '--no-pager', '-n', '4000'], capture_output=True, text=True).stdout.splitlines()
         hits = [l[-300:] for l in logs if any(w in l.lower() for w in ('reserve', 'day plan', 'day-plan', 'denied', 'not available', 'panic', 'error')) and 'JS6S' not in l][-8:]
         errs = ctx['sql']("SELECT left(to_jsonb(e)::text, 400) FROM app.moss_error_log e ORDER BY 1 DESC LIMIT 3")
-        sig = f'log hits {hits}; error rows {errs}'
+        did, job, rid = ctx['last_queue']
+        status = json.dumps(client.call('GET', f'/api/m/briefings/definitions/{did}/runs/{rid}?jobId={job}')[1])[:600]
+        sig = f'job status {status}; log hits {hits[-3:]}; error rows {errs}'
         plans = ctx['sql']("SELECT 'plans=' || (SELECT count(*) FROM app.day_plans) || ' blocks=' || (SELECT count(*) FROM app.day_plan_blocks) || ' ops=' || (SELECT count(*) FROM app.day_plan_operations)")
         sw = client.call('GET', '/api/m/calendar/source-behaviors')[1]
         st = client.call('GET', '/api/m/calendar/briefing-settings')[1]
