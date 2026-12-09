@@ -982,14 +982,14 @@ import chat_row  # noqa: E402
 class ChatRowTests(unittest.TestCase):
     """The chat row's judgement, with the receipts and the task list faked. The real turn runs only on the VMs."""
 
-    def judge(self, receipts, tasks, thread, why=''):
+    def judge(self, receipts, tasks, thread, why='', skip=0):
         class C:
             def call(self, method, path, body=None, timeout=60):
                 return 200, {'tasks': tasks}
         real = chat_row.receipts
         chat_row.receipts = lambda url, timeout=10: receipts
         try:
-            return chat_row.judge(C(), 'http://x', 'm-1', 'marker-1', thread, why)
+            return chat_row.judge(C(), 'http://x', 'm-1', 'marker-1', thread, why, skip)
         finally:
             chat_row.receipts = real
 
@@ -1002,6 +1002,9 @@ class ChatRowTests(unittest.TestCase):
     def test_fails_when_the_model_never_saw_the_saved_model(self):
         other = [dict(self.GOOD[0], model='sample')]
         self.assertFalse(self.judge(other, [{'title': 'marker-1'}], self.THREAD)[0])
+
+    def test_receipts_from_earlier_turns_do_not_count(self):
+        self.assertFalse(self.judge(self.GOOD, [{'title': 'marker-1'}], self.THREAD, skip=1)[0])
 
     def test_fails_when_the_task_row_is_missing(self):
         self.assertFalse(self.judge(self.GOOD, [], self.THREAD)[0])

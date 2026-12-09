@@ -68,12 +68,13 @@ def drive_turn(client, text, deadline=120):
     return None, 'the turn did not finish in time'
 
 
-def judge(client, model_url, model, marker, thread, why):
-    """Returns (ok, reason) from the evidence of one finished turn."""
+def judge(client, model_url, model, marker, thread, why, skip=0):
+    """Returns (ok, reason) from the evidence of one finished turn. The first `skip` receipts belong to
+    earlier turns and are ignored."""
     if thread is None:
         return False, why
     try:
-        seen = receipts(model_url)
+        seen = receipts(model_url)[skip:]
     except OSError as e:
         return False, f'the model fixture receipts could not be read: {e}'
     hits = [r for r in seen if r.get('path') == '/v1/chat/completions']
@@ -95,5 +96,9 @@ def run(client, sql, owner, runner, agent_source, model_url, token, negative=Non
     if negative != 'no-agent':
         install_agent(runner, owner, agent_source, model_url)
     marker = 'chat-task-' + token
+    try:
+        skip = len(receipts(model_url))
+    except OSError:
+        skip = 0
     thread, why = drive_turn(client, 'CALL_TOOL %s %s' % (TOOL, json.dumps({'title': marker})))
-    return judge(client, model_url, model, marker, thread, why)
+    return judge(client, model_url, model, marker, thread, why, skip)
