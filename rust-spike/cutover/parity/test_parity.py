@@ -974,3 +974,52 @@ class SameLocalDayTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+import chat_row  # noqa: E402
+
+
+class ChatRowTests(unittest.TestCase):
+    """The chat row's judgement, with the receipts and the task list faked. The real turn runs only on the VMs."""
+
+    def judge(self, receipts, tasks, thread, why=''):
+        class C:
+            def call(self, method, path, body=None, timeout=60):
+                return 200, {'tasks': tasks}
+        real = chat_row.receipts
+        chat_row.receipts = lambda url, timeout=10: receipts
+        try:
+            return chat_row.judge(C(), 'http://x', 'm-1', 'marker-1', thread, why)
+        finally:
+            chat_row.receipts = real
+
+    GOOD = [{'path': '/v1/chat/completions', 'model': 'm-1', 'tools': ['tasks_create'], 'tool_call': 'tasks_create'}]
+    THREAD = {'messages': [{'role': 'assistant', 'text': 'fixture reply'}]}
+
+    def test_passes_on_receipt_task_and_answer(self):
+        self.assertEqual(self.judge(self.GOOD, [{'title': 'marker-1'}], self.THREAD), (True, ''))
+
+    def test_fails_when_the_model_never_saw_the_saved_model(self):
+        other = [dict(self.GOOD[0], model='sample')]
+        self.assertFalse(self.judge(other, [{'title': 'marker-1'}], self.THREAD)[0])
+
+    def test_fails_when_the_task_row_is_missing(self):
+        self.assertFalse(self.judge(self.GOOD, [], self.THREAD)[0])
+
+    def test_fails_when_the_thread_has_no_answer(self):
+        self.assertFalse(self.judge(self.GOOD, [{'title': 'marker-1'}], {'messages': []})[0])
+
+    def test_fails_when_the_turn_never_ran(self):
+        self.assertEqual(self.judge(self.GOOD, [{'title': 'marker-1'}], None, 'timeout'), (False, 'timeout'))
+
+    def test_row_fails_without_a_model_fixture(self):
+        row = core.Row('chat-tools', 'chat', 'x')
+        core.run_chat(None, row)
+        self.assertEqual(row.status, core.FAIL)
+
+    def test_row_follows_the_turn(self):
+        row = core.Row('chat-tools', 'chat', 'x')
+        core.run_chat(None, row, lambda c: (True, ''))
+        self.assertEqual(row.status, core.PASS)
+        core.run_chat(None, row, lambda c: (False, 'no'))
+        self.assertEqual(row.status, core.FAIL)

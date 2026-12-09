@@ -172,6 +172,49 @@ def run(args):
     return core.EXIT[rep['verdict']]
 
 
+def runner_pids():
+    out = subprocess.run(['pgrep', '-x', 'moss-runner'], capture_output=True, text=True).stdout.split()
+    return sorted(int(p) for p in out)
+
+
+def recover(args):
+    """Chat again after the runner dies (`kill`) or after the whole machine restarts (`reboot`).
+    Writes one row result to --out."""
+    acct = json.loads((HOME / '.moss-parity-account').read_text())
+    origin_file = FOLDER / 'running.json'
+    row = core.Row('chat-runner-' + args.step, 'chat', 'The chat runner comes back and chat works again')
+    end = time.monotonic() + 300
+    if args.step == 'kill':
+        before = runner_pids()
+        if not before:
+            row.set(core.FAIL, 'no chat runner was running to stop')
+        else:
+            for p in before:
+                os.kill(p, 9)
+            while time.monotonic() < end and (not runner_pids() or set(runner_pids()) & set(before)):
+                time.sleep(1)
+            if not runner_pids() or set(runner_pids()) & set(before):
+                row.set(core.FAIL, 'the chat runner was not restarted after it was stopped')
+    else:
+        while time.monotonic() < end and not (origin_file.is_file() and runner_pids()):
+            time.sleep(2)
+        if not runner_pids():
+            row.set(core.FAIL, 'the chat runner did not start by itself after the restart')
+    if row.status == core.INCOMPLETE:
+        origin = json.loads(origin_file.read_text())['origin']
+        client = core.Client(origin, FOLDER / 'tls/certificate.pem')
+        end = time.monotonic() + 120
+        while True:
+            s, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+            if s == 200 or time.monotonic() > end:
+                break
+            time.sleep(3)
+        core.run_chat(client, row, chat_turn(args, acct))
+    Path(args.out).write_text(json.dumps(row.as_json()))
+    print(row.status, row.reason)
+    return core.EXIT[row.status]
+
+
 def restore(args):
     """Second machine. Its own fresh owner exists first, then the copied backup is restored."""
     def make():
@@ -194,6 +237,7 @@ if __name__ == '__main__':
     a = sub.add_parser('setup'); a.add_argument('--package', required=True); a.add_argument('--fixture', required=True)
     a.add_argument('--test-rule', action='store_true'); a.add_argument('--share-ip'); a.add_argument('--no-instance', action='store_true')
     b = sub.add_parser('run'); b.add_argument('--out', required=True); b.add_argument('--model-url'); b.add_argument('--negative')
+    r = sub.add_parser('recover'); r.add_argument('--step', choices=('kill', 'reboot'), required=True); r.add_argument('--out', required=True); r.add_argument('--model-url', required=True); r.add_argument('--negative')
     c = sub.add_parser('restore'); c.add_argument('--id', required=True); c.add_argument('--words', required=True); c.add_argument('--account', required=True); c.add_argument('--out', required=True)
     args = ap.parse_args()
-    sys.exit({'setup': lambda a: setup(a) or 0, 'run': run, 'restore': restore}[args.cmd](args))
+    sys.exit({'setup': lambda a: setup(a) or 0, 'run': run, 'restore': restore, 'recover': recover}[args.cmd](args))

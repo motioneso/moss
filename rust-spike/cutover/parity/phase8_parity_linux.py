@@ -44,6 +44,39 @@ def guest(host, args, timeout=3600):
     return ssh(host, 'python3 ~/p/rust-spike/cutover/parity/guest_linux.py ' + args, check=False, timeout=timeout)
 
 
+def open_tunnel(host, guest_port, model_port):
+    tunnel = subprocess.Popen(['ssh', *SSH, '-N', '-o', 'ExitOnForwardFailure=yes',
+                               '-R', f'127.0.0.1:{guest_port}:127.0.0.1:{model_port}', host], stdin=subprocess.DEVNULL)
+    end = time.monotonic() + 60
+    while ssh(host, f'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/{guest_port}"', check=False).returncode != 0:
+        assert tunnel.poll() is None and time.monotonic() < end, 'the model fixture tunnel did not come up'
+        time.sleep(1)
+    return tunnel
+
+
+def recover(o, port, tunnel):
+    """Stops the chat runner, then restarts the whole machine. Each time chat has to work again by itself.
+    Results go to ~/recover-kill.json and ~/recover-reboot.json on machine A and are copied beside the main results."""
+    url = f'http://127.0.0.1:{port}'
+    guest(o.a, f'recover --step kill --out ~/recover-kill.json --model-url {url}')
+    ssh(o.a, 'sudo loginctl enable-linger "$USER"')
+    tunnel.terminate()
+    tunnel.wait(10)
+    ssh(o.a, 'sudo systemctl reboot', check=False)
+    time.sleep(20)
+    end = time.monotonic() + 300
+    while ssh(o.a, 'true', check=False).returncode != 0:
+        assert time.monotonic() < end, 'machine A did not come back after the restart'
+        time.sleep(5)
+    # The model fixture belongs to the host, so it stays up while the machine restarts.
+    tunnel = open_tunnel(o.a, port, o.model_port)
+    try:
+        guest(o.a, f'recover --step reboot --out ~/recover-reboot.json --model-url {url}')
+    finally:
+        tunnel.terminate()
+        tunnel.wait(10)
+
+
 def run_with_model(o):
     """Runs the checklist on machine A with the local model fixture reachable on the guest's loopback."""
     if o.no_model:
@@ -54,15 +87,14 @@ def run_with_model(o):
     port = proof_fixtures.MODEL_PORT
     if o.negative == 'model-stopped':
         model.up = False
-    tunnel = subprocess.Popen(['ssh', *SSH, '-N', '-o', 'ExitOnForwardFailure=yes',
-                               '-R', f'127.0.0.1:{port}:127.0.0.1:{model.port}', o.a], stdin=subprocess.DEVNULL)
+    o.model_port = model.port
+    tunnel = open_tunnel(o.a, port, model.port)
     try:
-        end = time.monotonic() + 30
-        while ssh(o.a, f'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/{port}"', check=False).returncode != 0:
-            assert tunnel.poll() is None and time.monotonic() < end, 'the model fixture tunnel did not come up'
-            time.sleep(1)
         extra = f' --negative {o.negative}' if o.negative == 'no-agent' else ''
-        return guest(o.a, f'run --out ~/results.json --model-url http://127.0.0.1:{port}{extra}')
+        result = guest(o.a, f'run --out ~/results.json --model-url http://127.0.0.1:{port}{extra}')
+        if o.recover:
+            recover(o, port, tunnel)
+        return result
     finally:
         tunnel.terminate()
         tunnel.wait(10)
@@ -75,6 +107,7 @@ def main():
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--negative', choices=('model-stopped', 'no-agent'),
                     help='leave out one piece of the chat turn so the chat row has to fail')
+    ap.add_argument('--recover', action='store_true', help='after the run, stop the chat runner, then restart machine A, and chat again each time')
     ap.add_argument('--no-model', action='store_true', help='start no model fixture; the chat row then fails')
     o = ap.parse_args()
     out = Path(o.out)
@@ -85,6 +118,9 @@ def main():
         assert r.returncode == 0, f'setup failed on {host}: {r.stdout[-300:]}'
     run = run_with_model(o)
     results = json.loads(ssh(o.a, 'cat ~/results.json').stdout)
+    if o.recover:
+        for step in ('kill', 'reboot'):
+            results['rows'].append(json.loads(ssh(o.a, f'cat ~/recover-{step}.json').stdout))
     bid = ssh(o.a, 'cat ~/backup-id').stdout.strip()
     if bid:
         folder = '~/.local/share/moss/servers/default'
