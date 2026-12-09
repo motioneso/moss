@@ -206,6 +206,7 @@ pub struct StoredMessage {
     pub id: Uuid,
     pub role: Role,
     pub body: String,
+    pub failed: bool,
 }
 
 /// The activity stamp that sorts after every thread the owner has on the drawer surface.
@@ -301,7 +302,7 @@ pub async fn list_threads(db: &Client, limit: i64) -> Result<Vec<ThreadRow>, Err
 pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, Error> {
     let rows = db
         .query(
-            "SELECT id, role::text, body FROM app.chat_messages
+            "SELECT id, role::text, body, status <> 'stored' FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
                 AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
               ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id",
@@ -312,7 +313,7 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .iter()
         .map(|r| {
             let role: String = r.get(1);
-            StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2) }
+            StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2), failed: r.get(3) }
         })
         .collect())
 }

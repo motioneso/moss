@@ -201,7 +201,7 @@ pub fn AiSettings() -> impl IntoView {
                             <option value="">"Use the default"</option>
                             {move ||settings.get().map(|v|v.models.into_iter().map(|m|view!{<option value=m.id.clone() selected=move ||selected.get()==m.id>{format!("{} · {}{}",m.provider,m.name,if m.needs_activation {" · not enabled"} else {""})}</option>}).collect_view())}
                         </select></Field>
-                        <div class="catalog-actions"><Button variant=ButtonVariant::Quiet disabled=pending on_click=refresh_models>"Refresh models"</Button><Button disabled=Signal::derive(move ||pending.get() ||settings.get().is_none()) on_click=save>"Save as chat model"</Button></div>
+                        <div class="catalog-actions"><Show when=move ||settings.get().is_some_and(|s|s.can_add_provider)><Button variant=ButtonVariant::Quiet disabled=pending on_click=refresh_models>"Refresh models"</Button></Show><Button disabled=Signal::derive(move ||pending.get() ||settings.get().is_none()) on_click=save>"Save as chat model"</Button></div>
                     </div>
                 </section><crate::ai_chat_check::ChatCheck passed=checked ready=Signal::derive(move ||settings.get().is_some_and(|v|v.chat_ready))/></div>
             </div>

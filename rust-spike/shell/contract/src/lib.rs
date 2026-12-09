@@ -60,6 +60,15 @@ pub struct ChatMessage {
     pub id: String,
     pub role: ChatRole,
     pub text: String,
+    /// A persisted failure is guidance, not a successful model reply.
+    #[serde(default)]
+    pub failed: bool,
+}
+
+impl ChatMessage {
+    pub fn is_successful_reply(&self) -> bool {
+        self.role == ChatRole::Assistant && !self.failed && !self.text.trim().is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -220,3 +229,24 @@ pub mod install_requests;
 pub mod catalog_view;
 
 pub mod module_trust;
+
+#[cfg(test)]
+mod chat_result_tests {
+    use super::*;
+    #[test]
+    fn failed_turn_is_not_a_successful_reply_regardless_of_wording() {
+        let mut reply = ChatMessage {
+            id: "reply".into(),
+            role: ChatRole::Assistant,
+            text: "Moss was interrupted before finishing this reply.".into(),
+            failed: true,
+        };
+        assert!(!reply.is_successful_reply());
+        reply.text = "A vendor refused this request".into();
+        assert!(!reply.is_successful_reply());
+        reply.failed = false;
+        assert!(reply.is_successful_reply());
+        reply.role = ChatRole::User;
+        assert!(!reply.is_successful_reply());
+    }
+}

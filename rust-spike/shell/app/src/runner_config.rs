@@ -40,7 +40,7 @@ pub struct Choice {
 }
 
 /// The account's chat agent, or None when no signed-in-agent provider is saved. The account's own
-/// provider is preferred, then an administrator-visible provider. Sign-in homes stay per account.
+/// provider is required. Shared provider metadata never grants a member its credential.
 pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice> {
     let cx = DataContext::open(db, access).await.ok()?;
     let rows = cx
@@ -61,7 +61,7 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                       WHERE selected.id::text=(SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id=app.current_actor_user_id() AND key=$1) \
                         AND selected.status='active' AND source.status='active' AND source.purpose='assistant' \
                         AND selected.allow_user_override AND 'chat'=ANY(selected.capabilities)) END) AS model) pin \
-             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' \
+             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' AND p.owner_user_id = app.current_actor_user_id() \
                AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
                    WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id'), p.id::text) \
                AND (pin.model IS NULL OR EXISTS (SELECT 1 FROM app.ai_configured_models m \
@@ -151,12 +151,23 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if choice.as_ref().is_some_and(|c| {
         c.kind == "opencode" && find_program(runner, c.program_name, home.as_deref()).is_none()
-    }) && crate::agent_catalog::install_compatible(runner)
-        .await
-        .is_err()
-    {
-        let _ = apply(runner, &account, None);
-        return false;
+    }) {
+        let can_install = match DataContext::open(db, access).await {
+            Ok(cx) => cx
+                .db()
+                .query_one("SELECT app.current_actor_is_admin()", &[])
+                .await
+                .is_ok_and(|row| row.get::<_, bool>(0)),
+            Err(_) => false,
+        };
+        if !can_install
+            || crate::agent_catalog::install_compatible(runner)
+                .await
+                .is_err()
+        {
+            let _ = apply(runner, &account, None);
+            return false;
+        }
     }
     let found = choice
         .as_ref()

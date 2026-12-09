@@ -106,7 +106,7 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
     let messages = store::messages(db, thread)
         .await?
         .into_iter()
-        .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body })
+        .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body, failed: m.failed })
         .collect();
     Ok(View { messages })
 }
@@ -485,17 +485,18 @@ impl ChatStore for Memory {
     fn begin_turn(&self, text: &str, _: &str) -> Result<Uuid, String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::User, text: text.to_owned() });
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::User, text: text.to_owned(), failed: false });
         Ok(Uuid::nil())
     }
     fn finish_turn(&self, _: Uuid, _: &str, outcome: Outcome<'_>) -> Result<(), String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
+        let failed = matches!(outcome, Outcome::Failed(_));
         let text = match outcome {
             Outcome::Reply(r) => r.to_owned(),
             Outcome::Failed(why) => format!("Moss could not reach your agent: {why}"),
         };
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text });
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text, failed });
         Ok(())
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
@@ -520,7 +521,7 @@ mod follow_up_tests {
     use super::*;
 
     fn msg(id: u128, user: bool) -> store::StoredMessage {
-        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new() }
+        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new(), failed: false }
     }
 
     #[test]

@@ -18,6 +18,7 @@ impl Default for StubShellData {
             messages: Mutex::new(vec![ChatMessage {
                 id: "m1".into(),
                 role: ChatRole::Assistant,
+                failed: false,
                 text: "Morning. Your day is light: one planning block and a call at two. \
                        I moved the grocery run to after the call so it doesn't clash."
                     .into(),
@@ -103,11 +104,13 @@ impl ShellData for StubShellData {
         messages.push(ChatMessage {
             id: format!("m{}", n + 1),
             role: ChatRole::User,
+            failed: false,
             text: message.text.clone(),
         });
         messages.push(ChatMessage {
             id: format!("m{}", n + 2),
             role: ChatRole::Assistant,
+            failed: false,
             text: "This is a sample reply. Real answers arrive when the chat runner is ported."
                 .into(),
         });

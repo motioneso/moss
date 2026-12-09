@@ -11,6 +11,7 @@ struct Agent {
     id: String,
     name: String,
     state: String,
+    can_manage: bool,
     can_install: bool,
     can_sign_in: bool,
 }
@@ -211,7 +212,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                 view!{<div class="catalog-row ai-agent-row"><strong>{agent.name}</strong>
                     {if ready {view!{<span class="jds-badge jds-badge--forest">"Connected"</span>}.into_any()}
                     else if available {view!{<Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>{label}</Button>}.into_any()}
-                    else{view!{<span class="jds-badge jds-badge--neutral">"Not available here"</span>}.into_any()}}
+                    else{view!{<span class="jds-badge jds-badge--neutral">{if agent.can_manage {"Not available here"} else {"Ask an administrator"}}</span>}.into_any()}}
                 </div>}
             }).collect_view())}
             {move ||if flow.get().is_none(){error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|refresh.run(()))>"Retry"</Button>})}else{None}}
@@ -225,7 +226,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                         {move ||flow.get().and_then(|v|v.authorization_url).map(|url|view!{<a class="jds-btn jds-btn--secondary" href=url target="_blank" rel="noopener noreferrer">"Open sign-in page"</a>})}
                         <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
                         <p role="status">{move ||if pending.get(){"Finishing sign-in…"}else{"Waiting for sign-in…"}}</p>
-                    }><p role="status">"Connected. Chat is ready."</p></Show>
+                    }><p role="status">"Connected. Choose a model, then check chat."</p></Show>
                     {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
                 </div>
                 <div class="jds-dialog__foot">

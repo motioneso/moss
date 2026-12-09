@@ -77,7 +77,7 @@ async fn status(State(s): State<Arc<Service>>, Extension(a): Extension<AccessCon
         let installed = agent_catalog::program(root,agent).is_some();
         let ready = connected.iter().any(|id|id.as_deref()==Some(agent.id.as_str()));
         let available = root.join("available").join(&agent.program).is_file() || agent_catalog::recipe(agent).is_some();
-        json!({"id":agent.id,"name":agent.name,"state":if ready {"ready"} else if installed {"needs_login"} else {"not_installed"},"canInstall":available && can_manage,"canSignIn":can_manage && installed && s.settings.cipher.is_some()})
+        json!({"id":agent.id,"name":agent.name,"state":if ready {"ready"} else if installed {"needs_login"} else {"not_installed"},"canManage":can_manage,"canInstall":available && can_manage,"canSignIn":can_manage && installed && s.settings.cipher.is_some()})
     }).collect();
     Json(json!({"agents":agents})).into_response()
 }

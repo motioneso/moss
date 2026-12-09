@@ -30,10 +30,7 @@ fn wait(
                             .messages
                             .iter()
                             .find(|m| m.role == ChatRole::Assistant && !before.contains(&m.id));
-                        let ok = reply.is_some_and(|m| {
-                            !m.text.is_empty()
-                                && !m.text.starts_with("Moss could not reach your agent:")
-                        });
+                        let ok = reply.is_some_and(|m| m.is_successful_reply());
                         if let Some(passed) = passed {
                             passed.set(ok);
                         }
@@ -66,6 +63,9 @@ pub fn ChatCheck(
     let result = RwSignal::new(None::<Result<String, String>>);
     let send = Callback::new(move |_| {
         pending.set(true);
+        if let Some(passed) = passed {
+            passed.set(false);
+        }
         result.set(None);
         spawn_local(async move {
             let before = crate::api::chat_thread()

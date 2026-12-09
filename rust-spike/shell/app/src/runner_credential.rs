@@ -20,27 +20,59 @@ pub async fn sync(
     let cx = DataContext::open(db, access)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let row=cx.db().query_opt("SELECT encrypted_credential,base_url,auth_method FROM app.ai_provider_configs WHERE id=$1 AND status='active'",&[&provider]).await?.ok_or_else(||anyhow::anyhow!("Provider unavailable"))?;
+    let row=cx.db().query_opt("SELECT encrypted_credential,base_url,auth_method,owner_user_id FROM app.ai_provider_configs WHERE id=$1 AND status='active'",&[&provider]).await?.ok_or_else(||anyhow::anyhow!("Provider unavailable"))?;
     let stored: Value = row.get(0);
     let address: Option<String> = row.get(1);
     let auth: String = row.get(2);
     cx.commit()
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+    let owner: uuid::Uuid = row.get(3);
+    let cipher = if stored == json!({}) && auth == "cli" {
+        None
+    } else {
+        Some(cipher(root)?)
+    };
+    let credential = open_credential(
+        owner,
+        access.actor_user_id(),
+        choice,
+        stored,
+        address,
+        &auth,
+        cipher.as_ref(),
+    )?;
+    send(root, &access.actor_user_id().to_string(), credential).await
+}
+
+fn cipher(root: &Path) -> anyhow::Result<SecretCipher> {
+    let key = crate::modules::ai_secret()
+        .or_else(|| {
+            root.parent()
+                .and_then(|p| crate::modules::read_settings(&p.join("modules.json")).ok())
+                .and_then(|s| s.ai_key)
+        })
+        .ok_or_else(|| anyhow::anyhow!("Cipher unavailable"))?;
+    SecretCipher::ai(&crate::modules::ai_keyring_env(&key))
+        .map_err(|_| anyhow::anyhow!("Cipher unavailable"))
+}
+
+fn open_credential(
+    owner: uuid::Uuid,
+    actor: uuid::Uuid,
+    choice: &crate::runner_config::Choice,
+    stored: Value,
+    address: Option<String>,
+    auth: &str,
+    cipher: Option<&SecretCipher>,
+) -> anyhow::Result<Value> {
+    anyhow::ensure!(owner == actor, "Provider belongs to another account");
     let credential = if stored == json!({}) && auth == "cli" {
         // Existing imported agent sign-in homes remain usable. A newly connected agent always
         // has a sealed row, and its credential takes precedence over the agent's home.
         Value::Null
     } else {
-        let key = crate::modules::ai_secret()
-            .or_else(|| {
-                root.parent()
-                    .and_then(|p| crate::modules::read_settings(&p.join("modules.json")).ok())
-                    .and_then(|s| s.ai_key)
-            })
-            .ok_or_else(|| anyhow::anyhow!("Cipher unavailable"))?;
-        let cipher = SecretCipher::ai(&crate::modules::ai_keyring_env(&key))
-            .map_err(|_| anyhow::anyhow!("Cipher unavailable"))?;
+        let cipher = cipher.ok_or_else(|| anyhow::anyhow!("Cipher unavailable"))?;
         let fields = cipher
             .open(&stored)
             .map_err(|_| anyhow::anyhow!("Credential unavailable"))?;
@@ -55,7 +87,7 @@ pub async fn sync(
             _ => return Err(anyhow::anyhow!("Agent credential unavailable")),
         }
     };
-    send(root, &access.actor_user_id().to_string(), credential).await
+    Ok(credential)
 }
 
 #[cfg(unix)]
@@ -95,4 +127,51 @@ async fn send(root: &Path, account: &str, credential: Value) -> anyhow::Result<(
 #[cfg(not(unix))]
 async fn send(_: &Path, _: &str, _: Value) -> anyhow::Result<()> {
     Err(anyhow::anyhow!("Chat is unavailable on this computer"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use safety_core::secret::{Secret, SecretFields};
+
+    #[test]
+    fn runner_credentials_stay_with_the_provider_owner() {
+        let owner = uuid::Uuid::new_v4();
+        let member = uuid::Uuid::new_v4();
+        let cipher = SecretCipher::ai(&crate::modules::ai_keyring_env(&"42".repeat(32))).unwrap();
+        let sealed = cipher
+            .seal(&SecretFields::new().with("apiKey", Secret::new("synthetic-runner-credential")));
+        for (kind, auth) in [("claude", "cli"), ("opencode", "api_key")] {
+            let choice = crate::runner_config::Choice {
+                kind,
+                program_name: kind,
+                model: Some("test-model".into()),
+                provider: Some(uuid::Uuid::new_v4()),
+            };
+            let open = |actor| {
+                open_credential(
+                    owner,
+                    actor,
+                    &choice,
+                    sealed.clone(),
+                    Some("https://model.example".into()),
+                    auth,
+                    Some(&cipher),
+                )
+            };
+            let own = open(owner).expect("owner credential");
+            assert_eq!(
+                own[if kind == "claude" { "token" } else { "key" }],
+                "synthetic-runner-credential"
+            );
+            assert!(
+                open(member).is_err(),
+                "another account received a provider credential"
+            );
+            assert!(
+                open_credential(owner, member, &choice, json!({}), None, "cli", None).is_err(),
+                "another account received an imported login home"
+            );
+        }
+    }
 }
