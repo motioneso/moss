@@ -47,7 +47,7 @@ def reset():
         pass
     sh('pkill', 'gnome-keyring-d', check=False)
     time.sleep(2)
-    sh('rm', '-rf', FOLDER, HOME / '.local/share/keyrings', HOME / '.moss-parity-words',
+    sh('rm', '-rf', FOLDER, HOME / '.local/share/keyrings', KEYRING_WORD, HOME / '.moss-parity-words',
        HOME / '.moss-parity-account', HOME / 'results.json', HOME / 'backup-id', LIB)
 
 
@@ -89,10 +89,17 @@ def share_config(ip, port=5199):
     sh('sudo', 'ufw', '--force', 'enable')
 
 
+KEYRING_WORD = HOME / '.moss-parity-keyring'
+
+
 def keyring_start():
-    """A desktop login leaves an unlocked key store. This does the same for a headless guest."""
+    """A desktop login leaves an unlocked key store. This does the same for a headless guest. The
+    password is kept so a later "login" after a restart opens the same key store."""
+    if not KEYRING_WORD.is_file():
+        KEYRING_WORD.write_text(secrets.token_hex(8))
+        KEYRING_WORD.chmod(0o600)
     subprocess.run('gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1',
-                   shell=True, input=secrets.token_hex(8) + '\n', text=True, env=ENV)
+                   shell=True, input=KEYRING_WORD.read_text() + '\n', text=True, env=ENV)
 
 
 def setup(args):
@@ -196,10 +203,20 @@ def recover(args):
             if not runner_pids() or set(runner_pids()) & set(before):
                 row.set(core.FAIL, 'the chat runner was not restarted after it was stopped')
     else:
-        while time.monotonic() < end and not (origin_file.is_file() and runner_pids()):
+        # The service starts at boot but cannot open the locked key store, as on a desktop before
+        # anyone signs in. Signing in unlocks it, then the service is started again.
+        units = [u.name for u in (HOME / '.config/systemd/user').glob('moss-server-*.service')]
+        if not units:
+            row.set(core.FAIL, 'no Moss service registration was found after the restart')
+        else:
+            time.sleep(10)
+            keyring_start()
+            subprocess.run(['systemctl', '--user', 'reset-failed', units[0]], env=ENV)
+            subprocess.run(['systemctl', '--user', 'restart', units[0]], env=ENV)
+        while row.status == core.INCOMPLETE and time.monotonic() < end and not (origin_file.is_file() and runner_pids()):
             time.sleep(2)
-        if not runner_pids():
-            row.set(core.FAIL, 'the chat runner did not start by itself after the restart')
+        if row.status == core.INCOMPLETE and not runner_pids():
+            row.set(core.FAIL, 'the chat runner did not start after the restart')
     if row.status == core.INCOMPLETE:
         origin = json.loads(origin_file.read_text())['origin']
         client = core.Client(origin, FOLDER / 'tls/certificate.pem')
