@@ -13,6 +13,24 @@ pub struct Agent {
     pub address: String,
     pub auth_hosts: Vec<String>,
     pub login_args: Vec<String>,
+    /// `paste`: the person pastes a code back. `poll`: the program polls its own backend and
+    /// the person only enters a displayed one-time code (legacy `LoginAdapter.mode`).
+    #[serde(default = "paste")]
+    pub mode: String,
+    /// Allowed path prefixes on `auth_hosts` (legacy `authUrlAllowlist.pathPrefix`).
+    #[serde(default = "claude_paths")]
+    pub auth_paths: Vec<String>,
+}
+fn paste() -> String {
+    "paste".into()
+}
+fn claude_paths() -> Vec<String> {
+    vec!["/oauth/".into(), "/cai/oauth/".into()]
+}
+impl Agent {
+    pub fn polls(&self) -> bool {
+        self.mode == "poll"
+    }
 }
 
 pub fn list(runner: &Path) -> Vec<Agent> {
@@ -20,24 +38,44 @@ pub fn list(runner: &Path) -> Vec<Agent> {
     if let Ok(raw) = std::fs::read(runner.join("proof-agent.json")) {
         // The isolated rehearsal supplies its own agent executable and network fixture.
         // This branch does not exist in release packages.
+        if let Ok(agents) = serde_json::from_slice::<Vec<Agent>>(&raw) {
+            return agents;
+        }
         if let Ok(agent) = serde_json::from_slice::<Agent>(&raw) {
             return vec![agent];
         }
     }
     let _ = runner;
-    vec![Agent {
-        id: "claude-acp".into(),
-        name: "Claude".into(),
-        provider_kind: "anthropic".into(),
-        program: "claude".into(),
-        address: "https://api.anthropic.com".into(),
-        auth_hosts: vec![
-            "claude.com".into(),
-            "claude.ai".into(),
-            "console.anthropic.com".into(),
-        ],
-        login_args: vec!["setup-token".into()],
-    }]
+    vec![
+        Agent {
+            id: "claude-acp".into(),
+            name: "Claude".into(),
+            provider_kind: "anthropic".into(),
+            program: "claude".into(),
+            address: "https://api.anthropic.com".into(),
+            auth_hosts: vec![
+                "claude.com".into(),
+                "claude.ai".into(),
+                "console.anthropic.com".into(),
+            ],
+            login_args: vec!["setup-token".into()],
+            mode: paste(),
+            auth_paths: claude_paths(),
+        },
+        // Legacy login-adapters.ts: `codex login --device-auth` prints a device URL and a
+        // one-time code, then polls its own backend. Nothing is pasted back.
+        Agent {
+            id: "codex-acp".into(),
+            name: "Codex".into(),
+            provider_kind: "openai-compatible".into(),
+            program: "codex".into(),
+            address: "https://chatgpt.com/backend-api/codex".into(),
+            auth_hosts: vec!["auth.openai.com".into()],
+            login_args: vec!["login".into(), "--device-auth".into()],
+            mode: "poll".into(),
+            auth_paths: vec!["/codex/device".into(), "/authorize".into(), "/oauth".into()],
+        },
+    ]
 }
 
 pub fn program(runner: &Path, agent: &Agent) -> Option<PathBuf> {
@@ -59,7 +97,7 @@ pub fn authorization_url(output: &str, agent: &Agent) -> Option<String> {
                     .auth_hosts
                     .iter()
                     .any(|host| Some(host.as_str()) == url.host_str())
-                && (url.path().starts_with("/oauth/") || url.path().starts_with("/cai/oauth/")))
+                && agent.auth_paths.iter().any(|p| url.path().starts_with(p.as_str())))
             .then(|| text.to_string())
         })
         .next();
@@ -111,6 +149,31 @@ pub fn recipe(agent: &Agent) -> Option<(String, String, String)> {
             format!("https://registry.npmjs.org/{name}/-/{name}-{version}.tgz"),
             hash.into(),
             "package/bin/opencode".into(),
+        ));
+    }
+    if agent.id == "codex-acp" {
+        let lock: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../packages/cli-runner/recipes/openai-compatible/npm-shrinkwrap.json"
+        ))
+        .ok()?;
+        let entry = &lock["packages"][format!("node_modules/@openai/codex-linux-{arch}")];
+        let url = entry["resolved"].as_str()?;
+        if !url.starts_with("https://registry.npmjs.org/") {
+            return None;
+        }
+        // The package carries one static native program per target; only it is read out.
+        let triple = if arch == "x64" {
+            "x86_64-unknown-linux-musl"
+        } else {
+            "aarch64-unknown-linux-musl"
+        };
+        return Some((
+            url.to_owned(),
+            entry["integrity"]
+                .as_str()?
+                .strip_prefix("sha512-")?
+                .to_owned(),
+            format!("package/vendor/{triple}/bin/codex"),
         ));
     }
     if agent.id != "claude-acp" {
@@ -249,6 +312,8 @@ pub async fn install_compatible(root: &Path) -> anyhow::Result<()> {
         address: String::new(),
         auth_hosts: vec![],
         login_args: vec![],
+        mode: paste(),
+        auth_paths: vec![],
     };
     install(root, &agent).await
 }

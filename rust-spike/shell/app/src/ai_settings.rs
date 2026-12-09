@@ -267,6 +267,17 @@ async fn add(
 struct Choice {
     model_id: Option<Uuid>,
 }
+async fn is_codex_model(settings: &Settings, access: &AccessContext, id: Uuid) -> bool {
+    let Ok(cx) = DataContext::open(&settings.database, access).await else {
+        return false;
+    };
+    cx.db()
+        .query_opt("SELECT 1 FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.acp_agent_id='codex-acp'", &[&id])
+        .await
+        .ok()
+        .flatten()
+        .is_some()
+}
 pub(crate) async fn choose_default(
     State(settings): State<Arc<Settings>>,
     Extension(access): Extension<AccessContext>,
@@ -279,9 +290,12 @@ pub(crate) async fn choose_default(
         let Some(cipher) = &settings.cipher else {
             return unavailable();
         };
-        if crate::module_ai::probe(settings.database.clone(), cipher.clone(), &access, id)
-            .await
-            .is_err()
+        // A Codex model is answered by the Codex program, not an HTTP endpoint, so the HTTP
+        // probe does not apply to it.
+        if !is_codex_model(&settings, &access, id).await
+            && crate::module_ai::probe(settings.database.clone(), cipher.clone(), &access, id)
+                .await
+                .is_err()
         {
             return failure(StatusCode::UNPROCESSABLE_ENTITY,"That model did not answer the chat and summary checks. Choose another model or try again.");
         }
@@ -294,7 +308,7 @@ pub(crate) async fn choose_default(
         if let Some(id) = choice.model_id {
             let row = cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND m.owner_user_id=$2 AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities)", &[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(), "Model unavailable");
-            cx.db().execute("UPDATE app.ai_configured_models SET status='active',capabilities=ARRAY['chat','summarization'],updated_at=now() WHERE id=$1", &[&id]).await?;
+            cx.db().execute("UPDATE app.ai_configured_models m SET status='active',capabilities=CASE WHEN p.acp_agent_id='codex-acp' THEN ARRAY['chat'] ELSE ARRAY['chat','summarization'] END,updated_at=now() FROM app.ai_provider_configs p WHERE m.id=$1 AND p.id=m.provider_config_id", &[&id]).await?;
         }
         for (key,value) in [("ai.admin_pinned_model_id",json!(choice.model_id)), ("ai.admin_pinned_provider_id",Value::Null)] {
             cx.db().execute("INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,$2,$3) ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json,revision=app.preferences.revision+1,updated_at=now()", &[&access.actor_user_id(),&key,&value]).await?;
@@ -411,7 +425,7 @@ async fn refresh(
             "Only an administrator can refresh models.",
         );
     }
-    let Ok(rows)=cx.db().query("SELECT id,base_url,encrypted_credential FROM app.ai_provider_configs WHERE owner_user_id=$1 AND status='active' AND purpose='assistant' ORDER BY id LIMIT 32",&[&access.actor_user_id()]).await else{return unavailable();};
+    let Ok(rows)=cx.db().query("SELECT id,base_url,encrypted_credential FROM app.ai_provider_configs WHERE owner_user_id=$1 AND status='active' AND purpose='assistant' AND acp_agent_id IS DISTINCT FROM 'codex-acp' ORDER BY id LIMIT 32",&[&access.actor_user_id()]).await else{return unavailable();};
     if cx.commit().await.is_err() {
         return unavailable();
     }

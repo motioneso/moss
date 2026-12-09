@@ -26,6 +26,14 @@ impl Home {
     pub fn canonical(root: &Path, owner: uuid::Uuid, create: bool) -> std::io::Result<Self> {
         Self::directories(root, &["shared-codex".into(), owner.to_string()], create)
     }
+    /// The private home of one in-progress sign-in. Only the login program writes here.
+    pub fn flow(root: &Path, flow: uuid::Uuid, create: bool) -> std::io::Result<Self> {
+        Self::directories(
+            root,
+            &["codex-login".into(), flow.to_string(), ".codex".into()],
+            create,
+        )
+    }
     fn directories(root: &Path, names: &[String], create: bool) -> std::io::Result<Self> {
         use std::os::{
             fd::{AsRawFd, FromRawFd},
@@ -143,6 +151,11 @@ impl Home {
         ))
     }
     pub fn canonical(_: &Path, _: uuid::Uuid, _: bool) -> std::io::Result<Self> {
+        Err(std::io::Error::other(
+            "Shared Codex file access unavailable",
+        ))
+    }
+    pub fn flow(_: &Path, _: uuid::Uuid, _: bool) -> std::io::Result<Self> {
         Err(std::io::Error::other(
             "Shared Codex file access unavailable",
         ))
