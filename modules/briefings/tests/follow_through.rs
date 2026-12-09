@@ -97,13 +97,27 @@ fn another_accounts_choices_never_apply() {
 }
 
 #[test]
-fn a_calendar_that_cannot_be_asked_reads_as_the_suggest_only_defaults() {
+fn a_calendar_that_is_not_installed_or_switched_off_reads_as_the_suggest_only_defaults() {
     let fake = base();
     feed(&fake, A);
     fake.answer(A, "calendar", "getBriefingSettings", None);
     run(&fake);
     assert!(calls(&fake, "tasks", "createCalendarTask").is_empty(), "defaults only suggest, so no task is made");
     assert_eq!(fake.runs.borrow()[0]["status"], "succeeded");
+}
+
+#[test]
+fn a_calendar_that_cannot_read_the_saved_choices_fails_the_run() {
+    let fake = base();
+    feed(&fake, A);
+    fake.answer(A, "calendar", "getBriefingSettings", Some(json!({"readFailed": true})));
+    *fake.ai_reply.borrow_mut() = Some(Ok("Calm day.".into()));
+    let (_, out) = fake.route("POST", "/definitions", &[], json!({"title":"Morning","cadence":"daily","enabled":true,"selectedToolNames":[TASKS, CALENDAR, EMAIL]}));
+    let id = out["definition"]["id"].as_str().unwrap().to_owned();
+    let result = fake.deliver(&MorningComposer, SCHEDULED, json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"}));
+    assert!(result.as_ref().is_err_and(|e| e.message.contains("could not read the saved briefing choices")), "{result:?}");
+    assert!(fake.runs.borrow().is_empty(), "no run may be stored");
+    assert!(calls(&fake, "calendar", "reserveAutoPlan").is_empty(), "no plan is reserved");
 }
 
 #[test]

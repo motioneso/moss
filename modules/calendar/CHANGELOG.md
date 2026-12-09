@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.35.1
+
+- The `getBriefingSettings` call answers `readFailed` when the saved choices cannot be read, so Briefings can fail its run and retry instead of treating Calendar as not installed.
+
 ## 0.35.0
 
 - Add the public `getBriefingSettings` call. It returns the caller's own saved look-ahead days, prep task mode and time block mode (or the defaults), so a briefing run attaches the automatic actions the person chose.

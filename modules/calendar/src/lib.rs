@@ -168,7 +168,9 @@ fn briefing_settings(host: &impl Host, input: &Value) -> Result<Value> {
     if !input.as_object().is_some_and(|o| o.is_empty()) {
         return Err(Error::new(400, "Invalid calendar request"));
     }
-    settings::read(host)
+    // A failed read answers normally with `readFailed`, because a refused call looks the same to the
+    // caller as Calendar not being installed. Briefings fails its run on this and retries.
+    Ok(settings::read(host).unwrap_or_else(|_| json!({"readFailed": true})))
 }
 /// Writes the caller's own source switches. At least one of `briefings` and `planning` must
 /// be present, each a boolean, and nothing else is accepted. The host merges the write.

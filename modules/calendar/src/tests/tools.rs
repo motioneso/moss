@@ -782,6 +782,18 @@ fn briefing_settings_read_the_saved_choices_and_default_to_suggest() {
 }
 
 #[test]
+fn briefing_settings_answer_read_failed_when_the_saved_choices_cannot_be_read() {
+    struct Broken;
+    impl Host for Broken {
+        fn call(&self, _: &str, _: &str, _: &str, _: Value) -> Result<Value> {
+            Err(moss_module_sdk::Error::new("database down"))
+        }
+    }
+    let out = handle(&Broken, "api", &json!({"name":"getBriefingSettings","parameters":{}}).to_string()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"readFailed": true}));
+}
+
+#[test]
 fn set_source_switches_writes_only_valid_boolean_switches() {
     struct Writes(std::cell::RefCell<Vec<Value>>);
     impl Host for Writes {

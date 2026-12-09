@@ -156,7 +156,7 @@ impl Composer for MorningComposer {
         let mut tasks = find(&gathered.sections, "tasks").cloned().unwrap_or_else(|| Section::empty("tasks", "TASKS"));
         tasks.lines = cap_lines(std::mem::take(&mut tasks.lines)).0;
         let context = signals::context_tokens(&[&tasks.lines]);
-        let calendar_settings = follow_through::read_settings(host);
+        let calendar_settings = follow_through::read_settings(host)?;
         let calendar_signals = signals::derive_calendar_signals(&calendar_raw, gathered.now, gathered.zone, &context, &calendar_settings);
         let calendar_signals = follow_through::attach(host, calendar_signals)?;
         let certain_all: Vec<Value> = assessment.eligible.iter().filter(|m| m["briefingCurrentStatusUnknown"] != json!(true)).cloned().collect();

@@ -5,18 +5,21 @@ use crate::gather::api;
 use crate::runs::signal_item_id;
 use crate::signals::CalendarSettings;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
-use moss_module_sdk::{Host, Result};
+use moss_module_sdk::{Error, Host, Result};
 use serde_json::{json, Value};
 
 /// The person's saved prep task mode, time block mode and look-ahead. A person who saved nothing,
-/// or a Calendar that cannot be asked, reads as the defaults, which only suggest. The old briefing
-/// read the saved choices straight from the database (`compose-shared.ts:436`) and let a database
-/// error fail the run. A refused call here cannot be told from Calendar not being installed, which
-/// must not fail every briefing, so it reads as the defaults.
-pub fn read_settings<H: Host + ?Sized>(host: &H) -> CalendarSettings {
-    let saved = api(host, "calendar", "getBriefingSettings", json!({})).ok().map(|r| r["settings"].clone());
+/// or a Calendar that is not installed or switched off (the call is refused), reads as the
+/// defaults, which only suggest. Calendar answers `readFailed` when it is there but cannot read
+/// the saved choices, and that fails the run so the job retries, as the old briefing did.
+pub fn read_settings<H: Host + ?Sized>(host: &H) -> Result<CalendarSettings> {
+    let reply = api(host, "calendar", "getBriefingSettings", json!({})).ok();
+    if reply.as_ref().is_some_and(|r| r["readFailed"] == true) {
+        return Err(Error::new("Calendar could not read the saved briefing choices"));
+    }
+    let saved = reply.map(|r| r["settings"].clone());
     let mut settings = CalendarSettings::default();
-    let Some(saved) = saved else { return settings };
+    let Some(saved) = saved else { return Ok(settings) };
     let mode = |value: &Value, fallback: &'static str| match value.as_str() {
         Some("off") => "off",
         Some("suggest") => "suggest",
@@ -28,7 +31,7 @@ pub fn read_settings<H: Host + ?Sized>(host: &H) -> CalendarSettings {
     if let Some(days @ 0..=2) = saved["lookaheadDays"].as_i64() {
         settings.lookahead_days = days;
     }
-    settings
+    Ok(settings)
 }
 
 fn instant(value: &Value) -> Option<DateTime<Utc>> {
