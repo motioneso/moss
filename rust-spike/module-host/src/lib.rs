@@ -37,6 +37,7 @@ pub mod credentials;
 pub mod feedback_port;
 pub mod network;
 pub mod proactive_cards;
+pub mod heartbeat_settings;
 pub mod proactive_settings;
 pub mod public_web;
 pub mod robots;
