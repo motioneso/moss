@@ -12,6 +12,7 @@
 - Today is the basis. Sections are hairline-ruled, not boxed.
 - No coloured left border on cards. No explanatory or reassurance lines under rows.
 - Module settings open from the module header cog. Core settings live in Settings.
+- Loading states are one short status line, except Today, which uses skeleton bars.
 - Provider and model names are never fixed choices. Every agent row and model option comes from
   server data; names in the drafts are examples of that data.
 - Desktop and phone for every screen. Phone stacks the columns; nothing scrolls sideways.
@@ -28,12 +29,14 @@ Where: first-run step 2 of 3, then Settings / AI. The same blocks serve both.
 | Agent row action            | Install, Sign in, or Connected badge per agent state         | `/api/onboarding/provider-install`, `provider-login/*` | Missing    |
 | Use an API key              | Name, address, key; saved as a provider                      | `/api/ai/providers`                                    | Missing    |
 | Chat model                  | Models of the connected providers; Refresh models            | `/api/ai/models`, `/api/ai/chat-model-override`        | Missing    |
-| Check chat                  | One test turn through the chosen model; time taken           | `/api/onboarding/provider-check`                       | Missing    |
+| Check chat                  | One test turn through the chosen model; time taken           | `/api/ai/providers/{id}/test`                          | Missing    |
 | Continue / Skip for now     | Continue enabled once a check passes; Skip leaves chat unset | None                                                   | Missing    |
 
-Agent states map to row actions: not installed shows Install; installing shows a badge;
-needs login shows Sign in; logging in opens the sign-in dialog; ready shows Connected; error shows
-the server's message and Retry; unavailable hides the row.
+Agent states follow the old list. `not_installed` shows Install; `installing` shows a badge;
+`installed` and `needs_login` show Sign in; `ready` shows Connected; `error` shows the server's
+message and Retry. An agent this computer cannot install shows a "Not available here" badge, as
+the old screen did. Signing in is a dialog, not a stored state. Row 6j builds the Rust routes for
+the agent list, install, sign-in and the test turn.
 
 ### Agent sign-in dialog
 
@@ -67,7 +70,7 @@ the server's message and Retry; unavailable hides the row.
 | State           | Shows                                                    |
 | --------------- | -------------------------------------------------------- |
 | No agents found | Empty state with the API key form open                   |
-| Loading         | Rows as skeletons; Continue disabled                     |
+| Loading         | "Looking for AI agents…"; Continue disabled              |
 | Error           | Server message on the failing row, Retry                 |
 | Check failed    | Server message under Check chat, Try again               |
 | Windows         | "Chat isn't available on Windows yet"; Skip for now only |
@@ -127,6 +130,10 @@ Wellness, so the rail is hidden.
 
 - Check-ins and alert cards: Briefings header cog.
 - Follow-through: Calendar header cog.
+- This is a move. The old app keeps check-ins, alert cards and quiet hours on the core Settings
+  page "Alerts & quiet hours". In Rust that page goes away and its contents move to the Briefings
+  cog. Account's "Edit quiet hours" and the Notifications links to it open the Briefings cog
+  instead. Row 6v builds the check-in routes, the cog page and the app-map move.
 - This placement can change once Ben has used it.
 
 ### Briefings cog blocks
@@ -142,17 +149,17 @@ Sports and news check-in sources appear only when those modules are installed.
 
 ### Calendar cog blocks
 
-| Block           | Reads and writes                                   | Old route                         | Rust route |
-| --------------- | -------------------------------------------------- | --------------------------------- | ---------- |
-| Follow-through  | Prep tasks and Time blocks: Off, Suggest or Auto   | `/api/me/source-behaviors`        | Exists     |
-| Briefing signal | Include calendar in briefings; look ahead two days | `/api/calendar/briefing-settings` | Exists     |
+| Block           | Reads and writes                                   | Old route                         | Rust route                          |
+| --------------- | -------------------------------------------------- | --------------------------------- | ----------------------------------- |
+| Follow-through  | Prep tasks and Time blocks: Off, Suggest or Auto   | `/api/me/source-behaviors`        | `/api/m/calendar/source-behaviors`  |
+| Briefing signal | Include calendar in briefings; look ahead two days | `/api/calendar/briefing-settings` | `/api/m/calendar/briefing-settings` |
 
 ### States
 
 | State         | Shows                                                                        |
 | ------------- | ---------------------------------------------------------------------------- |
 | On hold       | Check-ins paused with no AI connected; "Connect your AI" opens Settings / AI |
-| Loading       | Rows as skeletons                                                            |
+| Loading       | A loading line                                                               |
 | Conflict      | "Alert settings changed while saving. Reload and try again." with Reload     |
 | Not connected | Calendar follow-through disabled until a calendar is connected               |
 
@@ -162,14 +169,17 @@ The digest is core, not a module, so it lives in Settings / Notifications with n
 
 ### Settings blocks
 
-| Block        | Reads and writes                                                                                               | Old route                                | Rust route |
-| ------------ | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------- |
-| Email digest | Switch, daily or weekly, send time (default 07:00), send day (weekly only)                                     | `/api/me/notification-digest-preference` | Exists     |
-| Delivery     | Sending account (first active Google account, else first mail account), last digest time, in-app notifications | Same                                     | Exists     |
+| Block                     | Reads and writes                                                           | Old route                                | Rust route                                        |
+| ------------------------- | -------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------- |
+| Email digest              | Switch, daily or weekly, send time (default 07:00), send day (weekly only) | `/api/me/notification-digest-preference` | Exists                                            |
+| Delivery: sending account | First active Google account, else first mail account                       | None                                     | Missing; row 6u24 adds it to the preference reply |
+| Delivery: last digest     | Time and item count of the last digest, or why it failed                   | None                                     | Missing; row 6u24 adds it to the preference reply |
+| Delivery: in-app          | Fixed "Enabled" badge                                                      | None                                     | None needed                                       |
 
 ### The digest mail
 
-- Plain text only. No rich layout.
+- Plain text only. The old app also sent an HTML copy; Rust drops it on purpose, so the Rust mail
+  does not match the old one byte for byte.
 - Subject: "Moss notification digest".
 - Body: the subject, a blank line, then one "- title" line per unread notification with its body
   indented under it, then "Manage digest settings: {base}/settings?section=notifications".
@@ -179,19 +189,30 @@ The digest is core, not a module, so it lives in Settings / Notifications with n
 
 ### States
 
-| State          | Shows                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Can't send yet | "Enable at least one module first." or "Connect Google or IMAP email first." with the switch off |
-| Loading        | Rows as skeletons                                                                                |
-| Error          | Server message and Retry                                                                         |
+| State          | Shows                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Can't send yet | "Enable at least one notification module first." or "Connect an email account first." (the Rust server's reasons) with the switch off |
+| Loading        | A loading line                                                                                                                        |
+| Error          | Server message and Retry                                                                                                              |
 
 ## App map
 
-Row 6j adds the AI model settings and agent sign-in entries. Row 6m adds the Today entries. The
-Briefings and Calendar cog pages and Settings / Notifications are already declared; the check-in
-rows join the Briefings settings entry when 6u28 ships.
+- Row 6j adds the AI model settings and agent sign-in entries.
+- Row 6m adds the Today entries.
+- Row 6v moves the "Alerts & quiet hours" entry into the Briefings settings entry and repoints
+  the Account and Notifications links.
+- Row 6u24 adds the digest's sending account and last-digest lines to the Notifications entry.
+- The Calendar cog page is already declared and does not change.
 
 ## Review record
+
+### Code review, round 1
+
+Fresh Claude reviewer: 2 blockers, 3 majors, 7 minors. All fixed: the mockup folder joined the
+format ignore list; Check chat cites the real test route; the digest's delivery lines and the
+check-in settings got owning rows (6u24, new 6v); the move off the Alerts & quiet hours page is
+stated; the 6u24 fixture mark, wording, HTML drop, agent states and Rust calendar paths were
+corrected.
 
 ### Gemini design review
 
