@@ -830,9 +830,16 @@ fn dismissed_items_stay_hidden_for_their_owner_only_and_undo_brings_them_back() 
 #[path = "installed/chat.rs"]
 mod chat;
 
+#[derive(Clone, Copy, PartialEq)]
+enum SettingsRead {
+    Saved,
+    NotInstalled,
+    Failed,
+}
+
 /// Other modules' public answers for one morning run: a meeting that needs prep, both of the
 /// person's follow-through choices on automatic, and Calendar's plan reservation.
-fn calendar_feed(refuse: bool, seen: Arc<std::sync::Mutex<Vec<String>>>) -> clock::Feed {
+fn calendar_feed(refuse: bool, settings: SettingsRead, seen: Arc<std::sync::Mutex<Vec<String>>>) -> clock::Feed {
     Arc::new(move |request| {
         if request.operation != "call" {
             return None;
@@ -847,6 +854,8 @@ fn calendar_feed(refuse: bool, seen: Arc<std::sync::Mutex<Vec<String>>>) -> cloc
             ("connectors", "listCalendarContext") => json!({"items": [meeting], "accounts": [], "gaps": []}),
             ("connectors", "listEmailContext") => json!({"items": [], "accounts": [], "gaps": []}),
             ("calendar", "getSourceSwitches") => json!({"briefings": true, "planning": true}),
+            ("calendar", "getBriefingSettings") if settings == SettingsRead::NotInstalled => return Some(Err(anyhow::anyhow!("The required module is not installed"))),
+            ("calendar", "getBriefingSettings") if settings == SettingsRead::Failed => json!({"readFailed": true}),
             ("calendar", "getBriefingSettings") => json!({"settings": {"lookaheadDays": 2, "prepTaskMode": "auto", "timeBlockMode": "auto"}}),
             ("calendar", "reserveAutoPlan") if refuse => return Some(Err(anyhow::anyhow!("Calendar refused the plan"))),
             ("calendar", "reserveAutoPlan") => json!({"reservation": {"planId": uuid::Uuid::new_v4(), "autoBlockIds": [], "suggestBlockIds": [],
@@ -877,7 +886,7 @@ fn morning_run(w: &World, who: uuid::Uuid, allow_failure: bool) -> uuid::Uuid {
 #[ignore = "Only through verify-gate"]
 fn a_manual_morning_run_reserves_its_day_plan_on_the_real_database_roles() {
     let seen = Arc::new(std::sync::Mutex::new(vec![]));
-    let w = World::with_parts("UTC", None, Some(calendar_feed(false, seen.clone())));
+    let w = World::with_parts("UTC", None, Some(calendar_feed(false, SettingsRead::Saved, seen.clone())));
     let run = morning_run(&w, w.f.a, false);
     let rows = w.f.rt.block_on(w.f.root.query("SELECT source_metadata FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap();
     assert_eq!(rows.len(), 1, "the run was not stored; calls seen: {:?}", seen.lock().unwrap());
@@ -892,11 +901,37 @@ fn a_manual_morning_run_reserves_its_day_plan_on_the_real_database_roles() {
 #[ignore = "Only through verify-gate"]
 fn a_refused_day_plan_leaves_no_run_on_the_real_database_roles() {
     let seen = Arc::new(std::sync::Mutex::new(vec![]));
-    let w = World::with_parts("UTC", None, Some(calendar_feed(true, seen.clone())));
+    let w = World::with_parts("UTC", None, Some(calendar_feed(true, SettingsRead::Saved, seen.clone())));
     let run = morning_run(&w, w.f.a, true);
     let stored: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap().get(0);
     assert_eq!(stored, 0, "a refused plan left a half-made briefing");
     let notes: i64 = w.count("SELECT count(*) FROM app.notifications WHERE recipient_user_id=$1 AND module_id='briefings'", w.f.a);
     assert_eq!(notes, 0);
     println!("PASS installed refused plan: no run and no notice remain");
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_settings_read_failure_leaves_no_run_on_the_real_database_roles() {
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let w = World::with_parts("UTC", None, Some(calendar_feed(false, SettingsRead::Failed, seen.clone())));
+    let run = morning_run(&w, w.f.a, true);
+    let stored: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap().get(0);
+    assert_eq!(stored, 0, "a failed settings read left a half-made briefing");
+    let notes: i64 = w.count("SELECT count(*) FROM app.notifications WHERE recipient_user_id=$1 AND module_id='briefings'", w.f.a);
+    assert_eq!(notes, 0);
+    assert!(!seen.lock().unwrap().contains(&"calendar:reserveAutoPlan".to_owned()), "no plan may be reserved");
+    println!("PASS installed settings read failure: the run fails, none is stored, no notice remains");
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_calendar_that_is_not_installed_leaves_a_suggest_only_run_on_the_real_database_roles() {
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let w = World::with_parts("UTC", None, Some(calendar_feed(false, SettingsRead::NotInstalled, seen.clone())));
+    let run = morning_run(&w, w.f.a, false);
+    let stored: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM app.briefing_runs WHERE id=$1", &[&run])).unwrap().get(0);
+    assert_eq!(stored, 1, "the run is stored with suggest-only defaults");
+    assert!(!seen.lock().unwrap().contains(&"tasks:createCalendarTask".to_owned()), "defaults only suggest, so no task is made");
+    println!("PASS installed settings read refused: the run succeeds with suggest-only defaults");
 }
