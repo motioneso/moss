@@ -533,11 +533,11 @@ def job_meetings_recording_notice(client, ctx):
     quiet = _make_meeting(client, 'NOREADING')
     s, body = _read_recording(client, quiet)
     time.sleep(10)
-    # A recording summary needs the reading, so the product refuses this one. It must refuse the answer itself,
-    # which shows the model was reached, and not fail to reach the model.
+    # A recording summary needs the reading, so the product refuses this one. It must name the bad answer, which
+    # shows the model was reached.
     code = body.get('code') if isinstance(body, dict) else None
-    if s == 200 or code == 'meeting_output_provider_failed':
-        return FAIL, f'the no-reading summary should be refused for its answer, got HTTP {s} {code}'
+    if s != 422 or code != 'meeting_output_rejected_schema_invalid':
+        return FAIL, f'the no-reading summary should be refused as a bad answer (422 meeting_output_rejected_schema_invalid), got HTTP {s} {code}'
     if _notice_jobs(ctx) != jobs0 or _notices_for(ctx, owner, quiet):
         return FAIL, f'no model reading (summary HTTP {s} {code}) but a notice job was queued or a notice was posted'
     # The real path.
