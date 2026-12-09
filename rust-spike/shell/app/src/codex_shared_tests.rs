@@ -238,3 +238,40 @@ fn real_codex_launch_reads_the_seeded_file_and_cannot_write_the_canonical() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn an_explicit_sign_in_replaces_the_shared_account_and_a_bad_file_leaves_it() {
+    let root = scratch();
+    let owner = Uuid::new_v4();
+    Home::canonical(&root, owner, true)
+        .unwrap()
+        .write(&login("account-a", 10, "signed"))
+        .unwrap();
+    assert_eq!(canonical_usable(&root, owner).unwrap().account, "account-a");
+    // An unusable file is refused and the previous login is untouched.
+    assert!(promote(&root, owner, &Secret::new("{\"tokens\":{}}".to_owned()))
+        .await
+        .is_err());
+    assert_eq!(canonical_usable(&root, owner).unwrap().account, "account-a");
+    // A different account replaces it (legacy `promoteCodexLogin` keeps no account match).
+    promote(&root, owner, &login("account-b", 5, "signed"))
+        .await
+        .unwrap();
+    assert_eq!(canonical_usable(&root, owner).unwrap().account, "account-b");
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn a_flow_login_is_read_only_from_its_own_private_folder() {
+    let root = scratch();
+    let flow = Uuid::new_v4();
+    assert!(flow_login(&root, flow).is_none());
+    Home::flow(&root, flow, true)
+        .unwrap()
+        .write(&login("account-b", 1, "signed"))
+        .unwrap();
+    let (raw, usable) = flow_login(&root, flow).unwrap();
+    assert_eq!(usable.account, "account-b");
+    assert!(raw.expose_secret().contains("account-b"));
+    assert!(flow_login(&root, Uuid::new_v4()).is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
