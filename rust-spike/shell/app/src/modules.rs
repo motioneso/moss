@@ -26,6 +26,7 @@ use moss_module_host::{
     },
     application::{Application, Configuration},
     folder_settings::{FolderSetting, FolderSettingsPorts},
+    folder_sync_status::FolderSyncStatusPorts,
     frame::AssetPolicy,
     linked_notes::{LinkedNotesPorts, PreferenceFolder, PreferenceFolders},
     memory_cleanup::{MemoryCleanupPorts, MemoryCleanupSource},
@@ -230,6 +231,9 @@ impl Intelligence for SplitIntelligence {
             None => self.generator.embedding_model(scope),
         }
     }
+    fn transcribe(&self, scope: &CallScope, request: &Request) -> Result<Value> {
+        self.generator.transcribe(scope, request)
+    }
     fn chat_capabilities(&self, scope: &CallScope) -> Result<Value> {
         self.generator.chat_capabilities(scope)
     }
@@ -321,9 +325,9 @@ fn linked_notes(
     .with_private_export("notes", "private-export", private_base);
     let linked: Arc<dyn Ports> = Arc::new(LinkedNotesPorts::new(Arc::new(folders), next));
     // Notes folder browse, link and status. The setting keys are fixed here.
-    Ok(Arc::new(
+    let settings: Arc<dyn Ports> = Arc::new(
         FolderSettingsPorts::new(
-            database,
+            database.clone(),
             BTreeMap::from([(
                 ("notes".into(), "source".into()),
                 FolderSetting {
@@ -335,7 +339,13 @@ fn linked_notes(
             linked,
         )?
         .with_account_base(base),
-    ))
+    );
+    // The sync worker saves its outcome (counts or the failure line) as the last-sync status.
+    Ok(Arc::new(FolderSyncStatusPorts::new(
+        database,
+        BTreeMap::from([(("notes".into(), "source".into()), "notes-last-sync".into())]),
+        settings,
+    )?))
 }
 
 pub struct ServerModules {
@@ -347,6 +357,10 @@ pub struct ServerModules {
 pub struct ModuleSecrets {
     pub connector_key: String,
     pub ai_key: Option<String>,
+    pub ai_key_id: Option<String>,
+    pub ai_keys_retired: Option<String>,
+    pub connector_key_id: Option<String>,
+    pub connector_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -358,6 +372,44 @@ static MODULE_SECRETS: std::sync::OnceLock<ModuleSecrets> = std::sync::OnceLock:
 /// Supplies the module secrets from the wrapped credential bundle at start.
 pub fn set_module_secrets(secrets: ModuleSecrets) {
     let _ = MODULE_SECRETS.set(secrets);
+}
+
+/// The AI secret that opens carried credential envelopes, if the install holds one.
+pub fn ai_secret() -> Option<String> {
+    MODULE_SECRETS.get().and_then(|s| s.ai_key.clone())
+}
+
+/// The old app's AI key variables for `key`: its id and every retired key it still held, so
+/// rows sealed before a rotation keep opening.
+pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
+    // The id and retired keys belong to the imported key. A different key in the settings file
+    // gets neither.
+    let secrets = MODULE_SECRETS.get().filter(|s| s.ai_key.as_deref() == Some(key));
+    ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
+}
+
+/// The old app's connector key variables for `key`: its id and every retired key it still
+/// held, so connector credentials sealed before a rotation keep opening.
+pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
+    let secrets = MODULE_SECRETS.get();
+    moss_network::config::connector_keyring_env(
+        key,
+        secrets.map(|s| s.connector_key.as_str()),
+        secrets.and_then(|s| s.connector_key_id.as_deref()),
+        secrets.and_then(|s| s.connector_keys_retired.as_deref()),
+    )
+}
+
+/// The same variables from explicit values (the push proof reads them from an import).
+pub fn ai_keyring_env_from(key: &str, id: Option<&str>, retired: Option<&str>) -> std::collections::HashMap<String, String> {
+    let mut env = std::collections::HashMap::from([("JARVIS_AI_SECRET_KEY".to_string(), key.to_string())]);
+    if let Some(id) = id.filter(|id| !id.is_empty()) {
+        env.insert("JARVIS_AI_SECRET_KEY_ID".into(), id.into());
+    }
+    if let Some(retired) = retired.filter(|r| !r.is_empty()) {
+        env.insert("JARVIS_AI_SECRET_KEYS".into(), retired.into());
+    }
+    env
 }
 
 pub fn read_settings(path: &Path) -> Result<Settings> {
@@ -450,9 +502,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             })
         })
         .transpose()?;
-    let cipher = SecretCipher::connectors(
-        &[("JARVIS_CONNECTOR_SECRET_KEY".into(), settings.connector_key)].into(),
-    )
+    let cipher = SecretCipher::connectors(&connector_keyring_env(&settings.connector_key))
     .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let notes_base = settings.notes_base.clone();
     let private_base = settings
@@ -484,7 +534,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
     let generator: Arc<dyn Intelligence> = match &settings.ai_key {
         Some(key) => crate::module_ai::intelligence(
             database.clone(),
-            SecretCipher::ai(&[("JARVIS_AI_SECRET_KEY".into(), key.clone())].into())
+            SecretCipher::ai(&ai_keyring_env(key))
                 .map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
         )?,
         None => Arc::new(UnconfiguredIntelligence),
@@ -580,8 +630,16 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             let device_store =
                 moss_meetings_host::device_store::DeviceStore::new(meetings_database.clone());
             let device_requests = safety_core::device_requests::DeviceRequests::shared();
+            // Side notices are written into the owner's Main chat thread as that owner.
+            let voice_database = meetings_database.clone();
+            let notice_chat = moss_meetings_host::chat::PgMainChat::new(meetings_database.clone())?;
             let services = Arc::new(
                 MeetingsPorts::new(meetings_database, services)?
+                    .with_chat(Arc::new(notice_chat))
+                    .with_voice_chat(Arc::new(moss_meetings_host::chat::PgVoiceChat::new(
+                        voice_database,
+                        Arc::new(crate::chat_voice::HostVoiceQueue::new(&crate::HOST_JOBS)),
+                    )?))
                     .with_recordings(&settings.data.join("modules/files"))?
                     .with_devices(Arc::new(device_store.clone()))
                     .with_capture_authority(Arc::new(
@@ -612,6 +670,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             // connector key. Every other call passes through.
             let mut connectors =
                 ConnectorsPorts::new(connectors_database, services, &connectors_key)?
+                    .with_keyring(&connector_keyring_env(&connectors_key))?
                     .with_worker_url(&connectors_worker_url)?;
             if let Some(url) = &google_test_url {
                 eprintln!("WARNING: test_only_google_token_url is set. Google sign-in talks to {url}, not Google.");
@@ -672,6 +731,7 @@ pub fn routes(slot: Slot, web: PathBuf) -> Router {
         .route("/api/news/images/{id}", any(dispatch))
         .route("/api/news/favicon/{domain}", any(dispatch))
         .route("/api/modules/navigation", get(navigation))
+        .route("/api/jobs/status", get(job_status))
         .route("/api/modules/{module}/screen", get(screen))
         .route("/module-ui/{module}/{digest}/{*path}", get(ui_asset))
         .route(
@@ -763,6 +823,54 @@ async fn navigation(
     };
     match tokio::task::spawn_blocking(move || application.installer.navigation(&access)).await {
         Ok(Ok(links)) => Json(serde_json::json!({ "links": links })).into_response(),
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct JobStatusQuery {
+    kind: Option<String>,
+    state: Option<String>,
+    limit: Option<i64>,
+}
+
+/// The signed-in account's own job runs and the job kinds this server can run. Read-only.
+/// Row security limits the runs to the caller; no admin sees another account's.
+async fn job_status(
+    State(api): State<Arc<Api>>,
+    Extension(access): Extension<AccessContext>,
+    Query(query): Query<JobStatusQuery>,
+) -> Response {
+    use moss_module_host::job_status::{module_map, DEFAULT_LIMIT};
+    let Some(application) = host(&api.slot) else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let answer = tokio::task::spawn_blocking(move || {
+        let kinds = application.installer.job_kinds(&access)?;
+        let runs = application.jobs.runs(
+            &access,
+            &module_map(&kinds),
+            query.kind.as_deref(),
+            query.state.as_deref(),
+            query.limit.unwrap_or(DEFAULT_LIMIT),
+        )?;
+        let mut names: Vec<String> = kinds.iter().map(|(id, name)| format!("{id}:{name}")).collect();
+        names.extend(
+            moss_integrations_host::manifest::queue_specs()
+                .into_iter()
+                .map(|spec| format!("host:{}", spec.name)),
+        );
+        names.extend(
+            moss_host_jobs::queue_specs()
+                .into_iter()
+                .map(|spec| format!("host:{}", spec.name)),
+        );
+        names.sort();
+        anyhow::Ok(serde_json::json!({ "kinds": names, "runs": runs }))
+    })
+    .await;
+    match answer {
+        Ok(Ok(body)) => ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response(),
         _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -1106,4 +1214,93 @@ mod tests {
         );
         assert_eq!(alias("/api/news/overview"), "/api/news/overview");
     }
+
+    /// Every place the app builds a connector cipher must read the carried key id and retired
+    /// keys. Building the connected-accounts host needs a live database, so this checks that
+    /// each production call site still goes through the keyring lookup.
+    #[test]
+    fn every_connector_cipher_is_built_from_the_keyring() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for (file, needle) in [
+            ("modules.rs", ".with_keyring(&connector_keyring_env("),
+            ("modules.rs", "SecretCipher::connectors(&connector_keyring_env("),
+            ("module_bootstrap.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+            ("module_embedding.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+        ] {
+            let source = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(source.contains(needle), "{file} no longer builds its connector cipher from the keyring");
+        }
+    }
+
+    /// Run only by the connector proof. It holds a connector credential sealed by the old app's
+    /// own code before a key rotation, and the old app's credential bundle after it. The keys
+    /// come through the real import step, the real credential reader and the same key lookup
+    /// the server uses for connector credentials.
+    #[test]
+    #[ignore]
+    fn phase8_connector_credential_sealed_before_a_rotation_opens() {
+        let fixture: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_CONNECTOR_FIXTURE").unwrap()).unwrap()).unwrap();
+        let bundle = if std::env::var("PHASE8_CONNECTOR_CONTROL").is_ok() { "bundleWithoutRetired" } else { "bundle" };
+        let mut payload = moss_backup::import::native_credentials(&fixture[bundle]).unwrap();
+        payload["app_url"] = serde_json::json!("unused");
+        let secrets = moss_network::config::module_secrets_from_plain(&serde_json::to_vec(&payload).unwrap()).unwrap();
+        let key = secrets.connector_key.clone();
+        set_module_secrets(ModuleSecrets {
+            connector_key: secrets.connector_key,
+            ai_key: secrets.ai_key,
+            ai_key_id: secrets.ai_key_id,
+            ai_keys_retired: secrets.ai_keys_retired,
+            connector_key_id: secrets.connector_key_id,
+            connector_keys_retired: secrets.connector_keys_retired,
+            producer_url: secrets.producer_url,
+            migrations_url: secrets.migrations_url,
+            worker_url: secrets.worker_url,
+            embeddings_api_key: secrets.embeddings_api_key,
+        });
+        // The cipher the connected-accounts host builds from these variables.
+        let cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&key)).unwrap();
+        let opened = cipher
+            .parse_envelope(&fixture["sealed"])
+            .and_then(|envelope| cipher.decrypt_json(&envelope));
+        let ok = opened.as_ref().is_ok_and(|o| o.value.get("refreshToken").and_then(|v| v.as_str()) == Some("sentinel-refresh-token"));
+        println!("PHASE8 connector opened={ok}");
+        assert!(ok, "the connector credential did not open");
+    }
+}
+
+/// Model access for background jobs, built from the same settings the module host reads.
+/// Absent when the install has no AI key, so the model jobs fail without calling anything.
+pub fn job_model(
+    database: Database,
+    settings: &Settings,
+) -> Result<Option<Arc<dyn moss_host_jobs::model_jobs::ModelPort>>> {
+    let Some(key) = &settings.ai_key else {
+        return Ok(None);
+    };
+    let fallback = match &settings.embeddings {
+        Some(e) => Some(FixedEmbeddings::new(
+            e.url
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid embeddings url"))?,
+            e.model.clone(),
+            e.api_key.clone(),
+        )),
+        None => None,
+    };
+    let embeddings = SettingsEmbeddings {
+        settings: Arc::new(EmbeddingConfig::new(
+            database.clone(),
+            &settings.connector_key,
+            &settings.data,
+            fallback.is_some(),
+        )?),
+        fallback,
+    };
+    crate::module_ai::job_model(
+        database,
+        SecretCipher::ai(&ai_keyring_env(key)).map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
+        embeddings,
+    )
+    .map(Some)
 }

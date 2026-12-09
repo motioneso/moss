@@ -3,7 +3,7 @@
   "id": "briefings",
   "name": "Briefings",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "Keeps each person's briefing definitions and past runs, private to the owner. A definition can be shared. Saving a definition sets or removes its scheduled run in the person's time zone, and the list moves run times after a time zone change. A manual or scheduled run saves a dated briefing and, for a scheduled run, tells the person once. A run now reads the person's own open tasks, finished tasks, calendar and mail summaries through those modules, and shows a visible gap for any source that is missing, empty, cut short or not signed in. Chat of the day, commitments, saved priorities and outside contributions have no source yet and show as gaps. A morning run writes its text through the configured model, with calendar and mail signals, suggested-task rows and an email catch-up beside it, and keeps a plain digest when the model is unavailable. Evening and weekly runs are written through the model too. Chat can re-run the person's own briefing after approval and check how a run is going. The package serves the briefing settings and the briefing reader screens.",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
@@ -151,7 +151,8 @@
     "collectBriefingsExportSection": "1.0.0",
     "prepareBriefingAction": "1.0.0",
     "verifyBriefingFeedbackTarget": "1.0.0",
-    "prepareBriefingChatAction": "1.0.0"
+    "prepareBriefingChatAction": "1.0.0",
+    "getBriefingRunReference": "1.0.0"
   },
   "tools": {
     "briefings.rerun": {
@@ -380,7 +381,7 @@
     },
     {
       "id": "briefings.day-plan",
-      "description": "A succeeded run that found calendar signals asks Calendar to reserve blocks on the person's own day plan, only when the person's Use for planning switch on Calendar is on. A calendar the person left out of briefings with the Include in briefings switch is not read at all. Briefings reads the saved day plan for context and shows overnight changes for review. Calendar owns the plan, the blocks and the revision check. The run keeps only ids and a batch key. Applying the blocks to the connected calendar is not part of this package yet."
+      "description": "A morning run follows the person's saved Calendar prep task and time block choices. When Calendar is installed but cannot read them, the run fails and is tried again. A signal set to automatic gets its task made and its time block window attached, and a repeated run never doubles the task. A succeeded run that found calendar signals asks Calendar to reserve blocks on the person's own day plan, only when the person's Use for planning switch on Calendar is on. A calendar the person left out of briefings with the Include in briefings switch is not read at all. Briefings reads the saved day plan for context and shows overnight changes for review. Calendar owns the plan, the blocks and the revision check. The run keeps only ids and a batch key. Applying the blocks to the connected calendar is not part of this package yet."
     },
     {
       "id": "briefings.source-signals",
@@ -402,12 +403,15 @@
     }
   ],
   "optionalRequires": {
-    "calendar": ">=0.29.0, <1.0.0",
+    "calendar": ">=0.35.1, <1.0.0",
     "connectors": ">=0.5.0, <1.0.0",
     "email": ">=0.5.0, <1.0.0",
-    "tasks": ">=0.1.5, <1.0.0",
+    "tasks": ">=0.1.10, <1.0.0",
     "news": ">=0.1.0, <1.0.0",
     "sports": ">=0.1.0, <1.0.0",
     "weather": ">=0.1.0, <1.0.0"
+  },
+  "jobRetentions": {
+    "briefings-run": 60
   }
 }

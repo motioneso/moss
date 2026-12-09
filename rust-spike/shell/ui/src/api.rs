@@ -1,7 +1,7 @@
 //! Calls to the Moss server. Same origin in the browser and in the desktop window.
 
 use gloo_net::http::Request;
-use moss_shell_contract::{ChatThread, SendMessage, ShellView, TodayView};
+use moss_shell_contract::{ChatThread, ChatThreadSummary, SendMessage, ShellView, TodayView};
 use serde::de::DeserializeOwned;
 
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
@@ -112,6 +112,32 @@ pub async fn chat_thread() -> Result<ChatThread, String> {
     get("/api/chat/thread").await
 }
 
+/// The owner's saved conversations, Main first.
+pub async fn chat_threads() -> Result<Vec<ChatThreadSummary>, String> {
+    get("/api/chat/threads").await
+}
+
+async fn post_thread(path: &str) -> Result<ChatThread, String> {
+    let response = Request::post(path).send().await.map_err(|e| e.to_string())?;
+    if response.status() == 409 {
+        return Err("busy".into());
+    }
+    if !response.ok() {
+        return Err(format!("{path} answered {}", response.status()));
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// Starts a side chat and returns it as the shown conversation.
+pub async fn new_side_chat() -> Result<ChatThread, String> {
+    post_thread("/api/chat/threads").await
+}
+
+/// Shows one saved conversation.
+pub async fn select_thread(id: &str) -> Result<ChatThread, String> {
+    post_thread(&format!("/api/chat/threads/{id}/select")).await
+}
+
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
 pub async fn send_message(text: String) -> Result<ChatThread, String> {
     let response = Request::post("/api/chat/messages")
@@ -125,6 +151,14 @@ pub async fn send_message(text: String) -> Result<ChatThread, String> {
         .map_err(|e| e.to_string())?;
     if response.status() == 409 {
         return Err("busy".into());
+    }
+    if response.status() == 503 {
+        if let Ok(body) = response.json::<serde_json::Value>().await {
+            if let Some(why) = body["error"].as_str() {
+                return Err(format!("refused:{why}"));
+            }
+        }
+        return Err("send answered 503".into());
     }
     if !response.ok() {
         return Err(format!("send answered {}", response.status()));
