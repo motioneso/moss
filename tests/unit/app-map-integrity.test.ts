@@ -239,7 +239,7 @@ describe("app-map integrity and truthfulness", () => {
       "utf8"
     );
     expect(catalogScreen).toContain(
-      'Some(Err(_)) => view!{<EmptyState title="Modules could not be read."'
+      'Some(Err(message)) => view!{<EmptyState title="Modules could not be read." description=message'
     );
     expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Retry"/);
     expect(CORE_APP_ERRORS).toContainEqual(
