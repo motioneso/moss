@@ -1,7 +1,7 @@
 //! Calls to the Moss server. Same origin in the browser and in the desktop window.
 
 use gloo_net::http::Request;
-use moss_shell_contract::{ChatThread, ChatThreadSummary, SendMessage, ShellView, TodayView};
+use moss_shell_contract::{ChatThread, ChatThreadSummary, SendMessage, ShellView};
 use serde::de::DeserializeOwned;
 
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
@@ -64,8 +64,22 @@ pub async fn module_navigation() -> Vec<ModuleNav> {
     vec![]
 }
 
-pub async fn today() -> Result<TodayView, String> {
-    get("/api/today").await
+/// GET a JSON route that belongs to an optional package. A 404 means the package is not
+/// installed and gives `Ok(None)`. Any other failure is an error.
+pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, String> {
+    let response = Request::get(path).send().await.map_err(|e| e.to_string())?;
+    if response.status() == 404 {
+        return Ok(None);
+    }
+    if !response.ok() {
+        if response.status() == 401 {
+            if let Some(window) = web_sys::window() {
+                let _ = window.location().set_href("/sign-in");
+            }
+        }
+        return Err(format!("{path} answered {}", response.status()));
+    }
+    response.json().await.map(Some).map_err(|e| e.to_string())
 }
 
 /// One forecast day from the Weather package.

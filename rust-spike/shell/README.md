@@ -59,7 +59,7 @@ HTTPS origins and certificates, bind the intended interface, and enable sharing 
 
 ## Data
 
-Today still reads explicitly labelled sample data. With `--runner <runner-state-folder>`, chat
+Today's hero reads the signed-in person's own tasks, calendar events and briefings through the module routes, and its Wellness quick actions come from the Wellness package's Today screen. With `--runner <runner-state-folder>`, chat
 uses the Phase 3 runner for the signed-in account; otherwise it shows sample replies. The shell
 name comes from the signed-in person's database record. Every route and app file is wrapped by
 `moss-network`, and each actor gets separate shell/chat state.

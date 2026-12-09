@@ -20,7 +20,7 @@ use moss_network::{
 };
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ChatError, ChatThread, DecideApproval, SendMessage, ShellData, ShellView, TodayView,
+    ChatError, ChatThread, DecideApproval, SendMessage, ShellData, ShellView,
 };
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
@@ -147,6 +147,10 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 shell.account.display_name = row.get(0);
                 shell.account.is_admin = row.get(1);
                 shell.account.owner_id = access.actor_user_id().to_string();
+                // The account, name and admin flag are real here. The sample label and the
+                // made-up unread count belong to the stub only.
+                shell.sample_data = false;
+                shell.chat_unread = 0;
                 if d.can_install_modules {
                     shell.nav.push(moss_shell_contract::NavSection {
                         label: Some("Settings".into()),
@@ -180,10 +184,6 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 }
                 Ok::<_, safety_core::error::ApiError>(Json::<ShellView>(shell))
             }),
-        )
-        .route(
-            "/api/today",
-            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<TodayView>(d.for_actor(&access).today()) }),
         )
         .route("/api/companion/protocol", post(companion::protocol))
         .route("/api/companion/pair", post(companion::pair))

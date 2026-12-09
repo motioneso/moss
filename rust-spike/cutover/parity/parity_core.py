@@ -321,9 +321,9 @@ def run_signin(client, row, acct):
     if s != 200:
         return row.set(FAIL, f'sign-up returned HTTP {s}')
     client.call('POST', '/api/auth/sign-out', {})
-    after, _ = client.call('GET', '/api/today')
+    after, _ = client.call('GET', '/api/shell')
     if after == 200:
-        return row.set(FAIL, 'a signed-out session could still read Today')
+        return row.set(FAIL, 'a signed-out session could still read the app')
     bad, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password'] + 'x'})
     if bad not in (400, 401, 403):
         return row.set(FAIL, f'a wrong password got HTTP {bad}, not a refusal')
@@ -434,19 +434,45 @@ def run_setup_writes(client, rows, setup):
             by[rid].set(FAIL, f'check crashed: {e}')
 
 
-def run_today(client, row):
-    """Sample Today carries a made-up greeting. Real Today must show a task planted here."""
+SAMPLE_TODAY_TEXT = ('A LIGHT', 'Plan the garden beds', 'Call with the plumber', 'Grocery run for the week',
+                     'Good afternoon, Sam', 'Good morning, Sam', 'Good evening, Sam')
+
+
+def judge_today(row, obs, marker=None):
+    """Turns what the browser saw on the real Today screen into a verdict. Every leg must hold."""
+    if not isinstance(obs, dict) or not obs.get('before') or not obs.get('after'):
+        return row.set(FAIL, 'the browser run did not return what the screen showed')
+    if marker is not None and obs.get('marker') != marker:
+        return row.set(FAIL, 'the browser results belong to a different run')
+    text = obs['before'].get('text', '') + ' ' + obs['after'].get('text', '')
+    seen = [t for t in SAMPLE_TODAY_TEXT if t in text]
+    if seen:
+        return row.set(FAIL, f'Today still shows sample content: {seen[0]}')
+    if (obs['before'].get('headline'), obs['before'].get('lede')) == (obs['after'].get('headline'), obs['after'].get('lede')):
+        return row.set(FAIL, 'Today did not change after a task due today was added, so it is not reading real data')
+    if obs['after'].get('quietLine'):
+        return row.set(FAIL, 'Today still says nothing is pressing after a task due today was added')
+    if not obs.get('rail'):
+        return row.set(FAIL, 'Wellness is installed but the quick actions did not show on Today')
+    if not obs.get('doseSaved'):
+        return row.set(FAIL, 'logging a dose from Today saved nothing: the dose did not read back as taken')
+    if not obs.get('checkinSaved'):
+        return row.set(FAIL, 'saving a check-in from Today saved nothing: the check-in did not read back')
+    return row.set(PASS)
+
+
+def run_today(client, row, browser=None):
+    """Drives the real Today screen in a browser on a fresh owner. `browser(marker)` returns what it saw."""
+    if browser is None:
+        return row.set(INCOMPLETE, 'Today is checked in a browser and none was available on this machine')
     marker = 'parity-' + secrets.token_hex(4)
-    made, _ = client.call('POST', '/api/m/tasks/tasks', {'title': marker})
-    if made not in (200, 201):
-        return row.set(FAIL, f'creating the task returned HTTP {made}')
-    s, body = client.call('GET', '/api/today')
-    text = json.dumps(body)
-    if s != 200:
-        return row.set(FAIL, f'Today returned HTTP {s}')
-    if marker in text:
-        return row.set(PASS)
-    return row.set(FAIL, 'Today did not show a task just created, so it is not reading real data')
+    try:
+        obs = browser(marker)
+    except Exception as e:
+        return row.set(FAIL, f'the browser run crashed: {e}')
+    if obs is None:
+        return row.set(INCOMPLETE, 'Today is checked in a browser and this machine has no browser tooling')
+    return judge_today(row, obs, marker)
 
 
 JOB_STATUS = '/api/jobs/status'
@@ -544,7 +570,7 @@ def check_server_kinds(client, rows):
     return kinds
 
 
-def run_all(origin, ca_file, acct, rows=None, installed=None, setup=None):
+def run_all(origin, ca_file, acct, rows=None, installed=None, setup=None, browser=None):
     rows = rows or build_checklist()
     by = {r.id: r for r in rows}
     c = Client(origin, ca_file)
@@ -575,7 +601,7 @@ def run_all(origin, ca_file, acct, rows=None, installed=None, setup=None):
     if setup:
         run_setup_writes(c, rows, setup)
     try:
-        run_today(c, by['today-real'])
+        run_today(c, by['today-real'], browser)
     except Exception as e:
         by['today-real'].set(FAIL, f'check crashed: {e}')
     try:

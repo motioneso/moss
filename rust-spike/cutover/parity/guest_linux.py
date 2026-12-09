@@ -157,6 +157,28 @@ def chat_turn(args, acct):
     return turn
 
 
+def today_browser(origin, acct):
+    """Returns a callable that drives Today in a browser, or None when node is not on this machine."""
+    import shutil
+    home = Path.home()
+    script = Path(__file__).resolve().parent / 'today-browser.mjs'
+    if not (shutil.which('node') and script.is_file()):
+        return None
+
+    def drive(marker):
+        out = home / 'today-browser.json'
+        out.unlink(missing_ok=True)
+        env = dict(os.environ, NODE_PATH=str(home / 'node_modules'))
+        if (home / 'shots').is_dir():
+            env['SHOTS_DIR'] = str(home / 'shots')
+        account = home / '.moss-parity-account'
+        r = subprocess.run(['node', str(script), origin, str(account), str(out), marker], env=env, text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=home, timeout=900)
+        print(r.stdout[-1500:], flush=True)
+        return json.loads(out.read_text()) if out.is_file() else None
+    return drive
+
+
 def run(args):
     origin = json.loads((FOLDER / 'running.json').read_text())['origin']
     ca = FOLDER / 'tls/certificate.pem'
@@ -169,7 +191,7 @@ def run(args):
         saved.chmod(0o600)
     # The running server's own job kinds come from the status route inside run_all.
     rows = core.build_checklist()
-    core.run_all(origin, ca, acct, rows)
+    core.run_all(origin, ca, acct, rows, browser=today_browser(origin, acct))
     client = core.Client(origin, ca)
     client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     core.run_chat(client, {r.id: r for r in rows}['chat-tools'], chat_turn(args, acct))

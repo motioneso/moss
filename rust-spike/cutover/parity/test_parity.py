@@ -177,7 +177,7 @@ class FakeClient:
         self.today = today
 
     def call(self, method, path, body=None, timeout=60):
-        if path == '/api/today':
+        if path == '/api/shell':
             return 200, self.today(body)
         return 201, {}
 
@@ -190,30 +190,79 @@ class Chat(unittest.TestCase):
 
 
 class Today(unittest.TestCase):
-    def test_negative_control_sample_today_fails(self):
+    GOOD = {'before': {'headline': 'ALL CLEAR TODAY', 'lede': 'Nothing', 'text': 'ALL CLEAR TODAY', 'quietLine': True},
+            'after': {'headline': '1 THING', 'lede': 'One priority', 'text': '1 THING', 'quietLine': False},
+            'rail': True, 'doseSaved': True, 'checkinSaved': True}
+
+    def verdict(self, **change):
+        obs = {k: (dict(v) if isinstance(v, dict) else v) for k, v in self.GOOD.items()}
+        for k, v in change.items():
+            if isinstance(v, dict):
+                obs[k].update(v)
+            else:
+                obs[k] = v
         row = core.Row('today-real', 'today', 't')
-        core.run_today(FakeClient(lambda b: {'greeting': 'Good afternoon, Sam'}), row)
+        core.judge_today(row, obs)
+        return row.status
+
+    def test_real_today_with_working_wellness_passes(self):
+        self.assertEqual(self.verdict(), 'pass')
+
+    def test_negative_control_sample_text_fails(self):
+        self.assertEqual(self.verdict(after={'text': 'A LIGHT DAY'}), 'fail')
+        self.assertEqual(self.verdict(before={'text': 'Plan the garden beds'}), 'fail')
+
+    def test_negative_control_screen_that_ignores_new_data_fails(self):
+        self.assertEqual(self.verdict(after={'headline': 'ALL CLEAR TODAY', 'lede': 'Nothing'}), 'fail')
+
+    def test_negative_control_quiet_line_still_showing_fails(self):
+        self.assertEqual(self.verdict(after={'quietLine': True}), 'fail')
+
+    def test_negative_control_missing_rail_fails(self):
+        self.assertEqual(self.verdict(rail=False), 'fail')
+
+    def test_negative_control_button_that_saves_no_dose_fails(self):
+        self.assertEqual(self.verdict(doseSaved=False), 'fail')
+
+    def test_negative_control_button_that_saves_no_checkin_fails(self):
+        self.assertEqual(self.verdict(checkinSaved=False), 'fail')
+
+    def test_no_browser_run_is_incomplete_not_pass(self):
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row)
+        self.assertEqual(row.status, 'incomplete')
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row, lambda marker: None)
+        self.assertEqual(row.status, 'incomplete')
+
+    def test_negative_control_results_from_another_run_fail(self):
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row, lambda marker: dict(self.GOOD, marker='old-run'))
         self.assertEqual(row.status, 'fail')
 
-    def test_today_that_shows_the_planted_task_passes(self):
+    def test_results_from_this_run_pass(self):
         row = core.Row('today-real', 'today', 't')
-        seen = {}
-
-        class C(FakeClient):
-            def call(self, method, path, body=None, timeout=60):
-                if method == 'POST':
-                    seen['t'] = body['title']
-                    return 201, {}
-                return 200, {'tasks': [seen['t']]}
-        core.run_today(C(None), row)
+        core.run_today(FakeClient(None), row, lambda marker: dict(self.GOOD, marker=marker))
         self.assertEqual(row.status, 'pass')
+
+    def test_browser_crash_fails(self):
+        def boom(marker):
+            raise RuntimeError('x')
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row, boom)
+        self.assertEqual(row.status, 'fail')
+
+    def test_missing_observations_fail(self):
+        row = core.Row('today-real', 'today', 't')
+        core.run_today(FakeClient(None), row, lambda marker: {'errors': ['x']})
+        self.assertEqual(row.status, 'fail')
 
 
 class Signin(unittest.TestCase):
     def client(self, wrong, signed_out_today=401):
         class C:
             def call(_, method, path, body=None, timeout=60):
-                if path == '/api/today':
+                if path == '/api/shell':
                     return signed_out_today, {}
                 if path.endswith('sign-in/email') and body['password'].endswith('x'):
                     return wrong, {}
@@ -236,14 +285,6 @@ class Signin(unittest.TestCase):
 
     def test_negative_control_session_survives_sign_out_fails(self):
         self.assertEqual(self.run_row(wrong=401, signed_out_today=200), 'fail')
-
-    def test_negative_control_broken_task_create_fails_today(self):
-        class C(FakeClient):
-            def call(self, method, path, body=None, timeout=60):
-                return (500, {}) if method == 'POST' else (200, {})
-        row = core.Row('today-real', 'today', 't')
-        core.run_today(C(None), row)
-        self.assertEqual(row.status, 'fail')
 
 
 class RestoreAndSharing(unittest.TestCase):

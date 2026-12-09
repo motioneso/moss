@@ -20,6 +20,7 @@ mod module_update;
 mod modules_page;
 mod scratchpad;
 mod today;
+mod today_data;
 mod weather;
 
 use wasm_bindgen::JsCast;

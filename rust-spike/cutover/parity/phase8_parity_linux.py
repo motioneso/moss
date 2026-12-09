@@ -29,7 +29,7 @@ def ssh(host, cmd, check=True, **kw):
 
 def push(host, package, fixture):
     ssh(host, 'mkdir -p ~/p/rust-spike/cutover/parity ~/p/rust-spike/backup/data')
-    files = [(f, f'~/p/rust-spike/cutover/parity/') for f in [*HERE.glob('*.py'), *HERE.glob('*.json')]]
+    files = [(f, f'~/p/rust-spike/cutover/parity/') for f in [*HERE.glob('*.py'), *HERE.glob('*.json'), *HERE.glob('*.mjs')]]
     files.append((ROOT / 'rust-spike/backup/data/phase8-classification.json', '~/p/rust-spike/backup/data/'))
     for m in sorted((ROOT / 'modules').glob('*/moss.module.json')):
         ssh(host, f'mkdir -p ~/p/modules/{m.parent.name}')
