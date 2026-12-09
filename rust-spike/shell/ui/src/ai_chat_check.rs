@@ -86,7 +86,7 @@ pub fn ChatCheck(
             }
         });
     });
-    view! {<section class="jds-brief"><h2>"Check chat"</h2><div class="catalog-actions">
+    view! {<section class="jds-brief"><div class="jds-brief__head"><h2 class="jds-brief__title">"Check chat"</h2></div><div class="catalog-actions">
         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||pending.get() ||!ready.get()) on_click=send>"Send a test message"</Button>
         <Show when=move ||pending.get()><p role="status">"Waiting for a reply…"</p></Show>
         {move ||result.get().map(|v|match v {Ok(text)=>view!{<p role="status">{text}</p>}.into_any(),Err(text)=>view!{<p role="alert">{text}</p>}.into_any()})}

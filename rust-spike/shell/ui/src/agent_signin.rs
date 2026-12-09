@@ -200,7 +200,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
         });
     });
     view! {
-        <section class="jds-brief"><h2>"Sign in with a subscription"</h2>
+        <section class="jds-brief"><div class="jds-brief__head"><h2 class="jds-brief__title">"Sign in with a subscription"</h2></div>
             <Show when=move ||agents.get().is_none()><p role="status">"Looking for AI agents…"</p></Show>
             <Show when=move ||agents.get().is_some_and(|v|v.is_empty())><p>"No AI agents on this server yet"</p></Show>
             {move ||agents.get().map(|rows|rows.into_iter().map(|agent|{

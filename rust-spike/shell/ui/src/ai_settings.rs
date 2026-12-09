@@ -1,7 +1,7 @@
 //! P1 AI connection and model settings.
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonType, ButtonVariant, Field, FormLabel};
+use moss_module_ui::{Button, ButtonType, ButtonVariant, Field, FormLabel, Masthead};
 use serde::Deserialize;
 use serde_json::{json, Value};
 #[derive(Clone, Deserialize)]
@@ -172,13 +172,13 @@ pub fn AiSettings() -> impl IntoView {
     });
     view! {
         <div class="catalog-page ai-settings">
-            <header class="catalog-head"><div><p class="jds-eyebrow">{if setup {"Step 2 of 3 / AI"}else{"Settings / AI"}}</p><h1>"Connect your AI"</h1></div></header>
+            <Masthead title="Connect your AI" compact=true eyebrow=if setup {"Step 2 of 3 / AI"}else{"Settings / AI"}/>
             <p role="status" aria-live="polite">{move ||status.get()}</p>
             {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button>})}
             <div class="ai-settings-grid">
                 <div>
                     <crate::agent_signin::AgentConnections on_connected=reload/>
-                    <section class="jds-brief"><h2>"Use an API key"</h2>
+                    <section class="jds-brief"><div class="jds-brief__head"><h2 class="jds-brief__title">"Use an API key"</h2></div>
                         {move ||settings.get().map(|v|view!{
                             <For each=move ||{v.providers.iter().filter(|p|p.auth_method=="api_key").cloned().collect::<Vec<_>>()} key=|p|p.id.clone() let:p><div class="catalog-row"><strong>{p.name}</strong></div></For>
                         })}
@@ -194,7 +194,7 @@ pub fn AiSettings() -> impl IntoView {
                         <Show when=move ||settings.get().is_some_and(|s|!s.can_add_provider)><p>"Ask an administrator to add a provider."</p></Show>
                     </section>
                 </div>
-                <div><section class="jds-brief"><h2>"Chat model"</h2>
+                <div><section class="jds-brief"><div class="jds-brief__head"><h2 class="jds-brief__title">"Chat model"</h2></div>
                     <Show when=move ||settings.get().is_some_and(|s|!s.override_enabled && !s.can_add_provider)><p>"Personal model choices are turned off by an administrator."</p></Show>
                     <div class="ai-settings-form">
                         <Field><FormLabel control_id="ai-model">"Model"</FormLabel><select id="ai-model" class="jds-select" disabled=move ||pending.get() prop:value=move ||selected.get() on:change=move |e|selected.set(event_target_value(&e))>
