@@ -3,14 +3,14 @@
 An isolated copy of the Docker install, built from prod's stopped data, for the phase 8 rehearsal.
 Prod is only read. Nothing here starts, stops, updates or writes prod's containers, volumes or files.
 
-| File                      | Job                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| `capture.py`              | Read-only capture of prod into a private scratch folder, plus the reference inventory |
-| `phase8_rehearsal_copy.py`| Builds the copy in an isolated VM and proves it against the reference                 |
-| `inventory.py`            | One collector for both sides, and the comparison                                      |
-| `guest_probe.py`          | The outbound probe, run inside a VM                                                   |
-| `vm.py`                   | qemu helpers (`restrict=on` gives the isolated network)                               |
-| `test_inventory.py`       | Comparison tests, one planted difference per check                                    |
+| File                       | Job                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `capture.py`               | Read-only capture of prod into a private scratch folder, plus the reference inventory |
+| `phase8_rehearsal_copy.py` | Builds the copy in an isolated VM and proves it against the reference                 |
+| `inventory.py`             | One collector for both sides, and the comparison                                      |
+| `guest_probe.py`           | The outbound probe, run inside a VM                                                   |
+| `vm.py`                    | qemu helpers (`restrict=on` gives the isolated network)                               |
+| `test_inventory.py`        | Comparison tests, one planted difference per check                                    |
 
 ## Capture
 

@@ -64,26 +64,26 @@ try {
   assert.equal(await trace(), "", "wrong words write no staging data");
   await shot("wrong-words");
   if (config.damaged) {
-  await restore(config.damaged, config.words);
-  await page.getByRole("alert").waitFor();
-  assert.equal(
-    (await trace()).includes("staging-created"),
-    false,
-    "damaged archive is checked before any staging write"
-  );
-  await page.locator('[role="alert"][data-code="app_backup_damaged"]').waitFor();
-  await empty("damaged archive");
-  await shot("damaged-archive");
+    await restore(config.damaged, config.words);
+    await page.getByRole("alert").waitFor();
+    assert.equal(
+      (await trace()).includes("staging-created"),
+      false,
+      "damaged archive is checked before any staging write"
+    );
+    await page.locator('[role="alert"][data-code="app_backup_damaged"]').waitFor();
+    await empty("damaged archive");
+    await shot("damaged-archive");
   }
   if (config.partial) {
-  await restore(config.partial, config.words);
-  await page.locator('[role="alert"][data-code="app_restore_failed"]').waitFor();
-  assert.equal(
-    (await trace()).includes("data-checked"),
-    true,
-    "cleanup case fails after real data restoration"
-  );
-  await empty("failed preparation");
+    await restore(config.partial, config.words);
+    await page.locator('[role="alert"][data-code="app_restore_failed"]').waitFor();
+    assert.equal(
+      (await trace()).includes("data-checked"),
+      true,
+      "cleanup case fails after real data restoration"
+    );
+    await empty("failed preparation");
   }
   await restore(config.archive, config.words);
   await page.getByRole("heading", { name: "Your Moss is ready", exact: true }).waitFor();

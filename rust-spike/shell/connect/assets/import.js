@@ -202,7 +202,8 @@ function rollbackList(branch) {
         ["Changed", kinds.changed],
         ["Removed", kinds.removed]
       ]) {
-        if (ids && ids.length) part.append(el("p", {}, `${table} ${label.toLowerCase()}: ${ids.join(", ")}`));
+        if (ids && ids.length)
+          part.append(el("p", {}, `${table} ${label.toLowerCase()}: ${ids.join(", ")}`));
       }
     }
     box.append(part);
@@ -263,7 +264,11 @@ function importDoneScreen(s) {
     heading("This Moss is active"),
     muted("Your Docker Moss has moved. Sign in with your existing Moss account."),
     ...(s.sharingReminder
-      ? [muted("Phones and other computers can reach Moss again once you turn on Sharing in Moss settings.")]
+      ? [
+          muted(
+            "Phones and other computers can reach Moss again once you turn on Sharing in Moss settings."
+          )
+        ]
       : []),
     el(
       "div",

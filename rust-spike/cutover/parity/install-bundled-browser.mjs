@@ -11,10 +11,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 const [origin, accountFile, outFile, mode, ...modules] = process.argv.slice(2);
 const account = JSON.parse(readFileSync(accountFile, "utf8"));
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
+const context = await browser.newContext({
+  ignoreHTTPSErrors: true,
+  viewport: { width: 1440, height: 1000 }
+});
 const login = await context.request.post(`${origin}/api/auth/sign-in/email`, {
   headers: { origin },
-  data: { email: account.email, password: account.password },
+  data: { email: account.email, password: account.password }
 });
 if (login.status() !== 200) throw new Error(`sign-in returned ${login.status()}`);
 
@@ -34,12 +37,14 @@ for (const id of modules) {
       await page.close();
       const review = await context.request.post(`${origin}/api/modules/review`, {
         headers: { origin },
-        data: { source: process.env.BUNDLE_SOURCE ?? "moss", module: id },
+        data: { source: process.env.BUNDLE_SOURCE ?? "moss", module: id }
       });
       r.reviewStatus = review.status();
       r.reviewBody = (await review.text()).slice(0, 300);
       r.ok = !offer && r.rowsOnScreen === 0 && r.reviewStatus >= 400;
-      r.reason = r.ok ? "" : `offered=${Boolean(offer)} rows=${r.rowsOnScreen} review=${r.reviewStatus}`;
+      r.reason = r.ok
+        ? ""
+        : `offered=${Boolean(offer)} rows=${r.rowsOnScreen} review=${r.reviewStatus}`;
     } else {
       if (!offer) throw new Error("the catalog does not offer it");
       r.sourceName = offer.sourceName;
@@ -63,7 +68,9 @@ for (const id of modules) {
     }
   } catch (e) {
     r.ok = false;
-    r.reason = String(e.message ?? e).split("\n")[0].slice(0, 300);
+    r.reason = String(e.message ?? e)
+      .split("\n")[0]
+      .slice(0, 300);
   }
   results.push(r);
 }
