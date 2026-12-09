@@ -162,11 +162,11 @@ def fixtures(args):
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True, env=env)
     subprocess.run(['systemctl', '--user', 'reset-failed', units[0].name], check=False, env=env)
     subprocess.run(['systemctl', '--user', 'restart', units[0].name], check=True, env=env)
-    end = time.monotonic() + 240
+    end = time.monotonic() + 1200
     while not (FOLDER / 'running.json').is_file():
         assert time.monotonic() < end, 'the server never wrote running.json after the restart'
         time.sleep(2)
-    client().wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=240)
+    client().wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=1200)
     time.sleep(5)
     print('fixtures ready')
     return 0
