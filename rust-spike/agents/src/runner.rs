@@ -174,8 +174,12 @@ impl Runner {
         let link = dir.join(format!("{:08x}", hash & 0xffff_ffff));
         #[cfg(unix)]
         {
-            let _ = std::fs::remove_file(&link);
-            std::os::unix::fs::symlink(run, &link)?;
+            if std::fs::read_link(&link).ok().as_deref() != Some(run) {
+                let temporary = dir.join(format!(".{:08x}.{}", hash & 0xffff_ffff, std::process::id()));
+                let _ = std::fs::remove_file(&temporary);
+                std::os::unix::fs::symlink(run, &temporary)?;
+                std::fs::rename(&temporary, &link)?;
+            }
         }
         if link.as_os_str().len() + 20 > 100 {
             return Err(std::io::Error::other(
