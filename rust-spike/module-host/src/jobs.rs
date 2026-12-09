@@ -293,6 +293,11 @@ impl Installer {
             .find(|m| module_key(&m.manifest.id) == envelope["moduleId"].as_str().unwrap_or(""))
             .context("The job's module is not active")?;
         let reached = std::cell::Cell::new(false);
+        // The turn's start, in microseconds since the epoch, so a module can tell whether it took
+        // a claim during the turn that failed.
+        let turn_started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_micros() as u64);
         let result = (|| {
             ensure!(
                 envelope["manifestHash"] == manifest_hash(&module.manifest),
@@ -342,7 +347,7 @@ impl Installer {
                         job.actor.request_id().to_string(),
                     ),
                     "job-failed",
-                    &json!({"queue":local,"parameters":params,"error":code}).to_string(),
+                    &json!({"queue":local,"parameters":params,"error":code,"turnStartedMicros":turn_started}).to_string(),
                 );
             }
         }

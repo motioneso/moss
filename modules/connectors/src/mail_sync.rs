@@ -146,9 +146,10 @@ pub fn failed(host: &impl Host, payload: &str) -> std::result::Result<String, St
     let ours = matches!(failure["queue"].as_str(), Some(QUEUE | REFRESH_QUEUE));
     if let (true, Some(account), Some("HostError")) = (ours, account, failure["error"].as_str()) {
         // A refresh job is retried by the queue, so only the claim is freed here.
-        // A first turn can fault before it takes the claim, which would also free a claim another
-        // sync holds. That sync then restarts at its next schedule, and its upserts are idempotent.
-        finish(host, account, "failed", Some("email-error"), 0, 0, false, None);
+        // A later turn of a sync owns the claim its first turn took. A first turn may have faulted
+        // before taking one, so it frees only a claim started since the turn began.
+        let since = (failure["parameters"]["cursor"].as_u64() == Some(0)).then(|| failure["turnStartedMicros"].as_u64()).flatten();
+        finish_claimed(host, account, since);
     }
     Ok("{}".into())
 }
@@ -185,6 +186,20 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
         }
     }
     Ok(json!({"outcome":outcome}).to_string())
+}
+
+/// Records a failed run for a turn that faulted. With `since`, only a claim started at or after
+/// that time (microseconds since the epoch) is freed.
+fn finish_claimed(host: &impl Host, account: &str, since: Option<u64>) {
+    let _ = kv(
+        host,
+        "set",
+        "connectors.imap-sync-finish",
+        json!({
+            "accountId":account,"status":"failed","error":"email-error","claimedSince":since,
+            "counts":{"emailUpserted":0,"emailFailures":0,"truncated":false},
+        }),
+    );
 }
 
 fn finish(host: &impl Host, account: &str, status: &str, error: Option<&str>, upserted: u64, failures: u64, truncated: bool, refresh: Option<&str>) {
@@ -398,12 +413,21 @@ mod tests {
     #[test]
     fn a_turn_that_hit_the_call_limit_frees_the_account() {
         let host = Script::new(&[]);
-        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 0, 0, 0),"error":"HostError"}).to_string();
+        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 50, 0, 0),"error":"HostError"}).to_string();
         failed(&host, &payload).unwrap();
         let finishes = host.named("connectors.imap-sync-finish");
         assert_eq!(finishes.len(), 1);
         assert_eq!(finishes[0]["accountId"], "acct");
         assert_eq!(finishes[0]["status"], "failed");
+        assert!(finishes[0]["claimedSince"].is_null(), "a later turn owns the claim outright");
+    }
+
+    #[test]
+    fn a_first_turn_frees_only_a_claim_started_since_it_began() {
+        let host = Script::new(&[]);
+        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 0, 0, 0),"error":"HostError","turnStartedMicros":1234}).to_string();
+        failed(&host, &payload).unwrap();
+        assert_eq!(host.named("connectors.imap-sync-finish")[0]["claimedSince"], 1234);
     }
 
     #[test]

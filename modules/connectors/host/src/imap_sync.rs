@@ -155,12 +155,16 @@ async fn finish(cx: &DataContext, id: Uuid, p: &Value) -> Result<Value> {
         "emailFailures":p["counts"]["emailFailures"].as_i64().unwrap_or(0),
         "truncated":p["counts"]["truncated"].as_bool().unwrap_or(false),
     });
+    // A turn that faulted passes the time it began, so it cannot free a claim another sync took earlier.
+    let since = p["claimedSince"].as_i64();
     cx.db()
         .execute(
             "UPDATE app.connector_accounts SET last_sync_finished_at = now(), last_sync_status = $2,
                last_sync_error = $3, last_sync_counts = $4
-             WHERE id = $1 AND status <> 'revoked'",
-            &[&id, &status, &error, &counts],
+             WHERE id = $1 AND status <> 'revoked'
+               AND ($5::bigint IS NULL
+                    OR (extract(epoch from last_sync_started_at) * 1000000)::bigint >= $5)",
+            &[&id, &status, &error, &counts, &since],
         )
         .await?;
     Ok(json!({"saved":true}))
