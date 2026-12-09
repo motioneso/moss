@@ -193,12 +193,17 @@ impl Installer {
     /// Compiles every active module, jobs-first, so the first job turn never pays for it.
     /// Jobs for a module become claimable as soon as it and the modules it calls are done.
     pub fn warm_up(&self) -> Result<()> {
-        let outcome = self.compile_all();
-        // Whatever happened, no module stays held back.
-        if let Ok(mut warm) = self.warm.write() {
-            *warm = None;
+        // Whatever happens, even a panic, no module stays held back.
+        struct Release<'a>(&'a RwLock<Option<std::collections::BTreeSet<String>>>);
+        impl Drop for Release<'_> {
+            fn drop(&mut self) {
+                if let Ok(mut warm) = self.0.write() {
+                    *warm = None;
+                }
+            }
         }
-        outcome
+        let _release = Release(&self.warm);
+        self.compile_all()
     }
     /// Until `warm_up` finishes, jobs are claimable only for modules already compiled.
     pub fn hold_jobs_until_warm(&self) {

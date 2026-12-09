@@ -388,23 +388,27 @@ pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
     ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
 }
 
-/// The old app's connector key variables for `key`: its id and every retired key it still
-/// held, so connector credentials sealed before a rotation keep opening.
 /// Key that authenticates the compiled-code cache files. It is derived one way from the
 /// connector key, so the cache folder never holds anything that opens a credential.
-fn compiled_cache_key(settings_key: &str) -> Secret {
+fn compiled_cache_key(settings_key: &str) -> Option<Secret> {
     use sha2::{Digest, Sha256};
     let key = MODULE_SECRETS
         .get()
         .map(|s| s.connector_key.as_str())
         .filter(|_| settings_key.is_empty())
         .unwrap_or(settings_key);
+    // Without a connector key anyone could sign a file, so no cache is kept.
+    if key.is_empty() {
+        return None;
+    }
     let mut hash = Sha256::new();
     hash.update(b"moss compiled code cache v1");
     hash.update(key.as_bytes());
-    Secret::new(format!("{:x}", hash.finalize()))
+    Some(Secret::new(format!("{:x}", hash.finalize())))
 }
 
+/// The old app's connector key variables for `key`: its id and every retired key it still
+/// held, so connector credentials sealed before a rotation keep opening.
 pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
     let secrets = MODULE_SECRETS.get();
     moss_network::config::connector_keyring_env(
@@ -599,7 +603,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             cipher: Arc::new(cipher),
             intelligence,
             version: "0.1.0".parse()?,
-            compiled_cache: Some((settings.data.join("compiled-code"), compiled_cache_key(&settings.connector_key))),
+            compiled_cache: compiled_cache_key(&settings.connector_key).map(|key| (settings.data.join("compiled-code"), key)),
             fuel_ceiling: Some(settings.fuel_ceiling.unwrap_or(DEFAULT_FUEL_CEILING)),
             browser_dir: settings.browser_dir.clone(),
         },
@@ -1153,8 +1157,9 @@ fn module_response(output: &str) -> Response {
 mod tests {
     #[test]
     fn the_compiled_cache_key_is_long_enough_and_follows_the_connector_key() {
-        let a = super::compiled_cache_key("one-connector-key");
-        let b = super::compiled_cache_key("another-connector-key");
+        let a = super::compiled_cache_key("one-connector-key").unwrap();
+        let b = super::compiled_cache_key("another-connector-key").unwrap();
+        assert!(super::compiled_cache_key("").is_none() || super::MODULE_SECRETS.get().is_some());
         assert!(a.expose_secret().len() >= 32);
         assert_ne!(a.expose_secret(), b.expose_secret());
         assert!(!a.expose_secret().contains("one-connector-key"));

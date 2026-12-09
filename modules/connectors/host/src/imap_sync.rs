@@ -32,11 +32,11 @@ const PREVIEW_CHARS: usize = 500;
 
 /// Signing in (connect, TLS and greeting) gives up after this long. The old server relied on
 /// imapflow's defaults (90 s to connect, 300 s idle), but a module call here ends at its 30 s
-/// call limit and a call cut off that way never records its failure, so these stay well under it.
+/// call limit. A call signs in and then lists or fetches, so these two add up to under it.
 pub(crate) const OPEN_LIMIT: Duration = Duration::from_secs(10);
 /// One listing or fetch gives up after this long, retry included. Without a limit a silent
 /// server held a refresh until the operating system dropped the connection, about 15 minutes later.
-pub(crate) const OPERATION_LIMIT: Duration = Duration::from_secs(20);
+pub(crate) const OPERATION_LIMIT: Duration = Duration::from_secs(15);
 
 /// Runs a mail call and treats a call that outlasts `limit` as an unreachable server.
 async fn bounded<T>(
@@ -126,7 +126,7 @@ async fn start(cx: &DataContext, id: Uuid) -> Result<Value> {
                last_sync_trigger = 'schedule'
              WHERE id = $1 AND status <> 'revoked' AND provider_id LIKE 'imap-%'
                AND (last_sync_status IS NOT NULL OR last_sync_started_at IS NULL
-                    OR last_sync_started_at < now() - interval '120 seconds')",
+                    OR last_sync_started_at < now() - interval '840 seconds')",
             &[&id],
         )
         .await?;

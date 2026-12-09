@@ -778,8 +778,9 @@ mod compiled_cache_tests {
         host.warm(b"(component)").unwrap();
         let file = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
         let mut planted = std::fs::read(&file).unwrap();
-        let last = planted.len() - 1;
-        planted[last] ^= 0xff;
+        // The first 32 bytes are the signature. Code that still loads but carries a wrong signature
+        // must be refused.
+        planted[0] ^= 0xff;
         std::fs::write(&file, &planted).unwrap();
         // A new host has an empty memory cache, so it must read the disk file and refuse it.
         let key = safety_core::secret::Secret::new("k".repeat(40));

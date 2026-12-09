@@ -187,9 +187,6 @@ impl Ports for ConnectorsPorts {
             return self.next.invoke(scope, port, request);
         }
         moss_module_host::runtime::authorize(scope.module(), port, request)?;
-        if scope.remaining().is_zero() {
-            safety_core::http::log(serde_json::json!({"event":"connectors_call_failed","resource":request.resource,"error":"Connectors deadline expired"}));
-        }
         ensure!(
             !scope.remaining().is_zero(),
             "Connectors deadline expired"
@@ -245,10 +242,11 @@ impl Ports for ConnectorsPorts {
             .map_err(|_| anyhow::anyhow!("Connectors deadline expired"))?
         });
         if let Err(e) = &outcome {
-            // The resource name and the error text carry no mail content or credentials.
+            // Only the resource name and timing are logged, never the error text.
+            let _ = e;
             safety_core::http::log(serde_json::json!({
                 "event":"connectors_call_failed","resource":request.resource,
-                "elapsedMs":began.elapsed().as_millis() as u64,"error":e.to_string(),
+                "elapsedMs":began.elapsed().as_millis() as u64,
             }));
         }
         outcome

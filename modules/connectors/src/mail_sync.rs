@@ -146,6 +146,8 @@ pub fn failed(host: &impl Host, payload: &str) -> std::result::Result<String, St
     let ours = matches!(failure["queue"].as_str(), Some(QUEUE | REFRESH_QUEUE));
     if let (true, Some(account), Some("HostError")) = (ours, account, failure["error"].as_str()) {
         // A refresh job is retried by the queue, so only the claim is freed here.
+        // A first turn can fault before it takes the claim, which would also free a claim another
+        // sync holds. That sync then restarts at its next schedule, and its upserts are idempotent.
         finish(host, account, "failed", Some("email-error"), 0, 0, false, None);
     }
     Ok("{}".into())
