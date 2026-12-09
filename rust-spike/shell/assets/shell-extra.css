@@ -110,3 +110,12 @@ moss-goals-today {
     flex-direction: column;
   }
 }
+
+/* Today with no quick-actions rail: one column. */
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) > .cmd-main {
+  grid-row: auto;
+}
