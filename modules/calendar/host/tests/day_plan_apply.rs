@@ -98,8 +98,14 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
             browser_dir: None,
         },
         move |next| {
+            // Calendar's own wrapper sits on the host's ports, so a call it forwards to Briefings
+            // is answered below it, as the installed Briefings package would answer it.
+            let below: Arc<dyn Ports> = Arc::new(Guard {
+                stand_in: observing.clone(),
+                next: next.clone(),
+            });
             let guarded: Arc<dyn Ports> = Arc::new(
-                moss_calendar_host::CalendarPorts::new(database.clone(), next.clone())?,
+                moss_calendar_host::CalendarPorts::new(database.clone(), below)?,
             );
             Ok(Arc::new(Guard {
                 stand_in: observing.clone(),
@@ -607,9 +613,9 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         let signals = json!([{"type":"prep_needed","summary":"Prep for review","suggestedActions":[],
             "followThrough":{"targetRef":format!("ref-{run_id}"),"intents":[{"kind":"block_time","targetRef":format!("ref-{run_id}"),"title":"t",
             "window":{"start":format!("{day}T09:00:00.000Z"),"end":format!("{day}T09:30:00.000Z"),"durationMinutes":30}}]}}]);
-        // This suite has no briefing-run lookup, so the plan exists before the run reserves.
-        let made = call(f.a, "POST", "/day-plans", json!({"date":day,"timeZone":"UTC"}));
-        assert_eq!(made["status"], 200, "{made}");
+        // Calendar is built as in a real install, with no injected reference adapter, so the plan
+        // is created by the reservation itself and only after Briefings vouches for the run.
+        stand_in.briefing_runs.lock().unwrap().insert(run_id.to_owned(), f.a.to_string());
         let out = api(f.a, "reserveAutoPlan", json!({"runId":run_id,"definitionId":"job-definition","localDay":day,"timeZone":"UTC","signals":signals})).unwrap();
         let r = &out["reservation"];
         (r["planId"].as_str().unwrap().to_owned(), r["operationId"].as_str().expect("a reserved operation").to_owned())
@@ -619,6 +625,17 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         call(f.a, "GET", &format!("/day-plans/{plan}/operations/{operation}"), Value::Null)["body"].clone()
     };
     let baseline = writes();
+
+    // A run Briefings does not know, or one another account owns, reserves nothing.
+    let signals = json!([{"type":"prep_needed","summary":"Prep","suggestedActions":[],
+        "followThrough":{"targetRef":"ref-x","intents":[{"kind":"block_time","targetRef":"ref-x","title":"t",
+        "window":{"start":"2031-03-09T09:00:00.000Z","end":"2031-03-09T09:30:00.000Z","durationMinutes":30}}]}}]);
+    let foreign = Uuid::new_v4().to_string();
+    stand_in.briefing_runs.lock().unwrap().insert(foreign.clone(), f.b.to_string());
+    for run in [Uuid::new_v4().to_string(), foreign] {
+        let refused = api(f.a, "reserveAutoPlan", json!({"runId":run,"definitionId":"d","localDay":"2031-03-09","timeZone":"UTC","signals":signals}));
+        assert!(refused.is_err(), "a run the caller does not own was accepted: {refused:?}");
+    }
 
     // Without the trusted_auto tier the queued job writes nothing.
     let (plan_c, op_c) = reserve("job-control", "2031-03-05");
