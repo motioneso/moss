@@ -145,6 +145,8 @@ def run_browser(vm, out, negative):
             assert status == 200, f'sign-in returned HTTP {status}'
             sql(f"DELETE FROM app.heartbeat_mutes WHERE owner_user_id = {OWNER} RETURNING 1")
             sql(f"DELETE FROM app.heartbeat_settings WHERE owner_user_id = {OWNER} RETURNING 1")
+            # Reruns on a kept machine must not collide with the planted finding of an earlier run.
+            sql(f"DELETE FROM app.heartbeat_findings WHERE owner_user_id = {OWNER} AND entity_key = 'dentist' RETURNING 1")
 
             def open_page():
                 # A person reaches the page through Settings > Modules > Briefings and its cog.
