@@ -254,6 +254,10 @@ pub(crate) async fn prepare_host_schema(migrations_url: &str) -> Result<tokio_po
     if !retention_ready {
         db.batch_execute(moss_module_host::jobs::QUEUE_RETENTION_MIGRATION).await?;
     }
+    let cancelled_ready: bool = db.query_one("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='moss_queue.jobs'::regclass AND conname='jobs_state_check' AND pg_get_constraintdef(oid) LIKE '%cancelled%')", &[]).await?.get(0);
+    if !cancelled_ready {
+        db.batch_execute(moss_module_host::jobs::QUEUE_CANCELLED_MIGRATION).await?;
+    }
     let local_upgrade: bool = db.query_one(
         "SELECT has_column_privilege('jarvis_app_runtime','moss_modules.local_packages','digest','UPDATE')", &[]
     ).await?.get(0);

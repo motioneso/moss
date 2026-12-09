@@ -19,6 +19,8 @@ pub const MIGRATION: &str = include_str!("../sql/0003_queue_join.sql");
 pub const QUEUE_MIGRATION: &str = moss_platform_jobs::MIGRATION;
 /// Adds finished-job retention to a queue table made before it existed. Safe to repeat.
 pub const QUEUE_RETENTION_MIGRATION: &str = moss_platform_jobs::RETENTION_MIGRATION;
+/// Adds the cancelled job state to a queue table made before it existed. Safe to repeat.
+pub const QUEUE_CANCELLED_MIGRATION: &str = moss_platform_jobs::CANCELLED_MIGRATION;
 pub fn module_key(id: &str) -> String {
     format!("m-{}", &crate::trust::digest(id.as_bytes())[..32])
 }
@@ -214,7 +216,7 @@ impl Ports for JobPorts {
                 "cancel"=> {
                     let id:uuid::Uuid=request.parameters["id"].as_str().context("Job id required")?.parse()?;
                     let cx=DataContext::open(&self.app,scope.access()).await.map_err(|_|anyhow::anyhow!("Cannot open the job context"))?;
-                    let changed=cx.db().execute("UPDATE moss_queue.jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE id=$1 AND queue=$2 AND state='pending'",&[&id,&spec.name]).await?;
+                    let changed=cx.db().execute("UPDATE moss_queue.jobs SET state='cancelled',lease_token=NULL,lease_until=NULL WHERE id=$1 AND queue=$2 AND state='pending'",&[&id,&spec.name]).await?;
                     cx.commit().await.map_err(|_|anyhow::anyhow!("Cannot commit cancellation"))?;
                     Ok(json!({"cancelled":changed==1}))
                 }
@@ -331,6 +333,22 @@ pub(crate) async fn reconcile(
     installed: Option<&crate::store::Installed>,
 ) -> Result<()> {
     let key = module_key(id);
+    if installed.is_none() {
+        // A module that is not installed owns no queue. Every row of its queues goes, in any
+        // state, as the old app's queue deletion did. The worker role cannot see these rows
+        // because the module stays paused, so only this privileged connection can clear them.
+        db.execute(
+            "DELETE FROM moss_queue.schedules WHERE payload->>'moduleId'=$1",
+            &[&key],
+        )
+        .await?;
+        db.execute(
+            "DELETE FROM moss_queue.jobs WHERE payload->>'moduleId'=$1",
+            &[&key],
+        )
+        .await?;
+        return Ok(());
+    }
     for (table, pending) in [
         ("moss_queue.jobs", "state='pending'"),
         ("moss_queue.schedules", "disabled_reason IS NULL"),

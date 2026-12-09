@@ -748,10 +748,54 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
             .unwrap(),
         "{\"cancelled\":true}"
     );
+    let cancelled_id: uuid::Uuid = response["id"].as_str().unwrap().parse().unwrap();
+    let rows = |sql: &'static str, key: String| {
+        rt.block_on(async move {
+            let (db, c) =
+                tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = c.await;
+            });
+            db.query(sql, &[&key]).await.unwrap().len()
+        })
+    };
+    // A cancelled job is its own state and carries a finish time, so it ages out like any
+    // other finished row.
+    assert_eq!(
+        rt.block_on(async {
+            let (db, c) =
+                tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = c.await;
+            });
+            let row = db
+                .query_one("SELECT state, finished_at IS NOT NULL FROM moss_queue.jobs WHERE id=$1", &[&cancelled_id])
+                .await
+                .unwrap();
+            (row.get::<_, String>(0), row.get::<_, bool>(1))
+        }),
+        ("cancelled".to_string(), true)
+    );
     installer
         .call("sample.jobs", access.clone(), "route", &enqueue)
         .unwrap();
+    let key = moss_module_host::jobs::module_key("sample.jobs");
+    let owned_jobs = "SELECT 1 FROM moss_queue.jobs WHERE payload->>'moduleId'=$1";
+    let owned_schedules = "SELECT 1 FROM moss_queue.schedules WHERE payload->>'moduleId'=$1";
+    // The scheduled and the finished and the queued rows all belong to this module.
+    installer
+        .call("sample.jobs", access.clone(), "route", &schedule)
+        .unwrap();
+    assert!(rows(owned_jobs, key.clone()) >= 2);
+    assert!(rows(owned_schedules, key.clone()) >= 1);
     installer.remove(&access, "sample.jobs", None).unwrap();
+    // Removal deletes every row of the module's queues, finished or not, and its schedules.
+    assert_eq!(rows(owned_jobs, key.clone()), 0, "an uninstalled module leaves no job rows");
+    assert_eq!(rows(owned_schedules, key.clone()), 0, "an uninstalled module leaves no schedules");
     assert!(!installer.run_job(&worker).unwrap());
     database_regressions::schedule_only_jobs_survive_execution_and_upgrade(
         &installer, &access, &m, &files, &install, &worker,

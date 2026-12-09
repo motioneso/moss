@@ -9,13 +9,18 @@ use tokio_postgres::{Client, NoTls, Transaction};
 use uuid::Uuid;
 
 pub mod import;
-/// Adds finished-job retention to a queue table made before it existed. Safe to repeat.
+/// Adds finished-job retention to a queue table made before it existed. Run it only on a table
+/// without the retention column, and always follow it with `CANCELLED_MIGRATION`.
 pub const RETENTION_MIGRATION: &str = include_str!("../sql/0002_retention.sql");
+/// Adds the cancelled state to a queue table that lacks it. Safe to repeat.
+pub const CANCELLED_MIGRATION: &str = include_str!("../sql/0003_cancelled.sql");
 /// The whole queue schema for a fresh database.
 pub const MIGRATION: &str = concat!(
     include_str!("../sql/0001_queue.sql"),
     "\n",
-    include_str!("../sql/0002_retention.sql")
+    include_str!("../sql/0002_retention.sql"),
+    "\n",
+    include_str!("../sql/0003_cancelled.sql")
 );
 /// Rows deleted per statement, so a large backlog never holds the table for long.
 const PURGE_BATCH: i64 = 500;
@@ -177,7 +182,7 @@ impl Queue {
         self.finish(&job, result.is_ok()).await?;
         Ok(true)
     }
-    /// Deletes one bounded batch of finished rows (completed or failed for good) whose own
+    /// Deletes one bounded batch of finished rows (completed, failed for good or cancelled) whose own
     /// retention has passed, for the queues this handle declares. Queued, running and retrying
     /// rows are never touched. Returns the number deleted. Safe to repeat.
     pub async fn purge_finished(&self, batch: i64) -> Result<u64, Error> {
@@ -186,7 +191,7 @@ impl Queue {
         }
         let names: Vec<String> = self.specs.keys().cloned().collect();
         self.client.lock().await.execute(
-            "DELETE FROM moss_queue.jobs WHERE id IN (SELECT id FROM moss_queue.jobs WHERE state IN ('completed','failed') AND queue=ANY($1) AND finished_at IS NOT NULL AND finished_at + make_interval(secs=>retention_seconds) <= clock_timestamp() ORDER BY finished_at,id LIMIT $2 FOR UPDATE SKIP LOCKED)",
+            "DELETE FROM moss_queue.jobs WHERE id IN (SELECT id FROM moss_queue.jobs WHERE state IN ('completed','failed','cancelled') AND queue=ANY($1) AND finished_at IS NOT NULL AND finished_at + make_interval(secs=>retention_seconds) <= clock_timestamp() ORDER BY finished_at,id LIMIT $2 FOR UPDATE SKIP LOCKED)",
             &[&names, &batch],
         ).await.map_err(database)
     }
