@@ -6,7 +6,7 @@ export const RUST_AI_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - AI settings",
     description:
-      "Settings / AI lists available subscription agents and their install or sign-in state. Sign in opens a dialog with an approved sign-in page, code field and progress; Cancel stops it. An administrator can add their own compatible endpoint and key, refresh models, select a model, save it and send a real chat test. Missing credentials, unavailable programs and failed checks show guidance and Retry. Discovered models are enabled when their owner chooses them. With no model, the chat drawer links here.",
+      "Settings / AI lists available subscription agents and their install or sign-in state. Sign in opens a dialog with an approved sign-in page, code field and progress; Cancel stops it. An administrator can add their own compatible endpoint and key, refresh models, select a model, save it and send a real chat test. Compatible API-key chat installs its pinned agent program when it is missing. Missing credentials, unavailable programs and failed checks show guidance and Retry. Discovered models are enabled when their owner chooses them. With no model, the chat drawer links here.",
     path: "/settings/ai",
     scope: "user"
   }

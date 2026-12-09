@@ -89,8 +89,8 @@ mod tests {
 
 /// The same reviewed, integrity-pinned native package used by the old installer catalog.
 /// Unknown architectures remain unavailable; no mutable download URL comes from a request.
-pub fn recipe(agent: &Agent) -> Option<(String, String)> {
-    if agent.id != "claude-acp" || !cfg!(target_os = "linux") {
+pub fn recipe(agent: &Agent) -> Option<(String, String, String)> {
+    if !cfg!(target_os = "linux") {
         return None;
     }
     let arch = match std::env::consts::ARCH {
@@ -98,6 +98,24 @@ pub fn recipe(agent: &Agent) -> Option<(String, String)> {
         "aarch64" => "arm64",
         _ => return None,
     };
+    if agent.id == "opencode" {
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../packages/cli-runner/package.json"))
+                .ok()?;
+        let version = package["dependencies"]["opencode-ai"].as_str()?;
+        let name = format!("opencode-linux-{arch}");
+        let lock = include_str!("../../../../pnpm-lock.yaml");
+        let prefix = format!("  {name}@{version}:\n    resolution: {{integrity: sha512-");
+        let hash = lock.split_once(&prefix)?.1.split_once('}')?.0;
+        return Some((
+            format!("https://registry.npmjs.org/{name}/-/{name}-{version}.tgz"),
+            hash.into(),
+            "package/bin/opencode".into(),
+        ));
+    }
+    if agent.id != "claude-acp" {
+        return None;
+    }
     let lock: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../packages/cli-runner/recipes/anthropic/npm-shrinkwrap.json"
     ))
@@ -113,6 +131,7 @@ pub fn recipe(agent: &Agent) -> Option<(String, String)> {
             .as_str()?
             .strip_prefix("sha512-")?
             .to_owned(),
+        "package/claude".into(),
     ))
 }
 
@@ -129,7 +148,8 @@ pub async fn install(root: &Path, agent: &Agent) -> anyhow::Result<()> {
     } else {
         use base64::Engine;
         use sha2::{Digest, Sha512};
-        let (url, hash) = recipe(agent).ok_or_else(|| anyhow::anyhow!("Agent unavailable"))?;
+        let (url, hash, entry) =
+            recipe(agent).ok_or_else(|| anyhow::anyhow!("Agent unavailable"))?;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(180))
@@ -155,7 +175,7 @@ pub async fn install(root: &Path, agent: &Agent) -> anyhow::Result<()> {
             };
             // No archive path is extracted. Only the reviewed native program is read to a pipe.
             let mut child = Command::new("tar")
-                .args(["-xzOf", "-", "package/claude"])
+                .args(["-xzOf", "-", &entry])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -217,4 +237,18 @@ pub fn model_tier(id: &str) -> &'static str {
     } else {
         "interactive"
     }
+}
+
+/// Compatible-key chat uses the same pinned OpenCode program as the old runner.
+pub async fn install_compatible(root: &Path) -> anyhow::Result<()> {
+    let agent = Agent {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        provider_kind: "openai-compatible".into(),
+        program: "opencode".into(),
+        address: String::new(),
+        auth_hosts: vec![],
+        login_args: vec![],
+    };
+    install(root, &agent).await
 }

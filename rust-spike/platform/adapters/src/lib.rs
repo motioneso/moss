@@ -225,8 +225,17 @@ impl<S: EndpointStore> CapabilityTransport for HttpAdapters<S> {
             bytes.extend_from_slice(&chunk);
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Transport)?;
-        extract(endpoint.protocol, &value)
+        guarded_reply(&endpoint, &value)
     }
+}
+
+fn guarded_reply(endpoint: &Endpoint, value: &Value) -> Result<Generated, Error> {
+    let generated = extract(endpoint.protocol, value)?;
+    let key = endpoint.credential.0.as_str();
+    if !key.is_empty() && generated.text.contains(key) {
+        return Err(Error::Transport);
+    }
+    Ok(generated)
 }
 
 #[cfg(test)]
@@ -238,6 +247,35 @@ mod usage_tests {
         (g.text, g.usage.map(|u| (u.input_tokens, u.output_tokens)))
     }
 
+    #[test]
+    fn a_provider_cannot_echo_its_credential_into_a_module_result() {
+        let endpoint = Endpoint {
+            protocol: Protocol::OpenaiCompatible,
+            base_url: "http://localhost".into(),
+            credential: Secret::from_cipher_plaintext("provider-echo-sentinel".into()),
+        };
+        assert!(
+            guarded_reply(&endpoint, &json!({"choices":[{"message":{"content":"provider-echo-sentinel"}}]})).is_err(),
+            "provider credential escaped into a module result"
+        );
+        assert_eq!(
+            guarded_reply(&endpoint, &json!({"choices":[{"message":{"content":"hello"}}]})).unwrap().text,
+            "hello"
+        );
+    }
+    #[test]
+    fn subscription_auth_uses_a_sensitive_bearer_header() {
+        let endpoint = Endpoint {
+            protocol: Protocol::AnthropicSubscription,
+            base_url: "http://localhost".into(),
+            credential: Secret::from_cipher_plaintext("subscription-sentinel".into()),
+        };
+        let request = request(&endpoint, "discovered-model", &[], 64).unwrap();
+        assert_eq!(request.headers[AUTHORIZATION], "Bearer subscription-sentinel");
+        assert!(request.headers[AUTHORIZATION].is_sensitive());
+        assert!(!request.headers.contains_key("x-api-key"));
+        assert!(!request.body.to_string().contains("subscription-sentinel"));
+    }
     #[test]
     fn openai_reply_carries_counts() {
         let v = json!({"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":11,"completion_tokens":4}});

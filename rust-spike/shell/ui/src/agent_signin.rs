@@ -87,7 +87,11 @@ fn poll(
                         }
                     }
                     Err(e) => {
-                        if error.try_get_untracked().is_some() {
+                        if flow
+                            .try_get_untracked()
+                            .flatten()
+                            .is_some_and(|v| v.login_id == current.login_id && v.status != "ready")
+                        {
                             error.set(Some(e));
                         }
                     }
@@ -102,6 +106,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
     let agents = RwSignal::new(None::<Vec<Agent>>);
     let flow = RwSignal::new(None::<Login>);
     let name = RwSignal::new(String::new());
+    let active_agent = RwSignal::new(None::<Agent>);
     let error = RwSignal::new(None::<String>);
     let pending = RwSignal::new(false);
     let code = RwSignal::new(String::new());
@@ -149,6 +154,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
         pending.set(true);
         error.set(None);
         name.set(agent.name.clone());
+        active_agent.set(Some(agent.clone()));
         let installing = agent.state == "not_installed";
         spawn_local(async move {
             let path = if installing {
@@ -220,7 +226,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                         <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
                         <p role="status">{move ||if pending.get(){"Finishing sign-in…"}else{"Waiting for sign-in…"}}</p>
                     }><p role="status">"Connected. Chat is ready."</p></Show>
-                    {move ||error.get().map(|e|view!{<p role="alert">{e}</p>})}
+                    {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
                 </div>
                 <div class="jds-dialog__foot">
                     <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|close.run(()))>{move ||if flow.get().is_some_and(|v|v.status=="ready"){"Done"}else{"Cancel"}}</Button>

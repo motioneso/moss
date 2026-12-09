@@ -149,6 +149,15 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
     let account = access.actor_user_id().to_string();
     let choice = read_choice(db, access).await;
     let home = std::env::var_os("HOME").map(PathBuf::from);
+    if choice.as_ref().is_some_and(|c| {
+        c.kind == "opencode" && find_program(runner, c.program_name, home.as_deref()).is_none()
+    }) && crate::agent_catalog::install_compatible(runner)
+        .await
+        .is_err()
+    {
+        let _ = apply(runner, &account, None);
+        return false;
+    }
     let found = choice
         .as_ref()
         .and_then(|c| find_program(runner, c.program_name, home.as_deref()).map(|p| (c, p)));
