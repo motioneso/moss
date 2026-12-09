@@ -19,6 +19,7 @@ impl Default for StubShellData {
                 id: "m1".into(),
                 role: ChatRole::Assistant,
                 failed: false,
+            mute: None,
                 text: "Morning. Your day is light: one planning block and a call at two. \
                        I moved the grocery run to after the call so it doesn't clash."
                     .into(),
@@ -105,12 +106,14 @@ impl ShellData for StubShellData {
             id: format!("m{}", n + 1),
             role: ChatRole::User,
             failed: false,
+            mute: None,
             text: message.text.clone(),
         });
         messages.push(ChatMessage {
             id: format!("m{}", n + 2),
             role: ChatRole::Assistant,
             failed: false,
+            mute: None,
             text: "This is a sample reply. Real answers arrive when the chat runner is ported."
                 .into(),
         });

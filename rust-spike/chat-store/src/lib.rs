@@ -124,6 +124,19 @@ pub async fn insert_message(db: &Client, message: &NewMessage<'_>) -> Result<Uui
     Ok(message.id)
 }
 
+/// Stores the result of a chat mute request as its own assistant message, so the pill or the
+/// choices survive a reload. `result` must already be validated; `body` is the plain-text
+/// version the agent also sees in the history. It carries no turn id, because a turn id would
+/// make the interrupted-turn repair think the turn's real reply was saved. Old code:
+/// `durableResult` in `action-record-history.ts`.
+pub async fn insert_mute_result(db: &Client, thread: Uuid, body: &str, result: &Value) -> Result<Uuid, Error> {
+    let tools = serde_json::json!({"selectedTools": [], "heartbeatMuteV1": result});
+    insert_message(db, &NewMessage {
+        id: Uuid::new_v4(), thread, role: Role::Assistant, status: Status::Stored,
+        body, origin: None, tool_metadata: Some(&tools), created_at: None,
+    }).await
+}
+
 /// Stores an assistant message. Shorthand for `insert_message` with `Role::Assistant`.
 pub async fn insert_assistant_message(
     db: &Client,
@@ -207,6 +220,8 @@ pub struct StoredMessage {
     pub role: Role,
     pub body: String,
     pub failed: bool,
+    /// The saved result of a "stop telling me about X" request, when this message carries one.
+    pub mute: Option<Value>,
 }
 
 /// The activity stamp that sorts after every thread the owner has on the drawer surface.
@@ -302,7 +317,7 @@ pub async fn list_threads(db: &Client, limit: i64) -> Result<Vec<ThreadRow>, Err
 pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, Error> {
     let rows = db
         .query(
-            "SELECT id, role::text, body, status <> 'stored' FROM app.chat_messages
+            "SELECT id, role::text, body, status <> 'stored', tool_metadata->'heartbeatMuteV1' FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
                 AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
               ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id",
@@ -313,7 +328,7 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .iter()
         .map(|r| {
             let role: String = r.get(1);
-            StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2), failed: r.get(3) }
+            StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2), failed: r.get(3), mute: r.get(4) }
         })
         .collect())
 }

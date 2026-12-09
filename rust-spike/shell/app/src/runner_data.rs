@@ -335,6 +335,7 @@ impl Inner {
                                         }
                                     }
                                 }
+                                self.save_mute_result(m["name"].as_str().unwrap_or_default(), &text);
                                 (true, text)
                             }
                             Err(e) => (false, e),
@@ -498,6 +499,27 @@ impl Inner {
             ..Default::default()
         };
         sink.runtime.block_on(sink.writer.record(call));
+    }
+
+    /// Keeps a mute request's result in the conversation, so the pill or the choices show and
+    /// survive a reload. Only a whole, well-formed result is kept. Old code: `durableResult`.
+    fn save_mute_result(&self, tool: &str, reply: &str) {
+        if tool != crate::chat_mute::WIRE_NAME {
+            return;
+        }
+        let Some(result) = serde_json::from_str::<Value>(reply)
+            .ok()
+            .as_ref()
+            .and_then(moss_shell_contract::MuteResult::read)
+        else {
+            return;
+        };
+        let thread = self.state.lock().expect("chat lock").turn.as_ref().map(|t| t.thread);
+        if let Some(thread) = thread {
+            if let Err(e) = self.store.record_mute(thread, &result) {
+                eprintln!("moss-server: could not save the mute result: {e}");
+            }
+        }
     }
 
     fn finish_turn(&self, turn_id: &str, result: Result<String, String>, quote: &str, report: TurnReport) {

@@ -68,6 +68,9 @@ pub trait ChatStore: Send + Sync {
     /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
     /// the runner's own error text stays out of the database.
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
+    /// Saves the result of a mute request in the turn's conversation, so the pill or the choices
+    /// stay there after a reload.
+    fn record_mute(&self, thread: Uuid, result: &moss_shell_contract::MuteResult) -> Result<(), String>;
     /// Claims a voice request and saves its transcript as the question, on the message ids the
     /// request reserved, in one step. Never leaves a claim without a saved question.
     fn begin_voice_turn(&self, _: &moss_chat_store::voice::Request, _: Uuid) -> Result<VoiceBegin, String> {
@@ -106,7 +109,7 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
     let messages = store::messages(db, thread)
         .await?
         .into_iter()
-        .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body, failed: m.failed })
+        .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body, failed: m.failed, mute: m.mute.as_ref().and_then(moss_shell_contract::MuteResult::read) })
         .collect();
     Ok(View { messages })
 }
@@ -327,6 +330,17 @@ impl ChatStore for Pg {
         }))
     }
 
+    fn record_mute(&self, thread: Uuid, result: &moss_shell_contract::MuteResult) -> Result<(), String> {
+        let (body, value) = (result.text(), serde_json::to_value(result).map_err(|e| e.to_string())?);
+        self.run(move |db| Box::pin(async move {
+            if !store::owns_thread(db, thread).await? {
+                return Ok(());
+            }
+            store::insert_mute_result(db, thread, &body, &value).await?;
+            Ok(())
+        }))
+    }
+
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
         let turn = turn.to_owned();
         let reply = match outcome {
@@ -485,8 +499,14 @@ impl ChatStore for Memory {
     fn begin_turn(&self, text: &str, _: &str) -> Result<Uuid, String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::User, text: text.to_owned(), failed: false });
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::User, text: text.to_owned(), failed: false, mute: None });
         Ok(Uuid::nil())
+    }
+    fn record_mute(&self, _: Uuid, result: &moss_shell_contract::MuteResult) -> Result<(), String> {
+        let mut m = self.messages.lock().expect("memory chat");
+        let n = m.len();
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text: result.text(), failed: false, mute: Some(result.clone()) });
+        Ok(())
     }
     fn finish_turn(&self, _: Uuid, _: &str, outcome: Outcome<'_>) -> Result<(), String> {
         let mut m = self.messages.lock().expect("memory chat");
@@ -496,7 +516,7 @@ impl ChatStore for Memory {
             Outcome::Reply(r) => r.to_owned(),
             Outcome::Failed(why) => format!("Moss could not reach your agent: {why}"),
         };
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text, failed });
+        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text, failed, mute: None });
         Ok(())
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
@@ -521,7 +541,7 @@ mod follow_up_tests {
     use super::*;
 
     fn msg(id: u128, user: bool) -> store::StoredMessage {
-        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new(), failed: false }
+        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new(), failed: false, mute: None }
     }
 
     #[test]

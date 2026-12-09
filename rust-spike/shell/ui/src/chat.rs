@@ -179,6 +179,7 @@ pub fn ChatDrawer(
                 role: ChatRole::User,
                 text: text.clone(),
                 failed: false,
+                mute: None,
             })
         });
         spawn_local(async move {

@@ -63,6 +63,56 @@ pub struct ChatMessage {
     /// A persisted failure is guidance, not a successful model reply.
     #[serde(default)]
     pub failed: bool,
+    /// The saved result of "stop telling me about X", shown as a pill or as choices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mute: Option<MuteResult>,
+}
+
+/// One saved check-in mute, as the old `HeartbeatMute` in `heartbeat-api.ts`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct MuteView {
+    pub id: String,
+    pub label: String,
+    pub scope: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+}
+
+/// One item the person can pick when a phrase matched several.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct MuteChoice {
+    pub label: String,
+    #[serde(rename = "findingId")]
+    pub finding_id: String,
+}
+
+/// What a mute request saved or needs answered. `not_found` has no variant because the old chat
+/// shows nothing for it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum MuteResult {
+    Muted { mute: MuteView },
+    Choose { candidates: Vec<MuteChoice> },
+}
+
+impl MuteResult {
+    /// The result when `value` is a whole, well-formed one. Port of `readHeartbeatMuteResult`.
+    pub fn read(value: &serde_json::Value) -> Option<Self> {
+        let result: Self = serde_json::from_value(value.clone()).ok()?;
+        match &result {
+            Self::Muted { mute } if !matches!(mute.scope.as_str(), "item" | "topic") => None,
+            Self::Choose { candidates } if candidates.is_empty() => None,
+            _ => Some(result),
+        }
+    }
+
+    /// The plain text kept in the saved history for this result.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Muted { mute } => format!("Muted: {}", mute.label),
+            Self::Choose { .. } => "Which one should I stop?".into(),
+        }
+    }
 }
 
 impl ChatMessage {
@@ -240,6 +290,7 @@ mod chat_result_tests {
             role: ChatRole::Assistant,
             text: "Moss was interrupted before finishing this reply.".into(),
             failed: true,
+            mute: None,
         };
         assert!(!reply.is_successful_reply());
         reply.text = "A vendor refused this request".into();
@@ -248,5 +299,24 @@ mod chat_result_tests {
         assert!(reply.is_successful_reply());
         reply.role = ChatRole::User;
         assert!(!reply.is_successful_reply());
+    }
+}
+
+#[cfg(test)]
+mod mute_result_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_whole_results_are_read() {
+        let mute = json!({"id":"a","label":"Timecards","scope":"topic","createdAt":"2026-01-01T00:00:00.000Z"});
+        assert!(matches!(MuteResult::read(&json!({"status":"muted","mute":mute})), Some(MuteResult::Muted { .. })));
+        let mut bad = mute.clone();
+        bad["scope"] = json!("other");
+        assert!(MuteResult::read(&json!({"status":"muted","mute":bad})).is_none());
+        assert!(MuteResult::read(&json!({"status":"not_found"})).is_none());
+        assert!(MuteResult::read(&json!({"status":"choose","candidates":[]})).is_none());
+        assert!(MuteResult::read(&json!({"status":"choose","candidates":[{"label":"x"}]})).is_none());
+        assert!(MuteResult::read(&json!({"status":"choose","candidates":[{"label":"x","findingId":"f"}]})).is_some());
     }
 }
