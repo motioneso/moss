@@ -51,11 +51,41 @@ pub(super) fn native_payload(bundle: &Value) -> Result<Value, Error> {
         Some(auth) => auth,
         None => value("BETTER_AUTH_SECRET")?.ok_or(Error::Credentials)?,
     };
-    Ok(
-        json!({"docker_originals":bundle,"connector_key":connector,"ai_key":ai,
+    let mut payload = json!({"docker_originals":bundle,"connector_key":connector,"ai_key":ai,
         "module_connector_key":connector,"module_ai_key":ai,"auth_secret":auth,"database_secrets":{},
-        "migrations_url":"", "worker_url":"", "module_producer_url":"", "module_migrations_url":"", "module_worker_url":""}),
-    )
+        "migrations_url":"", "worker_url":"", "module_producer_url":"", "module_migrations_url":"", "module_worker_url":""});
+    // Rows sealed before a key rotation open only with the id of the key that sealed them, so
+    // each family's current id and every retired key travel with it. A retired list the old app
+    // itself would refuse stops the import instead of being dropped.
+    for (family, key, prefix) in [
+        ("JARVIS_AI_SECRET", &ai, "module_ai"),
+        ("JARVIS_CONNECTOR_SECRET", &connector, "module_connector"),
+    ] {
+        let (name, id_name, list_name) = (
+            format!("{family}_KEY"),
+            format!("{family}_KEY_ID"),
+            format!("{family}_KEYS"),
+        );
+        let id = value(&id_name)?;
+        let retired = value(&list_name)?;
+        let mut check = Env::new();
+        check.insert(name.clone(), key.clone());
+        if let Some(id) = &id {
+            check.insert(id_name, id.clone());
+        }
+        if let Some(retired) = &retired {
+            check.insert(list_name.clone(), retired.clone());
+        }
+        resolve_keyring(&name, &format!("{family}_KEY_ID"), &list_name, "", &check)
+            .map_err(|_| Error::Credentials)?;
+        if let Some(id) = id {
+            payload[format!("{prefix}_key_id")] = json!(id);
+        }
+        if let Some(retired) = retired {
+            payload[format!("{prefix}_keys_retired")] = json!(retired);
+        }
+    }
+    Ok(payload)
 }
 
 pub(super) struct Audit {

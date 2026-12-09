@@ -16,6 +16,9 @@ import tempfile
 from linux_runtime import stage_runtime
 
 
+CHAT_PROGRAMS = ("moss-runner", "moss-tool-gateway", "moss-confine")
+
+
 def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
           openssl: Path = Path("/usr/bin/openssl"),
           ca_bundle: Path = Path("/etc/ssl/certs/ca-certificates.crt"),
@@ -27,6 +30,14 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     programs = ("moss-app", "moss-server", "moss-db", "moss-launcher")
     if windows:
         programs += ("moss-update",)
+    # The chat runner and the two programs it launches. Windows has no runner yet (part 6k).
+    chat = () if windows else tuple(
+        name for name in CHAT_PROGRAMS if (dist / name).is_file())
+    if chat and len(chat) != len(CHAT_PROGRAMS):
+        raise ValueError("A chat runner stage needs all of: " + ", ".join(CHAT_PROGRAMS))
+    for name in chat:
+        if not os.access(dist / name, os.X_OK):
+            raise ValueError(f"Missing executable: {name}")
     if out.exists():
         raise ValueError("Output already exists; choose a new folder")
     # These paths are owned by the Phase 1 migration runner. Do not maintain a second list.
@@ -78,6 +89,8 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     try:
         for name in programs:
             shutil.copy2(dist / (name + exe), temporary / (name + exe))
+        for name in chat:
+            shutil.copy2(dist / name, temporary / name)
         if updater is not None:
             shutil.copy2(updater, temporary / ("moss-update" + exe))
         shutil.copytree(dist / "web", temporary / "web")

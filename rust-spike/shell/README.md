@@ -64,6 +64,14 @@ uses the Phase 3 runner for the signed-in account; otherwise it shows sample rep
 name comes from the signed-in person's database record. Every route and app file is wrapped by
 `moss-network`, and each actor gets separate shell/chat state.
 
+Packaged Linux installs ship `moss-runner`, `moss-tool-gateway` and `moss-confine`. The launcher's
+service starts the runner beside the server (`--instance <folder>`, state in `<folder>/runner`),
+restarts it with a growing delay when it exits, and passes `--runner` to the server. Before each
+chat message the server writes the owner's saved CLI agent and model into
+`<folder>/runner/accounts.json` (mode 0600, no credentials); the runner re-reads it on change.
+The agent's sign-in lives in `<folder>/runner/accounts/<id>/home`. Windows and macOS packages do not
+start a runner yet.
+
 ## Stage an unsigned Linux install
 
 Build `moss-db` from `rust-spike/bundled-db` and put it alongside the two programs in
