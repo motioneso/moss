@@ -42,6 +42,9 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
         ("export.mjs", include_bytes!("../../ui/export.mjs")),
         ("wellness-extra.css", include_bytes!("../../ui/wellness-extra.css")),
         ("guest-bridge.mjs", include_bytes!("../../ui/guest-bridge.mjs")),
+        ("today-rail.html", include_bytes!("../../ui/today-rail.html")),
+        ("today-rail.mjs", include_bytes!("../../ui/today-rail.mjs")),
+        ("today-rail.css", include_bytes!("../../ui/today-rail.css")),
     ];
     for (name, bytes) in ui {
         files.insert(format!("ui/{name}"), bytes.to_vec());
