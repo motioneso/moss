@@ -1,3 +1,4 @@
+mod ai_settings;
 mod api;
 mod chat;
 mod chat_cards;

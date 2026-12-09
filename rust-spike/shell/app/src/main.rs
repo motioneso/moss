@@ -25,10 +25,9 @@ use moss_shell_contract::{
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
+mod ai_settings;
 mod backup_restore;
 mod backups;
-mod data_export;
-mod push;
 mod chat_approvals;
 mod chat_completed;
 mod chat_replay;
@@ -38,14 +37,21 @@ mod companion;
 mod companion_links;
 mod companion_owner;
 mod companion_startup;
+mod data_export;
 mod desktop_notices;
 mod integrations;
+mod push;
 
 /// Producer queue for the host jobs; schedules are saved when an owner opens the app.
 static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();
 /// The model the summary job calls, when the install has an AI key. Chat asks it whether a
 /// summary can be made before queueing one.
-static SUMMARY_MODEL: std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> = std::sync::OnceLock::new();
+static SUMMARY_MODEL: std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> =
+    std::sync::OnceLock::new();
+mod chat_archive;
+mod chat_voice;
+mod digest_mail;
+mod heartbeat_reads;
 mod module_admin;
 mod module_ai;
 mod module_bootstrap;
@@ -54,6 +60,7 @@ mod module_catalog_view;
 mod module_embedding;
 mod module_install;
 mod module_install_requests;
+mod module_keys;
 mod module_lifecycle;
 mod module_lifecycle_service;
 mod module_lists;
@@ -62,7 +69,6 @@ mod module_management;
 mod module_operation;
 mod module_package_apply;
 mod module_package_import;
-mod module_keys;
 mod module_policy;
 mod module_refresh;
 mod module_registries;
@@ -71,15 +77,11 @@ mod module_trust;
 mod module_updates;
 mod modules;
 mod proactive_feedback;
-mod chat_archive;
-mod chat_voice;
-mod heartbeat_reads;
-mod digest_mail;
 mod proactive_scan;
 mod proactive_sources;
-mod settings_limit;
 mod runner_config;
 mod runner_data;
+mod settings_limit;
 mod updates;
 
 type Data = Arc<dyn ShellData>;
@@ -102,13 +104,26 @@ impl Accounts {
             .entry(access.actor_user_id())
             .or_insert_with(|| match &self.runner {
                 Some(root) => {
-                    let runner = Arc::new(runner_data::RunnerShellData::with_store(
-                        root.clone(),
-                        access.actor_user_id().to_string(),
-                        chat_tools::source(self.modules.clone(), access.clone()),
-                        runner_data::Limits::default(),
-                        Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
-                    ).with_activity(Arc::new(module_embedding::ActivityRows { database: self.platform.app.clone() })));
+                    let runner = Arc::new(
+                        runner_data::RunnerShellData::with_store(
+                            root.clone(),
+                            access.actor_user_id().to_string(),
+                            chat_tools::source(self.modules.clone(), access.clone()),
+                            runner_data::Limits::default(),
+                            Arc::new(
+                                chat_saved::Pg::new(self.platform.clone(), access.clone())
+                                    .with_summaries(chat_saved::Summaries {
+                                        queue: &HOST_JOBS,
+                                        model: &SUMMARY_MODEL,
+                                    }),
+                            ),
+                        )
+                        .with_activity(Arc::new(
+                            module_embedding::ActivityRows {
+                                database: self.platform.app.clone(),
+                            },
+                        )),
+                    );
                     runner.set_wake(chat_voice::wake_when_free(access.actor_user_id()));
                     (runner.clone() as Data, Some(runner))
                 }
@@ -134,7 +149,9 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let module_page = index.clone();
     let registry_page = index.clone();
     let local_page = index.clone();
+    let ai_page = index.clone();
     Router::new()
+        .route("/settings/ai", get(move |uri: Uri| app_page(uri, ai_page.clone())))
         .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
         .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
         .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
@@ -151,6 +168,10 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 // made-up unread count belong to the stub only.
                 shell.sample_data = false;
                 shell.chat_unread = 0;
+                shell.nav.push(moss_shell_contract::NavSection {
+                    label: Some("Settings".into()),
+                    links: vec![moss_shell_contract::NavLink { path: "/settings/ai".into(), label: "AI".into(), icon: "settings".into(), unread: 0 }],
+                });
                 if d.can_install_modules {
                     shell.nav.push(moss_shell_contract::NavSection {
                         label: Some("Settings".into()),
@@ -297,7 +318,11 @@ fn chat_error(error: ChatError) -> Response {
         ChatError::NotFound => StatusCode::NOT_FOUND,
         ChatError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         ChatError::Refused(why) => {
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "error": why }))).into_response();
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": why })),
+            )
+                .into_response();
         }
     }
     .into_response()
@@ -781,6 +806,15 @@ fn main() {
         let private = router(data.clone(), args.web.clone());
         let private = match &loader {
             Some(_) => private.merge(modules::routes(modules.clone(), args.web.clone())),
+            None => private,
+        };
+        let private = match modules_path.as_deref().and_then(|p| modules::read_settings(p).ok()) {
+            Some(settings) => match settings.ai_key.as_deref().and_then(|key| safety_core::secret::SecretCipher::ai(&modules::ai_keyring_env(key)).ok()) {
+                Some(cipher) => private.merge(ai_settings::routes(ai_settings::Settings {
+                    database: platform.app.clone(), cipher, runner: data.runner.clone(),
+                })),
+                None => private,
+            },
             None => private,
         };
         // Embedding settings are served by the host itself, so the credential never reaches a

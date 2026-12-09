@@ -1,0 +1,297 @@
+//! Native AI settings. All table access runs as the authenticated account.
+//! Legacy parity: packages/ai/src/routes.ts and repository.ts. Discovery is deliberately
+//! limited to the compatible-endpoint form in the agreed P1 screen.
+use axum::{
+    body::Bytes,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, put},
+    Extension, Json, Router,
+};
+use safety_core::{
+    access::AccessContext,
+    db::{DataContext, Database},
+    secret::{Secret, SecretCipher, SecretFields},
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use uuid::Uuid;
+
+pub const MODEL_KEY: &str = "ai.selected_model_id";
+pub struct Settings {
+    pub database: Database,
+    pub cipher: SecretCipher,
+    pub runner: Option<PathBuf>,
+}
+pub fn routes(settings: Settings) -> Router {
+    Router::new()
+        .route("/api/ai/providers", get(read).post(add))
+        .route("/api/ai/models", get(read))
+        .route("/api/ai/chat-model-override", put(choose))
+        .with_state(Arc::new(settings))
+}
+fn failure(status: StatusCode, message: &'static str) -> Response {
+    (status, Json(json!({"message":message}))).into_response()
+}
+fn unavailable() -> Response {
+    failure(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "AI settings could not be read or saved. Try again.",
+    )
+}
+async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Value> {
+    let cx = DataContext::open(&settings.database, access)
+        .await
+        .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+    let providers = cx.db().query("SELECT id, display_name, base_url FROM app.ai_provider_configs WHERE owner_user_id=$1 AND status='active' AND purpose='assistant' ORDER BY display_name,id", &[&access.actor_user_id()]).await?;
+    let models = cx.db().query("SELECT m.id, m.display_name, p.display_name FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.owner_user_id=$1 AND m.status='active' AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities) ORDER BY p.display_name,m.display_name,m.id", &[&access.actor_user_id()]).await?;
+    let selected = cx
+        .db()
+        .query_opt(
+            "SELECT value_json FROM app.preferences WHERE key=$1 AND owner_user_id=$2",
+            &[&MODEL_KEY, &access.actor_user_id()],
+        )
+        .await?
+        .map(|r| r.get::<_, Value>(0));
+    let admin: bool = cx
+        .db()
+        .query_one("SELECT app.current_actor_is_admin()", &[])
+        .await?
+        .get(0);
+    cx.commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+    Ok(
+        json!({"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin}),
+    )
+}
+async fn read(
+    State(settings): State<Arc<Settings>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    match view(&settings, &access).await {
+        Ok(v) => Json(v).into_response(),
+        Err(_) => unavailable(),
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NewProvider {
+    name: String,
+    address: String,
+    api_key: String,
+}
+fn endpoint(address: &str) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse(address).ok()?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    if !moss_module_host::ai::valid_endpoint_url(address) {
+        return None;
+    }
+    let path = url.path().trim_end_matches('/').trim_end_matches("/v1");
+    url.set_path(&format!("{path}/v1/models"));
+    Some(url)
+}
+fn seal_credential(cipher: &SecretCipher, key: Secret) -> Value {
+    cipher.seal(&SecretFields::new().with("apiKey", key))
+}
+
+// No provider error body is returned: it may echo the submitted credential.
+async fn discover(address: &str, key: &Secret) -> anyhow::Result<Vec<String>> {
+    let url = endpoint(address).ok_or_else(|| anyhow::anyhow!("Invalid endpoint"))?;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .build()?;
+    let mut authorization =
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {}", key.expose_secret()))?;
+    authorization.set_sensitive(true);
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::AUTHORIZATION, authorization)
+        .send()
+        .await?;
+    anyhow::ensure!(response.status().is_success(), "Discovery failed");
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            bytes.len() + chunk.len() <= 1024 * 1024,
+            "Model list too large"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    let value: Value = serde_json::from_slice(&bytes)?;
+    let rows = value["data"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("Missing model list"))?;
+    anyhow::ensure!(rows.len() <= 2000, "Too many models");
+    let mut ids: Vec<String> = rows
+        .iter()
+        .filter_map(|row| row["id"].as_str())
+        .filter(|id| !id.trim().is_empty() && id.len() <= 256 && !id.chars().any(char::is_control))
+        .map(str::to_owned)
+        .collect();
+    if !key.expose_secret().is_empty() {
+        anyhow::ensure!(
+            !ids.iter().any(|id| id.contains(key.expose_secret())),
+            "Invalid model list"
+        );
+    }
+    ids.sort();
+    ids.dedup();
+    anyhow::ensure!(!ids.is_empty(), "No models available");
+    Ok(ids)
+}
+async fn add(
+    State(settings): State<Arc<Settings>>,
+    Extension(access): Extension<AccessContext>,
+    body: Bytes,
+) -> Response {
+    let Ok(input) = serde_json::from_slice::<NewProvider>(&body) else {
+        return failure(
+            StatusCode::BAD_REQUEST,
+            "Enter a name, address and API key.",
+        );
+    };
+    if input.name.trim().is_empty()
+        || input.name.len() > 128
+        || input.api_key.len() > 16384
+        || endpoint(&input.address).is_none()
+    {
+        return failure(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Check the name and address. Use HTTPS, or HTTP on this computer.",
+        );
+    }
+    let Ok(cx) = DataContext::open(&settings.database, &access).await else {
+        return unavailable();
+    };
+    // Keep the legacy administrator configuration permission; RLS remains the write authority.
+    if !cx
+        .db()
+        .query_one("SELECT app.current_actor_is_admin()", &[])
+        .await
+        .is_ok_and(|r| r.get::<_, bool>(0))
+    {
+        return failure(
+            StatusCode::FORBIDDEN,
+            "Ask an administrator to add a provider.",
+        );
+    }
+    if !input.api_key.is_empty()
+        && (input.name.contains(&input.api_key) || input.address.contains(&input.api_key))
+    {
+        return failure(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Keep the API key in its own field.",
+        );
+    }
+    drop(cx);
+    let key = Secret::new(input.api_key);
+    let Ok(models) = discover(&input.address, &key).await else {
+        return failure(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "The model list could not be read. Check the address and key, then try again.",
+        );
+    };
+    let Ok(cx) = DataContext::open(&settings.database, &access).await else {
+        return unavailable();
+    };
+    let sealed = seal_credential(&settings.cipher, key);
+    let provider = Uuid::new_v4();
+    let result = async {
+        cx.db().execute("INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential) VALUES($1,$2,'openai-compatible',$3,$4,$5)", &[&provider,&access.actor_user_id(),&input.name.trim(),&input.address.trim_end_matches('/'),&sealed]).await?;
+        for model in models {
+            cx.db().execute("INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities) VALUES($1,$2,$3,$4,$4,ARRAY['chat'])", &[&Uuid::new_v4(),&provider,&access.actor_user_id(),&model]).await?;
+        }
+        cx.commit().await.map_err(|_|anyhow::anyhow!("Database unavailable"))?;
+        Ok::<_,anyhow::Error>(())
+    }.await;
+    if result.is_err() {
+        return unavailable();
+    }
+    read(State(settings), Extension(access)).await
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Choice {
+    model_id: Option<Uuid>,
+}
+async fn choose(
+    State(settings): State<Arc<Settings>>,
+    Extension(access): Extension<AccessContext>,
+    body: Bytes,
+) -> Response {
+    let Ok(choice) = serde_json::from_slice::<Choice>(&body) else {
+        return failure(StatusCode::BAD_REQUEST, "Choose a model from the list.");
+    };
+    let Ok(cx) = DataContext::open(&settings.database, &access).await else {
+        return unavailable();
+    };
+    let result = async {
+        let locks = cx.db().query("SELECT value_json FROM app.preferences WHERE owner_user_id=$1 AND key=ANY($2::text[])", &[&access.actor_user_id(), &vec!["ai.admin_pinned_model_id", "ai.admin_pinned_provider_id"]]).await?;
+        anyhow::ensure!(!locks.iter().any(|r| !r.get::<_, Value>(0).is_null()), "Model locked");
+        if let Some(id)=choice.model_id {
+            let row=cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND m.owner_user_id=$2 AND m.status='active' AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities)",&[&id,&access.actor_user_id()]).await?;
+            anyhow::ensure!(row.is_some(),"Model unavailable");
+        }
+        cx.db().execute("INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,$2,$3) ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json,revision=app.preferences.revision+1,updated_at=now()",&[&access.actor_user_id(),&MODEL_KEY,&json!(choice.model_id)]).await?;
+        cx.commit().await.map_err(|_|anyhow::anyhow!("Database unavailable"))?;
+        Ok::<_,anyhow::Error>(())
+    }.await;
+    if result.is_err() {
+        return failure(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "That model is unavailable or locked by an administrator. Reload the list and choose again.",
+        );
+    }
+    if let Some(runner) = &settings.runner {
+        crate::runner_config::sync(&settings.database, runner, &access).await;
+    }
+    read(State(settings), Extension(access)).await
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn provider_credential_is_sealed_before_storage() {
+        let cipher = SecretCipher::ai(&crate::modules::ai_keyring_env(&"ab".repeat(32))).unwrap();
+        let sealed = seal_credential(&cipher, Secret::new("disposable-proof-value"));
+        assert!(
+            !sealed.to_string().contains("disposable-proof-value"),
+            "plaintext storage refused"
+        );
+        let opened = cipher.open(&sealed).unwrap();
+        assert!(opened
+            .get("apiKey")
+            .unwrap()
+            .matches("disposable-proof-value"));
+    }
+    #[test]
+    fn discovery_url_rejects_credentials_and_plaintext_remote_addresses() {
+        for address in [
+            "http://remote.example",
+            "https://user:password@service.example",
+            "https://service.example?key=secret",
+            "https://service.example#secret",
+            "file:///tmp/file",
+        ] {
+            assert!(endpoint(address).is_none());
+        }
+        assert_eq!(
+            endpoint("https://service.example/v1/").unwrap().as_str(),
+            "https://service.example/v1/models"
+        );
+        assert_eq!(
+            endpoint("http://127.0.0.1:5180/prefix").unwrap().as_str(),
+            "http://127.0.0.1:5180/prefix/v1/models"
+        );
+    }
+}

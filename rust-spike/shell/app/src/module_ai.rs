@@ -140,10 +140,15 @@ impl ConfigurationStore for AiStore {
         let pins = db
             .query(
                 "SELECT key, value_json FROM app.preferences WHERE key = ANY($1)",
-                &[&vec![PIN_MODEL, PIN_PROVIDER]],
+                &[&vec![
+                    PIN_MODEL,
+                    PIN_PROVIDER,
+                    crate::ai_settings::MODEL_KEY,
+                ]],
             )
             .await
             .map_err(|_| Error::Database)?;
+        let mut selected_model = None;
         for pin in &pins {
             let id = pin
                 .get::<_, Value>(1)
@@ -151,8 +156,12 @@ impl ConfigurationStore for AiStore {
                 .and_then(|s| s.parse::<Uuid>().ok());
             match pin.get::<_, String>(0).as_str() {
                 PIN_MODEL => config.pinned_model = id,
-                _ => config.pinned_provider = id,
+                PIN_PROVIDER => config.pinned_provider = id,
+                _ => selected_model = id,
             }
+        }
+        if config.pinned_model.is_none() && config.pinned_provider.is_none() {
+            config.pinned_model = selected_model;
         }
         cx.commit().await.map_err(|_| Error::Database)?;
         Ok(config)
@@ -276,7 +285,9 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         prompt: &str,
         max_tokens: u32,
     ) -> Result<String, Error> {
-        self.generate_counted(actor, ability, prompt, max_tokens).await.map(|a| a.text)
+        self.generate_counted(actor, ability, prompt, max_tokens)
+            .await
+            .map(|a| a.text)
     }
 
     async fn generate_counted(
@@ -327,7 +338,10 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
                     Ability::Summarization => "structured.summarization",
                     _ => "structured.task",
                 }),
-                failure_code: done.as_ref().err().map(|e| moss_module_host::ai::failure_code_for(e, false)),
+                failure_code: done
+                    .as_ref()
+                    .err()
+                    .map(|e| moss_module_host::ai::failure_code_for(e, false)),
                 duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
                 input_tokens,
                 output_tokens,
@@ -337,18 +351,37 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         let done = done?;
         Ok(Answer {
             text: done.text,
-            usage: done.usage.map(|u| ModelUsage { input_tokens: u.input_tokens, output_tokens: u.output_tokens }),
+            usage: done.usage.map(|u| ModelUsage {
+                input_tokens: u.input_tokens,
+                output_tokens: u.output_tokens,
+            }),
         })
     }
 
     async fn json_model(&self, actor: Uuid) -> Option<String> {
-        let config = self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await.ok()?;
-        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive).model.map(|m| m.provider_model_id)
+        let config = self
+            .router
+            .store
+            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
+            .await
+            .ok()?;
+        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
+            .model
+            .map(|m| m.provider_model_id)
     }
 
     async fn can_summarize(&self, actor: Uuid) -> bool {
-        match self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await {
-            Ok(config) => moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy).model.is_some(),
+        match self
+            .router
+            .store
+            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
+            .await
+        {
+            Ok(config) => {
+                moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy)
+                    .model
+                    .is_some()
+            }
             Err(_) => false,
         }
     }

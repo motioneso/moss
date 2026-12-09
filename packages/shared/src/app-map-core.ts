@@ -1,3 +1,4 @@
+import { RUST_AI_SCREENS, RUST_AI_SETTINGS } from "./app-map-rust-ai.js";
 import { BACKUP_ERRORS, BACKUP_REMEDIATIONS, BACKUP_SETTINGS } from "./app-map-backups.js";
 import { RUST_SERVER_ERRORS, RUST_SERVER_REMEDIATIONS } from "./app-map-rust-server.js";
 import { DOCKER_EXPORT_ERRORS, DOCKER_EXPORT_REMEDIATIONS } from "./app-map-docker.js";
@@ -71,6 +72,7 @@ export interface AppMapArtifact {
 // CORE_APP_SCREENS so web route metadata never advertises a Rust-only page.
 export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
   ...RustModules.RUST_MODULE_SCREENS,
+  ...RUST_AI_SCREENS,
   {
     id: "rust-sign-in",
     runtime: "rust",
@@ -220,6 +222,7 @@ export const CORE_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
 // source of truth for what a user can actually reach). Native Android settings
 // identify the installed activity instead of inventing a web settings route.
 export const CORE_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
+  ...RUST_AI_SETTINGS,
   ...RustModules.RUST_MODULE_SETTINGS,
   ...DESKTOP_APP_SETTINGS,
   ...BACKUP_SETTINGS,
