@@ -161,7 +161,7 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
     try {
       await fn();
     } catch (e) {
-      st.error = e?.status === 409 ? message(e, fallback) : message(e, fallback);
+      st.error = message(e, fallback);
     }
     st.busy = false;
     paint();
@@ -228,8 +228,11 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
     for (const el of host.querySelectorAll("[data-unmute]")) {
       el.onclick = () =>
         run(async () => {
-          await api.unmute(el.dataset.unmute);
-          st.mutes = (await api.mutes()).mutes ?? [];
+          try {
+            await api.unmute(el.dataset.unmute);
+          } finally {
+            st.mutes = (await api.mutes().catch(() => ({ mutes: st.mutes }))).mutes ?? [];
+          }
         }, "Couldn't unmute");
     }
     const cap = host.querySelector("[data-cap]");
