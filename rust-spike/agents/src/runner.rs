@@ -157,6 +157,34 @@ impl Runner {
         }
     }
 
+    /// A folder that reaches `run` and is short enough to hold a unix socket. Unix socket paths
+    /// stop at about 100 bytes, which a deep data folder plus an account id exceeds, so a long
+    /// path gets a short symlink under the runner root.
+    fn socket_dir(&self, account: &str, run: &Path) -> std::io::Result<PathBuf> {
+        // Room for the longest socket name, "/gw-<12 chars>.sock".
+        if run.as_os_str().len() + 20 <= 100 {
+            return Ok(run.to_path_buf());
+        }
+        let mut hash = 0xcbf29ce484222325u64;
+        for byte in account.as_bytes() {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+        }
+        let dir = self.cfg.root.join("s");
+        std::fs::create_dir_all(&dir)?;
+        let link = dir.join(format!("{:08x}", hash & 0xffff_ffff));
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(run, &link)?;
+        }
+        if link.as_os_str().len() + 20 > 100 {
+            return Err(std::io::Error::other(
+                "the Moss data folder is too deep for the chat runner's sockets",
+            ));
+        }
+        Ok(link)
+    }
+
     fn prepare(&self, account: &str, setup: &AccountSetup) -> Result<AccountFolders, RunnerError> {
         if !valid_account(account) {
             return Err(RunnerError::BadAccount);
@@ -328,9 +356,10 @@ impl Runner {
             })
         });
         let account_tools = Arc::new(TurnTools::new(account, definitions, self.tools.clone()));
+        let socket_dir = self.socket_dir(account, &f.run).map_err(RunnerError::Folders)?;
         let gateway = GatewayHost::start(
             account,
-            &f.run,
+            &socket_dir,
             account_tools.clone(),
             confirm,
             self.facts.clone(),
@@ -502,6 +531,26 @@ mod tests {
             Arc::new(NoTools),
             plain_facts(),
         )
+    }
+
+    #[test]
+    fn a_deep_data_folder_still_gets_a_socket_sized_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let deep = tmp.path().join("a".repeat(20));
+        std::fs::create_dir_all(&deep).unwrap();
+        let r = runner(&deep);
+        let run = deep.join("accounts").join("x".repeat(36)).join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let dir = r.socket_dir("x", &run).unwrap();
+        assert!(dir.as_os_str().len() + 20 <= 100, "{dir:?}");
+        assert_eq!(std::fs::canonicalize(&dir).unwrap(), std::fs::canonicalize(&run).unwrap());
+        let too_deep = tmp.path().join("c".repeat(90));
+        std::fs::create_dir_all(&too_deep).unwrap();
+        assert!(runner(&too_deep).socket_dir("x", &run).is_err());
+        let short = runner(tmp.path());
+        let small = tmp.path().join("run");
+        std::fs::create_dir_all(&small).unwrap();
+        assert_eq!(short.socket_dir("x", &small).unwrap(), small);
     }
 
     fn setup(home: &Path) -> AccountSetup {
