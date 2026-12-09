@@ -19,11 +19,24 @@ pub fn TodayPage() -> impl IntoView {
 
     // Every 30 seconds the hero reads again without blanking. A failed read keeps what is
     // on screen. This also moves the hero into and out of the evening wind-down.
+    let busy = StoredValue::new(false);
     let refresh = move || {
+        let hidden = web_sys::window()
+            .and_then(|w| w.document())
+            .is_some_and(|d| d.hidden());
+        // Only refresh a loaded page, one request at a time, and never in a hidden tab.
+        if hidden || busy.get_value() || !data.with_untracked(|d| matches!(d, Some(Ok(_)))) {
+            return;
+        }
+        busy.set_value(true);
         spawn_local(async move {
             if let Ok(fresh) = today_data::load().await {
-                data.set(Some(Ok(fresh)));
+                // An unchanged answer must not rebuild the hero.
+                if data.with_untracked(|d| d.as_ref().and_then(|r| r.as_ref().ok()) != Some(&fresh)) {
+                    data.set(Some(Ok(fresh)));
+                }
             }
+            busy.set_value(false);
         });
     };
     if let Ok(handle) = leptos::leptos_dom::helpers::set_interval_with_handle(
