@@ -390,6 +390,21 @@ pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
 
 /// The old app's connector key variables for `key`: its id and every retired key it still
 /// held, so connector credentials sealed before a rotation keep opening.
+/// Key that authenticates the compiled-code cache files. It is derived one way from the
+/// connector key, so the cache folder never holds anything that opens a credential.
+fn compiled_cache_key(settings_key: &str) -> Secret {
+    use sha2::{Digest, Sha256};
+    let key = MODULE_SECRETS
+        .get()
+        .map(|s| s.connector_key.as_str())
+        .filter(|_| settings_key.is_empty())
+        .unwrap_or(settings_key);
+    let mut hash = Sha256::new();
+    hash.update(b"moss compiled code cache v1");
+    hash.update(key.as_bytes());
+    Secret::new(format!("{:x}", hash.finalize()))
+}
+
 pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
     let secrets = MODULE_SECRETS.get();
     moss_network::config::connector_keyring_env(
@@ -584,7 +599,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             cipher: Arc::new(cipher),
             intelligence,
             version: "0.1.0".parse()?,
-            compiled_cache: None,
+            compiled_cache: Some((settings.data.join("compiled-code"), compiled_cache_key(&settings.connector_key))),
             fuel_ceiling: Some(settings.fuel_ceiling.unwrap_or(DEFAULT_FUEL_CEILING)),
             browser_dir: settings.browser_dir.clone(),
         },
@@ -1136,6 +1151,15 @@ fn module_response(output: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_compiled_cache_key_is_long_enough_and_follows_the_connector_key() {
+        let a = super::compiled_cache_key("one-connector-key");
+        let b = super::compiled_cache_key("another-connector-key");
+        assert!(a.expose_secret().len() >= 32);
+        assert_ne!(a.expose_secret(), b.expose_secret());
+        assert!(!a.expose_secret().contains("one-connector-key"));
+    }
+
     #[test]
     fn old_weather_paths_reach_the_weather_package() {
         for (old, new) in [

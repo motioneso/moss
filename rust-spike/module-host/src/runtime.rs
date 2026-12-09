@@ -751,3 +751,22 @@ mod column_name_tests {
         assert!(reject_context_outside_columns(&sql).is_err());
     }
 }
+
+#[cfg(test)]
+mod compiled_cache_tests {
+    use super::*;
+
+    #[test]
+    fn a_second_host_finds_the_code_the_first_compiled() {
+        let dir = std::env::temp_dir().join(format!("moss-cc-{}", uuid::Uuid::new_v4()));
+        let key = || safety_core::secret::Secret::new("k".repeat(40));
+        let files = || std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
+        let first = Host::cached(Limits::default(), &dir, key()).unwrap();
+        first.warm(b"(component)").unwrap();
+        assert_eq!(files(), 1);
+        let second = Host::cached(Limits::default(), &dir, key()).unwrap();
+        second.warm(b"(component)").unwrap();
+        assert_eq!(files(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
