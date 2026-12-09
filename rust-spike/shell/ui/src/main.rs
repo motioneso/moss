@@ -1,3 +1,6 @@
+mod ai_settings;
+mod ai_chat_check;
+mod agent_signin;
 mod api;
 mod chat;
 mod chat_cards;
@@ -10,6 +13,7 @@ mod module_catalog;
 mod module_controls;
 mod module_detail;
 mod module_install;
+mod module_keys;
 mod module_lifecycle;
 mod module_package_import;
 mod module_registries;
@@ -19,6 +23,7 @@ mod module_update;
 mod modules_page;
 mod scratchpad;
 mod today;
+mod today_data;
 mod weather;
 
 use wasm_bindgen::JsCast;

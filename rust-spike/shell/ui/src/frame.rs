@@ -488,6 +488,13 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                                 <button
                                     type="button"
                                     role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/settings/export"); }
+                                >
+                                    "Your data"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
                                     on:click=move |_| { let _ = window().location().set_href("/settings/backups"); }
                                 >
                                     "Backups"
@@ -579,6 +586,8 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                             view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
                         } else if path.get() == "/modules" || path.get() == "/settings/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
+                        } else if path.get() == "/settings/ai" {
+                            view! { <crate::ai_settings::AiSettings /> }.into_any()
                         } else if path.get() == "/settings/modules/registries" {
                             view! { <crate::module_registries::RegistriesPage/> }.into_any()
                         } else if path.get() == "/settings/modules/local" {
@@ -605,6 +614,7 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                     </main>
                     <ChatDrawer
                         assistant_name=shell.assistant_name.clone()
+                        owner_id=shell.account.owner_id.clone()
                         open=chat_open
                         docked=dock_chat
                         expanded=expanded

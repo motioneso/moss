@@ -110,12 +110,14 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
         ensure!(max > 0 && max <= 32768, "Invalid output limit");
         let actor =
             Actor::from_authenticated_session(scope.access().actor_user_id(), uuid::Uuid::new_v4());
-        let text = self.runtime.block_on(async {
-            tokio::time::timeout(
+        let started = std::time::Instant::now();
+        let (model, timed, done) = self.runtime.block_on(async {
+            let traced = tokio::time::timeout(
                 scope.remaining(),
-                self.router.generate(
+                self.router.generate_traced(
                     actor,
                     capability,
+                    moss_platform_routing::Tier::Interactive,
                     &[Turn {
                         role: TurnRole::User,
                         content: prompt.into(),
@@ -123,13 +125,46 @@ impl<S: ConfigurationStore, T: CapabilityTransport, E: EmbeddingStore> Intellige
                     max as u32,
                 ),
             )
-            .await
-            .context("AI deadline exceeded")?
-            .map_err(|_| {
+            .await;
+            match traced {
+                Ok((model, done)) => (model, false, done),
+                Err(_) => (None, true, Err(moss_platform_contracts::Error::Unavailable)),
+            }
+        });
+        if let Some(activity) = &self.activity {
+            let (kind, action, code) = answer_labels(&r.resource);
+            let (input_tokens, output_tokens) = match &done {
+                Ok(g) => usage_columns(g.usage),
+                Err(_) => (None, None),
+            };
+            self.runtime.block_on(activity.record(EmbeddingCall {
+                actor: scope.access().actor_user_id(),
+                model: model.unwrap_or_else(|| "unavailable".into()),
+                action,
+                outcome: if done.is_ok() { "ok" } else { "error" },
+                result: if done.is_ok() { "completed" } else { "failed" }.into(),
+                kind,
+                action_code: Some(code),
+                failure_code: done.as_ref().err().map(|e| failure_code_for(e, timed)),
+                duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
+                input_tokens,
+                output_tokens,
+                ..Default::default()
+            }));
+        }
+        let done = done.map_err(|_| {
+            if timed {
+                anyhow::anyhow!("AI deadline exceeded")
+            } else {
                 anyhow::anyhow!("The configured AI service could not complete the request")
-            })
+            }
         })?;
-        Ok(json!({"text":text}))
+        let mut reply = json!({"text":done.text});
+        // Counts appear only when the provider gave them, so a guest can tell none from zero.
+        if let Some(usage) = done.usage {
+            reply["usage"] = json!({"inputTokens":usage.input_tokens,"outputTokens":usage.output_tokens});
+        }
+        Ok(reply)
     }
     fn embed(&self, scope: &CallScope, r: &Request) -> Result<Value> {
         embed_via(&self.runtime, &self.embeddings, self.activity.as_ref(), scope, r)
@@ -223,13 +258,68 @@ impl EmbeddingEndpoint {
     }
 }
 
-/// One row of model activity. It holds fixed words and a model name, never any text.
+/// One row of model activity. It holds fixed words, a model name and token counts, never any text.
+/// Every call kind (embedding, transcription, model answers) goes through this one row.
+#[derive(Default)]
 pub struct EmbeddingCall {
     pub actor: uuid::Uuid,
     pub model: String,
     pub action: &'static str,
     pub outcome: &'static str,
     pub result: String,
+    /// The call kind. Empty means `embedding`.
+    pub kind: &'static str,
+    pub action_code: Option<&'static str>,
+    pub failure_code: Option<&'static str>,
+    pub duration_ms: Option<i32>,
+    pub input_tokens: Option<i32>,
+    pub output_tokens: Option<i32>,
+    /// Joins an answer row to the chat turn it belongs to.
+    pub turn_id: Option<String>,
+    /// How many tools the turn used, saved as the row's fact count.
+    pub tools: Option<i32>,
+    /// The owner-only detail kept for 30 days beside the row.
+    pub detail: Option<ActivityDetail>,
+}
+
+/// The words quoted and the steps taken for one row. Owner-only, expires after 30 days.
+pub struct ActivityDetail {
+    pub quote: Option<String>,
+    /// A JSON array of `{title, result}` steps.
+    pub steps: Value,
+}
+
+/// What gets saved for provider counts: nothing reported, or zero on both sides, saves null,
+/// as the old app did. A count too big for a database integer saves null.
+pub fn usage_columns(usage: Option<moss_platform_routing::Usage>) -> (Option<i32>, Option<i32>) {
+    match usage {
+        Some(u) if u.input_tokens.unwrap_or(0) != 0 || u.output_tokens.unwrap_or(0) != 0 => (
+            u.input_tokens.and_then(|n| i32::try_from(n).ok()),
+            u.output_tokens.and_then(|n| i32::try_from(n).ok()),
+        ),
+        _ => (None, None),
+    }
+}
+
+/// The fixed words and the failure code for a model answer row. Never text from the call.
+pub fn answer_labels(resource: &str) -> (&'static str, &'static str, &'static str) {
+    match resource {
+        "chat" => ("chat", "chat", "chat.answer"),
+        "summarization" => ("structured", "summarization", "structured.summarization"),
+        "structured" => ("structured", "structured", "structured.task"),
+        _ => ("structured", "structured", "structured.task"),
+    }
+}
+
+pub fn failure_code_for(error: &moss_platform_contracts::Error, timed_out: bool) -> &'static str {
+    use moss_platform_contracts::Error;
+    if timed_out {
+        return "timeout";
+    }
+    match error {
+        Error::Unavailable | Error::Transport => "provider_down",
+        _ => "unknown",
+    }
 }
 #[async_trait]
 pub trait EmbeddingActivity: Send + Sync {
@@ -300,6 +390,65 @@ async fn request_vector(
     check_vector(vector)
 }
 
+/// One document vector with the model name and version stored beside it.
+pub struct EmbeddedDocument {
+    pub vector: Vec<f64>,
+    pub model: String,
+    pub version: String,
+}
+
+/// Embeds one document text for a background job, through the account's configured source.
+pub async fn embed_document<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Document).await
+}
+
+/// Embeds one search question for a background job, through the account's configured source.
+pub async fn embed_query_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+) -> Result<EmbeddedDocument> {
+    embed_text(embeddings, actor, text, wait, EmbeddingKind::Query).await
+}
+
+async fn embed_text<E: EmbeddingStore>(
+    embeddings: &E,
+    actor: Actor,
+    text: &str,
+    wait: std::time::Duration,
+    kind: EmbeddingKind,
+) -> Result<EmbeddedDocument> {
+    ensure!(!text.is_empty(), "Embedding text required");
+    tokio::time::timeout(wait, async {
+        let input = format!("{}{text}", kind.prefix());
+        if let Some(device) = embeddings.on_device(actor.clone()).await? {
+            let vector = tokio::task::spawn_blocking(move || {
+                device.embed(&input, wait).map_err(|e| anyhow::anyhow!(e))
+            })
+            .await
+            .map_err(|_| anyhow::anyhow!("Embedding service unavailable"))??;
+            let numbers: Vec<Value> = vector.iter().map(|n| json!(f64::from(*n))).collect();
+            return Ok(EmbeddedDocument {
+                vector: check_vector(&numbers)?,
+                model: DEFAULT_EMBEDDING_MODEL.to_owned(),
+                version: DEFAULT_EMBEDDING_VERSION.to_owned(),
+            });
+        }
+        let endpoint = embeddings.for_actor(actor).await?;
+        let (model, version) = endpoint.provenance();
+        let vector = request_vector(&endpoint, &input, wait).await?;
+        Ok(EmbeddedDocument { vector, model, version })
+    })
+    .await
+    .context("Embedding deadline exceeded")?
+}
+
 fn embed_via<E: EmbeddingStore>(
     runtime: &Runtime,
     embeddings: &E,
@@ -362,6 +511,7 @@ fn embed_via<E: EmbeddingStore>(
                             Ok(_) => String::new(),
                             Err(e) => e.to_string(),
                         },
+                        ..Default::default()
                     })
                     .await;
             }

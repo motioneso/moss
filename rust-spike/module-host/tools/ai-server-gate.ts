@@ -20,6 +20,9 @@ function run(command: string, args: string[], extra: Record<string, string> = {}
     process.exit(result.status ?? 1);
   }
 }
+// AI_SERVER_PROFILE=release runs the proof on the optimised server build.
+const profile = process.env.AI_SERVER_PROFILE === "release" ? "release" : "debug";
+const profileFlag = profile === "release" ? ["--release"] : [];
 const cargo = (args: string[], extra: Record<string, string> = {}) =>
   run("cargo", ["+1.95.0", ...args], extra);
 const component = join(scratch, "module.wasm");
@@ -44,7 +47,8 @@ cargo([
   "--manifest-path",
   "rust-spike/shell/Cargo.toml",
   "-p",
-  "moss-server"
+  "moss-server",
+  ...profileFlag
 ]);
 cargo([
   "build",
@@ -53,7 +57,8 @@ cargo([
   "--manifest-path",
   "rust-spike/network/Cargo.toml",
   "--bin",
-  "moss-network"
+  "moss-network",
+  ...profileFlag
 ]);
 cargo(
   [
@@ -74,8 +79,8 @@ cargo(
     JS43_WORKER_URL: urls.worker,
     JS43_BOOTSTRAP_URL: urls.bootstrap,
     JS170_AUTH_URL: urls.auth,
-    JS170_SERVER: join(process.env.CARGO_TARGET_DIR!, "debug/moss-server"),
-    JS170_CERTIFICATE: join(process.env.CARGO_TARGET_DIR!, "debug/moss-network")
+    JS170_SERVER: join(process.env.CARGO_TARGET_DIR!, `${profile}/moss-server`),
+    JS170_CERTIFICATE: join(process.env.CARGO_TARGET_DIR!, `${profile}/moss-network`)
   }
 );
 rmSync(scratch, { recursive: true, force: true });
