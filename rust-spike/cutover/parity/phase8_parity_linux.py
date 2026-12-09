@@ -103,8 +103,11 @@ def run_with_model(o):
 
 def main():
     ap = argparse.ArgumentParser()
-    for n in ('a', 'b', 'package-a', 'package-b', 'fixture-a', 'fixture-b', 'out'):
+    for n in ('a', 'package-a', 'fixture-a', 'out'):
         ap.add_argument('--' + n, required=True)
+    for n in ('b', 'package-b', 'fixture-b'):
+        ap.add_argument('--' + n)
+    ap.add_argument('--single', action='store_true', help='machine A only: no second machine, so the restore row stays open')
     ap.add_argument('--negative', choices=('model-stopped', 'no-agent'),
                     help='leave out one piece of the chat turn so the chat row has to fail')
     ap.add_argument('--recover', action='store_true', help='after the run, stop the chat runner, then restart machine A, and chat again each time')
@@ -112,7 +115,8 @@ def main():
     o = ap.parse_args()
     out = Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
-    for host, pkg, fx in ((o.a, o.package_a, o.fixture_a), (o.b, o.package_b, o.fixture_b)):
+    machines = [(o.a, o.package_a, o.fixture_a)] + ([] if o.single else [(o.b, o.package_b, o.fixture_b)])
+    for host, pkg, fx in machines:
         push(host, Path(pkg), Path(fx))
         r = guest(host, f'setup --package ~/p/{Path(pkg).name} --fixture ~/p/instance-fixture')
         assert r.returncode == 0, f'setup failed on {host}: {r.stdout[-300:]}'
@@ -122,7 +126,7 @@ def main():
         for step in ('kill', 'reboot'):
             results['rows'].append(json.loads(ssh(o.a, f'cat ~/recover-{step}.json').stdout))
     bid = ssh(o.a, 'cat ~/backup-id').stdout.strip()
-    if bid:
+    if bid and not o.single:
         folder = '~/.local/share/moss/servers/default'
         # Backup files and words go machine to machine in one pipe. Neither is written on this host.
         subprocess.run(f'ssh {" ".join(SSH)} {o.a} "tar -C {folder} -cf - backups" | '
