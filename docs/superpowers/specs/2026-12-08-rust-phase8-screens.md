@@ -1,7 +1,7 @@
 # Rust Phase 8 screens: chat setup, real Today, check-ins, digest
 
 - Task: JS-520
-- Plan: `docs/superpowers/plans/2026-12-03-rust-phase8-plan.md`, rows 6g, 6l, 6u24, 6u28
+- Plan: `docs/superpowers/plans/2026-12-03-rust-phase8-plan.md`, rows 6g, 6l, 6u24, 6u28, 6u28b, 6v
 - Mockups: `docs/superpowers/mockups/rust-phase8-screens/index.html`
 - Status: agreed. Ben ruled on 2026-12-08 that these drafts are agreed without a look-check stop;
   changes come after.
@@ -23,14 +23,14 @@ Where: first-run step 2 of 3, then Settings / AI. The same blocks serve both.
 
 ### Blocks
 
-| Block                       | Reads                                                        | Old route                                              | Rust route |
-| --------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ---------- |
-| Sign in with a subscription | Agent list: name, install state, sign-in state               | `/api/onboarding/provider-check`                       | Missing    |
-| Agent row action            | Install, Sign in, or Connected badge per agent state         | `/api/onboarding/provider-install`, `provider-login/*` | Missing    |
-| Use an API key              | Name, address, key; saved as a provider                      | `/api/ai/providers`                                    | Missing    |
-| Chat model                  | Models of the connected providers; Refresh models            | `/api/ai/models`, `/api/ai/chat-model-override`        | Missing    |
-| Check chat                  | One test turn through the chosen model; time taken           | `/api/ai/providers/{id}/test`                          | Missing    |
-| Continue / Skip for now     | Continue enabled once a check passes; Skip leaves chat unset | None                                                   | Missing    |
+| Block                       | Reads                                                        | Old route                                                                     | Rust route |
+| --------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------- | ---------- |
+| Sign in with a subscription | Agent list: name, install state, sign-in state               | `/api/onboarding/status` (list), `/api/onboarding/provider-check` (one agent) | Missing    |
+| Agent row action            | Install, Sign in, or Connected badge per agent state         | `/api/onboarding/provider-install`, `provider-login/*`                        | Missing    |
+| Use an API key              | Name, address, key; saved as a provider                      | `/api/ai/providers`                                                           | Missing    |
+| Chat model                  | Models of the connected providers; Refresh models            | `/api/ai/models`, `/api/ai/chat-model-override`                               | Missing    |
+| Check chat                  | One test turn through the chosen model; time taken           | `/api/ai/providers/{id}/test`                                                 | Missing    |
+| Continue / Skip for now     | Continue enabled once a check passes; Skip leaves chat unset | None                                                                          | Missing    |
 
 Agent states follow the old list. `not_installed` shows Install; `installing` shows a badge;
 `installed` and `needs_login` show Sign in; `ready` shows Connected; `error` shows the server's
@@ -82,15 +82,15 @@ The sample hero, quick actions and quiet line are replaced.
 
 ### Blocks
 
-| Block         | Reads                                                                                                                                             | Old route                                                      | Rust route            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------- |
-| Hero eyebrow  | Greeting and first name; "Morning briefing" or "Evening wind-down" when that briefing is on                                                       | Account, `/api/briefings/definitions`                          | Exists                |
-| Hero headline | "N NEED YOU" (do-first and at-risk tasks, deduped), else "N ON THE BOOKS", else "ALL CLEAR TODAY"; evening "N THINGS DONE" or "THE DAY, REVIEWED" | `/api/m/tasks/tasks`, `/api/calendar/events`                   | Exists (sample today) |
-| Hero lede     | Priorities, at-risk and event counts, same wording as the old lede                                                                                | Same as headline                                               | Exists (sample today) |
-| Hero weather  | Current conditions for the saved location                                                                                                         | `/api/me/weather-location`                                     | Exists                |
-| Briefing link | "Read your briefing" and Prepared time, or the not-ready reason                                                                                   | `/api/briefings/definitions/{def}/runs`                        | Exists                |
-| Quick actions | Wellness medications count and mood check-in; only when Wellness is installed                                                                     | `/api/wellness/medications/schedule`, `/api/wellness/checkins` | Exists in the module  |
-| Quiet line    | Fixed text, only when every personal section is empty                                                                                             | None                                                           | None needed           |
+| Block         | Reads                                                                                                                                             | Old route                                                      | Rust route             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------- |
+| Hero eyebrow  | Greeting and first name; "Morning briefing" or "Evening wind-down" when that briefing is on                                                       | Account, `/api/briefings/definitions`                          | Exists                 |
+| Hero headline | "N NEED YOU" (do-first and at-risk tasks, deduped), else "N ON THE BOOKS", else "ALL CLEAR TODAY"; evening "N THINGS DONE" or "THE DAY, REVIEWED" | `/api/m/tasks/tasks`, `/api/calendar/events`                   | Exists (sample today)  |
+| Hero lede     | Priorities, at-risk and event counts, same wording as the old lede                                                                                | Same as headline                                               | Exists (sample today)  |
+| Hero weather  | Current conditions for the saved location                                                                                                         | `/api/weather/today`                                           | `/api/m/weather/today` |
+| Briefing link | "Read your briefing" and Prepared time, or the not-ready reason                                                                                   | `/api/briefings/definitions/{def}/runs`                        | Exists                 |
+| Quick actions | Wellness medications count and mood check-in; only when Wellness is installed                                                                     | `/api/wellness/medications/schedule`, `/api/wellness/checkins` | Exists in the module   |
+| Quiet line    | Fixed text, only when every personal section is empty                                                                                             | None                                                           | None needed            |
 
 `/api/today` returns sample data today. Row 6m swaps it for these reads.
 
@@ -213,6 +213,12 @@ format ignore list; Check chat cites the real test route; the digest's delivery 
 check-in settings got owning rows (6u24, new 6v); the move off the Alerts & quiet hours page is
 stated; the 6u24 fixture mark, wording, HTML drop, agent states and Rust calendar paths were
 corrected.
+
+### Code review, round 2
+
+No blockers, 1 major, 4 minors. All fixed: row 6v now depends on 6u10; the digest moved to a
+mail-peer fixture line in the plan; the hero weather and agent list cite the real old and Rust
+routes; the row lists name 6u28b and 6v.
 
 ### Gemini design review
 

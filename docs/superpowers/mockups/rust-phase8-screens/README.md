@@ -1,6 +1,6 @@
 # Phase 8 screens: chat setup, real Today, check-ins, digest
 
-JS-520, Phase 8 plan rows 6g, 6l, 6u24 and 6u28. Open `index.html` for all four screens. Ben ruled
+JS-520, Phase 8 plan rows 6g, 6l, 6u24, 6u28, 6u28b and 6v. Open `index.html` for all four screens. Ben ruled
 on 2026-12-08 that these drafts are agreed without a look-check stop; changes come after. Spec:
 `docs/superpowers/specs/2026-12-08-rust-phase8-screens.md`.
 
