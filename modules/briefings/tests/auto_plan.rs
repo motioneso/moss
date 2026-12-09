@@ -119,6 +119,10 @@ fn a_refused_plan_request_fails_the_job_so_the_run_rolls_back() {
     fake.answer(A, "calendar", "reserveAutoPlan", None);
     let params = json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"});
     assert!(fake.deliver(&Signals("succeeded"), SCHEDULED, params).is_err());
+    // The host rolls a failed attempt back, so no briefing, notification or last-run stamp stays.
+    assert!(fake.runs.borrow().is_empty());
+    assert!(fake.notifications.borrow().is_empty());
+    assert!(fake.definitions.borrow()[0]["last_run_at"].is_null());
 }
 
 #[test]
