@@ -35,6 +35,7 @@ class State:
         self.mode = 'wait'         # wait | approve | deny
         self.log = []
         self.serial = 0
+        self.models_up = True      # False: the models check answers 503 (vendor unreachable for the check)
 
     def note(self, kind, account=None, status=None):
         self.log.append({'t': round(time.time(), 1), 'kind': kind, 'account': account, 'status': status})
@@ -48,6 +49,8 @@ class State:
         sig = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(self.keydir / 'key.pem')], input=msg.encode(),
                              capture_output=True, check=True).stdout
         access = msg + '.' + b64(sig)
+        with open(self.keydir / 'minted.txt', 'a') as f:
+            f.write(access + '\n')
         return {'access_token': access, 'refresh_token': f'refresh-{account}-{self.serial}',
                 'id_token': f'id-{account}-{self.serial}', 'account_id': account}
 
@@ -89,6 +92,10 @@ def make_handler(st):
         def do_GET(self):
             path = urlparse(self.path).path
             if path == '/backend-api/codex/models':
+                with st.lock:
+                    down = not st.models_up
+                if down:
+                    return self.reply(503, {'error': 'unavailable'})
                 ok, _ = self.authed('models')
                 return self.reply(200, MODELS) if ok else self.reply(401, {'error': 'unauthorized'})
             if path == '/deviceauth/poll':
@@ -126,6 +133,8 @@ def make_handler(st):
                         st.next_account = data['account']
                     elif path == '/admin/mode':
                         st.mode = data['mode']
+                    elif path == '/admin/models':
+                        st.models_up = bool(data['up'])
                     elif path == '/admin/retire':
                         st.active.discard(data['account'])
                     elif path == '/admin/mint':
