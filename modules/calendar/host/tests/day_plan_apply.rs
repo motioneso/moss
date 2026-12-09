@@ -609,11 +609,15 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
             }
         }
     };
+    // The same label always names the same run, so a later check can rebuild its batch key.
+    fn run_uuid(label: &str) -> String {
+        use sha2::{Digest, Sha256};
+        Uuid::from_slice(&Sha256::digest(label.as_bytes())[..16]).unwrap().to_string()
+    }
     let reserve = |label: &str, day: &str| -> (String, String) {
         // A stored briefing run has a UUID id, which the plan records as its source.
-        let run_id = Uuid::new_v4().to_string();
+        let run_id = run_uuid(label);
         let run_id = run_id.as_str();
-        let _ = label;
         let signals = json!([{"type":"prep_needed","summary":"Prep for review","suggestedActions":[],
             "followThrough":{"targetRef":format!("ref-{run_id}"),"intents":[{"kind":"block_time","targetRef":format!("ref-{run_id}"),"title":"t",
             "window":{"start":format!("{day}T09:00:00.000Z"),"end":format!("{day}T09:30:00.000Z"),"durationMinutes":30}}]}}]);
@@ -679,7 +683,7 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
     api(f.b, "dispatchDayPlanApply", json!({"planId":plan_f,"operationId":op_f,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
     drain();
     assert_eq!(writes(), baseline, "another account's job wrote to the owner's calendar");
-    let still = api(f.a, "findUnfinishedBatch", json!({"planId":plan_f,"batchKey":"day-plan-auto:job-foreign"})).unwrap();
+    let still = api(f.a, "findUnfinishedBatch", json!({"planId":plan_f,"batchKey":format!("day-plan-auto:{}", run_uuid("job-foreign"))})).unwrap();
     assert_eq!(still["operationId"], json!(op_f));
     println!("GREEN apply job queued by a second account: zero provider writes, the owner's operation untouched");
 
@@ -693,7 +697,7 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
     assert_eq!(done["status"], json!("completed"), "{done}");
     let created = stand_in.events.lock().unwrap().values().filter(|e| e["provenance"]["jarvisOperationId"] == json!(op_p)).count();
     assert_eq!(created, 1);
-    let unfinished = api(f.a, "findUnfinishedBatch", json!({"planId":plan_p,"batchKey":"day-plan-auto:job-pass"})).unwrap();
+    let unfinished = api(f.a, "findUnfinishedBatch", json!({"planId":plan_p,"batchKey":format!("day-plan-auto:{}", run_uuid("job-pass"))})).unwrap();
     assert!(unfinished["operationId"].is_null(), "{unfinished}");
     println!("GREEN apply job with trusted_auto: one provider event for the reserved block, operation completed, repeat dispatch queued a second job that wrote nothing more");
 }
