@@ -115,7 +115,7 @@ fn a_calendar_that_cannot_read_the_saved_choices_fails_the_run() {
     let (_, out) = fake.route("POST", "/definitions", &[], json!({"title":"Morning","cadence":"daily","enabled":true,"selectedToolNames":[TASKS, CALENDAR, EMAIL]}));
     let id = out["definition"]["id"].as_str().unwrap().to_owned();
     let result = fake.deliver(&MorningComposer, SCHEDULED, json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"}));
-    assert!(result.is_err(), "{result:?}");
+    assert!(result.as_ref().is_err_and(|e| e.message.contains("could not read the saved briefing choices")), "{result:?}");
     assert!(fake.runs.borrow().is_empty(), "no run may be stored");
     assert!(calls(&fake, "calendar", "reserveAutoPlan").is_empty(), "no plan is reserved");
 }
