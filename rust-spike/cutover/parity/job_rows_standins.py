@@ -481,21 +481,18 @@ def _read_recording(client, meeting):
         'expectedNotesRevision': 0, 'templateId': 'general', 'templateVersion': 1}, timeout=120)
 
 
-def _notices_for(client, meeting):
-    """The chat messages in the account's current thread that point at the meeting."""
-    s, thread = client.call('GET', '/api/chat/thread')
-    assert s == 200, f'reading the chat thread returned HTTP {s}'
-    return [m['text'] for m in thread.get('messages') or [] if f'/meetings?id={meeting}' in m.get('text', '')]
+def _notices_for(ctx, actor, meeting):
+    """The messages this account can read in its chat store that point at the meeting. The packaged server has no chat
+    runner, so the drawer route returns sample text. The stored messages are read as that account under the runtime
+    role, so the row-level rules decide what it sees."""
+    return ctx['sql'](f"SELECT body FROM app.chat_messages WHERE body LIKE '%/meetings?id={meeting}%'", 'jarvis_app_runtime', actor)
 
 
-def _notice_diagnosis(client, ctx):
-    """What the database and the chat route hold when no notice shows, so a failed run explains itself."""
-    _, thread = client.call('GET', '/api/chat/thread')
-    mine = [(m.get('role'), (m.get('text') or '')[:60]) for m in thread.get('messages') or []]
-    rows = ctx['sql']("SELECT count(*) || ' notices, ' || (SELECT count(*) FROM app.chat_messages) || ' messages, '"
-                      " || (SELECT count(*) FROM app.meeting_recording_metadata) || ' recordings, notice kinds '"
-                      " || coalesce((SELECT string_agg(module_id || '/' || notice_kind, ',') FROM app.chat_module_notices), '') FROM app.chat_module_notices")
-    return f'; thread shows {mine}; database holds {rows}'
+def _notice_diagnosis(ctx):
+    """What the database holds when no notice shows, so a failed run explains itself."""
+    rows = ctx['sql']("SELECT (SELECT count(*) FROM app.chat_module_notices) || ' notices, ' || (SELECT count(*) FROM app.chat_messages)"
+                      " || ' messages, ' || (SELECT count(*) FROM app.meeting_recording_metadata) || ' recordings'")
+    return f'; database holds {rows}'
 
 
 def _notice_jobs(ctx):
@@ -516,12 +513,12 @@ def _second_account(ctx):
     second = gsw.client()
     s, _ = second.call('POST', '/api/auth/sign-in/email', {'email': email, 'password': owner['password']})
     assert s == 200, f'the second account sign-in returned HTTP {s}'
-    return second
+    return second, other
 
 
 def job_meetings_recording_notice(client, ctx):
     """The model fixture reads a finished recording with a doubtful side. The product then queues the notice job, which
-    posts one notice into the owner's Main chat, read back through the chat drawer's own route. Controls: a transcript
+    posts one notice into the owner's Main chat, read back from the owner's stored chat messages. Controls: a transcript
     the model gives no reading for queues no notice, and a second account sees no notice and none of the owner's runs."""
     if not (ctx.get('fx') or {}).get('modelPort'):
         return INCOMPLETE, 'needs the model fixture (run with --seal)'
@@ -530,12 +527,13 @@ def job_meetings_recording_notice(client, ctx):
         return FAIL, f'Meetings did not install: {missing}'
     from job_rows_fixtures import _plant_model_route
     _plant_model_route(ctx, ctx['fx'])
+    owner = _owner(ctx)
     # Control one runs first: no reading, so no job and no notice.
     jobs0 = _notice_jobs(ctx)
     quiet = _make_meeting(client, 'NOREADING')
     s, body = _read_recording(client, quiet)
     time.sleep(10)
-    if _notice_jobs(ctx) != jobs0 or _notices_for(client, quiet):
+    if _notice_jobs(ctx) != jobs0 or _notices_for(ctx, owner, quiet):
         return FAIL, f'no model reading (summary HTTP {s}) but a notice job was queued or a notice was posted'
     # The real path.
     meeting = _make_meeting(client, 'wind')
@@ -544,16 +542,16 @@ def job_meetings_recording_notice(client, ctx):
     if s != 200:
         return FAIL, f'reading the recording returned HTTP {s}: {json.dumps(body)[:200]}'
     run = wait_job(client, NOTICE_KIND, before)
-    posted = _poll('notice', lambda: _notices_for(client, meeting), 30) or []
+    posted = _poll('notice', lambda: _notices_for(ctx, owner, meeting), 30) or []
     verdict, why = judge_run(run, len(posted) == 1 and ' as work.' in posted[0] and 'Fixture recording' in posted[0],
                              f'wanted one notice naming the recording and its side, found {len(posted)}: {posted}')
     if verdict != PASS:
         if not posted:
-            why += _notice_diagnosis(client, ctx) + f'; job run {json.dumps(run)[:400]}'
+            why += _notice_diagnosis(ctx) + f'; job run {json.dumps(run)[:400]}'
         return verdict, why
     # Control two: another account sees no notice and none of the owner's runs.
-    second = _second_account(ctx)
-    seen = _notices_for(second, meeting)
+    second, other = _second_account(ctx)
+    seen = _notices_for(ctx, other, meeting)
     runs = [r for r in job_runs(second, NOTICE_KIND) if r['id'] == run['id']]
     if seen or runs:
         return FAIL, f'the second account saw {len(seen)} notices and {len(runs)} of the owner runs'
