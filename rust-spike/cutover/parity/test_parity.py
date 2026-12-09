@@ -979,6 +979,17 @@ class SameLocalDayTest(unittest.TestCase):
         noon = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
         self.assertEqual(j._same_local_day(noon, timedelta(minutes=45)), noon + timedelta(minutes=45))
 
+class CheckinsJudge(unittest.TestCase):
+    def test_each_control_must_fail_exactly_its_row(self):
+        import phase8_checkins_linux as m
+        ok = {r: core.PASS for r in m.ROWS}
+        self.assertEqual(m.judge(ok, None)[0], core.PASS)
+        for control, row in m.CONTROLS.items():
+            failed = dict(ok, **{row: core.FAIL})
+            self.assertEqual(m.judge(failed, control)[0], core.FAIL)
+            self.assertEqual(m.judge(ok, control)[0], core.INCOMPLETE)
+
+
 if __name__ == '__main__':
     unittest.main()
 

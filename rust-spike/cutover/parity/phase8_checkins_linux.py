@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""phase8_checkins (part 6v): check-in settings through the real Briefings settings page, on one fresh VM.
+
+  phase8_checkins_linux.py --vm USER@HOST [--port N] --package DEB --fixture BIN --commit SHA --out DIR
+      [--negative off-not-saved|source-not-saved|mute-not-removed] [--skip-setup]
+
+The host drives a browser against the guest's server through an ssh tunnel on the same port, so the page origin
+matches. The guest answers the questions the page cannot (a sweep run, a planted muted topic).
+
+Rows
+  settings-saved   Moss check-ins is on, Every 30 minutes and Memory are changed, Save is pressed, the page reloads,
+                   and the page shows the same choices again. The stored row agrees.
+  mute-roundtrip   a muted topic is planted, the page lists it, Unmute removes it, and after a reload it is still gone.
+  off-stops-beats  while check-ins are on the sweep queues one beat for the owner. After the page switches them off and
+                   Save is pressed, a new sweep queues none.
+Controls (each must fail exactly the row it names)
+  source-not-saved  Save is never pressed after the changes, so settings-saved fails.
+  mute-not-removed  Unmute is never pressed, so mute-roundtrip fails.
+  off-not-saved     Save is never pressed after switching off, so off-stops-beats fails.
+The muted topic is planted by the database admin, because a fresh VM has no check-in item to mute from. Exit 0 pass,
+1 fail, 3 incomplete.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import parity_core as core  # noqa: E402
+from phase8_jobs_linux import Vm  # noqa: E402
+
+GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
+ROWS = ('settings-saved', 'mute-roundtrip', 'off-stops-beats')
+CONTROLS = {'source-not-saved': 'settings-saved', 'mute-not-removed': 'mute-roundtrip', 'off-not-saved': 'off-stops-beats'}
+OWNER = '(SELECT id FROM app.users ORDER BY created_at LIMIT 1)'
+
+
+def judge(rows, negative):
+    """Verdict from the rows. Pure, so the controls are unit-testable."""
+    if set(rows) != set(ROWS):
+        return core.INCOMPLETE, 'not every row reported'
+    if negative:
+        target = CONTROLS[negative]
+        if rows[target] == core.FAIL and all(rows[r] == core.PASS for r in ROWS if r != target):
+            return core.FAIL, 'control failed its row, as it must'
+        return core.INCOMPLETE, 'control did not fail exactly its row'
+    if all(v == core.PASS for v in rows.values()):
+        return core.PASS, ''
+    return core.FAIL, 'a row failed'
+
+
+def run_browser(vm, out, negative):
+    from playwright.sync_api import sync_playwright
+    info = json.loads(vm.ssh(f'{GUEST}guest_checkins.py info').stdout.strip().splitlines()[-1])
+    origin = info['origin']
+    port = re.search(r':(\d+)', origin).group(1)
+    tunnel = subprocess.Popen(['ssh', *core_ssh(), '-p', vm.port, '-N', '-L', f'{port}:127.0.0.1:{port}', vm.host],
+                              stdin=subprocess.DEVNULL)
+    rows, notes = {}, {}
+
+    def sql(statement):
+        return vm.ssh(f'{GUEST}guest_checkins.py sql "{statement}"').stdout.strip()
+
+    def sweep():
+        return json.loads(vm.ssh(f'{GUEST}guest_checkins.py sweep').stdout.strip().splitlines()[-1])
+
+    try:
+        import time
+        time.sleep(2)
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ctx = browser.new_context(ignore_https_errors=True, viewport={'width': 1200, 'height': 1000})
+            r = ctx.request.post(origin + '/api/auth/sign-in/email', data={'email': info['email'], 'password': info['password']},
+                                 headers={'Origin': origin})
+            assert r.status == 200, f'sign-in returned HTTP {r.status}'
+            page = ctx.new_page()
+
+            def open_page():
+                page.goto(origin + '/settings/briefings')
+                frame = page.frame_locator('iframe').first
+                frame.get_by_role('heading', name=re.compile('Moss check-ins')).wait_for(timeout=60000)
+                return frame
+
+            def checked(frame, label):
+                return frame.get_by_label(label, exact=True).is_checked()
+
+            f = open_page()
+            page.screenshot(path=str(out / 'checkins-initial.png'))
+            # settings-saved
+            f.get_by_label('Check in automatically', exact=True).check()
+            f.get_by_role('button', name='Every 30 minutes').click()
+            f.get_by_label('Memory', exact=True).check()
+            if negative != 'source-not-saved':
+                f.get_by_role('button', name='Save', exact=True).first.click()
+                f.get_by_role('button', name='Save', exact=True).first.wait_for(state='visible')
+                page.wait_for_timeout(1500)
+            f = open_page()
+            same = (checked(f, 'Check in automatically') and checked(f, 'Memory')
+                    and f.get_by_role('button', name='Every 30 minutes').get_attribute('aria-pressed') == 'true')
+            stored = sql(f"SELECT enabled || ',' || cadence_minutes || ',' || (sources->>'memory') FROM app.heartbeat_settings WHERE owner_user_id = {OWNER}")
+            rows['settings-saved'] = core.PASS if same and stored == 'true,30,true' else core.FAIL
+            notes['settings-saved'] = f'page shows the saved choices: {same}; stored row: {stored!r}; wanted true,30,true'
+            page.screenshot(path=str(out / 'checkins-saved.png'))
+
+            # mute-roundtrip
+            sql(f"INSERT INTO app.heartbeat_mutes(id, owner_user_id, scope, topic, label) SELECT gen_random_uuid(), {OWNER}, 'topic', 'dentist', 'Dentist reminders' RETURNING 1")
+            f = open_page()
+            listed = f.get_by_text('Dentist reminders').count() == 1
+            if negative != 'mute-not-removed':
+                f.get_by_role('button', name='Unmute').click()
+                f.get_by_text('Dentist reminders').wait_for(state='detached', timeout=15000)
+            f = open_page()
+            gone = f.get_by_text('Dentist reminders').count() == 0
+            left = sql(f"SELECT count(*) FROM app.heartbeat_mutes WHERE owner_user_id = {OWNER}")
+            rows['mute-roundtrip'] = core.PASS if listed and gone and left == '0' else core.FAIL
+            notes['mute-roundtrip'] = f'listed: {listed}; gone after reload: {gone}; rows left: {left!r}'
+
+            # off-stops-beats
+            sql(f"UPDATE app.heartbeat_settings SET next_due_at = now() - interval '1 minute' WHERE owner_user_id = {OWNER} RETURNING 1")
+            on = sweep()
+            sql(f"UPDATE app.heartbeat_settings SET next_due_at = now() - interval '1 minute' WHERE owner_user_id = {OWNER} RETURNING 1")
+            f = open_page()
+            f.get_by_label('Check in automatically', exact=True).uncheck()
+            if negative != 'off-not-saved':
+                f.get_by_role('button', name='Save', exact=True).first.click()
+                page.wait_for_timeout(1500)
+            f = open_page()
+            shows_off = not checked(f, 'Check in automatically')
+            page.screenshot(path=str(out / 'checkins-off.png'))
+            off = sweep()
+            ok = on.get('queued') == 1 and off.get('queued') == 0 and (shows_off or negative == 'off-not-saved')
+            rows['off-stops-beats'] = core.PASS if ok else core.FAIL
+            notes['off-stops-beats'] = f'sweep queued {on.get("queued")} while on and {off.get("queued")} after switching off; wanted 1 and 0; page shows off: {shows_off}'
+            # Phone width.
+            page.set_viewport_size({'width': 390, 'height': 900})
+            open_page()
+            page.screenshot(path=str(out / 'checkins-phone.png'), full_page=True)
+            browser.close()
+    finally:
+        tunnel.terminate()
+        tunnel.wait(10)
+    return rows, notes
+
+
+def core_ssh():
+    return ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for n in ('vm', 'package', 'fixture', 'commit', 'out'):
+        ap.add_argument('--' + n, required=True)
+    ap.add_argument('--port', default='22')
+    ap.add_argument('--negative', choices=sorted(CONTROLS))
+    ap.add_argument('--skip-setup', action='store_true')
+    o = ap.parse_args()
+    out = Path(o.out)
+    out.mkdir(parents=True, exist_ok=True)
+    vm = Vm(o.vm, o.port)
+    pkg = Path(o.package)
+    if not o.skip_setup:
+        vm.ssh('mkdir -p ~/p/rust-spike/cutover/parity ~/p/rust-spike/backup/data')
+        vm.scp(core.CLASSIFICATION, '~/p/rust-spike/backup/data/')
+        for m in sorted((core.ROOT / 'modules').glob('*/moss.module.json')):
+            vm.ssh(f'mkdir -p ~/p/modules/{m.parent.name}')
+            vm.scp(m, f'~/p/modules/{m.parent.name}/')
+        vm.scp(pkg, '~/p/')
+        vm.scp(o.fixture, '~/p/instance-fixture')
+        vm.ssh('chmod +x ~/p/instance-fixture')
+    for f in [*HERE.glob('*.py'), *HERE.glob('*.json')]:
+        vm.scp(f, '~/p/rust-spike/cutover/parity/')
+    if not o.skip_setup:
+        r = vm.ssh(f'cd ~/p && {GUEST}guest_linux.py setup --package ~/p/{pkg.name} --fixture ~/p/instance-fixture --test-rule', check=False)
+        assert r.returncode == 0, f'setup failed: {r.stdout[-300:]}{r.stderr[-300:]}'
+        r = vm.ssh(f'{GUEST}guest_checkins.py owner', check=False)
+        assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
+    rows, notes = run_browser(vm, out, o.negative)
+    verdict, note = judge(rows, o.negative)
+    (out / 'results.json').write_text(json.dumps({'commit': o.commit, 'negative': o.negative, 'verdict': verdict,
+                                                  'note': note, 'rows': rows, 'detail': notes}, indent=1))
+    for k in ROWS:
+        print(k, rows.get(k), notes.get(k, ''))
+    print(verdict, note)
+    return core.EXIT[verdict]
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as e:
+        print(f'incomplete: {type(e).__name__}: {e}')
+        sys.exit(core.EXIT[core.INCOMPLETE])
