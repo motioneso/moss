@@ -1,4 +1,6 @@
 mod ai_settings;
+mod ai_chat_check;
+mod agent_signin;
 mod api;
 mod chat;
 mod chat_cards;

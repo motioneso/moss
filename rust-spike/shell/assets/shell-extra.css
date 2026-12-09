@@ -157,3 +157,10 @@ moss-goals-today {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.ai-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}

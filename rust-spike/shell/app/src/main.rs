@@ -26,6 +26,8 @@ use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
 mod ai_settings;
+mod agent_catalog;
+mod agent_signin;
 mod backup_restore;
 mod backups;
 mod data_export;
@@ -80,6 +82,7 @@ mod proactive_scan;
 mod proactive_sources;
 mod settings_limit;
 mod runner_config;
+mod runner_credential;
 mod runner_data;
 mod updates;
 
@@ -260,7 +263,9 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     // The saved AI choice reaches the runner before each message, so a change
                     // takes effect without a restart.
                     if let Some(runner) = &d.runner {
-                        runner_config::sync(&d.platform.app, runner, &access).await;
+                        if !runner_config::sync(&d.platform.app, runner, &access).await {
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"message":"The agent could not be connected. Check AI settings and try again."}))).into_response();
+                        }
                     }
                     match data.send_message(&body) {
                         Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
@@ -798,7 +803,7 @@ fn main() {
             .and_then(|settings| settings.ai_key)
             .and_then(|key| safety_core::secret::SecretCipher::ai(&modules::ai_keyring_env(&key)).ok());
         let private = private.merge(ai_settings::routes(ai_settings::Settings {
-            database: platform.app.clone(), cipher: ai_cipher, runner: data.runner.clone(),
+            database: platform.app.clone(), cipher: ai_cipher.map(Arc::new), runner: data.runner.clone(),
         }));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.

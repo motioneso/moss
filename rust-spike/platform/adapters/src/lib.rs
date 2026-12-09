@@ -23,6 +23,7 @@ impl Secret {
 pub enum Protocol {
     OpenaiCompatible,
     Anthropic,
+    AnthropicSubscription,
     Google,
     Ollama,
 }
@@ -73,7 +74,7 @@ fn request(
         .trim_end_matches('/');
     let normalized = if normalized.is_empty() {
         match endpoint.protocol {
-            Protocol::Anthropic => "https://api.anthropic.com",
+            Protocol::Anthropic | Protocol::AnthropicSubscription => "https://api.anthropic.com",
             Protocol::OpenaiCompatible => "https://api.openai.com",
             Protocol::Google => "https://generativelanguage.googleapis.com",
             _ => return Err(Error::InvalidDeclaration),
@@ -106,8 +107,11 @@ fn request(
                 json!({"model":model,"messages":messages,"max_tokens":max}),
             )
         }
-        Protocol::Anthropic => {
-            set_secret("x-api-key", key.to_owned())?;
+        Protocol::Anthropic | Protocol::AnthropicSubscription => {
+            if matches!(endpoint.protocol, Protocol::AnthropicSubscription) {
+                set_secret(AUTHORIZATION.as_str(), format!("Bearer {key}"))?;
+                headers.insert("anthropic-beta", HeaderValue::from_static("oauth-2025-04-20"));
+            } else { set_secret("x-api-key", key.to_owned())?; }
             headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
             (
                 "v1/messages".to_owned(),
@@ -150,7 +154,7 @@ pub fn extract(protocol: Protocol, value: &Value) -> Result<Generated, Error> {
             .pointer("/choices/0/message/content")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        Protocol::Anthropic => value.get("content").and_then(Value::as_array).map(|a| {
+        Protocol::Anthropic | Protocol::AnthropicSubscription => value.get("content").and_then(Value::as_array).map(|a| {
             a.iter()
                 .filter(|v| v["type"] == "text")
                 .filter_map(|v| v["text"].as_str())
@@ -175,7 +179,7 @@ fn count(value: &Value, pointer: &str) -> Option<u32> {
 fn usage_of(protocol: Protocol, value: &Value) -> Option<Usage> {
     let (input, output) = match protocol {
         Protocol::OpenaiCompatible => ("/usage/prompt_tokens", "/usage/completion_tokens"),
-        Protocol::Anthropic => ("/usage/input_tokens", "/usage/output_tokens"),
+        Protocol::Anthropic | Protocol::AnthropicSubscription => ("/usage/input_tokens", "/usage/output_tokens"),
         Protocol::Google => ("/usageMetadata/promptTokenCount", "/usageMetadata/candidatesTokenCount"),
         Protocol::Ollama => ("/prompt_eval_count", "/eval_count"),
     };

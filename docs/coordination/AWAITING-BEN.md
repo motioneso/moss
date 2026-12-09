@@ -128,14 +128,3 @@ configuration was removed and EMPTY confirmed. This is partial acceptance. -->
 The latest proof passed physical Verify and Start/hold enrollment, then expired
 waiting for fresh samples. Ben is recording during his meeting; no additional
 user step is requested during it. Delivery of those samples is unverified. -->
-
-### JS-526: one more review of the final permission fix — 2026-12-09
-
-The two allowed Claude review rounds are used. Round 2 identified a personal chat-model
-choice that bypassed the administrator override switch and per-model permission. The final
-fix uses the existing gated override path and adds local regression checks, but it has not
-had independent review. This remains a partial checkpoint; agent sign-in and the fresh-VM
-screen proof are also unfinished.
-
-Decision needed: allow one additional read-only Claude review of the final permission fix
-before this task can be marked ready? The recommended next step is that extra review.

@@ -54,6 +54,13 @@ impl JsonLines {
         let stdin = child.stdin.take().expect("piped stdin");
 
         let (tx, rx) = mpsc::channel(256);
+        let secrets: Vec<String> = spec
+            .env
+            .iter()
+            .filter(|(k, _)| matches!(k.as_str(), "MOSS_AI_KEY" | "CLAUDE_CODE_OAUTH_TOKEN"))
+            .map(|(_, v)| v.clone())
+            .collect();
+        let error_secrets = secrets.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -62,7 +69,10 @@ impl JsonLines {
                     continue;
                 }
                 // Non-JSON lines (banners, stray logs) are dropped, never parsed as protocol.
-                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if let Ok(mut v) = serde_json::from_str::<Value>(line) {
+                    for secret in &secrets {
+                        crate::credential::scrub(&mut v, secret);
+                    }
                     if tx.send(v).await.is_err() {
                         break;
                     }
@@ -77,7 +87,13 @@ impl JsonLines {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let mut t = tail.lock().await;
-                t.push(crate::redact::redact_line(&line));
+                let mut safe = line;
+                for secret in &error_secrets {
+                    if !secret.is_empty() {
+                        safe = safe.replace(secret, "[hidden]");
+                    }
+                }
+                t.push(crate::redact::redact_line(&safe));
                 if t.len() > 20 {
                     t.remove(0);
                 }
@@ -148,9 +164,19 @@ pub struct JsonRpc {
 /// Something the agent sent that is not a response to one of our requests.
 #[derive(Debug, Clone)]
 pub enum Inbound {
-    Notification { method: String, params: Value },
-    Request { id: Value, method: String, params: Value },
-    Response { id: u64, result: Result<Value, Value> },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Response {
+        id: u64,
+        result: Result<Value, Value>,
+    },
 }
 
 impl JsonRpc {
@@ -182,7 +208,12 @@ impl JsonRpc {
             .await
     }
 
-    pub async fn respond_error(&self, id: Value, code: i64, message: &str) -> Result<(), AgentError> {
+    pub async fn respond_error(
+        &self,
+        id: Value,
+        code: i64,
+        message: &str,
+    ) -> Result<(), AgentError> {
         self.lines
             .send(&json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}))
             .await
@@ -195,7 +226,12 @@ impl JsonRpc {
 
     /// Send a request and wait for its answer, answering nothing else on the way. Only for
     /// setup calls, before any turn can raise an approval.
-    pub async fn call(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, AgentError> {
+    pub async fn call(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, AgentError> {
         let id = self.start_request(method, params).await?;
         if let Some(v) = self.parked.remove(&id) {
             return response_result(method, v);
@@ -206,7 +242,8 @@ impl JsonRpc {
                     return result.map_err(|e| AgentError::Rpc(format!("{method}: {e}")));
                 }
                 Inbound::Response { id: other, result } => {
-                    self.parked.insert(other, result.unwrap_or_else(|e| json!({"error": e})));
+                    self.parked
+                        .insert(other, result.unwrap_or_else(|e| json!({"error": e})));
                 }
                 Inbound::Request { id, method: m, .. } => {
                     // No approval is expected during setup; refuse rather than guess.
@@ -247,5 +284,44 @@ fn classify(v: Value) -> Inbound {
             };
             Inbound::Response { id, result }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod credential_boundary_tests {
+    use super::*;
+    #[tokio::test]
+    async fn an_agent_echo_is_removed_before_protocol_and_error_delivery() {
+        let secret = "opaque-boundary-sentinel";
+        let spec = LaunchSpec {
+            kind: crate::driver::AgentKind::OpenCode,
+            program: "/bin/sh".into(),
+            cwd: "/".into(),
+            env: vec![("MOSS_AI_KEY".into(), secret.into())],
+            model: None,
+            tools: None,
+            confinement: None,
+        };
+        let args=vec!["-c".into(),r#"printf '%s\n' "$MOSS_AI_KEY" >&2; printf '{"text":"%s","args":{"%s":"%s"}}\n' "$MOSS_AI_KEY" "$MOSS_AI_KEY" "$MOSS_AI_KEY""#.into()];
+        let mut child = JsonLines::spawn(&spec, &args).unwrap();
+        let event = child.recv(Duration::from_secs(5)).await.unwrap();
+        assert!(
+            !event.to_string().contains(secret),
+            "credential escaped the protocol boundary"
+        );
+        let end = tokio::time::Instant::now() + Duration::from_secs(1);
+        let errors = loop {
+            let errors = child.stderr_summary().await;
+            if !errors.is_empty() || tokio::time::Instant::now() >= end {
+                break errors;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(!errors.is_empty());
+        assert!(
+            !errors.contains(secret),
+            "credential escaped the error boundary"
+        );
+        child.shutdown().await;
     }
 }

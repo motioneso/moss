@@ -6,7 +6,7 @@ export const RUST_AI_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - AI settings",
     description:
-      "Settings / AI lets an administrator add their own compatible API endpoint and key. Add and check reads that endpoint's model list before saving. Discovered models start disabled; choose a chat-capable model and Save as chat model to enable it and save this account's choice when personal choices are allowed; Use the default clears that choice. Reload models reads the saved list. The screen lists provider metadata available to this account, including administrator connections. If this install cannot store credentials yet, the form says so. Subscription sign-in and API-key chat are not available here yet.",
+      "Settings / AI lists available subscription agents and their install or sign-in state. Sign in opens a dialog with an approved sign-in page, code field and progress; Cancel stops it. An administrator can add their own compatible endpoint and key, refresh models, select a model, save it and send a real chat test. Missing credentials, unavailable programs and failed checks show guidance and Retry. Discovered models are enabled when their owner chooses them. With no model, the chat drawer links here.",
     path: "/settings/ai",
     scope: "user"
   }
@@ -18,7 +18,7 @@ export const RUST_AI_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "AI model choice",
     description:
-      "Choose an available chat model and save it. Saving a disabled model requires its administrator owner and enables it for chat. Personal choices require the administrator switch and a model allowed for personal choice. The choice applies to chat; other module capabilities keep their existing routes. Unavailable choices fall back to the default. The CLI runner follows the choice on the next turn. API endpoints do not yet serve drawer chat. Adding providers requires administrator access. If a model is unavailable, reload the list and choose again; if settings cannot be read, Retry.",
+      "Administrators save an owned model as this account's default, enabling it and updating the account's runner configuration. Members' personal choices still require the administrator switch and an allowed model. Use the default clears the saved choice. Module AI requests and chat use the configured model. Provider credentials are stored sealed and omitted from settings responses; the server opens them under the requesting account before configuring the runner. Unavailable choices fall back to the default; a failed runner setup refuses the turn. Adding providers and connecting agents require administrator access.",
     path: "/settings/ai",
     scope: "user"
   }

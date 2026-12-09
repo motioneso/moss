@@ -1,0 +1,220 @@
+//! Server-owned agent metadata. Login adapters follow the legacy login-adapters.ts allowlist.
+//! Unsupported adapters remain unavailable rather than putting unencrypted login files on disk.
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+    pub provider_kind: String,
+    pub program: String,
+    pub address: String,
+    pub auth_hosts: Vec<String>,
+    pub login_args: Vec<String>,
+}
+
+pub fn list(runner: &Path) -> Vec<Agent> {
+    #[cfg(feature = "live-proof")]
+    if let Ok(raw) = std::fs::read(runner.join("proof-agent.json")) {
+        // The isolated rehearsal supplies its own agent executable and network fixture.
+        // This branch does not exist in release packages.
+        if let Ok(agent) = serde_json::from_slice::<Agent>(&raw) {
+            return vec![agent];
+        }
+    }
+    let _ = runner;
+    vec![Agent {
+        id: "claude-acp".into(),
+        name: "Claude".into(),
+        provider_kind: "anthropic".into(),
+        program: "claude".into(),
+        address: "https://api.anthropic.com".into(),
+        auth_hosts: vec![
+            "claude.com".into(),
+            "claude.ai".into(),
+            "console.anthropic.com".into(),
+        ],
+        login_args: vec!["setup-token".into()],
+    }]
+}
+
+pub fn program(runner: &Path, agent: &Agent) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    crate::runner_config::find_program(runner, &agent.program, home.as_deref())
+}
+
+pub fn authorization_url(output: &str, agent: &Agent) -> Option<String> {
+    let scan = regex::Regex::new(r#"https://[^\s\x1b\"'<>\)\]]+"#).ok()?;
+    let found = scan
+        .find_iter(output)
+        .filter_map(|m| {
+            let text = m.as_str().trim_end_matches(['.', ',', ';']);
+            let url = reqwest::Url::parse(text).ok()?;
+            (url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && agent
+                    .auth_hosts
+                    .iter()
+                    .any(|host| Some(host.as_str()) == url.host_str())
+                && (url.path().starts_with("/oauth/") || url.path().starts_with("/cai/oauth/")))
+            .then(|| text.to_string())
+        })
+        .next();
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_auth_surface_is_returned() {
+        let agent = super::list(std::path::Path::new("/absent")).remove(0);
+        assert!(
+            super::authorization_url("https://evil.example/oauth/authorize secret", &agent)
+                .is_none()
+        );
+        assert!(super::authorization_url("https://claude.com/unrelated", &agent).is_none());
+        assert_eq!(
+            super::authorization_url(
+                "banner https://claude.com/cai/oauth/authorize?state=x",
+                &agent
+            )
+            .as_deref(),
+            Some("https://claude.com/cai/oauth/authorize?state=x")
+        );
+    }
+}
+
+/// The same reviewed, integrity-pinned native package used by the old installer catalog.
+/// Unknown architectures remain unavailable; no mutable download URL comes from a request.
+pub fn recipe(agent: &Agent) -> Option<(String, String)> {
+    if agent.id != "claude-acp" || !cfg!(target_os = "linux") {
+        return None;
+    }
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    let lock: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../packages/cli-runner/recipes/anthropic/npm-shrinkwrap.json"
+    ))
+    .ok()?;
+    let entry = &lock["packages"][format!("node_modules/@anthropic-ai/claude-code-linux-{arch}")];
+    let url = entry["resolved"].as_str()?;
+    if !url.starts_with("https://registry.npmjs.org/") {
+        return None;
+    }
+    Some((
+        url.to_owned(),
+        entry["integrity"]
+            .as_str()?
+            .strip_prefix("sha512-")?
+            .to_owned(),
+    ))
+}
+
+pub async fn install(root: &Path, agent: &Agent) -> anyhow::Result<()> {
+    let target = root.join("programs").join(&agent.program);
+    std::fs::create_dir_all(
+        target
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("Program unavailable"))?,
+    )?;
+    let source = root.join("available").join(&agent.program);
+    let binary = if source.is_file() {
+        std::fs::read(source)?
+    } else {
+        use base64::Engine;
+        use sha2::{Digest, Sha512};
+        let (url, hash) = recipe(agent).ok_or_else(|| anyhow::anyhow!("Agent unavailable"))?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(180))
+            .build()?;
+        let mut response = client.get(url).send().await?;
+        anyhow::ensure!(response.status().is_success(), "Download unavailable");
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            anyhow::ensure!(
+                bytes.len() + chunk.len() <= 256 * 1024 * 1024,
+                "Download too large"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        anyhow::ensure!(
+            base64::engine::general_purpose::STANDARD.encode(Sha512::digest(&bytes)) == hash,
+            "Package verification failed"
+        );
+        tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
+            use std::{
+                io::Write,
+                process::{Command, Stdio},
+            };
+            // No archive path is extracted. Only the reviewed native program is read to a pipe.
+            let mut child = Command::new("tar")
+                .args(["-xzOf", "-", "package/claude"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()?;
+            let mut input = child
+                .stdin
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("Installer unavailable"))?;
+            let writer = std::thread::spawn(move || input.write_all(&bytes));
+            let output = child.wait_with_output()?;
+            writer
+                .join()
+                .map_err(|_| anyhow::anyhow!("Installer unavailable"))??;
+            anyhow::ensure!(
+                output.status.success() && !output.stdout.is_empty(),
+                "Package unavailable"
+            );
+            Ok(output.stdout)
+        })
+        .await??
+    };
+    let temp = target.with_extension("new");
+    // Unique names avoid two installs sharing a partial executable.
+    let temp = temp.with_extension(uuid::Uuid::new_v4().to_string());
+    let result = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o700);
+        }
+        let mut out = options.open(&temp)?;
+        out.write_all(&binary)?;
+        out.sync_all()?;
+        std::fs::rename(&temp, &target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result?;
+    Ok(())
+}
+
+/// Legacy model-discovery.ts uses published tier hints, never a fixed list of model IDs.
+pub fn model_tier(id: &str) -> &'static str {
+    let id = id.to_ascii_lowercase();
+    if ["haiku", "mini", "nano", "small", "flash", "lite", "-luna"]
+        .iter()
+        .any(|hint| id.contains(hint))
+    {
+        "economy"
+    } else if ["opus", "fable", "reason", "-sol"]
+        .iter()
+        .any(|hint| id.contains(hint))
+    {
+        "reasoning"
+    } else {
+        "interactive"
+    }
+}

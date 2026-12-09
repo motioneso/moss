@@ -4,10 +4,10 @@
 //! AI tables, read as that account so row rules apply. The runner reads
 //! `<runner folder>/accounts.json` and picks up a rewrite on its next chat op.
 //!
-//! The file holds a program path, a model id and a sign-in folder per account. It holds no
-//! credential. An agent's sign-in lives in that account's own sign-in folder, which only the
-//! agent program writes, and an API key in the provider table never reaches the runner. The file
-//! and the folders are owner-only.
+//! The file holds program/model metadata and a per-account home, with no credential. The server
+//! opens the selected provider row under the requesting account, then configures that runner
+//! account over its authenticated local socket. The runner supplies the credential in the
+//! agent's environment (legacy acp-launch-credential.ts).
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -36,6 +36,7 @@ pub struct Choice {
     pub kind: &'static str,
     pub program_name: &'static str,
     pub model: Option<String>,
+    pub provider: Option<uuid::Uuid>,
 }
 
 /// The account's chat agent, or None when no signed-in-agent provider is saved. The account's own
@@ -45,11 +46,11 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
     let rows = cx
         .db()
         .query(
-            "SELECT p.acp_agent_id, \
+            "SELECT COALESCE(p.acp_agent_id, CASE WHEN p.provider_kind='openai-compatible' THEN 'opencode' END), \
                     (SELECT m.provider_model_id FROM app.ai_configured_models m \
-                      WHERE m.provider_config_id = p.id AND m.status = 'active' \
+                      WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
                         AND (pin.model IS NULL OR m.id::text = pin.model) \
-                      ORDER BY m.created_at, m.id LIMIT 1) \
+                      ORDER BY m.created_at, m.id LIMIT 1), p.id \
              FROM app.ai_provider_configs p \
              CROSS JOIN (SELECT COALESCE( \
                   (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
@@ -60,24 +61,25 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                       WHERE selected.id::text=(SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id=app.current_actor_user_id() AND key=$1) \
                         AND selected.status='active' AND source.status='active' AND source.purpose='assistant' \
                         AND selected.allow_user_override AND 'chat'=ANY(selected.capabilities)) END) AS model) pin \
-             WHERE p.auth_method = 'cli' AND p.status = 'active' AND p.purpose = 'assistant' \
-               AND p.acp_agent_id IS NOT NULL \
+             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' \
                AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
                    WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id'), p.id::text) \
                AND (pin.model IS NULL OR EXISTS (SELECT 1 FROM app.ai_configured_models m \
-                    WHERE m.provider_config_id = p.id AND m.status = 'active' \
+                    WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
                       AND m.id::text = pin.model AND 'chat' = ANY(m.capabilities))) \
-             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, p.is_instance_default DESC, p.updated_at DESC, p.id",
+             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, p.is_instance_default DESC, (p.auth_method='cli') DESC, p.updated_at DESC, p.id",
             &[&crate::ai_settings::MODEL_KEY, &crate::ai_settings::OVERRIDE_KEY],
         )
         .await
         .ok()?;
     rows.iter().find_map(|row| {
-        let (kind, program_name) = agent(&row.get::<_, String>(0))?;
+        let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
+        let model = row.get::<_, Option<String>>(1)?;
         Some(Choice {
             kind,
             program_name,
-            model: row.get(1),
+            model: Some(model),
+            provider: Some(row.get(2)),
         })
     })
 }
@@ -143,7 +145,7 @@ pub fn apply(
 
 /// Brings one account's runner entry in line with its saved choice. Nothing is written when
 /// there is no runner folder or the choice has not changed.
-pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) {
+pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool {
     let account = access.actor_user_id().to_string();
     let choice = read_choice(db, access).await;
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -156,11 +158,23 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) {
     };
     if result.is_err() {
         eprintln!("moss-server: could not write the chat runner's configuration");
+        return false;
     }
+    if let Some(choice) = choice.as_ref() {
+        if crate::runner_credential::sync(db, runner, access, choice)
+            .await
+            .is_err()
+        {
+            eprintln!("moss-server: could not configure the agent credential");
+            let _ = apply(runner, &account, None);
+            return false;
+        }
+    }
+    true
 }
 
 /// Creates `<runner>/accounts/<id>/home` and makes it and the two folders above it owner-only.
-fn make_private_dir(home: &Path) -> std::io::Result<()> {
+pub(crate) fn make_private_dir(home: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     #[cfg(unix)]
     {
@@ -205,6 +219,7 @@ mod tests {
             kind: "claude",
             program_name: "claude",
             model: Some(model.into()),
+            provider: None,
         }
     }
 

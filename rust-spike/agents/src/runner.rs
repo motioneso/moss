@@ -99,6 +99,7 @@ pub struct Runner {
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Which account holds each sign-in home.
     sign_ins: Mutex<HashMap<PathBuf, String>>,
+    credentials: Mutex<HashMap<String, Arc<crate::credential::Credential>>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -145,6 +146,7 @@ impl Runner {
             accounts: Default::default(),
             turns: Default::default(),
             sign_ins: Default::default(),
+            credentials: Default::default(),
         }
     }
 
@@ -383,7 +385,10 @@ impl Runner {
                 ),
             ],
         };
-        let spec = self.launch_spec(setup, &f, tools);
+        let mut spec = self.launch_spec(setup, &f, tools);
+        if let Some(credential) = self.credentials.lock().unwrap().get(account) {
+            credential.apply(&mut spec).map_err(RunnerError::Folders)?;
+        }
         let approve = approver(f.work.clone(), setup.sign_in_home.clone(), slot.clone());
         let session = AgentSession::start(&spec, approve).await?;
         Ok(Arc::new(tokio::sync::Mutex::new(Account {
@@ -455,6 +460,27 @@ impl Runner {
         let acct = cell.get()?.clone();
         let pid = acct.lock().await.session.pid();
         pid
+    }
+
+    /// Credentials live only in this process. A change closes the old signed-in agent before
+    /// the next turn. Serialize with turns so a settings save cannot interrupt a running job.
+    pub async fn configure(&self, account: &str, credential: Option<crate::credential::Credential>) -> Result<(), RunnerError> {
+        if !valid_account(account) { return Err(RunnerError::BadAccount); }
+        let lock = self.turns.lock().unwrap().entry(account.into()).or_default().clone();
+        let _turn = lock.lock().await;
+        let changed = {
+            let mut map = self.credentials.lock().unwrap();
+            if map.get(account).map(AsRef::as_ref) == credential.as_ref() { false }
+            else {
+                match credential {
+                    Some(value) => { map.insert(account.into(), Arc::new(value)); }
+                    None => { map.remove(account); }
+                }
+                true
+            }
+        };
+        if changed { self.stop(account).await; }
+        Ok(())
     }
 
     pub async fn stop(&self, account: &str) {

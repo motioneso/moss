@@ -27,6 +27,7 @@ pub fn ChatDrawer(
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);
     let waiting = RwSignal::new(false);
+    let connected = RwSignal::new(true);
     let draft = RwSignal::new(drafts::load(&owner_id));
     let owner = StoredValue::new(owner_id);
     let input_ref = NodeRef::<html::Textarea>::new();
@@ -38,6 +39,11 @@ pub fn ChatDrawer(
         if !open.get() {
             return;
         }
+        spawn_local(async move {
+            if let Ok(value)=api::get_json::<serde_json::Value>("/api/ai/providers").await {
+                connected.set(value["chatReady"].as_bool().unwrap_or(false));
+            }
+        });
         if thread.get_untracked().is_none() {
             spawn_local(async move {
                 match api::chat_thread().await {
@@ -361,6 +367,7 @@ pub fn ChatDrawer(
                 <div class="chatd__body" node_ref=body_ref>
                     {move || load_error.get().map(|e| view! { <p class="form-error">{format!("Chat couldn't load. {e}")}</p> })}
                     <div class="chatd-thread">
+                        <Show when=move ||!connected.get() && messages.get().is_empty()><div class="jds-empty"><p class="jds-empty__title">"Connect an AI to start chatting"</p><div class="jds-empty__actions"><a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a></div></div></Show>
                         <For each=move || messages.get() key=|m| m.id.clone() let:message>
                             <MessageRow message=message />
                         </For>
