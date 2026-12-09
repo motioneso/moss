@@ -45,7 +45,7 @@ async fn read(
         return response;
     }
     let Some(host) = modules::host(&slot) else {
-        return module_admin::say(StatusCode::SERVICE_UNAVAILABLE, "Modules are still starting; try again shortly");
+        return module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &modules::starting_message());
     };
     match tokio::task::spawn_blocking(move || host.installer.instance_keys(&access, &module)).await {
         Ok(Ok(keys)) => Json(serde_json::json!({ "keys": keys })).into_response(),
@@ -74,7 +74,7 @@ async fn save(
     };
     let value = Secret::new(value);
     let Some(host) = modules::host(&slot) else {
-        return module_admin::say(StatusCode::SERVICE_UNAVAILABLE, "Modules are still starting; try again shortly");
+        return module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &modules::starting_message());
     };
     let result = tokio::task::spawn_blocking(move || {
         host.installer.save_instance_key(&access, &module, &credential, &field, value)?;

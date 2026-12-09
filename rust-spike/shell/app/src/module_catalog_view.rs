@@ -25,10 +25,13 @@ pub fn routes() -> Router<Arc<Admin>> {
         .route("/api/modules/catalog-media/{source}/{file}", get(media))
 }
 fn unavailable() -> Response {
-    module_admin::say(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "Modules could not be read; try again",
-    )
+    match crate::module_bootstrap::failure() {
+        Some(_) => module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &modules::starting_message()),
+        None => module_admin::say(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Modules could not be read; try again",
+        ),
+    }
 }
 async fn read(
     State(admin): State<Arc<Admin>>,

@@ -18,6 +18,36 @@ pub(crate) fn release() -> moss_module_host::bundle::Bundle<'static> {
     compiled::release()
 }
 
+/// The first-start install ran and failed. The text is the top-level message only and goes to
+/// the server log. It is never sent to a browser.
+#[derive(Debug)]
+pub struct InstallFailed(pub String);
+
+impl std::fmt::Display for InstallFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for InstallFailed {}
+
+static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The reason the default install last failed, until a later attempt succeeds.
+pub fn failure() -> Option<String> {
+    FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn set_failure(reason: Option<String>) {
+    *FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = reason;
+}
+
+/// Wait before retrying a failed install. The bundle is compiled in, so an identical retry
+/// fails identically; the delay doubles from 30 s up to 10 min.
+pub(crate) fn retry_delay(failures: u32) -> std::time::Duration {
+    let seconds = 30u64.saturating_mul(1u64 << failures.saturating_sub(1).min(5));
+    std::time::Duration::from_secs(seconds.min(600))
+}
+
 pub fn has_bundle() -> bool {
     !compiled::release().packages.is_empty()
 }
@@ -46,6 +76,7 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         crate::module_install::record_owner(path, owner)?;
         settings.admin_user_id = Some(owner);
     }
+    let done = (move || -> Result<()> {
     let bundle = compiled::release();
     if bundle.packages.is_empty() {
         return Ok(()); // Existing non-native developer and explicitly configured hosts.
@@ -76,10 +107,22 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         Ok(url) => url,
         Err(_) => crate::module_admin::elevated_url(instance).map_err(anyhow::Error::msg)?,
     };
-    runtime.block_on(crate::module_install::prepare_host_schema(&url))?;
-    runtime.block_on(crate::module_install::ensure_device_sql(&url))?;
+    runtime
+        .block_on(crate::module_install::prepare_host_schema(&url))
+        .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
+    runtime
+        .block_on(crate::module_install::ensure_device_sql(&url))
+        .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
     settings.migrations_url = url.clone();
     let application = crate::modules::application(settings, database)?;
-    bundle.bootstrap_once(&application.installer, &access)?;
+    bundle
+        .bootstrap_once(&application.installer, &access)
+        .map_err(|error| InstallFailed(error.to_string()))?;
     Ok(())
+    })();
+    // The owner exists from here on, so any failure is an install failure that logs and backs off.
+    done.map_err(|error| match error.downcast::<InstallFailed>() {
+        Ok(failed) => failed.into(),
+        Err(other) => InstallFailed(other.to_string()).into(),
+    })
 }

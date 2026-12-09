@@ -817,6 +817,15 @@ pub fn routes(slot: Slot, web: PathBuf) -> Router {
         )
 }
 
+/// What a person is told while module routes have no host. The cause goes to the server log
+/// only.
+pub(crate) fn starting_message() -> String {
+    match crate::module_bootstrap::failure() {
+        Some(_) => "Default modules could not be installed. Moss will try again; the server log has the reason.".into(),
+        None => "Modules are still starting; try again shortly".into(),
+    }
+}
+
 pub(crate) fn host(slot: &Slot) -> Option<Arc<Application>> {
     slot.lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -835,6 +844,9 @@ async fn navigation(
     Extension(access): Extension<AccessContext>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
+        if crate::module_bootstrap::failure().is_some() {
+            return Json(serde_json::json!({ "links": [], "failed": true })).into_response();
+        }
         if crate::module_bootstrap::has_bundle() {
             return Json(serde_json::json!({ "links": [], "bootstrapping": true })).into_response();
         }
@@ -862,7 +874,7 @@ async fn job_status(
 ) -> Response {
     use moss_module_host::job_status::{module_map, DEFAULT_LIMIT};
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let answer = tokio::task::spawn_blocking(move || {
         let kinds = application.installer.job_kinds(&access)?;
@@ -902,7 +914,7 @@ async fn screen(
     Query(query): Query<ScreenQuery>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     match tokio::task::spawn_blocking(move || {
         application.installer.screen(&access, &module, &query.path)
@@ -928,7 +940,7 @@ async fn ui_asset(
     headers: HeaderMap,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let Some(authority) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
         return StatusCode::BAD_REQUEST.into_response();
@@ -966,9 +978,10 @@ async fn ui_asset(
     }
 }
 
-/// Tries to open the host every couple of seconds until it works or `stop` is set, so a module
-/// installed while the server runs is served without a restart. Blocking; run it off the
-/// async executor. Logs one fixed line unless a fixture opts into private diagnostics.
+/// Tries to open the host until it works or `stop` is set, so a module installed while the
+/// server runs is served without a restart. Blocking; run it off the async executor. Waiting
+/// logs one fixed line; a failed first-start install logs its top-level cause and backs off. A fixture can opt into
+/// private diagnostics.
 pub fn load_when_ready(
     slot: Slot,
     path: PathBuf,
@@ -977,32 +990,78 @@ pub fn load_when_ready(
     instance: Option<PathBuf>,
 ) {
     use std::sync::atomic::Ordering;
-    let mut said = false;
-    while !stop.load(Ordering::Relaxed) {
-        let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
-            .and_then(|()| open(&path, database.clone()));
-        if std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some() {
-            if let Err(error) = &result {
-                eprintln!("Module startup failed: {error:#}");
+    let diagnostics = std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some();
+    let host = retry_until_open(
+        || {
+            let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
+                .and_then(|()| {
+                    crate::module_bootstrap::set_failure(None);
+                    open(&path, database.clone())
+                });
+            if diagnostics {
+                if let Err(error) = &result {
+                    eprintln!("Module startup failed: {error:#}");
+                }
             }
-        }
-        match result {
+            result
+        },
+        |delay| {
+            let mut left = delay;
+            let step = std::time::Duration::from_millis(200);
+            while !left.is_zero() {
+                if stop.load(Ordering::Relaxed) {
+                    return false;
+                }
+                let now = left.min(step);
+                std::thread::sleep(now);
+                left -= now;
+            }
+            !stop.load(Ordering::Relaxed)
+        },
+        |line| eprintln!("{line}"),
+    );
+    if let Some(host) = host {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+        eprintln!("moss-server: module host is running");
+    }
+}
+
+/// Attempts `attempt` until it succeeds. Waiting for the owner or a manual install polls every
+/// two seconds. A failed first-start install logs its cause once per attempt, is recorded for
+/// the screens, and backs off between attempts. `wait` returns false to stop.
+fn retry_until_open<T>(
+    mut attempt: impl FnMut() -> Result<T>,
+    mut wait: impl FnMut(std::time::Duration) -> bool,
+    mut log: impl FnMut(&str),
+) -> Option<T> {
+    let (mut said, mut failures) = (false, 0u32);
+    loop {
+        let delay = match attempt() {
             Ok(host) => {
-                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
-                eprintln!("moss-server: module host is running");
-                return;
+                crate::module_bootstrap::set_failure(None);
+                return Some(host);
             }
-            Err(_) if !said => {
-                said = true;
-                eprintln!("moss-server: waiting for owner setup or module installation");
-            }
-            Err(_) => {}
-        }
-        for _ in 0..10 {
-            if stop.load(Ordering::Relaxed) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            Err(error) => match error.downcast_ref::<crate::module_bootstrap::InstallFailed>() {
+                Some(failed) => {
+                    failures += 1;
+                    let delay = crate::module_bootstrap::retry_delay(failures);
+                    crate::module_bootstrap::set_failure(Some(failed.to_string()));
+                    log(&format!(
+                        "moss-server: default module install failed (attempt {failures}): {failed}; trying again in {} s",
+                        delay.as_secs()
+                    ));
+                    delay
+                }
+                None => {
+                    if !std::mem::replace(&mut said, true) {
+                        log("moss-server: waiting for owner setup or module installation");
+                    }
+                    std::time::Duration::from_secs(2)
+                }
+            },
+        };
+        if !wait(delay) {
+            return None;
         }
     }
 }
@@ -1033,7 +1092,7 @@ async fn dispatch(
         .as_ref()
         .map(|host| host.application.clone())
     else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let Ok(slot) = api.slots.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
@@ -1155,6 +1214,65 @@ fn module_response(output: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
+    /// A bundle missing a dependency fails the same way every time. Over a virtual hour the
+    /// loader must try a handful of times and say why, not once every two seconds.
+    #[test]
+    fn a_failed_first_start_install_logs_its_cause_and_backs_off() {
+        use std::time::Duration;
+        let (mut attempts, mut waited, mut lines) = (0u32, Duration::ZERO, Vec::<String>::new());
+        let hour = Duration::from_secs(3600);
+        let host = super::retry_until_open(
+            || -> anyhow::Result<()> {
+                attempts += 1;
+                Err(crate::module_bootstrap::InstallFailed(
+                    "Default bundle dependencies are missing, incompatible or cyclic".into(),
+                )
+                .into())
+            },
+            |delay| {
+                waited += delay;
+                waited < hour
+            },
+            |line| lines.push(line.to_owned()),
+        );
+        assert!(host.is_none());
+        assert!(attempts <= 10, "retry storm: {attempts} attempts in an hour");
+        assert!(attempts >= 2);
+        assert_eq!(lines.len() as u32, attempts);
+        assert!(lines[0].contains("Default bundle dependencies are missing"));
+        assert!(lines[0].contains("attempt 1"));
+        assert!(crate::module_bootstrap::failure().is_some());
+        // A later success clears the recorded failure.
+        let mut first = true;
+        super::retry_until_open(
+            || {
+                if std::mem::take(&mut first) {
+                    Err(crate::module_bootstrap::InstallFailed("x".into()).into())
+                } else {
+                    Ok(())
+                }
+            },
+            |_| true,
+            |_| {},
+        );
+        assert_eq!(crate::module_bootstrap::failure(), None);
+    }
+
+    #[test]
+    fn waiting_for_the_owner_stays_quiet_and_polls_quickly() {
+        let (mut waits, mut lines) = (Vec::new(), 0);
+        super::retry_until_open(
+            || -> anyhow::Result<()> { Err(anyhow::anyhow!("Create the owner account first")) },
+            |delay| {
+                waits.push(delay);
+                waits.len() < 5
+            },
+            |_| lines += 1,
+        );
+        assert_eq!(lines, 1);
+        assert!(waits.iter().all(|d| d.as_secs() == 2));
+    }
+
     #[test]
     fn the_compiled_cache_key_is_long_enough_and_follows_the_connector_key() {
         let a = super::compiled_cache_key("one-connector-key").unwrap();

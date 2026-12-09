@@ -40,18 +40,25 @@ struct ModuleNavList {
     links: Vec<ModuleNav>,
     #[serde(default)]
     bootstrapping: bool,
+    #[serde(default)]
+    failed: bool,
 }
 
 /// Installed modules' navigation. A failure means no module links, never a broken app.
 pub async fn module_navigation() -> Vec<ModuleNav> {
+    module_navigation_state().await.0
+}
+
+/// Links, and whether the first-start module install has failed.
+pub async fn module_navigation_state() -> (Vec<ModuleNav>, bool) {
     // Native first setup may still be installing defaults after signup. Keep the loading
     // state until the host is ready, rather than permanently rendering an empty module list.
     for _ in 0..180 {
         let Ok(list) = get::<ModuleNavList>("/api/modules/navigation").await else {
-            return vec![];
+            return (vec![], false);
         };
         if !list.bootstrapping {
-            return list.links;
+            return (list.links, list.failed);
         }
         let delay = js_sys::Promise::new(&mut |resolve, _| {
             if let Some(window) = web_sys::window() {
@@ -61,7 +68,7 @@ pub async fn module_navigation() -> Vec<ModuleNav> {
         });
         let _ = wasm_bindgen_futures::JsFuture::from(delay).await;
     }
-    vec![]
+    (vec![], false)
 }
 
 /// GET a JSON route that belongs to an optional package. A 404 means the package is not
