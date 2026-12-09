@@ -431,17 +431,12 @@ def _apply_row(client, ctx):
     op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 420)
     if not op:
         row = ctx['sql'](f"SELECT status || ' / ' || left(coalesce(source_metadata::text,''), 700) FROM app.briefing_runs WHERE id = '{run_id}'")
-        import subprocess
-        logs = subprocess.run(['journalctl', '--user', '--no-pager', '-n', '4000'], capture_output=True, text=True).stdout.splitlines()
-        hits = [l[-300:] for l in logs if any(w in l.lower() for w in ('reserve', 'day plan', 'day-plan', 'denied', 'not available', 'panic', 'error')) and 'JS6S' not in l][-8:]
-        errs = ctx['sql']("SELECT left(to_jsonb(e)::text, 400) FROM app.moss_error_log e ORDER BY 1 DESC LIMIT 3")
         did, job, rid = ctx['last_queue']
         status = json.dumps(client.call('GET', f'/api/m/briefings/definitions/{did}/runs/{rid}?jobId={job}')[1])[:600]
-        sig = f'job status {status}; log hits {hits[-3:]}; error rows {errs}'
         plans = ctx['sql']("SELECT 'plans=' || (SELECT count(*) FROM app.day_plans) || ' blocks=' || (SELECT count(*) FROM app.day_plan_blocks) || ' ops=' || (SELECT count(*) FROM app.day_plan_operations)")
         sw = client.call('GET', '/api/m/calendar/source-behaviors')[1]
         st = client.call('GET', '/api/m/calendar/briefing-settings')[1]
-        return FAIL, f'the briefing run reserved no automatic day plan; run {row}; switches {sw}; settings {st}; calendar tasks {_calendar_tasks(ctx, mark)}; signals {sig}; plans {plans}'
+        return FAIL, f'the briefing run reserved no automatic day plan; run {row}; switches {sw}; settings {st}; calendar tasks {_calendar_tasks(ctx, mark)}; job status {status}; plans {plans}'
     run = wait_job(client, kind, before)
     wrote = _poll('stand-in event', lambda: _written(ctx, mark), 60)
     if _calendar_tasks(ctx, mark) != 1:
