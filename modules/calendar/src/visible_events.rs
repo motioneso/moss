@@ -75,14 +75,7 @@ pub fn resolve_zone(saved_zone: &str) -> Option<Zone> {
     if saved_zone.is_empty() || saved_zone.len() > 100 {
         return Some(Zone::Named(actor_zone("")));
     }
-    if let Ok(zone) = saved_zone.parse::<chrono_tz::Tz>() {
-        return Some(Zone::Named(zone));
-    }
-    if let Some(zone) = chrono_tz::TZ_VARIANTS
-        .iter()
-        .copied()
-        .find(|zone| zone.name().eq_ignore_ascii_case(saved_zone))
-    {
+    if let Some(zone) = moss_zone::parse(saved_zone) {
         return Some(Zone::Named(zone));
     }
     fixed_offset(saved_zone).map(Zone::Fixed)
@@ -225,4 +218,14 @@ pub fn read(host: &impl Host, input: &Value) -> Result<Value> {
     }
     let reply = Client(host).api("connectors", "listCalendarContext", Value::Object(request))?;
     project(&reply, label)
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_resolves_to_the_proper_zone() {
+        assert!(matches!(resolve_zone("europe/paris"), Some(Zone::Named(z)) if z == chrono_tz::Europe::Paris));
+    }
 }

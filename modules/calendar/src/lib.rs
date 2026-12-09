@@ -140,6 +140,7 @@ fn api(host: &impl Host, name: &str, input: Value) -> Result<Value> {
         "saveDraft" => plans::save(host, serde_json::from_value(input)?),
         "reserveAutoPlan" => Ok(json!({"reservation":auto_plan::reserve(host, serde_json::from_value(input)?)?})),
         "findUnfinishedBatch" => auto_plan::find_unfinished(host, serde_json::from_value(input)?),
+        "dispatchDayPlanApply" => jobs::dispatch(host, input),
         "getSourceSwitches" => source_switches(host, &input),
         "setSourceSwitches" => set_source_switches(host, input),
         "upsertCachedEvent" => cache::upsert(host, &input),
@@ -219,10 +220,7 @@ fn original_day(host: &impl Host, mut value: Value, timezone_required: bool) -> 
             return Err(Error::new(400, "timeZone must be a valid IANA name"));
         }
         let locale = host.call("kv", "get", "calendar.chat-context", json!({}))?;
-        let zone = locale["timezone"]
-            .as_str()
-            .filter(|zone| zone.len() <= 100 && zone.parse::<chrono_tz::Tz>().is_ok())
-            .unwrap_or("America/Los_Angeles");
+        let zone = chat_zone(&locale);
         object.insert("timeZone".into(), json!(zone));
     }
     Ok(value)
@@ -309,4 +307,24 @@ pub(crate) fn query(
     query: &moss_module_sdk::query::Query,
 ) -> Result<Vec<Value>> {
     Ok(moss_module_sdk::Client(host).query(table, query)?)
+}
+
+/// The saved zone in its proper spelling for the chat context, else the product default.
+fn chat_zone(locale: &Value) -> &'static str {
+    locale["timezone"]
+        .as_str()
+        .filter(|zone| zone.len() <= 100)
+        .and_then(moss_zone::canonical)
+        .unwrap_or("America/Los_Angeles")
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_saved_zone_reaches_chat_in_its_proper_spelling() {
+        assert_eq!(chat_zone(&json!({"timezone": "asia/tokyo"})), "Asia/Tokyo");
+        assert_eq!(chat_zone(&json!({"timezone": "Not/AZone"})), "America/Los_Angeles");
+    }
 }

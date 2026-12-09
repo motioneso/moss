@@ -816,5 +816,5 @@ fn dismissed_items_stay_hidden_for_their_owner_only_and_undo_brings_them_back() 
     println!("GREEN: Undo brings the item, the entry and the run back");
 }
 
-#[path = "chat.rs"]
+#[path = "installed/chat.rs"]
 mod chat;

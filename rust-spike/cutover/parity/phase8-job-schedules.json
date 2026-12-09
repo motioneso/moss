@@ -1,0 +1,345 @@
+{
+  "kind": "moss-phase8-job-schedules",
+  "version": 1,
+  "note": "Port plan 3.3: every TypeScript schedule next to its Rust one. A row with rust null has no Rust schedule yet.",
+  "schedules": [
+    {
+      "queue": "backtrack.upkeep",
+      "cron": "7 * * * *",
+      "ts": {
+        "file": "packages/backtrack/src/jobs.ts",
+        "re": "BACKTRACK_UPKEEP_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "backtrack:backtrack.upkeep",
+        "file": "modules/backtrack/src/upkeep.rs",
+        "re": "const CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "briefings-run",
+      "cron": "0 7 * * *",
+      "ts": {
+        "file": "packages/shared/src/recurring-schedule.ts",
+        "re": "DEFAULT_TARGET_TIME_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "briefings:briefings-run",
+        "file": "modules/briefings/src/schedule.rs",
+        "re": "const DEFAULT_CRON: &str = \"([^\"]+)\""
+      },
+      "note": "Default cadence only. Other cadences come from cronExprFor and cron_expr_for; this test does not compare them."
+    },
+    {
+      "queue": "connectors.email-refresh-sweep",
+      "cron": "*/1 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/email-refresh-jobs.ts",
+        "re": "EMAIL_REFRESH_SWEEP_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:email-refresh-sweep",
+        "file": "modules/connectors/src/refresh.rs",
+        "re": "const SWEEP_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "connectors.google-sync",
+      "cron": "*/15 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/google-schedule.ts",
+        "re": "GOOGLE_SYNC_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:google-sync",
+        "file": "modules/connectors/src/google_sync.rs",
+        "re": "const CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "connectors.google-sync-sweep",
+      "cron": "*/30 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/google-sync-sweep.ts",
+        "re": "GOOGLE_SYNC_SWEEP_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:google-sync-sweep",
+        "file": "modules/connectors/src/google_sync.rs",
+        "re": "const SWEEP_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "connectors.imap-sync",
+      "cron": "*/15 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/imap-schedule.ts",
+        "re": "IMAP_SYNC_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:imap-sync",
+        "file": "modules/connectors/src/mail_sync.rs",
+        "re": "const CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "connectors.email-monitor",
+      "cron": "*/15 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/monitor-schedule.ts",
+        "re": "EMAIL_MONITOR_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:email-monitor",
+        "file": "modules/connectors/src/monitors.rs",
+        "re": "const EMAIL_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "connectors.calendar-monitor",
+      "cron": "*/30 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/monitor-schedule.ts",
+        "re": "CALENDAR_MONITOR_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:calendar-monitor",
+        "file": "modules/connectors/src/monitors.rs",
+        "re": "const CALENDAR_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "connectors.outlook-calendar",
+      "cron": "*/5 * * * *",
+      "ts": {
+        "file": "packages/connectors/src/outlook-calendar-jobs.ts",
+        "re": "boss\\.schedule\\(OUTLOOK_CALENDAR_QUEUE, \"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "connectors:outlook-calendar",
+        "file": "modules/connectors/src/outlook.rs",
+        "re": "const CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "memory.vault-ingest-tick",
+      "cron": "*/15 * * * *",
+      "ts": {
+        "file": "packages/memory/src/vault-ingest-jobs.ts",
+        "re": "DEFAULT_SWEEP_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "memory:memory.vault-ingest-tick",
+        "file": "modules/memory/src/vault_index.rs",
+        "re": "\"cron\":\"([^\"]+)\",\"timezone\":\"UTC\",\"key\":\"memory-vault-ingest\""
+      },
+      "note": null
+    },
+    {
+      "queue": "news.revalidate",
+      "cron": "43 4 * * *",
+      "ts": {
+        "file": "packages/news/src/schedule.ts",
+        "re": "NEWS_REVALIDATE_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "news:news-revalidate",
+        "file": "modules/news/src/refresh.rs",
+        "re": "const SCHEDULE_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "notes.sync",
+      "cron": "*/15 * * * *",
+      "ts": {
+        "file": "packages/notes/src/schedule.ts",
+        "re": "NOTES_SYNC_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "notes:notes.sync",
+        "file": "modules/notes/src/sync_worker.rs",
+        "re": "\"cron\":\"([^\"]+)\",\"timezone\":\"UTC\",\"key\":\"notes-sync\""
+      },
+      "note": null
+    },
+    {
+      "queue": "tasks-recurrence-materialize",
+      "cron": "0 3 * * *",
+      "ts": {
+        "file": "packages/tasks/src/recurrence-schedule.ts",
+        "re": "recurrenceCronExpr\\(\\): string \\{\\s*return \"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "tasks:tasks-recurrence",
+        "file": "modules/tasks/src/jobs.rs",
+        "re": "\"cron\":\"([^\"]+)\",\"timezone\":\"UTC\",\"key\":\"nightly\""
+      },
+      "note": null
+    },
+    {
+      "queue": "finance.sync-run",
+      "cron": "41 */6 * * *",
+      "ts": {
+        "file": "external-modules/finance/jarvis.module.json",
+        "re": "\"id\": \"finance\\.sync-sweep\",\\s*\"cron\": \"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "finance:finance.sync-run",
+        "file": "modules/finance/src/bank.rs",
+        "re": "const SWEEP_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "ai-purge-audit-log",
+      "cron": "0 3 * * *",
+      "ts": {
+        "file": "packages/ai/src/jobs.ts",
+        "re": "AI_PURGE_AUDIT_LOG_QUEUE, \"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:ai.purge-audit-log",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const AI_PURGE_AUDIT_LOG_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "ai-purge-activity-detail",
+      "cron": "0 3 * * *",
+      "ts": {
+        "file": "packages/ai/src/jobs.ts",
+        "re": "AI_PURGE_ACTIVITY_DETAIL_QUEUE, \"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:ai.purge-activity-detail",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const AI_PURGE_ACTIVITY_DETAIL_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "chat.heartbeat-sweep",
+      "cron": "*/5 * * * *",
+      "ts": {
+        "file": "packages/chat/src/heartbeat/limits.ts",
+        "re": "HEARTBEAT_SWEEP_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": null,
+      "note": null
+    },
+    {
+      "queue": "system.focus-judgment-purge",
+      "cron": "15 3 * * *",
+      "ts": {
+        "file": "packages/focus-judgment/src/jobs.ts",
+        "re": "FOCUS_JUDGMENT_PURGE_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:system.focus-judgment-purge",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const FOCUS_JUDGMENT_PURGE_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "system.upgrade-check",
+      "cron": "0 0 * * *",
+      "ts": {
+        "file": "packages/jobs/src/upgrade-check.ts",
+        "re": "UPGRADE_CHECK_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:system.upgrade-check",
+        "file": "rust-spike/host-jobs/src/upgrade_jobs.rs",
+        "re": "pub const UPGRADE_CHECK_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "proactive-scan-source",
+      "cron": "*/30 * * * *",
+      "ts": {
+        "file": "packages/module-registry/src/index.ts",
+        "re": "PROACTIVE_CHECK_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:proactive.scan-source",
+        "file": "rust-spike/host-jobs/src/proactive_scan.rs",
+        "re": "pub const SCAN_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "notifications.digest.compose",
+      "cron": "0 7 * * *",
+      "ts": {
+        "file": "packages/shared/src/recurring-schedule.ts",
+        "re": "DEFAULT_TARGET_TIME_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:notifications.digest.compose",
+        "file": "rust-spike/host-jobs/src/digest_job.rs",
+        "re": "pub const DEFAULT_CRON: &str = \"([^\"]+)\""
+      },
+      "note": "Per owner by cadence; the default is shown."
+    },
+    {
+      "queue": "export.cleanup",
+      "cron": "17 * * * *",
+      "ts": {
+        "file": "packages/settings/src/data-export-schedule.ts",
+        "re": "EXPORT_CLEANUP_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:export.cleanup",
+        "file": "rust-spike/host-jobs/src/export.rs",
+        "re": "pub const EXPORT_CLEANUP_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "diagnostics.log_purge",
+      "cron": "43 * * * *",
+      "ts": {
+        "file": "packages/settings/src/diagnostic-log-purge.ts",
+        "re": "DIAGNOSTIC_LOG_PURGE_CRON\\s*=\\s*\"([^\"]+)\""
+      },
+      "rust": {
+        "kind": "host:diagnostics.log_purge",
+        "file": "rust-spike/host-jobs/src/lib.rs",
+        "re": "pub const DIAGNOSTICS_LOG_PURGE_CRON: &str = \"([^\"]+)\""
+      },
+      "note": null
+    },
+    {
+      "queue": "job-search.crawl-sweep",
+      "cron": "17 */6 * * *",
+      "ts": {
+        "file": "external-modules/job-search/jarvis.module.json",
+        "re": "\"id\": \"job-search\\.crawl-sweep\",\\s*\"cron\": \"([^\"]+)\""
+      },
+      "rust": null,
+      "note": "Archived module; E8-8."
+    },
+    {
+      "queue": "job-search.rescore-sweep",
+      "cron": "*/10 * * * *",
+      "ts": {
+        "file": "external-modules/job-search/jarvis.module.json",
+        "re": "\"id\": \"job-search\\.rescore-sweep\",\\s*\"cron\": \"([^\"]+)\""
+      },
+      "rust": null,
+      "note": "Archived module; E8-8."
+    }
+  ]
+}

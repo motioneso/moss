@@ -79,6 +79,27 @@ async fn revoked_refresh_token_returns_invalid_grant_revoked() {
 }
 
 #[tokio::test]
+async fn revoking_one_code_stops_only_that_sign_in() {
+    let (g, c) = server().await;
+    let (first_access, first_refresh) = connect(&c, &g).await;
+    g.issue_code("second-code");
+    let mut form = CODE_FORM.to_vec();
+    form[1] = ("code", "second-code");
+    let (status, body) = post_form(&c, &g, &form).await;
+    assert_eq!(status, 200);
+    let (second_access, second_refresh) = (body["access_token"].as_str().unwrap().to_string(), body["refresh_token"].as_str().unwrap().to_string());
+    g.revoke_grant_of_code("second-code");
+    assert_eq!(get(&c, &g, &second_access, "/gmail/v1/users/me/profile").await.0, 401);
+    fn refresh_form(t: &str) -> [(&str, &str); 4] {
+        [("grant_type", "refresh_token"), ("refresh_token", t), ("client_id", "fake-client-id.apps.example.com"), ("client_secret", "fake-client-secret")]
+    }
+    let (status, body) = post_form(&c, &g, &refresh_form(&second_refresh)).await;
+    assert_eq!((status, body["error"].as_str().unwrap()), (400, "invalid_grant"));
+    assert_eq!(get(&c, &g, &first_access, "/gmail/v1/users/me/profile").await.0, 200);
+    assert_eq!(post_form(&c, &g, &refresh_form(&first_refresh)).await.0, 200);
+}
+
+#[tokio::test]
 async fn wrong_client_secret_returns_invalid_client() {
     let (g, c) = server().await;
     g.issue_code("4/0Afake-code");

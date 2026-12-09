@@ -197,6 +197,9 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
             // A repeated fire only picks up the reservation the first fire left unfinished.
             let mut outcome = Outcome::of("duplicate", Some(existing.clone()));
             outcome.day_plan_auto = auto_plan::resume(host, &existing);
+            if let Some(record) = &outcome.day_plan_auto {
+                auto_plan::dispatch(host, record, &existing)?;
+            }
             return Ok(outcome);
         }
     }
@@ -249,6 +252,9 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
     deadline.check(host)?;
     persist(host, &definition, &run_id, kind, &composed, &now)?;
     let mut outcome = Outcome::of("created", Some(run_id.clone()));
+    if let Some(record) = &day_plan_auto {
+        auto_plan::dispatch(host, record, &run_id)?;
+    }
     outcome.day_plan_auto = day_plan_auto;
     if fire.scheduled && composed.status == "succeeded" {
         // Metadata only. The same key never makes a second notification.

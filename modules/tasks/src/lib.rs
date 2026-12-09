@@ -70,6 +70,8 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
                 MeetingTask(MeetingTask),
                 #[serde(rename = "listBriefingTasks")]
                 Briefing(briefing_api::BriefingTasks),
+                #[serde(rename = "listDriftTasks")]
+                Drift(briefing_api::DriftTasks),
                 #[serde(rename = "setBriefingTaskStatus")]
                 SetStatus(briefing_api::SetStatus),
                 #[serde(rename = "createFollowUpTask")]
@@ -122,6 +124,9 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
             if let Api::Briefing(b) = api {
                 return Ok(briefing_api::list_tasks(host, b)?.to_string());
             }
+            if let Api::Drift(d) = api {
+                return Ok(briefing_api::drift_tasks(host, d)?.to_string());
+            }
             if let Api::SetStatus(r) = api {
                 return Ok(briefing_api::set_status(host, r)?.to_string());
             }
@@ -141,6 +146,7 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
                 Api::Reference(_)
                 | Api::MeetingTask(_)
                 | Api::Briefing(_)
+                | Api::Drift(_)
                 | Api::SetStatus(_)
                 | Api::FollowUp(_) => unreachable!(),
                 Api::PrepareRoute(r) => approval::prepare_route(
