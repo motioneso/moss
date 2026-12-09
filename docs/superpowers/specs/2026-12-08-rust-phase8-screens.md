@@ -1,0 +1,202 @@
+# Rust Phase 8 screens: chat setup, real Today, check-ins, digest
+
+- Task: JS-520
+- Plan: `docs/superpowers/plans/2026-12-03-rust-phase8-plan.md`, rows 6g, 6l, 6u24, 6u28
+- Mockups: `docs/superpowers/mockups/rust-phase8-screens/index.html`
+- Status: agreed. Ben ruled on 2026-12-08 that these drafts are agreed without a look-check stop;
+  changes come after.
+
+## Rules the screens follow
+
+- Park Press tokens and `@moss/ui` primitives only. `mockups.css` is draft layout.
+- Today is the basis. Sections are hairline-ruled, not boxed.
+- No coloured left border on cards. No explanatory or reassurance lines under rows.
+- Module settings open from the module header cog. Core settings live in Settings.
+- Provider and model names are never fixed choices. Every agent row and model option comes from
+  server data; names in the drafts are examples of that data.
+- Desktop and phone for every screen. Phone stacks the columns; nothing scrolls sideways.
+
+## P1 Chat setup (row 6g)
+
+Where: first-run step 2 of 3, then Settings / AI. The same blocks serve both.
+
+### Blocks
+
+| Block                       | Reads                                                        | Old route                                              | Rust route |
+| --------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ---------- |
+| Sign in with a subscription | Agent list: name, install state, sign-in state               | `/api/onboarding/provider-check`                       | Missing    |
+| Agent row action            | Install, Sign in, or Connected badge per agent state         | `/api/onboarding/provider-install`, `provider-login/*` | Missing    |
+| Use an API key              | Name, address, key; saved as a provider                      | `/api/ai/providers`                                    | Missing    |
+| Chat model                  | Models of the connected providers; Refresh models            | `/api/ai/models`, `/api/ai/chat-model-override`        | Missing    |
+| Check chat                  | One test turn through the chosen model; time taken           | `/api/onboarding/provider-check`                       | Missing    |
+| Continue / Skip for now     | Continue enabled once a check passes; Skip leaves chat unset | None                                                   | Missing    |
+
+Agent states map to row actions: not installed shows Install; installing shows a badge;
+needs login shows Sign in; logging in opens the sign-in dialog; ready shows Connected; error shows
+the server's message and Retry; unavailable hides the row.
+
+### Agent sign-in dialog
+
+- Progress list, "Open sign-in page", "Paste the code here" field, "Finish sign-in".
+- Success: "Connected. Chat is ready." with Done.
+- Begin, poll, submit and cancel map to the old `provider-login/*` routes.
+
+### First chat
+
+- Empty chat drawer with no model: "Connect an AI to start chatting" and a Connect button that
+  opens Settings / AI.
+- With a model: the normal drawer. The draft shows a reply that adds a task.
+
+### How the choice reaches the runner
+
+- The runner reads each account's program and model from its per-account configuration file.
+- Saving a model (P1 Continue, or Settings / AI) writes the provider and model tables through the
+  owner's own access, then rewrites that account's runner configuration (row 6j).
+- A signed-in agent's credentials stay with the agent program. They never reach the browser.
+
+### Chat check criterion
+
+- Fresh installs run the chat check on the cheapest model of the signed-in CLI subscription.
+- The rehearsal network has no outside access, so it runs the same check through the local model
+  fixture on the same provider path.
+- Proof (row 6i): the fixture records the selected model, or the run records the signed-in agent;
+  the tool's unique row is read back.
+
+### States
+
+| State           | Shows                                                    |
+| --------------- | -------------------------------------------------------- |
+| No agents found | Empty state with the API key form open                   |
+| Loading         | Rows as skeletons; Continue disabled                     |
+| Error           | Server message on the failing row, Retry                 |
+| Check failed    | Server message under Check chat, Try again               |
+| Windows         | "Chat isn't available on Windows yet"; Skip for now only |
+
+## P2 Today with real data (row 6l)
+
+The calendar ("Your day, laid out"), commitments, briefings and goals sections stay as they are.
+The sample hero, quick actions and quiet line are replaced.
+
+### Blocks
+
+| Block         | Reads                                                                                                                                             | Old route                                                      | Rust route            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------- |
+| Hero eyebrow  | Greeting and first name; "Morning briefing" or "Evening wind-down" when that briefing is on                                                       | Account, `/api/briefings/definitions`                          | Exists                |
+| Hero headline | "N NEED YOU" (do-first and at-risk tasks, deduped), else "N ON THE BOOKS", else "ALL CLEAR TODAY"; evening "N THINGS DONE" or "THE DAY, REVIEWED" | `/api/m/tasks/tasks`, `/api/calendar/events`                   | Exists (sample today) |
+| Hero lede     | Priorities, at-risk and event counts, same wording as the old lede                                                                                | Same as headline                                               | Exists (sample today) |
+| Hero weather  | Current conditions for the saved location                                                                                                         | `/api/me/weather-location`                                     | Exists                |
+| Briefing link | "Read your briefing" and Prepared time, or the not-ready reason                                                                                   | `/api/briefings/definitions/{def}/runs`                        | Exists                |
+| Quick actions | Wellness medications count and mood check-in; only when Wellness is installed                                                                     | `/api/wellness/medications/schedule`, `/api/wellness/checkins` | Exists in the module  |
+| Quiet line    | Fixed text, only when every personal section is empty                                                                                             | None                                                           | None needed           |
+
+`/api/today` returns sample data today. Row 6m swaps it for these reads.
+
+Briefing not-ready reasons: switched off, failed to run, blocked, runs at a time.
+
+### Quick actions kept
+
+| Action          | Click                                | Saved effect                   |
+| --------------- | ------------------------------------ | ------------------------------ |
+| Medications "+" | Opens today's medication dialog      | A medication log row for today |
+| Mood "Check in" | Opens the check-in dialog, then Save | A wellness check-in row        |
+
+A module with nothing installed in the quick-actions slot adds nothing. A fresh account has no
+Wellness, so the rail is hidden.
+
+### Rewritten `today-real` check
+
+- Plant a task due today and a calendar event; the headline and lede change from "ALL CLEAR TODAY"
+  to counts that include them.
+- On an empty account the quiet line shows; it disappears once the task is planted.
+- With Wellness installed, click Medications "+" and log a dose, then click Check in and save;
+  each saved row is read back.
+- Fails if any block shows sample text or a button saves nothing.
+
+### States
+
+| State         | Shows                                                        |
+| ------------- | ------------------------------------------------------------ |
+| Loading       | Hero skeleton; sections load on their own                    |
+| Error         | Hero error line and Retry; kept sections unaffected          |
+| Fresh account | "ALL CLEAR TODAY", "Nothing pressing right now.", quiet line |
+| Evening       | "THREE THINGS DONE" style headline and the evening lede      |
+
+## P3 Proactive settings (rows 6u28, 6u28b)
+
+### Placement
+
+- Check-ins and alert cards: Briefings header cog.
+- Follow-through: Calendar header cog.
+- This placement can change once Ben has used it.
+
+### Briefings cog blocks
+
+| Block            | Reads and writes                                                                                       | Old route                               | Rust route |
+| ---------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------- | ---------- |
+| Moss check-ins   | Switch, frequency (every 30 minutes or every hour), time zone                                          | `/api/me/heartbeat/settings`            | Missing    |
+| Check-in sources | Calendar, tasks, memory switches; Save and Discard changes                                             | `/api/me/heartbeat/settings`            | Missing    |
+| Check-in status  | Last check; muted topics with Unmute                                                                   | `/api/me/heartbeat/status`, `/mutes`    | Missing    |
+| Alert cards      | Automatic email alerts; tasks, calendar, notes switches; cards a day (1 to 20, default 8); quiet hours | `/api/me/proactive-monitoring-settings` | Exists     |
+
+Sports and news check-in sources appear only when those modules are installed.
+
+### Calendar cog blocks
+
+| Block           | Reads and writes                                   | Old route                         | Rust route |
+| --------------- | -------------------------------------------------- | --------------------------------- | ---------- |
+| Follow-through  | Prep tasks and Time blocks: Off, Suggest or Auto   | `/api/me/source-behaviors`        | Exists     |
+| Briefing signal | Include calendar in briefings; look ahead two days | `/api/calendar/briefing-settings` | Exists     |
+
+### States
+
+| State         | Shows                                                                        |
+| ------------- | ---------------------------------------------------------------------------- |
+| On hold       | Check-ins paused with no AI connected; "Connect your AI" opens Settings / AI |
+| Loading       | Rows as skeletons                                                            |
+| Conflict      | "Alert settings changed while saving. Reload and try again." with Reload     |
+| Not connected | Calendar follow-through disabled until a calendar is connected               |
+
+## P4 Daily digest (row 6u24)
+
+The digest is core, not a module, so it lives in Settings / Notifications with no cog.
+
+### Settings blocks
+
+| Block        | Reads and writes                                                                                               | Old route                                | Rust route |
+| ------------ | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------- |
+| Email digest | Switch, daily or weekly, send time (default 07:00), send day (weekly only)                                     | `/api/me/notification-digest-preference` | Exists     |
+| Delivery     | Sending account (first active Google account, else first mail account), last digest time, in-app notifications | Same                                     | Exists     |
+
+### The digest mail
+
+- Plain text only. No rich layout.
+- Subject: "Moss notification digest".
+- Body: the subject, a blank line, then one "- title" line per unread notification with its body
+  indented under it, then "Manage digest settings: {base}/settings?section=notifications".
+- Nothing unread since the last digest means no mail.
+- Composing makes no model call. Row 6u24's "model" fixture mark is stale; the job needs a mail
+  peer only.
+
+### States
+
+| State          | Shows                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Can't send yet | "Enable at least one module first." or "Connect Google or IMAP email first." with the switch off |
+| Loading        | Rows as skeletons                                                                                |
+| Error          | Server message and Retry                                                                         |
+
+## App map
+
+Row 6j adds the AI model settings and agent sign-in entries. Row 6m adds the Today entries. The
+Briefings and Calendar cog pages and Settings / Notifications are already declared; the check-in
+rows join the Briefings settings entry when 6u28 ships.
+
+## Review record
+
+### Gemini design review
+
+Findings and what was done with each are filled in below.
+
+### Impeccable audit
+
+Findings and fixes are filled in below.
