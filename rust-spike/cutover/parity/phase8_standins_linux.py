@@ -100,7 +100,7 @@ def main():
         print('prepared')
         return 0
     sec = host.make_secrets()
-    mail = host.GreenMail(sec, f'js6s-gm-{o.build}')
+    mail = host.GreenMail(sec, f'js6s-gm-{o.build}-{os.getpid()}')
     stand = host.StandIns(o.standins_bin, sec)
     model = proof_fixtures.Model() if o.seal else None
     tunnels = []
