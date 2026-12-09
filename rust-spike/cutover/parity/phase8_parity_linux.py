@@ -54,10 +54,25 @@ def open_tunnel(host, guest_port, model_port):
     return tunnel
 
 
+def repeat_kills(o, url):
+    """Stops the chat runner o.kills times in a row on the same install, chatting after each.
+    Each result goes to ~/recover-kill-N.json. A failure also saves the service state and runner log."""
+    for i in range(o.kills):
+        guest(o.a, f'recover --step kill --out ~/recover-kill-{i}.json --model-url {url}')
+        row = json.loads(ssh(o.a, f'cat ~/recover-kill-{i}.json').stdout)
+        if row['status'] != 'pass':
+            diag = ssh(o.a, 'systemctl --user status "moss-server-*" --no-pager -l; pgrep -a -x moss-runner;'
+                            ' tail -n 40 ~/.local/share/moss/servers/default/runner.log; journalctl --user --no-pager -n 60',
+                       check=False).stdout
+            (Path(o.out) / f'kill-{i}-diag.txt').write_text(diag)
+
+
 def recover(o, port, tunnel):
     """Stops the chat runner, then restarts the whole machine. Each time chat has to work again by itself.
     Results go to ~/recover-kill.json and ~/recover-reboot.json on machine A and are copied beside the main results."""
     url = f'http://127.0.0.1:{port}'
+    if o.kills:
+        return repeat_kills(o, url)
     guest(o.a, f'recover --step kill --out ~/recover-kill.json --model-url {url}')
     ssh(o.a, 'sudo loginctl enable-linger "$USER"')
     tunnel.terminate()
@@ -111,6 +126,7 @@ def main():
     ap.add_argument('--negative', choices=('model-stopped', 'no-agent'),
                     help='leave out one piece of the chat turn so the chat row has to fail')
     ap.add_argument('--recover', action='store_true', help='after the run, stop the chat runner, then restart machine A, and chat again each time')
+    ap.add_argument('--kills', type=int, default=0, help='with --recover, stop the runner this many times in a row and skip the restart')
     ap.add_argument('--no-model', action='store_true', help='start no model fixture; the chat row then fails')
     o = ap.parse_args()
     out = Path(o.out)
@@ -122,7 +138,12 @@ def main():
         assert r.returncode == 0, f'setup failed on {host}: {r.stdout[-300:]}'
     run = run_with_model(o)
     results = json.loads(ssh(o.a, 'cat ~/results.json').stdout)
-    if o.recover:
+    if o.recover and o.kills:
+        for i in range(o.kills):
+            row = json.loads(ssh(o.a, f'cat ~/recover-kill-{i}.json').stdout)
+            row['id'] += f'-{i}'
+            results['rows'].append(row)
+    elif o.recover:
         for step in ('kill', 'reboot'):
             results['rows'].append(json.loads(ssh(o.a, f'cat ~/recover-{step}.json').stdout))
     bid = ssh(o.a, 'cat ~/backup-id').stdout.strip()
