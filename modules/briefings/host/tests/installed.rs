@@ -164,7 +164,16 @@ impl World {
         serde_json::from_str::<Value>(&out).unwrap()["ok"]["version"].as_str().unwrap().to_owned()
     }
     /// Runs the worker until the queue has nothing due.
+    /// These runs use a fixed clock in the past, so a queued job's 14-day expiry (counted from its
+    /// run time) would already be over and the queue would delete it before a worker saw it.
+    fn keep_jobs_unexpired(&self) {
+        self.f
+            .rt
+            .block_on(self.f.root.execute("UPDATE moss_queue.jobs SET expires_at = now() + interval '14 days' WHERE state = 'pending'", &[]))
+            .unwrap();
+    }
     fn work(&self) {
+        self.keep_jobs_unexpired();
         let worker = Secret::new(std::env::var("JS48_WORKER_URL").unwrap());
         for _ in 0..6 {
             self.app.installer.run_job(&worker).unwrap();
@@ -172,6 +181,7 @@ impl World {
     }
     /// Like `work`, for a job that is meant to fail. Returns how many passes reported a failure.
     fn work_allowing_failure(&self) -> usize {
+        self.keep_jobs_unexpired();
         let worker = Secret::new(std::env::var("JS48_WORKER_URL").unwrap());
         (0..6).filter(|_| self.app.installer.run_job(&worker).is_err()).count()
     }
