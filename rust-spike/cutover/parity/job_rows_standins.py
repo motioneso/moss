@@ -389,14 +389,15 @@ def _save_plaid_keys(client, ctx):
     if missing:
         return f'Finance did not install: {missing}'
     for field, key in (('clientId', 'plaidId'), ('clientSecret', 'plaidSecret')):
-        s, _ = client.call('PUT', f'/api/modules/finance/keys/plaid-keys/{field}', {'value': ctx['si'][key]})
+        s, _ = client.call('PUT', f'/api/modules/finance/keys/plaid-keys/{field}', {'value': ctx['si'][key]}, timeout=300)
         if s != 200:
             return f'saving {field} through the Keys form returned HTTP {s}'
     return None
 
 
 def _finance_text(client, path):
-    s, body = client.call('GET', path)
+    # The first Finance call after an install can take minutes on a debug package.
+    s, body = client.call('GET', path, timeout=300)
     return json.dumps(body) if s == 200 else ''
 
 
@@ -406,7 +407,7 @@ def job_finance_connect_poll(client, ctx):
     if bad:
         return FAIL, bad
     before = {r['id'] for r in job_runs(client, kind)}
-    s, reply = client.call('POST', '/api/m/finance/finance/connect/start', {})
+    s, reply = client.call('POST', '/api/m/finance/finance/connect/start', {}, timeout=300)
     if s not in (200, 201, 202):
         return FAIL, f'starting the bank connection returned HTTP {s} (a wrong key is refused here): {json.dumps(reply)[:200]}'
     _stand(ctx, 'plaid', 'finish')

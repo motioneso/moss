@@ -213,6 +213,9 @@ def job_news_revalidate(client, ctx):
 
 def job_capture_maintenance(client, ctx):
     """A grant whose end time has passed, with the job queued for it. The check must revoke it."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
     kind = 'meetings:meetings.capture-maintenance'
     s, made = client.call('POST', '/api/m/meetings/records', {'requestKey': core_uuid(), 'title': 'capture proof ' + secrets.token_hex(3)})
     if s not in (200, 201):
@@ -568,14 +571,15 @@ def _restart_server(client):
         shown = subprocess.run(['systemctl', '--user', 'status', units[0].name, '--no-pager'], capture_output=True, text=True, env=env)
         raise AssertionError(f'the restart failed: {shown.stdout[-400:]}')
     # The server rewrites its address file as it starts, so each try reads it again.
-    end = time.monotonic() + 240
+    # A debug package takes about ten minutes to start its module host, and the catalog answers 503 until then.
+    end = time.monotonic() + 1200
     while True:
         try:
             fresh = make_client()
             fresh.wait('/api/modules/catalog-view', ok=(200, 401, 403), deadline=5)
             break
         except Exception:
-            assert time.monotonic() < end, 'the server did not answer within 240s of the restart'
+            assert time.monotonic() < end, 'the server did not answer within 1200s of the restart'
             time.sleep(3)
     # The restarted server may listen on a new port, and the rows after this one reuse this client.
     client.origin = fresh.origin
@@ -591,7 +595,12 @@ def _sweep_after_restart(client, ctx, owner):
         _restart_server(client)
         if ctx.get('negative') == 'no-start-schedule':
             ctx['sql'](f"DELETE {sched} RETURNING 1")
-        saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
+        saved = 0
+        for _ in range(100):
+            saved = int(ctx['sql'](f"SELECT count(*) {sched} AND actor_user_id = {_q(owner)}")[0])
+            if saved == 1 or ctx.get('negative') == 'no-start-schedule':
+                break
+            time.sleep(3)
         if saved != 1:
             return FAIL, f'after a restart with nobody signed in, {saved} sweep schedules were saved; wanted 1'
         before = int(ctx['sql'](done)[0])

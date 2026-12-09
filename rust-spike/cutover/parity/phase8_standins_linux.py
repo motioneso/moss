@@ -111,10 +111,10 @@ def main():
             wanted = o.rows.split(',')
             unknown = set(wanted) - set(RELEASE_ROWS) - EXTRA_DEBUG_ROWS
             assert not unknown, f'unknown rows: {sorted(unknown)}'
-            assert o.build == 'debug' or not (set(wanted) & (rows_mod.GOOGLE_ROWS | EXTRA_DEBUG_ROWS)), 'those rows need the debug build'
+            assert o.build == 'debug' or not (set(wanted) & (rows_mod.GOOGLE_ROWS | rows_mod.PLAID_ROWS | EXTRA_DEBUG_ROWS)), 'those rows need the debug build'
         not_here = {}
         if o.build == 'release':
-            for rid in rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS:
+            for rid in rows_mod.GOOGLE_ROWS | rows_mod.OUTLOOK_ROWS | rows_mod.PLAID_ROWS:
                 if rid != 'job:host:connectors.email-refresh-account':
                     not_here[rid] = 'proven on the debug build of the same commit (E9): only a debug build accepts this stand-in'
         cfg = {'build': o.build, 'commit': o.commit, 'rows': wanted, 'notHere': not_here, 'secrets': sec,

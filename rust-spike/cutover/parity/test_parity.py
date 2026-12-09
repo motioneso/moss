@@ -182,6 +182,13 @@ class FakeClient:
         return 201, {}
 
 
+class Chat(unittest.TestCase):
+    def test_chat_tools_stays_open_without_a_model_fixture(self):
+        row = core.Row('chat-tools', 'chat', 't')
+        core.run_chat(FakeClient(lambda b: {}), row)
+        self.assertEqual(row.status, 'incomplete')
+
+
 class Today(unittest.TestCase):
     def test_negative_control_sample_today_fails(self):
         row = core.Row('today-real', 'today', 't')

@@ -32,7 +32,10 @@ FIXTURE = {'none-needed': 'none', 'planned-model-fixture': 'model', 'planned-tes
 OVERRIDES = {'chat.scheduled-read': 'model', 'notifications.push.summary': 'push', 'memory:memory.vault-ingest-sweep': 'model',
              'meetings:meetings.capture-maintenance': 'standin', 'meetings:meetings.recording-import': 'standin',
              'meetings:meetings.recording-notice': 'model', 'news:news-refresh': 'standin', 'news:news-revalidate': 'standin', 'notes:notes.sync': 'model',
-             'system.upgrade-check': 'standin', 'connectors:calendar-monitor': 'standin', 'connectors:google-sync-sweep': 'standin'}
+             'system.upgrade-check': 'standin', 'connectors:calendar-monitor': 'standin',
+             'connectors:google-sync-sweep': 'standin',
+             # Parts C5 and C6: the sweep only queues beats, and the bookkeeping wake runs a model call.
+             'chat.heartbeat-sweep': 'none', 'chat.scheduled-read-bookkeeping': 'model'}
 QUEUE_CONST = re.compile(r'export const (\w+_QUEUE)\b[^=]*=\s*(?:\{\s*name:\s*)?["\']([^"\']+)["\']')
 SKIP = ('node_modules', '/dist/', '.test.', '.d.ts')
 
