@@ -130,13 +130,14 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) {
     }
 }
 
-/// Creates `<runner>/accounts/<id>/home` and makes it and its parent owner-only.
+/// Creates `<runner>/accounts/<id>/home` and makes it and the two folders above it owner-only.
 fn make_private_dir(home: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        for dir in [Some(home), home.parent()].into_iter().flatten() {
+        let accounts = home.parent().and_then(Path::parent);
+        for dir in [Some(home), home.parent(), accounts].into_iter().flatten() {
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         }
     }
@@ -208,6 +209,7 @@ mod tests {
         apply(&dir, "alice", Some((&choice("m"), &dir.join("claude")))).unwrap();
         let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(dir.join(FILE)), 0o600);
+        assert_eq!(mode(dir.join("accounts")), 0o700);
         assert_eq!(mode(dir.join("accounts/alice")), 0o700);
         assert_eq!(mode(dir.join("accounts/alice/home")), 0o700);
         std::fs::remove_dir_all(dir).unwrap();

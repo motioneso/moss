@@ -195,16 +195,26 @@ def recover(args):
     row = core.Row('chat-runner-' + args.step, 'chat', 'The chat runner comes back and chat works again')
     end = time.monotonic() + 300
     if args.step == 'kill':
+        # The runner may still be in its restart wait from an earlier stop, so give it time to appear.
         before = runner_pids()
+        wait_until = time.monotonic() + 90
+        while not before and time.monotonic() < wait_until:
+            time.sleep(1)
+            before = runner_pids()
         if not before:
             row.set(core.FAIL, 'no chat runner was running to stop')
         else:
             for p in before:
                 os.kill(p, 9)
-            while time.monotonic() < end and (not runner_pids() or set(runner_pids()) & set(before)):
+            # One reading per turn, so the stop landing between two readings cannot read as a restart.
+            while True:
+                now = runner_pids()
+                if now and not set(now) & set(before):
+                    break
+                if time.monotonic() > end:
+                    row.set(core.FAIL, 'the chat runner was not restarted after it was stopped')
+                    break
                 time.sleep(1)
-            if not runner_pids() or set(runner_pids()) & set(before):
-                row.set(core.FAIL, 'the chat runner was not restarted after it was stopped')
     else:
         # The service starts at boot but cannot open the locked key store, as on a desktop before
         # anyone signs in. Signing in unlocks it, then the service is started again.
