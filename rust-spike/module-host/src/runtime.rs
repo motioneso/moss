@@ -769,4 +769,22 @@ mod compiled_cache_tests {
         assert_eq!(files(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn a_planted_cache_file_is_rejected_and_rebuilt() {
+        let dir = std::env::temp_dir().join(format!("moss-cc-{}", uuid::Uuid::new_v4()));
+        let key = safety_core::secret::Secret::new("k".repeat(40));
+        let host = Host::cached(Limits::default(), &dir, key).unwrap();
+        host.warm(b"(component)").unwrap();
+        let file = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let mut planted = std::fs::read(&file).unwrap();
+        let last = planted.len() - 1;
+        planted[last] ^= 0xff;
+        std::fs::write(&file, &planted).unwrap();
+        // A new host has an empty memory cache, so it must read the disk file and refuse it.
+        let key = safety_core::secret::Secret::new("k".repeat(40));
+        Host::cached(Limits::default(), &dir, key).unwrap().warm(b"(component)").unwrap();
+        assert_ne!(std::fs::read(&file).unwrap(), planted);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
