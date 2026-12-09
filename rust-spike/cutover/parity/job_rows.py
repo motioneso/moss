@@ -249,11 +249,23 @@ def job_email_refresh_sweep(client, ctx):
     s, made = client.call('POST', '/api/m/connectors/email-refresh', {'idempotencyKey': str(uuid.uuid4())})
     if s != 202:
         return FAIL, f'asking for a refresh returned HTTP {s}: {json.dumps(made)[:120]}'
+    # A refresh takes several job turns (start, mail sync, finish). Wait for it through the route first, so the
+    # sweep is judged on a finished refresh. One still queued or running after 180 s fails the row.
+    began = time.monotonic()
+    while True:
+        s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
+        if s == 200 and state.get('status') not in ('queued', 'running'):
+            break
+        if time.monotonic() - began > 180:
+            return FAIL, f'refresh still {state.get("status")} after 180s (HTTP {s})'
+        time.sleep(2)
+    took = time.monotonic() - began
     before = {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
     s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
-    return judge_run(run, s == 200 and state.get('status') == 'succeeded', f'refresh read back as HTTP {s} {state}'[:200])
+    verdict, why = judge_run(run, s == 200 and state.get('status') == 'succeeded', f'refresh read back as HTTP {s} {state}'[:200])
+    return verdict, why or f'refresh finished in {took:.1f}s'
 
 
 def job_google_incomplete(client, ctx):
