@@ -426,6 +426,40 @@ mod socket {
         task.join().unwrap();
     }
 
+    struct MuteTools(&'static str);
+    impl ChatTools for MuteTools {
+        fn list(&self) -> Result<Vec<ToolDef>, String> {
+            Ok(vec![crate::chat_mute::def()])
+        }
+        fn run(&self, module: &str, tool: &str, _: Value) -> Result<String, String> {
+            assert_eq!((module, tool), ("_moss", "chat.heartbeatMute"));
+            Ok(self.0.to_owned())
+        }
+    }
+    fn mute_turn(reply: &'static str) -> Vec<moss_shell_contract::ChatMessage> {
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            runner.send(json!({"event":"tool_call","call_id":format!("{}:1",runner.chat["turn_id"].as_str().unwrap()),"name":"chat_heartbeatMute","arguments":{"phrase":"dentist"}}));
+            assert_eq!(runner.next().unwrap()["ok"], true);
+            runner.send(json!({"event":"done","text":"Done."}));
+        });
+        let data = RunnerShellData::with_limits(rig.root.clone(), ME.into(), Arc::new(MuteTools(reply)), Limits::default());
+        data.send_message(&SendMessage { text: "stop the dentist".into(), ..Default::default() }).unwrap();
+        let t = wait_for(&data, "turn end", |t| !t.running);
+        task.join().unwrap();
+        t.messages
+    }
+    #[test]
+    fn a_mute_result_is_saved_as_its_own_message_and_a_bad_one_is_not() {
+        let whole = r#"{"status":"muted","mute":{"id":"1","label":"Dentist","scope":"topic","createdAt":"2026-12-09T10:00:00.000Z"}}"#;
+        let messages = mute_turn(whole);
+        let saved = messages.iter().find(|m| m.mute.is_some()).expect("the mute result is saved");
+        assert_eq!(saved.text, "Muted: Dentist");
+        let bad = r#"{"status":"muted","mute":{"id":"1","label":"Dentist","scope":"nonsense","createdAt":"x"}}"#;
+        assert!(mute_turn(bad).iter().all(|m| m.mute.is_none()), "a malformed result is never kept");
+    }
     #[test]
     fn a_waiting_voice_request_is_woken_once_when_the_running_turn_ends() {
         let rig = Rig::new();
