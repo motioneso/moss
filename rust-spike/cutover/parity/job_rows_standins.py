@@ -430,8 +430,11 @@ def _apply_row(client, ctx):
     op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 420)
     if not op:
         row = ctx['sql'](f"SELECT status || ' / ' || left(coalesce(source_metadata::text,''), 700) FROM app.briefing_runs WHERE id = '{run_id}'")
-        jobs = [{k: r.get(k) for k in ('state', 'failureCode', 'attempts', 'startedAt', 'finishedAt')} for r in job_runs(client, 'briefings:briefings-run')[:3]]
-        sig = f'briefing job runs {jobs}'
+        import subprocess
+        logs = subprocess.run(['journalctl', '--user', '--no-pager', '-n', '4000'], capture_output=True, text=True).stdout.splitlines()
+        hits = [l[-300:] for l in logs if any(w in l.lower() for w in ('reserve', 'day plan', 'day-plan', 'denied', 'not available', 'panic', 'error')) and 'JS6S' not in l][-8:]
+        errs = ctx['sql']("SELECT left(to_jsonb(e)::text, 400) FROM app.moss_error_log e ORDER BY 1 DESC LIMIT 3")
+        sig = f'log hits {hits}; error rows {errs}'
         plans = ctx['sql']("SELECT 'plans=' || (SELECT count(*) FROM app.day_plans) || ' blocks=' || (SELECT count(*) FROM app.day_plan_blocks) || ' ops=' || (SELECT count(*) FROM app.day_plan_operations)")
         sw = client.call('GET', '/api/m/calendar/source-behaviors')[1]
         st = client.call('GET', '/api/m/calendar/briefing-settings')[1]
