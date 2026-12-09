@@ -266,7 +266,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     if let Some(runner) = &d.runner {
                         if !runner_config::sync(&d.platform.app, runner, &access).await {
                             let message = runner_config::failure_message(&d.platform.app, &access).await;
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"message":message}))).into_response();
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":message}))).into_response();
                         }
                     }
                     match data.send_message(&body) {
