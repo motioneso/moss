@@ -28,6 +28,9 @@ GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
 BLOCK = ("sudo nft add table inet moss_block && "
          "sudo nft 'add chain inet moss_block out { type filter hook output priority 0; policy accept; }' && "
          "sudo nft add rule inet moss_block out oif lo accept && "
+         # Connection tracking only starts once a rule uses it, so the already-open ssh
+         # session is untracked and its replies would hit the drop rule. Allow sshd replies.
+         "sudo nft add rule inet moss_block out tcp sport 22 accept && "
          "sudo nft add rule inet moss_block out ct state established,related accept && "
          "sudo nft add rule inet moss_block out ip daddr 10.0.0.0/8 accept && "
          "sudo nft add rule inet moss_block out drop")

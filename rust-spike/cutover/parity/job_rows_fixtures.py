@@ -213,6 +213,9 @@ def job_news_revalidate(client, ctx):
 
 def job_capture_maintenance(client, ctx):
     """A grant whose end time has passed, with the job queued for it. The check must revoke it."""
+    fx, why = _fx(ctx)
+    if not fx:
+        return INCOMPLETE, why
     kind = 'meetings:meetings.capture-maintenance'
     s, made = client.call('POST', '/api/m/meetings/records', {'requestKey': core_uuid(), 'title': 'capture proof ' + secrets.token_hex(3)})
     if s not in (200, 201):
