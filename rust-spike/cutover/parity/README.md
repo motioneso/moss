@@ -170,7 +170,7 @@ Left incomplete, each with its reason in the report: notes.sync (fails on the VM
 
 ## Recording notice row (JS-515)
 
-`job:meetings:meetings.recording-notice` runs only in the stand-in harness on a debug package: `--rows job:meetings:meetings.recording-notice --seal <seal-ai-credential>`. The model fixture answers the meeting summary prompt with a recording reading (side work, confidence 0.5). The row creates a meeting with a transcript, asks for the summary, waits for the notice job, and reads the notice from `/api/chat/thread` as the owner. Controls: a transcript containing NOREADING gets no reading and queues no notice, and a second account sees no notice.
+`job:meetings:meetings.recording-notice` runs only in the stand-in harness on a debug package: `--rows job:meetings:meetings.recording-notice --seal <seal-ai-credential>`. The model fixture answers the meeting summary prompt with a recording reading (side work, confidence 0.5). The row creates a meeting with a transcript, asks for the summary, waits for the notice job, and reads the stored notice from the chat messages table as the owner, under the runtime role (the packaged server has no chat runner, so `/api/chat/thread` only returns sample text and is not covered). Controls: a transcript containing NOREADING gets no reading and queues no notice, and a second account sees no notice.
 
 ## Stand-in job batch (part 6s)
 
