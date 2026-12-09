@@ -299,7 +299,7 @@ GROUP_C = {
         INCOMPLETE, 'runs only in the stand-in harness on a debug package (phase8_standins_linux.py --rows job:calendar:calendar-day-plan-apply --seal ...), which needs the Google stand-in; a plain job run has none'),
     'job:wellness:wellness-medication-reminder': job_wellness_medication_reminder,
     'job:meetings:meetings.recording-notice': lambda client, ctx: (
-        INCOMPLETE, 'queued only after a model reads a finished recording; the poster is proven by the meetings gate tests; a VM row needs model-fixture answers for a recording reading (not built)'),
+        INCOMPLETE, 'runs only in the stand-in harness on a debug package (phase8_standins_linux.py --rows job:meetings:meetings.recording-notice --seal ...), which starts the model fixture; a plain job run has none'),
 }
 
 def _purge_row(queue, plant, count):

@@ -506,6 +506,38 @@ class ClockRowTests(unittest.TestCase):
             self.assertGreater(len(why), 20, rid)
 
 
+class RecordingNoticeRow(unittest.TestCase):
+    def test_plain_job_run_leaves_the_row_incomplete_and_says_why(self):
+        status, why = core.JOB_ROWS['job:meetings:meetings.recording-notice'](FakeJobClient(), {})
+        self.assertEqual(status, core.INCOMPLETE)
+        self.assertGreater(len(why), 20)
+
+    def test_row_needs_the_model_fixture(self):
+        import job_rows_standins as si
+        status, why = si.job_meetings_recording_notice(FakeJobClient(), {'fx': None})
+        self.assertEqual(status, core.INCOMPLETE)
+        self.assertIn('model fixture', why)
+
+    def test_fixture_reads_a_recording_with_a_doubtful_side_and_cites_the_transcript(self):
+        import json
+        import sys
+        sys.path.insert(0, str(core.ROOT / 'rust-spike/cutover/fixtures'))
+        import fixtures
+        data = {'meetingId': 'm1', 'notesRevision': 0, 'personalNotes': '',
+                'segments': [{'meetingId': 'm1', 'segmentId': 's1', 'revision': 1, 'text': 'talk about the wind'}]}
+        prompt = 'Reply with one JSON object and nothing else. Its keys are exactly overview\nPermitted type IDs: ["work-meeting","brain-dump","other"]\nexternalData (escaped JSON):\n' + json.dumps(data)
+        answer = json.loads(fixtures.meeting_summary_answer(prompt))
+        self.assertEqual(answer['decisions'][0]['evidence'][0]['segmentId'], 's1')
+        self.assertEqual(answer['recording']['typeId'], 'brain-dump')
+        self.assertLess(answer['recording']['confidence'], 0.8)
+        self.assertEqual(set(answer['recording']), {'title', 'typeId', 'side', 'confidence', 'reason', 'ideaGroups'})
+        # A transcript with the marker word, or a prompt for a plain meeting, gets no reading.
+        data['segments'][0]['text'] = 'talk ' + fixtures.NO_READING_WORD
+        self.assertNotIn('recording', json.loads(fixtures.meeting_summary_answer(prompt.split('externalData')[0] + 'externalData (escaped JSON):\n' + json.dumps(data))))
+        plain = prompt.replace('Permitted type IDs: ["work-meeting","brain-dump","other"]\n', '')
+        self.assertNotIn('recording', json.loads(fixtures.meeting_summary_answer(plain)))
+
+
 class ModelStandIn(unittest.TestCase):
     def test_model_answers_then_refuses_once_stopped(self):
         import json
@@ -584,7 +616,7 @@ class StandInRows(unittest.TestCase):
 
     def test_every_row_has_a_check_and_the_plaid_rows_fail_without_a_bank(self):
         import job_rows_standins as si
-        self.assertEqual(len(si.STANDIN_ROWS), 12)
+        self.assertEqual(len(si.STANDIN_ROWS), 13)
         self.assertTrue(all(callable(f) for f in si.STANDIN_ROWS.values()))
 
         class Empty:

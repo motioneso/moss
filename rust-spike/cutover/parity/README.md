@@ -166,7 +166,11 @@ Host purge rows open the app first, because the app saves each owner's purge sch
 
 Goals memory sync (`job:goals:goals-memory-sync`, no fixture): plants one goal through the route and renames it (creating queues nothing, as the old route did), then expects a memory entry found by the alias `jarvis_goal:<id>` whose summary is the briefing, and the goal stamped with the version it wrote. Archiving the goal must then forget the entry. A last check blocks goal entries in Memory, renames a second goal, and expects the goal to record an error class (`MemoryError`, or `HostError` when the fault never reaches the module) although the failed attempt rolled back. Controls: `skip-enqueue` makes the queue drop the new job (a save that queued nothing), `changed-briefing` expects a different text. Each must fail only this row, with isolation passing. Run it alone with `--only job:goals:goals-memory-sync`, so another row's failure cannot mark the run incomplete.
 
-Left incomplete, each with its reason in the report: sync-person-memory, meetings.recording-notice (needs the model fixture, routed to part 6r). calendar-cache-evict-event passes as an equivalent (the Rust delete evicts in the same call) and wellness-medication-reminder passes as declared only, as in the old app; both pass while nothing is queued.
+Left incomplete, each with its reason in the report: sync-person-memory. meetings.recording-notice runs only in the stand-in harness (below). calendar-cache-evict-event passes as an equivalent (the Rust delete evicts in the same call) and wellness-medication-reminder passes as declared only, as in the old app; both pass while nothing is queued.
+
+## Recording notice row (JS-515)
+
+`job:meetings:meetings.recording-notice` runs only in the stand-in harness on a debug package: `--rows job:meetings:meetings.recording-notice --seal <seal-ai-credential>`. The model fixture answers the meeting summary prompt with a recording reading (side work, confidence 0.5). The row creates a meeting with a transcript, asks for the summary, waits for the notice job, and reads the stored notice from the chat messages table as the owner, under the runtime role (the packaged server has no chat runner, so `/api/chat/thread` only returns sample text and is not covered). Controls: a transcript containing NOREADING gets no reading and queues no notice, and a second account sees no notice.
 
 ## Stand-in job batch (part 6s)
 

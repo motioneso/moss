@@ -313,7 +313,7 @@
       "fixture": "model",
       "buildPart": null,
       "e8": null,
-      "note": "The packaged server now posts the notice into the owner's Main thread (PgMainChat), proven by the meetings gate tests with a real database. The Rust chat drawer does not read those tables yet, and no VM row with the model fixture exists, so the row stays incomplete."
+      "note": "The packaged server posts the notice into the owner's Main thread (PgMainChat). The VM row runs only in the stand-in harness on a debug package (--seal starts the model fixture): the fixture reads a finished recording with low side confidence, the notice job runs, and the owner reads one notice back from the stored chat messages (the chat route itself returns sample text on the packaged server and is not covered). A second account sees none, and a recording the fixture does not read queues none."
     },
     "meetings:meetings.stop-summary": {
       "scope": "manifest",

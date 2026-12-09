@@ -453,6 +453,118 @@ def job_calendar_day_plan_apply(client, ctx):
 STANDIN_ROWS['job:calendar:calendar-day-plan-apply'] = job_calendar_day_plan_apply
 
 
+# ---- Meetings recording notice (JS-515) ----
+
+NOTICE_KIND = 'meetings:meetings.recording-notice'
+
+
+def _make_meeting(client, word):
+    """A meeting with one final transcript segment, made through the Meetings routes as the signed-in account."""
+    s, made = client.call('POST', '/api/m/meetings/records', {'requestKey': str(uuid.uuid4()), 'title': 'notice proof ' + secrets.token_hex(3)})
+    assert s in (200, 201), f'making the meeting returned HTTP {s}: {json.dumps(made)[:200]}'
+    meeting = made['meeting']['id']
+    batch = {'requestKey': str(uuid.uuid4()), 'expectedVersion': 0,
+             'sources': [{'sourceId': 'mic', 'epoch': 1, 'kind': 'microphone', 'label': 'Microphone', 'startMs': 0, 'endMs': 1000}],
+             'events': [{'cursor': 1, 'segment': {'meetingId': meeting, 'segmentId': 's1', 'sourceId': 'mic', 'epoch': 1, 'startMs': 10,
+                                                  'endMs': 19, 'revision': 1, 'text': f'talk about the wind {word}', 'finality': 'final',
+                                                  'provenance': 'transcription', 'speakerId': None}}],
+             'stopCutoffMs': None}
+    s, out = client.call('POST', f'/api/m/meetings/records/{meeting}/transcript', batch)
+    assert s in (200, 201), f'saving the transcript returned HTTP {s}: {json.dumps(out)[:200]}'
+    return meeting
+
+
+def _read_recording(client, meeting):
+    """Asks for the summary, which makes the model read the recording. Returns the HTTP status and body."""
+    return client.call('POST', f'/api/m/meetings/records/{meeting}/outputs', {
+        'requestKey': str(uuid.uuid4()), 'expectedOutputVersion': 0, 'expectedTranscriptRevision': 1,
+        'expectedNotesRevision': 0, 'templateId': 'general', 'templateVersion': 1}, timeout=120)
+
+
+def _notices_for(ctx, actor, meeting):
+    """The messages this account can read in its chat store that point at the meeting. The packaged server has no chat
+    runner, so the drawer route returns sample text. The stored messages are read as that account under the runtime
+    role, so the row-level rules decide what it sees."""
+    return ctx['sql'](f"SELECT body FROM app.chat_messages WHERE body LIKE '%/meetings?id={meeting}%'", 'jarvis_app_runtime', actor)
+
+
+def _notice_diagnosis(ctx):
+    """What the database holds when no notice shows, so a failed run explains itself."""
+    rows = ctx['sql']("SELECT (SELECT count(*) FROM app.chat_module_notices) || ' notices, ' || (SELECT count(*) FROM app.chat_messages)"
+                      " || ' messages, ' || (SELECT count(*) FROM app.meeting_recording_metadata) || ' recordings'")
+    return f'; database holds {rows}'
+
+
+def _notice_jobs(ctx):
+    return int(ctx['sql']("SELECT count(*) FROM moss_queue.jobs WHERE queue LIKE '%.meetings.recording-notice'")[0])
+
+
+def _second_account(ctx):
+    """A second signed-in account. Sign-up closes once an owner exists, so the person is made in the database with the
+    owner's password hash and signs in through the real route."""
+    import guest_setup_writes as gsw
+    owner = json.loads(gsw.ACCOUNT.read_text())
+    other, email = str(uuid.uuid4()), f'notice-other-{secrets.token_hex(3)}@example.test'
+    ctx['sql'](f"INSERT INTO app.users (id, name, email, email_verified, created_at, updated_at, is_instance_admin, status)"
+               f" VALUES ('{other}', 'Notice other', '{email}', false, now(), now(), false, 'active')")
+    ctx['sql'](f"INSERT INTO app.auth_accounts (id, account_id, provider_id, user_id, password, created_at, updated_at)"
+               f" SELECT gen_random_uuid(), '{other}', 'credential', '{other}', password, now(), now() FROM app.auth_accounts"
+               f" WHERE user_id = (SELECT id FROM app.users WHERE email = '{owner['email']}') AND provider_id = 'credential'")
+    second = gsw.client()
+    s, _ = second.call('POST', '/api/auth/sign-in/email', {'email': email, 'password': owner['password']})
+    assert s == 200, f'the second account sign-in returned HTTP {s}'
+    return second, other
+
+
+def job_meetings_recording_notice(client, ctx):
+    """The model fixture reads a finished recording with a doubtful side. The product then queues the notice job, which
+    posts one notice into the owner's Main chat, read back from the owner's stored chat messages. Controls: a transcript
+    the model gives no reading for queues no notice, and a second account sees no notice and none of the owner's runs."""
+    if not (ctx.get('fx') or {}).get('modelPort'):
+        return INCOMPLETE, 'needs the model fixture (run with --seal)'
+    missing = core.install_optional(client, ['meetings'])
+    if missing:
+        return FAIL, f'Meetings did not install: {missing}'
+    from job_rows_fixtures import _plant_model_route
+    _plant_model_route(ctx, ctx['fx'])
+    owner = _owner(ctx)
+    # Control one runs first: no reading, so no job and no notice.
+    jobs0 = _notice_jobs(ctx)
+    quiet = _make_meeting(client, 'NOREADING')
+    s, body = _read_recording(client, quiet)
+    time.sleep(10)
+    # A recording summary needs the reading, so the product refuses this one. It must name the bad answer, which
+    # shows the model was reached.
+    code = body.get('code') if isinstance(body, dict) else None
+    if s != 422 or code != 'meeting_output_rejected_schema_invalid':
+        return FAIL, f'the no-reading summary should be refused as a bad answer (422 meeting_output_rejected_schema_invalid), got HTTP {s} {code}'
+    if _notice_jobs(ctx) != jobs0 or _notices_for(ctx, owner, quiet):
+        return FAIL, f'no model reading (summary HTTP {s} {code}) but a notice job was queued or a notice was posted'
+    # The real path.
+    meeting = _make_meeting(client, 'wind')
+    before = {r['id'] for r in job_runs(client, NOTICE_KIND)}
+    s, body = _read_recording(client, meeting)
+    if s != 200:
+        return FAIL, f'reading the recording returned HTTP {s}: {json.dumps(body)[:200]}'
+    run = wait_job(client, NOTICE_KIND, before)
+    posted = _poll('notice', lambda: _notices_for(ctx, owner, meeting), 30) or []
+    verdict, why = judge_run(run, len(posted) == 1 and ' as work.' in posted[0] and 'The fixture is unsure of the side.' in posted[0],
+                             f'wanted one notice with the fixture side and reason, found {len(posted)}: {posted}')
+    if verdict != PASS:
+        if not posted:
+            why += _notice_diagnosis(ctx) + f'; job run {json.dumps(run)[:400]}'
+        return verdict, why
+    # Control two: another account sees no notice and none of the owner's runs.
+    second, other = _second_account(ctx)
+    seen = _notices_for(ctx, other, meeting)
+    runs = [r for r in job_runs(second, NOTICE_KIND) if r['id'] == run['id']]
+    if seen or runs:
+        return FAIL, f'the second account saw {len(seen)} notices and {len(runs)} of the owner runs'
+    return PASS, ''
+
+STANDIN_ROWS['job:meetings:meetings.recording-notice'] = job_meetings_recording_notice
+
+
 GOOGLE_ROWS = {'job:connectors:google-sync', 'job:connectors:email-refresh-google', 'job:host:connectors.google-sync-continuation',
                'job:connectors:google-sync-sweep', 'job:connectors:calendar-monitor', 'job:host:connectors.email-refresh-account'}
 MAIL_ROWS = {'job:connectors:imap-sync', 'job:connectors:email-refresh-imap'}
