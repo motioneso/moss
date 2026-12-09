@@ -14,6 +14,10 @@ pub struct Account {
     /// True for an instance admin. Screens use it to word hints for admins and members.
     #[serde(default)]
     pub is_admin: bool,
+    /// The signed-in user's id. The chat draft is stored under it so a draft typed on the
+    /// old web app still shows after the server moves.
+    #[serde(default)]
+    pub owner_id: String,
 }
 
 /// One entry in the main navigation.
@@ -42,69 +46,6 @@ pub struct ShellView {
     pub chat_unread: u32,
     /// True while the data comes from `StubShellData`. The frame says so on screen.
     pub sample_data: bool,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct TodayHero {
-    pub greeting: String,
-    pub headline: String,
-    pub headline_accent: String,
-    pub summary: String,
-    /// Shown when weather is not set up or not available.
-    pub weather_note: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SlotKind {
-    /// A calendar commitment.
-    Event,
-    /// A task Moss placed on the day plan and the person kept.
-    Committed,
-    /// A task Moss suggests but the person has not kept yet.
-    Proposed,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct TimelineSlot {
-    pub kind: SlotKind,
-    /// Local wall-clock times, already formatted ("09:30").
-    pub start: String,
-    pub end: String,
-    pub title: String,
-    pub duration_minutes: u32,
-    /// Where an event happens, or a short task source label.
-    pub detail: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub enum QuickActionControl {
-    /// A small "+" icon button with this accessible label.
-    Add { label: String },
-    /// A primary button with this text.
-    Button { text: String },
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct QuickAction {
-    pub label: String,
-    pub sub: Option<String>,
-    pub control: QuickActionControl,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct QuickActionGroup {
-    pub title: String,
-    pub actions: Vec<QuickAction>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct TodayView {
-    pub hero: TodayHero,
-    pub timeline: Vec<TimelineSlot>,
-    pub timeline_closing: Option<String>,
-    pub quick_actions: Option<QuickActionGroup>,
-    pub quiet_line: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -210,6 +151,21 @@ pub enum ChatError {
     NotFound,
     /// The approval was already answered, expired or voided.
     Closed,
+    /// The saved conversation could not be read or written.
+    Unavailable,
+    /// The saved conversation is too long to hand to a fresh agent session. The text says why
+    /// and is safe to show.
+    Refused(&'static str),
+}
+
+/// One conversation in the drawer's list.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ChatThreadSummary {
+    pub id: String,
+    pub title: String,
+    pub is_main: bool,
+    /// The conversation the drawer is showing.
+    pub current: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -223,7 +179,6 @@ pub struct SendMessage {
 /// The seam Phase 2/3 fill in. Each call is made on behalf of one signed-in account.
 pub trait ShellData: Send + Sync + 'static {
     fn shell(&self) -> ShellView;
-    fn today(&self) -> TodayView;
     fn chat_thread(&self) -> ChatThread;
     /// Stores the person's message and starts the turn. The reply arrives in the thread.
     fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError>;
@@ -234,9 +189,22 @@ pub trait ShellData: Send + Sync + 'static {
         id: &str,
         decision: Decision,
     ) -> Result<ChatThread, ChatError>;
+    /// The owner's saved conversations: Main first, then side chats, newest first.
+    fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {
+        Ok(Vec::new())
+    }
+    /// Starts a side chat and shows it. Refused while a turn is running.
+    fn new_side_chat(&self) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Shows one of the owner's conversations. Refused while a turn is running.
+    fn select_chat_thread(&self, _id: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
 }
 
 pub mod hero_note;
+pub mod today_rules;
 
 /// Fixed sample data, so the frame and the first two screens can be built and checked before
 /// the database and chat runner exist. Every word here is invented; nothing is personal.

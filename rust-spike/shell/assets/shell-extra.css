@@ -110,3 +110,25 @@ moss-goals-today {
     flex-direction: column;
   }
 }
+
+/* Today with no quick-actions rail: one column. */
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) > .cmd-main {
+  grid-row: auto;
+}
+
+.today-hero__title {
+  word-spacing: 0.12em;
+}
+
+.today-hero--pending {
+  min-height: 340px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+}
