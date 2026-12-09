@@ -51,6 +51,7 @@ mod module_ai;
 mod module_bootstrap;
 mod module_bundled;
 mod module_catalog_view;
+mod heartbeat_routes;
 mod module_embedding;
 mod module_install;
 mod module_install_requests;
@@ -804,6 +805,9 @@ fn main() {
             database: platform.app.clone(),
             modules: modules.clone(),
             queue: &HOST_JOBS,
+        })));
+        let private = private.merge(heartbeat_routes::routes(Arc::new(heartbeat_routes::Routes {
+            database: platform.app.clone(),
         })));
         let private = private.merge(proactive_feedback::routes(Arc::new(
             proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),

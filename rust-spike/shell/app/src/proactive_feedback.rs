@@ -49,6 +49,8 @@ pub fn routes(state: Arc<Feedback>) -> Router {
         .route("/api/me/proactive-cards", get(cards))
         .route("/api/me/proactive-cards/refresh", post(refresh))
         .route("/api/me/proactive-monitoring-settings", get(settings).patch(save_settings))
+        // The Briefings settings page runs in a module frame that reaches only /api/m/briefings.
+        .route("/api/m/briefings/proactive-monitoring-settings", get(settings).patch(save_settings))
         .route("/api/me/usefulness-feedback", get(list).post(create))
         .route("/api/me/usefulness-feedback/signals", post(signal))
         .route("/api/me/usefulness-feedback/{id}/undo", post(undo))
