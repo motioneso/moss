@@ -1,4 +1,3 @@
-/* global document, Intl */
 import { briefingsApi } from "./api.mjs";
 import { moduleClient } from "./guest-bridge.mjs";
 
