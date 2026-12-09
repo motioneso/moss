@@ -21,7 +21,7 @@ pub struct JobRun {
     pub id: String,
     /// `module:kind` for a module job, the raw queue name when its module is gone.
     pub kind: String,
-    /// `pending`, `running`, `completed` or `failed`.
+    /// `pending`, `running`, `completed`, `failed` or `cancelled`.
     pub state: String,
     pub attempts: i32,
     pub failure_code: Option<String>,

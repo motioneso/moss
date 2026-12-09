@@ -122,7 +122,14 @@ impl Installer {
             module.manifest.accounts.supports_user_disable,
             "This module must stay enabled"
         );
-        self.lifecycle.set_account_enabled(id, access, enabled)
+        self.lifecycle.set_account_enabled(id, access, enabled)?;
+        // An account that turns the module off loses its waiting jobs, so they cannot run on
+        // switching back on.
+        if !enabled {
+            self.lifecycle
+                .cancel_waiting_jobs(id, Some(access.actor_user_id()))?;
+        }
+        Ok(())
     }
     /// Call only from a signed-in server route, with the host's authenticated AccessContext.
     pub fn dispatch(
