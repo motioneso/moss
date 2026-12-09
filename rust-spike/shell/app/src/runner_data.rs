@@ -17,7 +17,7 @@ use crate::chat_saved::{ChatStore, Outcome, Replay, VoiceBegin};
 use crate::chat_saved::Memory;
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ApprovalKind, ApprovalState, ChatError, ChatThread, ChatThreadSummary, Decision, SendMessage, ShellData, ShellView, TodayView,
+    ApprovalKind, ApprovalState, ChatError, ChatThread, ChatThreadSummary, Decision, SendMessage, ShellData, ShellView,
 };
 use serde_json::{json, Value};
 
@@ -739,10 +739,6 @@ impl RunnerShellData {
 impl ShellData for RunnerShellData {
     fn shell(&self) -> ShellView {
         self.sample.shell()
-    }
-
-    fn today(&self) -> TodayView {
-        self.sample.today()
     }
 
     fn chat_thread(&self) -> ChatThread {

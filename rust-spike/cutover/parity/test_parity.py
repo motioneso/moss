@@ -206,7 +206,7 @@ class Signin(unittest.TestCase):
     def client(self, wrong, signed_out_today=401):
         class C:
             def call(_, method, path, body=None, timeout=60):
-                if path == '/api/today':
+                if path == '/api/shell':
                     return signed_out_today, {}
                 if path.endswith('sign-in/email') and body['password'].endswith('x'):
                     return wrong, {}

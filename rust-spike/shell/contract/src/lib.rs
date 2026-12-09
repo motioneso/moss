@@ -48,69 +48,6 @@ pub struct ShellView {
     pub sample_data: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct TodayHero {
-    pub greeting: String,
-    pub headline: String,
-    pub headline_accent: String,
-    pub summary: String,
-    /// Shown when weather is not set up or not available.
-    pub weather_note: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SlotKind {
-    /// A calendar commitment.
-    Event,
-    /// A task Moss placed on the day plan and the person kept.
-    Committed,
-    /// A task Moss suggests but the person has not kept yet.
-    Proposed,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct TimelineSlot {
-    pub kind: SlotKind,
-    /// Local wall-clock times, already formatted ("09:30").
-    pub start: String,
-    pub end: String,
-    pub title: String,
-    pub duration_minutes: u32,
-    /// Where an event happens, or a short task source label.
-    pub detail: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub enum QuickActionControl {
-    /// A small "+" icon button with this accessible label.
-    Add { label: String },
-    /// A primary button with this text.
-    Button { text: String },
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct QuickAction {
-    pub label: String,
-    pub sub: Option<String>,
-    pub control: QuickActionControl,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct QuickActionGroup {
-    pub title: String,
-    pub actions: Vec<QuickAction>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct TodayView {
-    pub hero: TodayHero,
-    pub timeline: Vec<TimelineSlot>,
-    pub timeline_closing: Option<String>,
-    pub quick_actions: Option<QuickActionGroup>,
-    pub quiet_line: Option<String>,
-}
-
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatRole {
@@ -242,7 +179,6 @@ pub struct SendMessage {
 /// The seam Phase 2/3 fill in. Each call is made on behalf of one signed-in account.
 pub trait ShellData: Send + Sync + 'static {
     fn shell(&self) -> ShellView;
-    fn today(&self) -> TodayView;
     fn chat_thread(&self) -> ChatThread;
     /// Stores the person's message and starts the turn. The reply arrives in the thread.
     fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError>;

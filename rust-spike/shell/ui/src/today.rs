@@ -5,7 +5,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use crate::api;
 use crate::email_refresh::EmailRefresh;
 use crate::today_data::{self, TodayData};
 

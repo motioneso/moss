@@ -321,9 +321,9 @@ def run_signin(client, row, acct):
     if s != 200:
         return row.set(FAIL, f'sign-up returned HTTP {s}')
     client.call('POST', '/api/auth/sign-out', {})
-    after, _ = client.call('GET', '/api/today')
+    after, _ = client.call('GET', '/api/shell')
     if after == 200:
-        return row.set(FAIL, 'a signed-out session could still read Today')
+        return row.set(FAIL, 'a signed-out session could still read the app')
     bad, _ = client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password'] + 'x'})
     if bad not in (400, 401, 403):
         return row.set(FAIL, f'a wrong password got HTTP {bad}, not a refusal')

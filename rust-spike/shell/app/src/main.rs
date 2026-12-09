@@ -20,7 +20,7 @@ use moss_network::{
 };
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ChatError, ChatThread, DecideApproval, SendMessage, ShellData, ShellView, TodayView,
+    ChatError, ChatThread, DecideApproval, SendMessage, ShellData, ShellView,
 };
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
@@ -179,10 +179,6 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 }
                 Ok::<_, safety_core::error::ApiError>(Json::<ShellView>(shell))
             }),
-        )
-        .route(
-            "/api/today",
-            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<TodayView>(d.for_actor(&access).today()) }),
         )
         .route("/api/companion/protocol", post(companion::protocol))
         .route("/api/companion/pair", post(companion::pair))
