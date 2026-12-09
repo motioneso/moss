@@ -201,7 +201,7 @@ impl Ports for ConnectorsPorts {
             _ => &self.database,
         };
         let began = std::time::Instant::now();
-        let outcome = self.runtime.block_on(async {
+        let outcome: Result<Value> = self.runtime.block_on(async {
             tokio::time::timeout(scope.remaining(), async {
                 let cx = DataContext::open_bounded(database, scope.access(), scope.remaining())
                     .await
