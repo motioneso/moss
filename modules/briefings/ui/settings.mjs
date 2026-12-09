@@ -1,6 +1,7 @@
 /* global document */
 import { moduleClient } from "./guest-bridge.mjs";
 import { briefingsApi } from "./api.mjs";
+import { mountCheckins } from "./checkins.mjs";
 import {
   MORNING_NEWS_TOOL,
   MORNING_SPORTS_TOOL,
@@ -96,7 +97,9 @@ function render() {
   const signalRows = SIGNALS.filter((x) => x.key in state.signals)
     .map((x) => toggle(`sig:${x.key}`, x.label, x.desc, state.signals[x.key], d))
     .join("");
+  const keep = document.getElementById("checkins");
   root.innerHTML = `
+  <div id="checkins"></div>
   ${state.error ? `<p class="briefings-note briefings-note--drift" role="status">${esc(state.error)}</p>` : ""}
   <section class="pane__card">
     <header class="pane__cardhead"><div class="pane__cardheadmain">
@@ -119,6 +122,15 @@ function render() {
       ${signalRows}
     </div>
   </section>`;
+  const slot = document.getElementById("checkins");
+  if (keep) slot.replaceWith(keep);
+  else
+    mountCheckins(slot, {
+      openAi: () =>
+        moduleClient()
+          .navigate("/settings/ai")
+          .catch(() => {})
+    });
   for (const input of root.querySelectorAll("[data-switch]")) {
     input.onchange = () => onSwitch(input.dataset.switch, input.checked);
   }
