@@ -98,6 +98,9 @@ def keyring_start():
     if not KEYRING_WORD.is_file():
         KEYRING_WORD.write_text(secrets.token_hex(8))
         KEYRING_WORD.chmod(0o600)
+    # A daemon the boot started is locked and ignores a second unlock, so it is stopped first.
+    subprocess.run(['pkill', '-x', 'gnome-keyring-d'])
+    time.sleep(1)
     subprocess.run('gnome-keyring-daemon --unlock --daemonize --components=secrets >/dev/null 2>&1',
                    shell=True, input=KEYRING_WORD.read_text() + '\n', text=True, env=ENV)
 
