@@ -175,6 +175,8 @@ describe("app-map integrity and truthfulness", () => {
       // Catalog failures are a UI state rather than an emitted HTTP error code.
       // Verify that state separately below; keep checking every wire error in Rust.
       if (entry.code === "core.modules.catalog_unavailable") continue;
+      // A failed first-start install is a banner and a log line, checked in its own test below.
+      if (entry.code === "core.modules.default_install_failed") continue;
       if (entry.code && entry.code in installErrorStates) continue;
       if (entry.code && entry.code in lifecycleErrorStates) continue;
       if (entry.code && entry.code in trustErrorStates) continue;
@@ -256,6 +258,28 @@ describe("app-map integrity and truthfulness", () => {
         runtime: "rust",
         path: "/settings/modules"
       })
+    );
+  });
+
+  it("documents the failed first-start install state the server and screens really use", () => {
+    const sentence =
+      "Default modules could not be installed. Moss will try again; the server log has the reason.";
+    for (const file of ["app/src/modules.rs", "ui/src/frame.rs"]) {
+      const source = readFileSync(
+        new URL(`../../rust-spike/shell/${file}`, import.meta.url),
+        "utf8"
+      );
+      expect(source, file).toContain(sentence);
+    }
+    expect(CORE_APP_ERRORS).toContainEqual(
+      expect.objectContaining({
+        code: "core.modules.default_install_failed",
+        runtime: "rust",
+        remediationRef: "core.modules.check_default_install"
+      })
+    );
+    expect(CORE_APP_REMEDIATIONS).toContainEqual(
+      expect.objectContaining({ id: "core.modules.check_default_install", runtime: "rust" })
     );
   });
 

@@ -637,13 +637,6 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
       "One page failed to load or stopped while drawing, most often because Moss was updated and the open app still holds the old page list. Only that page shows an error screen with Reload page and Try again buttons. The rest of Moss keeps working, and the menu can be used to go somewhere else. Moving to another page clears the error."
   },
   {
-    code: "core.modules.default_install_failed",
-    class: "transient",
-    remediationRef: "core.modules.check_default_install",
-    description:
-      "The first-start install of the default module bundle failed. Module screens show Default modules could not be installed. Moss will try again; the server log has the reason. The server retries with growing waits (30 seconds up to 10 minutes) and logs each attempt."
-  },
-  {
     code: "core.modules.page_write_unavailable",
     class: "transient",
     remediationRef: "core.modules.check_page_result",
@@ -858,13 +851,6 @@ export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
     scope: "user"
   },
   ...RustModules.RUST_MODULE_REMEDIATIONS,
-  {
-    id: "core.modules.check_default_install",
-    description:
-      "Read the server log line that starts moss-server: default module install failed. It names the cause. Fix it, or reinstall the app if the bundle is damaged. The next attempt picks the fix up on its own.",
-    path: "/",
-    scope: "user"
-  },
   {
     id: "core.modules.check_page_result",
     description:

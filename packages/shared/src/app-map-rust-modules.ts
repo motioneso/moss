@@ -21,7 +21,7 @@ export const RUST_MODULE_FEATURES: readonly (AppMapItem & {
     id: "rust-module-catalog-view",
     runtime: "rust",
     description:
-      "GET /api/modules/catalog-view is a read-only session-scoped member projection of verified signed catalogs and visible installed records. It includes only the signed-in account’s switch and user-scoped settings. Members receive no management projection, registry configuration, keys or other accounts’ state. Existing administrative endpoints remain protected. The header cog opens declared module settings paths, including paths outside /settings/. Unmatched paths keep the existing not-built screen. Administrators receive a separate management projection. Recent activity shows recorded registry notices and lifts, with local dates; install and update history is not recorded by this endpoint. Category and screenshot references are optional signed index metadata checked by the existing signature path. While an install has never seen a registry, administrators also see the optional modules cached with the app (source name \"Included with Moss\", status Available); a missing registry file is then not an error. Once any registry has been added, even one later removed, cached modules are no longer offered. GET /api/modules/catalog-media/{source}/{file} serves only signed referenced image files after digest verification. No new signing or storage scheme is used."
+      'GET /api/modules/catalog-view is a read-only session-scoped member projection of verified signed catalogs and visible installed records. It includes only the signed-in account’s switch and user-scoped settings. Members receive no management projection, registry configuration, keys or other accounts’ state. Existing administrative endpoints remain protected. The header cog opens declared module settings paths, including paths outside /settings/. Unmatched paths keep the existing not-built screen. Administrators receive a separate management projection. Recent activity shows recorded registry notices and lifts, with local dates; install and update history is not recorded by this endpoint. Category and screenshot references are optional signed index metadata checked by the existing signature path. While an install has never seen a registry, administrators also see the optional modules cached with the app (source name "Included with Moss", status Available); a missing registry file is then not an error. Once any registry has been added, even one later removed, cached modules are no longer offered. GET /api/modules/catalog-media/{source}/{file} serves only signed referenced image files after digest verification. No new signing or storage scheme is used.'
   },
   {
     moduleId: "core",
@@ -179,6 +179,14 @@ export const RUST_MODULE_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
       "Check the saved operation result and registry configuration. An instance administrator must obtain and approve a fresh review before trying a failed installation again.",
     path: "/settings?section=instmods",
     scope: "admin"
+  },
+  {
+    id: "core.modules.check_default_install",
+    runtime: "rust",
+    description:
+      "Read the server log line that starts moss-server: default module install failed. It names the cause. Fix it, or reinstall the app if the bundle is damaged. The next attempt picks the fix up on its own.",
+    path: "/",
+    scope: "user"
   }
 ];
 
@@ -403,5 +411,13 @@ export const RUST_MODULE_ERRORS: readonly CoreAppErrorDeclaration[] = [
     remediationRef: "core.modules.catalog_retry",
     description:
       "Catalog, source, screenshot or declared module settings are unavailable; the screen reports the failure rather than inventing records."
+  },
+  {
+    code: "core.modules.default_install_failed",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "core.modules.check_default_install",
+    description:
+      "The first-start install of the default module bundle failed. Module screens show Default modules could not be installed. Moss will try again; the server log has the reason. The server retries with growing waits (30 seconds up to 10 minutes) and logs each attempt."
   }
 ];
