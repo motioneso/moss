@@ -268,6 +268,7 @@ pub trait ShellData: Send + Sync + 'static {
 }
 
 pub mod hero_note;
+pub mod today_rules;
 
 /// Fixed sample data, so the frame and the first two screens can be built and checked before
 /// the database and chat runner exist. Every word here is invented; nothing is personal.
