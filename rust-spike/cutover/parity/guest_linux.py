@@ -142,6 +142,8 @@ def today_browser(origin, acct):
         out = home / 'today-browser.json'
         out.unlink(missing_ok=True)
         env = dict(os.environ, NODE_PATH=str(home / 'node_modules'))
+        if (home / 'shots').is_dir():
+            env['SHOTS_DIR'] = str(home / 'shots')
         account = home / '.moss-parity-account'
         r = subprocess.run(['node', str(script), origin, str(account), str(out), marker], env=env, text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=home, timeout=900)

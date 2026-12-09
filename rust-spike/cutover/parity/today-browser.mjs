@@ -24,10 +24,23 @@ if (login.status() !== 200) throw new Error(`sign-in returned ${login.status()}`
 
 const obs = { marker, errors: [] };
 
-async function snapshot(page) {
+async function shoot(page, tag) {
+  const dir = process.env.SHOTS_DIR;
+  if (!dir) return;
+  await page.waitForTimeout(3000);
+  for (const [name, w, h] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${dir}/today-${tag}-${name}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function snapshot(page, tag) {
   await page.goto(`${origin}/today`);
   const hero = page.locator("section.today-hero");
   await hero.locator("h1").waitFor({ timeout: 60000 });
+  await shoot(page, tag);
   return {
     eyebrow: (await hero.locator(".today-hero__eyebrow").innerText()).trim(),
     headline: (await hero.locator("h1").innerText()).trim(),
@@ -37,16 +50,17 @@ async function snapshot(page) {
   };
 }
 
+let page;
 try {
-  const page = await context.newPage();
-  obs.before = await snapshot(page);
+  page = await context.newPage();
+  obs.before = await snapshot(page, "1-fresh-owner");
 
   const made = await context.request.post(`${origin}/api/m/tasks/tasks`, {
     headers,
     data: { title: marker, priority: 4, dueAt: new Date().toISOString() }
   });
   if (made.status() >= 300) throw new Error(`creating the task returned ${made.status()}`);
-  obs.after = await snapshot(page);
+  obs.after = await snapshot(page, "2-with-task");
 
   // Wellness quick actions live in a module frame inside the rail.
   const slot = page.locator('[data-module-section="wellness"] iframe').first();
@@ -60,19 +74,23 @@ try {
       data: {
         name: `Parity ${marker}`,
         dosage: null,
-        startDate: null,
+        startDate: new Date().toLocaleDateString("en-CA"),
         frequencyType: "once_daily",
+        timesPerDay: 1,
         scheduleTimes: ["08:00"],
         remindersEnabled: false
       }
     });
-    if (med.status() >= 300) throw new Error(`creating the medication returned ${med.status()}`);
+    if (med.status() >= 300) throw new Error(`creating the medication returned ${med.status()} ${(await med.text()).slice(0, 200)}`);
     await page.reload();
     const frame = page.frameLocator('[data-module-section="wellness"] iframe').first();
     await frame.getByRole("button", { name: "Log medication" }).click();
     const meds = frame.getByRole("dialog", { name: "Medications" });
     await meds.waitFor({ timeout: 30000 });
-    await meds.getByRole("button", { name: new RegExp(`Parity ${marker}`) }).click();
+    await meds
+      .getByRole("button", { name: new RegExp(`Parity ${marker}`) })
+      .first()
+      .click();
     await page.waitForTimeout(1500);
     const day = await (
       await context.request.get(`${origin}/api/m/wellness/wellness/local-day`)
@@ -96,17 +114,21 @@ try {
     await frame.getByRole("button", { name: "Check in" }).click();
     const dialog = frame.getByRole("dialog").first();
     await dialog.waitFor({ timeout: 30000 });
-    await dialog.getByLabel("Search feelings").fill("calm");
+    await dialog.getByLabel("Search feelings").fill("peace");
     await dialog.locator("[data-act=pick-hit]").first().click();
     await dialog.locator("[data-act=checkin-save]").click();
     await page.waitForTimeout(1500);
     obs.checkinSaved = (await countCheckins()) === checkinsBefore + 1;
+    await snapshot(page, "3-with-wellness");
   }
 } catch (e) {
+  await page?.screenshot({ path: `${outFile}.png` }).catch(() => {});
   obs.errors.push(
-    String(e.message ?? e)
-      .split("\n")[0]
-      .slice(0, 300)
+    String(e.stack ?? e)
+      .split("\n")
+      .slice(0, 4)
+      .join(" | ")
+      .slice(0, 500)
   );
 }
 await browser.close();
