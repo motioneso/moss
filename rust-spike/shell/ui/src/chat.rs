@@ -487,6 +487,13 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
             </div>
         }
         .into_any(),
+        ChatRole::Assistant if message.mute.is_some() => view! {
+            <div class="chatd-msg">
+                <span class="chatd-msg__av"><BrandMark size=14 /></span>
+                <crate::chat_mute::MuteRecord result=message.mute.clone().unwrap() />
+            </div>
+        }
+        .into_any(),
         ChatRole::Assistant => view! {
             <div class="chatd-msg">
                 <span class="chatd-msg__av"><BrandMark size=14 /></span>
