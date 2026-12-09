@@ -92,6 +92,8 @@ impl World {
                 f.root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
                 f.root.batch_execute(moss_module_host::jobs::MIGRATION).await.unwrap();
             }
+            // Jobs an earlier test left behind belong to that test's models, so they must not run here.
+            f.root.batch_execute("DELETE FROM moss_queue.jobs").await.unwrap();
             {
                 let who = f.a;
                 f.root
