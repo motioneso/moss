@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Today shows a Wellness quick-actions rail: log a medication dose or save a mood check-in without leaving Today.
+- The rail's medication dialog has a Manage button, and the plus button is a real icon.
 
 ## 0.1.1
 
