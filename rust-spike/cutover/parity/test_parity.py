@@ -645,8 +645,9 @@ class GoogleWorld:
     """A small model of the server and the Google stand-in for the sweep and monitor rows. It restarts a failed sync
     on a sweep, saves a health record on a monitor run and fails a revoked sign-in, so the rows' checks can be run
     in-process. Each flag breaks one behaviour, for the negative controls."""
-    def __init__(self, sweep_restarts=True, revoked_loses_events=False, monitor_ignores_revoke=False, leak_to_other=False):
+    def __init__(self, sweep_restarts=True, revoked_loses_events=False, monitor_ignores_revoke=False, leak_to_other=False, restart_auth_error=False):
         self.flags = (sweep_restarts, revoked_loses_events, monitor_ignores_revoke, leak_to_other)
+        self.restart_auth_error = restart_auth_error
         self.cal, self.revoked, self.runs, self.prefs, self.n = [], set(), [], {}, 0
         self.users = {}
 
@@ -712,7 +713,7 @@ class GoogleWorld:
                 continue
             if kind == 'connectors:google-sync-sweep':
                 a = u['acct']
-                if a['lastSyncStatus'] == 'failed' and a['lastSyncError'] != 'auth-error' and self.flags[0]:
+                if a['lastSyncStatus'] == 'failed' and (a['lastSyncError'] != 'auth-error' or self.restart_auth_error) and self.flags[0]:
                     self.sync(name)
             else:
                 dead = u['code'] in self.revoked and not self.flags[2]
@@ -734,6 +735,8 @@ class GoogleWorld:
         m = re.search(r"connector\.([^.]+)\.monitor_status", stmt)
         if stmt.startswith('SELECT') and m:
             return [self.prefs[m.group(1)]] if m.group(1) in self.prefs else []
+        if 'owner_user_id::text FROM app.connector_accounts' in stmt:
+            return ['uid-A']
         return ['1']
 
 
@@ -766,6 +769,12 @@ class GoogleRows(unittest.TestCase):
     def test_negative_control_revoked_account_losing_events_fails_the_row(self):
         import job_rows_standins as si
         self.assertEqual(self.run_row(si.job_google_sweep, GoogleWorld(revoked_loses_events=True))[0], core.FAIL)
+
+    def test_negative_control_sweep_restarting_a_refused_sign_in_fails_the_row(self):
+        import job_rows_standins as si
+        status, why = self.run_row(si.job_google_sweep, GoogleWorld(restart_auth_error=True))
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('refused sign-in', why)
 
     def test_monitor_row_passes_with_a_record_per_owner(self):
         import job_rows_standins as si

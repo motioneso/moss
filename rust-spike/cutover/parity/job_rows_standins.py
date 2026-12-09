@@ -233,6 +233,20 @@ def job_google_sweep(client, ctx):
     verdict, why = judge_run(run, ok, f"healthy account {row.get('status')}/{row.get('lastSyncStatus')}, {len(extra)} unexpected sync runs")
     if verdict != PASS:
         return verdict, why
+    # A refused sign-in is not restarted: the sweep leaves an account whose last sync ended in auth-error alone.
+    _plant_failed_sync(ctx, aid, 'auth-error')
+    seen, before = syncs(), {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    time.sleep(10)
+    row, extra = _account(client, aid), syncs() - seen
+    verdict, why = judge_run(run, row.get('lastSyncError') == 'auth-error' and not extra,
+                             f"account with a refused sign-in read {row.get('lastSyncStatus')}/{row.get('lastSyncError')}, {len(extra)} sync runs were started")
+    if verdict != PASS:
+        return verdict, why
+    _google_sync(client)
+    if not _poll('owner synced again', lambda: _account(client, aid).get('lastSyncStatus') == 'success', 120):
+        return FAIL, 'the owner account did not sync again by hand after the auth-error control'
     # No recent sync for the owner, a revoked sign-in for the second person.
     title = marker('sweep-event')
     _stand(ctx, 'google', f'event {title} 2')
@@ -261,6 +275,11 @@ def job_google_sweep(client, ctx):
         return FAIL, f'the revoked account lost saved events or gained the new one (lost {sorted(other_before - after)}, new event present {title in after})'
     if not owner_before <= _saved_titles(client):
         return FAIL, 'the owner lost saved events after the sweep'
+    s1, mine = client.call('GET', '/api/m/connectors/accounts')
+    s2, theirs = second.call('GET', '/api/m/connectors/accounts')
+    mine_ids, their_ids = {a.get('id') for a in mine.get('accounts') or []}, {a.get('id') for a in theirs.get('accounts') or []}
+    if s1 != 200 or s2 != 200 or baid in mine_ids or aid in their_ids:
+        return FAIL, f'the accounts lists leak across people (owner sees second {baid in mine_ids}, second sees owner {aid in their_ids})'
     return PASS, ''
 
 
@@ -273,9 +292,9 @@ def _monitor_records(ctx, aids):
 
 
 def job_calendar_monitor(client, ctx):
-    """The half-hourly check saves a health record for the owner's account: ok after a live read of the calendar with the
-    newly planted event present, with nothing planned or created. A second person whose sign-in was revoked gets a record
-    under their own name that is not ok, and the owner's record and saved events are unchanged by it."""
+    """The half-hourly check saves a health record under the owner for the owner's account (ok after a live read, nothing
+    planned or created). A second person whose sign-in was revoked gets a gap record under their own name, and the
+    saved events of both are unchanged by it."""
     kind = 'connectors:calendar-monitor'
     aid = _google_account(client, ctx)
     second, uid, baid, bcode = _other_google(ctx, 'monitor')
@@ -285,6 +304,7 @@ def job_calendar_monitor(client, ctx):
     if not _poll('event saved', lambda: title in _saved_titles(client), 120):
         return FAIL, 'the planted event was not saved before the check'
     owner_events = _saved_titles(client)
+    owner_uid = (ctx['sql'](f"SELECT owner_user_id::text FROM app.connector_accounts WHERE id = '{aid}'") or [''])[0]
     _stand(ctx, 'google', f'revoke-code {bcode}')
     other_events = _saved_titles(second)
     ctx['sql'](f"DELETE FROM app.preferences WHERE key IN ('connector.{aid}.monitor_status', 'connector.{baid}.monitor_status')")
@@ -299,12 +319,12 @@ def job_calendar_monitor(client, ctx):
     owner = recs[aid] or ''
     other = recs[baid] or ''
     good = (bool(owner_ok) and '"status": "ok"' in owner and '"lastRunAt"' in owner and '"planned": 0' in owner and '"created": 0' in owner
-            and owner.split('|', 1)[0] != uid)
+            and owner.split('|', 1)[0] == owner_uid)
     verdict, why = judge_run(run, good, f'owner record {owner!r}')
     if verdict != PASS:
         return verdict, why
-    if not other_rec or not other.startswith(uid + '|') or '"status": "ok"' in other or not any(f'"status": "{v}"' in other for v in ('degraded', 'gap')):
-        return FAIL, f'the revoked account record was {other!r}, wanted one under its own owner that is degraded or gap'
+    if not other_rec or not other.startswith(uid + '|') or '"status": "ok"' in other or '"status": "gap"' not in other:
+        return FAIL, f'the revoked account record was {other!r}, wanted one under its own owner with status gap'
     if title not in _saved_titles(client) or not owner_events <= _saved_titles(client) or not other_events <= _saved_titles(second):
         return FAIL, 'saved events changed during the check'
     return PASS, ''
