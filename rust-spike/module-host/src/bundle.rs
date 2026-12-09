@@ -205,14 +205,19 @@ impl Bundle<'_> {
                 item.package.signature,
             )?;
             crate::sql::check(&package, &installer.inventory)?;
-            if let Some(wasm) = package.files.get("code/module.wasm") {
-                installer.host.validate(wasm, &package.manifest)?;
-            }
             ensure!(
                 packages.insert(item.package.id, (item, package)).is_none(),
                 "Repeated bundled module"
             );
         }
+        // Check every module's code at once. Compiling is the slow part of a first start.
+        let checks: Vec<_> = packages.values().map(|(_, package)| package).collect();
+        crate::warmup::run_parallel(checks.len(), crate::warmup::threads(), |at| {
+            match checks[at].files.get("code/module.wasm") {
+                Some(wasm) => installer.host.validate(wasm, &checks[at].manifest),
+                None => Ok(()),
+            }
+        })?;
         let mut ordered = Vec::new();
         let mut available = BTreeMap::new();
         let mut remaining: BTreeSet<_> = packages

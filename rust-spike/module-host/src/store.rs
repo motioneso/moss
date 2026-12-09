@@ -229,36 +229,16 @@ impl Installer {
             .map(|m| m.manifest.id.clone())
             .collect();
         let order = crate::warmup::order(&deps, &with_jobs);
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism()
-            .map_or(1, |n| n.get().saturating_sub(1).clamp(1, 4));
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| -> Result<()> {
-                        loop {
-                            let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            let Some(id) = order.get(at) else { return Ok(()) };
-                            let module = &state.installed[id];
-                            let package = self.read_package_trusted(&module.digest)?;
-                            if let Some(wasm) = package.files.get("code/module.wasm") {
-                                self.host.warm(wasm)?;
-                            }
-                            if let Ok(mut warm) = self.warm.write() {
-                                warm.get_or_insert_with(Default::default).insert(id.clone());
-                            }
-                        }
-                    })
-                })
-                .collect();
-            let mut first = Ok(());
-            for worker in workers {
-                let result = worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("Warm-up failed")));
-                if first.is_ok() {
-                    first = result;
-                }
+        crate::warmup::run_parallel(order.len(), crate::warmup::threads(), |at| {
+            let id = &order[at];
+            let package = self.read_package_trusted(&state.installed[id].digest)?;
+            if let Some(wasm) = package.files.get("code/module.wasm") {
+                self.host.warm(wasm)?;
             }
-            first
+            if let Ok(mut warm) = self.warm.write() {
+                warm.get_or_insert_with(Default::default).insert(id.clone());
+            }
+            Ok(())
         })
     }
     pub(crate) fn disk_lock(&self, exclusive: bool) -> Result<std::fs::File> {

@@ -40,6 +40,46 @@ pub fn order(deps: &Dependencies, with_jobs: &BTreeSet<String>) -> Vec<String> {
     out
 }
 
+/// Compile threads. One core stays free so the server keeps answering while modules compile.
+pub fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).clamp(1, 4))
+}
+
+/// Runs `work(index)` for every index in `0..count` on `threads` threads, handing indexes out in
+/// order. Returns the first error after all threads stop.
+pub fn run_parallel(
+    count: usize,
+    threads: usize,
+    work: impl Fn(usize) -> anyhow::Result<()> + Sync,
+) -> anyhow::Result<()> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.max(1))
+            .map(|_| {
+                scope.spawn(|| -> anyhow::Result<()> {
+                    loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if at >= count {
+                            return Ok(());
+                        }
+                        work(at)?;
+                    }
+                })
+            })
+            .collect();
+        let mut first = Ok(());
+        for worker in workers {
+            let result = worker
+                .join()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Compilation failed")));
+            if first.is_ok() {
+                first = result;
+            }
+        }
+        first
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +120,24 @@ mod tests {
         );
         assert!(e < c);
         assert_eq!(o[3], "a-idle");
+    }
+
+    #[test]
+    fn every_index_runs_once_and_the_first_error_is_returned() {
+        let seen = std::sync::Mutex::new(Vec::new());
+        run_parallel(20, 3, |i| {
+            seen.lock().unwrap().push(i);
+            Ok(())
+        })
+        .unwrap();
+        let mut seen = seen.into_inner().unwrap();
+        seen.sort();
+        assert_eq!(seen, (0..20).collect::<Vec<_>>());
+        let failed = run_parallel(5, 2, |i| {
+            anyhow::ensure!(i != 3, "stop");
+            Ok(())
+        });
+        assert!(failed.is_err());
     }
 
     #[test]
