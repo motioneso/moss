@@ -257,7 +257,8 @@ def job_email_refresh_sweep(client, ctx):
 
 
 def job_google_incomplete(client, ctx):
-    return INCOMPLETE, 'needs a signed-in Google account; no Google test server exists for the test VM'
+    return INCOMPLETE, ('runs only in the stand-in harness (phase8_standins_linux.py), which signs a Google account in to the Google '
+                        'stand-in; a plain job run has none')
 
 
 def _nothing_queued(ctx, kind):

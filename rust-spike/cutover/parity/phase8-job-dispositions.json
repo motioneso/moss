@@ -104,12 +104,12 @@
       "disposition": "ported",
       "rust": ["connectors:calendar-monitor"],
       "trigger": "schedule: every 30 minutes per calendar account",
-      "plant": "one synced calendar event starting soon",
-      "result": "the monitor records the event as seen",
-      "fixture": "none",
+      "plant": "one Google account with a synced calendar event today; a second person with a revoked Google sign-in",
+      "result": "the monitor saves a health record for the account (ok after a live read, nothing planned or created); the revoked sign-in gets its own record with status gap, under its own owner; saved events do not change",
+      "fixture": "standin",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "The old monitor (packages/connectors/src/monitor-jobs.ts runCalendarMonitor) is a health signal only and tracks no seen events; the record is under the account id key in the owner preferences and no route reads it, so the row reads it from the table and shows the events and run through the routes. Runs in the stand-in harness (JS-517)."
     },
     "connectors:email-monitor": {
       "scope": "manifest",
@@ -176,12 +176,12 @@
       "disposition": "ported",
       "rust": ["connectors:google-sync-sweep"],
       "trigger": "schedule: every 30 minutes",
-      "plant": "one Google account with no recent sync",
-      "result": "a sync job queued for it",
-      "fixture": "none",
+      "plant": "one Google account whose last sync failed; a healthy account; a second person with a revoked Google sign-in and a failed sync",
+      "result": "a sync job is queued for the failed account and it reads back synced with the new event saved; a healthy account starts no sync; an account whose last sync ended in auth-error is not restarted; the revoked account reads back failed with auth-error, loses no saved events and gains none",
+      "fixture": "standin",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "The old sweep (packages/connectors/src/google-sync-sweep.ts) queued a sync for every connected account; the Rust sweep is per account and restarts only an account whose last sync failed for another reason than auth-error, leaving a healthy one to its own fifteen-minute schedule. A refused sign-in is reported as auth-error, as the old sync did. Runs in the stand-in harness (JS-517)."
     },
     "connectors:imap-sync": {
       "scope": "manifest",
