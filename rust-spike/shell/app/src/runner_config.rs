@@ -1,0 +1,225 @@
+//! Writes the chat runner's per-account configuration from the person's saved AI choice.
+//!
+//! The choice is the account's own CLI-subscription provider and its first active model in the
+//! AI tables, read as that account so row rules apply. The runner reads
+//! `<runner folder>/accounts.json` and picks up a rewrite on its next chat op.
+//!
+//! The file holds a program path, a model id and a sign-in folder per account. It holds no
+//! credential. An agent's sign-in lives in that account's own sign-in folder, which only the
+//! agent program writes, and an API key in the provider table never reaches the runner. The file
+//! and the folders are owner-only.
+use safety_core::{access::AccessContext, db::{DataContext, Database}};
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// One read-modify-write at a time, so two accounts saving together keep both entries.
+static WRITE: Mutex<()> = Mutex::new(());
+
+pub const FILE: &str = "accounts.json";
+
+/// The agent behind a saved provider: runner kind, program name.
+fn agent(acp_agent_id: &str) -> Option<(&'static str, &'static str)> {
+    match acp_agent_id {
+        "claude-acp" => Some(("claude", "claude")),
+        "codex-acp" => Some(("codex", "codex")),
+        "opencode" => Some(("opencode", "opencode")),
+        _ => None,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub kind: &'static str,
+    pub program_name: &'static str,
+    pub model: Option<String>,
+}
+
+/// The account's chat agent, or None when no signed-in-agent provider is saved. The account's own
+/// provider wins over an admin's, then the instance default, then the newest.
+pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice> {
+    let cx = DataContext::open(db, access).await.ok()?;
+    let rows = cx
+        .db()
+        .query(
+            "SELECT p.acp_agent_id, \
+                    (SELECT m.provider_model_id FROM app.ai_configured_models m \
+                      WHERE m.provider_config_id = p.id AND m.status = 'active' \
+                      ORDER BY m.created_at, m.id LIMIT 1) \
+             FROM app.ai_provider_configs p \
+             WHERE p.auth_method = 'cli' AND p.status = 'active' AND p.purpose = 'assistant' \
+               AND p.acp_agent_id IS NOT NULL \
+             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, \
+                      p.is_instance_default DESC, p.updated_at DESC, p.id",
+            &[],
+        )
+        .await
+        .ok()?;
+    rows.iter().find_map(|row| {
+        let (kind, program_name) = agent(&row.get::<_, String>(0))?;
+        Some(Choice { kind, program_name, model: row.get(1) })
+    })
+}
+
+/// Where an agent program is found. The instance's own folder comes first, then the usual
+/// places a person installs a command-line agent.
+pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let mut places = vec![runner.join("programs")];
+    places.extend(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
+    if let Some(home) = home {
+        places.extend([home.join(".local/bin"), home.join(".npm-global/bin"), home.join(".opencode/bin")]);
+    }
+    places
+        .into_iter()
+        .map(|p| p.join(name))
+        .find(|p| p.is_file())
+}
+
+/// Sets or removes one account's entry. Returns true when the file changed.
+pub fn apply(runner: &Path, account: &str, choice: Option<(&Choice, &Path)>) -> std::io::Result<bool> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let path = runner.join(FILE);
+    let mut accounts: Map<String, Value> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|v| v.get("accounts").and_then(|a| a.as_object().cloned()))
+        .unwrap_or_default();
+    let before = accounts.get(account).cloned();
+    match choice {
+        Some((choice, program)) => {
+            let home = runner.join("accounts").join(account).join("home");
+            make_private_dir(&home)?;
+            accounts.insert(
+                account.to_string(),
+                json!({
+                    "kind": choice.kind,
+                    "program": program,
+                    "sign_in_home": home,
+                    "person_home": false,
+                    "model": choice.model,
+                }),
+            );
+        }
+        None => {
+            accounts.remove(account);
+        }
+    }
+    if accounts.get(account) == before.as_ref() && path.exists() {
+        return Ok(false);
+    }
+    let text = serde_json::to_vec_pretty(&json!({ "accounts": accounts }))?;
+    write_private(&path, &text)?;
+    Ok(true)
+}
+
+/// Brings one account's runner entry in line with its saved choice. Nothing is written when
+/// there is no runner folder or the choice has not changed.
+pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) {
+    let account = access.actor_user_id().to_string();
+    let choice = read_choice(db, access).await;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let found = choice
+        .as_ref()
+        .and_then(|c| find_program(runner, c.program_name, home.as_deref()).map(|p| (c, p)));
+    let result = match &found {
+        Some((choice, program)) => apply(runner, &account, Some((choice, program))),
+        None => apply(runner, &account, None),
+    };
+    if result.is_err() {
+        eprintln!("moss-server: could not write the chat runner's configuration");
+    }
+}
+
+/// Creates `<runner>/accounts/<id>/home` and makes it and its parent owner-only.
+fn make_private_dir(home: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(home)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for dir in [Some(home), home.parent()].into_iter().flatten() {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let temporary = path.with_extension("json.tmp");
+    let _ = std::fs::remove_file(&temporary);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    std::fs::rename(temporary, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("moss runner config {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn choice(model: &str) -> Choice {
+        Choice { kind: "claude", program_name: "claude", model: Some(model.into()) }
+    }
+
+    #[test]
+    fn known_agents_map_and_unknown_ones_do_not() {
+        assert_eq!(agent("claude-acp"), Some(("claude", "claude")));
+        assert_eq!(agent("codex-acp"), Some(("codex", "codex")));
+        assert_eq!(agent("opencode"), Some(("opencode", "opencode")));
+        assert_eq!(agent("antigravity-acp"), None);
+    }
+
+    #[test]
+    fn an_entry_is_written_changed_and_removed_per_account() {
+        let dir = scratch();
+        let program = dir.join("claude");
+        assert!(apply(&dir, "alice", Some((&choice("m1"), &program))).unwrap());
+        assert!(!apply(&dir, "alice", Some((&choice("m1"), &program))).unwrap(), "same choice writes nothing");
+        assert!(apply(&dir, "bob", Some((&choice("m2"), &program))).unwrap());
+        assert!(apply(&dir, "alice", Some((&choice("m3"), &program))).unwrap());
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!(file["accounts"]["alice"]["model"], "m3");
+        assert_eq!(file["accounts"]["bob"]["model"], "m2", "one account's save keeps the other's entry");
+        assert_ne!(file["accounts"]["alice"]["sign_in_home"], file["accounts"]["bob"]["sign_in_home"]);
+        assert!(apply(&dir, "alice", None).unwrap());
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        assert!(file["accounts"].get("alice").is_none() && file["accounts"].get("bob").is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_and_the_sign_in_folders_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch();
+        apply(&dir, "alice", Some((&choice("m"), &dir.join("claude")))).unwrap();
+        let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(dir.join(FILE)), 0o600);
+        assert_eq!(mode(dir.join("accounts/alice")), 0o700);
+        assert_eq!(mode(dir.join("accounts/alice/home")), 0o700);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_instance_programs_folder_is_searched_first() {
+        let dir = scratch();
+        std::fs::create_dir_all(dir.join("programs")).unwrap();
+        std::fs::write(dir.join("programs/zzz-agent"), b"x").unwrap();
+        assert_eq!(find_program(&dir, "zzz-agent", None), Some(dir.join("programs/zzz-agent")));
+        assert_eq!(find_program(&dir, "no-such-agent-here", None), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

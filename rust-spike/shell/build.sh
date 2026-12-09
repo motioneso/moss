@@ -34,6 +34,18 @@ python3 ../module-ui/build-assets.py "$web/module-shared"
 cp assets/index.html "$web/index.html"
 cargo build --release --quiet -p moss-server -p moss-app -p moss-launcher
 cp "$CARGO_TARGET_DIR/release/moss-server" "$CARGO_TARGET_DIR/release/moss-app" "$CARGO_TARGET_DIR/release/moss-launcher" "$out/"
+# The chat runner and the two programs it launches (unix only: the runner listens on a Unix
+# socket, and Windows chat is part 6k).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    (cd ../agents && cargo build --locked --release --quiet --bin moss-runner --bin moss-tool-gateway --bin moss-confine)
+    for program in moss-runner moss-tool-gateway moss-confine; do
+      cp "$CARGO_TARGET_DIR/release/$program" "$out/" 2>/dev/null \
+        || cp ../agents/target/release/$program "$out/"
+    done
+    ;;
+esac
 # The database supervisor the app uses to set up a local server (unix only).
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) ;;

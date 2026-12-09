@@ -78,6 +78,7 @@ mod digest_mail;
 mod proactive_scan;
 mod proactive_sources;
 mod settings_limit;
+mod runner_config;
 mod runner_data;
 mod updates;
 
@@ -246,6 +247,11 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<SendMessage>| async move {
                     // The turn runs in the background. The drawer polls the thread for its progress.
                     let data = d.for_actor(&access);
+                    // The saved AI choice reaches the runner before each message, so a change
+                    // takes effect without a restart.
+                    if let Some(runner) = &d.runner {
+                        runner_config::sync(&d.platform.app, runner, &access).await;
+                    }
                     match data.send_message(&body) {
                         Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
                         Err(error) => chat_error(error),
