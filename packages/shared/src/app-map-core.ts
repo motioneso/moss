@@ -78,7 +78,7 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - sign in and owner setup",
     description:
-      "The Rust app requires sign-in before private pages or API calls. Create the first administrator at /setup using a loopback address on the computer running Moss; setup closes after the owner exists. A fresh native installation then installs its bundled required modules offline, including Tasks, Calendar, Notes and People, before their screens become available. The app waits for bundled setup before reading module navigation, so opening it immediately after signup does not require a reload. If that first install fails, Moss records the cause in its server log, waits longer between each new attempt (30 seconds, doubling to 10 minutes) instead of retrying constantly, and shows Modules could not be read with the cause, for example Default modules could not be installed: Default bundle dependencies are missing, incompatible or cyclic. Retry on that screen reads the current state; the install itself retries on its own. Restarts and app updates preserve installed modules and data; optional modules stay cached until installed. Passwords use the existing hash format. Browser sessions use Secure HttpOnly cookies and sign-in replies contain only public user fields. Sign-in is limited after repeated attempts; wait a minute before retrying. Further registration awaits the Rust People screens.",
+      "The Rust app requires sign-in before private pages or API calls. Create the first administrator at /setup using a loopback address on the computer running Moss; setup closes after the owner exists. A fresh native installation then installs its bundled required modules offline, including Tasks, Calendar, Notes and People, before their screens become available. The app waits for bundled setup before reading module navigation, so opening it immediately after signup does not require a reload. If that first install fails, Moss writes the cause to its server log, waits longer between each new attempt (30 seconds, doubling to 10 minutes) instead of retrying constantly, and shows the message Default modules could not be installed. Moss will try again; the server log has the reason. as a banner at the top of the app and on the Modules screen, in place of an endless loading screen. Fixing the cause does not take effect until the next attempt. Restarts and app updates preserve installed modules and data; optional modules stay cached until installed. Passwords use the existing hash format. Browser sessions use Secure HttpOnly cookies and sign-in replies contain only public user fields. Sign-in is limited after repeated attempts; wait a minute before retrying. Further registration awaits the Rust People screens.",
     path: "/sign-in",
     scope: "user"
   },
@@ -637,6 +637,13 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
       "One page failed to load or stopped while drawing, most often because Moss was updated and the open app still holds the old page list. Only that page shows an error screen with Reload page and Try again buttons. The rest of Moss keeps working, and the menu can be used to go somewhere else. Moving to another page clears the error."
   },
   {
+    code: "core.modules.default_install_failed",
+    class: "transient",
+    remediationRef: "core.modules.check_default_install",
+    description:
+      "The first-start install of the default module bundle failed. Module screens show Default modules could not be installed. Moss will try again; the server log has the reason. The server retries with growing waits (30 seconds up to 10 minutes) and logs each attempt."
+  },
+  {
     code: "core.modules.page_write_unavailable",
     class: "transient",
     remediationRef: "core.modules.check_page_result",
@@ -851,6 +858,13 @@ export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
     scope: "user"
   },
   ...RustModules.RUST_MODULE_REMEDIATIONS,
+  {
+    id: "core.modules.check_default_install",
+    description:
+      "Read the server log line that starts moss-server: default module install failed. It names the cause. Fix it, or reinstall the app if the bundle is damaged. The next attempt picks the fix up on its own.",
+    path: "/",
+    scope: "user"
+  },
   {
     id: "core.modules.check_page_result",
     description:

@@ -798,10 +798,11 @@ pub fn routes(slot: Slot, web: PathBuf) -> Router {
         )
 }
 
-/// What a person is told while module routes have no host.
+/// What a person is told while module routes have no host. The cause goes to the server log
+/// only.
 pub(crate) fn starting_message() -> String {
     match crate::module_bootstrap::failure() {
-        Some(cause) => format!("Default modules could not be installed: {cause}"),
+        Some(_) => "Default modules could not be installed. Moss will try again; the server log has the reason.".into(),
         None => "Modules are still starting; try again shortly".into(),
     }
 }
@@ -824,8 +825,8 @@ async fn navigation(
     Extension(access): Extension<AccessContext>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        if let Some(failed) = crate::module_bootstrap::failure() {
-            return Json(serde_json::json!({ "links": [], "failed": failed })).into_response();
+        if crate::module_bootstrap::failure().is_some() {
+            return Json(serde_json::json!({ "links": [], "failed": true })).into_response();
         }
         if crate::module_bootstrap::has_bundle() {
             return Json(serde_json::json!({ "links": [], "bootstrapping": true })).into_response();
@@ -854,7 +855,7 @@ async fn job_status(
 ) -> Response {
     use moss_module_host::job_status::{module_map, DEFAULT_LIMIT};
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let answer = tokio::task::spawn_blocking(move || {
         let kinds = application.installer.job_kinds(&access)?;
@@ -894,7 +895,7 @@ async fn screen(
     Query(query): Query<ScreenQuery>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     match tokio::task::spawn_blocking(move || {
         application.installer.screen(&access, &module, &query.path)
@@ -920,7 +921,7 @@ async fn ui_asset(
     headers: HeaderMap,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let Some(authority) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
         return StatusCode::BAD_REQUEST.into_response();
@@ -958,9 +959,11 @@ async fn ui_asset(
     }
 }
 
-/// Tries to open the host every couple of seconds until it works or `stop` is set, so a module
-/// installed while the server runs is served without a restart. Blocking; run it off the
-/// async executor. Logs one fixed line unless a fixture opts into private diagnostics.
+/// Tries to open the host until it works or `stop` is set, so a module installed while the
+/// server runs is served without a restart. Blocking; run it off the async executor. Waiting
+/// logs one fixed line; a failed first-start install logs its cause (the bundle's own fixed
+/// sentence, never a database or file error text) and backs off. A fixture can opt into
+/// private diagnostics.
 pub fn load_when_ready(
     slot: Slot,
     path: PathBuf,
@@ -1217,10 +1220,7 @@ mod tests {
         assert_eq!(lines.len() as u32, attempts);
         assert!(lines[0].contains("Default bundle dependencies are missing"));
         assert!(lines[0].contains("attempt 1"));
-        assert_eq!(
-            crate::module_bootstrap::failure().as_deref(),
-            Some("Default bundle dependencies are missing, incompatible or cyclic")
-        );
+        assert!(crate::module_bootstrap::failure().is_some());
         // A later success clears the recorded failure.
         let mut first = true;
         super::retry_until_open(

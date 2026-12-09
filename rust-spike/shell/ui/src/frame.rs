@@ -153,9 +153,14 @@ fn today_subtitle() -> String {
 #[component]
 pub fn App() -> impl IntoView {
     let shell = RwSignal::new(None::<Result<(ShellView, Vec<api::ModuleNav>), String>>);
+    let install_failed = RwSignal::new(false);
     spawn_local(async move {
         let loaded = match api::shell().await {
-            Ok(view) => Ok(merge_modules(view, api::module_navigation().await)),
+            Ok(view) => {
+                let (links, failed) = api::module_navigation_state().await;
+                install_failed.set(failed);
+                Ok(merge_modules(view, links))
+            }
             Err(e) => Err(e),
         };
         shell.set(Some(loaded))
@@ -172,7 +177,14 @@ pub fn App() -> impl IntoView {
                     </section>
                 </main>
             }.into_any(),
-            Some(Ok((view, modules))) => view! { <Frame shell=view modules=modules /> }.into_any(),
+            Some(Ok((view, modules))) => view! {
+                {move || install_failed.get().then(|| view! {
+                    <p class="form-error" role="alert">
+                        "Default modules could not be installed. Moss will try again; the server log has the reason."
+                    </p>
+                })}
+                <Frame shell=view modules=modules />
+            }.into_any(),
         }}
     }
 }

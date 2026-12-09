@@ -18,8 +18,8 @@ pub(crate) fn release() -> moss_module_host::bundle::Bundle<'static> {
     compiled::release()
 }
 
-/// The first-start install ran and failed. The text is a fixed or bundle-authored sentence
-/// with no secrets, safe to log and to show.
+/// The first-start install ran and failed. The text is the top-level message only, for the
+/// server log. It is never sent to a browser.
 #[derive(Debug)]
 pub struct InstallFailed(pub String);
 
