@@ -11,6 +11,13 @@ export const RUST_MODULE_FEATURES: readonly (AppMapItem & {
 })[] = [
   {
     moduleId: "core",
+    id: "rust-chat-mute-check-in-topic",
+    runtime: "rust",
+    description:
+      "In chat, asking Moss to stop telling you about a topic or an item from a check-in (for example stop telling me about timecards) saves a mute in your own account without asking for approval. The chat then shows a Muted pill with the topic and an Undo link; Undo removes the mute and the pill reads Unmuted. When the words match several different check-in items, nothing is saved yet and the chat asks Which one should I stop? with up to three buttons, one per item; picking a button mutes that item and shows the pill. A phrase shorter than three letters, or an item that is no longer in your recent check-ins, saves nothing and shows nothing. The result stays in the conversation after a reload. The mute appears under Muted topics in the Briefings settings page, and later check-ins skip the muted item or topic. It only ever reads or changes your own mutes."
+  },
+  {
+    moduleId: "core",
     id: "rust-module-trust-screens",
     runtime: "rust",
     description:
