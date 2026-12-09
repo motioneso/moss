@@ -544,7 +544,7 @@ def job_meetings_recording_notice(client, ctx):
     run = wait_job(client, NOTICE_KIND, before)
     posted = _poll('notice', lambda: _notices_for(ctx, owner, meeting), 30) or []
     verdict, why = judge_run(run, len(posted) == 1 and ' as work.' in posted[0] and 'The fixture is unsure of the side.' in posted[0],
-                             f'wanted one notice with the fixture's side and reason, found {len(posted)}: {posted}')
+                             f'wanted one notice with the fixture side and reason, found {len(posted)}: {posted}')
     if verdict != PASS:
         if not posted:
             why += _notice_diagnosis(ctx) + f'; job run {json.dumps(run)[:400]}'
