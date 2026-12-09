@@ -961,8 +961,7 @@ async fn ui_asset(
 
 /// Tries to open the host until it works or `stop` is set, so a module installed while the
 /// server runs is served without a restart. Blocking; run it off the async executor. Waiting
-/// logs one fixed line; a failed first-start install logs its cause (the bundle's own fixed
-/// sentence, never a database or file error text) and backs off. A fixture can opt into
+/// logs one fixed line; a failed first-start install logs its top-level cause and backs off. A fixture can opt into
 /// private diagnostics.
 pub fn load_when_ready(
     slot: Slot,
@@ -976,7 +975,10 @@ pub fn load_when_ready(
     let host = retry_until_open(
         || {
             let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
-                .and_then(|()| open(&path, database.clone()));
+                .and_then(|()| {
+                    crate::module_bootstrap::set_failure(None);
+                    open(&path, database.clone())
+                });
             if diagnostics {
                 if let Err(error) = &result {
                     eprintln!("Module startup failed: {error:#}");

@@ -18,8 +18,8 @@ pub(crate) fn release() -> moss_module_host::bundle::Bundle<'static> {
     compiled::release()
 }
 
-/// The first-start install ran and failed. The text is the top-level message only, for the
-/// server log. It is never sent to a browser.
+/// The first-start install ran and failed. The text is the top-level message only and goes to
+/// the server log. It is never sent to a browser.
 #[derive(Debug)]
 pub struct InstallFailed(pub String);
 
@@ -76,6 +76,7 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         crate::module_install::record_owner(path, owner)?;
         settings.admin_user_id = Some(owner);
     }
+    let done = (move || -> Result<()> {
     let bundle = compiled::release();
     if bundle.packages.is_empty() {
         return Ok(()); // Existing non-native developer and explicitly configured hosts.
@@ -118,4 +119,10 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         .bootstrap_once(&application.installer, &access)
         .map_err(|error| InstallFailed(error.to_string()))?;
     Ok(())
+    })();
+    // The owner exists from here on, so any failure is an install failure that logs and backs off.
+    done.map_err(|error| match error.downcast::<InstallFailed>() {
+        Ok(failed) => failed.into(),
+        Err(other) => InstallFailed(other.to_string()).into(),
+    })
 }

@@ -150,6 +150,13 @@ fn today_subtitle() -> String {
     .to_uppercase()
 }
 
+async fn pause(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     let shell = RwSignal::new(None::<Result<(ShellView, Vec<api::ModuleNav>), String>>);
@@ -163,7 +170,16 @@ pub fn App() -> impl IntoView {
             }
             Err(e) => Err(e),
         };
-        shell.set(Some(loaded))
+        shell.set(Some(loaded));
+        // The server retries a failed install by itself. Reload once it reports success.
+        while install_failed.get_untracked() {
+            pause(30_000).await;
+            let (_, failed) = api::module_navigation_state().await;
+            if !failed {
+                let _ = window().location().reload();
+                break;
+            }
+        }
     });
 
     view! {
