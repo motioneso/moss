@@ -4,11 +4,11 @@ AI setup, agent sign-in and live runner configuration are implemented. The fresh
 
 ## Built behavior
 
-- First-run step 2 and Settings / AI share the subscription connection, API-key form, model selector and real chat check. Continue requires a successful chat reply; Skip proceeds to sharing. The empty chat drawer links to AI setup.
+- First-run step 2 and Settings / AI share the subscription connection, API-key form, model selector and real chat check. Continue requires a successful chat reply, checked from the persisted failure flag rather than message wording; Skip proceeds to sharing. The empty chat drawer links to AI setup.
 - Subscription agents come from server-owned metadata. The native Claude adapter supports integrity-pinned installation, an allowlisted authorization link, code submission, polling, cancellation and retry. A completed sign-in seals its token in the owner's provider row. Discovered models start disabled. A fresh connection tries the lowest inferred model tier, using the legacy discovery tier hints; an unsuccessful live check leaves the owner able to choose explicitly.
 - Compatible API endpoints discover their own model IDs. Refresh asks the saved endpoints again. Saving an owned default checks chat and summarization through the actual HTTP transport before enabling those capabilities. The default feeds module AI routing and the chat runner. Compatible-key chat installs the pinned native OpenCode program when it is missing.
 - Owner-authorized handlers open `DataContext` with the authenticated `AccessContext`; existing RLS remains active. Administrative provider/model configuration and member personal overrides remain separate. Personal overrides retain the existing instance switch and per-model permission; administrator restrictions take priority.
-- The runner's per-account configuration contains program/model metadata. The server opens the selected provider under the requesting account and sends the credential through the authenticated local runner socket. The runner supplies it to the selected agent through its environment. A configuration failure refuses the chat turn.
+- The runner's per-account configuration contains program/model metadata. The server opens the selected provider under the requesting account and sends its credential through the authenticated local runner socket only when that account owns the provider. Shared administrator-visible metadata grants no runner credential. The runner supplies it to the selected agent through its environment. A configuration failure refuses the chat turn.
 - Core app-map declarations and owning manifests describe the new routes and setup states. Native DTOs remain smaller than the legacy TypeScript schemas.
 
 ## Old-app code followed
@@ -23,9 +23,11 @@ The native receivers read for this change are `rust-spike/shell/app/src/ai_setti
 
 The stored envelope was traced through `rust-spike/safety-core/src/secret.rs` into `rust-spike/portability/src/secrets.rs`: AES-256-GCM, a fresh 12-byte IV, authentication tag and ciphertext. The same focused test fails with sealing removed and passes after restoration.
 
-The runner receiving path was read in `rust-spike/agents/src/bin/moss-runner.rs`, `runner.rs`, `credential.rs`, `driver.rs`, `transport.rs`, `claude.rs`, `acp.rs` and `terminal.rs`. Configure is accepted after the authenticated socket handshake. Credentials are omitted from `accounts.json` and launch-debug formatting. Exact credential echoes are removed from parsed agent output, including tool arguments and object keys, and from captured stderr; raw turn errors are replaced by generic guidance. Removing this production redaction makes the actual subprocess-boundary test fail, then the restored test passes.
+The credential entry points read are the sealed provider receiver and authenticated configure operation (`runner_credential.rs`, `agents/src/bin/moss-runner.rs`), its per-account in-memory storage and launch (`agents/src/runner.rs`), and both environment adapters (`agents/src/credential.rs`): subscription tokens become `CLAUDE_CODE_OAUTH_TOKEN`; compatible keys become `MOSS_AI_KEY`, referenced by inline OpenCode configuration. Legacy imported CLI rows with no sealed envelope receive no socket credential and use only that same account's sign-in home (`runner_config.rs`, `runner.rs`, `driver.rs`). Transport and terminal launch clear inherited environments before applying the explicit launch variables.
 
-The module receiving path was read in `rust-spike/platform/adapters/src/lib.rs`, including the reqwest request builder and sensitive-header behavior in the checked reqwest dependency. A generated reply containing the provider key is refused before delivery to a module. Removing that guard makes the same adapter test fail; restoration passes. The rehearsal receiver `rust-spike/cutover/parity/standin_agent.py` reads the environment key and inline configuration and sends a request to the local model fixture; it writes no login credential file. The fixture records model/tool names and request digests, not authorization headers or prompt text.
+The runner receiving path was read in `rust-spike/agents/src/bin/moss-runner.rs`, `runner.rs`, `credential.rs`, `driver.rs`, `transport.rs`, `claude.rs`, `acp.rs` and `terminal.rs`. Configure is accepted after the authenticated socket handshake. Credentials are omitted from `accounts.json` and launch-debug formatting. Exact credential echoes are removed from parsed agent output, including arguments carried in those output messages and object keys, and from captured stderr; raw turn errors are replaced by generic guidance. Removing this production redaction makes the actual subprocess-boundary test fail, then the restored test passes.
+
+The module receiving path was read in `rust-spike/platform/adapters/src/lib.rs`, including the reqwest request builder and sensitive-header behavior in the checked reqwest dependency. A generated reply containing the provider key is refused before delivery to a module. Removing that guard makes the same adapter test fail; restoration passes. The rehearsal receiver `rust-spike/cutover/parity/standin_agent.py` reads the environment key and inline configuration and sends a request to the local model fixture; it writes no login credential file. Its Gateway subprocess explicitly inherits its agent environment, including the synthetic model key; `agents/src/bin/moss-tool-gateway.rs` reads only its socket and lease-file variables and forwards tool calls to `agents/src/gateway.rs`. That direct gateway path is separate from parsed-output redaction, and arbitrary transformed secret exfiltration by an external agent is not claimed prevented. Ownership refusal protects other accounts from being given the provider key in the first place. The fixture records model/tool names and request digests, not authorization headers or prompt text.
 
 These are claims about the code read and tested here. External vendor CLI internals and their optional logging/caching behavior have not been independently audited.
 
@@ -42,7 +44,9 @@ These are claims about the code read and tested here. External vendor CLI intern
 
 ## Reviews
 
-Round 1 identified administrator-visible CLI fallback and personal-choice routing regressions; both were corrected. Its minor findings were also addressed. Round 2 identified a personal-override gate bypass and stale-selection behavior; both were corrected and locally tested. The coordinator authorized a third round for the final implementation after installed proof. Its findings and reviewed commit are recorded separately in Herdr.
+Round 1 identified administrator-visible CLI fallback and personal-choice routing regressions; both were corrected. Its minor findings were also addressed. Round 2 identified a personal-override gate bypass and stale-selection behavior; both were corrected and locally tested. Round 3 identified cross-owner runner credential delivery and a chat check that treated the interrupted-reply note as success. Both were corrected: runner selection requires ownership, the credential receiver independently checks ownership, and stored chat failure state reaches the check. Removing either receiver ownership or failed-reply protection makes its regression fail; restoring each passes. The credential test covers both subscription and compatible-key envelopes and the imported-home fallback. The coordinator authorized round 4 for the corrected final commit.
+
+Round 3's minor member-control guidance, unconditional chat-ready label and member-triggered agent download were corrected. Claude live sign-in remains explicitly unproven; the offline fixture uses OpenCode. The real check intentionally leaves its hello turn in the drawer, matching the agreed real-chat check rather than an endpoint ping. Claude authentication literals belong to the native protocol adapter path; they do not choose a provider/model for a feature. These two minor findings remain below the must-fix bar. The full foundation gate cannot reach unit/integration stages until its unchanged lint failures are resolved; focused checks are listed separately.
 
 ## Installed proof
 
@@ -60,6 +64,14 @@ The first unoptimized debug server spent several minutes validating modules. The
 
 Full desktop and phone captures, sanitized command output, fixture receipts, package digest and the before/after pair are published in the task's single Proof artifact. No screenshot contains a submitted key or code.
 
+## Installed regression checks after review 3
+
+The corrected package was rebuilt from commit `8b9a34475` and installed on the same task-owned Ubuntu overlay through system libvirt. The selected program version was refreshed from that package; existing screen-created provider/model rows were retained. Its running server digest matches the new packaged binary.
+
+The fixture member signed in through the real page. Both `isInstanceAdmin` and `isBootstrapOwner` are false. A message sent through the real phone drawer ended with `failed: true`. Provider responses contained only public fields, `chatReady` was false, the runner configuration had no member entry, and the model fixture recorded zero requests across both member attempts. This extends the earlier response-only isolation proof to the actual member chat path.
+
+With the model fixture stopped, the owner clicked Send a test message on the real setup page. The stored reply reported `failed: true`; the screen showed “The test message got no reply. Try again.” and Continue stayed disabled. Restoring the fixture and repeating the same check returned the fixture reply in 0.6 seconds, set `failed: false`, showed Chat works and enabled Continue. Both states are recorded in the proof artifact. The test identities' passwords were reset privately by a fixture solely to repeat page sign-in; no provider/model row was seeded.
+
 ## Rendered design-system and Impeccable audit
 
 The agreed two-column desktop layout becomes one column at 390 pixels. The subscription row, API form, model chooser, chat check and setup actions remain in their intended groups. Shared Masthead/brief title styles corrected a missing display-font finding; Archivo loaded after the correction. Phone inputs, selects and buttons measured 44 pixels high, no horizontal overflow occurred, and no checked text was below 11 pixels. The sign-in dialog fit the phone viewport, isolated the background and closed with Escape.
@@ -70,7 +82,7 @@ Impeccable audit: accessibility 3/4, performance 3/4, responsive 4/4, theming 4/
 
 ## Not proven
 
-- Live vendor authentication, external vendor CLI internals and optional logging/caching behavior; the VM used the repository's stand-in agent and local model fixture.
+- Live vendor authentication, including the Claude-specific runtime sign-in path, external vendor CLI internals and optional logging/caching behavior; the VM used the repository's stand-in agent and local model fixture.
 - Other subscription adapters, full provider editing/removal, exact provider-reported price ordering, full legacy API schema parity, and Windows/macOS behavior.
 - Full foundation gate: four existing explicit-`any` errors remain in unchanged chat proof scripts. The unchanged job-disposition inventory also exceeds the repository file-size limit.
 - Whole-page accessibility conformance: existing sidebar contrast and pixel-measured paper-texture contrast remain outside the proven AI controls.
