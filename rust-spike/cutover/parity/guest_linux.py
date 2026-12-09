@@ -130,6 +130,23 @@ def setup(args):
     print('setup done')
 
 
+def chat_turn(args, acct):
+    """The real chat turn for the chat row, or None when no model fixture address was given."""
+    if not getattr(args, 'model_url', None):
+        return None
+
+    def turn(client):
+        import chat_row
+        import guest_jobs
+        guest_jobs.open_admin()
+        status, me = client.call('GET', '/api/me')
+        assert status == 200, f'/api/me returned HTTP {status}'
+        owner = me['user']['id']
+        return chat_row.run(client, guest_jobs.psql, owner, FOLDER / 'runner', Path(__file__).with_name('standin_agent.py'),
+                            args.model_url, secrets.token_hex(4), getattr(args, 'negative', None))
+    return turn
+
+
 def run(args):
     origin = json.loads((FOLDER / 'running.json').read_text())['origin']
     ca = FOLDER / 'tls/certificate.pem'
@@ -145,7 +162,7 @@ def run(args):
     core.run_all(origin, ca, acct, rows)
     client = core.Client(origin, ca)
     client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
-    core.run_chat(client, {r.id: r for r in rows}['chat-tools'])
+    core.run_chat(client, {r.id: r for r in rows}['chat-tools'], chat_turn(args, acct))
     core.run_sharing({r.id: r for r in rows}['phone-sharing'])
     bid = core.run_backup(client, rows)
     (Path(args.out).parent / 'backup-id').write_text(bid or '')
@@ -176,7 +193,7 @@ if __name__ == '__main__':
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('setup'); a.add_argument('--package', required=True); a.add_argument('--fixture', required=True)
     a.add_argument('--test-rule', action='store_true'); a.add_argument('--share-ip'); a.add_argument('--no-instance', action='store_true')
-    b = sub.add_parser('run'); b.add_argument('--out', required=True);
+    b = sub.add_parser('run'); b.add_argument('--out', required=True); b.add_argument('--model-url'); b.add_argument('--negative')
     c = sub.add_parser('restore'); c.add_argument('--id', required=True); c.add_argument('--words', required=True); c.add_argument('--account', required=True); c.add_argument('--out', required=True)
     args = ap.parse_args()
     sys.exit({'setup': lambda a: setup(a) or 0, 'run': run, 'restore': restore}[args.cmd](args))

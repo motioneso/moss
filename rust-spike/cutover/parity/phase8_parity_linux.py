@@ -14,6 +14,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,10 +44,38 @@ def guest(host, args, timeout=3600):
     return ssh(host, 'python3 ~/p/rust-spike/cutover/parity/guest_linux.py ' + args, check=False, timeout=timeout)
 
 
+def run_with_model(o):
+    """Runs the checklist on machine A with the local model fixture reachable on the guest's loopback."""
+    if o.no_model:
+        return guest(o.a, 'run --out ~/results.json')
+    sys.path.insert(0, str(HERE))
+    import proof_fixtures
+    model = proof_fixtures.Model()
+    port = proof_fixtures.MODEL_PORT
+    if o.negative == 'model-stopped':
+        model.up = False
+    tunnel = subprocess.Popen(['ssh', *SSH, '-N', '-o', 'ExitOnForwardFailure=yes',
+                               '-R', f'127.0.0.1:{port}:127.0.0.1:{model.port}', o.a], stdin=subprocess.DEVNULL)
+    try:
+        end = time.monotonic() + 30
+        while ssh(o.a, f'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/{port}"', check=False).returncode != 0:
+            assert tunnel.poll() is None and time.monotonic() < end, 'the model fixture tunnel did not come up'
+            time.sleep(1)
+        extra = f' --negative {o.negative}' if o.negative == 'no-agent' else ''
+        return guest(o.a, f'run --out ~/results.json --model-url http://127.0.0.1:{port}{extra}')
+    finally:
+        tunnel.terminate()
+        tunnel.wait(10)
+        model.up = False
+
+
 def main():
     ap = argparse.ArgumentParser()
     for n in ('a', 'b', 'package-a', 'package-b', 'fixture-a', 'fixture-b', 'out'):
         ap.add_argument('--' + n, required=True)
+    ap.add_argument('--negative', choices=('model-stopped', 'no-agent'),
+                    help='leave out one piece of the chat turn so the chat row has to fail')
+    ap.add_argument('--no-model', action='store_true', help='start no model fixture; the chat row then fails')
     o = ap.parse_args()
     out = Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -54,7 +83,7 @@ def main():
         push(host, Path(pkg), Path(fx))
         r = guest(host, f'setup --package ~/p/{Path(pkg).name} --fixture ~/p/instance-fixture')
         assert r.returncode == 0, f'setup failed on {host}: {r.stdout[-300:]}'
-    run = guest(o.a, 'run --out ~/results.json')
+    run = run_with_model(o)
     results = json.loads(ssh(o.a, 'cat ~/results.json').stdout)
     bid = ssh(o.a, 'cat ~/backup-id').stdout.strip()
     if bid:
