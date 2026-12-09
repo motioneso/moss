@@ -879,6 +879,7 @@
     "bundled": true,
     "removable": false
   },
+  "jobFailureNotices": ["imap-sync", "email-refresh-imap"],
   "jobRetentions": {
     "imap-sync": 300,
     "google-sync": 300,

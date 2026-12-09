@@ -134,6 +134,23 @@ pub fn is_mail_provider(provider: &str) -> bool {
     provider.starts_with("imap-")
 }
 
+/// The error a refresh job returns while another sync holds the account. Its public code keeps
+/// `failed` from treating the busy answer as a fault in a sync that holds the claim.
+const NOT_READY: &str = r#"{"mossPublicError":{"code":"MailBusy","message":"Mail sync is not ready"}}"#;
+
+/// Runs after a job turn ends in a fault the module never reported, such as a trap or the call
+/// time limit. The turn can no longer record its own finish, so this call frees the account.
+pub fn failed(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
+    let failure: Value = serde_json::from_str(payload).map_err(|_| "Invalid mail sync failure")?;
+    let account = failure["parameters"]["account-id"].as_str();
+    let ours = matches!(failure["queue"].as_str(), Some(QUEUE | REFRESH_QUEUE));
+    if let (true, Some(account), Some("HostError")) = (ours, account, failure["error"].as_str()) {
+        // A refresh job is retried by the queue, so only the claim is freed here.
+        finish(host, account, "failed", Some("email-error"), 0, 0, false, None);
+    }
+    Ok("{}".into())
+}
+
 pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
     let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid mail sync job")?;
     let refresh = match job["queue"].as_str() {
@@ -160,7 +177,7 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
         match outcome {
             // The account is mid-sync or the host failed, so a queue retry tries again. A stuck
             // row is failed by the refresh sweep.
-            "busy" | "failed" if cursor == 0 => return Err("Mail sync is not ready".into()),
+            "busy" | "failed" if cursor == 0 => return Err(NOT_READY.into()),
             "inactive" => refresh::finish(host, id, account, "failed", Some("no-active-connection"), 0, 0),
             _ => {}
         }
@@ -374,6 +391,27 @@ mod tests {
 
     fn job(cursor: u64) -> String {
         json!({"queue":QUEUE,"parameters":job_params("acct", cursor, 0, 0)}).to_string()
+    }
+
+    #[test]
+    fn a_turn_that_hit_the_call_limit_frees_the_account() {
+        let host = Script::new(&[]);
+        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 0, 0, 0),"error":"HostError"}).to_string();
+        failed(&host, &payload).unwrap();
+        let finishes = host.named("connectors.imap-sync-finish");
+        assert_eq!(finishes.len(), 1);
+        assert_eq!(finishes[0]["accountId"], "acct");
+        assert_eq!(finishes[0]["status"], "failed");
+    }
+
+    #[test]
+    fn a_busy_answer_does_not_free_a_claim_another_sync_holds() {
+        let host = Script::new(&[]);
+        let envelope: Value = serde_json::from_str(NOT_READY).unwrap();
+        assert_eq!(envelope["mossPublicError"]["code"], "MailBusy");
+        let payload = json!({"queue":REFRESH_QUEUE,"parameters":{"account-id":"acct","refresh-id":"r1"},"error":"MailBusy"}).to_string();
+        failed(&host, &payload).unwrap();
+        assert!(host.named("connectors.imap-sync-finish").is_empty());
     }
 
     #[test]

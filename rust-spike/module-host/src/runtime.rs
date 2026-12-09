@@ -203,8 +203,10 @@ impl Host {
         {
             Some(component) => component,
             None => {
+                let began = Instant::now();
                 let component = Component::new(&self.engine, wasm)
                     .context("The module is not a supported WebAssembly component")?;
+                safety_core::http::log(serde_json::json!({"event":"diag_compile","bytes":wasm.len(),"elapsedMs":began.elapsed().as_millis() as u64,"disk":self.disk.is_some()}));
                 if let Some(cache) = &self.disk {
                     let _ = cache.save(&key, &component);
                 }
@@ -295,8 +297,11 @@ impl Host {
             payload.len() <= message_bytes,
             "The module request is too large"
         );
+        let t_all = Instant::now();
         self.validate(wasm, &manifest)?;
+        let t_validated = t_all.elapsed().as_millis() as u64;
         let component = self.compile(wasm)?;
+        let t_compiled = t_all.elapsed().as_millis() as u64;
         let mut linker = Linker::<State>::new(&self.engine);
         // No WASI linker, inherited environment, sockets, files, clocks or random device.
         for capability in &manifest.capabilities {
@@ -363,12 +368,14 @@ impl Host {
         store.set_fuel(fuel)?;
         store.set_epoch_deadline((deadline.as_millis().div_ceil(10) as u64) + 1);
         let instance = linker.instantiate(&mut store, &component)?;
+        let t_inst = t_all.elapsed().as_millis() as u64;
         let handle = instance
             .get_typed_func::<(String, String), (std::result::Result<String, String>,)>(
                 &mut store, "handle",
             )?;
         let (response,) = handle.call(&mut store, (kind.into(), payload.into()))?;
         handle.post_return(&mut store)?;
+        safety_core::http::log(serde_json::json!({"event":"diag_invoke","module":store.data().scope.module.id,"kind":kind,"validatedMs":t_validated,"compiledMs":t_compiled,"instantiatedMs":t_inst,"totalMs":t_all.elapsed().as_millis() as u64}));
         let response = response.map_err(|raw| {
             match serde_json::from_str::<moss_module_sdk::PublicErrorEnvelope>(&raw) {
                 Ok(envelope) => anyhow::Error::new(PublicModuleError(envelope.moss_public_error)),
