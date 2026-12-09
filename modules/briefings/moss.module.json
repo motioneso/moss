@@ -151,7 +151,8 @@
     "collectBriefingsExportSection": "1.0.0",
     "prepareBriefingAction": "1.0.0",
     "verifyBriefingFeedbackTarget": "1.0.0",
-    "prepareBriefingChatAction": "1.0.0"
+    "prepareBriefingChatAction": "1.0.0",
+    "getBriefingRunReference": "1.0.0"
   },
   "tools": {
     "briefings.rerun": {

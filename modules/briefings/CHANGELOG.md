@@ -2,7 +2,7 @@
 
 ## 0.1.2
 
-- A morning run follows the person's saved Calendar prep task and time block choices, as the earlier briefing did. Signals set to automatic get their task made and their time block attached, so a run with planning on reserves its day plan by itself.
+- A morning run follows the person's saved Calendar prep task and time block choices, as the earlier briefing did. Signals set to automatic get their task made and their time block attached, so a run with planning on reserves its day plan by itself. The run is stored before Calendar is asked, and a refused plan fails the run so no half-made briefing stays. Add the public `getBriefingRunReference` call, which Calendar uses to check a plan's source run.
 
 ## 0.1.1
 

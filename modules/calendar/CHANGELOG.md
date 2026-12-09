@@ -3,6 +3,7 @@
 ## 0.35.0
 
 - Add the public `getBriefingSettings` call. It returns the caller's own saved look-ahead days, prep task mode and time block mode (or the defaults), so a briefing run attaches the automatic actions the person chose.
+- When Briefings is installed, check a plan's source briefing run through Briefings' public API, so a run's day plan can be reserved in a real install.
 
 ## 0.34.1
 
