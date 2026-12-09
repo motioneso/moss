@@ -195,7 +195,7 @@ pub fn App() -> impl IntoView {
             }.into_any(),
             Some(Ok((view, modules))) => view! {
                 {move || install_failed.get().then(|| view! {
-                    <p class="form-error" role="alert">
+                    <p class="install-banner" role="alert">
                         "Default modules could not be installed. Moss will try again; the server log has the reason."
                     </p>
                 })}
