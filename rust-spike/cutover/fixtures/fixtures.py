@@ -56,6 +56,26 @@ def scheduled_read_answer(prompt):
     return json.dumps({'taskId': src['id'], 'status': src['status'], 'summary': f"{src['title']} is {src['status']}."})
 
 
+# A transcript holding this word is answered with a summary that has no recording reading.
+NO_READING_WORD = 'NOREADING'
+
+
+def meeting_summary_answer(prompt):
+    """Answers the meeting summary prompt with a valid summary that cites the first transcript segment. A recording
+    prompt also gets the reading the old app produced, with a doubtful side (confidence below the review limit)."""
+    data = json.loads(prompt.rsplit('externalData (escaped JSON):\n', 1)[1])
+    seg = data['segments'][0]
+    cite = {'kind': 'transcript', 'meetingId': data['meetingId'], 'segmentId': seg['segmentId'],
+            'segmentRevision': seg['revision'], 'startCharacter': 0, 'endCharacter': min(4, len(seg['text']))}
+    answer = {'overview': 'Fixture overview.', 'decisions': [{'text': 'Fixture decision.', 'evidence': [cite]}],
+              'openQuestions': [], 'actions': [], 'warnings': []}
+    ids = [] if 'Permitted type IDs: ' not in prompt else json.loads(prompt.split('Permitted type IDs: ', 1)[1].splitlines()[0])
+    if ids and NO_READING_WORD not in seg['text']:
+        answer['recording'] = {'title': 'Fixture recording', 'typeId': 'brain-dump' if 'brain-dump' in ids else ids[0],
+                               'side': 'work', 'confidence': 0.5, 'reason': 'The fixture is unsure of the side.', 'ideaGroups': []}
+    return json.dumps(answer)
+
+
 class State:
     def __init__(self, kind, path):
         self.kind = kind
@@ -169,6 +189,8 @@ def make_handler(state):
                     msg, finish = {'role': 'assistant', 'content': scheduled_read_answer(prompt_text(body))}, 'stop'
                 elif 'Pick which of these items the owner should hear about now' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': heartbeat_answer(prompt_text(body))}, 'stop'
+                elif 'Reply with one JSON object and nothing else. Its keys are exactly overview' in prompt_text(body):
+                    msg, finish = {'role': 'assistant', 'content': meeting_summary_answer(prompt_text(body))}, 'stop'
                 elif 'Write setup notes for one tool of a connected service' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps(TOOL_NOTES)}, 'stop'
                 else:

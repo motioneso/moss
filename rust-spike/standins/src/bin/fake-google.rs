@@ -29,6 +29,7 @@ async fn main() {
     // named by subject. Message bodies pad past the 100-character preview, then end in a marker.
     //   message <subject>        event <title> <days from now>
     //   delete-message <subject> label-message <subject>   remove-event <title>   dump-events
+    //   issue-code <code>   revoke-code <code> (the sign-in that used the code stops working)
     let google = std::sync::Arc::new(google);
     let shared = google.clone();
     std::thread::spawn(move || {
@@ -62,6 +63,8 @@ async fn main() {
                     };
                     shared.add_event(title, &day(days, 10), &day(days, 11));
                 }
+                "issue-code" => shared.issue_code(rest),
+                "revoke-code" => shared.revoke_grant_of_code(rest),
                 "remove-event" => shared.remove_event_titled(rest),
                 // Prints every stored event as one JSON line, so a host can read back what the server wrote.
                 "dump-events" => println!("events {}", serde_json::Value::Array(shared.events())),
