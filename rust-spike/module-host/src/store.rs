@@ -107,6 +107,8 @@ pub struct Installer {
     pub(crate) moss: Version,
     pub(crate) inventory: LegacyInventory,
     pub(crate) fence: RwLock<()>,
+    /// Modules compiled so far during start-up warm-up. `None` outside warm-up.
+    pub(crate) warm: RwLock<Option<std::collections::BTreeSet<String>>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Approval {
@@ -168,6 +170,7 @@ impl Installer {
             moss,
             inventory,
             fence: RwLock::new(()),
+            warm: RwLock::new(None),
         };
         let _disk_lock = installer.disk_lock(true)?;
         installer.recover_locked()?;
@@ -187,18 +190,75 @@ impl Installer {
         }
         Ok(installer)
     }
-    /// Compiles every active module so the first job turn never pays for it.
+    /// Compiles every active module, jobs-first, so the first job turn never pays for it.
+    /// Jobs for a module become claimable as soon as it and the modules it calls are done.
     pub fn warm_up(&self) -> Result<()> {
-        for module in self.catalog.load()?.installed.values() {
-            if module.is_blocked() {
-                continue;
-            }
-            let package = self.read_package_trusted(&module.digest)?;
-            if let Some(wasm) = package.files.get("code/module.wasm") {
-                self.host.warm(wasm)?;
-            }
+        let outcome = self.compile_all();
+        // Whatever happened, no module stays held back.
+        if let Ok(mut warm) = self.warm.write() {
+            *warm = None;
         }
-        Ok(())
+        outcome
+    }
+    /// Until `warm_up` finishes, jobs are claimable only for modules already compiled.
+    pub fn hold_jobs_until_warm(&self) {
+        if let Ok(mut warm) = self.warm.write() {
+            *warm = Some(Default::default());
+        }
+    }
+    fn compile_all(&self) -> Result<()> {
+        let state = self.catalog.load()?;
+        let active: Vec<_> = state.installed.values().filter(|m| !m.is_blocked()).collect();
+        let deps: crate::warmup::Dependencies = active
+            .iter()
+            .map(|m| {
+                let calls = m
+                    .manifest
+                    .requires
+                    .keys()
+                    .chain(m.manifest.optional_requires.keys())
+                    .filter(|id| active.iter().any(|a| &a.manifest.id == *id))
+                    .cloned()
+                    .collect();
+                (m.manifest.id.clone(), calls)
+            })
+            .collect();
+        let with_jobs = active
+            .iter()
+            .filter(|m| !m.manifest.jobs.is_empty())
+            .map(|m| m.manifest.id.clone())
+            .collect();
+        let order = crate::warmup::order(&deps, &with_jobs);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| -> Result<()> {
+                        loop {
+                            let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            let Some(id) = order.get(at) else { return Ok(()) };
+                            let module = &state.installed[id];
+                            let package = self.read_package_trusted(&module.digest)?;
+                            if let Some(wasm) = package.files.get("code/module.wasm") {
+                                self.host.warm(wasm)?;
+                            }
+                            if let Ok(mut warm) = self.warm.write() {
+                                warm.get_or_insert_with(Default::default).insert(id.clone());
+                            }
+                        }
+                    })
+                })
+                .collect();
+            let mut first = Ok(());
+            for worker in workers {
+                let result = worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("Warm-up failed")));
+                if first.is_ok() {
+                    first = result;
+                }
+            }
+            first
+        })
     }
     pub(crate) fn disk_lock(&self, exclusive: bool) -> Result<std::fs::File> {
         let file = std::fs::OpenOptions::new()

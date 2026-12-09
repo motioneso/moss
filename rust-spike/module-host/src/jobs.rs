@@ -241,10 +241,33 @@ impl Installer {
             "Recovery is pending"
         );
         let state = self.catalog.load()?;
+        let warm = self
+            .warm
+            .read()
+            .map_err(|_| anyhow::anyhow!("Warm-up state is busy"))?
+            .clone();
+        let deps: crate::warmup::Dependencies = state
+            .installed
+            .values()
+            .filter(|m| !m.is_blocked())
+            .map(|m| {
+                let calls = m
+                    .manifest
+                    .requires
+                    .keys()
+                    .chain(m.manifest.optional_requires.keys())
+                    .filter(|id| state.installed.get(*id).is_some_and(|d| !d.is_blocked()))
+                    .cloned()
+                    .collect();
+                (m.manifest.id.clone(), calls)
+            })
+            .collect();
+        // While start-up compilation runs, only modules already compiled get jobs.
         let declarations: Vec<_> = state
             .installed
             .values()
             .filter(|m| !m.is_blocked())
+            .filter(|m| crate::warmup::ready(&deps, warm.as_ref(), &m.manifest.id))
             .flat_map(|m| specs(&m.manifest))
             .collect();
         let runtime = Runtime::new()?;

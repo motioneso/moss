@@ -3,23 +3,7 @@ use crate::store::Installer;
 use anyhow::Result;
 use safety_core::secret::Secret;
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
     sync::mpsc, sync::Arc, thread, time::Duration};
-
-/// Holds back job passes until module compilation has finished, so no job turn spends its
-/// time limit compiling.
-fn gated(
-    warm: Arc<AtomicBool>,
-    mut pass: impl FnMut() -> Result<bool> + Send + 'static,
-) -> impl FnMut() -> Result<bool> + Send + 'static {
-    move || {
-        if warm.load(Ordering::SeqCst) {
-            pass()
-        } else {
-            Ok(false)
-        }
-    }
-}
 
 pub struct Worker {
     stop: mpsc::Sender<()>,
@@ -39,8 +23,7 @@ impl Worker {
             vec![],
         ))?;
         drop(runtime);
-        let warm = Arc::new(AtomicBool::new(false));
-        let warming = warm.clone();
+        installer.hold_jobs_until_warm();
         let compiler = installer.clone();
         thread::Builder::new()
             .name("moss-module-warmup".into())
@@ -51,10 +34,9 @@ impl Worker {
                     "event":"module_warm_up_done","failed":failed,
                     "elapsedMs":began.elapsed().as_millis() as u64,
                 }));
-                warming.store(true, Ordering::SeqCst);
             })?;
         Self::spawn(
-            gated(warm, move || installer.run_job(&credential)),
+            move || installer.run_job(&credential),
             || {
                 safety_core::http::log(serde_json::json!({"event":"module_worker_pass_failed"}));
             },
@@ -128,22 +110,6 @@ mod tests {
         worker.stop.send(()).unwrap();
         release.send(()).unwrap();
         drop(worker);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn no_job_pass_runs_until_warm_up_finishes() {
-        let warm = Arc::new(AtomicBool::new(false));
-        let calls = Arc::new(AtomicUsize::new(0));
-        let count = calls.clone();
-        let mut pass = gated(warm.clone(), move || {
-            count.fetch_add(1, Ordering::SeqCst);
-            Ok(true)
-        });
-        assert!(!pass().unwrap());
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        warm.store(true, Ordering::SeqCst);
-        assert!(pass().unwrap());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 

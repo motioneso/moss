@@ -10,6 +10,7 @@ pub mod sql;
 pub mod staged;
 pub mod store;
 pub mod trust;
+pub mod warmup;
 
 pub mod database;
 pub mod lifecycle;
