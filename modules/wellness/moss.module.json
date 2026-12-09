@@ -201,6 +201,7 @@
   },
   "screens": {
     "/wellness": "ui/index.html",
+    "/today": "ui/today-rail.html",
     "/settings/wellness": "ui/settings.html"
   },
   "navigation": [
