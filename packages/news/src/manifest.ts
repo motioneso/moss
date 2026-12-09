@@ -595,7 +595,7 @@ export const newsModuleManifest = {
           code: "news_heartbeat_source_unavailable",
           class: "transient",
           description:
-            "News could not be read for a check-in. Briefings settings shows News as unavailable and the next check tries again."
+            "News could not be read for a check-in. Settings > Alerts shows News as unavailable and the next check tries again."
         }
       ]
     },

@@ -119,7 +119,7 @@ export const commitmentsModuleManifest: MossModuleManifest = {
           code: "commitments_heartbeat_source_unavailable",
           class: "transient",
           description:
-            "Memory could not be read for a check-in. Briefings settings shows Memory as unavailable and the next check tries again."
+            "Memory could not be read for a check-in. Settings > Alerts shows Memory as unavailable and the next check tries again."
         }
       ]
     },

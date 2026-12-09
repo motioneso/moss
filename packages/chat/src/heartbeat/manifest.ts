@@ -3,7 +3,7 @@ import type { ModuleFeatureManifest } from "@moss/module-sdk";
 export const HEARTBEAT_FEATURE: ModuleFeatureManifest = {
   id: "chat.heartbeat_settings",
   description:
-    "Briefings settings (cog in the Briefings header) > Moss check-ins switches check-ins on or off, sets frequency (30 or 60 minutes) and picks sources (Calendar, Tasks, Memory, Sports, News). Status and muted topics sit beside it.",
+    "Settings > Alerts > Moss check-ins switches periodic check-ins on or off, sets frequency (30 or 60 minutes) and picks sources (Calendar, Tasks, Memory, Sports, News). Status, muted topics and scheduled jobs sit beside it.",
   featureFlagId: "chat.module",
   errors: [
     {
@@ -21,9 +21,8 @@ export const HEARTBEAT_FEATURE: ModuleFeatureManifest = {
   remediations: [
     {
       id: "chat.review_heartbeat_settings",
-      description:
-        "Open Briefings settings to review check-in frequency, sources and muted topics, then save.",
-      path: "/settings/briefings"
+      description: "Open Alerts to review check-in frequency, sources and muted topics, then save.",
+      path: "/settings?section=alerts"
     }
   ]
 };
@@ -49,9 +48,8 @@ export const HEARTBEAT_MESSAGE_FEATURE: ModuleFeatureManifest = {
   remediations: [
     {
       id: "chat.review_heartbeat_status",
-      description:
-        "Open Briefings settings to see the last check, unavailable sources and the next check.",
-      path: "/settings/briefings"
+      description: "Open Alerts to see the last check, unavailable sources and the next check.",
+      path: "/settings?section=alerts"
     }
   ]
 };
@@ -98,7 +96,7 @@ export const HEARTBEAT_ROUTES = [
 export const HEARTBEAT_STOP_FEATURE: ModuleFeatureManifest = {
   id: "chat.heartbeat_stop",
   description:
-    "Tell Moss in chat to stop mentioning a check-in item or topic. It shows a Muted label with Undo. If several items match, Moss offers up to three choices and saves nothing until one is picked. Muted topics are listed in Briefings settings.",
+    "Tell Moss in chat to stop mentioning a check-in item or topic. It shows a Muted label with Undo. If several items match, Moss offers up to three choices and saves nothing until one is picked. Muted topics are listed in Settings > Alerts.",
   featureFlagId: "chat.module",
   errors: [
     {
@@ -111,8 +109,8 @@ export const HEARTBEAT_STOP_FEATURE: ModuleFeatureManifest = {
   remediations: [
     {
       id: "chat.review_heartbeat_mutes",
-      description: "Open Briefings settings to see muted topics and remove one.",
-      path: "/settings/briefings"
+      description: "Open Alerts to see muted topics and remove one.",
+      path: "/settings?section=alerts"
     }
   ]
 };
