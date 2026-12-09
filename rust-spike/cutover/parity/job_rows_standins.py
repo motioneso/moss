@@ -424,7 +424,9 @@ def _apply_row(client, ctx):
     op = _poll('reserved plan', lambda: _plan_reserved(ctx, run_id), 150)
     if not op:
         row = ctx['sql'](f"SELECT status || ' / ' || left(coalesce(source_metadata::text,''), 700) FROM app.briefing_runs WHERE id = '{run_id}'")
-        sig = ctx['sql'](f"SELECT 'signals=' || coalesce(substr((source_metadata->'calendarSignals')::text, 1, 1100), 'NULL') FROM app.briefing_runs WHERE id = '{run_id}'")
+        full = ' '.join(ctx['sql'](f"SELECT source_metadata::text FROM app.briefing_runs WHERE id = '{run_id}'"))
+        at = full.find('calendarSignals')
+        sig = f'metadata {len(full)} chars, calendarSignals at {at}: ' + full[at:at + 1200]
         plans = ctx['sql']("SELECT 'plans=' || (SELECT count(*) FROM app.day_plans) || ' blocks=' || (SELECT count(*) FROM app.day_plan_blocks) || ' ops=' || (SELECT count(*) FROM app.day_plan_operations)")
         sw = client.call('GET', '/api/m/calendar/source-behaviors')[1]
         st = client.call('GET', '/api/m/calendar/briefing-settings')[1]
