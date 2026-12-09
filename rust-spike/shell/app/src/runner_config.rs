@@ -214,6 +214,17 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_holds_only_the_five_known_fields() {
+        let dir = scratch();
+        apply(&dir, "alice", Some((&choice("m"), &dir.join("claude")))).unwrap();
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        let mut keys: Vec<_> = file["accounts"]["alice"].as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["kind", "model", "person_home", "program", "sign_in_home"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn the_instance_programs_folder_is_searched_first() {
         let dir = scratch();
         std::fs::create_dir_all(dir.join("programs")).unwrap();
