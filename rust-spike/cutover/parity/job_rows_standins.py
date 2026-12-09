@@ -138,14 +138,12 @@ def job_email_refresh_imap(client, ctx):
 
 # ---- Google ----
 
-def _google_account(client, ctx):
-    if ctx.get('google_acct'):
-        return ctx['google_acct']
+def _google_signin(client, ctx, code='live-proof-code'):
     si = ctx['si']
     s, out = client.call('POST', '/api/m/connectors/google/authorize', {'clientId': si['googleId'], 'clientSecret': si['googleSecret']})
     assert s == 200, f'starting Google sign-in returned HTTP {s}'
     state = dict(p.split('=', 1) for p in out['authUrl'].split('?', 1)[1].split('&'))['state']
-    s, done = client.call('POST', '/api/m/connectors/google/complete', {'redirectUrl': f'http://localhost:1/?code=live-proof-code&state={state}'})
+    s, done = client.call('POST', '/api/m/connectors/google/complete', {'redirectUrl': f'http://localhost:1/?code={code}&state={state}'})
     assert s == 201, f'finishing Google sign-in returned HTTP {s}'
     aid = done['account']['id']
     assert _poll('first sync', lambda: _account(client, aid).get('lastSyncStatus') == 'success', 120), 'the first Google sync never succeeded'
@@ -153,8 +151,23 @@ def _google_account(client, ctx):
     assert s == 200, f'setting scopes returned HTTP {s}'
     s, _ = client.call('PUT', f'/api/m/connectors/accounts/{aid}/feature-grants', {'calendar': True})
     assert s == 200, f'turning Calendar on returned HTTP {s}'
-    ctx['google_acct'] = aid
     return aid
+
+
+def _google_account(client, ctx):
+    if not ctx.get('google_acct'):
+        ctx['google_acct'] = _google_signin(client, ctx)
+    return ctx['google_acct']
+
+
+def _other_google(ctx, tag):
+    """A second person with their own Google sign-in on the stand-in, made for one row. The sign-in used its own code,
+    so the stand-in can revoke it without touching the owner's."""
+    code = f'second-{tag}-{secrets.token_hex(3)}'
+    _stand(ctx, 'google', f'issue-code {code}')
+    _stand(ctx, 'google', f'event {marker("seed")} 3')
+    second, uid = _second_account(ctx)
+    return second, uid, _google_signin(second, ctx, code), code
 
 
 def _google_sync(client):
@@ -195,31 +208,106 @@ def job_google_continuation(client, ctx):
     return PASS, ''
 
 
+def _plant_failed_sync(ctx, aid, error='sync-error'):
+    """Plants an account whose last sync failed, as after a network drop. The row reads back through the accounts route."""
+    ctx['sql'](f"UPDATE app.connector_accounts SET last_sync_status = 'failed', last_sync_error = '{error}' WHERE id = '{aid}'")
+
+
 def job_google_sweep(client, ctx):
-    """A healthy account's sweep runs cleanly and starts no extra sync. The restart branch is not exercised."""
+    """The half-hourly sweep leaves a healthy account alone, restarts the sync of an account whose last sync failed
+    (the account reads back as synced, with the newly planted event saved), and does nothing harmful to a second person's
+    account whose sign-in was revoked: that account reads back failed with auth-error, keeps its saved events, and gains none."""
     kind = 'connectors:google-sync-sweep'
     aid = _google_account(client, ctx)
-    syncs = {r['id'] for r in job_runs(client, 'connectors:google-sync')}
-    before = {r['id'] for r in job_runs(client, kind)}
+    second, _, baid, bcode = _other_google(ctx, 'sweep')
+    if not _saved_titles(second):
+        return FAIL, 'the second account has no saved events to protect'
+    syncs = lambda: {r['id'] for r in job_runs(client, 'connectors:google-sync')}
+    # Healthy: no extra sync starts.
+    seen, before = syncs(), {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
     row = _account(client, aid)
-    extra = [r for r in job_runs(client, 'connectors:google-sync') if r['id'] not in syncs]
+    extra = syncs() - seen
     ok = row.get('status') == 'active' and row.get('lastSyncStatus') in ('success', 'partial') and not extra
-    return judge_run(run, ok, f"account {row.get('status')}/{row.get('lastSyncStatus')}, {len(extra)} unexpected sync runs")
+    verdict, why = judge_run(run, ok, f"healthy account {row.get('status')}/{row.get('lastSyncStatus')}, {len(extra)} unexpected sync runs")
+    if verdict != PASS:
+        return verdict, why
+    # No recent sync for the owner, a revoked sign-in for the second person.
+    title = marker('sweep-event')
+    _stand(ctx, 'google', f'event {title} 2')
+    owner_before, other_before = _saved_titles(client), _saved_titles(second)
+    _stand(ctx, 'google', f'revoke-code {bcode}')
+    _plant_failed_sync(ctx, aid)
+    _plant_failed_sync(ctx, baid)
+    if _account(client, aid).get('lastSyncStatus') != 'failed':
+        return FAIL, 'the planted failed sync did not read back through the accounts route'
+    seen, before = syncs(), {r['id'] for r in job_runs(client, kind)}
+    advance_schedule(ctx, kind)
+    run = wait_job(client, kind, before)
+    synced = _poll('restarted sync', lambda: _account(client, aid).get('lastSyncStatus') == 'success' and title in _saved_titles(client), 120)
+    verdict, why = judge_run(run, bool(synced), f"owner account read {_account(client, aid).get('lastSyncStatus')}, new event saved: {title in _saved_titles(client)}")
+    if verdict != PASS:
+        return verdict, why
+    if not (syncs() - seen):
+        return FAIL, 'no sync run was queued for the account with a failed sync'
+    # Revoked sign-in: reads back as the old app reported it, and nothing is lost or gained.
+    broke = _poll('auth error', lambda: _account(second, baid).get('lastSyncError') == 'auth-error', 120)
+    got = _account(second, baid)
+    if not broke or got.get('lastSyncStatus') != 'failed':
+        return FAIL, f"revoked account read {got.get('lastSyncStatus')}/{got.get('lastSyncError')}, wanted failed/auth-error"
+    after = _saved_titles(second)
+    if not other_before <= after or title in after:
+        return FAIL, f'the revoked account lost saved events or gained the new one (lost {sorted(other_before - after)}, new event present {title in after})'
+    if not owner_before <= _saved_titles(client):
+        return FAIL, 'the owner lost saved events after the sweep'
+    return PASS, ''
+
+
+def _monitor_records(ctx, aids):
+    out = {}
+    for aid in aids:
+        rows = ctx['sql'](f"SELECT owner_user_id::text || '|' || value_json::text FROM app.preferences WHERE key = 'connector.{aid}.monitor_status'")
+        out[aid] = rows[0] if rows else None
+    return out
 
 
 def job_calendar_monitor(client, ctx):
+    """The half-hourly check saves a health record for the owner's account: ok after a live read of the calendar with the
+    newly planted event present, with nothing planned or created. A second person whose sign-in was revoked gets a record
+    under their own name that is not ok, and the owner's record and saved events are unchanged by it."""
     kind = 'connectors:calendar-monitor'
     aid = _google_account(client, ctx)
-    key = f'connector.{aid}.monitor_status'
-    ctx['sql'](f"DELETE FROM app.preferences WHERE key = '{key}'")
+    second, uid, baid, bcode = _other_google(ctx, 'monitor')
+    title = marker('monitor-event')
+    _stand(ctx, 'google', f'event {title} 0')
+    _google_sync(client)
+    if not _poll('event saved', lambda: title in _saved_titles(client), 120):
+        return FAIL, 'the planted event was not saved before the check'
+    owner_events = _saved_titles(client)
+    _stand(ctx, 'google', f'revoke-code {bcode}')
+    other_events = _saved_titles(second)
+    ctx['sql'](f"DELETE FROM app.preferences WHERE key IN ('connector.{aid}.monitor_status', 'connector.{baid}.monitor_status')")
     before = {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)
-    saved = ctx['sql'](f"SELECT value_json::text FROM app.preferences WHERE key = '{key}'")
-    ok = bool(saved) and '"lastRunAt"' in saved[0] and any(f'"status": "{v}"' in saved[0] for v in ('ok', 'degraded', 'gap'))
-    return judge_run(run, ok, f'no saved monitor outcome after the run: {saved}')
+    if not other_events:
+        return FAIL, 'the second account has no saved events to protect'
+    owner_ok = _poll('owner record', lambda: _monitor_records(ctx, [aid])[aid], 60)
+    other_rec = _poll('other record', lambda: _monitor_records(ctx, [baid])[baid], 120)
+    recs = _monitor_records(ctx, [aid, baid])
+    owner = recs[aid] or ''
+    other = recs[baid] or ''
+    good = (bool(owner_ok) and '"status": "ok"' in owner and '"lastRunAt"' in owner and '"planned": 0' in owner and '"created": 0' in owner
+            and owner.split('|', 1)[0] != uid)
+    verdict, why = judge_run(run, good, f'owner record {owner!r}')
+    if verdict != PASS:
+        return verdict, why
+    if not other_rec or not other.startswith(uid + '|') or '"status": "ok"' in other or not any(f'"status": "{v}"' in other for v in ('degraded', 'gap')):
+        return FAIL, f'the revoked account record was {other!r}, wanted one under its own owner that is degraded or gap'
+    if title not in _saved_titles(client) or not owner_events <= _saved_titles(client) or not other_events <= _saved_titles(second):
+        return FAIL, 'saved events changed during the check'
+    return PASS, ''
 
 
 def job_email_refresh_account(client, ctx):

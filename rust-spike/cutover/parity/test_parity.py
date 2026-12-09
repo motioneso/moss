@@ -641,6 +641,147 @@ class StandInRows(unittest.TestCase):
         self.assertEqual(si.job_email_refresh_account(None, {'si': {}})[0], core.INCOMPLETE)
 
 
+class GoogleWorld:
+    """A small model of the server and the Google stand-in for the sweep and monitor rows. It restarts a failed sync
+    on a sweep, saves a health record on a monitor run and fails a revoked sign-in, so the rows' checks can be run
+    in-process. Each flag breaks one behaviour, for the negative controls."""
+    def __init__(self, sweep_restarts=True, revoked_loses_events=False, monitor_ignores_revoke=False, leak_to_other=False):
+        self.flags = (sweep_restarts, revoked_loses_events, monitor_ignores_revoke, leak_to_other)
+        self.cal, self.revoked, self.runs, self.prefs, self.n = [], set(), [], {}, 0
+        self.users = {}
+
+    def client(self, name):
+        w = self
+
+        class C:
+            def call(c, method, path, body=None, **kw):
+                return w.handle(name, method, path, body)
+        u = self.users.setdefault(name, {'acct': None, 'saved': set(), 'code': None, 'uid': f'uid-{name}'})
+        c = C()
+        c.uid = u['uid']
+        return c
+
+    def sync(self, name):
+        u = self.users[name]
+        if u['code'] in self.revoked and not self.flags[2] or (u['code'] in self.revoked and self.flags[1]):
+            u['acct'].update(lastSyncStatus='failed', lastSyncError='auth-error')
+            if self.flags[1]:
+                u['saved'] = set()
+            return
+        u['saved'] = set(self.cal)
+        u['acct'].update(lastSyncStatus='success', lastSyncError=None)
+        self.run('connectors:google-sync')
+
+    def run(self, kind):
+        self.n += 1
+        self.runs.append({'id': f'r{self.n}', 'kind': kind, 'state': 'completed', 'attempts': 1, 'failureCode': None})
+
+    def handle(self, name, method, path, body):
+        u = self.users[name]
+        if path.endswith('/google/authorize'):
+            return 200, {'authUrl': 'https://x/?state=s1'}
+        if path.endswith('/google/complete'):
+            u['code'] = body['redirectUrl'].split('code=')[1].split('&')[0]
+            u['acct'] = {'id': f'acct-{name}', 'status': 'active', 'lastSyncStatus': None, 'lastSyncError': None}
+            self.sync(name)
+            return 201, {'account': {'id': u['acct']['id']}}
+        if method == 'GET' and path.endswith('/connectors/accounts'):
+            return 200, {'accounts': [u['acct']] if u['acct'] else []}
+        if method in ('PATCH', 'PUT'):
+            return 200, {}
+        if path.endswith('/google/sync'):
+            self.sync(name)
+            return 202, {}
+        if path.endswith('/calendar/events'):
+            return 200, {'events': [{'title': x} for x in sorted(u['saved'])]}
+        if path.startswith('/api/jobs/status'):
+            kind = path.split('kind=')[1].split('&')[0] if 'kind=' in path else None
+            return 200, {'kinds': [], 'runs': [r for r in self.runs if kind in (None, r['kind'])]}
+        return 404, {}
+
+    def stand(self, ctx, name, line):
+        word, _, rest = line.partition(' ')
+        if word == 'event':
+            self.cal.append(rest.rsplit(' ', 1)[0])
+        elif word == 'revoke-code':
+            self.revoked.add(rest)
+
+    def advance(self, ctx, kind):
+        for name, u in self.users.items():
+            if not u['acct']:
+                continue
+            if kind == 'connectors:google-sync-sweep':
+                a = u['acct']
+                if a['lastSyncStatus'] == 'failed' and a['lastSyncError'] != 'auth-error' and self.flags[0]:
+                    self.sync(name)
+            else:
+                dead = u['code'] in self.revoked and not self.flags[2]
+                owner = u['uid'] if not (self.flags[3] and name != 'A') else self.users['A']['uid']
+                self.prefs[u['acct']['id']] = f'{owner}|{{"status": "{"gap" if dead else "ok"}", "lastRunAt": "t", "planned": 0, "created": 0}}'
+        self.run(kind)
+
+    def sql(self, stmt):
+        import re
+        m = re.search(r"UPDATE app.connector_accounts SET last_sync_status = 'failed', last_sync_error = '([^']+)' WHERE id = '([^']+)'", stmt)
+        if m:
+            for u in self.users.values():
+                if u['acct'] and u['acct']['id'] == m.group(2):
+                    u['acct'].update(lastSyncStatus='failed', lastSyncError=m.group(1))
+            return []
+        if stmt.startswith('DELETE FROM app.preferences'):
+            self.prefs.clear()
+            return []
+        m = re.search(r"connector\.([^.]+)\.monitor_status", stmt)
+        if stmt.startswith('SELECT') and m:
+            return [self.prefs[m.group(1)]] if m.group(1) in self.prefs else []
+        return ['1']
+
+
+class GoogleRows(unittest.TestCase):
+    def run_row(self, row, world):
+        import job_rows_standins as si
+        from unittest import mock
+        owner = world.client('A')
+
+        def second(ctx):
+            return world.client('B'), 'uid-B'
+        ctx = {'sql': world.sql, 'si': {'googleId': 'i', 'googleSecret': 's'}}
+        with mock.patch.object(si, '_stand', world.stand), mock.patch.object(si, '_second_account', second), \
+                mock.patch.object(si, 'advance_schedule', world.advance), mock.patch.object(si.time, 'sleep', lambda s: None), \
+                mock.patch.object(si, '_poll', lambda what, check, deadline=120: check()), \
+                mock.patch.object(si, 'wait_job', lambda c, k, b, j=None, deadline=180: world.runs[-1]), \
+                mock.patch.object(si, 'marker', lambda tag, n=[0]: n.__setitem__(0, n[0] + 1) or f'M{n[0]}-{tag}'):
+            return row(owner, ctx)
+
+    def test_sweep_row_passes_on_a_world_that_restarts_failed_syncs_and_fails_a_revoked_one(self):
+        import job_rows_standins as si
+        self.assertEqual(self.run_row(si.job_google_sweep, GoogleWorld()), (core.PASS, ''))
+
+    def test_negative_control_sweep_that_never_restarts_fails_the_row(self):
+        import job_rows_standins as si
+        status, why = self.run_row(si.job_google_sweep, GoogleWorld(sweep_restarts=False))
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('result is missing', why)
+
+    def test_negative_control_revoked_account_losing_events_fails_the_row(self):
+        import job_rows_standins as si
+        self.assertEqual(self.run_row(si.job_google_sweep, GoogleWorld(revoked_loses_events=True))[0], core.FAIL)
+
+    def test_monitor_row_passes_with_a_record_per_owner(self):
+        import job_rows_standins as si
+        self.assertEqual(self.run_row(si.job_calendar_monitor, GoogleWorld()), (core.PASS, ''))
+
+    def test_negative_control_revoked_account_reading_ok_fails_the_monitor_row(self):
+        import job_rows_standins as si
+        status, why = self.run_row(si.job_calendar_monitor, GoogleWorld(monitor_ignores_revoke=True))
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('revoked account record', why)
+
+    def test_negative_control_record_saved_under_the_wrong_person_fails_the_monitor_row(self):
+        import job_rows_standins as si
+        self.assertEqual(self.run_row(si.job_calendar_monitor, GoogleWorld(leak_to_other=True))[0], core.FAIL)
+
+
 class StandInVerdict(unittest.TestCase):
     ROWS = [{'id': i, 'status': core.PASS} for i in ('job:connectors:imap-sync', 'job:connectors:email-refresh-imap')]
 
