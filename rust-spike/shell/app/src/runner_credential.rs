@@ -34,21 +34,17 @@ pub async fn sync(
         crate::codex_shared::sync(root, owner, access.actor_user_id()).await?;
         return send(root, &access.actor_user_id().to_string(), Value::Null).await;
     }
+    let cipher = cipher(root).ok();
     if owner != access.actor_user_id() {
         // A member can approve a shell inside its agent. Only a model-scoped local bearer
         // reaches that process; the provider secret is opened by the server relay itself.
         anyhow::ensure!(
-            stored != json!({}),
+            !needs_sign_in(&auth, &stored, cipher.as_ref()),
             "Shared imported sign-in must be reconnected by its owner"
         );
         let credential = crate::runner_relay::credential(db, root, access, choice).await?;
         return send(root, &access.actor_user_id().to_string(), credential).await;
     }
-    let cipher = if stored == json!({}) && auth == "cli" {
-        None
-    } else {
-        Some(cipher(root)?)
-    };
     let credential = open_credential(
         owner,
         access.actor_user_id(),
@@ -73,6 +69,20 @@ pub(crate) fn cipher(root: &Path) -> anyhow::Result<SecretCipher> {
         .map_err(|_| anyhow::anyhow!("Cipher unavailable"))
 }
 
+/// Subscription rows are connected only when the current cipher opens a nonempty key.
+/// Old TypeScript rows seal a boolean {cli:true} marker, which SecretFields cannot open.
+pub(crate) fn needs_sign_in(auth: &str, stored: &Value, cipher: Option<&SecretCipher>) -> bool {
+    auth == "cli"
+        && !cipher
+            .and_then(|cipher| cipher.open(stored).ok())
+            .and_then(|fields| {
+                fields
+                    .get("apiKey")
+                    .map(|key| !key.expose_secret().is_empty())
+            })
+            .unwrap_or(false)
+}
+
 fn open_credential(
     owner: uuid::Uuid,
     actor: uuid::Uuid,
@@ -83,9 +93,9 @@ fn open_credential(
     cipher: Option<&SecretCipher>,
 ) -> anyhow::Result<Value> {
     anyhow::ensure!(owner == actor, "Provider belongs to another account");
-    let credential = if stored == json!({}) && auth == "cli" {
-        // Existing imported agent sign-in homes remain usable. A newly connected agent always
-        // has a sealed row, and its credential takes precedence over the agent's home.
+    let credential = if needs_sign_in(auth, &stored, cipher) {
+        // Imported subscription markers (including sealed {cli:true}) contain no token.
+        // Preserve only the owner's own CLI-home fallback; status offers a fresh sign-in.
         Value::Null
     } else {
         let cipher = cipher.ok_or_else(|| anyhow::anyhow!("Cipher unavailable"))?;
@@ -190,5 +200,67 @@ mod tests {
                 "another account received an imported login home"
             );
         }
+    }
+    #[test]
+    fn real_legacy_subscription_marker_requires_sign_in_and_keeps_only_own_home() {
+        let env = crate::modules::ai_keyring_env(&"42".repeat(32));
+        let cipher = SecretCipher::ai(&env).unwrap();
+        let keys = portability::secrets::resolve_keyring(
+            "JARVIS_AI_SECRET_KEY",
+            "JARVIS_AI_SECRET_KEY_ID",
+            "JARVIS_AI_SECRET_KEYS",
+            "jarv1s-development-ai-secret",
+            &env,
+        )
+        .unwrap();
+        let legacy = portability::secrets::JsonSecretCipher::new(keys, "AI credential")
+            .encrypt_json(json!({"cli":true}).as_object().unwrap());
+        assert!(cipher.open(&legacy).is_err());
+        for stored in [
+            legacy,
+            json!({}),
+            json!({"broken":"envelope"}),
+            cipher.seal(&SecretFields::new().with("other", Secret::new("not-a-key"))),
+            cipher.seal(&SecretFields::new().with("apiKey", Secret::new(""))),
+        ] {
+            assert!(
+                needs_sign_in("cli", &stored, Some(&cipher)),
+                "legacy row hid the sign-in action"
+            );
+            let owner = uuid::Uuid::new_v4();
+            let choice = crate::runner_config::Choice {
+                kind: "claude",
+                program_name: "claude",
+                model: None,
+                provider: None,
+                shared: false,
+            };
+            assert!(open_credential(
+                owner,
+                owner,
+                &choice,
+                stored.clone(),
+                None,
+                "cli",
+                Some(&cipher)
+            )
+            .unwrap()
+            .is_null());
+            assert!(open_credential(
+                owner,
+                uuid::Uuid::new_v4(),
+                &choice,
+                stored,
+                None,
+                "cli",
+                Some(&cipher)
+            )
+            .is_err());
+        }
+        let connected = cipher
+            .seal(&SecretFields::new().with("apiKey", Secret::new("synthetic-reconnected-key")));
+        assert!(!needs_sign_in("cli", &connected, Some(&cipher)));
+        assert!(needs_sign_in("cli", &connected, None));
+        assert!(!needs_sign_in("api_key", &json!({}), None));
     }
 }

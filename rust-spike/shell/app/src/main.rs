@@ -268,7 +268,7 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     // takes effect without a restart.
                     if let Some(runner) = &d.runner {
                         if !runner_config::sync(&d.platform.app, runner, &access).await {
-                            let message = runner_config::failure_message(&d.platform.app, &access).await;
+                            let message = runner_config::failure_message(&d.platform.app, runner, &access).await;
                             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":message}))).into_response();
                         }
                     }

@@ -66,8 +66,8 @@ async fn status(State(s): State<Arc<Service>>, Extension(a): Extension<AccessCon
     let Ok(cx) = DataContext::open(&s.settings.database, &a).await else {
         return unavailable();
     };
-    let Ok(rows) = cx.db().query("SELECT acp_agent_id FROM app.ai_provider_configs WHERE owner_user_id=$1 AND auth_method='cli' AND status='active'", &[&a.actor_user_id()]).await else { return unavailable(); };
-    let connected: Vec<Option<String>> = rows.iter().map(|r| r.get(0)).collect();
+    let Ok(rows) = cx.db().query("SELECT acp_agent_id,encrypted_credential FROM app.ai_provider_configs WHERE owner_user_id=$1 AND auth_method='cli' AND status='active'", &[&a.actor_user_id()]).await else { return unavailable(); };
+    let connected: Vec<Option<String>> = rows.iter().filter(|r| !crate::runner_credential::needs_sign_in("cli", &r.get(1), s.settings.cipher.as_deref())).map(|r| r.get(0)).collect();
     let can_manage = cx
         .db()
         .query_one("SELECT app.current_actor_is_admin()", &[])
@@ -120,7 +120,7 @@ async fn check(
     let Ok(cx) = DataContext::open(&s.settings.database, &a).await else {
         return unavailable();
     };
-    let ready=cx.db().query_opt("SELECT id FROM app.ai_provider_configs WHERE owner_user_id=$1 AND acp_agent_id=$2 AND auth_method='cli' AND status='active' LIMIT 1",&[&a.actor_user_id(),&agent.id]).await.is_ok_and(|r|r.is_some());
+    let ready=cx.db().query_opt("SELECT encrypted_credential FROM app.ai_provider_configs WHERE owner_user_id=$1 AND acp_agent_id=$2 AND auth_method='cli' AND status='active' LIMIT 1",&[&a.actor_user_id(),&agent.id]).await.is_ok_and(|r|r.is_some_and(|r| !crate::runner_credential::needs_sign_in("cli", &r.get(0), s.settings.cipher.as_deref())));
     Json(json!({"providerKind":agent.id,"installState":if ready {"ready"} else if agent_catalog::program(root,&agent).is_some(){"needs_login"} else {"not_installed"}})).into_response()
 }
 async fn install(

@@ -71,6 +71,26 @@ pub async fn credential(
         matches!(choice.kind, "claude" | "opencode"),
         "Shared agent does not support a credential relay"
     );
+    // Reject imported/unopenable subscription rows before issuing any member bearer.
+    let provider = choice
+        .provider
+        .ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
+    let cx = DataContext::open(db, access)
+        .await
+        .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+    let row = cx.db().query_opt("SELECT encrypted_credential,auth_method FROM app.ai_provider_configs WHERE id=$1 AND status='active'", &[&provider]).await?.ok_or_else(|| anyhow::anyhow!("Provider unavailable"))?;
+    cx.commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
+    let cipher = crate::runner_credential::cipher(root).ok();
+    anyhow::ensure!(
+        !crate::runner_credential::needs_sign_in(
+            &row.get::<_, String>(1),
+            &row.get(0),
+            cipher.as_ref()
+        ),
+        "Shared imported sign-in must be reconnected by its owner"
+    );
     let relay = RELAY
         .get_or_try_init(|| async {
             let listener =

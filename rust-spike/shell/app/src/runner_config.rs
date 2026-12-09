@@ -196,18 +196,21 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
     true
 }
 
-pub async fn failure_message(db: &Database, access: &AccessContext) -> &'static str {
+pub async fn failure_message(db: &Database, root: &Path, access: &AccessContext) -> &'static str {
     if let Some(choice) = read_choice(db, access).await {
-        if choice.shared {
-            let imported = if let (Some(provider), Ok(cx)) =
-                (choice.provider, DataContext::open(db, access).await)
-            {
-                cx.db().query_opt("SELECT encrypted_credential='{}'::jsonb AND auth_method='cli' FROM app.ai_provider_configs WHERE id=$1", &[&provider]).await.ok().flatten().is_some_and(|row| row.get::<_, bool>(0))
-            } else {
-                false
-            };
-            if imported || choice.kind == "codex" {
-                return "Ask an administrator to reconnect this chat agent in AI settings, then try again.";
+        if choice.kind == "codex" {
+            return "Codex sign-in cannot be connected or replaced in this version. Choose another connected model in AI settings, or ask an administrator.";
+        }
+        if let (Some(provider), Ok(cx)) = (choice.provider, DataContext::open(db, access).await) {
+            let imported = cx.db().query_opt("SELECT encrypted_credential,auth_method FROM app.ai_provider_configs WHERE id=$1", &[&provider]).await.ok().flatten().is_some_and(|row| {
+                crate::runner_credential::needs_sign_in(&row.get::<_,String>(1), &row.get(0), crate::runner_credential::cipher(root).ok().as_ref())
+            });
+            if imported {
+                return if choice.shared {
+                    "Ask an administrator to reconnect this chat agent in AI settings, then try again."
+                } else {
+                    "Sign in to this chat agent again in AI settings, then try again."
+                };
             }
         }
     }
