@@ -64,6 +64,7 @@ describe("app-map integrity and truthfulness", () => {
         "../../rust-spike/network/src/web.rs",
         "../../rust-spike/shell/app/src/main.rs",
         "../../rust-spike/shell/app/src/backups.rs",
+        "../../rust-spike/shell/app/src/data_export.rs",
         "../../rust-spike/shell/app/src/updates.rs"
       ].flatMap((file) => [
         ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\.route\(\s*"([^" ]+)"/g)
@@ -140,6 +141,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-module-detail",
       "rust-sign-in",
       "rust-today",
+      "rust-data-export",
       "rust-desktop-restore",
       "rust-docker-import",
       "rust-desktop-connect",

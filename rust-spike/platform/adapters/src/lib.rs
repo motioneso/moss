@@ -1,7 +1,7 @@
 //! HTTP protocol adapters. Credentials have no Debug/Display/Serialize implementation.
 use async_trait::async_trait;
 use moss_platform_contracts::{Actor, Error};
-use moss_platform_routing::{CapabilityTransport, Model, Turn};
+use moss_platform_routing::{CapabilityTransport, Generated, Model, Turn, Usage};
 use reqwest::{
     header::{HeaderMap, HeaderValue, AUTHORIZATION},
     Client, Url,
@@ -144,7 +144,7 @@ fn request(
         Url::parse(&format!("{}/{path}", normalized)).map_err(|_| Error::InvalidDeclaration)?;
     Ok(Request { url, headers, body })
 }
-fn extract(protocol: Protocol, value: &Value) -> Result<String, Error> {
+pub fn extract(protocol: Protocol, value: &Value) -> Result<Generated, Error> {
     let text = match protocol {
         Protocol::OpenaiCompatible => value
             .pointer("/choices/0/message/content")
@@ -165,7 +165,22 @@ fn extract(protocol: Protocol, value: &Value) -> Result<String, Error> {
             .and_then(Value::as_str)
             .map(str::to_owned),
     };
-    text.filter(|s| !s.is_empty()).ok_or(Error::Transport)
+    let text = text.filter(|s| !s.is_empty()).ok_or(Error::Transport)?;
+    Ok(Generated { text, usage: usage_of(protocol, value) })
+}
+fn count(value: &Value, pointer: &str) -> Option<u32> {
+    value.pointer(pointer).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+}
+/// Counts as the provider reported them. A reply with neither side present has no usage.
+fn usage_of(protocol: Protocol, value: &Value) -> Option<Usage> {
+    let (input, output) = match protocol {
+        Protocol::OpenaiCompatible => ("/usage/prompt_tokens", "/usage/completion_tokens"),
+        Protocol::Anthropic => ("/usage/input_tokens", "/usage/output_tokens"),
+        Protocol::Google => ("/usageMetadata/promptTokenCount", "/usageMetadata/candidatesTokenCount"),
+        Protocol::Ollama => ("/prompt_eval_count", "/eval_count"),
+    };
+    let usage = Usage { input_tokens: count(value, input), output_tokens: count(value, output) };
+    (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage)
 }
 #[async_trait]
 impl<S: EndpointStore> CapabilityTransport for HttpAdapters<S> {
@@ -176,6 +191,15 @@ impl<S: EndpointStore> CapabilityTransport for HttpAdapters<S> {
         messages: &[Turn],
         max: u32,
     ) -> Result<String, Error> {
+        self.generate_counted(actor, model, messages, max).await.map(|g| g.text)
+    }
+    async fn generate_counted(
+        &self,
+        actor: Actor,
+        model: &Model,
+        messages: &[Turn],
+        max: u32,
+    ) -> Result<Generated, Error> {
         let endpoint = self.store.for_model(actor, model.provider_id).await?;
         let request = request(&endpoint, &model.provider_model_id, messages, max)?;
         let mut response = self
@@ -198,5 +222,49 @@ impl<S: EndpointStore> CapabilityTransport for HttpAdapters<S> {
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Transport)?;
         extract(endpoint.protocol, &value)
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    fn counts(p: Protocol, v: Value) -> (String, Option<(Option<u32>, Option<u32>)>) {
+        let g = extract(p, &v).unwrap();
+        (g.text, g.usage.map(|u| (u.input_tokens, u.output_tokens)))
+    }
+
+    #[test]
+    fn openai_reply_carries_counts() {
+        let v = json!({"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":11,"completion_tokens":4}});
+        assert_eq!(counts(Protocol::OpenaiCompatible, v), ("hi".into(), Some((Some(11), Some(4)))));
+        let v = json!({"choices":[{"message":{"content":"hi"}}]});
+        assert_eq!(counts(Protocol::OpenaiCompatible, v), ("hi".into(), None));
+    }
+    #[test]
+    fn anthropic_reply_carries_counts() {
+        let v = json!({"content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":7,"output_tokens":2}});
+        assert_eq!(counts(Protocol::Anthropic, v), ("hi".into(), Some((Some(7), Some(2)))));
+        let v = json!({"content":[{"type":"text","text":"hi"}]});
+        assert_eq!(counts(Protocol::Anthropic, v), ("hi".into(), None));
+    }
+    #[test]
+    fn google_reply_carries_counts() {
+        let v = json!({"candidates":[{"content":{"parts":[{"text":"hi"}]}}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":3}});
+        assert_eq!(counts(Protocol::Google, v), ("hi".into(), Some((Some(9), Some(3)))));
+        let v = json!({"candidates":[{"content":{"parts":[{"text":"hi"}]}}]});
+        assert_eq!(counts(Protocol::Google, v), ("hi".into(), None));
+    }
+    #[test]
+    fn ollama_reply_carries_counts() {
+        let v = json!({"message":{"content":"hi"},"prompt_eval_count":5,"eval_count":6});
+        assert_eq!(counts(Protocol::Ollama, v), ("hi".into(), Some((Some(5), Some(6)))));
+        let v = json!({"message":{"content":"hi"}});
+        assert_eq!(counts(Protocol::Ollama, v), ("hi".into(), None));
+    }
+    #[test]
+    fn one_side_only_keeps_the_other_none() {
+        let v = json!({"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":3}});
+        assert_eq!(counts(Protocol::OpenaiCompatible, v), ("hi".into(), Some((Some(3), None))));
     }
 }

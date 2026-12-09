@@ -10,6 +10,7 @@ mod module_catalog;
 mod module_controls;
 mod module_detail;
 mod module_install;
+mod module_keys;
 mod module_lifecycle;
 mod module_package_import;
 mod module_registries;

@@ -409,5 +409,8 @@
     "news": ">=0.1.0, <1.0.0",
     "sports": ">=0.1.0, <1.0.0",
     "weather": ">=0.1.0, <1.0.0"
+  },
+  "jobRetentions": {
+    "briefings-run": 60
   }
 }
