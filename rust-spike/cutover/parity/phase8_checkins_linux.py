@@ -143,7 +143,7 @@ def run_browser(vm, out, negative):
 
             def open_page():
                 page.goto(origin + '/settings/briefings')
-                frame = page.frame_locator('iframe').first
+                frame = page.frame_locator('iframe[src*="module=briefings"]')
                 frame.get_by_role('heading', name=re.compile('Moss check-ins')).wait_for(timeout=60000)
                 return frame
 
