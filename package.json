@@ -55,6 +55,7 @@
     "test:rust-module-host-database": "bash rust-spike/module-host/tools/gate.sh",
     "test:rust-proactive-feedback": "bash rust-spike/module-host/tools/proactive-feedback-gate.sh",
     "test:rust-proactive-settings": "bash rust-spike/module-host/tools/proactive-settings-gate.sh",
+    "test:rust-heartbeat-settings": "bash rust-spike/module-host/tools/heartbeat-settings-gate.sh",
     "test:rust-proactive-settings-server": "tsx rust-spike/module-host/tools/proactive-settings-server-gate.ts",
     "test:rust-approvals": "bash rust-spike/module-host/tools/approvals-gate.sh",
     "test:rust-weather-preferences": "bash rust-spike/module-host/tools/weather-preferences-gate.sh",
