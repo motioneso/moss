@@ -285,7 +285,7 @@ try {
         "SELECT id, state, payload FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue='chat.archive-day' ORDER BY run_at, id",
         [id[who]]
       )
-    ).rows as { id: string; state: string; payload: any }[];
+    ).rows as { id: string; state: string; payload: { params: Record<string, unknown> } }[];
   const waitFor = async (what: string, ok: () => boolean, ms = 90_000) => {
     const until = Date.now() + ms;
     while (!ok()) {
