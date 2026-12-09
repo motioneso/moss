@@ -25,6 +25,9 @@ use moss_shell_contract::{
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
+mod ai_settings;
+mod agent_catalog;
+mod agent_signin;
 mod backup_restore;
 mod backups;
 mod data_export;
@@ -79,6 +82,11 @@ mod proactive_scan;
 mod proactive_sources;
 mod settings_limit;
 mod runner_config;
+mod runner_credential;
+mod runner_relay;
+mod codex_shared;
+mod codex_login_io;
+mod codex_verify;
 mod runner_data;
 mod updates;
 
@@ -134,7 +142,9 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let module_page = index.clone();
     let registry_page = index.clone();
     let local_page = index.clone();
+    let ai_page = index.clone();
     Router::new()
+        .route("/settings/ai", get(move |uri: Uri| app_page(uri, ai_page.clone())))
         .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
         .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
         .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
@@ -151,17 +161,24 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 // made-up unread count belong to the stub only.
                 shell.sample_data = false;
                 shell.chat_unread = 0;
+                let mut settings_links = vec![moss_shell_contract::NavLink {
+                    path: "/settings/ai".into(),
+                    label: "AI".into(),
+                    icon: "settings".into(),
+                    unread: 0,
+                }];
                 if d.can_install_modules {
-                    shell.nav.push(moss_shell_contract::NavSection {
-                        label: Some("Settings".into()),
-                        links: vec![moss_shell_contract::NavLink {
-                            path: "/settings/modules".into(),
-                            label: "Modules".into(),
-                            icon: "package".into(),
-                            unread: 0,
-                        }],
+                    settings_links.push(moss_shell_contract::NavLink {
+                        path: "/settings/modules".into(),
+                        label: "Modules".into(),
+                        icon: "package".into(),
+                        unread: 0,
                     });
                 }
+                shell.nav.push(moss_shell_contract::NavSection {
+                    label: Some("Settings".into()),
+                    links: settings_links,
+                });
                 let is_owner = cx
                     .db()
                     .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])
@@ -250,7 +267,10 @@ fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     // The saved AI choice reaches the runner before each message, so a change
                     // takes effect without a restart.
                     if let Some(runner) = &d.runner {
-                        runner_config::sync(&d.platform.app, runner, &access).await;
+                        if !runner_config::sync(&d.platform.app, runner, &access).await {
+                            let message = runner_config::failure_message(&d.platform.app, runner, &access).await;
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":message}))).into_response();
+                        }
                     }
                     match data.send_message(&body) {
                         Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
@@ -783,6 +803,13 @@ fn main() {
             Some(_) => private.merge(modules::routes(modules.clone(), args.web.clone())),
             None => private,
         };
+        let ai_cipher = modules_path.as_deref()
+            .and_then(|p| modules::read_settings(p).ok())
+            .and_then(|settings| settings.ai_key)
+            .and_then(|key| safety_core::secret::SecretCipher::ai(&modules::ai_keyring_env(&key)).ok());
+        let private = private.merge(ai_settings::routes(ai_settings::Settings {
+            database: platform.app.clone(), cipher: ai_cipher.map(Arc::new), runner: data.runner.clone(),
+        }));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path

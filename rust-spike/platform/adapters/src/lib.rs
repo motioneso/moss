@@ -23,6 +23,7 @@ impl Secret {
 pub enum Protocol {
     OpenaiCompatible,
     Anthropic,
+    AnthropicSubscription,
     Google,
     Ollama,
 }
@@ -73,7 +74,7 @@ fn request(
         .trim_end_matches('/');
     let normalized = if normalized.is_empty() {
         match endpoint.protocol {
-            Protocol::Anthropic => "https://api.anthropic.com",
+            Protocol::Anthropic | Protocol::AnthropicSubscription => "https://api.anthropic.com",
             Protocol::OpenaiCompatible => "https://api.openai.com",
             Protocol::Google => "https://generativelanguage.googleapis.com",
             _ => return Err(Error::InvalidDeclaration),
@@ -106,8 +107,11 @@ fn request(
                 json!({"model":model,"messages":messages,"max_tokens":max}),
             )
         }
-        Protocol::Anthropic => {
-            set_secret("x-api-key", key.to_owned())?;
+        Protocol::Anthropic | Protocol::AnthropicSubscription => {
+            if matches!(endpoint.protocol, Protocol::AnthropicSubscription) {
+                set_secret(AUTHORIZATION.as_str(), format!("Bearer {key}"))?;
+                headers.insert("anthropic-beta", HeaderValue::from_static("oauth-2025-04-20"));
+            } else { set_secret("x-api-key", key.to_owned())?; }
             headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
             (
                 "v1/messages".to_owned(),
@@ -150,7 +154,7 @@ pub fn extract(protocol: Protocol, value: &Value) -> Result<Generated, Error> {
             .pointer("/choices/0/message/content")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        Protocol::Anthropic => value.get("content").and_then(Value::as_array).map(|a| {
+        Protocol::Anthropic | Protocol::AnthropicSubscription => value.get("content").and_then(Value::as_array).map(|a| {
             a.iter()
                 .filter(|v| v["type"] == "text")
                 .filter_map(|v| v["text"].as_str())
@@ -175,7 +179,7 @@ fn count(value: &Value, pointer: &str) -> Option<u32> {
 fn usage_of(protocol: Protocol, value: &Value) -> Option<Usage> {
     let (input, output) = match protocol {
         Protocol::OpenaiCompatible => ("/usage/prompt_tokens", "/usage/completion_tokens"),
-        Protocol::Anthropic => ("/usage/input_tokens", "/usage/output_tokens"),
+        Protocol::Anthropic | Protocol::AnthropicSubscription => ("/usage/input_tokens", "/usage/output_tokens"),
         Protocol::Google => ("/usageMetadata/promptTokenCount", "/usageMetadata/candidatesTokenCount"),
         Protocol::Ollama => ("/prompt_eval_count", "/eval_count"),
     };
@@ -221,8 +225,17 @@ impl<S: EndpointStore> CapabilityTransport for HttpAdapters<S> {
             bytes.extend_from_slice(&chunk);
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Transport)?;
-        extract(endpoint.protocol, &value)
+        guarded_reply(&endpoint, &value)
     }
+}
+
+fn guarded_reply(endpoint: &Endpoint, value: &Value) -> Result<Generated, Error> {
+    let generated = extract(endpoint.protocol, value)?;
+    let key = endpoint.credential.0.as_str();
+    if !key.is_empty() && generated.text.contains(key) {
+        return Err(Error::Transport);
+    }
+    Ok(generated)
 }
 
 #[cfg(test)]
@@ -234,6 +247,35 @@ mod usage_tests {
         (g.text, g.usage.map(|u| (u.input_tokens, u.output_tokens)))
     }
 
+    #[test]
+    fn a_provider_cannot_echo_its_credential_into_a_module_result() {
+        let endpoint = Endpoint {
+            protocol: Protocol::OpenaiCompatible,
+            base_url: "http://localhost".into(),
+            credential: Secret::from_cipher_plaintext("provider-echo-sentinel".into()),
+        };
+        assert!(
+            guarded_reply(&endpoint, &json!({"choices":[{"message":{"content":"provider-echo-sentinel"}}]})).is_err(),
+            "provider credential escaped into a module result"
+        );
+        assert_eq!(
+            guarded_reply(&endpoint, &json!({"choices":[{"message":{"content":"hello"}}]})).unwrap().text,
+            "hello"
+        );
+    }
+    #[test]
+    fn subscription_auth_uses_a_sensitive_bearer_header() {
+        let endpoint = Endpoint {
+            protocol: Protocol::AnthropicSubscription,
+            base_url: "http://localhost".into(),
+            credential: Secret::from_cipher_plaintext("subscription-sentinel".into()),
+        };
+        let request = request(&endpoint, "discovered-model", &[], 64).unwrap();
+        assert_eq!(request.headers[AUTHORIZATION], "Bearer subscription-sentinel");
+        assert!(request.headers[AUTHORIZATION].is_sensitive());
+        assert!(!request.headers.contains_key("x-api-key"));
+        assert!(!request.body.to_string().contains("subscription-sentinel"));
+    }
     #[test]
     fn openai_reply_carries_counts() {
         let v = json!({"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":11,"completion_tokens":4}});

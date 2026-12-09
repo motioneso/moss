@@ -104,7 +104,7 @@ impl ConfigurationStore for AiStore {
                 "SELECT id, provider_config_id, provider_model_id, capabilities, \
                         status::text, tier, \
                         to_char(released_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), allow_user_override \
                  FROM app.ai_configured_models",
                 &[],
             )
@@ -132,7 +132,7 @@ impl ConfigurationStore for AiStore {
                 default_sentinel: false,
                 shared_transcription_eligible: false,
                 voice_endpoint: !owner.assistant,
-                allow_user_override: false,
+                allow_user_override: m.get(8),
                 released_at: m.get(6),
                 created_at: m.get(7),
             });
@@ -140,10 +140,11 @@ impl ConfigurationStore for AiStore {
         let pins = db
             .query(
                 "SELECT key, value_json FROM app.preferences WHERE key = ANY($1)",
-                &[&vec![PIN_MODEL, PIN_PROVIDER]],
+                &[&vec![PIN_MODEL, PIN_PROVIDER, crate::ai_settings::MODEL_KEY]],
             )
             .await
             .map_err(|_| Error::Database)?;
+        let mut selected_model = None;
         for pin in &pins {
             let id = pin
                 .get::<_, Value>(1)
@@ -151,12 +152,20 @@ impl ConfigurationStore for AiStore {
                 .and_then(|s| s.parse::<Uuid>().ok());
             match pin.get::<_, String>(0).as_str() {
                 PIN_MODEL => config.pinned_model = id,
-                _ => config.pinned_provider = id,
+                PIN_PROVIDER => config.pinned_provider = id,
+                _ => selected_model = id,
             }
         }
+        config.override_enabled = crate::ai_settings::overrides_enabled(&cx).await.map_err(|_| Error::Database)?;
+        apply_chat_selection(&mut config, selected_model);
         cx.commit().await.map_err(|_| Error::Database)?;
         Ok(config)
     }
+}
+
+// The router's personal override path enforces the administrator switch and model flag.
+fn apply_chat_selection(config: &mut Configuration, model: Option<Uuid>) {
+    config.chat_override = model;
 }
 
 #[async_trait]
@@ -166,7 +175,7 @@ impl EndpointStore for AiStore {
         let row = cx
             .db()
             .query_opt(
-                "SELECT provider_kind::text, base_url, encrypted_credential \
+                "SELECT provider_kind::text, base_url, encrypted_credential, auth_method \
                  FROM app.ai_provider_configs WHERE id = $1 AND status = 'active'",
                 &[&provider],
             )
@@ -174,7 +183,10 @@ impl EndpointStore for AiStore {
             .map_err(|_| Error::Database)?
             .ok_or(Error::Unavailable)?;
         cx.commit().await.map_err(|_| Error::Database)?;
-        let protocol = protocol(&row.get::<_, String>(0)).ok_or(Error::Unavailable)?;
+        let protocol = match (row.get::<_, String>(0).as_str(), row.get::<_, String>(3).as_str()) {
+            ("anthropic", "cli") => Protocol::AnthropicSubscription,
+            (kind, _) => protocol(kind).ok_or(Error::Unavailable)?,
+        };
         let stored: Value = row.get(2);
         let fields = self.cipher.open(&stored).map_err(|_| Error::Unavailable)?;
         let key = fields.get("apiKey").ok_or(Error::Unavailable)?;
@@ -412,4 +424,98 @@ pub fn job_model<E: EmbeddingStore + 'static>(
         router: moss_platform_routing::Router { store, transport },
         embeddings,
     }))
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    fn model(id: Uuid, provider: Uuid, capabilities: Vec<Capability>) -> Model {
+        Model {
+            id,
+            provider_id: provider,
+            provider_model_id: id.to_string(),
+            capabilities,
+            tier: Tier::Interactive,
+            active: true,
+            provider_active: true,
+            assistant: true,
+            automatic_eligible: true,
+            default_sentinel: false,
+            shared_transcription_eligible: false,
+            voice_endpoint: false,
+            allow_user_override: false,
+            released_at: None,
+            created_at: "2026-12-09".into(),
+        }
+    }
+
+    #[test]
+    fn personal_chat_choice_respects_gates_and_falls_back_without_blocking_json() {
+        let chat = Uuid::new_v4();
+        let fallback = Uuid::new_v4();
+        let provider = Uuid::new_v4();
+        let mut config = Configuration {
+            models: vec![
+                model(chat, Uuid::new_v4(), vec![Capability::Chat]),
+                model(fallback, provider, vec![Capability::Chat, Capability::Json]),
+            ],
+            default_provider: Some(provider),
+            override_enabled: true,
+            ..Configuration::default()
+        };
+        config.models[0].allow_user_override = true;
+        apply_chat_selection(&mut config, Some(chat));
+        assert_eq!(moss_platform_routing::chat_model(&config).unwrap().id, chat);
+        assert_eq!(
+            moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
+                .model
+                .unwrap()
+                .id,
+            fallback
+        );
+        config.override_enabled = false;
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+        config.override_enabled = true;
+        config.models[0].allow_user_override = false;
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+        config.models[0].allow_user_override = true;
+        config.models[0].active = false;
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+        config.models[0].active = true;
+        config.pinned_model = Some(fallback);
+        assert_eq!(
+            moss_platform_routing::chat_model(&config).unwrap().id,
+            fallback
+        );
+    }
+}
+
+/// Check a discovered owned model through the same transport used by module jobs. The checks
+/// return only success/failure, never the provider reply or its credential.
+pub async fn probe(database:Database,cipher:Arc<SecretCipher>,access:&AccessContext,id:Uuid)->Result<()> {
+    use moss_platform_routing::{CapabilityTransport,Turn};
+    let cx=DataContext::open(&database,access).await.map_err(|_|anyhow::anyhow!("Model unavailable"))?;
+    anyhow::ensure!(cx.db().query_one("SELECT app.current_actor_is_admin()",&[]).await?.get::<_,bool>(0),"Administrator required");
+    anyhow::ensure!(cx.db().query_opt("SELECT id FROM app.ai_configured_models WHERE id=$1 AND owner_user_id=$2",&[&id,&access.actor_user_id()]).await?.is_some(),"Model unavailable");
+    cx.commit().await.map_err(|_|anyhow::anyhow!("Model unavailable"))?;
+    let store=AiStore{database,cipher};
+    let actor=Actor::from_authenticated_session(access.actor_user_id(),Uuid::new_v4());
+    let config=store.for_actor(actor).await?;
+    let model=config.models.iter().find(|m|m.id==id).ok_or_else(||anyhow::anyhow!("Model unavailable"))?;
+    let transport=HttpAdapters::new(store)?;
+    for prompt in ["Say OK in one short sentence.","Summarize in one sentence: A team agreed to meet next week."] {
+        let result=tokio::time::timeout(std::time::Duration::from_secs(25),transport.generate(actor,model,&[Turn{role:moss_platform_routing::TurnRole::User,content:prompt.into()}],64)).await??;
+        anyhow::ensure!(!result.trim().is_empty(),"Model unavailable");
+    }
+    Ok(())
 }

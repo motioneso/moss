@@ -1,14 +1,18 @@
 //! Writes the chat runner's per-account configuration from the person's saved AI choice.
 //!
-//! The choice is the account's own CLI-subscription provider and its first active model in the
+//! The choice is the account's saved model, or its first active CLI-subscription model in the
 //! AI tables, read as that account so row rules apply. The runner reads
 //! `<runner folder>/accounts.json` and picks up a rewrite on its next chat op.
 //!
-//! The file holds a program path, a model id and a sign-in folder per account. It holds no
-//! credential. An agent's sign-in lives in that account's own sign-in folder, which only the
-//! agent program writes, and an API key in the provider table never reaches the runner. The file
-//! and the folders are owner-only.
-use safety_core::{access::AccessContext, db::{DataContext, Database}};
+//! The file holds program/model metadata and a per-account home, with no credential. The server
+//! opens the selected provider row under the requesting account, then configures that runner
+//! account over its authenticated local socket. An owner receives its own credential; a shared
+//! provider gives the member only a scoped local relay bearer. The provider secret stays in the
+//! server for that path. Legacy parity: acp-launch-credential.ts and acp-host.ts.
+use safety_core::{
+    access::AccessContext,
+    db::{DataContext, Database},
+};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -33,31 +37,53 @@ pub struct Choice {
     pub kind: &'static str,
     pub program_name: &'static str,
     pub model: Option<String>,
+    pub provider: Option<uuid::Uuid>,
+    pub shared: bool,
 }
 
-/// The account's chat agent, or None when no signed-in-agent provider is saved. The account's own
-/// provider wins over an admin's, then the instance default, then the newest.
+/// The account's chat agent, including administrator-shared providers visible under RLS.
+/// A shared choice uses the server relay; it never grants the member its owner's credential.
 pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice> {
     let cx = DataContext::open(db, access).await.ok()?;
     let rows = cx
         .db()
         .query(
-            "SELECT p.acp_agent_id, \
+            "SELECT COALESCE(p.acp_agent_id, CASE WHEN p.provider_kind='openai-compatible' THEN 'opencode' END), \
                     (SELECT m.provider_model_id FROM app.ai_configured_models m \
-                      WHERE m.provider_config_id = p.id AND m.status = 'active' \
-                      ORDER BY m.created_at, m.id LIMIT 1) \
+                      WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
+                        AND (pin.model IS NULL OR m.id::text = pin.model) \
+                      ORDER BY m.created_at, m.id LIMIT 1), p.id, p.owner_user_id <> app.current_actor_user_id() \
              FROM app.ai_provider_configs p \
-             WHERE p.auth_method = 'cli' AND p.status = 'active' AND p.purpose = 'assistant' \
-               AND p.acp_agent_id IS NOT NULL \
-             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, \
-                      p.is_instance_default DESC, p.updated_at DESC, p.id",
-            &[],
+             CROSS JOIN (SELECT COALESCE( \
+                  (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
+                  CASE WHEN (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id') IS NULL \
+                    AND EXISTS (SELECT 1 FROM app.instance_settings WHERE key=$2 AND value->'value'='true'::jsonb) \
+                    THEN (SELECT selected.id::text FROM app.ai_configured_models selected \
+                      JOIN app.ai_provider_configs source ON source.id=selected.provider_config_id \
+                      WHERE selected.id::text=(SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id=app.current_actor_user_id() AND key=$1) \
+                        AND selected.status='active' AND source.status='active' AND source.purpose='assistant' \
+                        AND selected.allow_user_override AND 'chat'=ANY(selected.capabilities)) END) AS model) pin \
+             WHERE (p.auth_method = 'cli' OR p.provider_kind='openai-compatible') AND p.status = 'active' AND p.purpose = 'assistant' \
+               AND p.id::text = COALESCE((SELECT value_json #>> '{}' FROM app.preferences \
+                   WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_provider_id'), p.id::text) \
+               AND (pin.model IS NULL OR EXISTS (SELECT 1 FROM app.ai_configured_models m \
+                    WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
+                      AND m.id::text = pin.model AND 'chat' = ANY(m.capabilities))) \
+             ORDER BY (p.owner_user_id = app.current_actor_user_id()) DESC, p.is_instance_default DESC, (p.auth_method='cli') DESC, p.updated_at DESC, p.id",
+            &[&crate::ai_settings::MODEL_KEY, &crate::ai_settings::OVERRIDE_KEY],
         )
         .await
         .ok()?;
     rows.iter().find_map(|row| {
-        let (kind, program_name) = agent(&row.get::<_, String>(0))?;
-        Some(Choice { kind, program_name, model: row.get(1) })
+        let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
+        let model = row.get::<_, Option<String>>(1)?;
+        Some(Choice {
+            kind,
+            program_name,
+            model: Some(model),
+            provider: Some(row.get(2)),
+            shared: row.get(3),
+        })
     })
 }
 
@@ -67,7 +93,11 @@ pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<Pa
     let mut places = vec![runner.join("programs")];
     places.extend(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
     if let Some(home) = home {
-        places.extend([home.join(".local/bin"), home.join(".npm-global/bin"), home.join(".opencode/bin")]);
+        places.extend([
+            home.join(".local/bin"),
+            home.join(".npm-global/bin"),
+            home.join(".opencode/bin"),
+        ]);
     }
     places
         .into_iter()
@@ -76,7 +106,11 @@ pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<Pa
 }
 
 /// Sets or removes one account's entry. Returns true when the file changed.
-pub fn apply(runner: &Path, account: &str, choice: Option<(&Choice, &Path)>) -> std::io::Result<bool> {
+pub fn apply(
+    runner: &Path,
+    account: &str,
+    choice: Option<(&Choice, &Path)>,
+) -> std::io::Result<bool> {
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let path = runner.join(FILE);
     let mut accounts: Map<String, Value> = std::fs::read_to_string(&path)
@@ -114,10 +148,30 @@ pub fn apply(runner: &Path, account: &str, choice: Option<(&Choice, &Path)>) -> 
 
 /// Brings one account's runner entry in line with its saved choice. Nothing is written when
 /// there is no runner folder or the choice has not changed.
-pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) {
+pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool {
     let account = access.actor_user_id().to_string();
     let choice = read_choice(db, access).await;
     let home = std::env::var_os("HOME").map(PathBuf::from);
+    if choice.as_ref().is_some_and(|c| {
+        c.kind == "opencode" && find_program(runner, c.program_name, home.as_deref()).is_none()
+    }) {
+        let can_install = match DataContext::open(db, access).await {
+            Ok(cx) => cx
+                .db()
+                .query_one("SELECT app.current_actor_is_admin()", &[])
+                .await
+                .is_ok_and(|row| row.get::<_, bool>(0)),
+            Err(_) => false,
+        };
+        if !can_install
+            || crate::agent_catalog::install_compatible(runner)
+                .await
+                .is_err()
+        {
+            let _ = apply(runner, &account, None);
+            return false;
+        }
+    }
     let found = choice
         .as_ref()
         .and_then(|c| find_program(runner, c.program_name, home.as_deref()).map(|p| (c, p)));
@@ -127,11 +181,44 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) {
     };
     if result.is_err() {
         eprintln!("moss-server: could not write the chat runner's configuration");
+        return false;
     }
+    if let Some(choice) = choice.as_ref() {
+        if crate::runner_credential::sync(db, runner, access, choice)
+            .await
+            .is_err()
+        {
+            eprintln!("moss-server: could not configure the agent credential");
+            let _ = apply(runner, &account, None);
+            return false;
+        }
+    }
+    true
+}
+
+pub async fn failure_message(db: &Database, root: &Path, access: &AccessContext) -> &'static str {
+    if let Some(choice) = read_choice(db, access).await {
+        if choice.kind == "codex" {
+            return "Codex sign-in cannot be connected or replaced in this version. Choose another connected model in AI settings, or ask an administrator.";
+        }
+        if let (Some(provider), Ok(cx)) = (choice.provider, DataContext::open(db, access).await) {
+            let imported = cx.db().query_opt("SELECT encrypted_credential,auth_method FROM app.ai_provider_configs WHERE id=$1", &[&provider]).await.ok().flatten().is_some_and(|row| {
+                crate::runner_credential::needs_sign_in(&row.get::<_,String>(1), &row.get(0), crate::runner_credential::cipher(root).ok().as_ref())
+            });
+            if imported {
+                return if choice.shared {
+                    "Ask an administrator to reconnect this chat agent in AI settings, then try again."
+                } else {
+                    "Sign in to this chat agent again in AI settings, then try again."
+                };
+            }
+        }
+    }
+    "The agent could not be connected. Check AI settings and try again."
 }
 
 /// Creates `<runner>/accounts/<id>/home` and makes it and the two folders above it owner-only.
-fn make_private_dir(home: &Path) -> std::io::Result<()> {
+pub(crate) fn make_private_dir(home: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     #[cfg(unix)]
     {
@@ -172,7 +259,13 @@ mod tests {
     }
 
     fn choice(model: &str) -> Choice {
-        Choice { kind: "claude", program_name: "claude", model: Some(model.into()) }
+        Choice {
+            kind: "claude",
+            program_name: "claude",
+            model: Some(model.into()),
+            provider: None,
+            shared: false,
+        }
     }
 
     #[test]
@@ -188,15 +281,26 @@ mod tests {
         let dir = scratch();
         let program = dir.join("claude");
         assert!(apply(&dir, "alice", Some((&choice("m1"), &program))).unwrap());
-        assert!(!apply(&dir, "alice", Some((&choice("m1"), &program))).unwrap(), "same choice writes nothing");
+        assert!(
+            !apply(&dir, "alice", Some((&choice("m1"), &program))).unwrap(),
+            "same choice writes nothing"
+        );
         assert!(apply(&dir, "bob", Some((&choice("m2"), &program))).unwrap());
         assert!(apply(&dir, "alice", Some((&choice("m3"), &program))).unwrap());
-        let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        let file: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
         assert_eq!(file["accounts"]["alice"]["model"], "m3");
-        assert_eq!(file["accounts"]["bob"]["model"], "m2", "one account's save keeps the other's entry");
-        assert_ne!(file["accounts"]["alice"]["sign_in_home"], file["accounts"]["bob"]["sign_in_home"]);
+        assert_eq!(
+            file["accounts"]["bob"]["model"], "m2",
+            "one account's save keeps the other's entry"
+        );
+        assert_ne!(
+            file["accounts"]["alice"]["sign_in_home"],
+            file["accounts"]["bob"]["sign_in_home"]
+        );
         assert!(apply(&dir, "alice", None).unwrap());
-        let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        let file: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
         assert!(file["accounts"].get("alice").is_none() && file["accounts"].get("bob").is_some());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -219,10 +323,19 @@ mod tests {
     fn an_entry_holds_only_the_five_known_fields() {
         let dir = scratch();
         apply(&dir, "alice", Some((&choice("m"), &dir.join("claude")))).unwrap();
-        let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
-        let mut keys: Vec<_> = file["accounts"]["alice"].as_object().unwrap().keys().cloned().collect();
+        let file: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        let mut keys: Vec<_> = file["accounts"]["alice"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         keys.sort();
-        assert_eq!(keys, ["kind", "model", "person_home", "program", "sign_in_home"]);
+        assert_eq!(
+            keys,
+            ["kind", "model", "person_home", "program", "sign_in_home"]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -231,7 +344,10 @@ mod tests {
         let dir = scratch();
         std::fs::create_dir_all(dir.join("programs")).unwrap();
         std::fs::write(dir.join("programs/zzz-agent"), b"x").unwrap();
-        assert_eq!(find_program(&dir, "zzz-agent", None), Some(dir.join("programs/zzz-agent")));
+        assert_eq!(
+            find_program(&dir, "zzz-agent", None),
+            Some(dir.join("programs/zzz-agent"))
+        );
         assert_eq!(find_program(&dir, "no-such-agent-here", None), None);
         std::fs::remove_dir_all(dir).unwrap();
     }

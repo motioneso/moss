@@ -80,6 +80,7 @@ fn main() {
             "producer_url": value["app_url"],
             "worker_url": value["worker_url"],
             "connector_key": value["connector_key"],
+            "ai_key": value["ai_key"],
             "notes_base": folder.join("notes")
         }))
         .unwrap(),

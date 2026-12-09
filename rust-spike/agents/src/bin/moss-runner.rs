@@ -70,6 +70,10 @@ struct AgentConfig {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Op {
+    Configure {
+        account: String,
+        credential: Option<moss_agents::credential::Credential>,
+    },
     Hello {
         secret: String,
     },
@@ -325,6 +329,10 @@ async fn serve(
             }
         }
         match op {
+            Ok(Op::Configure { account, credential }) => {
+                let ok = runner.configure(&account, credential).await.is_ok();
+                let _ = out_tx.send(json!({"event":"configured", "ok":ok}));
+            }
             Ok(Op::Chat { ref account, .. }) if accounts.get(account).is_none() => {
                 let _ = out_tx.send(json!({"event": "error", "message": "This runner has no agent for that account."}));
             }
@@ -396,13 +404,10 @@ async fn serve(
                         Ok(t) => {
                             json!({"event": "done", "text": t.text, "tools_used": t.tools_used, "usage": t.usage.map(|u| json!({"inputTokens": u.input_tokens, "outputTokens": u.output_tokens})), "model": t.model})
                         }
-                        // The detail can hold agent output, so it stays in the runner's log.
-                        Err(e) => {
-                            eprintln!(
-                                "moss-runner: {account}: {}",
-                                moss_agents::redact::redact_line(&e.to_string())
-                            );
-                            json!({"event": "error", "message": "The agent stopped with an error. Details are in the Moss log."})
+                        // Agent output can contain credentials; keep both log and response generic.
+                        Err(_) => {
+                            eprintln!("moss-runner: agent turn failed for {account}");
+                            json!({"event": "error", "message": "The agent stopped with an error. Check AI settings and try again."})
                         }
                     };
                     bridge.close();

@@ -46,7 +46,7 @@ pub struct ToolServer {
 }
 
 /// Everything needed to start one agent process for one account.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LaunchSpec {
     pub kind: AgentKind,
     pub program: PathBuf,
@@ -129,4 +129,10 @@ pub enum AgentError {
     Timeout(String),
     #[error("agent is not signed in: {0}")]
     NotSignedIn(String),
+}
+
+impl std::fmt::Debug for LaunchSpec {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+        f.debug_struct("LaunchSpec").field("kind",&self.kind).field("program",&self.program).field("cwd",&self.cwd).field("model",&self.model).finish_non_exhaustive()
+    }
 }

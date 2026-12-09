@@ -13,6 +13,7 @@ Run as `standin_agent.py acp`, the way the runner starts an agent.
 import json
 import os
 import subprocess
+import secrets
 import sys
 import urllib.request
 
@@ -56,7 +57,11 @@ class Gateway:
 
 
 def fixture(path, body):
-    cfg = json.load(open(os.path.join(os.environ['HOME'], 'standin.json')))
+    if os.environ.get('MOSS_AI_KEY'):
+        config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
+        cfg = {'url': config['provider']['moss']['options']['baseURL'].removesuffix('/v1'), 'key': os.environ['MOSS_AI_KEY']}
+    else:
+        cfg = json.load(open(os.path.join(os.environ['HOME'], 'standin.json')))
     req = urllib.request.Request(cfg['url'].rstrip('/') + path, json.dumps(body).encode(),
                                  {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.get('key', '')})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -73,7 +78,7 @@ def turn(session, text, update):
     messages = [{'role': 'user', 'content': lines[-1] if lines else text}]
     for step in range(3):
         # Tools are offered on the first request only. After a tool result the fixture answers in words.
-        out = fixture('/v1/chat/completions', {'model': session['model'], 'messages': messages,
+        out = fixture('/v1/chat/completions', {'model': session['model'].removeprefix('moss/'), 'messages': messages,
                                               **({'tools': offered} if offered and step == 0 else {})})
         msg = out['choices'][0]['message']
         calls = msg.get('tool_calls') or []
@@ -93,6 +98,13 @@ def turn(session, text, update):
 
 
 def main():
+    if sys.argv[1:] == ['setup-token']:
+        # Rehearsal-only login adapter. It writes no credential file and prints no transcript.
+        print('https://login.proof.test/oauth/authorize', flush=True)
+        if not sys.stdin.readline().strip():
+            raise SystemExit(1)
+        print('sk-ant-oat-' + secrets.token_hex(24), flush=True)
+        return
     sessions = {}
     for line in sys.stdin:
         msg = json.loads(line)

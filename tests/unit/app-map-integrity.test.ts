@@ -139,6 +139,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-modules-installed",
       "rust-modules-browse",
       "rust-module-detail",
+      "rust-ai-settings",
       "rust-sign-in",
       "rust-today",
       "rust-data-export",
@@ -151,6 +152,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-desktop-updates"
     ]);
     expect(rustMap.settings.map((entry) => entry.id)).toEqual([
+      "rust-ai-model-choice",
       "rust-module-account-switch",
       "rust-module-server-controls",
       "rust-module-settings-cog",
