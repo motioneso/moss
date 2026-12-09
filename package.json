@@ -28,7 +28,7 @@
     "test:rust-phase8-rollback": "python3 rust-spike/backup/tools/phase8_rollback_before_writes.py",
     "test:rust-phase8-rollback-after-writes": "python3 rust-spike/backup/tools/phase8_rollback_after_writes.py",
     "test:rust-phase8-rollback-reconcile": "python3 rust-spike/backup/tools/phase8_rollback_reconcile.py",
-    "test:rust-phase8-parity": "python3 -I rust-spike/cutover/parity/test_parity.py",
+    "test:rust-phase8-parity": "python3 -I rust-spike/cutover/parity/test_parity.py && python3 -I rust-spike/cutover/parity/test_guest_mac.py",
     "test:rust-phase8-fixtures": "python3 -I rust-spike/cutover/fixtures/test_fixtures.py",
     "test:rust-phase8-rehearsal-copy-unit": "python3 -I rust-spike/cutover/rehearsal/test_inventory.py",
     "test:rust-phase8-job-dispositions": "python3 -I rust-spike/cutover/parity/phase8_job_dispositions.py",
