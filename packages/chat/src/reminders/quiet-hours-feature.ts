@@ -3,7 +3,7 @@ import type { ModuleFeatureManifest } from "@moss/module-sdk";
 export const quietHoursAllowanceFeature: ModuleFeatureManifest = {
   id: "chat.reminder_quiet_hours_allowance",
   description:
-    "Allow one reminder during quiet hours in Main; partial names need typed yes, duplicate names need an ID. Alerts & quiet hours lists live choices and opens chat to change them. Mutes and device controls still win.",
+    "Allow one reminder during quiet hours in Main; partial names need typed yes, duplicate names need an ID. Briefings settings lists live choices and opens chat to change them. Mutes and device controls still win.",
   featureFlagId: "chat.module",
   errors: [
     {
@@ -23,8 +23,8 @@ export const quietHoursAllowanceFeature: ModuleFeatureManifest = {
     {
       id: "chat.change_quiet_hours_allowance",
       description:
-        "In Alerts & quiet hours, choose Change in chat, then name one reminder to allow or stop allowing. Retry a failed list with Try again.",
-      path: "/settings?section=alerts"
+        "In Briefings settings, choose Change in chat, then name one reminder to allow or stop allowing. Retry a failed list with Try again.",
+      path: "/settings/briefings"
     }
   ]
 };

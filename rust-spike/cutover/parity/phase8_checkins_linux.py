@@ -5,19 +5,22 @@
       [--negative off-not-saved|source-not-saved|mute-not-removed] [--skip-setup]
 
 The host drives a browser against the guest's server through an ssh tunnel on the same port, so the page origin
-matches. The guest answers the questions the page cannot (a sweep run, a planted muted topic).
+matches. The guest answers the questions the page cannot (a sweep run, a planted check-in item).
 
 Rows
   settings-saved   Moss check-ins is on, Every hour and Memory off are changed, Save is pressed, the page reloads,
                    and the page shows the same choices again. The stored row agrees.
-  mute-roundtrip   a muted topic is planted, the page lists it, Unmute removes it, and after a reload it is still gone.
+  mute-roundtrip   the person mutes a published check-in item through the app's mute route, the page lists it, Unmute
+                   removes it, and after a reload it is still gone.
   off-stops-beats  while check-ins are on the sweep queues one beat for the owner. After the page switches them off and
                    Save is pressed, a new sweep queues none.
 Controls (each must fail exactly the row it names)
   source-not-saved  Save is never pressed after the changes, so settings-saved fails.
   mute-not-removed  Unmute is never pressed, so mute-roundtrip fails.
   off-not-saved     Save is never pressed after switching off, so off-stops-beats fails.
-The muted topic is planted by the database admin, because a fresh VM has no check-in item to mute from. Exit 0 pass,
+The page is reached through Settings > Modules > Briefings and its cog. The check-in item (one chat message, its
+finding and its occurrence) is planted by the database admin, because a fresh VM has no AI model to run a real check-in;
+the mute itself goes through the app. Exit 0 pass,
 1 fail, 3 incomplete.
 """
 import argparse
@@ -133,7 +136,7 @@ def run_browser(vm, out, negative):
         time.sleep(2)
         with sync_playwright() as p:
             browser = p.chromium.launch(proxy={'server': f'http://127.0.0.1:{proxy.server_address[1]}', 'bypass': '<-loopback>'})
-            ctx = browser.new_context(ignore_https_errors=True, viewport={'width': 1200, 'height': 1000})
+            ctx = browser.new_context(ignore_https_errors=True, viewport={'width': 1200, 'height': 1900})
             page = ctx.new_page()
             page.goto(origin + '/')
             status = page.evaluate("""async (body) => (await fetch('/api/auth/sign-in/email', {method: 'POST',
@@ -144,7 +147,10 @@ def run_browser(vm, out, negative):
             sql(f"DELETE FROM app.heartbeat_settings WHERE owner_user_id = {OWNER} RETURNING 1")
 
             def open_page():
-                page.goto(origin + '/settings/briefings')
+                # A person reaches the page through Settings > Modules > Briefings and its cog.
+                page.goto(origin + '/settings/modules?view=browse')
+                page.get_by_role('link', name=re.compile('Briefings')).first.click()
+                page.get_by_role('button', name='Briefings settings').click()
                 frame = page.frame_locator('iframe.module-screen[src*="module=briefings"]').frame_locator('iframe#frame')
                 frame.get_by_role('heading', name=re.compile('Moss check-ins')).wait_for(timeout=60000)
                 return frame
@@ -177,7 +183,19 @@ def run_browser(vm, out, negative):
             page.screenshot(path=str(out / 'checkins-saved.png'))
 
             # mute-roundtrip
-            sql(f"INSERT INTO app.heartbeat_mutes(id, owner_user_id, scope, topic, label) SELECT gen_random_uuid(), {OWNER}, 'topic', 'dentist', 'Dentist reminders' RETURNING 1")
+            # A published check-in item is planted as the sweep would leave it; the mute itself is
+            # made by the signed-in person through the app's own mute route, as the chat card does.
+            import uuid
+            tid, oid, fid, mid = (str(uuid.uuid4()) for _ in range(4))
+            sql(f"WITH t AS (INSERT INTO app.chat_threads(id, owner_user_id, title) VALUES ('{tid}', {OWNER}, 'Check-in') RETURNING 1), "
+                f"o AS (INSERT INTO app.heartbeat_occurrences(id, owner_user_id, settings_revision, started_at, finished_at, outcome, item_count) VALUES ('{oid}', {OWNER}, 1, now(), now(), 'message', 1) RETURNING 1), "
+                f"f AS (INSERT INTO app.heartbeat_findings(id, owner_user_id, source, entity_key, episode_key, state, occurrence_id, updated_at) VALUES ('{fid}', {OWNER}, 'tasks', 'dentist', 'e1', 'published', '{oid}', now()) RETURNING 1) "
+                f"INSERT INTO app.chat_messages(id, thread_id, owner_user_id, role, status, body, model_metadata) SELECT '{mid}', '{tid}', {OWNER}, 'assistant', 'stored', 'Dentist reminders', "
+                f"jsonb_build_object('origin', jsonb_build_object('kind', 'heartbeat', 'version', 1, 'occurrenceId', '{oid}', 'intro', 'Hi', "
+                f"'items', jsonb_build_array(jsonb_build_object('source', 'tasks', 'note', 'n', 'at', NULL, 'findingId', '{fid}', 'title', 'Dentist reminders')))) "
+                f"FROM t, o, f RETURNING 1")
+            made = page.evaluate("""async (id) => (await fetch('/api/me/heartbeat/mutes', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({findingId: id})})).status""", fid)
+            assert made == 200, f'mute route returned HTTP {made}'
             f = open_page()
             listed = f.get_by_text('Dentist reminders').count() == 1
             if negative != 'mute-not-removed':
@@ -206,7 +224,7 @@ def run_browser(vm, out, negative):
             rows['off-stops-beats'] = core.PASS if ok else core.FAIL
             notes['off-stops-beats'] = f'sweep queued {on.get("queued")} while on and {off.get("queued")} after switching off; wanted 1 and 0; page shows off: {shows_off}'
             # Phone width.
-            page.set_viewport_size({'width': 390, 'height': 900})
+            page.set_viewport_size({'width': 390, 'height': 2100})
             open_page()
             page.screenshot(path=str(out / 'checkins-phone.png'), full_page=True)
             browser.close()

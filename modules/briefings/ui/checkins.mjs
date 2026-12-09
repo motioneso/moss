@@ -8,7 +8,9 @@ const esc = (s) =>
 const SOURCE_ROWS = [
   ["calendar", "Calendar"],
   ["tasks", "Tasks"],
-  ["memory", "Memory"]
+  ["memory", "Memory"],
+  ["sports", "Sports"],
+  ["news", "News"]
 ];
 const ALERT_SOURCES = [
   ["tasks", "Tasks"],

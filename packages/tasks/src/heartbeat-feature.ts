@@ -9,7 +9,7 @@ export const TASKS_HEARTBEAT_FEATURE: ModuleFeatureManifest = {
       code: "tasks_heartbeat_source_unavailable",
       class: "transient",
       description:
-        "Tasks could not be read for a check-in. Settings > Alerts shows Tasks as unavailable and the next check tries again."
+        "Tasks could not be read for a check-in. Briefings settings shows Tasks as unavailable and the next check tries again."
     }
   ]
 };

@@ -575,7 +575,7 @@ export const calendarModuleManifest = {
           code: "calendar_heartbeat_source_unavailable",
           class: "transient",
           description:
-            "Calendar could not be read for a check-in. Settings > Alerts shows Calendar as unavailable and the next check tries again."
+            "Calendar could not be read for a check-in. Briefings settings shows Calendar as unavailable and the next check tries again."
         }
       ]
     },

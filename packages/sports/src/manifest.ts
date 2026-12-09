@@ -157,7 +157,7 @@ export const sportsModuleManifest = {
           code: "sports_heartbeat_source_unavailable",
           class: "transient",
           description:
-            "Sports could not be read for a check-in. Settings > Alerts shows Sports as unavailable and the next check tries again."
+            "Sports could not be read for a check-in. Briefings settings shows Sports as unavailable and the next check tries again."
         }
       ]
     },

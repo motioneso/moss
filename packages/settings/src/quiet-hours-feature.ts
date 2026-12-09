@@ -3,7 +3,7 @@ import type { ModuleFeatureManifest } from "@moss/module-sdk";
 export const quietHoursFeature: ModuleFeatureManifest = {
   id: "settings.quietHours",
   description:
-    "Quiet hours for notifications, focus and alert cards; save in Settings > Alerts & quiet hours or chat. Same-chat Undo restores once unless a newer save intervenes. Unset: off, 22:00-07:00. Older differing alert hours hold until picked.",
+    "Quiet hours for notifications, focus and alert cards; save in Briefings settings or chat. Same-chat Undo restores once unless a newer save intervenes. Unset: off, 22:00-07:00. Older differing alert hours hold until picked.",
   errors: [
     {
       code: "invalid_schedule",
@@ -41,18 +41,18 @@ export const quietHoursFeature: ModuleFeatureManifest = {
       id: "settings.correct_quiet_hours",
       description:
         "Choose different start and end times in HH:MM and a known time zone, then save again.",
-      path: "/settings?section=alerts"
+      path: "/settings/briefings"
     },
     {
       id: "settings.reload_quiet_hours",
-      description: "Alerts & quiet hours now shows the latest schedule. Make the change again.",
-      path: "/settings?section=alerts"
+      description: "Briefings settings now shows the latest schedule. Make the change again.",
+      path: "/settings/briefings"
     },
     {
       id: "settings.choose_quiet_hours",
       description:
-        "Alerts & quiet hours shows the differing saved schedules. Choose one again, or use Try again.",
-      path: "/settings?section=alerts"
+        "Briefings settings shows the differing saved schedules. Choose one again, or use Try again.",
+      path: "/settings/briefings"
     },
     {
       id: "settings.retry_quiet_hours_chat",
