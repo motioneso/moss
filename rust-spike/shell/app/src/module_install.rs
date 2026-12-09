@@ -258,6 +258,10 @@ pub(crate) async fn prepare_host_schema(migrations_url: &str) -> Result<tokio_po
     if !cancelled_ready {
         db.batch_execute(moss_module_host::jobs::QUEUE_CANCELLED_MIGRATION).await?;
     }
+    let expiry_ready: bool = db.query_one("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='moss_queue' AND table_name='jobs' AND column_name='expires_at')", &[]).await?.get(0);
+    if !expiry_ready {
+        db.batch_execute(moss_module_host::jobs::QUEUE_EXPIRY_MIGRATION).await?;
+    }
     let local_upgrade: bool = db.query_one(
         "SELECT has_column_privilege('jarvis_app_runtime','moss_modules.local_packages','digest','UPDATE')", &[]
     ).await?.get(0);

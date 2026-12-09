@@ -21,6 +21,8 @@ pub const QUEUE_MIGRATION: &str = moss_platform_jobs::MIGRATION;
 pub const QUEUE_RETENTION_MIGRATION: &str = moss_platform_jobs::RETENTION_MIGRATION;
 /// Adds the cancelled job state to a queue table made before it existed. Safe to repeat.
 pub const QUEUE_CANCELLED_MIGRATION: &str = moss_platform_jobs::CANCELLED_MIGRATION;
+/// Adds expiry of never-started rows to a queue table made before it existed. Safe to repeat.
+pub const QUEUE_EXPIRY_MIGRATION: &str = moss_platform_jobs::EXPIRY_MIGRATION;
 pub fn module_key(id: &str) -> String {
     format!("m-{}", &crate::trust::digest(id.as_bytes())[..32])
 }
@@ -256,6 +258,8 @@ impl Installer {
         runtime.block_on(queue.tick())?;
         // Finished rows past their retention go first; a failed sweep never blocks the job.
         let _ = runtime.block_on(queue.sweep_finished());
+        // Paused modules' rows are hidden from the worker role, so the host clears them itself.
+        let _ = self.lifecycle.sweep_paused_jobs();
         let Some(job) = runtime.block_on(queue.claim())? else {
             return Ok(false);
         };

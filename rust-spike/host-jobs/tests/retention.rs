@@ -220,3 +220,45 @@ async fn calendar_day_plan_apply_rows_are_deleted_after_their_600_seconds() {
 fn manifest_module_key(manifest: &moss_module_host::manifest::Manifest) -> String {
     moss_module_host::jobs::module_key(&manifest.id)
 }
+
+/// A row that never started is deleted 14 days after its first run time, whatever its state
+/// of retrying, and never while it is running.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn queued_rows_that_never_start_are_deleted_after_14_days() {
+    let root = root().await;
+    let owner = Uuid::new_v4();
+    let name = format!("retention.expiry-{}", &owner.to_string()[..8]);
+    let other = format!("retention.expiry-other-{}", &owner.to_string()[..8]);
+    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 60)]).await.unwrap();
+
+    // Inserts a row whose first run time was `days` days ago, in the given state.
+    async fn aged(root: &Client, owner: Uuid, queue: &str, state: &str, days: f64) -> Uuid {
+        let id = row(root, owner, queue, state, 0, None).await;
+        root.execute("UPDATE moss_queue.jobs SET run_at=now()-make_interval(secs=>$2::double precision) WHERE id=$1", &[&id, &(days * 86400.0)]).await.unwrap();
+        // The trigger fixed the expiry at insert, so move it with the run time.
+        root.execute("UPDATE moss_queue.jobs SET expires_at=run_at+interval '14 days' WHERE id=$1", &[&id]).await.unwrap();
+        id
+    }
+    let waiting_old = aged(&root, owner, &name, "pending", 14.1).await;
+    let waiting_fresh = aged(&root, owner, &name, "pending", 13.9).await;
+    let running_old = aged(&root, owner, &name, "running", 30.0).await;
+    let other_old = aged(&root, owner, &other, "pending", 30.0).await;
+
+    // A row inserted without an expiry gets one from its first run time.
+    let plain = row(&root, owner, &name, "pending", 0, None).await;
+    let stamped: bool = root
+        .query_one("SELECT expires_at = run_at + interval '14 days' FROM moss_queue.jobs WHERE id=$1", &[&plain])
+        .await
+        .unwrap()
+        .get(0);
+    assert!(stamped, "the insert trigger sets the 14 day expiry");
+
+    assert_eq!(worker.purge_finished(500).await.unwrap(), 1);
+    assert!(exists(&root, plain).await, "a row one day old stays");
+    assert!(!exists(&root, waiting_old).await, "a row waiting past 14 days goes");
+    assert!(exists(&root, waiting_fresh).await, "a row waiting under 14 days stays");
+    assert!(exists(&root, running_old).await, "a running row never expires");
+    assert!(exists(&root, other_old).await, "a queue this handle does not declare is untouched");
+    root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id=$1", &[&owner]).await.unwrap();
+}
