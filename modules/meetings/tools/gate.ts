@@ -8,6 +8,9 @@ const suites = [
   "transcripts",
   "exports",
   "reading",
+  "chat_store",
+  "chat_saved",
+  "chat_voice",
   "ring",
   "capture",
   "devices"
