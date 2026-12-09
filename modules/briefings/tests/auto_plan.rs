@@ -126,8 +126,8 @@ fn a_refused_plan_request_fails_the_job_so_the_run_rolls_back() {
 }
 
 #[test]
-fn calendar_is_asked_only_after_the_run_is_stored() {
-    // Calendar rejects a plan request for a run it cannot find, and the Fake enforces the same.
+fn the_plan_record_is_stored_with_the_run_and_the_run_is_never_updated() {
+    // The real database role cannot update a run, so the record must go in with the insert.
     let (fake, id) = setup();
     fake.answer(A, "calendar", "reserveAutoPlan", Some(reservation()));
     let out = fire(&fake, &id);
