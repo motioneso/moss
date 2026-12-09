@@ -17,9 +17,26 @@ pub fn TodayPage() -> impl IntoView {
     };
     load();
 
-    let evening = move || matches!(data.get(), Some(Ok(ref d)) if d.evening);
-    let wellness = move || matches!(data.get(), Some(Ok(ref d)) if d.wellness);
-    let quiet = move || matches!(data.get(), Some(Ok(ref d)) if d.quiet_line);
+    // Every 30 seconds the hero reads again without blanking. A failed read keeps what is
+    // on screen. This also moves the hero into and out of the evening wind-down.
+    let refresh = move || {
+        spawn_local(async move {
+            if let Ok(fresh) = today_data::load().await {
+                data.set(Some(Ok(fresh)));
+            }
+        });
+    };
+    if let Ok(handle) = leptos::leptos_dom::helpers::set_interval_with_handle(
+        refresh,
+        std::time::Duration::from_secs(30),
+    ) {
+        on_cleanup(move || handle.clear());
+    }
+
+    // Memos keep the module slots mounted across refreshes, so an open dialog survives.
+    let evening = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.evening));
+    let wellness = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.wellness));
+    let quiet = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.quiet_line));
 
     view! {
         {move || match data.get() {
@@ -39,12 +56,12 @@ pub fn TodayPage() -> impl IntoView {
         <nav class="cmd-sections today-hero__sections" aria-label="Sections">
             <span class="today-hero__sections-label">"In this briefing"</span>
             <a href="#your-day">"Your day & preparation"</a>
-            {move || wellness().then(|| view! { <a href="#quick-actions">"Quick actions"</a> })}
+            {move || wellness.get().then(|| view! { <a href="#quick-actions">"Quick actions"</a> })}
         </nav>
         <div class="cmd-wrap">
-            <div class="cmd-grid" class:cmd-grid--solo=move || !wellness()
-                data-mode=move || if evening() { "evening" } else { "day" }>
-                {move || wellness().then(|| view! {
+            <div class="cmd-grid" class:cmd-grid--solo=move || !wellness.get()
+                data-mode=move || if evening.get() { "evening" } else { "day" }>
+                {move || wellness.get().then(|| view! {
                     <section class="cmd-dock" id="quick-actions" aria-label="Quick actions">
                         <div data-module-section="wellness" data-screen-path="/today"></div>
                     </section>
@@ -52,7 +69,7 @@ pub fn TodayPage() -> impl IntoView {
                 <div class="cmd-main" id="your-day">
                     <EmailRefresh />
                     <div data-module-section="calendar" data-screen-path="/today"></div>
-                    {move || quiet().then(|| view! {
+                    {move || quiet.get().then(|| view! {
                         <section class="today-quiet-line" aria-label="Your day so far">
                             <p class="cmd-empty today-quiet-line__text" role="status">
                                 {moss_shell_contract::today_rules::QUIET_LINE}
@@ -98,12 +115,14 @@ fn Hero(data: TodayData) -> impl IntoView {
             <crate::weather::HeroWeather />
             <div class="today-hero__prepared">
                 {note.map(|text| view! { <span class="today-hero__not-ready" role="status">{text}</span> })}
-                {prepared.map(|text| view! { <span class="today-hero__prepared-at">{text}</span> })}
                 {available.then(|| view! {
-                    <a class="today-hero__briefing-link" href="/module-frame?module=briefings&path=%2Fbriefing">
-                        "Read your briefing"
-                    </a>
+                    <div class="today-hero__links">
+                        <a class="jds-btn jds-btn--link" href="/module-frame?module=briefings&path=%2Fbriefing">
+                            "Read your briefing"
+                        </a>
+                    </div>
                 })}
+                {prepared.map(|text| view! { <span class="today-hero__prepared-time">{text}</span> })}
             </div>
         </section>
     }

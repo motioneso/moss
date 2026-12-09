@@ -4,7 +4,7 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { wellnessApi } from "./api.mjs";
 import { medCard } from "./today.mjs";
-import { dialogHtml } from "./html.mjs";
+import { dialogHtml, icons } from "./html.mjs";
 import {
   checkinModalHtml,
   newCheckinState,
@@ -30,7 +30,7 @@ const state = {
     checkFailed: false,
     failed: null,
     rechecked: false,
-    noManage: true
+    noManage: false
   },
   modal: null
 };
@@ -55,7 +55,7 @@ function paintRail() {
         <div class="well__row"><p class="well__note" role="alert">Quick actions couldn't load. <button type="button" class="jds-btn jds-btn--link" data-act="rail-retry">Retry</button></p></div></div>`
     : `<div class="well"><div class="well__head"><span class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--accent">Quick actions</span><span class="well__title">Wellness</span></div>
         <div class="well__row"><div class="well__rowtext"><div class="well__label">Medications${line ? `<span class="well__count">${line}</span>` : ""}</div></div>
-          <button type="button" class="jds-iconbtn jds-iconbtn--sm" aria-label="Log medication" data-act="meds-open">+</button></div>
+          <button type="button" class="jds-iconbtn jds-iconbtn--sm" aria-label="Log medication" data-act="meds-open">${icons.plus()}</button></div>
         <div class="well__row"><div class="well__rowtext"><div class="well__label">Mood check-in</div></div>
           <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-act="checkin-open">Check in</button></div></div>`;
   tick();
@@ -177,6 +177,9 @@ function onAct(act, el) {
   switch (act) {
     case "rail-retry":
       void start();
+      return;
+    case "manage-open":
+      void client.navigate("/wellness").catch(() => {});
       return;
     case "meds-open":
       void setModal({ kind: "meds", m: {} });

@@ -103,8 +103,10 @@ Briefing not-ready reasons: switched off, failed to run, blocked, runs at a time
 | Medications "+" | Opens today's medication dialog      | A medication log row for today |
 | Mood "Check in" | Opens the check-in dialog, then Save | A wellness check-in row        |
 
-A module with nothing installed in the quick-actions slot adds nothing. A fresh account has no
-Wellness, so the rail is hidden.
+A module with nothing installed in the quick-actions slot adds nothing. The rail shows only when
+Wellness is installed. Wellness ships in the bundle and is installed on every fresh install of
+this build, so a fresh owner sees the rail. The rail is hidden only when Wellness is removed.
+The medication dialog has a Manage button that opens the Wellness screen.
 
 ### Rewritten `today-real` check
 
