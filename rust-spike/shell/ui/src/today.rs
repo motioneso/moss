@@ -24,12 +24,12 @@ pub fn TodayPage() -> impl IntoView {
     view! {
         {move || match data.get() {
             None => view! {
-                <section class="today-hero" data-mode="day" aria-busy="true" aria-label="Loading Today">
+                <section class="today-hero today-hero--pending" data-mode="day" aria-busy="true" aria-label="Loading Today">
                     <p class="cmd-empty" role="status">"Loading Today"</p>
                 </section>
             }.into_any(),
             Some(Err(_)) => view! {
-                <section class="today-hero" data-mode="day">
+                <section class="today-hero today-hero--pending" data-mode="day">
                     <p class="cmd-empty" role="alert">"Today couldn't load."</p>
                     <button type="button" class="jds-btn jds-btn--sm" on:click=move |_| load()>"Retry"</button>
                 </section>
@@ -38,22 +38,22 @@ pub fn TodayPage() -> impl IntoView {
         }}
         <nav class="cmd-sections today-hero__sections" aria-label="Sections">
             <span class="today-hero__sections-label">"In this briefing"</span>
-            <a href="#start-here">"Your day & preparation"</a>
-            {move || wellness().then(|| view! { <a href="#needs-you">"Quick actions"</a> })}
+            <a href="#your-day">"Your day & preparation"</a>
+            {move || wellness().then(|| view! { <a href="#quick-actions">"Quick actions"</a> })}
         </nav>
         <div class="cmd-wrap">
             <div class="cmd-grid" class:cmd-grid--solo=move || !wellness()
                 data-mode=move || if evening() { "evening" } else { "day" }>
                 {move || wellness().then(|| view! {
-                    <section class="cmd-dock" aria-label="Quick actions">
+                    <section class="cmd-dock" id="quick-actions" aria-label="Quick actions">
                         <div data-module-section="wellness" data-screen-path="/today"></div>
                     </section>
                 })}
-                <div class="cmd-main">
+                <div class="cmd-main" id="your-day">
                     <EmailRefresh />
                     <div data-module-section="calendar" data-screen-path="/today"></div>
                     {move || quiet().then(|| view! {
-                        <section class="today-quiet-line" id="start-here" aria-label="Your day so far">
+                        <section class="today-quiet-line" aria-label="Your day so far">
                             <p class="cmd-empty today-quiet-line__text" role="status">
                                 {moss_shell_contract::today_rules::QUIET_LINE}
                             </p>
@@ -74,9 +74,9 @@ pub fn TodayPage() -> impl IntoView {
 #[component]
 fn Hero(data: TodayData) -> impl IntoView {
     let mode = if data.evening { "evening" } else { "day" };
+    let available = data.briefing.available && data.briefing.note.is_none();
     let note = data.briefing.note.map(|n| format!("Not ready yet. {n}"));
     let prepared = data.briefing.prepared;
-    let available = data.briefing.available;
     view! {
         <section class="today-hero" data-mode=mode>
             <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">{data.eyebrow}</p>
