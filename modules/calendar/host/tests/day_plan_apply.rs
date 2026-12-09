@@ -621,9 +621,9 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         let signals = json!([{"type":"prep_needed","summary":"Prep for review","suggestedActions":[],
             "followThrough":{"targetRef":format!("ref-{run_id}"),"intents":[{"kind":"block_time","targetRef":format!("ref-{run_id}"),"title":"t",
             "window":{"start":format!("{day}T09:00:00.000Z"),"end":format!("{day}T09:30:00.000Z"),"durationMinutes":30}}]}}]);
-        // Calendar is built as in a real install, with no injected reference adapter, so the plan
-        // is created by the reservation itself and only after Briefings vouches for the run.
-        stand_in.briefing_runs.lock().unwrap().insert(run_id.to_owned(), f.a.to_string());
+        // Calendar is built as in a real install, with no injected reference adapter. The run is
+        // not seeded for the Briefings lookup, because a real run is still uncommitted when the
+        // reservation asks, so the lookup could not see it.
         let out = api(f.a, "reserveAutoPlan", json!({"runId":run_id,"definitionId":"job-definition","localDay":day,"timeZone":"UTC","signals":signals})).unwrap();
         let r = &out["reservation"];
         (r["planId"].as_str().unwrap().to_owned(), r["operationId"].as_str().expect("a reserved operation").to_owned())
@@ -634,16 +634,18 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
     };
     let baseline = writes();
 
-    // A run Briefings does not know, or one another account owns, reserves nothing.
-    let signals = json!([{"type":"prep_needed","summary":"Prep","suggestedActions":[],
-        "followThrough":{"targetRef":"ref-x","intents":[{"kind":"block_time","targetRef":"ref-x","title":"t",
-        "window":{"start":"2031-03-09T09:00:00.000Z","end":"2031-03-09T09:30:00.000Z","durationMinutes":30}}]}}]);
+    // A plan request that names a run Briefings does not know, or one another account owns, is
+    // refused through the real lookup. The reservation itself needs no lookup, because its run is
+    // still inside the briefing's own open transaction.
     let foreign = Uuid::new_v4().to_string();
     stand_in.briefing_runs.lock().unwrap().insert(foreign.clone(), f.b.to_string());
     for run in [Uuid::new_v4().to_string(), foreign] {
-        let refused = api(f.a, "reserveAutoPlan", json!({"runId":run,"definitionId":"d","localDay":"2031-03-09","timeZone":"UTC","signals":signals}));
+        let refused = api(f.a, "createPlan", json!({"localDay":"2031-03-09","timeZone":"UTC","sourceRunId":run}));
         assert!(refused.is_err(), "a run the caller does not own was accepted: {refused:?}");
     }
+    let owned = run_uuid("job-owned-request");
+    stand_in.briefing_runs.lock().unwrap().insert(owned.clone(), f.a.to_string());
+    api(f.a, "createPlan", json!({"localDay":"2031-03-09","timeZone":"UTC","sourceRunId":owned})).expect("an owned run was refused");
 
     // Without the trusted_auto tier the queued job writes nothing.
     let (plan_c, op_c) = reserve("job-control", "2031-03-05");

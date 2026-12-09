@@ -31,7 +31,8 @@ impl Host for Mem {
             return Ok(json!({"id": format!("00000000-0000-4000-8000-{:012}", *n), "actorUserId": ACTOR, "now": "2026-11-10T08:00:00Z"}));
         }
         if port == "kv" {
-            return Ok(json!({"run": {"id": RUN, "ownerUserId": ACTOR}}));
+            // The run belongs to the caller's open transaction, so a separate lookup never sees it.
+            return Ok(json!({"run": null}));
         }
         assert_eq!((port, op), ("db", "query"));
         let q: Query = serde_json::from_value(body).unwrap();
@@ -217,4 +218,17 @@ fn an_unfinished_batch_is_found_until_every_item_settles() {
     assert!(auto_plan::find_unfinished(&h, ask()).unwrap()["operationId"].is_null());
     let none = auto_plan::Unfinished { plan_id: out["planId"].as_str().unwrap().into(), batch_key: "day-plan-auto:other".into() };
     assert!(auto_plan::find_unfinished(&h, none).unwrap()["operationId"].is_null());
+}
+
+#[test]
+fn a_run_the_lookup_cannot_see_still_reserves_but_a_request_naming_it_is_refused() {
+    let h = Mem::default();
+    let out = auto_plan::reserve(&h, input(json!([block_signal("ref-a", None)]))).unwrap();
+    assert!(out["operationId"].is_string(), "{out}");
+    let refused = plans::create(
+        &h,
+        serde_json::from_value(json!({"localDay":"2026-11-11","timeZone":"UTC","sourceRunId":RUN})).unwrap(),
+    );
+    let refused = refused.unwrap_err();
+    assert_eq!((refused.status, refused.message.as_str()), (404, "briefing run is not available"));
 }
