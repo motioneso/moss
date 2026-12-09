@@ -56,6 +56,7 @@ def main():
     ap = argparse.ArgumentParser()
     for n in ('a', 'b', 'ip-a', 'package', 'fixture', 'restore-dev', 'out'):
         ap.add_argument('--' + n, required=True)
+    ap.add_argument('--package-b', help='package for machine B when it runs another distro (default: --package)')
     ap.add_argument('--negative', choices=['wrong-words', 'sharing-off'])
     o = ap.parse_args()
     out = Path(o.out)
@@ -65,11 +66,12 @@ def main():
             for r in ('restore-second-vm', 'phone-sharing')}
 
     push(o.a, [pkg, o.fixture])
-    push(o.b, [pkg, o.restore_dev])
+    pkg_b = Path(o.package_b) if o.package_b else pkg
+    push(o.b, [pkg_b, o.restore_dev])
     ssh(o.b, 'chmod +x ~/p/restore-dev')
     for host, extra in ((o.a, f'--fixture ~/p/{Path(o.fixture).name} --share-ip {o.ip_a}'),
                         (o.b, f'--fixture none --no-instance')):
-        r = ssh(host, f'cd ~/p && {GUEST}guest_linux.py setup --package ~/p/{pkg.name} --test-rule {extra}', check=False)
+        r = ssh(host, f'cd ~/p && {GUEST}guest_linux.py setup --package ~/p/{(pkg_b if host == o.b else pkg).name} --test-rule {extra}', check=False)
         assert r.returncode == 0, f'setup failed on {host}: {r.stdout[-300:]}{r.stderr[-300:]}'
     r = ssh(o.b, f'{GUEST}guest_restore_share.py b-prepare', check=False)
     assert r.returncode == 0, f'browser setup failed: {r.stderr[-400:]}'
