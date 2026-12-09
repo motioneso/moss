@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -64,12 +65,16 @@ def a_sharing(args):
 
 
 def b_prepare(args):
-    gl.sh('sudo', 'apt-get', 'install', '-y', 'nodejs', 'npm', timeout=1800)
+    if not (shutil.which('node') and shutil.which('npm')):
+        manager = ['apt-get', 'install', '-y'] if shutil.which('apt-get') else ['dnf', '-y', 'install']
+        gl.sh('sudo', *manager, 'nodejs', 'npm', timeout=1800)
     WORK.mkdir(exist_ok=True)
     gl.sh('npm', 'install', '--prefix', WORK, f'@playwright/test@{PLAYWRIGHT}', timeout=1800)
     pw = str(WORK / 'node_modules/.bin/playwright')
     # System libraries need root. The browser itself installs into this account's own cache.
-    gl.sh('sudo', 'env', f'PATH={os.environ["PATH"]}', pw, 'install-deps', 'chromium', timeout=3600)
+    # Fedora has no apt, so its libraries come from the guest setup step.
+    if shutil.which('apt-get'):
+        gl.sh('sudo', 'env', f'PATH={os.environ["PATH"]}', pw, 'install-deps', 'chromium', timeout=3600)
     gl.sh(pw, 'install', 'chromium', timeout=3600)
     print('browser ready')
 
