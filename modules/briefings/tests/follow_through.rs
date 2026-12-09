@@ -106,5 +106,6 @@ fn a_task_that_cannot_be_made_fails_the_run() {
     let (_, out) = fake.route("POST", "/definitions", &[], json!({"title":"Morning","cadence":"daily","enabled":true,"selectedToolNames":[TASKS, CALENDAR, EMAIL]}));
     let id = out["definition"]["id"].as_str().unwrap().to_owned();
     let result = fake.deliver(&MorningComposer, SCHEDULED, json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"}));
-    assert!(result.is_err() || fake.runs.borrow().iter().all(|r| r["status"] != "succeeded"), "{result:?}");
+    assert!(result.is_err(), "{result:?}");
+    assert!(fake.runs.borrow().is_empty(), "no run may be stored");
 }

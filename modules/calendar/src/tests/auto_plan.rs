@@ -231,4 +231,6 @@ fn a_run_the_lookup_cannot_see_still_reserves_but_a_request_naming_it_is_refused
     );
     let refused = refused.unwrap_err();
     assert_eq!((refused.status, refused.message.as_str()), (404, "briefing run is not available"));
+    let smuggled = serde_json::from_value::<plans::Create>(json!({"localDay":"2026-11-11","timeZone":"UTC","sourceRunId":RUN,"trustedSource":true}));
+    assert!(smuggled.is_err(), "a request body must not be able to set the trusted flag");
 }
