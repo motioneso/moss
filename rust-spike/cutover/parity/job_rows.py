@@ -249,14 +249,18 @@ def job_email_refresh_sweep(client, ctx):
     s, made = client.call('POST', '/api/m/connectors/email-refresh', {'idempotencyKey': str(uuid.uuid4())})
     if s != 202:
         return FAIL, f'asking for a refresh returned HTTP {s}: {json.dumps(made)[:120]}'
-    # The sweep is checked against a refresh that has finished. A debug package takes minutes to dispatch and
-    # run one, so the refresh is awaited here instead of racing the sweep.
+    # The sweep is checked against a refresh that has finished. A debug package can take minutes to
+    # dispatch and run one, so the refresh is awaited for up to ten minutes instead of racing the sweep.
     end = time.monotonic() + 600
+    finished = False
     while time.monotonic() < end:
         s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
-        if s == 200 and state.get('status') not in ('running', 'queued', 'pending', None):
+        if s == 200 and state.get('status') in ('succeeded', 'failed', 'partial'):
+            finished = True
             break
         time.sleep(3)
+    if not finished:
+        return FAIL, 'the refresh did not finish within 600s, so the sweep was not checked'
     before = {r['id'] for r in job_runs(client, kind)}
     advance_schedule(ctx, kind)
     run = wait_job(client, kind, before)

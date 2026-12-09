@@ -615,7 +615,7 @@ fn log_start_save_failure(error: Error) {
 }
 
 /// Repeats `attempt` with a doubling pause until it succeeds or `stop` is set. Returns whether it saved.
-pub async fn retry_until_saved<F, Fut>(mut attempt: F, stop: &std::sync::atomic::AtomicBool, first: std::time::Duration, max: std::time::Duration) -> bool
+pub(crate) async fn retry_until_saved<F, Fut>(mut attempt: F, stop: &std::sync::atomic::AtomicBool, first: std::time::Duration, max: std::time::Duration) -> bool
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<(), Error>>,
@@ -623,6 +623,9 @@ where
     let mut pause = first;
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
         tokio::time::sleep(pause).await;
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
         match attempt().await {
             Ok(()) => return true,
             Err(error) => log_start_save_failure(error),
@@ -641,12 +644,17 @@ impl HostJobs {
         cx.commit().await.ok();
         let owner = match owners {
             Ok(rows) => rows.first().map(|r| r.get::<_, Uuid>(0)),
-            Err(_) => return Err(Error::Database),
+            Err(why) => {
+                eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": why.to_string()}));
+                return Err(Error::Database);
+            }
         };
         match owner {
             Some(owner) => {
                 let saved = ensure_heartbeat_sweep_schedule(producer, owner).await;
-                eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save", "ok": saved.is_ok()}));
+                if saved.is_ok() {
+                    eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save", "ok": true}));
+                }
                 saved
             }
             None => {
