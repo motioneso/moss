@@ -384,6 +384,7 @@ impl Host for Fake {
                     Some((_, _, _, Some(answer))) => Ok(answer),
                     // Calendar always reports the switches, on unless the person turned one off.
                     None if resource == "calendar" && name == "getSourceSwitches" => Ok(json!({"briefings": true, "planning": true})),
+                    None if resource == "calendar" && name == "dispatchDayPlanApply" => Ok(json!({"queued": true})),
                     _ => Err(moss_module_sdk::Error::new("Public call unavailable")),
                 }
             }

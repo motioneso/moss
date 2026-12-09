@@ -655,13 +655,54 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
             .unwrap(),
         "{\"cancelled\":false}"
     );
+    // A waiting row 14 days past its first run time expires even while its module is paused,
+    // which the worker role cannot see. The host's own sweep clears it on the next job pass.
+    let stale: serde_json::Value = serde_json::from_str(
+        &installer
+            .call("sample.jobs", access.clone(), "route", &enqueue)
+            .unwrap(),
+    )
+    .unwrap();
+    let stale_id = stale["id"].as_str().unwrap().to_string();
+    let stale_sql: &'static str = Box::leak(
+        format!("SELECT 1 FROM moss_queue.jobs WHERE id='{stale_id}'::uuid AND $1::text IS NOT NULL")
+            .into_boxed_str(),
+    );
+    let stale_age: &'static str = Box::leak(
+        format!("UPDATE moss_queue.jobs SET expires_at=now()-interval '1 minute' WHERE id='{stale_id}'::uuid AND $1::text IS NOT NULL")
+            .into_boxed_str(),
+    );
+    assert_eq!(bootstrap_sql(&rt, stale_age, String::new()), 1);
     lifecycle.pause_jobs("sample.jobs").unwrap();
     let worker = Secret::new(std::env::var("JS43_WORKER_URL").unwrap());
     assert!(!installer.run_job(&worker).unwrap());
+    assert_eq!(
+        bootstrap_sql(&rt, stale_sql, String::new()),
+        0,
+        "an expired waiting row of a paused module is deleted"
+    );
+    assert!(
+        rt.block_on(async {
+            let (db, c) = tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls).await.unwrap();
+            tokio::spawn(async move { let _ = c.await; });
+            db.query_one("SELECT EXISTS(SELECT 1 FROM moss_queue.jobs WHERE id=$1)", &[&id]).await.unwrap().get::<_, bool>(0)
+        }),
+        "a waiting row that has not expired stays"
+    );
     lifecycle.resume_jobs("sample.jobs").unwrap();
     installer
         .set_enabled(&access, "sample.jobs", false)
         .unwrap();
+    // An account that switches the module off loses its waiting jobs, as the old app's
+    // access-loss sweep did, so they cannot run on switching back on.
+    assert_eq!(
+        rt.block_on(async {
+            let (db, c) = tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls).await.unwrap();
+            tokio::spawn(async move { let _ = c.await; });
+            db.query_one("SELECT state FROM moss_queue.jobs WHERE id=$1", &[&id]).await.unwrap().get::<_, String>(0)
+        }),
+        "cancelled"
+    );
     assert!(installer
         .call("sample.jobs", access.clone(), "route", &enqueue)
         .is_err());
@@ -678,6 +719,13 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
         "Another account cannot enable this actor's work"
     );
     installer.set_enabled(&access, "sample.jobs", true).unwrap();
+    let again: serde_json::Value = serde_json::from_str(
+        &installer
+            .call("sample.jobs", access.clone(), "route", &enqueue)
+            .unwrap(),
+    )
+    .unwrap();
+    let id: uuid::Uuid = again["id"].as_str().unwrap().parse().unwrap();
     let schedule=json!({"operation":"schedule","resource":"sync","parameters":{"cron":"0 9 * * *","timezone":"UTC","params":{"count":3}}}).to_string();
     let scheduled: serde_json::Value = serde_json::from_str(
         &installer
@@ -748,10 +796,77 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
             .unwrap(),
         "{\"cancelled\":true}"
     );
+    let cancelled_id: uuid::Uuid = response["id"].as_str().unwrap().parse().unwrap();
+    let rows = |sql: &'static str, key: String| {
+        rt.block_on(async move {
+            let (db, c) =
+                tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = c.await;
+            });
+            db.query(sql, &[&key]).await.unwrap().len()
+        })
+    };
+    // A cancelled job is its own state and carries a finish time, so it ages out like any
+    // other finished row.
+    assert_eq!(
+        rt.block_on(async {
+            let (db, c) =
+                tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = c.await;
+            });
+            let row = db
+                .query_one("SELECT state, finished_at IS NOT NULL FROM moss_queue.jobs WHERE id=$1", &[&cancelled_id])
+                .await
+                .unwrap();
+            (row.get::<_, String>(0), row.get::<_, bool>(1))
+        }),
+        ("cancelled".to_string(), true)
+    );
     installer
         .call("sample.jobs", access.clone(), "route", &enqueue)
         .unwrap();
+    let key = moss_module_host::jobs::module_key("sample.jobs");
+    let owned_jobs = "SELECT 1 FROM moss_queue.jobs WHERE payload->>'moduleId'=$1";
+    let owned_schedules = "SELECT 1 FROM moss_queue.schedules WHERE payload->>'moduleId'=$1";
+    // The scheduled and the finished and the queued rows all belong to this module.
+    installer
+        .call("sample.jobs", access.clone(), "route", &schedule)
+        .unwrap();
+    assert!(rows(owned_jobs, key.clone()) >= 2);
+    assert!(rows(owned_schedules, key.clone()) >= 1);
+    // An administrator's switch-off cancels every waiting job of the module, for every account.
+    let waiting = "SELECT 1 FROM moss_queue.jobs WHERE payload->>'moduleId'=$1 AND state='pending'";
+    assert!(rows(waiting, key.clone()) >= 1);
+    installer
+        .set_server_enabled(&access, "sample.jobs", false)
+        .unwrap();
+    assert_eq!(rows(waiting, key.clone()), 0, "an administrator switch-off cancels waiting jobs");
+    // A paused module's finished rows still age out. Move their finish time back, then sweep.
+    let finished = "SELECT 1 FROM moss_queue.jobs WHERE payload->>'moduleId'=$1 AND state IN ('completed','failed','cancelled')";
+    assert!(rows(finished, key.clone()) >= 1);
+    assert_eq!(
+        bootstrap_sql(
+            &rt,
+            "UPDATE moss_queue.jobs SET retention_seconds=60, finished_at=now()-interval '1 hour' WHERE payload->>'moduleId'=$1 AND finished_at IS NOT NULL",
+            key.clone()
+        ) as usize,
+        rows(finished, key.clone())
+    );
+    lifecycle.sweep_paused_now().unwrap();
+    assert_eq!(rows(owned_jobs, key.clone()), 0, "a paused module's expired finished rows are deleted");
+    installer
+        .set_server_enabled(&access, "sample.jobs", true)
+        .unwrap();
     installer.remove(&access, "sample.jobs", None).unwrap();
+    // Removal deletes every row of the module's queues, finished or not, and its schedules.
+    assert_eq!(rows(owned_jobs, key.clone()), 0, "an uninstalled module leaves no job rows");
+    assert_eq!(rows(owned_schedules, key.clone()), 0, "an uninstalled module leaves no schedules");
     assert!(!installer.run_job(&worker).unwrap());
     database_regressions::schedule_only_jobs_survive_execution_and_upgrade(
         &installer, &access, &m, &files, &install, &worker,
@@ -904,4 +1019,22 @@ CREATE TABLE app.meeting_capture_grants(id uuid,state_json text,recorded_duratio
         tx.rollback().await.unwrap();
         println!("PASS frozen backfills: real PostgreSQL latest segments, sources, artifact/request/export/capture projections, forced RLS; altered inventory bytes refused");
     });
+}
+
+/// Runs one statement with the module key as its only parameter on the bootstrap connection and
+/// returns the number of rows it returned or changed.
+fn bootstrap_sql(rt: &tokio::runtime::Runtime, sql: &'static str, key: String) -> u64 {
+    rt.block_on(async move {
+        let (db, c) = tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = c.await;
+        });
+        if sql.trim_start().to_uppercase().starts_with("SELECT") {
+            db.query(sql, &[&key]).await.unwrap().len() as u64
+        } else {
+            db.execute(sql, &[&key]).await.unwrap()
+        }
+    })
 }

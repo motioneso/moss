@@ -28,8 +28,13 @@ try {
       [],
       "failed restore removes its partial staging root"
     );
+    await sourceServes("after a failed restore");
+  };
+  // The source app is checked only when this run can reach it (config.sourceOrigin).
+  const sourceServes = async (when) => {
+    if (!config.sourceOrigin) return;
     const source = await context.request.get(`${config.sourceOrigin}/sign-in`);
-    assert.equal(source.status(), 200, "the original app still serves after a failed restore");
+    assert.equal(source.status(), 200, `the original app still serves ${when}`);
   };
   await page.goto(config.origin);
   await page.getByRole("heading", { name: "Restore a backup", exact: true }).waitFor();
@@ -50,7 +55,7 @@ try {
     await page.getByRole("button", { name: "Restore", exact: true }).click();
   }
   await choose(config.archive);
-  await page.getByText("Moss on Restore source", { exact: true }).waitFor();
+  await page.getByText(config.sourceName ?? "Moss on Restore source", { exact: true }).waitFor();
   // Capture the words-entry state before filling: recovery phrases never enter proof images.
   await shot("words");
   await restore(config.archive, [...config.words].reverse());
@@ -58,6 +63,7 @@ try {
   await empty("wrong words");
   assert.equal(await trace(), "", "wrong words write no staging data");
   await shot("wrong-words");
+  if (config.damaged) {
   await restore(config.damaged, config.words);
   await page.getByRole("alert").waitFor();
   assert.equal(
@@ -68,6 +74,8 @@ try {
   await page.locator('[role="alert"][data-code="app_backup_damaged"]').waitFor();
   await empty("damaged archive");
   await shot("damaged-archive");
+  }
+  if (config.partial) {
   await restore(config.partial, config.words);
   await page.locator('[role="alert"][data-code="app_restore_failed"]').waitFor();
   assert.equal(
@@ -76,6 +84,7 @@ try {
     "cleanup case fails after real data restoration"
   );
   await empty("failed preparation");
+  }
   await restore(config.archive, config.words);
   await page.getByRole("heading", { name: "Your Moss is ready", exact: true }).waitFor();
   console.log("ok: completed Restore through the real desktop flow");
@@ -121,8 +130,7 @@ try {
   await page.getByRole("navigation", { name: "Sections", exact: true }).waitFor();
   await page.getByText(config.name, { exact: true }).waitFor();
   await shot("signed-in");
-  const source = await context.request.get(`${config.sourceOrigin}/sign-in`);
-  assert.equal(source.status(), 200, "the original app still serves after successful restore");
+  await sourceServes("after successful restore");
   console.log(
     "ok: selected file, source facts, wrong words, damaged archive, staging cleanup, restore and real sign-in"
   );

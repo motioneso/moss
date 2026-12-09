@@ -21,7 +21,7 @@
 //!   -> {"op":"answer","id":1,"allow":true}
 //!   <- {"event":"tool_call","call_id":"<turn>:1","name":"scratchpad_read","arguments":{}}
 //!   -> {"op":"tool_result","call_id":"<turn>:1","ok":true,"text":"..."}
-//!   <- {"event":"done","text":"...","tools_used":[...]} | {"event":"error","message":"..."}
+//!   <- {"event":"done","text":"...","tools_used":[...],"usage":{"inputTokens":n,"outputTokens":n}|null,"model":"..."|null} | {"event":"error","message":"..."}
 
 use moss_agents::gateway::{Confirmation, PreparationError};
 use std::collections::HashMap;
@@ -264,7 +264,7 @@ async fn serve(
                         .await
                     {
                         Ok(t) => {
-                            json!({"event": "done", "text": t.text, "tools_used": t.tools_used})
+                            json!({"event": "done", "text": t.text, "tools_used": t.tools_used, "usage": t.usage.map(|u| json!({"inputTokens": u.input_tokens, "outputTokens": u.output_tokens})), "model": t.model})
                         }
                         // The detail can hold agent output, so it stays in the runner's log.
                         Err(e) => {

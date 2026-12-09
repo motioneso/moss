@@ -14,6 +14,10 @@ pub struct Account {
     /// True for an instance admin. Screens use it to word hints for admins and members.
     #[serde(default)]
     pub is_admin: bool,
+    /// The signed-in user's id. The chat draft is stored under it so a draft typed on the
+    /// old web app still shows after the server moves.
+    #[serde(default)]
+    pub owner_id: String,
 }
 
 /// One entry in the main navigation.
@@ -210,6 +214,21 @@ pub enum ChatError {
     NotFound,
     /// The approval was already answered, expired or voided.
     Closed,
+    /// The saved conversation could not be read or written.
+    Unavailable,
+    /// The saved conversation is too long to hand to a fresh agent session. The text says why
+    /// and is safe to show.
+    Refused(&'static str),
+}
+
+/// One conversation in the drawer's list.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ChatThreadSummary {
+    pub id: String,
+    pub title: String,
+    pub is_main: bool,
+    /// The conversation the drawer is showing.
+    pub current: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -234,6 +253,18 @@ pub trait ShellData: Send + Sync + 'static {
         id: &str,
         decision: Decision,
     ) -> Result<ChatThread, ChatError>;
+    /// The owner's saved conversations: Main first, then side chats, newest first.
+    fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {
+        Ok(Vec::new())
+    }
+    /// Starts a side chat and shows it. Refused while a turn is running.
+    fn new_side_chat(&self) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Shows one of the owner's conversations. Refused while a turn is running.
+    fn select_chat_thread(&self, _id: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
 }
 
 pub mod hero_note;
