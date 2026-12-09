@@ -589,12 +589,47 @@ pub async fn start(
     let worker = Arc::new(worker);
     let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, reads, digest };
     let producer = Arc::new(producer);
+    let jobs = Arc::new(jobs);
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
+    // One try now. A failure is logged and retried in the background until it saves, so a slow or
+    // briefly unavailable database cannot leave check-ins unscheduled until someone signs in.
     if let Err(error) = jobs.save_sweep_schedule_at_start(&producer).await {
-        eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_start_save_failed", "error": error.to_string()}));
+        log_start_save_failure(error);
+        let (jobs, producer, stop) = (jobs.clone(), producer.clone(), stop.clone());
+        tokio::spawn(async move {
+            retry_until_saved(
+                || jobs.save_sweep_schedule_at_start(&producer),
+                &stop,
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(60),
+            )
+            .await;
+        });
     }
-    tokio::spawn(work(worker, Arc::new(jobs), stop));
+    tokio::spawn(work(worker, jobs, stop));
     Ok(producer)
+}
+
+fn log_start_save_failure(error: Error) {
+    eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_start_save_failed", "error": error.to_string()}));
+}
+
+/// Repeats `attempt` with a doubling pause until it succeeds or `stop` is set. Returns whether it saved.
+pub async fn retry_until_saved<F, Fut>(mut attempt: F, stop: &std::sync::atomic::AtomicBool, first: std::time::Duration, max: std::time::Duration) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), Error>>,
+{
+    let mut pause = first;
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        tokio::time::sleep(pause).await;
+        match attempt().await {
+            Ok(()) => return true,
+            Err(error) => log_start_save_failure(error),
+        }
+        pause = (pause * 2).min(max);
+    }
+    false
 }
 
 impl HostJobs {
@@ -606,10 +641,7 @@ impl HostJobs {
         cx.commit().await.ok();
         let owner = match owners {
             Ok(rows) => rows.first().map(|r| r.get::<_, Uuid>(0)),
-            Err(error) => {
-                eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": error.to_string()}));
-                None
-            }
+            Err(_) => return Err(Error::Database),
         };
         match owner {
             Some(owner) => {
@@ -638,4 +670,48 @@ pub async fn ensure_heartbeat_sweep_schedule(queue: &Queue, owner: Uuid) -> Resu
             Utc::now(),
         )
         .await
+}
+
+#[cfg(test)]
+mod start_save_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn retries_a_failed_save_until_it_succeeds() {
+        let calls = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        let saved = retry_until_saved(
+            || {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                async move { if n < 2 { Err(Error::Database) } else { Ok(()) } }
+            },
+            &stop,
+            Duration::from_millis(1),
+            Duration::from_millis(4),
+        )
+        .await;
+        assert!(saved);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn stops_retrying_when_the_server_stops() {
+        let calls = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        let saved = retry_until_saved(
+            || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                stop.store(true, Ordering::SeqCst);
+                async { Err(Error::Database) }
+            },
+            &stop,
+            Duration::from_millis(1),
+            Duration::from_millis(4),
+        )
+        .await;
+        assert!(!saved);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 }
