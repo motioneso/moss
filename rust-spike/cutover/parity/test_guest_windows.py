@@ -158,5 +158,24 @@ class Uninstall(unittest.TestCase):
                     self.assertEqual(gw.uninstall(mock.Mock(out=str(out))), 1)
 
 
+class Orchestrator(unittest.TestCase):
+    def test_pack_keeps_driver_and_data_in_repo_layout_and_drops_tests(self):
+        import phase8_parity_windows as o
+        with tempfile.TemporaryDirectory() as d:
+            import zipfile
+            names = zipfile.ZipFile(o.pack(Path(d) / 'p.zip')).namelist()
+        self.assertIn('rust-spike/cutover/parity/guest_windows.py', names)
+        self.assertIn('rust-spike/backup/data/phase8-classification.json', names)
+        self.assertFalse([n for n in names if '/test_' in n or n.endswith('.md')])
+
+    def test_step_commands(self):
+        import phase8_parity_windows as o
+        self.assertIn('--inputs', o.guest_step('setup'))
+        run = o.guest_step('run', 'http://h:1', 'no-agent')
+        self.assertIn('--model-url http://h:1', run)
+        self.assertIn('--negative no-agent', run)
+        self.assertNotIn('--model-url', o.guest_step('uninstall', 'http://h:1'))
+
+
 if __name__ == '__main__':
     unittest.main()
