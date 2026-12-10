@@ -123,7 +123,9 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     bundle
         .bootstrap_once(&application.installer, &access)
         .map_err(|error| InstallFailed(error.to_string()))?;
-    if !moved.is_empty() {
+    if !moved.is_empty() && bundle.packages.is_empty() {
+        eprintln!("Moved modules wait for a build that carries the shipped modules: {moved:?}");
+    } else if !moved.is_empty() {
         let installed = bundle
             .install_optional(&application.installer, &access, &moved)
             .map_err(|error| InstallFailed(error.to_string()))?;
