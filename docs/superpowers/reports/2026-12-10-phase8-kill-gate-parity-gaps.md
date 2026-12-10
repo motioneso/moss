@@ -184,17 +184,43 @@ allows it, in debug. Part 6b ran a GNU build that also lacked
 | `meetings.recording-notice` on a debug build                    | 2    | (a) Accept the debug build. (b) Rewrite the row for the release package, since the model fixture works there                         |
 | `people:sync-person-memory`, which writes nothing in either app | 2    | (a) Accept as unprovable, recorded as a ruling. (b) Plant a test source provider and check the queue only                            |
 
-## Open finding from F5 (JS-546)
+## Email finding from F5 (JS-546), followed up in JS-551
 
-The proactive scan row (`host:proactive-scan-source`) fails its email source on the current build. The scan state shows
-`EmailCallFailed` with no signal and no card. The dedicated proactive run fails the same way, so the cause is in the
-build or its setup, not in the main-run wiring. The cause is not found. It needs its own fix, then a rerun of that row
-with a clean quiet-hours control. The archive-day, notify-reminder, refresh-dispatch and digest rows pass on a fresh Linux
-VM and fail when their effect is removed.
+The failing call is Email's public `collectMonitorSignals`, after Connectors' `listGrantedAccounts` supplies the
+allowed accounts. It traps with `all fuel consumed by WebAssembly` while `providers::sanitize` initializes its
+regular expressions (`regex_syntax::hir::literal::Extractor` and `regex_automata` prefilter construction in the
+backtrace). Email 0.5.2 declares no `fuelLimit`, so each fresh Wasm invocation gets the default 10,000,000 fuel
+units. The scan translates the trap to `EmailCallFailed`. This is a product budget bug, not an unreachable or
+unseeded mail stand-in.
+
+Email 0.5.3 requests 200,000,000 fuel units, below the installed shell's existing 250,000,000 ceiling. The global
+default, call deadline and memory limit stay as they were. A real-component regression test
+(`monitor_collects_a_signal_through_the_real_wasm_host`) uses the real host clock and a cached reply-request
+message. It fails with the original manifest and passes with the allowance, using exactly the same Wasm bytes.
+The package and signed-registry tests also pass. A single ordinary email signal remains below the existing card
+threshold: the email row must see a signal and a healthy scan state, and must not require a card.
+
+Fresh Ubuntu VM proof with the packaged fix at `c94d49955`, using the unmodified
+`phase8_proactive_linux.py` harness and a tunnelled GreenMail stand-in:
+
+- Positive run: all four source rows and the queue row pass (exit 0). Email has one schedule, one run,
+  one received signal, zero failures, no error class, no card, and refresh HTTP 202.
+- `--negative nothing-planted`: every source row and the queue row fail as required (exit 1). Email
+  has zero signals and a healthy scan state; the failure is missing evidence, not `EmailCallFailed`.
+- `--negative quiet-hours`: the queue and task/calendar card rows fail as required (exit 1); Email and
+  Notes pass with healthy scan states and signals. All sources have zero scheduled and refresh cards.
+
+All four parity unit groups pass together (`test_parity test_guest_mac test_guest_windows
+test_guest_windows_jobs`, 169 tests), along with eight Email package/registry tests, 50 native Email
+tests, Clippy with warnings denied, pinned rustfmt and scoped Prettier checks.
+
+The archive-day, notify-reminder, refresh-dispatch and digest rows passed in F5 on a fresh Linux VM and failed when
+their effect was removed; JS-551 does not change those rows.
 
 ## Not proven
 
-- No row was rerun for this report. "Main now" is read from code and merged commits, not a fresh run.
+- The original inventory audit's "main now" is read from code and merged commits, not a fresh run. Follow-up runs
+  are named separately above.
 - The Windows job row reasons were rebuilt from runner code because the run's results file is gone.
 - Restore and sharing on Linux ran from Ubuntu to Fedora only (6q).
 - The 6q failing rows were not rerun enough to tell a flake from a bug.
