@@ -95,7 +95,8 @@ impl Config {
 
     pub fn policy(&self) -> Result<Policy, String> {
         let origins: Vec<&str> = self.origins.iter().map(String::as_str).collect();
-        let policy = Policy::new(&origins, self.sharing).map_err(str::to_owned)?;
+        let policy = Policy::with_listener_port(&origins, self.sharing, Some(self.listen.port()))
+            .map_err(str::to_owned)?;
         // Binding all interfaces lets the switch take effect without restarting. Every
         // request is still checked, including existing keep-alive connections.
         if self.listen.ip().is_multicast() {
@@ -705,5 +706,56 @@ mod front_tests {
         assert_eq!(policy.check(&headers("moss.example.org:8443", None), get, peer), Err(421));
         // The front never gives setup rights: only a loopback origin does.
         assert!(!policy.local_authority(&headers("moss.example.org", None)));
+    }
+
+    fn sharing_off(origins: &[&str]) -> Policy {
+        let mut c = moved(origins, 1533);
+        c.sharing = false;
+        c.policy().unwrap()
+    }
+
+    #[test]
+    fn a_front_works_from_loopback_with_sharing_off() {
+        let policy = sharing_off(&PROD);
+        let lo: std::net::IpAddr = [127, 0, 0, 1].into();
+        let get = &Method::GET;
+        assert_eq!(policy.check(&headers("moss.example.org", None), get, lo), Ok(()));
+        assert_eq!(policy.check(&headers("127.0.0.1:1533", None), get, lo), Ok(()));
+        // IPv4-mapped loopback, as a dual-stack listener reports it.
+        let mapped: std::net::IpAddr = "::ffff:127.0.0.1".parse().unwrap();
+        assert_eq!(policy.check(&headers("moss.example.org", None), get, mapped), Ok(()));
+    }
+
+    #[test]
+    fn a_front_host_from_another_device_is_refused_with_sharing_off() {
+        let policy = sharing_off(&PROD);
+        let get = &Method::GET;
+        for peer in ["192.0.2.9", "100.64.0.7", "2001:db8::1"] {
+            let peer: std::net::IpAddr = peer.parse().unwrap();
+            assert_eq!(policy.check(&headers("moss.example.org", None), get, peer), Err(403));
+            assert_eq!(policy.check(&headers("moss.lan:1533", None), get, peer), Err(403));
+            assert_eq!(policy.check(&headers("127.0.0.1:1533", None), get, peer), Err(403));
+        }
+    }
+
+    #[test]
+    fn a_front_post_with_a_foreign_origin_is_refused_with_sharing_off() {
+        let policy = sharing_off(&PROD);
+        let lo: std::net::IpAddr = [127, 0, 0, 1].into();
+        let post = &Method::POST;
+        assert_eq!(policy.check(&headers("moss.example.org", None), post, lo), Err(403));
+        assert_eq!(
+            policy.check(&headers("moss.example.org", Some("https://evil.example")), post, lo),
+            Err(403)
+        );
+    }
+
+    #[test]
+    fn a_listener_port_name_over_loopback_keeps_todays_refusal_with_sharing_off() {
+        // moss.lan:1533 is served here directly, not a front, so Sharing still gates it.
+        let policy = sharing_off(&PROD);
+        let lo: std::net::IpAddr = [127, 0, 0, 1].into();
+        assert_eq!(policy.check(&headers("moss.lan:1533", None), &Method::GET, lo), Err(403));
+        assert_eq!(policy.check(&headers("unlisted.example", None), &Method::GET, lo), Err(421));
     }
 }
