@@ -43,6 +43,14 @@ fn mark(app: &App, event: &str) {
     }
 }
 
+/// The export the owner chose: the picked path when one was given, otherwise the upload.
+fn chosen(app: &App, flow: &Flow) -> std::path::PathBuf {
+    app.pick.clone().unwrap_or_else(|| {
+        app.data
+            .join(flow.state()["file"].as_str().unwrap_or("selected.mossbak"))
+    })
+}
+
 async fn choose(State(app): State<Shared>, headers: HeaderMap, bytes: Bytes) -> Response {
     if !allowed(&headers, &app) {
         return StatusCode::FORBIDDEN.into_response();
@@ -90,11 +98,7 @@ async fn action(
             let rejected = value
                 .get("destinations")
                 .and_then(|chosen| app.flow.lock().unwrap().set_destinations(chosen).err());
-            let path = app.data.join(
-                app.flow.lock().unwrap().state()["file"]
-                    .as_str()
-                    .unwrap_or("selected.mossbak"),
-            );
+            let path = chosen(&app, &app.flow.lock().unwrap());
             let app2 = app.clone();
             let result =
                 tokio::task::spawn_blocking(move || app2.flow.lock().unwrap().check(path, &words))
@@ -111,9 +115,7 @@ async fn action(
             let app2 = app.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let flow = app2.flow.lock().unwrap();
-                let path = app2
-                    .data
-                    .join(flow.state()["file"].as_str().unwrap_or("selected.mossbak"));
+                let path = chosen(&app2, &flow);
                 flow.run(&path, &words, |event| mark(&app2, event))
             })
             .await
