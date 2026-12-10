@@ -958,5 +958,11 @@
   "screens": {
     "/meetings": "ui/index.html",
     "/settings/meetings": "ui/settings.html"
+  },
+  "jobRetentions": {
+    "meetings.recording-notice": 3600,
+    "meetings.stop-summary": 3600,
+    "meetings.recording-import": 3600,
+    "meetings.capture-maintenance": 3600
   }
 }
