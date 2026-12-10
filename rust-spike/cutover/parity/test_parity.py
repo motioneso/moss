@@ -49,7 +49,8 @@ class Checklist(unittest.TestCase):
         import job_rows
         import phase8_jobs_linux as run
         self.assertIn('job:goals:goals-memory-sync', core.JOB_ROWS)
-        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'notes-unguarded', 'heartbeat-unguarded', 'no-start-schedule', 'read-unguarded'})
+        self.assertEqual(set(run.ROW_CONTROLS), {'skip-enqueue', 'changed-briefing', 'facts-unguarded', 'notes-unguarded', 'heartbeat-unguarded', 'no-start-schedule', 'read-unguarded',
+                                          'archive-off', 'reminder-not-delivered', 'no-dispatch', 'quiet-hours', 'source-off', 'nothing-planted'})
         self.assertTrue(set(run.ROW_CONTROLS.values()) <= set(core.JOB_ROWS))
         self.assertFalse(set(run.ROW_CONTROLS) & set(run.CONTROLS))
 
@@ -673,7 +674,7 @@ class StandInRows(unittest.TestCase):
 
     def test_every_row_has_a_check_and_the_plaid_rows_fail_without_a_bank(self):
         import job_rows_standins as si
-        self.assertEqual(len(si.STANDIN_ROWS), 13)
+        self.assertEqual(len(si.STANDIN_ROWS), 14)
         self.assertTrue(all(callable(f) for f in si.STANDIN_ROWS.values()))
 
         class Empty:
@@ -849,7 +850,7 @@ class GoogleRows(unittest.TestCase):
 
 
 class StandInVerdict(unittest.TestCase):
-    ROWS = [{'id': i, 'status': core.PASS} for i in ('job:connectors:imap-sync', 'job:connectors:email-refresh-imap')]
+    ROWS = [{'id': i, 'status': core.PASS} for i in ('job:connectors:imap-sync', 'job:connectors:email-refresh-imap', 'job:host:notifications.digest.compose')]
 
     def test_release_passes_when_the_mail_rows_pass(self):
         import phase8_standins_linux as run
@@ -976,10 +977,10 @@ class ProactiveRows(unittest.TestCase):
         for rid in pro.ROWS:
             self.assertIn(rid, core.JOB_ROWS)
         seen = {s: dict(self.SEEN) for s in pro.SOURCES}
-        self.assertEqual(pro.job_proactive_scan(None, {'proactive': seen})[0], core.PASS)
+        self.assertEqual(pro.job_proactive_scan(None, {'proactive': seen, 'mail': {'username': 'u', 'password': 'p'}})[0], core.PASS)
         for s in pro.SOURCES:
             bad = {**seen, s: {**self.SEEN, 'scheduled_cards': 0}}
-            self.assertEqual(pro.job_proactive_scan(None, {'proactive': bad})[0], core.FAIL, s)
+            self.assertEqual(pro.job_proactive_scan(None, {'proactive': bad, 'mail': {'username': 'u', 'password': 'p'}})[0], core.FAIL, s)
             self.assertEqual(core.JOB_ROWS[pro.SOURCE_ROWS[s]](None, {'proactive': bad})[0], core.FAIL, s)
 
     def test_notes_and_email_rows_pass_on_a_clean_scan_without_a_card(self):
@@ -1089,3 +1090,94 @@ class ChatRowTests(unittest.TestCase):
         self.assertEqual(row.status, core.PASS)
         core.run_chat(None, row, lambda c: (False, 'no'))
         self.assertEqual(row.status, core.FAIL)
+
+
+class F5RowTests(unittest.TestCase):
+    """Judges and registration for the five rows added by JS-546 F5. Each judge has a pass case and one failing control."""
+
+    def setUp(self):
+        import job_rows_f5 as f5
+        import job_rows_proactive as pro
+        import job_rows_standins as si
+        self.f5, self.pro, self.si = f5, pro, si
+        self.day = '2026-12-09'
+        self.mine = f5.MARKER + '\n**user:** hello there\n**assistant:** hi back\n'
+
+    def test_archive_passes_with_both_turns_and_the_person_file_untouched(self):
+        self.assertEqual(self.f5.judge_archive(self.day, self.mine, 'mine', 'mine', 'hello there', 'hi back')[0], core.PASS)
+
+    def test_archive_fails_with_no_file(self):
+        self.assertEqual(self.f5.judge_archive(self.day, None, 'p', 'p', 'hello there', 'hi back')[0], core.FAIL)
+
+    def test_archive_fails_without_the_marker(self):
+        self.assertEqual(self.f5.judge_archive(self.day, '**user:** hello there\n**assistant:** hi back', 'p', 'p', 'hello there', 'hi back')[0], core.FAIL)
+
+    def test_archive_fails_when_a_turn_is_missing(self):
+        text = self.f5.MARKER + '\n**user:** hello there\n'
+        self.assertEqual(self.f5.judge_archive(self.day, text, 'p', 'p', 'hello there', 'hi back')[0], core.FAIL)
+
+    def test_archive_fails_when_the_person_file_changed(self):
+        self.assertEqual(self.f5.judge_archive(self.day, self.mine, 'overwritten', 'p', 'hello there', 'hi back')[0], core.FAIL)
+
+    def test_reminder_notice_passes_on_the_exact_notice(self):
+        found = {'title': 'Reminder from Moss', 'body': 'water the plants', 'href': '/chat/messages/m1'}
+        self.assertEqual(self.f5.judge_reminder_notice(found, 'm1', 'water the plants')[0], core.PASS)
+
+    def test_reminder_notice_fails_when_nothing_was_saved(self):
+        self.assertEqual(self.f5.judge_reminder_notice(None, 'm1', 'x')[0], core.FAIL)
+
+    def test_reminder_notice_fails_on_a_wrong_link(self):
+        found = {'title': 'Reminder from Moss', 'body': 'x', 'href': '/chat/messages/other'}
+        self.assertEqual(self.f5.judge_reminder_notice(found, 'm1', 'x')[0], core.FAIL)
+
+    def test_dispatch_passes_when_the_account_succeeded_and_a_run_was_queued(self):
+        state = {'accounts': [{'accountId': 'a1', 'status': 'succeeded'}]}
+        self.assertEqual(self.f5.judge_dispatch(state, 'a1', ['r1'], ['r1', 'r2'])[0], core.PASS)
+
+    def test_dispatch_fails_when_no_run_was_queued(self):
+        state = {'accounts': [{'accountId': 'a1', 'status': 'succeeded'}]}
+        self.assertEqual(self.f5.judge_dispatch(state, 'a1', ['r1'], ['r1'])[0], core.FAIL)
+
+    def test_dispatch_fails_when_the_account_row_failed_or_is_absent(self):
+        bad = {'accounts': [{'accountId': 'a1', 'status': 'failed'}]}
+        self.assertEqual(self.f5.judge_dispatch(bad, 'a1', [], ['r2'])[0], core.FAIL)
+        self.assertEqual(self.f5.judge_dispatch({'accounts': []}, 'a1', [], ['r2'])[0], core.FAIL)
+
+    def test_digest_passes_when_the_watermark_passed_the_notice(self):
+        self.assertEqual(self.si.judge_digest({'lastDigestSentAt': '2026-12-10T10:00:01.000Z'}, '2026-12-10T10:00:00.000Z')[0], core.PASS)
+
+    def test_digest_fails_when_the_watermark_never_moved(self):
+        self.assertEqual(self.si.judge_digest({}, '2026-12-10T10:00:00.000Z')[0], core.FAIL)
+        self.assertEqual(self.si.judge_digest(None, '2026-12-10T10:00:00.000Z')[0], core.FAIL)
+
+    def test_digest_fails_when_the_watermark_is_older_than_the_notice(self):
+        self.assertEqual(self.si.judge_digest({'lastDigestSentAt': '2026-12-09T00:00:00.000Z'}, '2026-12-10T10:00:00.000Z')[0], core.FAIL)
+
+    def test_new_rows_are_registered_and_on_the_checklist(self):
+        ids = {r.id for r in core.build_checklist()}
+        for rid in ('job:host:chat.archive-day', 'job:host:chat.notify-reminder', 'job:host:connectors.email-refresh-dispatch',
+                    'job:host:notifications.digest.compose', 'job:host:proactive-scan-source'):
+            self.assertIn(rid, ids)
+            self.assertIn(rid, core.JOB_ROWS)
+
+    def test_digest_is_a_mail_row_so_the_mail_controls_must_fail_it(self):
+        self.assertIn('job:host:notifications.digest.compose', self.si.MAIL_ROWS)
+
+    def test_every_new_control_names_a_registered_row(self):
+        for control, row in self.f5.CONTROL_ROWS.items():
+            self.assertIn(row, core.JOB_ROWS, control)
+
+    def test_the_proactive_queue_row_is_incomplete_without_the_mail_stand_in(self):
+        self.assertEqual(self.pro.job_proactive_scan(None, {'mail': None})[0], core.INCOMPLETE)
+
+    def test_dispatch_control_fails_when_the_sweep_schedule_is_disabled(self):
+        sql = FakeSql({'SELECT count(*)': ['0']})
+        def call(self, m, p, b=None, timeout=60):
+            if p.endswith('/accounts'):
+                return 200, {'accounts': [{'id': 'a1', 'providerId': core.MAIL_PROVIDER, 'status': 'active'}]}
+            return (202, {'refreshId': 'f1'}) if m == 'POST' else (200, {'kinds': [], 'runs': []})
+        client = type('C', (), {'call': call})()
+        ctx = {'sql': sql, 'mail': {'username': 'u', 'password': 'p'}, 'negative': 'no-dispatch'}
+        self.f5.SCHEDULE_WAIT = 1
+        with self.assertRaises(AssertionError):
+            self.f5.job_email_refresh_dispatch(client, ctx)

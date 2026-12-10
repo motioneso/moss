@@ -229,6 +229,8 @@ def _row(source):
 
 def job_proactive_scan(client, ctx):
     """The queue row: every source row must pass."""
+    if not ctx.get('mail'):
+        return core.INCOMPLETE, 'the email source needs the mail stand-in; run with the mail ports'
     bad = []
     for source in SOURCES:
         status, why = judge_source(_scenario(client, ctx, source))
