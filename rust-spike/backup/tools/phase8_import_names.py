@@ -151,13 +151,33 @@ class NamesRunner(RestoreRunner):
             archive = self.scratch / "unicode.mossbak"
             result, words = stack.run_export(plan_for(stack), archive)
             expect(result.returncode == 0 and bool(words), "exporter accepts accented, emoji and symbol names")
+            # The test screen keeps its own copy of the chosen file in the data folder. The desktop
+            # picker uses the file where it is, so put the receipt beside that copy to match.
+            beside = self.data / archive.with_suffix(".fence.json").name
+            shutil.copy2(archive.with_suffix(".fence.json"), beside)
             self.browse({**common, "mode": "import", "archive": str(archive), "words": words.decode().split(),
                          "files": {n: sha(t) for n, t in NOTES.items()}})
+            # The stage marked the receipt beside the archive, so the old app cannot restart over the moved data.
+            taken = command([new_target / "debug/moss-docker-export", "start-old-app", beside,
+                             "--nothing-imported"], check=False)
+            expect(taken.returncode != 0 and b"start_data_taken" in taken.stdout,
+                   "start-old-app refuses once the move has taken the data")
+            expect(not alive(stack.port), "the old app stays stopped after that refusal")
             print("phase8_import_names PASS", flush=True)
         finally:
             stack.close()
 
-        # C. old exporter archive with a clash: screen refusal, then start the old app again
+        # C. old exporter archive with a clash: screen refusal, then start the old app again.
+        # B used up its destination, so C gets a fresh screen server, data folder and trace.
+        dev.terminate()
+        dev.wait(timeout=60)
+        self.data = self.scratch / "target-data-c"
+        trace = self.scratch / "import-c.trace"
+        port = self.port()
+        dev = self.server([self.bin / f"examples/import-dev{EXE}", self.data, self.install, port, trace],
+                          self.target_env, self.scratch / "import-dev-c.log")
+        wait_http(f"https://127.0.0.1:{port}", dev)
+        common = {**common, "origin": f"https://127.0.0.1:{port}", "data": str(self.data), "trace": str(trace)}
         work = self.scratch / "stack-c"
         work.mkdir()
         stack = Stack(work)
