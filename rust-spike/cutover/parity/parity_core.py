@@ -646,7 +646,8 @@ def run_backup(client, rows):
     s, body = client.call('POST', '/api/backups', {'action': 'backup'}, timeout=600)
     if s != 200 or not body.get('backups'):
         msg = body.get('message') if isinstance(body, dict) else body
-        by['backup-create'].set(FAIL, f'HTTP {s}: {msg}')
+        code = f" ({body['code']})" if isinstance(body, dict) and body.get('code') else ''
+        by['backup-create'].set(FAIL, f'HTTP {s}: {msg}{code}')
         by['backup-verify'].set(INCOMPLETE, 'no backup to verify')
         return None
     bid = body['backups'][0]['id']
