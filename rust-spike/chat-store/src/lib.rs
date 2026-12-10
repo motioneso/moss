@@ -127,8 +127,7 @@ pub async fn insert_message(db: &Client, message: &NewMessage<'_>) -> Result<Uui
 /// Stores the result of a chat mute request as its own assistant message, so the pill or the
 /// choices survive a reload. `result` must already be validated; `body` is the plain-text
 /// version the agent also sees in the history. It carries no turn id, because a turn id would
-/// make the interrupted-turn repair think the turn's real reply was saved. Old code:
-/// `durableResult` in `action-record-history.ts`.
+/// make the interrupted-turn repair think the turn's real reply was saved.
 pub async fn insert_mute_result(db: &Client, thread: Uuid, body: &str, result: &Value) -> Result<Uuid, Error> {
     let tools = serde_json::json!({"selectedTools": [], "heartbeatMuteV1": result});
     insert_message(db, &NewMessage {

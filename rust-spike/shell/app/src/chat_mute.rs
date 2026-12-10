@@ -55,13 +55,19 @@ pub fn def() -> ToolDef {
     }
 }
 
+/// Logs the real cause and returns the short message the person sees.
+fn failed(step: &str, error: &dyn std::fmt::Debug) -> &'static str {
+    eprintln!("moss-server: chat mute failed at {step}: {error:?}");
+    "Could not save that mute"
+}
+
 /// Runs the tool in the person's own data context and returns the result as JSON text.
 pub async fn run(database: &Database, access: &AccessContext, arguments: &Value) -> Result<String, String> {
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let opened = DataContext::open(database, access).await.map_err(|_| "Could not save that mute")?;
+    let opened = DataContext::open(database, access).await.map_err(|e| failed("open", &e))?;
     let result = resolve_mute(&opened, text("findingId"), text("phrase"))
         .await
-        .map_err(|_| "Could not save that mute")?;
-    opened.commit().await.map_err(|_| "Could not save that mute")?;
+        .map_err(|e| failed("resolve", &e))?;
+    opened.commit().await.map_err(|e| failed("commit", &e))?;
     Ok(result.to_string())
 }
