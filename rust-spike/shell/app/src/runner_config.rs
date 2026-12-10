@@ -199,7 +199,11 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
 pub async fn failure_message(db: &Database, root: &Path, access: &AccessContext) -> &'static str {
     if let Some(choice) = read_choice(db, access).await {
         if choice.kind == "codex" {
-            return "Codex sign-in cannot be connected or replaced in this version. Choose another connected model in AI settings, or ask an administrator.";
+            return if choice.shared {
+                "Ask an administrator to reconnect Codex in AI settings, then try again."
+            } else {
+                "Sign in to Codex again in AI settings, then try again."
+            };
         }
         if let (Some(provider), Ok(cx)) = (choice.provider, DataContext::open(db, access).await) {
             let imported = cx.db().query_opt("SELECT encrypted_credential,auth_method FROM app.ai_provider_configs WHERE id=$1", &[&provider]).await.ok().flatten().is_some_and(|row| {

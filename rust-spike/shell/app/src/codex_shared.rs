@@ -135,6 +135,43 @@ where
     Ok(())
 }
 
+/// What a vendor check needs from a login file. The raw file never leaves this module.
+pub struct Usable {
+    pub access: Secret,
+    pub account: String,
+}
+fn usable_of(login: Login) -> Option<Usable> {
+    let account = serde_json::from_str::<Value>(login.raw.expose_secret()).ok()?["tokens"]
+        ["account_id"]
+        .as_str()?
+        .to_owned();
+    Some(Usable {
+        access: login.access,
+        account,
+    })
+}
+/// The instance's shared login (server-owned copy), if it holds a usable token pair.
+pub fn canonical_usable(root: &Path, owner: Uuid) -> Option<Usable> {
+    canonical(root, owner).and_then(usable_of)
+}
+/// A finished sign-in's login file, read from its private flow home.
+pub fn flow_login(root: &Path, flow: Uuid) -> Option<(Secret, Usable)> {
+    let raw = Home::flow(root, flow, false).ok()?.read().ok().flatten()?;
+    let copy = Secret::new(raw.expose_secret().to_owned());
+    Some((copy, usable_of(parse(raw)?)?))
+}
+/// Legacy `promoteCodexLogin`: an explicit, checked administrator sign-in replaces the shared
+/// login whatever its account. The write is atomic and serialized with refresh promotion.
+pub async fn promote(root: &Path, owner: Uuid, raw: &Secret) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        parse(Secret::new(raw.expose_secret().to_owned())).is_some(),
+        "The Codex sign-in left no usable login file"
+    );
+    let _guard = SYNC.lock().await;
+    Home::canonical(root, owner, true)?.write(raw)?;
+    Ok(())
+}
+
 #[cfg(all(test, unix))]
 #[path = "codex_shared_tests.rs"]
 mod tests;

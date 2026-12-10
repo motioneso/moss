@@ -14,6 +14,8 @@ struct Agent {
     can_manage: bool,
     can_install: bool,
     can_sign_in: bool,
+    #[serde(default)]
+    can_sign_in_again: bool,
 }
 #[derive(Clone, Deserialize)]
 struct List {
@@ -26,6 +28,13 @@ struct Login {
     provider_kind: String,
     status: String,
     authorization_url: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    user_code: Option<String>,
+}
+fn polls(flow: &Login) -> bool {
+    flow.mode.as_deref() == Some("poll")
 }
 
 pub async fn post(path: &str, body: Value) -> Result<Value, String> {
@@ -210,7 +219,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                 let label=if missing{"Install"}else{"Sign in"};
                 let item=agent.clone();
                 view!{<div class="catalog-row ai-agent-row"><strong>{agent.name}</strong>
-                    {if ready {view!{<span class="jds-badge jds-badge--forest">"Connected"</span>}.into_any()}
+                    {if ready {let again=agent.can_sign_in_again;let item=item.clone();view!{<span class="jds-badge jds-badge--forest">"Connected"</span>{again.then(||view!{<Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>"Sign in again"</Button>})}}.into_any()}
                     else if available {view!{<Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>{label}</Button>}.into_any()}
                     else{view!{<span class="jds-badge jds-badge--neutral">{if agent.can_manage {"Not available here"} else {"Ask an administrator"}}</span>}.into_any()}}
                 </div>}
@@ -222,16 +231,23 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                 <div class="jds-dialog__head"><h3 class="jds-dialog__title">{move ||format!("Sign in to {}",name.get())}</h3></div>
                 <div class="jds-dialog__body ai-settings-form">
                     <Show when=move ||flow.get().is_some_and(|v|v.status=="ready") fallback=move ||view!{
-                        <ol><li>"Open the sign-in page"</li><li>"Approve access, then paste the code"</li><li>"Done"</li></ol>
+                        {move ||if flow.get().is_some_and(|v|polls(&v)) {
+                            view!{<ol><li>"Open the sign-in page"</li><li>"Enter this code and approve access"</li><li>"Moss finishes by itself"</li></ol>}.into_any()
+                        } else {
+                            view!{<ol><li>"Open the sign-in page"</li><li>"Approve access, then paste the code"</li><li>"Done"</li></ol>}.into_any()
+                        }}
                         {move ||flow.get().and_then(|v|v.authorization_url).map(|url|view!{<a class="jds-btn jds-btn--secondary" href=url target="_blank" rel="noopener noreferrer">"Open sign-in page"</a>})}
-                        <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
+                        {move ||flow.get().and_then(|v|v.user_code).map(|c|view!{<p>"Your code: "<strong data-testid="device-code">{c}</strong></p>})}
+                        <Show when=move ||flow.get().is_some_and(|v|!polls(&v))>
+                            <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
+                        </Show>
                         <p role="status">{move ||if pending.get(){"Finishing sign-in…"}else{"Waiting for sign-in…"}}</p>
                     }><p role="status">"Connected. Choose a model, then check chat."</p></Show>
                     {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
                 </div>
                 <div class="jds-dialog__foot">
                     <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|close.run(()))>{move ||if flow.get().is_some_and(|v|v.status=="ready"){"Done"}else{"Cancel"}}</Button>
-                    <Show when=move ||flow.get().is_some_and(|v|v.status!="ready")><Button disabled=Signal::derive(move ||pending.get() ||code.get().is_empty()) on_click=finish>"Finish sign-in"</Button></Show>
+                    <Show when=move ||flow.get().is_some_and(|v|v.status!="ready"&&!polls(&v))><Button disabled=Signal::derive(move ||pending.get() ||code.get().is_empty()) on_click=finish>"Finish sign-in"</Button></Show>
                 </div>
             </Dialog>
         </Show>

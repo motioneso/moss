@@ -86,6 +86,7 @@ mod runner_config;
 mod runner_credential;
 mod runner_relay;
 mod codex_shared;
+mod codex_login;
 mod codex_login_io;
 mod codex_verify;
 mod runner_data;
