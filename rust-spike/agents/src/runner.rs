@@ -129,6 +129,30 @@ pub fn touches_person_home(sign_in: &Path, person: &Path, account_tree: &Path) -
         || (sign_in.starts_with(person) && !sign_in.starts_with(account_tree))
 }
 
+/// What a Windows program needs to start at all. The agent still inherits nothing else, so a
+/// database address or sign-in secret in the runner's own environment never reaches it.
+#[cfg(windows)]
+fn windows_environment(home: &str, run: &Path, program: &Path) -> Vec<(String, String)> {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut path = format!(r"{root}\System32;{root}");
+    if let Some(dir) = program.parent() {
+        path = format!("{};{path}", dir.display());
+    }
+    let run = run.to_string_lossy().into_owned();
+    vec![
+        ("PATH".into(), path),
+        ("SystemRoot".into(), root.clone()),
+        ("windir".into(), root.clone()),
+        ("ComSpec".into(), format!(r"{root}\System32\cmd.exe")),
+        ("PATHEXT".into(), ".COM;.EXE;.BAT;.CMD".into()),
+        ("USERPROFILE".into(), home.to_owned()),
+        ("APPDATA".into(), format!(r"{home}\AppData\Roaming")),
+        ("LOCALAPPDATA".into(), format!(r"{home}\AppData\Local")),
+        ("TEMP".into(), run.clone()),
+        ("TMP".into(), run),
+    ]
+}
+
 /// Account ids become folder names, so only plain characters pass.
 pub fn valid_account(id: &str) -> bool {
     (1..=64).contains(&id.len())
@@ -163,8 +187,9 @@ impl Runner {
     /// stop at about 100 bytes, which a deep data folder plus an account id exceeds, so a long
     /// path gets a short symlink under the runner root.
     fn socket_dir(&self, account: &str, run: &Path) -> std::io::Result<PathBuf> {
+        // Loopback listeners have no path, so any depth works there.
         // Room for the longest socket name, "/gw-<12 chars>.sock".
-        if run.as_os_str().len() + 20 <= 100 {
+        if crate::ipc::loopback() || run.as_os_str().len() + 20 <= 100 {
             return Ok(run.to_path_buf());
         }
         let mut hash = 0xcbf29ce484222325u64;
@@ -208,7 +233,7 @@ impl Runner {
         let home = std::fs::canonicalize(&setup.sign_in_home).map_err(RunnerError::Folders)?;
         if !setup.person_home {
             // Without a resolvable home the check cannot be made, so the launch is refused.
-            let person = std::env::var_os("HOME")
+            let person = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                 .and_then(|h| std::fs::canonicalize(h).ok())
                 .ok_or(RunnerError::PersonHome)?;
             if touches_person_home(&home, &person, &root.join("accounts").join(account)) {
@@ -263,6 +288,8 @@ impl Runner {
             ("NO_COLOR".to_string(), "1".to_string()),
             ("TMPDIR".to_string(), f.run.to_string_lossy().into_owned()),
         ];
+        #[cfg(windows)]
+        env.extend(windows_environment(&home, &f.run, &setup.program));
         let agent_home = f.agent_home.to_string_lossy().into_owned();
         match setup.kind {
             AgentKind::Codex => env.push((
@@ -566,6 +593,8 @@ mod tests {
         )
     }
 
+    // Exercises Unix socket paths and /tmp.
+    #[cfg(unix)]
     #[test]
     fn a_deep_data_folder_still_gets_a_socket_sized_path() {
         let tmp = tempfile::tempdir().unwrap();
@@ -605,6 +634,8 @@ mod tests {
         }
     }
 
+    // Exercises Unix socket paths and /tmp.
+    #[cfg(unix)]
     #[test]
     fn data_root_under_a_system_folder_is_refused() {
         let r = runner(Path::new("/tmp/moss-runner-test"));

@@ -116,14 +116,12 @@ fn open_credential(
     Ok(credential)
 }
 
-#[cfg(unix)]
 async fn send(root: &Path, account: &str, credential: Value) -> anyhow::Result<()> {
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-        net::UnixStream,
-    };
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let secret = tokio::fs::read_to_string(root.join("runner.secret")).await?;
-    let mut socket = UnixStream::connect(root.join("runner.sock")).await?;
+    let address = moss_agents::ipc::runner_address(root)
+        .ok_or_else(|| anyhow::anyhow!("Runner unavailable"))?;
+    let mut socket = moss_agents::ipc::Stream::connect(&address).await?;
     // This is the authenticated process socket, not an HTTP response or queued job payload.
     let text = format!(
         "{}\n{}\n",
@@ -150,11 +148,6 @@ async fn send(root: &Path, account: &str, credential: Value) -> anyhow::Result<(
     .await??;
     Ok(())
 }
-#[cfg(not(unix))]
-async fn send(_: &Path, _: &str, _: Value) -> anyhow::Result<()> {
-    Err(anyhow::anyhow!("Chat is unavailable on this computer"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
