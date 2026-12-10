@@ -370,7 +370,7 @@ fn installed_memory_package_serves_routes_from_the_real_server() {
     let json_of = |text: &str| serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
     use reqwest::Method;
     if on_device {
-        on_device_proof(&call, &json_of, &cookie, &log, &root);
+        on_device_proof(&call, &json_of, &cookie, &log, root);
         return;
     }
     assert_eq!(call(Method::GET, "/graph/core", None, None).0, 401);
@@ -547,7 +547,7 @@ fn installed_memory_package_serves_routes_from_the_real_server() {
 /// Memory search on a server with no endpoint configured. The model downloads on first use,
 /// progress is read from the settings route, and a search then finds a paraphrase.
 fn on_device_proof(
-    call: &dyn Fn(reqwest::Method, &str, Option<&str>, Option<Value>) -> (u16, String),
+    call: &dyn Call,
     json_of: &dyn Fn(&str) -> Value,
     cookie: &str,
     log: &dyn Fn() -> String,
@@ -611,3 +611,6 @@ fn on_device_proof(
     assert!(!log.contains("oolong") && !log.contains("jasmine") && !log.contains("bicycle"), "memory text in log");
     let _ = root;
 }
+
+trait Call: Fn(reqwest::Method, &str, Option<&str>, Option<Value>) -> (u16, String) {}
+impl<F: Fn(reqwest::Method, &str, Option<&str>, Option<Value>) -> (u16, String)> Call for F {}

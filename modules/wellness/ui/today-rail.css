@@ -1,0 +1,90 @@
+/* Quick actions rail for the Today screen. */
+
+body {
+  margin: 0;
+  background: transparent;
+}
+
+.well {
+  padding: 14px 18px 16px;
+}
+
+.well__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 13px;
+  border-bottom: 2px solid var(--accent-rule);
+}
+
+.well__title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-fg);
+}
+
+.well__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 15px 0;
+}
+
+.well__row + .well__row {
+  padding: 17px 0 0;
+}
+
+.well__rowtext {
+  min-width: 0;
+}
+
+.well__label {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.well__count {
+  margin-left: 8px;
+  font-size: var(--text-2xs);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.well__row .jds-iconbtn {
+  flex: none;
+  width: auto;
+  height: 24px;
+  padding: 0 0 0 4px;
+  --iconbtn-radius: 0;
+  --iconbtn-border-w: 0;
+  --iconbtn-color: var(--accent-fg);
+  --iconbtn-hover-bg: transparent;
+  --iconbtn-hover-color: var(--accent-fg-hover);
+  font-size: 16px;
+  line-height: 1;
+}
+
+@media (max-width: 680px) {
+  .well__row .jds-iconbtn {
+    height: 44px;
+    padding: 0 16px 0 20px;
+    margin: -10px -16px -10px -16px;
+  }
+}
+
+.well__row .jds-btn {
+  min-height: 40px;
+  padding: 9px 11px;
+  border-radius: 2px;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
+.well__note {
+  margin: 0;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
