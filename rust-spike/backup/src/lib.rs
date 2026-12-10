@@ -95,6 +95,11 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             if prefix.is_empty() && NOT_COPIED.contains(&text) {
                 continue;
             }
+            // A model folder's download lock. The running server holds it, and Windows refuses
+            // to read a byte-locked file, so a backup taken mid-download would fail.
+            if text == ".lock" {
+                continue;
+            }
             let name = format!("{prefix}{text}");
             let kind = entry.file_type().map_err(|e| format!("{name}: {e}"))?;
             if entry.path() == backup_folder {
@@ -266,6 +271,18 @@ mod tests {
         );
         assert_eq!(resolved.canonicalize().unwrap(), canonical);
         assert_eq!(resolve_instance(&resolved).unwrap(), resolved);
+    }
+
+    #[test]
+    fn runtime_lock_files_are_not_copied() {
+        let root = tempfile::tempdir().unwrap();
+        let models = root.path().join("modules/models/m");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join(".lock"), b"").unwrap();
+        std::fs::write(models.join("weights.bin"), b"w").unwrap();
+        let (files, _) = instance_files(root.path()).unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["modules/models/m/weights.bin"]);
     }
 
     #[test]
