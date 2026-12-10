@@ -137,7 +137,8 @@ impl Audit {
     }
 
     /// Audits a JSON document of any size from a reader. Memory stays bounded by the largest
-    /// single string plus the envelopes found, never the whole document. A document that does
+    /// single string plus the envelopes found, never the whole document. A string that looks
+    /// like JSON is parsed whole, as in the whole-document audit. A document that does
     /// not parse is skipped, as `collect` callers skip one they cannot parse.
     pub fn collect_reader(&mut self, reader: impl Read) -> Result<(), Error> {
         let state = RefCell::new(Stream {
