@@ -14,7 +14,7 @@ Pass, fail and incomplete counts: none produced, because no Windows run happened
 
 - `phase8_parity_windows.py` packs `modules/*/moss.module.json`, so the Windows checklist builds all 40 module rows.
 - `test_guest_windows.py` extracts the pack, builds the checklist and asserts it equals the host checklist. With the fix removed, the test fails. With it, 14 tests pass.
-- `guest_windows_jobs.py` points `guest_jobs` at the Windows instance folder and database access, then runs the shared job rows.
+- `guest_windows_jobs.py` points `guest_jobs` at the Windows instance folder and database access, then runs the shared job rows. The Windows orchestrator does not call it yet, and it rejects the stand-in flags.
 
 ## MSVC question
 
@@ -25,7 +25,7 @@ This box cannot make an MSVC build without GitHub.
 - clang 18 and the llvm archivers exist, but lack MSVC libraries.
 
 Options, each needing approval: xwin plus the Microsoft SDK download on this box, or VS Build Tools and Inno Setup in a throwaway Windows VM.
-A GNU build of every Windows program was made (mingw, `load-dynamic` for `ort`, bundle built offline). Every Windows row still needs the MSVC rerun.
+A GNU build of every Windows program finished in the scratch folder, which is deleted at the end (mingw, `load-dynamic` for `ort`, bundle built offline). Every Windows row still needs the MSVC rerun.
 
 ## Not done
 
