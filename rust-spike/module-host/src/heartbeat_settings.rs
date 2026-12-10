@@ -436,9 +436,21 @@ pub async fn create_mute(cx: &DataContext, body: &Value) -> Result<Reply, ApiErr
     let items = recent_items(cx).await?;
     let id = finding.to_string();
     let item = items.iter().find(|i| i.finding_id == id).ok_or_else(gone)?;
-    let (scope, source, entity, topic) = match &item.entity_key {
-        Some(key) => ("item", Some(item.source.clone()), Some(key.clone()), None),
-        None => ("topic", None, None, Some(item.title.to_lowercase())),
+    ok(json!({ "mute": mute_item(cx, item).await? }))
+}
+
+/// A mute to save: one published item by its key, or a topic by its words.
+enum NewMute<'a> {
+    Item { source: &'a str, entity_key: &'a str, label: &'a str },
+    Topic { topic: &'a str, label: &'a str },
+}
+
+/// Saves a mute, or returns the one that already covers the same item or topic.
+/// Old code: `HeartbeatMuteRepository.create` in `mute-repository.ts`.
+async fn save_mute(cx: &DataContext, new: NewMute<'_>) -> Result<Value, ApiError> {
+    let (scope, source, entity, topic, label) = match new {
+        NewMute::Item { source, entity_key, label } => ("item", Some(source), Some(entity_key), None, label),
+        NewMute::Topic { topic, label } => ("topic", None, None, Some(topic), label),
     };
     let existing = cx
         .db()
@@ -452,7 +464,7 @@ pub async fn create_mute(cx: &DataContext, body: &Value) -> Result<Reply, ApiErr
         )
         .await?;
     if let Some(row) = existing {
-        return ok(json!({ "mute": mute_json(&row) }));
+        return Ok(mute_json(&row));
     }
     let row = cx
         .db()
@@ -462,10 +474,88 @@ pub async fn create_mute(cx: &DataContext, body: &Value) -> Result<Reply, ApiErr
                  VALUES ($1, app.current_actor_user_id(), $2, $3, $4, $5, $6)
                  RETURNING {MUTE_COLUMNS}"
             ),
-            &[&Uuid::new_v4(), &scope, &source, &entity, &topic, &item.title],
+            &[&Uuid::new_v4(), &scope, &source, &entity, &topic, &label],
         )
         .await?;
-    ok(json!({ "mute": mute_json(&row) }))
+    Ok(mute_json(&row))
+}
+
+/// An item whose saved finding is gone cannot be matched by key, so its title becomes the topic.
+/// Old code: `muteItem` in `mute-command.ts`.
+async fn mute_item(cx: &DataContext, item: &RecentItem) -> Result<Value, ApiError> {
+    match &item.entity_key {
+        Some(key) => save_mute(cx, NewMute::Item { source: &item.source, entity_key: key, label: &item.title }).await,
+        None => save_mute(cx, NewMute::Topic { topic: &item.title.to_lowercase(), label: &item.title }).await,
+    }
+}
+
+const MAX_CANDIDATES: usize = 3;
+const MIN_PHRASE_LENGTH: usize = 3;
+
+/// Lowercases and drops a plural "s" so "timecards" finds "timecard". Old code: `normalizePhrase`.
+fn normalize_phrase(phrase: &str) -> String {
+    let lowered = phrase.trim().to_lowercase();
+    match lowered.strip_suffix('s') {
+        Some(rest) if lowered.chars().count() > MIN_PHRASE_LENGTH => rest.to_owned(),
+        _ => lowered,
+    }
+}
+
+/// Old code: `capitalize`.
+fn capitalize(text: &str) -> String {
+    let text = text.trim();
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The distinct recent titles that contain the phrase, first seen first. Old code: the `matches`
+/// filter in `resolveHeartbeatMute`.
+fn title_matches<'a>(recent: &'a [RecentItem], phrase: &str) -> Vec<&'a RecentItem> {
+    let mut seen = std::collections::HashSet::new();
+    recent
+        .iter()
+        .filter(|entry| {
+            let title = entry.title.to_lowercase();
+            title.contains(phrase) && seen.insert(title)
+        })
+        .collect()
+}
+
+/// The result of "stop telling me about X". Saves a mute for one published item, or for a named
+/// topic. A phrase that matches several different published items saves nothing and returns up to
+/// three candidates to pick from. Old code: `resolveHeartbeatMute` in `mute-command.ts`. Runs in
+/// the signed-in owner's data context.
+pub async fn resolve_mute(
+    cx: &DataContext,
+    finding_id: Option<&str>,
+    phrase: Option<&str>,
+) -> Result<Value, ApiError> {
+    let recent = recent_items(cx).await?;
+    if let Some(id) = finding_id.filter(|id| !id.is_empty()) {
+        let Some(item) = recent.iter().find(|entry| entry.finding_id == id) else {
+            return Ok(json!({ "status": "not_found" }));
+        };
+        return Ok(json!({ "status": "muted", "mute": mute_item(cx, item).await? }));
+    }
+    let given = phrase.unwrap_or("");
+    let normal = normalize_phrase(given);
+    if normal.chars().count() < MIN_PHRASE_LENGTH {
+        return Ok(json!({ "status": "not_found" }));
+    }
+    let matches = title_matches(&recent, &normal);
+    if matches.len() > 1 {
+        let candidates: Vec<Value> = matches
+            .iter()
+            .take(MAX_CANDIDATES)
+            .map(|entry| json!({ "label": entry.title, "findingId": entry.finding_id }))
+            .collect();
+        return Ok(json!({ "status": "choose", "candidates": candidates }));
+    }
+    let mute = save_mute(cx, NewMute::Topic { topic: &normal, label: &capitalize(given) }).await?;
+    Ok(json!({ "status": "muted", "mute": mute }))
 }
 
 /// `DELETE /api/me/heartbeat/mutes/:id`. Another owner's mute is invisible and reads as gone.
@@ -526,6 +616,33 @@ mod tests {
         assert!(body(json!({"cadenceMinutes":60,"sources":sources,"expectedRevision":0})).is_err());
         let text = body(json!({"enabled":"false","cadenceMinutes":"60","sources":sources,"expectedRevision":"0"})).unwrap();
         assert!(!text.enabled && text.cadence == 60);
+    }
+
+    fn item(finding: &str, title: &str) -> RecentItem {
+        RecentItem { finding_id: finding.into(), source: "tasks".into(), title: title.into(), entity_key: None }
+    }
+
+    #[test]
+    fn a_plural_phrase_finds_the_singular_title() {
+        assert_eq!(normalize_phrase("  Timecards "), "timecard");
+        assert_eq!(normalize_phrase("pas"), "pas", "a three letter word keeps its s");
+        assert_eq!(normalize_phrase("buses"), "buse");
+        assert_eq!(capitalize("  timecards"), "Timecards");
+        assert_eq!(capitalize("   "), "");
+    }
+
+    #[test]
+    fn matching_titles_are_distinct_by_lowercase_title() {
+        let recent = vec![
+            item("1", "Submit timecard"),
+            item("2", "SUBMIT TIMECARD"),
+            item("3", "Approve timecard for Sam"),
+            item("4", "Dentist"),
+        ];
+        let found = title_matches(&recent, "timecard");
+        let ids: Vec<&str> = found.iter().map(|i| i.finding_id.as_str()).collect();
+        assert_eq!(ids, ["1", "3"]);
+        assert!(title_matches(&recent, "nothing").is_empty());
     }
 
     #[test]

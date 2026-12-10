@@ -4,6 +4,7 @@ mod agent_signin;
 mod api;
 mod chat;
 mod chat_cards;
+mod chat_mute;
 mod email_refresh;
 mod focus;
 mod frame;

@@ -382,3 +382,32 @@ pub async fn decide_approval(
         .await
         .map_err(|_| "Could not read the approval result. Try again.".into())
 }
+
+/// Mutes one item the person picked from a check-in. Old code: `createHeartbeatMute` in
+/// `apps/web/src/api/client-heartbeat.ts`.
+pub async fn create_mute(finding_id: &str) -> Result<moss_shell_contract::MuteView, String> {
+    let response = Request::post("/api/me/heartbeat/mutes")
+        .json(&serde_json::json!({ "findingId": finding_id }))
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.ok() {
+        return Err(format!("mute answered {}", response.status()));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
+    serde_json::from_value(body["mute"].clone()).map_err(|e| e.to_string())
+}
+
+/// Removes a mute. Old code: `deleteHeartbeatMute`.
+pub async fn delete_mute(id: &str) -> Result<(), String> {
+    let response = Request::delete(&format!("/api/me/heartbeat/mutes/{id}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("unmute answered {}", response.status()))
+    }
+}

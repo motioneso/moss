@@ -34,6 +34,7 @@ mod data_export;
 mod push;
 mod chat_approvals;
 mod chat_completed;
+mod chat_mute;
 mod chat_replay;
 mod chat_saved;
 mod chat_tools;
@@ -115,7 +116,7 @@ impl Accounts {
                     let runner = Arc::new(runner_data::RunnerShellData::with_store(
                         root.clone(),
                         access.actor_user_id().to_string(),
-                        chat_tools::source(self.modules.clone(), access.clone()),
+                        chat_tools::source(self.modules.clone(), access.clone(), self.platform.app.clone()),
                         runner_data::Limits::default(),
                         Arc::new(chat_saved::Pg::new(self.platform.clone(), access.clone()).with_summaries(chat_saved::Summaries { queue: &HOST_JOBS, model: &SUMMARY_MODEL })),
                     ).with_activity(Arc::new(module_embedding::ActivityRows { database: self.platform.app.clone() })));

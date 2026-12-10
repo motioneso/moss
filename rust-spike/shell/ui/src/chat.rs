@@ -179,6 +179,7 @@ pub fn ChatDrawer(
                 role: ChatRole::User,
                 text: text.clone(),
                 failed: false,
+                mute: None,
             })
         });
         spawn_local(async move {
@@ -483,6 +484,18 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
         ChatRole::User => view! {
             <div class="chatd-msg chatd-msg--me">
                 <div class="chatd-bubble">{message.text}</div>
+            </div>
+        }
+        .into_any(),
+        ChatRole::Assistant if message.mute.is_some() => view! {
+            <div class="chatd-msg">
+                <span class="chatd-msg__av"><BrandMark size=14 /></span>
+                <div>
+                    <crate::chat_mute::MuteRecord result=message.mute.clone().unwrap() />
+                    {(!message.text.is_empty() && message.text != message.mute.as_ref().unwrap().text()).then(|| view! {
+                        <div class="chatd-bubble"><div class="chatd-md"><p>{message.text.clone()}</p></div></div>
+                    })}
+                </div>
             </div>
         }
         .into_any(),
