@@ -51,3 +51,34 @@ counts and digests only. The VM disk keeps the restored stack for part 8.
 - The backup is a cold copy of stopped volumes, not the live backup script, because prod is stopped.
 - The model-cache, sockets and control folder are rebuilt empty, as the Docker exporter does.
 - The second-computer VM is part 8.
+
+# The move on the copy (part 8)
+
+`phase8_rehearsal.py` runs the whole move on a fresh copy of the part 7 disk. Each stage resumes
+from the disk the stage before it left, so a failure reruns one stage, not the run.
+
+```
+python3 -I rust-spike/cutover/rehearsal/phase8_rehearsal.py --scratch DIR --run N --app-port N --import-port N --stage STAGE
+```
+
+| Stage           | Job                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `source`        | Fresh copy, probe, old app started, real export, source digest at the fence              |
+| `import`        | Install staged, import through the real screen, reconciliation, activation               |
+| `import-checks` | Moved digests, every account, moved server start, sessions, phone browser, one read each |
+| `controls`      | An unmatched digest and a stranded account must each fail                                |
+| `after`         | Reboot, server back, chat with tools through the model fixture (`--model-port`)          |
+| `rollback`      | Before-writes rollback on the activated copy                                             |
+| `after-writes`  | After-writes rollback: retire refuses, branch frozen and verified, old app stays fenced  |
+
+`phase8_rehearsal_guest.py` runs inside the VM. `phase8-rehearsal-import.mjs` drives the import
+screen and `phase8-rehearsal-client.mjs` plays the phone-sized browser. Output is counts, digests,
+pass/fail and timings. A gap with the old app prints `FINDING (key)` and is kept in the run's
+results, so a stage never reads as a bare pass while one stands. Every step's time lands in
+`runN/results.json`, marked by whether it counts as downtime.
+
+Stand-ins, each logged and timed, until the build makes them unnecessary:
+
+- `--no-rename` off: refused file names are renamed on the copy before export.
+- `--no-aside` off: carried JSON files over 16 MiB are set aside before export.
+- The https front origin the moved server refuses at start is dropped from its network settings.

@@ -7,10 +7,16 @@ probe must fail before any step that starts the old app. Output is counts, diges
 names, pass/fail and timings. Guest errors go to a private log only.
 
 Stages, each resumable from the disk it leaves behind:
-  source   fresh copy, probe, copy against part 7's reference, old stack as one Compose project,
-           old app started, real export, source digest at the fence      -> runN/copy.qcow2
-  import   install staged, import through the real screen, reconciliation, activation, moved
-           digests against the source                                   -> runN/moved.qcow2
+  source        fresh copy, probe, copy against part 7's reference, old stack as one Compose
+                project, old app started, real export, source digest at the fence -> copy.qcow2
+  import        install staged, import through the real screen, reconciliation, activation
+                                                                                 -> import.qcow2
+  import-checks moved digests, accounts, moved server start, sessions, phone, reads -> live.qcow2
+  controls      an unmatched digest and a stranded account must each fail     (control.qcow2)
+  after         reboot, server back, chat with tools through the model fixture  (after.qcow2)
+  rollback      before-writes rollback on the activated copy             (rollback.qcow2/import)
+  after-writes  after-writes rollback: retire refuses, branch frozen, old app fenced
+                                                                           (rollback.qcow2/live)
 """
 import argparse
 import hashlib
