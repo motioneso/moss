@@ -95,12 +95,12 @@ Each is a difference from the old app or a missing proof, with its cause.
 - The exporter refuses links (`backup/src/docker.rs:589`), and the two CLI folders hold 891 of
   them (857 dangling). So those folders (38,416 files) are not carried: every CLI signs in again and
   reinstalls after the move.
-- A refused export leaves the old app fenced, with no release command (`backup/src/docker.rs:502-504`).
-- File names outside ASCII were refused (`backup/src/import/archive.rs:100`). Fixed by JS-535;
-  run 1 used a logged stand-in that renamed 13 files on the copy.
-- The import screen never lists refused names (`shell/connect/assets/import.js:142-148`).
-- Nothing checks names before the old app is fenced, so a refusal costs downtime.
-- The rename stand-in left 173 path rows and 209 title rows in 4 tables naming the old file names.
+- File names outside ASCII were refused, the screen did not list refused names, nothing checked
+  names before the old app stopped, and a refused export left the old app fenced. JS-535 fixed all
+  four after run 1 (names accepted, collisions refused before the stop and listed on the screen,
+  `moss-docker-export start-old-app`). Run 1 used a logged stand-in that renamed 13 files on the copy,
+  which left 173 path rows and 209 title rows in 4 tables naming the old file names. Run 2 proves
+  the fix on real data.
 - Carried JSON files over 16 MiB are refused (`backup/src/import/database.rs:315-316`). JS-536.
   Run 1 set 1 file aside before export.
 - The https front address carried from the old app is refused at server start
