@@ -4,9 +4,10 @@
   "name": "Email",
   "description": "Keeps the cached mail messages that Connectors fills in, and the Email settings for briefings, task capture and drafted replies. It never contacts a mail service.",
   "publisher": "Moss",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
+  "fuelLimit": 200000000,
   "capabilities": [
     {
       "port": "kv",
@@ -214,6 +215,10 @@
     {
       "id": "email.thread-reads",
       "description": "Connectors reads saved threads, newer replies, recent messages and saved triage for the signed-in person only, asks Email to triage one message, and reads one message's reply details for drafting. Another person's mail is never reachable, even through a share."
+    },
+    {
+      "id": "email.monitor-signals",
+      "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
     }
   ],
   "tools": {},
