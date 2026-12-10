@@ -172,6 +172,29 @@ Goals memory sync (`job:goals:goals-memory-sync`, no fixture): plants one goal t
 
 Left incomplete, each with its reason in the report: sync-person-memory. meetings.recording-notice runs only in the stand-in harness (below). calendar-cache-evict-event passes as an equivalent (the Rust delete evicts in the same call) and wellness-medication-reminder passes as declared only, as in the old app; both pass while nothing is queued.
 
+## Packaged push rows (JS-555)
+
+After preparing a disposable Linux guest with the debug package, run:
+
+```sh
+python3 -I rust-spike/cutover/parity/phase8_push_linux.py --vm USER@HOST \
+  --build debug --commit SHA --out DIR
+```
+
+This separate stand-in batch covers `notifications.push.deliver`,
+`notifications.push.summary`, `chat.heartbeat-notify`, and `chat.deliver-reminder`.
+Each row needs one receipt at its own push-peer endpoint and the matching saved
+device delivery key. Internal queue handoffs and synthetic data use the existing
+host-job fixture shapes; this does not prove the upstream UI trigger. The guest
+needs Node (already needed for browser checks); only its built-in crypto is used
+to seal the public RFC vectors from the host-job tests. No new dependency is installed.
+The host claims and releases a dev port and shuts down the peer and tunnel.
+The guest removes the test-peer environment setting and restarts before returning.
+
+`--negative no-subscription` omits each device while retaining the same result
+check: all four rows must fail with missing endpoint receipts. Ben's 2026-12-10
+ruling permits this debug package proof; a release build ignores the redirect.
+
 ## Recording notice row (JS-515)
 
 `job:meetings:meetings.recording-notice` runs only in the stand-in harness on a debug package: `--rows job:meetings:meetings.recording-notice --seal <seal-ai-credential>`. The model fixture answers the meeting summary prompt with a recording reading (side work, confidence 0.5). The row creates a meeting with a transcript, asks for the summary, waits for the notice job, and reads the stored notice from the chat messages table as the owner, under the runtime role (the packaged server has no chat runner, so `/api/chat/thread` only returns sample text and is not covered). Controls: a transcript containing NOREADING gets no reading and queues no notice, and a second account sees no notice.
