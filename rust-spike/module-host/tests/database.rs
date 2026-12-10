@@ -1,5 +1,6 @@
 mod common;
 mod database_regressions;
+mod moved_data;
 use access_context::AccessContext;
 use moss_module_host::{
     local::LocalPorts,
