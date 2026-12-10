@@ -27,6 +27,11 @@ _registered = dict(core.JOB_ROWS)
 import job_rows_standins  # noqa: E402,F401
 core.JOB_ROWS.clear()
 core.JOB_ROWS.update(_registered)
+import job_rows_model  # noqa: E402
+import job_rows_model_features  # noqa: E402
+# Explicit updates also work if another driver imported these modules first.
+core.JOB_ROWS.update(job_rows_model.ROWS)
+core.JOB_ROWS.update(job_rows_model_features.ROWS)
 from guest_setup_writes import ACCOUNT, client, owner  # noqa: E402
 
 
@@ -64,7 +69,7 @@ def rows(args):
                 client_.call = real_call
         core.JOB_ROWS['job:tasks:tasks-deferred-status'] = wrong
     open_admin()
-    missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES | (job_rows_fixtures.FIXTURE_MODULES if args.fixtures else set())))
+    missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES | ((job_rows_fixtures.FIXTURE_MODULES | job_rows_model.MODULES) if args.fixtures else set())))
     out['installErrors'] = missing
     fx_file = Path.home() / 'fixtures.json'
     ctx = {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None,
@@ -196,7 +201,7 @@ if __name__ == '__main__':
     sub.add_parser('owner')
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
-    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant', 'stop-model', 'skip-enqueue', 'notes-unguarded', 'facts-unguarded', 'changed-briefing', 'heartbeat-unguarded', 'read-unguarded', 'no-start-schedule', *job_rows_f5.CONTROLS, *job_rows_proactive.CONTROLS))
+    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant', 'stop-model', 'skip-enqueue', 'notes-unguarded', 'facts-unguarded', 'changed-briefing', 'heartbeat-unguarded', 'read-unguarded', 'no-start-schedule', *job_rows_f5.CONTROLS, *job_rows_proactive.CONTROLS, job_rows_model.CONTROL))
     p.add_argument('--only', help='run only this row id')
     p.add_argument('--mail', action='store_true')
     p.add_argument('--fixtures', action='store_true')

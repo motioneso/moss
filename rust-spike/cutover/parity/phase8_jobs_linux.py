@@ -22,6 +22,8 @@ import parity_core as core  # noqa: E402
 import proof_fixtures  # noqa: E402
 import job_rows_f5  # noqa: E402
 import job_rows_proactive  # noqa: E402
+import job_rows_model  # noqa: E402
+import job_rows_model_features  # noqa: E402
 
 SSH = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
@@ -48,6 +50,7 @@ class Vm:
 
 # Each stand-in control names the rows that must fail while the rest keep passing.
 CONTROLS = {
+    job_rows_model.CONTROL: set(job_rows_model.ROWS) | set(job_rows_model_features.ROWS),
     'stop-speech': {'job:meetings:meetings.recording-import'},
     'stop-feed': {'job:news:news-refresh', 'job:news:news-revalidate'},
     'live-grant': {'job:meetings:meetings.capture-maintenance'},
@@ -59,6 +62,9 @@ ROW_CONTROLS = {'notes-unguarded': 'job:notes:notes.sync', 'facts-unguarded': 'j
 FIXTURE_ROWS = ('job:meetings:meetings.recording-import', 'job:news:news-refresh', 'job:news:news-revalidate',
                 'job:meetings:meetings.capture-maintenance', 'job:host:chat.summarize-conversation',
                 'job:host:chat.embed-turn', 'job:host:chat.extract-facts', 'job:host:integrations.classifier-prepare', 'job:host:chat.heartbeat-beat', 'job:host:chat.heartbeat-sweep', 'job:host:chat.scheduled-read', 'job:host:chat.scheduled-read-bookkeeping', 'job:notes:notes.sync')
+
+
+FIXTURE_ROWS += tuple(job_rows_model.ROWS) + tuple(job_rows_model_features.ROWS)
 
 
 def start_fixtures(vm, out, seal):
@@ -171,6 +177,8 @@ def main():
         want = [i for i in CONTROLS[o.negative] if i in ran]
         right = (bool(want) and all(by.get(i, {}).get('status') == core.FAIL for i in want)
                  and all(by[i]['status'] == core.PASS for i in FIXTURE_ROWS if i not in want and i in ran) and iso == core.PASS)
+        if o.negative == job_rows_model.CONTROL:
+            right = right and all('effect removed;' in by[i].get('reason', '') for i in want)
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed exactly the rows it targets' if right else 'control did not fail as expected'
     elif o.negative in ROW_CONTROLS:
