@@ -20,6 +20,12 @@ never moves the selector on reinstall.
 Every Mach-O file in the bundle is ad-hoc signed with the hardened runtime,
 libraries first, then the bundle. `codesign --verify --strict --deep` must pass.
 
+## JIT
+
+`moss-server` runs wasm modules through wasmtime, which writes machine code at run time. It is signed
+with the `com.apple.security.cs.allow-jit` entitlement; without it macOS kills the server with
+"Code Signature Invalid" while it installs the first module (found by the JS-538 parity run).
+
 ## Library validation
 
 The phase 1 Mac proof found pgvector would not load under library validation

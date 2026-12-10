@@ -31,9 +31,17 @@ PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher")
 DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", "pg_config")
 # Only the server program loads pgvector, so only it needs library validation
 # off. Its tools start or supervise that same signed server program.
+# The server program runs wasm modules through wasmtime, which writes machine
+# code at run time. Under the hardened runtime macOS kills it ("Code Signature
+# Invalid") unless it carries the allow-jit entitlement.
+JIT_PROGRAMS = ("moss-server",)
 MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                 b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
                 b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
+JIT_ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>
+"""
 DB_ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>
@@ -116,6 +124,7 @@ def layout(root, staged, version):
         "notarized": False,
         "library_validation_disabled_for_database_programs": True,
         "database_programs": sorted(DB_PROGRAMS),
+        "jit_programs": sorted(JIT_PROGRAMS),
     }
     resources = contents / "Resources"
     resources.mkdir(parents=True, exist_ok=True)
@@ -138,6 +147,11 @@ def is_database_program(app, file):
     return "postgres" in parts and parts[-2] == "bin"
 
 
+def is_jit_program(app, file):
+    parts = file.relative_to(app).parts
+    return file.name in JIT_PROGRAMS and "postgres" not in parts
+
+
 def sign(app):
     """Ad-hoc sign every Mach-O, libraries first, then the bundle. macOS only."""
     if sys.platform != "darwin":
@@ -152,11 +166,15 @@ def sign(app):
     with tempfile.TemporaryDirectory(prefix="moss-mac-sign-") as temporary:
         entitlements = Path(temporary) / "db-entitlements.plist"
         entitlements.write_text(DB_ENTITLEMENTS)
+        jit_entitlements = Path(temporary) / "jit-entitlements.plist"
+        jit_entitlements.write_text(JIT_ENTITLEMENTS)
         for file in libraries + binaries:
             command = ["codesign", "--force", "--options", "runtime",
                        "--timestamp=none", "--sign", "-"]
             if is_database_program(app, file):
                 command += ["--entitlements", str(entitlements)]
+            elif is_jit_program(app, file):
+                command += ["--entitlements", str(jit_entitlements)]
             command.append(str(file))
             signed = subprocess.run(command, capture_output=True, text=True)
             if signed.returncode != 0:

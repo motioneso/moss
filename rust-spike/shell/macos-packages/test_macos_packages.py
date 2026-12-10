@@ -92,6 +92,10 @@ class MacPackageTests(unittest.TestCase):
         self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/initdb"))
         self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/pg_ctl"))
         self.assertFalse(BUILD.is_database_program(app, macos / "moss-server"))
+        # wasmtime generates code at run time, so only the server program gets allow-jit.
+        self.assertTrue(BUILD.is_jit_program(app, macos / "moss-server"))
+        self.assertFalse(BUILD.is_jit_program(app, macos / "moss-app"))
+        self.assertFalse(BUILD.is_jit_program(app, macos / "postgres/bin/postgres"))
         self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.dylib"))
 
     def test_macho_listing_finds_programs_and_skips_web_files(self):
