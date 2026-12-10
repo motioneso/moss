@@ -29,13 +29,27 @@ A loopback port is reachable by any local user, so the secret and the lease are 
 
 ## Verified
 
-- Agents crate: 48 tests pass. It type-checks for `x86_64-pc-windows-msvc`.
-- Server runner tests: 30 pass, including the new loopback bridge test.
+- Agents crate: 48 tests pass on Linux. It type-checks for `x86_64-pc-windows-msvc`.
+- Server runner tests: 30 pass on Linux, including the new loopback bridge test.
 - Launcher and server suites pass. Packaging tests (43) and negative controls pass; `test_install.py` (16) passes.
+
+## Windows run (GNU build, not the shipped build)
+
+The Windows programs were built with mingw-w64 for the `x86_64-pc-windows-gnu` target, because this box has no MSVC toolchain. The shipped installer is built for MSVC on GitHub. This run shows the chat pieces work on Windows. It does not show the shipped MSVC build works.
+
+They ran in a fresh Windows 11 Enterprise VM (copy of the clean-pre-moss snapshot), as the standard user `MossTest`, not from the installer. The search-model library was switched to load at run time for the build only (no prebuilt binary exists for the GNU target); that edit is not committed.
+
+- Agents tests on Windows: 33 pass, 0 fail. Two Unix-path tests (`/tmp` and the 100-character socket path limit) are now Unix-only. Four more tests need the build machine's source folder to exist; they pass once it does.
+- Server runner tests on Windows: 25 pass, 2 fail. Both failures are in the model relay tests and panic at `Instant - Duration` underflow on a freshly booted VM; they are not chat-transport code and were not changed.
+- Server `loopback_bridge_forwards_results_and_explicit_conversation_boundary` passes on Windows.
+- Real programs: `moss-runner.exe` writes `tcp://127.0.0.1:<port>`, listens on `127.0.0.1` only, and closes a client that sends the wrong secret without a reply. `moss-tool-gateway.exe` dials that loopback address and sends its lease.
+- Negative controls: with the runner exe deleted no runner starts; with the gateway exe deleted no gateway dials; a stale `runner.addr` (port 1) is replaced by the real address.
 
 ## Not done
 
-- The Windows VM proof (`chat-tools` on a fresh VM, from the installer, as a standard user, with the three negative controls). No Windows build path exists: this box has no Windows linker or C toolchain (the `ring` crate needs `lib.exe`), `cargo-xwin` was not approved, and every GitHub build is queued.
-- Server and launcher have not been compiled for Windows.
+- No end-to-end chat turn with a real agent on Windows (no agent sign-in in the VM) and no run from the installer.
+- The shipped MSVC build is unverified; the installer build on GitHub is the check.
+- The gateway answering an `initialize` request was not observed in this run.
 - Codex sign-in is unavailable on Windows (the 6j stub remains).
 - Windows file confinement (see above).
+- Two model relay tests fail on a freshly booted Windows VM (clock underflow in the test).

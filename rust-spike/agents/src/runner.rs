@@ -593,6 +593,8 @@ mod tests {
         )
     }
 
+    // Unix-path test; Windows has no socket path limit and no /tmp.
+    #[cfg(unix)]
     #[test]
     fn a_deep_data_folder_still_gets_a_socket_sized_path() {
         let tmp = tempfile::tempdir().unwrap();
@@ -632,6 +634,8 @@ mod tests {
         }
     }
 
+    // Unix-path test; Windows has no socket path limit and no /tmp.
+    #[cfg(unix)]
     #[test]
     fn data_root_under_a_system_folder_is_refused() {
         let r = runner(Path::new("/tmp/moss-runner-test"));
