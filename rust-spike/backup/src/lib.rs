@@ -2,6 +2,7 @@
 //! drill that proves a backup opens and restores before it counts as verified.
 
 pub mod archive;
+pub mod branch;
 pub mod capture;
 pub mod docker;
 pub mod drill;
@@ -11,9 +12,12 @@ pub mod import;
 pub mod inventory;
 pub mod ledger;
 pub mod one_writer;
+pub mod reconcile;
 pub mod restore;
 pub mod retention;
+pub mod rollback;
 pub mod settings;
+pub mod takeover;
 
 use std::path::{Path, PathBuf};
 
