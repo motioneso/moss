@@ -194,7 +194,7 @@ def job_email_refresh_dispatch(client, ctx):
     pause = "UPDATE moss_queue.schedules SET disabled_reason = {} WHERE queue LIKE '%.email-refresh-sweep' RETURNING 1"
     try:
         if ctx.get('negative') == 'no-dispatch':
-            ctx['sql'](pause.format("'parity control'"))
+            ctx['sql'](pause.format("'invalid-schedule'"))
         try:
             advance_schedule(ctx, sweep, deadline=SCHEDULE_WAIT)
         except AssertionError as e:

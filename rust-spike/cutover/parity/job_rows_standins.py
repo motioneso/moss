@@ -462,9 +462,20 @@ def job_digest_compose(client, ctx):
     if s != 200:
         return FAIL, f'saving the digest setting returned HTTP {s}: {json.dumps(out)[:120]}'
     _stop_mail_if_asked(ctx)
-    before = {r['id'] for r in job_runs(client, kind)}
+    queue = "queue='notifications.digest.compose'"
+    before = set(sql(f"SELECT id::text FROM moss_queue.jobs WHERE {queue}"))
     advance_schedule(ctx, kind)
-    run = wait_job(client, kind, before)
+    end, run = time.monotonic() + 180, None
+    while time.monotonic() < end and run is None:
+        rows = [r for r in sql(f"SELECT id::text||'|'||state||'|'||coalesce(failure_code,'') FROM moss_queue.jobs WHERE {queue}")
+                if r.split('|')[0] not in before and r.split('|')[1] in ('completed', 'failed')]
+        if rows:
+            _, state, code = rows[0].split('|')
+            run = {'state': state, 'failureCode': code or None}
+        else:
+            time.sleep(2)
+    if run is None:
+        return FAIL, 'the digest job never finished within 180s'
     raw = sql(f"SELECT value_json::text FROM app.preferences WHERE owner_user_id='{owner}' AND key='notifications:digest'")
     verdict, why = judge_digest(json.loads(raw[0]) if raw else {}, planted_at)
     return judge_run(run, verdict == PASS, why)
