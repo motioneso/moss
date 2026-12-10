@@ -144,6 +144,7 @@ fn cards_and_feedback_follow_the_rules_privately() {
 
     // Cards follow quiet hours, in the person's zone, on fixed instants.
     let ny = |enabled: bool| json!({"enabled":enabled,"start":"22:00","end":"08:00","timezone":"America/New_York","authority":"canonical"});
+    #[allow(clippy::type_complexity)] // one-off table of fixture rows
     let fixtures: Vec<(&str, Option<Value>, Option<Value>, &str, Option<&str>)> = vec![
         (
             "inside the window",
@@ -611,7 +612,8 @@ fn cards_and_feedback_follow_the_rules_privately() {
     .unwrap();
 
     // Deleting an account removes every owned row, including the ones the export does not list.
-    for who in [owner] {
+    {
+        let who = owner;
         sql(&format!("DELETE FROM app.users WHERE id='{who}'"));
     }
     for table in OWNED_TABLES {
