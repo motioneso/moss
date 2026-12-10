@@ -457,7 +457,7 @@ pub fn stage(
             "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
             "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"kept as protected history; one import record per source job; no Node consumer, no automatic retry; see pendingWork",
                 "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"modules this Moss carries come over active; unported module rows are preserved inactive",
-                "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
+                "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained","sessions":"every carried sign-in ended; everyone signs in again on the new address"},
             "requiresInactiveAcknowledgement":false,"workersStarted":false});
         write_json(&stage.join(REPORT), &reconciliation)?;
         write_json(

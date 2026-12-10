@@ -818,3 +818,38 @@ fn carried_modules_come_over_active_and_workshop_is_listed_not_carried() {
     assert!(missing.contains(&"workshop") && missing.contains(&"unported"));
     assert!(!missing.contains(&"tasks"));
 }
+
+/// Needs a throwaway Postgres named by `JS541_PG_URL`. Ignored in ordinary runs.
+/// Builds the two old session tables, runs the import's session step, and then looks tokens
+/// up with the same queries the sign-in code uses.
+#[test]
+#[ignore]
+fn carried_sessions_end_and_no_lookup_finds_them() {
+    let url = std::env::var("JS541_PG_URL").unwrap();
+    let mut db = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    db.batch_execute(
+        "DROP SCHEMA IF EXISTS app CASCADE; CREATE SCHEMA app;
+         CREATE TABLE app.users(id uuid PRIMARY KEY);
+         CREATE TABLE app.better_auth_sessions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+           expires_at timestamptz NOT NULL, token text NOT NULL UNIQUE, user_id uuid NOT NULL REFERENCES app.users(id));
+         CREATE TABLE app.auth_sessions(id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES app.users(id),
+           expires_at timestamptz NOT NULL);
+         CREATE TABLE app.companion_devices(id uuid PRIMARY KEY, token text);
+         INSERT INTO app.users VALUES ('14da8cd7-d1ef-4d4a-a7a0-595ace14f001');
+         INSERT INTO app.better_auth_sessions(expires_at,token,user_id)
+           VALUES (now()+interval '1 day','old-cookie','14da8cd7-d1ef-4d4a-a7a0-595ace14f001');
+         INSERT INTO app.auth_sessions VALUES ('34da8cd7-d1ef-4d4a-a7a0-595ace14f001','14da8cd7-d1ef-4d4a-a7a0-595ace14f001',now()+interval '1 day');
+         INSERT INTO app.companion_devices VALUES ('44da8cd7-d1ef-4d4a-a7a0-595ace14f001','device-token');",
+    )
+    .unwrap();
+    let cookie = "SELECT count(*) FROM app.better_auth_sessions WHERE token = 'old-cookie' AND expires_at > now()";
+    let bearer = "SELECT count(*) FROM app.auth_sessions WHERE id = '34da8cd7-d1ef-4d4a-a7a0-595ace14f001' AND expires_at > now()";
+    let count = |db: &mut postgres::Client, q: &str| db.query_one(q, &[]).unwrap().get::<_, i64>(0);
+    assert_eq!((count(&mut db, cookie), count(&mut db, bearer)), (1, 1), "tokens sign in before the step");
+
+    assert_eq!(database::end_carried_sessions(&mut db).unwrap(), 2);
+
+    assert_eq!((count(&mut db, cookie), count(&mut db, bearer)), (0, 0), "tokens are refused after");
+    assert_eq!(count(&mut db, "SELECT count(*) FROM app.companion_devices"), 1, "device tokens are not revoked");
+    assert_eq!(count(&mut db, "SELECT count(*) FROM app.users"), 1, "accounts stay");
+}
