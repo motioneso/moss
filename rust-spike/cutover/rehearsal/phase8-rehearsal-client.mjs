@@ -60,6 +60,44 @@ try {
       return Boolean(ownerId) && localStorage.getItem("moss.chatDrafts") === JSON.stringify(record);
     }, config.draft);
     result.ok = result.signIn === 200 && result.worker === "activated" && result.draftSaved;
+  } else if (config.mode === "reads") {
+    // One read per module: each module's own screen, as the shell frames it, and the module API
+    // calls that screen makes. Signed in as the test account on the moved server.
+    result.signIn = await page.evaluate(
+      async ({ email, password }) =>
+        (
+          await fetch("/api/auth/sign-in/email", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, password })
+          })
+        ).status,
+      { email: config.email, password: config.password }
+    );
+    const nav = await page.evaluate(async () => (await fetch("/api/modules/navigation")).json());
+    const links = [...new Map((nav.links ?? []).map((l) => [l.module, l])).values()];
+    result.modules = {};
+    for (const link of links) {
+      const calls = { ok: 0, failed: 0 };
+      const listener = (r) => {
+        if (new URL(r.url()).pathname.startsWith(`/api/m/`)) {
+          if (r.status() < 400) calls.ok++;
+          else calls.failed++;
+        }
+      };
+      page.on("response", listener);
+      const frame = await page.goto(
+        `${config.origin}/module-frame?module=${encodeURIComponent(link.module)}&path=${encodeURIComponent(link.path)}`
+      );
+      await page.waitForLoadState("networkidle").catch(() => null);
+      page.off("response", listener);
+      result.modules[link.module] = { frame: frame?.status() ?? 0, ...calls };
+    }
+    const values = Object.values(result.modules);
+    result.ok =
+      result.signIn === 200 &&
+      values.length > 0 &&
+      values.every((m) => m.frame === 200 && m.ok > 0 && m.failed === 0);
   } else {
     for (let attempt = 0; attempt < 20; attempt++) {
       await page.evaluate(() =>

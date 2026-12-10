@@ -227,14 +227,14 @@ def browser_client(run, vm, mode):
     shutil.copy(HERE / "phase8-rehearsal-client.mjs", tools / "client.mjs")
     if not (tools / "node_modules").exists():
         (tools / "node_modules").symlink_to(Path.home() / "Jarv1s/node_modules")
-    profile = run.private / f"run{run.n}-phone-profile"
-    if mode == "before":
+    profile = run.private / (f"run{run.n}-phone-profile" if mode != "reads" else f"run{run.n}-reads-profile")
+    if mode in ("before", "reads"):
         shutil.rmtree(profile, ignore_errors=True)
     profile.mkdir(mode=0o700, exist_ok=True)
     fwd = tunnel(vm, run.app_port, run.app_port)
     try:
         r = subprocess.run(["node", str(tools / "client.mjs")], capture_output=True, timeout=900, input=json.dumps(
-            {"mode": mode, "origin": f"http://127.0.0.1:{run.app_port}", "profile": str(profile),
+            {"mode": mode, "origin": f"{'https' if mode == 'reads' else 'http'}://127.0.0.1:{run.app_port}", "profile": str(profile),
              "email": plant["email"], "password": plant["password"], "draft": f"rehearsal draft run {run.n}"}).encode())
     finally:
         fwd.terminate()
@@ -275,6 +275,8 @@ def stage_import(run, out):
         check_sessions(run, vm)
         ph = run.step("phone browser after the move", False, lambda: browser_client(run, vm, "after"))
         run.results["phoneAfter"] = ph
+        rd = run.step("one read per module", False, lambda: browser_client(run, vm, "reads"))
+        run.results["reads"] = rd
         run.save()
     finally:
         vm.stop()
