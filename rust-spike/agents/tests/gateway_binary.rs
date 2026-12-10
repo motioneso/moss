@@ -47,8 +47,16 @@ async fn the_gateway_program_answers_initialize_and_lists_tools_over_loopback() 
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+        struct Kill(std::process::Child);
+        impl Drop for Kill {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
         let mut stdin = child.stdin.take().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
+        let _guard = Kill(child);
         let init = ask(
             &mut stdin,
             &mut out,
@@ -56,8 +64,6 @@ async fn the_gateway_program_answers_initialize_and_lists_tools_over_loopback() 
         );
         let list = ask(&mut stdin, &mut out, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
         drop(stdin);
-        let _ = child.kill();
-        let _ = child.wait();
         (init, list)
     })
     .await

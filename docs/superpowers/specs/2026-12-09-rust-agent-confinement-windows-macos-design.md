@@ -22,7 +22,7 @@ accounts' folders, `runner.secret`, the gateway lease and the server's data.
   refuses, the agent never starts.
 - The environment is built from nothing and `TMPDIR` is private per account.
 - Known gaps (phase 3 report): the session bus and process list are not confined, so the key
-  store is reachable by a confined agent on Linux.
+  store is reachable by a confined agent on Linux (file access is refused, the bus is not).
 
 ## Requirements for any port
 
@@ -45,10 +45,10 @@ accounts' folders, `runner.secret`, the gateway lease and the server's data.
 Recommended: B. Build order:
 
 1. Named-pipe transport for runner and gateway (replaces the loopback TCP that the 6k work
-   added, on Windows only). Pipe security descriptors name the account's AppContainer SID, which
-   also closes the stale-port residual gap in the 6k report.
+   added, on Windows only). Pipe security descriptors name the account's AppContainer SID. This
+   also removes the loopback port that any local user can reach.
 2. `moss-confine` Windows implementation: create or open the account's AppContainer profile,
-   set ACLs on the six folders, launch the agent with the security-capabilities attribute and a
+   set ACLs on the account's folders and grant read on the agent and gateway program folders, launch the agent with the security-capabilities attribute and a
    kill-on-close job object.
 3. `status()` reports `enforced: true` only after a self-probe: a probe process launched inside
    the container tries to read a file in another account's folder and must be refused.
