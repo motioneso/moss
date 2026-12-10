@@ -67,7 +67,7 @@ impl PrivateDirectory {
                 // A program such as the login tool may have made this folder with an ordinary
                 // ACL. An existing folder is accepted as long as it is a real directory, never
                 // a link; a new one is private.
-                match open_ancestor(&current) {
+                match open_final(&current) {
                     Ok(existing) => existing,
                     Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
                         create_directory(&current)?
@@ -249,11 +249,21 @@ fn invalid_name() -> io::Error {
 }
 
 fn open_ancestor(path: &Path) -> io::Result<File> {
+    open_pinned(path, FILE_SHARE_READ)
+}
+
+/// The final directory also takes new entries (state files are replaced inside it), so it
+/// shares write access like a directory this module created.
+fn open_final(path: &Path) -> io::Result<File> {
+    open_pinned(path, FILE_SHARE_READ | FILE_SHARE_WRITE)
+}
+
+fn open_pinned(path: &Path, share: u32) -> io::Result<File> {
     // Keep a data-access right: metadata-only handles do not enforce the sharing policy.
     // Deny write sharing too, so another handle cannot turn an ancestor into a reparse point.
     let file = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY)
-        .share_mode(FILE_SHARE_READ)
+        .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     let mut info: FileInformation = unsafe { std::mem::zeroed() };
