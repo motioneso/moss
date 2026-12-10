@@ -240,7 +240,7 @@ impl Lifecycle for PostgresLifecycle {
                 }
                 tx.execute("INSERT INTO moss_modules.owned_tables(module_id,name) VALUES($1,$2) ON CONFLICT DO NOTHING",&[id,table]).await?;
                 if !legacy {crate::rls::emit(&tx,&new.manifest,table).await?;}
-                else if new.manifest.database.ledger==crate::manifest::Ledger::ModuleLegacy&&!matches!(new.manifest.database.access.get(table),Some(crate::manifest::TableAccess::OwnerOrShare{..})) {crate::rls::emit_legacy_owner_only(&tx,table,&actual_owner).await?;}
+                else if new.manifest.database.ledger==crate::manifest::Ledger::ModuleLegacy&&!matches!(new.manifest.database.access.get(table),Some(crate::manifest::TableAccess::OwnerOrShare{..})) {reconcile_legacy_table(&tx,id,table,&actual_owner).await?;}
                 if legacy&&new.manifest.database.owner_delete.contains(table) {crate::rls::emit_owner_delete(&tx,table).await?;}
             }
             tx.commit().await?;Ok(())
@@ -278,6 +278,17 @@ impl Lifecycle for PostgresLifecycle {
                         && crate::legacy::checksum(package, &path)? == checksum,
                     "An applied module migration changed or disappeared at startup"
                 );
+            }
+            // Already-installed packages are audited at startup rather than migrated.
+            // Reconcile the old broker layout there as well, so a host update repairs
+            // a prior adoption without changing package bytes or migration ledgers.
+            if package.manifest.database.ledger == crate::manifest::Ledger::ModuleLegacy {
+                for table in &package.manifest.database.owned_tables {
+                    let owner:String=tx.query_one("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=$1::text::regclass",&[table]).await?.get(0);
+                    if crate::legacy::owns(&package.manifest.id,table) {
+                        reconcile_legacy_table(&tx,&package.manifest.id,table,&owner).await?;
+                    }
+                }
             }
             tx.commit().await?;
             Ok(())
@@ -318,6 +329,20 @@ impl Lifecycle for PostgresLifecycle {
         })?;
         self.files.purge(id)
     }
+}
+
+async fn reconcile_legacy_table(
+    tx: &tokio_postgres::Transaction<'_>,
+    id: &str,
+    table: &str,
+    owner: &str,
+) -> Result<()> {
+    ensure!(
+        crate::legacy::table_owner(id, table, owner),
+        "A declared table belongs to a different owner"
+    );
+    let role = format!("jarvis_mod_{}_runtime", id.replace('-', "_"));
+    crate::rls::emit_legacy_owner_only(tx, table, owner, &role).await
 }
 
 pub(crate) async fn provision_roles(tx: &tokio_postgres::Transaction<'_>, id: &str) -> Result<()> {
