@@ -8,10 +8,19 @@ async fn main() {
     if codes.is_empty() {
         codes.push("live-proof-code".into());
     }
-    let google = GoogleStandIn::start(GoogleConfig::default()).await;
+    // A run that sets both variables gets its own client id and secret, and nothing prints them.
+    let mut config = GoogleConfig::default();
+    let own = (std::env::var("FAKE_GOOGLE_CLIENT_ID"), std::env::var("FAKE_GOOGLE_CLIENT_SECRET"));
+    if let (Ok(id), Ok(secret)) = own.clone() {
+        config.client_id = id;
+        config.client_secret = secret;
+    }
+    let google = GoogleStandIn::start(config).await;
     println!("token-url {}", google.token_url());
-    println!("client-id fake-client-id.apps.example.com");
-    println!("client-secret fake-client-secret");
+    if own.0.is_err() {
+        println!("client-id fake-client-id.apps.example.com");
+        println!("client-secret fake-client-secret");
+    }
     for code in codes {
         google.issue_code(&code);
         println!("code {code}");
@@ -19,7 +28,8 @@ async fn main() {
     // Commands on stdin change the mailbox and calendar while the server runs. Messages are
     // named by subject. Message bodies pad past the 100-character preview, then end in a marker.
     //   message <subject>        event <title> <days from now>
-    //   delete-message <subject> label-message <subject>   remove-event <title>
+    //   delete-message <subject> label-message <subject>   remove-event <title>   dump-events
+    //   issue-code <code>   revoke-code <code> (the sign-in that used the code stops working)
     let google = std::sync::Arc::new(google);
     let shared = google.clone();
     std::thread::spawn(move || {
@@ -53,7 +63,11 @@ async fn main() {
                     };
                     shared.add_event(title, &day(days, 10), &day(days, 11));
                 }
+                "issue-code" => shared.issue_code(rest),
+                "revoke-code" => shared.revoke_grant_of_code(rest),
                 "remove-event" => shared.remove_event_titled(rest),
+                // Prints every stored event as one JSON line, so a host can read back what the server wrote.
+                "dump-events" => println!("events {}", serde_json::Value::Array(shared.events())),
                 _ => {}
             }
         }

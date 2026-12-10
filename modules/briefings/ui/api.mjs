@@ -35,6 +35,13 @@ export function briefingsApi(client) {
       ),
     sourceSignals: () => call("GET", "/source-signals"),
     setSourceSignals: (body) => call("PATCH", "/source-signals", body),
+    checkinSettings: () => call("GET", "/heartbeat/settings"),
+    saveCheckinSettings: (body) => call("PUT", "/heartbeat/settings", body),
+    checkinStatus: () => call("GET", "/heartbeat/status"),
+    mutes: () => call("GET", "/heartbeat/mutes"),
+    unmute: (muteId) => call("DELETE", `/heartbeat/mutes/${id(muteId)}`),
+    alertSettings: () => call("GET", "/proactive-monitoring-settings"),
+    saveAlertSettings: (body) => call("PATCH", "/proactive-monitoring-settings", body),
     today: () => call("GET", "/today"),
     triage: (taskId, action) => call("POST", `/today/rows/${id(taskId)}`, { action }),
     catchUp: (runId, itemId, action, body = {}) =>

@@ -1,4 +1,6 @@
 //! Per-account Email and Calendar grants. A missing preference means granted.
+use crate::{kv, Error, Result};
+use moss_module_sdk::Host;
 use serde_json::{json, Value};
 
 pub const EMAIL_SCOPES: [&str; 6] = [
@@ -46,4 +48,30 @@ pub fn merged(stored: &Value, email: Option<bool>, calendar: Option<bool>) -> Va
         "email": email.unwrap_or_else(|| is_granted(stored, "email")),
         "calendar": calendar.unwrap_or_else(|| is_granted(stored, "calendar")),
     })
+}
+
+/// Ids of the caller's active accounts whose feature is effective: the account holds the scope
+/// and the saved grant is on. Revoked and errored accounts never count. Another module's scan
+/// asks this instead of reading the accounts table.
+pub fn granted_accounts(host: &impl Host, feature: &str) -> Result<Value> {
+    if feature != "email" && feature != "calendar" {
+        return Err(Error::new(400, "feature must be email or calendar"));
+    }
+    let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
+    let ids: Vec<Value> = setup["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|a| a["status"] == "active")
+        .filter(|a| {
+            let scopes: Vec<String> = a["scopes"]
+                .as_array()
+                .map(|s| s.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            let stored = a["id"].as_str().map_or(&Value::Null, |id| &setup["grants"][id]);
+            effective(&scopes, stored)[feature] == true
+        })
+        .map(|a| a["id"].clone())
+        .collect();
+    Ok(json!({ "accountIds": ids }))
 }
