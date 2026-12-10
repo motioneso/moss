@@ -17,6 +17,8 @@ from linux_runtime import stage_runtime
 
 
 CHAT_PROGRAMS = ("moss-runner", "moss-tool-gateway", "moss-confine")
+# Windows has no file confinement yet, so it ships the runner and the tool gateway only.
+CHAT_PROGRAMS_WINDOWS = ("moss-runner", "moss-tool-gateway")
 
 
 def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
@@ -30,13 +32,13 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
     programs = ("moss-app", "moss-server", "moss-db", "moss-launcher")
     if windows:
         programs += ("moss-update",)
-    # The chat runner and the two programs it launches. Windows has no runner yet (part 6k).
-    chat = () if windows else tuple(
-        name for name in CHAT_PROGRAMS if (dist / name).is_file())
-    if chat and len(chat) != len(CHAT_PROGRAMS):
-        raise ValueError("A chat runner stage needs all of: " + ", ".join(CHAT_PROGRAMS))
+    # The chat runner and the programs it launches.
+    wanted = CHAT_PROGRAMS_WINDOWS if windows else CHAT_PROGRAMS
+    chat = tuple(name for name in wanted if (dist / (name + exe)).is_file())
+    if chat and len(chat) != len(wanted):
+        raise ValueError("A chat runner stage needs all of: " + ", ".join(wanted))
     for name in chat:
-        if not os.access(dist / name, os.X_OK):
+        if not windows and not os.access(dist / name, os.X_OK):
             raise ValueError(f"Missing executable: {name}")
     if out.exists():
         raise ValueError("Output already exists; choose a new folder")
@@ -90,7 +92,7 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
         for name in programs:
             shutil.copy2(dist / (name + exe), temporary / (name + exe))
         for name in chat:
-            shutil.copy2(dist / name, temporary / name)
+            shutil.copy2(dist / (name + exe), temporary / (name + exe))
         if updater is not None:
             shutil.copy2(updater, temporary / ("moss-update" + exe))
         shutil.copytree(dist / "web", temporary / "web")

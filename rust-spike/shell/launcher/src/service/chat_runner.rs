@@ -1,13 +1,15 @@
 //! The chat runner as a second program the service keeps alive beside the server.
 //!
-//! The runner has no Unix-socket-free build yet, so only unix installs that ship it start one.
-//! A runner that exits is started again after a short wait that doubles up to half a minute, and
+//! Installs that ship the runner start one. On Windows it listens on loopback instead of a
+//! Unix socket. A runner that exits is started again after a short wait that doubles up to half a minute, and
 //! resets once a start has lasted a minute. The server never depends on the runner staying up:
 //! chat reports "not running" until it is back.
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FIRST_WAIT: Duration = Duration::from_secs(2);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 const HEALTHY_AFTER: Duration = Duration::from_secs(60);
@@ -34,7 +36,7 @@ impl Supervised {
 
     /// True when this install can run a chat runner.
     pub fn enabled(&self) -> bool {
-        cfg!(unix) && self.program.is_file()
+        self.program.is_file()
     }
 
     /// Starts the runner, or starts it again after an exit. Cheap to call often.
@@ -75,19 +77,37 @@ impl Supervised {
             options.mode(0o600);
         }
         let log = options.open(self.folder.join("runner.log")).ok()?;
-        Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        command
             .arg("--instance")
             .arg(&self.folder)
             .stdin(Stdio::null())
             .stdout(log.try_clone().ok()?)
-            .stderr(log)
-            .spawn()
-            .ok()
+            .stderr(log);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // No console window for a background program.
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        command.spawn().ok()
     }
 
     /// Ends the runner with the server, so a stopped service leaves nothing running.
     pub fn stop(&mut self) {
         if let Some((mut child, _)) = self.child.take() {
+            // Windows ends only the named process, so the agent and tool gateway it started
+            // would keep running. `taskkill /T` ends the whole tree.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                let _ = Command::new("taskkill.exe")
+                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
             let _ = child.kill();
             let _ = child.wait();
         }

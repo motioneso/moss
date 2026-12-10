@@ -48,27 +48,64 @@ fn forged_names_old_turns_and_repeated_ids_do_not_dispatch() {
 fn duplicate_wire_names_prevent_a_turn_from_opening() {
     assert!(ToolTurn::new(vec![read(), read()], "t".into()).is_err());
 }
-#[cfg(unix)]
 mod socket {
     use super::*;
     use moss_shell_contract::ShellData;
     use std::io::{BufRead, BufReader, Write};
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use moss_agents::ipc::StdStream;
     use std::time::Duration;
 
     const ME: &str = "signed-in-user";
 
+    /// A listener of either kind, standing in for the runner.
+    enum Bound {
+        #[cfg(unix)]
+        Unix(std::os::unix::net::UnixListener),
+        Tcp(std::net::TcpListener),
+    }
+    impl Bound {
+        fn accept(&self) -> StdStream {
+            match self {
+                #[cfg(unix)]
+                Self::Unix(l) => StdStream::Unix(l.accept().unwrap().0),
+                Self::Tcp(l) => StdStream::Tcp(l.accept().unwrap().0),
+            }
+        }
+        fn try_clone(&self) -> std::io::Result<Self> {
+            Ok(match self {
+                #[cfg(unix)]
+                Self::Unix(l) => Self::Unix(l.try_clone()?),
+                Self::Tcp(l) => Self::Tcp(l.try_clone()?),
+            })
+        }
+    }
+
     struct Rig {
         root: std::path::PathBuf,
-        listener: UnixListener,
+        listener: Bound,
     }
     impl Rig {
+        #[cfg(not(unix))]
+        fn new() -> Self {
+            Self::loopback()
+        }
+        #[cfg(unix)]
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!("js370-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&root).unwrap();
             std::fs::write(root.join("runner.secret"), "test-only-hello").unwrap();
-            let listener = UnixListener::bind(root.join("runner.sock")).unwrap();
-            Self { root, listener }
+            let listener = std::os::unix::net::UnixListener::bind(root.join("runner.sock")).unwrap();
+            Self { root, listener: Bound::Unix(listener) }
+        }
+        /// The Windows transport: a loopback port named in `runner.addr`.
+        fn loopback() -> Self {
+            let root = std::env::temp_dir().join(format!("js532-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("runner.secret"), "test-only-hello").unwrap();
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::fs::write(root.join("runner.addr"), format!("tcp://127.0.0.1:{port}\n")).unwrap();
+            Self { root, listener: Bound::Tcp(listener) }
         }
         fn data(&self, limits: Limits) -> RunnerShellData {
             RunnerShellData::with_limits(
@@ -87,13 +124,13 @@ mod socket {
 
     /// One accepted turn: the hello and chat lines are read, then `script` plays the runner.
     struct Runner {
-        lines: std::io::Lines<BufReader<UnixStream>>,
-        socket: UnixStream,
+        lines: std::io::Lines<BufReader<StdStream>>,
+        socket: StdStream,
         chat: Value,
     }
     impl Runner {
-        fn accept(listener: &UnixListener) -> Self {
-            let (socket, _) = listener.accept().unwrap();
+        fn accept(listener: &Bound) -> Self {
+            let socket = listener.accept();
             socket
                 .set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();
@@ -137,9 +174,18 @@ mod socket {
                "card":{"source":"agent","tool":"Bash","title":"agent supplied title","input":{"command":"ls /tmp"}}})
     }
 
+    #[cfg(unix)]
     #[test]
     fn socket_bridge_forwards_results_and_explicit_conversation_boundary() {
-        let rig = Rig::new();
+        bridge_round_trip(Rig::new());
+    }
+
+    #[test]
+    fn loopback_bridge_forwards_results_and_explicit_conversation_boundary() {
+        bridge_round_trip(Rig::loopback());
+    }
+
+    fn bridge_round_trip(rig: Rig) {
         let listener = rig.listener.try_clone().unwrap();
         let task = std::thread::spawn(move || {
             for fresh in [false, true] {
@@ -571,11 +617,12 @@ mod socket {
         task.join().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_expired_card_cannot_be_approved_even_before_the_sweep_runs() {
         let rig = Rig::new();
         let data = rig.data(Limits::default());
-        let (mine, runner_end) = UnixStream::pair().unwrap();
+        let (mine, runner_end) = std::os::unix::net::UnixStream::pair().unwrap();
         runner_end
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();

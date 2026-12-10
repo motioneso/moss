@@ -201,6 +201,14 @@ impl StdStream {
         }
     }
 
+    pub fn set_read_timeout(&self, limit: Option<std::time::Duration>) -> io::Result<()> {
+        match self {
+            #[cfg(unix)]
+            Self::Unix(s) => s.set_read_timeout(limit),
+            Self::Tcp(s) => s.set_read_timeout(limit),
+        }
+    }
+
     pub fn shutdown(&self) -> io::Result<()> {
         match self {
             #[cfg(unix)]

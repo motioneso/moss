@@ -230,23 +230,19 @@ impl Inner {
         Ok(self.thread())
     }
 
-    /// True when the runner's secret is readable and its socket accepts a connection.
-    #[cfg(unix)]
+    /// True when the runner's secret is readable and its address accepts a connection.
     fn runner_ready(&self) -> bool {
         std::fs::read_to_string(self.root.join("runner.secret")).is_ok()
-            && std::os::unix::net::UnixStream::connect(self.root.join("runner.sock")).is_ok()
+            && moss_agents::ipc::runner_address(&self.root)
+                .is_some_and(|address| moss_agents::ipc::StdStream::connect(&address).is_ok())
     }
 
-    #[cfg(not(unix))]
-    fn runner_ready(&self) -> bool {
-        false
-    }
-
-    #[cfg(unix)]
     fn run_turn(&self, message: &SendMessage, turn_id: &str, report: &mut TurnReport) -> Result<String, String> {
         let secret = std::fs::read_to_string(self.root.join("runner.secret"))
             .map_err(|e| format!("cannot read the runner secret: {e}"))?;
-        let stream = std::os::unix::net::UnixStream::connect(self.root.join("runner.sock"))
+        let address = moss_agents::ipc::runner_address(&self.root)
+            .ok_or("the runner is not running")?;
+        let stream = moss_agents::ipc::StdStream::connect(&address)
             .map_err(|e| format!("the runner is not running: {e}"))?;
         let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(
             stream.try_clone().map_err(|e| e.to_string())?,
@@ -378,13 +374,8 @@ impl Inner {
             }
         };
         // Closing the socket tells the runner to end its side of the turn.
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+        let _ = stream.shutdown();
         outcome
-    }
-
-    #[cfg(not(unix))]
-    fn run_turn(&self, _: &SendMessage, _: &str, _: &mut TurnReport) -> Result<String, String> {
-        Err("the runner is not built for this system yet".into())
     }
 
     /// Store only a card built by the host for a tool offered in this open turn, or a fixed
