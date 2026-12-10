@@ -58,7 +58,7 @@ counts and digests only. The VM disk keeps the restored stack for part 8.
 from the disk the stage before it left, so a failure reruns one stage, not the run.
 
 ```
-python3 -I rust-spike/cutover/rehearsal/phase8_rehearsal.py --scratch DIR --run N --app-port N --import-port N --stage STAGE
+python3 -I rust-spike/cutover/rehearsal/phase8_rehearsal.py --scratch DIR --part7 CAPTURE --run N --app-port N --import-port N --stage STAGE
 ```
 
 | Stage           | Job                                                                                      |

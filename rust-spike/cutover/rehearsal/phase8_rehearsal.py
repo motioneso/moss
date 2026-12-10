@@ -36,7 +36,8 @@ from inventory import InVm, compare, container_facts, db_facts, docker, root_fac
 from lvm import LibvirtVm  # noqa: E402
 from vm import expect, say  # noqa: E402
 
-PART7 = Path("/mnt/unity-nvme2/work/moss/js-7/js476")
+# Part 7 capture folder (its vm/ and data/), set from --part7.
+PART7 = Path()
 # Tables the import itself may change, fixed from the code before any result was read:
 # offline migrations record themselves, reconciliation holds or completes pending jobs and pauses
 # rotated connectors, and the shared-computer notice adds rows. Path remapping adds the tables the
@@ -612,8 +613,10 @@ def finding(run, key, text):
 
 
 def main():
+    global PART7
     ap = argparse.ArgumentParser()
     ap.add_argument("--scratch", required=True)
+    ap.add_argument("--part7", required=True, help="part 7 capture folder")
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--app-port", type=int, required=True)
     ap.add_argument("--import-port", type=int, required=True)
@@ -622,6 +625,7 @@ def main():
     ap.add_argument("--no-rename", action="store_true", help="the build accepts every name (JS-535)")
     ap.add_argument("--no-aside", action="store_true", help="the build accepts carried JSON over 16 MiB")
     o = ap.parse_args()
+    PART7 = Path(o.part7)
     run = Run(o.scratch, o.run, o.app_port, o.import_port)
     run.rename = not o.no_rename
     run.aside = not o.no_aside
