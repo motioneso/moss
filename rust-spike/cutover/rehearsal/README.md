@@ -1,0 +1,84 @@
+# Phase 8 rehearsal copy (part 7)
+
+An isolated copy of the Docker install, built from prod's stopped data, for the phase 8 rehearsal.
+Prod is only read. Nothing here starts, stops, updates or writes prod's containers, volumes or files.
+
+| File                       | Job                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `capture.py`               | Read-only capture of prod into a private scratch folder, plus the reference inventory |
+| `phase8_rehearsal_copy.py` | Builds the copy in an isolated VM and proves it against the reference                 |
+| `inventory.py`             | One collector for both sides, and the comparison                                      |
+| `guest_probe.py`           | The outbound probe, run inside a VM                                                   |
+| `vm.py`                    | qemu helpers (`restrict=on` gives the isolated network)                               |
+| `test_inventory.py`        | Comparison tests, one planted difference per check                                    |
+
+## Capture
+
+Prod's containers must be stopped (they were stopped on purpose before this part). The capture
+mounts prod's volumes read-only in a helper container with no network, using the image prod's
+database already runs. Each captured root gets a tar and a digest over file contents, types, owners
+and modes. The one live folder (the external notes) is copied first and the copy is the snapshot;
+drift since then is counted, not failed. Reference database counts come from a throwaway database
+on a byte-identical copy of prod's data folder.
+
+```
+python3 -I rust-spike/cutover/rehearsal/capture.py --data DIR
+```
+
+`DIR` is private (mode 700): backups, prod's container environment as env files (never printed),
+image exports and `reference.json`. None of it goes in the repo, a PR, logs or chat.
+
+## Prove
+
+```
+python3 -I rust-spike/cutover/rehearsal/phase8_rehearsal_copy.py --vm-folder VMDIR --data DIR --model-port N --push-port N
+```
+
+1. A synthetic VM with a normal network: the probe reaches a public address.
+2. The rehearsal VM (`restrict=on`, no way out): the probe reaches nothing, before and after prod data
+   is loaded, with the stack created, with the database running and while the test peers answer.
+3. Prod's exact image IDs load into the VM, the backup restores, restored roots match the reference.
+4. The copy's inventory matches the reference on image ID, mounts, roles, row counts, job counts and
+   per-root file counts, bytes and digests.
+5. Controls on the real copy: a missing role fails, a populated vault replaced by an empty folder fails.
+6. The model fixture and push peer (part 6h), reached over a tunnel, record receipts.
+
+The app container is created, not started. Part 8 starts it on the isolated network. Output holds
+counts and digests only. The VM disk keeps the restored stack for part 8.
+
+## Not covered
+
+- The backup is a cold copy of stopped volumes, not the live backup script, because prod is stopped.
+- The model-cache, sockets and control folder are rebuilt empty, as the Docker exporter does.
+- The second-computer VM is part 8.
+
+# The move on the copy (part 8)
+
+`phase8_rehearsal.py` runs the whole move on a fresh copy of the part 7 disk. Each stage resumes
+from the disk the stage before it left, so a failure reruns one stage, not the run.
+
+```
+python3 -I rust-spike/cutover/rehearsal/phase8_rehearsal.py --scratch DIR --part7 CAPTURE --run N --app-port N --import-port N --stage STAGE
+```
+
+| Stage           | Job                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `source`        | Fresh copy, probe, old app started, real export, source digest at the fence              |
+| `import`        | Install staged, import through the real screen, reconciliation, activation               |
+| `import-checks` | Moved digests, every account, moved server start, sessions, phone browser, one read each |
+| `controls`      | An unmatched digest and a stranded account must each fail                                |
+| `after`         | Reboot, server back, chat with tools through the model fixture (`--model-port`)          |
+| `rollback`      | Before-writes rollback on the activated copy                                             |
+| `after-writes`  | After-writes rollback: retire refuses, branch frozen and verified, old app stays fenced  |
+
+`phase8_rehearsal_guest.py` runs inside the VM. `phase8-rehearsal-import.mjs` drives the import
+screen and `phase8-rehearsal-client.mjs` plays the phone-sized browser. Output is counts, digests,
+pass/fail and timings. A gap with the old app prints `FINDING (key)` and is kept in the run's
+results, so a stage never reads as a bare pass while one stands. Every step's time lands in
+`runN/results.json`, marked by whether it counts as downtime.
+
+Stand-ins, each logged and timed, until the build makes them unnecessary:
+
+- `--no-rename` off: refused file names are renamed on the copy before export.
+- `--no-aside` off: carried JSON files over 16 MiB are set aside before export.
+- The https front origin the moved server refuses at start is dropped from its network settings.
