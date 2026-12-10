@@ -151,6 +151,7 @@ def ship_tools(vm):
     for p in (HERE / "guest_probe.py", HERE / "phase8_rehearsal_guest.py", parity / "chat_row.py",
               parity / "parity_core.py", parity / "standin_agent.py"):
         vm.put(p, f"{GUEST}/tools/{p.name}")
+    vm.put(HERE.parent.parent / "shell/connect/path-columns.json", f"{GUEST}/tools/path-columns.json")
 
 
 def ship_binaries(vm, out):
@@ -319,13 +320,23 @@ def stage_import(run, out):
                             f"{IMPORT_REASONS.get(b.get('alertDigest'), b.get('alertDigest'))})")
         for name, seconds in b["steps"].items():
             run.results["steps"].append({"name": f"screen: {name}", "seconds": seconds, "downtime": True, "within": "import through the screen"})
-        check_moved(run, vm)
-        # import.qcow2 stays as activation left it, before the moved server ever ran: the base for
-        # the before-writes rollback. Everything after runs on a layer above it.
+        finish_import(run, vm)
+    finally:
         vm.stop()
-        run.overlay("live.qcow2", "import.qcow2")
-        vm = run.vm("live.qcow2")
-        run.step("boot the activated copy", False, vm.start)
+
+
+def finish_import(run, vm):
+    """From the moved digests on. `vm` runs on import.qcow2 as activation left it."""
+    try:
+        check_moved(run, vm)
+    finally:
+        vm.stop()
+    # import.qcow2 stays as activation left it, before the moved server ever ran: the base for
+    # the before-writes rollback. Everything after runs on a layer above it.
+    run.overlay("live.qcow2", "import.qcow2")
+    vm = run.vm("live.qcow2")
+    run.step("boot the activated copy", False, vm.start)
+    try:
         rs = run.step("moved server start", True, lambda: guest(vm, "rust-start", str(run.app_port)))
         expect(rs["https"] in ("2xx", "3xx"), "the moved server answers https on the old port")
         probe(vm, "moved server running", run)
@@ -337,6 +348,21 @@ def stage_import(run, out):
         run.save()
     finally:
         vm.stop()
+
+
+def stage_import_checks(run):
+    """Resumes after a passed import screen, from the moved digests on, without importing again."""
+    expect((run.results.get("screen") or {}).get("ok"), "the import screen moved and activated this run's copy")
+    for stale in LATER_DISKS:
+        (run.folder / stale).unlink(missing_ok=True)
+    for key in LATER_RESULTS:
+        if key != "screen":
+            run.results.pop(key, None)
+    run.save()
+    vm = run.vm("import.qcow2")
+    vm.start()
+    ship_tools(vm)
+    finish_import(run, vm)
 
 
 def chat_check(run, vm, model_port):
@@ -538,7 +564,7 @@ def main():
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--app-port", type=int, required=True)
     ap.add_argument("--import-port", type=int, required=True)
-    ap.add_argument("--stage", choices=["source", "import", "after", "controls", "rollback", "after-writes"], required=True)
+    ap.add_argument("--stage", choices=["source", "import", "after", "controls", "rollback", "after-writes", "import-checks"], required=True)
     ap.add_argument("--model-port", type=int)
     ap.add_argument("--no-rename", action="store_true", help="the build accepts every name (JS-535)")
     ap.add_argument("--no-aside", action="store_true", help="the build accepts carried JSON over 16 MiB")
@@ -559,6 +585,8 @@ def main():
         stage_rollback(run)
     elif o.stage == "after-writes":
         stage_after_writes(run)
+    elif o.stage == "import-checks":
+        stage_import_checks(run)
     say(f"phase8_rehearsal stage {o.stage}: PASS")
 
 

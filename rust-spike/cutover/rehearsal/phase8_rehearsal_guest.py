@@ -61,20 +61,52 @@ SELECT coalesce(json_object_agg(format('%I.%I', n.nspname, c.relname),
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
 """
-DIGEST_SQL = r"""
-WITH cols AS (SELECT key AS t, ARRAY(SELECT jsonb_array_elements_text(value)) AS c FROM jsonb_each('{COLUMNS}'::jsonb))
-SELECT coalesce(json_object_agg(t, v ORDER BY t), '{{}}')::text FROM (
-  SELECT cols.t, (xpath('/row/v/text()', query_to_xml(format(
-    'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(h, '''' ORDER BY h COLLATE "C")), '''') AS v '
-    'FROM (SELECT md5((SELECT coalesce(jsonb_object_agg(e.key, e.value), ''{{}}'') FROM jsonb_each(to_jsonb(x)) e '
-    'WHERE e.key = ANY(%L::text[]))::text) AS h FROM %s x) y', cols.c, cols.t), false, true, '')))[1]::text AS v
-  FROM cols WHERE to_regclass(cols.t) IS NOT NULL) s
+# One plain SELECT per table, built here: the bundled Postgres has no XML support, so a
+# query_to_xml loop fails there with 0A000.
+TABLE_DIGEST = ("SELECT {key} AS t, (SELECT count(*)::text || ':' || coalesce(md5(string_agg(h, '' ORDER BY h COLLATE \"C\")), '') "
+                "FROM (SELECT md5((SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}') FROM jsonb_each(to_jsonb(x)) e "
+                "WHERE e.key = ANY({cols}::text[]))::text) AS h FROM {table} x) y) AS v")
+EXISTING_SQL = r"""
+SELECT coalesce(json_agg(format('%I.%I', n.nspname, c.relname)), '[]')::text
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
 """
 
 
-def digest_sql(columns):
-    return DIGEST_SQL.replace("{COLUMNS}", json.dumps(columns).replace("'", "''")).replace("{{}}", "{}")
+def sql_text(value):
+    return "'" + value.replace("'", "''") + "'"
 
+
+def digest_sql(columns, existing=None):
+    """Per table, the row count and a digest of the sorted row digests. `columns` maps quoted
+    `schema.table` names to the source's column names; tables missing from `existing` are skipped."""
+    parts = [TABLE_DIGEST.format(key=sql_text(t), table=t, cols="ARRAY[" + ",".join(sql_text(c) for c in cols) + "]")
+             for t, cols in sorted(columns.items()) if existing is None or t in existing]
+    if not parts:
+        return "SELECT '{}'::text"
+    return "SELECT json_object_agg(t, v ORDER BY t)::text FROM (\n" + "\nUNION ALL\n".join(parts) + "\n) s"
+
+
+
+def path_rewrite_sql(columns):
+    """For each table the import rewrites paths in (shell/connect/path-columns.json): one digest of
+    the rows it must leave alone, and one of the rewritten rows without the rewritten column."""
+    rules = json.loads((Path(__file__).resolve().parent / "path-columns.json").read_text())
+    parts = []
+    for r in rules:
+        table = f"{r['schema']}.{r['table']}"
+        where = r.get("onlyWhere")
+        if not where or table not in columns:
+            return None
+        keep = [c for c in columns[table] if c != r["column"]]
+        values = [x["onlyWhere"]["value"] for x in rules if f"{x['schema']}.{x['table']}" == table]
+        test = f"{where['column']}::text IN ({','.join(sql_text(v) for v in values)})"
+        for label, cond, cols in (("others", f"NOT ({test})", columns[table]), ("rewritten", test, keep)):
+            parts.append(f"SELECT {sql_text(table + ' ' + label)} AS t, (SELECT count(*)::text || ':' || coalesce(md5(string_agg(h, '' "
+                         f"ORDER BY h COLLATE \"C\")), '') FROM (SELECT md5((SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}') "
+                         f"FROM jsonb_each(to_jsonb(x)) e WHERE e.key = ANY(ARRAY[{','.join(sql_text(c) for c in cols)}]::text[]))::text) AS h "
+                         f"FROM {table} x WHERE {cond}) y) AS v")
+    return "SELECT json_object_agg(t, v)::text FROM (\n" + "\nUNION ALL\n".join(dict.fromkeys(parts)) + "\n) s"
 
 FILES_SH = "cd \"$1\" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1; find . -type f | wc -l"
 
@@ -379,11 +411,22 @@ def old_digest(columns=None):
     return dbs, columns, roots
 
 
+def old_path_rewrites(columns):
+    was_running = inspect("moss-postgres")["State"]["Running"]
+    if not was_running:
+        sh("docker", "start", "moss-postgres")
+        wait_db()
+    value = json.loads(psql_old("jarv1s", path_rewrite_sql(columns["jarv1s"])))
+    if not was_running:
+        sh("docker", "stop", "moss-postgres")
+    return value
+
+
 def source_digest():
     """Taken at the fence: the exporter has stopped the app and dumped the database read-only."""
     t0 = time.time()
     dbs, columns, roots = old_digest()
-    private("source-digest.json", {"databases": dbs, "columns": columns, "roots": roots})
+    private("source-digest.json", {"databases": dbs, "columns": columns, "roots": roots, "pathRewrites": old_path_rewrites(columns)})
     out({"databases": sorted(dbs), "tables": sum(len(v) for v in dbs.values()),
          "rows": sum(int(x.split(":")[0]) for v in dbs.values() for x in v.values()),
          "roots": {k: v["files"] for k, v in roots.items()}, "seconds": round(time.time() - t0, 1)})
@@ -550,12 +593,25 @@ def moved_digest(dest):
     dest = Path(dest)
     src = json.loads((PRIVATE / "source-digest.json").read_text())
     sqlfile = PRIVATE / "digest.sql"
-    sqlfile.write_text(digest_sql(src["columns"]["jarv1s"]))
+    sqlfile.write_text(EXISTING_SQL)
+    existing = set(json.loads(query(dest, sqlfile, None)))
+    sqlfile.write_text(digest_sql(src["columns"]["jarv1s"], existing))
     moved = json.loads(query(dest, sqlfile, None))
     old = src["databases"]["jarv1s"]
     common = sorted(set(old) & set(moved))
     differ = [t for t in common if old[t] != moved[t]]
     count_differ = [t for t in differ if old[t].split(":")[0] != moved[t].split(":")[0]]
+    # A table the import rewrites paths in counts as matched when every other row and every other
+    # column of the rewritten rows still match.
+    if "pathRewrites" not in src:
+        src["pathRewrites"] = old_path_rewrites(src["columns"])
+        private("source-digest.json", src)
+    sqlfile.write_text(path_rewrite_sql(src["columns"]["jarv1s"]))
+    moved_paths = json.loads(query(dest, sqlfile, None))
+    path_ok = {k: moved_paths.get(k) == v for k, v in src["pathRewrites"].items()}
+    rewritten = sorted({k.split(" ")[0] for k in path_ok} & set(differ))
+    if all(path_ok.values()):
+        differ = [t for t in differ if t not in rewritten]
     places = {"vault": dest / "vault/private", "notes": dest / "vault/notes", "modules": dest / "preserved/modules",
               "cli-auth": dest / "preserved/cli-auth", "cli-tools": dest / "preserved/cli-tools"}
     carried = [name for name in src["roots"] if name not in NOT_CARRIED]
@@ -564,6 +620,7 @@ def moved_digest(dest):
     private("moved-digest.json", {"tables": moved, "roots": files})
     # Schema object names only: which tables differ, never their values.
     out({"tables": len(old), "matched": len(common) - len(differ), "differ": differ, "countDiffer": count_differ,
+         "pathRewrites": {"tables": rewritten, "onlyDeclaredChanged": all(path_ok.values()), "parts": path_ok},
          "differCounts": {t: [int(old[t].split(":")[0]), int(moved[t].split(":")[0])] for t in differ},
          "onlySource": sorted(set(old) - set(moved)), "onlyMoved": len(set(moved) - set(old)),
          "otherSourceDatabases": sorted(d for d in src["databases"] if d != "jarv1s"),
