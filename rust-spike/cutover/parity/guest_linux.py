@@ -37,7 +37,12 @@ def install_package(pkg):
         sh('sudo', 'apt-get', 'update')
         sh('sudo', 'apt-get', 'install', '-y', '--reinstall', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
     else:
-        sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', pkg)
+        sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret')
+        # Release and debug proof RPMs share a version. dnf install leaves an
+        # already installed version untouched, even when the local bytes differ.
+        name = sh('rpm', '-qp', '--qf', '%{NAME}', pkg).stdout.strip()
+        installed = sh('rpm', '-q', name, check=False).returncode == 0
+        sh('sudo', 'dnf', 'reinstall' if installed else 'install', '-y', pkg)
 
 
 def reset():

@@ -4,8 +4,28 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from types import SimpleNamespace
 
 import guest_linux
+
+
+class PackageMode(unittest.TestCase):
+    def check_fedora_mode(self, installed):
+        calls = []
+        def run(*args, **kwargs):
+            calls.append(args)
+            return SimpleNamespace(stdout='moss-launcher',
+                                   returncode=0 if args[:2] != ('rpm', '-q') or installed else 1)
+        with mock.patch.object(Path, 'read_text', return_value='ID=fedora'), mock.patch.object(guest_linux, 'sh', run):
+            guest_linux.install_package('/tmp/synthetic-debug.rpm')
+        action = 'reinstall' if installed else 'install'
+        self.assertIn(('sudo', 'dnf', action, '-y', '/tmp/synthetic-debug.rpm'), calls)
+
+    def test_reinstalls_same_version_debug_payload(self):
+        self.check_fedora_mode(True)
+
+    def test_first_install_uses_install(self):
+        self.check_fedora_mode(False)
 
 
 class SharingSetup(unittest.TestCase):
