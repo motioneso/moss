@@ -2,11 +2,18 @@
 //! Dropping the flow or navigating away never removes the durable consumer fence.
 mod activation;
 mod archive;
+pub(crate) use archive::names as check_names;
 mod credentials;
 mod database;
 pub mod pending;
 
 pub use activation::{activate, reconciliation};
+
+/// The credentials an import stores for the native app, from a Docker credential bundle.
+/// Public so the push proof can run the real import step.
+pub fn native_credentials(bundle: &serde_json::Value) -> Result<serde_json::Value, Error> {
+    credentials::native_payload(bundle)
+}
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -63,7 +70,7 @@ impl Error {
             Self::Credentials => "A saved credential or family key cannot be opened with the preserved keys. Import has stopped; no replacement key was generated.",
             Self::Database(_) => "The isolated database restore or offline conversion failed. The source archive remains available.",
             Self::Reconciliation => "The imported data does not match its manifest. The destination remains inactive.",
-            Self::Approval => "Review the current reconciliation, acknowledge preserved inactive items and approve before starting this Moss.",
+            Self::Approval => "Review the current reconciliation and approve before starting this Moss.",
             Self::SourceFence => "Moss could not verify that the Docker source is still stopped and fenced. Recheck its stop and restart protection before approving this move.",
             Self::Activation => "Activation did not finish. Keep both installations stopped and reconcile the recorded attempt before starting again.",
             Self::KeyStore => "Moss could not save and reload the imported key. Unlock your computer's key store and try again.",
@@ -154,9 +161,11 @@ impl Plan {
         }
         let root = mount["archive"].as_str().ok_or(Error::Placement)?;
         let destination = self.destination_of(root, mount)?;
-        let target = self.renames.get(original).cloned().unwrap_or_else(|| {
-            format!("{destination}/{}", &original[root.len() + 1..])
-        });
+        let target = self
+            .renames
+            .get(original)
+            .cloned()
+            .unwrap_or_else(|| format!("{destination}/{}", &original[root.len() + 1..]));
         if mount["disposition"] == "preserved-inactive" && !target.starts_with("preserved/") {
             return Err(Error::Placement);
         }
@@ -281,6 +290,25 @@ fn absent(destination: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Marks the fence receipt beside the archive once this Moss is active, so `start-old-app` cannot
+/// bring the old app back beside it. Returns false when no receipt sits beside the archive.
+pub fn mark_source_taken(archive: &Path) -> bool {
+    crate::rollback::mark_data_taken(&archive.with_extension("fence.json")).is_ok()
+}
+
+/// The modules this Moss carries over from a Docker install. Shipped inside this program, so an
+/// archive can never add to it.
+pub fn ported_modules() -> Vec<String> {
+    serde_json::from_str::<Value>(include_str!("../../data/phase8-classification.json"))
+        .ok()
+        .and_then(|data| {
+            data["modules"]["ported"].as_array().map(|list| {
+                list.iter().filter_map(|m| m.as_str().map(str::to_owned)).collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
 /// Returns owner-private facts only after fully opening the archive. The supplied capacity is
 /// verified free space on the selected filesystem, not a guess from the archive's header.
 pub fn preflight(
@@ -303,7 +331,17 @@ pub fn preflight(
         })
         .cloned()
         .collect();
-    let report = json!({"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
+    // Installed in the old app and carried here. These come over active.
+    let active: Vec<_> = scan.manifest["modules"]
+        .as_array()
+        .ok_or(Error::Damaged)?
+        .iter()
+        .filter(|m| m["status"] == "installed")
+        .filter_map(|m| m["module_id"].as_str())
+        .filter(|id| plan.available_modules.iter().any(|known| known == id))
+        .map(str::to_owned)
+        .collect();
+    let report = json!({"modulesActive":active,"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
         "sourceInstallation":scan.manifest["sourceIdentity"],"sourceDatabaseLocale":scan.manifest["catalog"]["databaseLocale"],"destination":destination,
         "archiveBytes":fs::metadata(path).map_err(|_|Error::Damaged)?.len(),"payloadBytes":scan.bytes,
         "requiredFreeBytes":(scan.bytes * 4).max(scan.bytes * 2 + scan.manifest["catalog"]["databaseBytes"].as_u64().ok_or(Error::Damaged)? * 3),"accounts":scan.manifest["accountsCount"],"accountInventory":scan.manifest["catalog"]["accounts"],"modulesNotPorted":inactive,
@@ -418,9 +456,9 @@ pub fn stage(
         let reconciliation = json!({"kind":"moss-docker-import-reconciliation","version":1,"generation":hex::encode(rand::random::<[u8;16]>()),
             "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
             "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"kept as protected history; one import record per source job; no Node consumer, no automatic retry; see pendingWork",
-                "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported module rows preserved; the native adapter must keep unavailable modules inactive and enable only qualified packages",
+                "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"modules this Moss carries come over active; unported module rows are preserved inactive",
                 "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
-            "requiresInactiveAcknowledgement":true,"workersStarted":false});
+            "requiresInactiveAcknowledgement":false,"workersStarted":false});
         write_json(&stage.join(REPORT), &reconciliation)?;
         write_json(
             &stage.join(STATE),
