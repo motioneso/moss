@@ -93,6 +93,20 @@ pub struct Manifest {
     /// Retry count per declared job; jobs not listed use the host default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub job_retries: BTreeMap<String, u32>,
+    /// Seconds before the first retry per declared job; jobs not listed use the host default.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub job_retry_delays: BTreeMap<String, u32>,
+    /// Seconds a finished job row is kept before the worker deletes it, per declared job; jobs
+    /// not listed keep it seven days, as the old queue did.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub job_retentions: BTreeMap<String, u32>,
+    /// Jobs whose module is told, in its own committed call, after an attempt fails. A failed
+    /// attempt rolls back its own writes, so the module records the failure there.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub job_failure_notices: BTreeSet<String>,
+    /// Jobs that wait the same time before every retry; other jobs double the wait each time.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub job_fixed_retry_delays: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub policy_routes: BTreeMap<String, crate::account_contracts::PolicyRoute>,
 }
@@ -298,6 +312,8 @@ pub fn relative_path(path: &str) -> bool {
 }
 /// Largest retry count a manifest may request for one job.
 pub const MAX_JOB_RETRIES: u32 = 10;
+/// Longest first-retry wait a manifest may request for one job, in seconds.
+pub const MAX_JOB_RETRY_DELAY_SECONDS: u32 = 3600;
 /// Largest compute budget any manifest may request.
 pub const MAX_FUEL_REQUEST: u64 = 2_000_000_000;
 /// Longest call limit any manifest may request, in milliseconds.
@@ -335,6 +351,32 @@ impl Manifest {
             ensure!(
                 self.jobs.contains_key(job) && *retries <= MAX_JOB_RETRIES,
                 "The module sets an unsupported retry count"
+            );
+        }
+        for (job, seconds) in &self.job_retry_delays {
+            ensure!(
+                self.jobs.contains_key(job)
+                    && (1..=MAX_JOB_RETRY_DELAY_SECONDS).contains(seconds),
+                "The module sets an unsupported retry wait"
+            );
+        }
+        for (job, seconds) in &self.job_retentions {
+            ensure!(
+                self.jobs.contains_key(job)
+                    && *seconds <= moss_platform_contracts::MAX_RETENTION_SECONDS,
+                "The module sets an unsupported finished-job retention"
+            );
+        }
+        for job in &self.job_fixed_retry_delays {
+            ensure!(
+                self.jobs.contains_key(job),
+                "The module asks for a fixed retry wait on an undeclared job"
+            );
+        }
+        for job in &self.job_failure_notices {
+            ensure!(
+                self.jobs.contains_key(job),
+                "The module asks for a failure notice on an undeclared job"
             );
         }
         ensure!(

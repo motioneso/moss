@@ -121,19 +121,10 @@ fn rejects_nonempty_destination_wrong_key_and_late_damage() {
 }
 
 #[test]
-fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
+fn rejects_capacity_and_path_tricks() {
     let root = tempfile::tempdir().unwrap();
-    let (archive, words) = fixture(
-        root.path(),
-        &[
-            "source-vault/CON.txt",
-            "source-vault/é.md",
-            "source-vault/trailing. ",
-        ],
-    );
+    let (archive, words) = fixture(root.path(), &["source-vault/ok.md"]);
     let dest = root.path().join("new");
-    let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
-    assert_eq!(report["unportableFilenames"].as_array().unwrap().len(), 3);
     let mut small = plan();
     small.capacity_bytes = 1;
     assert!(matches!(
@@ -141,13 +132,96 @@ fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
         Err(Error::Capacity)
     ));
     let mut dangerous = plan();
-    dangerous
-        .renames
-        .insert("source-vault/CON.txt".into(), "../escape".into());
-    assert!(matches!(
-        preflight(&archive, &words, &dest, &dangerous),
-        Err(Error::Placement)
-    ));
+    for trick in [
+        "../escape",
+        "vault/./x",
+        "vault//x",
+        "vault/a\\b",
+        "vault/a:b",
+        "vault/a\0b",
+        "",
+    ] {
+        dangerous
+            .renames
+            .insert("source-vault/ok.md".into(), trick.into());
+        assert!(
+            matches!(
+                preflight(&archive, &words, &dest, &dangerous),
+                Err(Error::Placement)
+            ),
+            "{trick:?} must refuse"
+        );
+    }
+}
+
+#[test]
+fn unicode_names_import_intact_with_matching_digests() {
+    let root = tempfile::tempdir().unwrap();
+    let names = [
+        "source-vault/café.md",
+        "source-vault/日本語/メモ.md",
+        "source-vault/🙂 plan #1 (draft) & more.md",
+        "source-vault/100% [x] {y} ~z @home $5 +1.md",
+    ];
+    let (archive, words) = fixture(root.path(), &names);
+    let dest = root.path().join("new");
+    let facts = preflight(&archive, &words, &dest, &plan()).unwrap();
+    assert_eq!(facts.report["canStage"], true);
+    assert!(facts.report["unportableFilenames"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    for name in names {
+        let target = format!("vault/private/{}", &name["source-vault/".len()..]);
+        assert_eq!(facts.report["placements"][name], target.as_str());
+        // The archive digest check in the scan passed, so the bytes match the manifest.
+        assert_eq!(
+            facts.scan.manifest["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["path"] == name)
+                .unwrap()["sha256"],
+            hex::encode(Sha256::digest(b"bytes"))
+        );
+    }
+}
+
+#[test]
+fn composed_and_decomposed_spellings_and_case_differences_collide() {
+    let root = tempfile::tempdir().unwrap();
+    let dest = root.path().join("new");
+    for pair in [
+        ["source-vault/caf\u{e9}.md", "source-vault/cafe\u{301}.md"],
+        ["source-vault/Caf\u{c9}.md", "source-vault/caf\u{e9}.md"],
+        ["source-vault/Stra\u{df}e.md", "source-vault/STRASSE.md"],
+        ["source-vault/\u{c9}/one.md", "source-vault/e\u{301}/two.md"],
+    ] {
+        let (archive, words) = fixture(root.path(), &pair);
+        let facts = preflight(&archive, &words, &dest, &plan()).unwrap();
+        assert_eq!(facts.report["canStage"], false, "{pair:?}");
+        assert!(
+            !facts.report["filenameCollisions"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{pair:?}"
+        );
+        fs::remove_file(root.path().join("move.mossbak")).unwrap();
+    }
+}
+
+#[test]
+fn names_the_target_cannot_hold_are_listed_with_a_reason() {
+    let root = tempfile::tempdir().unwrap();
+    let long = format!("source-vault/{}.md", "é".repeat(200));
+    let (archive, words) = fixture(root.path(), &["source-vault/fine é.md", long.as_str()]);
+    let dest = root.path().join("new");
+    let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
+    let bad = report["unportableFilenames"].as_array().unwrap();
+    assert_eq!(bad.len(), 1);
+    assert_eq!(bad[0]["name"], long.as_str());
+    assert!(bad[0]["reason"].as_str().unwrap().contains("longer"));
 }
 
 #[test]
@@ -203,6 +277,68 @@ fn native_custody_requires_preserved_source_keys_even_without_envelopes() {
             credentials::native_payload(&bundle(empty)),
             Err(Error::Credentials)
         ));
+    }
+}
+
+#[test]
+fn native_custody_carries_the_ai_key_id_and_retired_keys() {
+    let secret = || hex::encode(rand::random::<[u8; 32]>());
+    let retired = json!({"v1": secret(), "v0": secret()}).to_string();
+    let env = |extra: Vec<String>| {
+        let mut all = vec![
+            format!("JARVIS_CONNECTOR_SECRET_KEY={}", secret()),
+            format!("JARVIS_AI_SECRET_KEY={}", secret()),
+            format!("BETTER_AUTH_SECRET={}", secret()),
+        ];
+        all.extend(extra);
+        json!({"containers":[{"environment":all}]})
+    };
+    let payload = credentials::native_payload(&env(vec![
+        "JARVIS_AI_SECRET_KEY_ID=v2".into(),
+        format!("JARVIS_AI_SECRET_KEYS={retired}"),
+    ]))
+    .unwrap();
+    assert_eq!(payload["module_ai_key_id"], "v2");
+    assert_eq!(payload["module_ai_keys_retired"], retired);
+    // No rotation: nothing extra is written.
+    let plain = credentials::native_payload(&env(vec![])).unwrap();
+    assert!(
+        plain.get("module_ai_keys_retired").is_none() && plain.get("module_ai_key_id").is_none()
+    );
+    // A list the old app would refuse stops the import instead of being dropped.
+    for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
+        let result =
+            credentials::native_payload(&env(vec![format!("JARVIS_AI_SECRET_KEYS={bad}")]));
+        assert!(matches!(result, Err(Error::Credentials)), "{bad}");
+    }
+}
+
+#[test]
+fn native_custody_carries_the_connector_key_id_and_retired_keys() {
+    let secret = || hex::encode(rand::random::<[u8; 32]>());
+    let retired = json!({"v1": secret()}).to_string();
+    let env = |extra: Vec<String>| {
+        let mut all = vec![
+            format!("JARVIS_CONNECTOR_SECRET_KEY={}", secret()),
+            format!("JARVIS_AI_SECRET_KEY={}", secret()),
+            format!("BETTER_AUTH_SECRET={}", secret()),
+        ];
+        all.extend(extra);
+        json!({"containers":[{"environment":all}]})
+    };
+    let payload = credentials::native_payload(&env(vec![
+        "JARVIS_CONNECTOR_SECRET_KEY_ID=v2".into(),
+        format!("JARVIS_CONNECTOR_SECRET_KEYS={retired}"),
+    ]))
+    .unwrap();
+    assert_eq!(payload["module_connector_key_id"], "v2");
+    assert_eq!(payload["module_connector_keys_retired"], retired);
+    let plain = credentials::native_payload(&env(vec![])).unwrap();
+    assert!(plain.get("module_connector_keys_retired").is_none());
+    for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
+        let result =
+            credentials::native_payload(&env(vec![format!("JARVIS_CONNECTOR_SECRET_KEYS={bad}")]));
+        assert!(matches!(result, Err(Error::Credentials)), "{bad}");
     }
 }
 
@@ -431,5 +567,234 @@ fn phase8_activation_uses_the_live_one_writer_check() {
             assert!(started.get());
             println!("PHASE8 activated");
         }
+    }
+}
+
+mod big_json {
+    use super::*;
+    use portability::secrets::{resolve_keyring, JsonSecretCipher};
+    use std::io::Write;
+
+    const LARGE: u64 = 69 * 1024 * 1024;
+
+    fn key_env() -> portability::secrets::Env {
+        [
+            ("NODE_ENV".into(), "production".into()),
+            (
+                "JARVIS_AI_SECRET_KEY".into(),
+                hex::encode(rand::random::<[u8; 32]>()),
+            ),
+        ]
+        .into()
+    }
+
+    fn bundle(env: &portability::secrets::Env) -> Value {
+        json!({"containers":[{"environment":env.iter().map(|(k,v)|format!("{k}={v}")).collect::<Vec<_>>()}]})
+    }
+
+    fn cipher(env: &portability::secrets::Env) -> JsonSecretCipher {
+        let ring = resolve_keyring(
+            "JARVIS_AI_SECRET_KEY",
+            "JARVIS_AI_SECRET_KEY_ID",
+            "JARVIS_AI_SECRET_KEYS",
+            "",
+            env,
+        )
+        .unwrap();
+        JsonSecretCipher::new(ring, "fixture")
+    }
+
+    /// Writes an array of note-like records until the file passes `target` bytes.
+    /// `extra` entries land in the middle and the end of the array.
+    fn write_big(path: &Path, target: u64, extra: &[Value]) -> (u64, String) {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+        out.write_all(b"[").unwrap();
+        let mut n = 0u64;
+        let mut written = 1u64;
+        let mut extras = extra.iter();
+        while written < target {
+            let record = json!({"id":n,"title":format!("note {n}"),"tags":["a","b",{"deep":[1,2,{"x":null}]}],
+                "body":"lorem ipsum dolor sit amet ".repeat(30),"nested":"{\"not\":\"an envelope\"}"})
+            .to_string();
+            let mut piece = if n == 0 { String::new() } else { ",".into() };
+            piece += &record;
+            if n == 2000 || written > target - 200_000 {
+                if let Some(e) = extras.next() {
+                    piece += &format!(",{e}");
+                }
+            }
+            out.write_all(piece.as_bytes()).unwrap();
+            written += piece.len() as u64;
+            n += 1;
+        }
+        for e in extras {
+            out.write_all(format!(",{e}").as_bytes()).unwrap();
+        }
+        out.write_all(b"]").unwrap();
+        out.flush().unwrap();
+        drop(out);
+        let bytes = std::fs::metadata(path).unwrap().len();
+        (bytes, file_digest(path))
+    }
+
+    fn file_digest(path: &Path) -> String {
+        let mut hash = Sha256::new();
+        std::io::copy(&mut std::fs::File::open(path).unwrap(), &mut hash).unwrap();
+        hex::encode(hash.finalize())
+    }
+
+    fn peak_kib() -> u64 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmHWM:"))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+            .unwrap()
+    }
+
+    fn outcome(audit: &mut credentials::Audit) -> Result<usize, Error> {
+        audit.finish().map(|_| audit.count)
+    }
+
+    /// Streaming and whole-document audits must agree on every shape the old path saw.
+    #[test]
+    fn streaming_audit_matches_the_whole_document_audit() {
+        let env = key_env();
+        let sealed = cipher(&env).encrypt_json(json!({"token":"t"}).as_object().unwrap());
+        let foreign = cipher(&key_env()).encrypt_json(json!({"token":"u"}).as_object().unwrap());
+        let loose = json!({"ciphertext":"a","iv":"b","tag":"c"});
+        let deep = |n: usize| "[".repeat(n) + &"]".repeat(n);
+        let docs: Vec<String> = vec![
+            "{}".into(),
+            "[1,2,3]".into(),
+            "7".into(),
+            sealed.to_string(),
+            foreign.to_string(),
+            loose.to_string(),
+            json!([{"a":[sealed.clone(), {"b":foreign.clone()}]}]).to_string(),
+            json!({"embedded":json!([sealed.clone()]).to_string()}).to_string(),
+            json!({"embedded":json!({"x":foreign.clone()}).to_string()}).to_string(),
+            json!({"embedded":"{ not json"}).to_string(),
+            // an envelope's own children are not walked
+            json!({"algorithm":"aes-256-gcm","inner":foreign.clone()}).to_string(),
+            json!({"algorithm":"aes-256-gcm","keyId":{"x":1},"iv":"a","tag":"b","ciphertext":"c"})
+                .to_string(),
+            json!({"k":1,"k":2,"nested":{"k":sealed.clone()}}).to_string(),
+            deep(64),
+            deep(65),
+            deep(128),
+            deep(200),
+            format!("{{\"a\":{}}}", deep(70)),
+            "[1,2".into(),
+            "{\"a\":}".into(),
+            format!("{} trailing", sealed),
+            format!("{}{}", sealed, foreign),
+            json!([sealed.clone(), foreign.clone()]).to_string(),
+        ];
+        for doc in docs {
+            let mut whole = credentials::Audit::new(&bundle(&env)).unwrap();
+            let mut stream = credentials::Audit::new(&bundle(&env)).unwrap();
+            let a = match serde_json::from_str::<Value>(&doc) {
+                Ok(v) => whole.collect(&v).and_then(|_| outcome(&mut whole)),
+                Err(_) => outcome(&mut whole),
+            };
+            let b = stream
+                .collect_reader(doc.as_bytes())
+                .and_then(|_| outcome(&mut stream));
+            let show = |r: &Result<usize, Error>| match r {
+                Ok(n) => format!("ok {n}"),
+                Err(e) => format!("{e:?}"),
+            };
+            assert_eq!(show(&a), show(&b), "{}", &doc[..doc.len().min(80)]);
+        }
+    }
+
+    #[test]
+    fn large_json_files_are_audited_not_refused() {
+        let env = key_env();
+        let sealed = cipher(&env).encrypt_json(json!({"token":"t"}).as_object().unwrap());
+        let foreign = cipher(&key_env()).encrypt_json(json!({"token":"u"}).as_object().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+
+        // No credentials: carried, counted as nothing.
+        let clean = dir.path().join("clean.json");
+        let (size, _) = write_big(&clean, 17 * 1024 * 1024, &[]);
+        assert!(size > archive::METADATA_LIMIT);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&clean, size, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 0);
+
+        // A readable credential deep in the file is found and opened.
+        let held = dir.path().join("held.json");
+        let (size, _) = write_big(&held, 17 * 1024 * 1024, &[sealed]);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&held, size, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 1);
+
+        // A credential the carried keys cannot open still stops the import.
+        let lost = dir.path().join("lost.json");
+        let (size, _) = write_big(&lost, 17 * 1024 * 1024, &[foreign.clone()]);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&lost, size, &mut audit).unwrap();
+        assert!(matches!(outcome(&mut audit), Err(Error::Credentials)));
+
+        // A large file that is not JSON is skipped, as a small one is.
+        let junk = dir.path().join("junk.json");
+        let mut text = vec![b'x'; 17 * 1024 * 1024];
+        text.extend_from_slice(foreign.to_string().as_bytes());
+        std::fs::write(&junk, &text).unwrap();
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&junk, text.len() as u64, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 0);
+
+        // Other large files are not audited, as before.
+        let blob = dir.path().join("blob.bin");
+        std::fs::copy(&lost, &blob).unwrap();
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&blob, size, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 0);
+    }
+
+    /// Runs in its own process so the peak figure covers only this audit.
+    #[test]
+    fn a_69_mib_json_file_audits_in_bounded_memory() {
+        if std::env::var("BIGJSON_CHILD").is_err() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "import::tests::big_json::a_69_mib_json_file_audits_in_bounded_memory",
+                    "--nocapture",
+                ])
+                .env("BIGJSON_CHILD", "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+            for line in text.lines().filter(|l| l.starts_with("BIGJSON")) {
+                println!("{line}");
+            }
+            return;
+        }
+        let env = key_env();
+        let sealed = cipher(&env).encrypt_json(json!({"token":"t"}).as_object().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        let (size, digest) = write_big(&path, LARGE, &[sealed]);
+        assert!(size >= LARGE);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        let before = peak_kib();
+        database::audit_file(&path, size, &mut audit).unwrap();
+        let after = peak_kib();
+        assert_eq!(outcome(&mut audit).unwrap(), 1);
+        // The file is untouched and still matches its digest.
+        assert_eq!(file_digest(&path), digest);
+        println!(
+            "BIGJSON file {} MiB, peak before {} MiB, after {} MiB, growth {} MiB",
+            size >> 20,
+            before >> 10,
+            after >> 10,
+            (after - before) >> 10
+        );
+        assert!(after - before < 16 * 1024, "audit grew peak memory by {} KiB", after - before);
     }
 }

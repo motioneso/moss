@@ -93,6 +93,8 @@ pub struct SortJobs {
     pub db: Database,
     pub cipher: Option<Arc<SecretCipher>>,
     pub model: Arc<dyn SortModel>,
+    /// Where the follow-up preparation is queued. `None` skips it.
+    pub queue: Option<Arc<Queue>>,
 }
 
 fn now_iso() -> String {
@@ -116,20 +118,27 @@ struct Prepared {
     written: usize,
 }
 
+/// The stored credential, opened. `Err(())` means it exists but cannot be opened, so the job
+/// pauses. `Ok(None)` means the connection has none.
+pub(crate) async fn open_credential(
+    cipher: &Option<Arc<SecretCipher>>,
+    db: &tokio_postgres::Client,
+    id: &str,
+) -> Result<Option<String>, ()> {
+    let Some(envelope) = store::credential_envelope(db, id).await.map_err(|_| ())? else {
+        return Ok(None);
+    };
+    let fields = cipher.as_ref().ok_or(())?.open(&envelope).map_err(|_| ())?;
+    Ok(fields.get("secret").map(|s| s.expose_secret().to_owned()))
+}
+
 impl SortJobs {
     fn access(actor: Uuid) -> AccessContext {
         AccessContext::new(actor, Uuid::new_v4())
     }
 
-    /// The stored credential, opened. `Err(())` means it exists but cannot be opened, so the
-    /// sort pauses. `Ok(None)` means the connection has none.
     async fn credential(&self, db: &tokio_postgres::Client, id: &str) -> Result<Option<String>, ()> {
-        let Some(envelope) = store::credential_envelope(db, id).await.map_err(|_| ())? else {
-            return Ok(None);
-        };
-        let cipher = self.cipher.as_ref().ok_or(())?;
-        let fields = cipher.open(&envelope).map_err(|_| ())?;
-        Ok(fields.get("secret").map(|s| s.expose_secret().to_owned()))
+        open_credential(&self.cipher, db, id).await
     }
 
     pub async fn run(&self, actor: Uuid, connection_id: &str, op: Op) -> Result<Outcome, QueueError> {
@@ -261,6 +270,28 @@ impl JobHandler for SortJobs {
         let params = metadata.params().ok_or(QueueError::InvalidPayload)?;
         let id = params["connectionId"].as_str().ok_or(QueueError::InvalidPayload)?;
         let op = Op::parse(params["op"].as_str().unwrap_or("sort"));
-        self.run(actor.user_id(), id, op).await.map(|_| ())
+        self.run(actor.user_id(), id, op).await?;
+        // Every finished sort queues a preparation. A failure to queue it is not the sort's.
+        if let Some(queue) = &self.queue {
+            let _ = crate::prepare_jobs::enqueue_prepare(queue, actor.user_id(), id, crate::prepare_jobs::PrepareOp::Prepare).await;
+        }
+        Ok(())
+    }
+}
+
+/// Routes each job to the handler for its kind.
+pub struct IntegrationJobs {
+    pub sort: SortJobs,
+    pub prepare: crate::prepare_jobs::PrepareJobs,
+}
+
+#[async_trait]
+impl JobHandler for IntegrationJobs {
+    async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), QueueError> {
+        if metadata.job_kind() == crate::manifest::PREPARE_QUEUE {
+            self.prepare.execute_in_data_context(actor, metadata).await
+        } else {
+            self.sort.execute_in_data_context(actor, metadata).await
+        }
     }
 }

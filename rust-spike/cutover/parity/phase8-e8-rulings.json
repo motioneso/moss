@@ -1,0 +1,12 @@
+{
+  "kind": "moss-phase8-e8-rulings",
+  "version": 1,
+  "note": "Ben's rulings on dropping a TypeScript job kind. An entry is {\"E8-n\": {\"decision\": \"drop\" or \"keep\", \"by\": \"Ben\", \"date\": \"YYYY-MM-DD\"}}.",
+  "rulings": {
+    "E8-9": {
+      "decision": "drop",
+      "by": "Ben",
+      "date": "2026-12-06"
+    }
+  }
+}
