@@ -94,7 +94,10 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
                     .map(|u| u.origin().ascii_serialization())
                     .unwrap_or_else(|_| origin.to_owned());
                 origins.insert(canonical.clone());
-                fronted.push(canonical);
+                // Only an address on another port is reached through a front.
+                if url::Url::parse(&canonical).ok().and_then(|u| u.port_or_known_default()) != Some(port) {
+                    fronted.push(canonical);
+                }
             }
             _ => {}
         }
@@ -103,7 +106,10 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
     for host in ["localhost", "127.0.0.1"] {
         origins.insert(format!("https://{host}:{port}"));
     }
-    Ok(Plan { port, origins: origins.into_iter().collect(), plain, fronted, was_shared: address["shared"].as_bool().unwrap_or(false) })
+    // The first origin becomes the sign-in base address, so a loopback one leads.
+    let mut origins: Vec<String> = origins.into_iter().collect();
+    origins.sort_by_key(|o| !o.contains("127.0.0.1"));
+    Ok(Plan { port, origins, plain, fronted, was_shared: address["shared"].as_bool().unwrap_or(false) })
 }
 
 #[cfg(test)]

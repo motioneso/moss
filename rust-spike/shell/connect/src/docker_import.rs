@@ -426,7 +426,8 @@ fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeove
         redirect_plain_http: true,
         ..current
     };
-    if let Err(reason) = config.write(&file) {
+    // Refuse here what the server would refuse at start, so the move never leaves it unable to run.
+    if let Err(reason) = config.policy().map(|_| ()).and_then(|_| config.write(&file)) {
         let _ = std::fs::remove_dir_all(&tls);
         let _ = std::fs::rename(&old, &tls);
         return Err(reason);
@@ -474,6 +475,24 @@ mod takeover_tests {
         let read = Config::read(&file).expect("the server must start with the front origin");
         assert!(read.origins.iter().any(|o| o == "https://moss.example.org"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An old list that cannot start the server is refused before anything is switched.
+    #[test]
+    fn a_list_the_server_would_refuse_changes_nothing() {
+        let receipt = serde_json::json!({"address":{"ports":[1533],"shared":true,
+            "origins":["http://moss.example.org:1533","https://moss.example.org"]}});
+        let plan = moss_backup::takeover::plan(&receipt).unwrap();
+        let config = Config {
+            listen: ([0, 0, 0, 0], plan.port).into(),
+            origins: plan.origins,
+            sharing: false,
+            redirect_plain_http: true,
+            certificate: "c".into(),
+            private_key: "k".into(),
+            credentials: "x".into(),
+        };
+        assert!(config.policy().is_err());
     }
 
     /// A source that cannot be proven fenced changes nothing.
