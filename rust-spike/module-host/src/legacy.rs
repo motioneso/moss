@@ -52,6 +52,31 @@ pub(crate) fn table_owner(module: &str, table: &str, role: &str) -> bool {
                 && role == format!("jarvis_mod_{}_install", module.replace('-', "_"))))
 }
 
+/// Replay frozen external-module SQL as its original owner when adopting an old
+/// installation. A new installation still uses the shared migration role.
+pub(crate) async fn migration_role(
+    tx: &tokio_postgres::Transaction<'_>,
+    module: &str,
+) -> Result<String> {
+    if has_ledger(module, &Ledger::ModuleLegacy) {
+        let role = format!("jarvis_mod_{}_install", module.replace('-', "_"));
+        if let Some(flags) = tx
+            .query_opt(
+                "SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=$1",
+                &[&role],
+            )
+            .await?
+        {
+            ensure!(
+                !flags.get::<_, bool>(0) && !flags.get::<_, bool>(1),
+                "A module role can bypass row security"
+            );
+            return Ok(role);
+        }
+    }
+    Ok("jarvis_migration_owner".into())
+}
+
 #[cfg(test)]
 mod owner_tests {
     use super::table_owner;

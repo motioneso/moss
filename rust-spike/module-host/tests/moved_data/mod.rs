@@ -44,7 +44,7 @@ fn old_install_owner_survives_adoption_and_failed_migration() {
     manifest.id = "finance".into();
     manifest.database.ledger = Ledger::ModuleLegacy;
     manifest.database.owned_tables = vec!["app.finance_items".into()];
-    let package = Package {
+    let mut package = Package {
         files: super::common::files(&manifest),
         manifest,
         digest: String::new(),
@@ -68,6 +68,26 @@ fn old_install_owner_survives_adoption_and_failed_migration() {
         .get(0)
     });
     let adoption = lifecycle.migrate(&package, None);
+    // An older installation may still need a frozen ALTER TABLE migration. Its
+    // original install role owns the table, not the shared migration owner.
+    rt.block_on(async {
+        db.batch_execute("ALTER TABLE app.finance_items DROP COLUMN institution_name")
+            .await
+            .unwrap();
+    });
+    package
+        .manifest
+        .database
+        .owned_tables
+        .push("app.finance_accounts".into());
+    for (path, sql) in [
+        ("sql/0002_create_finance_accounts.sql", include_bytes!("../../../../external-modules/finance/sql/0002_create_finance_accounts.sql").as_slice()),
+        ("sql/0015_add_finance_items_institution_name.sql", include_bytes!("../../../../external-modules/finance/sql/0015_add_finance_items_institution_name.sql").as_slice()),
+    ] {
+        package.manifest.database.migrations.push(path.into());
+        package.files.insert(path.into(), sql.to_vec());
+    }
+    let pending = lifecycle.migrate(&package, None);
     // An un-applied migration fails after making a transactional schema change.
     let mut broken = package;
     broken
@@ -75,8 +95,11 @@ fn old_install_owner_survives_adoption_and_failed_migration() {
         .database
         .owned_tables
         .push("app.finance_failure".into());
-    broken.manifest.database.migrations =
-        vec!["sql/9000_failure.sql".into(), "sql/9001_failure.sql".into()];
+    broken
+        .manifest
+        .database
+        .migrations
+        .extend(["sql/9000_failure.sql".into(), "sql/9001_failure.sql".into()]);
     broken.files.insert("sql/9000_failure.sql".into(), b"CREATE TABLE app.finance_failure(id integer PRIMARY KEY, owner_user_id uuid REFERENCES app.users(id))".to_vec());
     broken.files.insert(
         "sql/9001_failure.sql".into(),
@@ -98,12 +121,16 @@ fn old_install_owner_survives_adoption_and_failed_migration() {
         let count: i64 = db.query_one("SELECT count(*) FROM app.finance_items WHERE owner_user_id=$1 AND item_id='synthetic-item'", &[&actor]).await.unwrap().get(0);
         let indexes: i64 = db.query_one("SELECT count(*) FROM pg_indexes WHERE schemaname='app' AND tablename='finance_items'", &[]).await.unwrap().get(0);
         let policies: i64 = db.query_one("SELECT count(*) FROM pg_policies WHERE schemaname='app' AND tablename='finance_items' AND policyname='moved_owner'", &[]).await.unwrap().get(0);
-        let absent: bool = db.query_one("SELECT to_regclass('app.finance_failure') IS NULL", &[]).await.unwrap().get(0);
+        let absent: bool = db.query_one("SELECT to_regclass('app.finance_failure') IS NULL AND to_regclass('app.finance_accounts') IS NULL", &[]).await.unwrap().get(0);
         (owner, row.get::<_,bool>(1), row.get::<_,bool>(2), count, indexes, policies, absent)
     });
     lifecycle.discard_snapshot("finance", &snapshot).unwrap();
     rt.block_on(async { db.batch_execute("DROP TABLE app.finance_items; DELETE FROM moss_modules.owned_tables WHERE module_id='finance'; DROP OWNED BY jarvis_mod_finance_install; DROP ROLE jarvis_mod_finance_install").await.unwrap(); });
     assert!(adoption.is_ok(), "old-app adoption failed: {adoption:?}");
+    assert!(
+        pending.is_ok(),
+        "pending old-app migration failed: {pending:?}"
+    );
     assert!(restored.is_ok(), "old-app recovery failed: {restored:?}");
     assert_eq!(
         shadow_indexes, 0,

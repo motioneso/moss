@@ -189,12 +189,14 @@ impl Lifecycle for PostgresLifecycle {
             let mut client=self.privileged().await?;let tx=client.transaction().await?;
             let id=&new.manifest.id;let owner=owner_role(id);
             provision_roles(&tx, id).await?;
+            let legacy_role=crate::legacy::migration_role(&tx,id).await?;
             // Only the restricted owner needs all of its own rows during a data migration.
             // Keep ordinary RLS enabled, and restore FORCE before this transaction commits.
             let mut forced_tables = Vec::new();
             for table in &new.manifest.database.owned_tables {
                 if let Some(row) = tx.query_opt("SELECT pg_get_userbyid(relowner),relforcerowsecurity FROM pg_class WHERE oid=to_regclass($1)", &[table]).await? {
-                    if row.get::<_,String>(0)==owner && row.get::<_,bool>(1) {
+                    let actual_owner:String=row.get(0);
+                    if (actual_owner==owner||actual_owner==legacy_role) && row.get::<_,bool>(1) {
                         tx.batch_execute(&format!("ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")).await?;
                         forced_tables.push(table);
                     }
@@ -218,7 +220,7 @@ impl Lifecycle for PostgresLifecycle {
                 }
                 ensure!(crate::legacy::order(path)?>highest,"A new migration must follow every applied migration");
                 let legacy=crate::legacy::entry(id,path).is_some_and(|f| f.raw==crate::trust::digest(&new.files[path]));
-                let role=if legacy {"jarvis_migration_owner"}else{&owner};
+                let role=if legacy {&legacy_role}else{&owner};
                 tx.batch_execute(&format!("SET LOCAL ROLE {role}")).await?;
                 if legacy {crate::legacy::prepare_replay(&tx,id,path).await?;}
                 tx.batch_execute(std::str::from_utf8(&new.files[path])?).await?;
@@ -238,7 +240,7 @@ impl Lifecycle for PostgresLifecycle {
                 }
                 tx.execute("INSERT INTO moss_modules.owned_tables(module_id,name) VALUES($1,$2) ON CONFLICT DO NOTHING",&[id,table]).await?;
                 if !legacy {crate::rls::emit(&tx,&new.manifest,table).await?;}
-                else if new.manifest.database.ledger==crate::manifest::Ledger::ModuleLegacy&&!matches!(new.manifest.database.access.get(table),Some(crate::manifest::TableAccess::OwnerOrShare{..})) {crate::rls::emit_legacy_owner_only(&tx,table).await?;}
+                else if new.manifest.database.ledger==crate::manifest::Ledger::ModuleLegacy&&!matches!(new.manifest.database.access.get(table),Some(crate::manifest::TableAccess::OwnerOrShare{..})) {crate::rls::emit_legacy_owner_only(&tx,table,&actual_owner).await?;}
                 if legacy&&new.manifest.database.owner_delete.contains(table) {crate::rls::emit_owner_delete(&tx,table).await?;}
             }
             tx.commit().await?;Ok(())
