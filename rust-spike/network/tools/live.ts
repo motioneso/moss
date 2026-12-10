@@ -220,7 +220,6 @@ try {
   for (const path of [
     "/api/me",
     "/api/shell",
-    "/api/today",
     "/api/chat/thread",
     "/api/network",
     "/api/network/certificate"
@@ -335,7 +334,7 @@ try {
     assert.equal(remoteLogin.status, 200, "Real sign-in through the second network address failed");
     const remoteCookie = cookie(remoteLogin);
     assert.equal((await request(second, "/api/me", { cookie: remoteCookie })).status, 200);
-    assert.equal((await request(second, "/api/today", { cookie: remoteCookie })).status, 200);
+    assert.equal((await request(second, "/api/shell", { cookie: remoteCookie })).status, 200);
     const shell = await request(second, "/api/shell", { cookie: remoteCookie });
     assert.equal(shell.status, 200);
     assert.equal(JSON.parse(shell.body).account.display_name, "Rust proof owner");

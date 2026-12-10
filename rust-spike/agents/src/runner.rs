@@ -99,6 +99,7 @@ pub struct Runner {
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Which account holds each sign-in home.
     sign_ins: Mutex<HashMap<PathBuf, String>>,
+    credentials: Mutex<HashMap<String, Arc<crate::credential::Credential>>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -128,6 +129,30 @@ pub fn touches_person_home(sign_in: &Path, person: &Path, account_tree: &Path) -
         || (sign_in.starts_with(person) && !sign_in.starts_with(account_tree))
 }
 
+/// What a Windows program needs to start at all. The agent still inherits nothing else, so a
+/// database address or sign-in secret in the runner's own environment never reaches it.
+#[cfg(windows)]
+pub fn windows_environment(home: &str, run: &Path, program: &Path) -> Vec<(String, String)> {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut path = format!(r"{root}\System32;{root}");
+    if let Some(dir) = program.parent() {
+        path = format!("{};{path}", dir.display());
+    }
+    let run = run.to_string_lossy().into_owned();
+    vec![
+        ("PATH".into(), path),
+        ("SystemRoot".into(), root.clone()),
+        ("windir".into(), root.clone()),
+        ("ComSpec".into(), format!(r"{root}\System32\cmd.exe")),
+        ("PATHEXT".into(), ".COM;.EXE;.BAT;.CMD".into()),
+        ("USERPROFILE".into(), home.to_owned()),
+        ("APPDATA".into(), format!(r"{home}\AppData\Roaming")),
+        ("LOCALAPPDATA".into(), format!(r"{home}\AppData\Local")),
+        ("TEMP".into(), run.clone()),
+        ("TMP".into(), run),
+    ]
+}
+
 /// Account ids become folder names, so only plain characters pass.
 pub fn valid_account(id: &str) -> bool {
     (1..=64).contains(&id.len())
@@ -145,6 +170,7 @@ impl Runner {
             accounts: Default::default(),
             turns: Default::default(),
             sign_ins: Default::default(),
+            credentials: Default::default(),
         }
     }
 
@@ -155,6 +181,39 @@ impl Runner {
             agent_home: base.join("agent-home"),
             run: base.join("run"),
         }
+    }
+
+    /// A folder that reaches `run` and is short enough to hold a unix socket. Unix socket paths
+    /// stop at about 100 bytes, which a deep data folder plus an account id exceeds, so a long
+    /// path gets a short symlink under the runner root.
+    fn socket_dir(&self, account: &str, run: &Path) -> std::io::Result<PathBuf> {
+        // Loopback listeners have no path, so any depth works there.
+        // Room for the longest socket name, "/gw-<12 chars>.sock".
+        if crate::ipc::loopback() || run.as_os_str().len() + 20 <= 100 {
+            return Ok(run.to_path_buf());
+        }
+        let mut hash = 0xcbf29ce484222325u64;
+        for byte in account.as_bytes() {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+        }
+        let dir = self.cfg.root.join("s");
+        std::fs::create_dir_all(&dir)?;
+        let link = dir.join(format!("{:08x}", hash & 0xffff_ffff));
+        #[cfg(unix)]
+        {
+            if std::fs::read_link(&link).ok().as_deref() != Some(run) {
+                let temporary = dir.join(format!(".{:08x}.{}", hash & 0xffff_ffff, std::process::id()));
+                let _ = std::fs::remove_file(&temporary);
+                std::os::unix::fs::symlink(run, &temporary)?;
+                std::fs::rename(&temporary, &link)?;
+            }
+        }
+        if link.as_os_str().len() + 20 > 100 {
+            return Err(std::io::Error::other(
+                "the Moss data folder is too deep for the chat runner's sockets",
+            ));
+        }
+        Ok(link)
     }
 
     fn prepare(&self, account: &str, setup: &AccountSetup) -> Result<AccountFolders, RunnerError> {
@@ -174,7 +233,7 @@ impl Runner {
         let home = std::fs::canonicalize(&setup.sign_in_home).map_err(RunnerError::Folders)?;
         if !setup.person_home {
             // Without a resolvable home the check cannot be made, so the launch is refused.
-            let person = std::env::var_os("HOME")
+            let person = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                 .and_then(|h| std::fs::canonicalize(h).ok())
                 .ok_or(RunnerError::PersonHome)?;
             if touches_person_home(&home, &person, &root.join("accounts").join(account)) {
@@ -229,9 +288,14 @@ impl Runner {
             ("NO_COLOR".to_string(), "1".to_string()),
             ("TMPDIR".to_string(), f.run.to_string_lossy().into_owned()),
         ];
+        #[cfg(windows)]
+        env.extend(windows_environment(&home, &f.run, &setup.program));
         let agent_home = f.agent_home.to_string_lossy().into_owned();
         match setup.kind {
-            AgentKind::Codex => env.push(("CODEX_HOME".into(), agent_home)),
+            AgentKind::Codex => env.push((
+                "CODEX_HOME".into(),
+                setup.sign_in_home.join(".codex").to_string_lossy().into_owned(),
+            )),
             AgentKind::OpenCode => {
                 env.push(("XDG_CONFIG_HOME".into(), agent_home));
                 env.push(("XDG_DATA_HOME".into(), format!("{home}/.local/share")));
@@ -328,9 +392,10 @@ impl Runner {
             })
         });
         let account_tools = Arc::new(TurnTools::new(account, definitions, self.tools.clone()));
+        let socket_dir = self.socket_dir(account, &f.run).map_err(RunnerError::Folders)?;
         let gateway = GatewayHost::start(
             account,
-            &f.run,
+            &socket_dir,
             account_tools.clone(),
             confirm,
             self.facts.clone(),
@@ -350,7 +415,10 @@ impl Runner {
                 ),
             ],
         };
-        let spec = self.launch_spec(setup, &f, tools);
+        let mut spec = self.launch_spec(setup, &f, tools);
+        if let Some(credential) = self.credentials.lock().unwrap().get(account) {
+            credential.apply(&mut spec).map_err(RunnerError::Folders)?;
+        }
         let approve = approver(f.work.clone(), setup.sign_in_home.clone(), slot.clone());
         let session = AgentSession::start(&spec, approve).await?;
         Ok(Arc::new(tokio::sync::Mutex::new(Account {
@@ -422,6 +490,27 @@ impl Runner {
         let acct = cell.get()?.clone();
         let pid = acct.lock().await.session.pid();
         pid
+    }
+
+    /// Credentials live only in this process. A change closes the old signed-in agent before
+    /// the next turn. Serialize with turns so a settings save cannot interrupt a running job.
+    pub async fn configure(&self, account: &str, credential: Option<crate::credential::Credential>) -> Result<(), RunnerError> {
+        if !valid_account(account) { return Err(RunnerError::BadAccount); }
+        let lock = self.turns.lock().unwrap().entry(account.into()).or_default().clone();
+        let _turn = lock.lock().await;
+        let changed = {
+            let mut map = self.credentials.lock().unwrap();
+            if map.get(account).map(AsRef::as_ref) == credential.as_ref() { false }
+            else {
+                match credential {
+                    Some(value) => { map.insert(account.into(), Arc::new(value)); }
+                    None => { map.remove(account); }
+                }
+                true
+            }
+        };
+        if changed { self.stop(account).await; }
+        Ok(())
     }
 
     pub async fn stop(&self, account: &str) {
@@ -504,6 +593,28 @@ mod tests {
         )
     }
 
+    // Exercises Unix socket paths and /tmp.
+    #[cfg(unix)]
+    #[test]
+    fn a_deep_data_folder_still_gets_a_socket_sized_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let deep = tmp.path().join("a".repeat(20));
+        std::fs::create_dir_all(&deep).unwrap();
+        let r = runner(&deep);
+        let run = deep.join("accounts").join("x".repeat(36)).join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let dir = r.socket_dir("x", &run).unwrap();
+        assert!(dir.as_os_str().len() + 20 <= 100, "{dir:?}");
+        assert_eq!(std::fs::canonicalize(&dir).unwrap(), std::fs::canonicalize(&run).unwrap());
+        let too_deep = tmp.path().join("c".repeat(90));
+        std::fs::create_dir_all(&too_deep).unwrap();
+        assert!(runner(&too_deep).socket_dir("x", &run).is_err());
+        let short = runner(tmp.path());
+        let small = tmp.path().join("run");
+        std::fs::create_dir_all(&small).unwrap();
+        assert_eq!(short.socket_dir("x", &small).unwrap(), small);
+    }
+
     fn setup(home: &Path) -> AccountSetup {
         AccountSetup {
             kind: AgentKind::Codex,
@@ -523,6 +634,8 @@ mod tests {
         }
     }
 
+    // Exercises Unix socket paths and /tmp.
+    #[cfg(unix)]
     #[test]
     fn data_root_under_a_system_folder_is_refused() {
         let r = runner(Path::new("/tmp/moss-runner-test"));
