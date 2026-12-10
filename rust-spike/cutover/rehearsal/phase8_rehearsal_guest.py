@@ -351,6 +351,55 @@ def manual_release():
     out({"released": True, "networks": networks, "running": states})
 
 
+def admin_psql(dest):
+    """Test VM only. Lets the database admin in over the moved server's local socket without a password,
+    the way the parity guest does, and returns a psql runner for chat_row."""
+    db, sock = dest / "database/db", dest / "database/run"
+    hba = db / "pg_hba.conf"
+    line = "local   all   moss_admin   trust\n"
+    text = hba.read_text()
+    if not text.startswith(line):
+        hba.write_text(line + text)
+        sh(INSTALL / "postgres/bin/pg_ctl", "reload", "-D", db)
+    env = {**os.environ, "PGHOST": str(sock), "PGUSER": "moss_admin"}
+
+    def psql(sql, role=None, actor=None):
+        pre = f"SET ROLE {role}; SELECT set_config('app.actor_user_id','{actor or ''}',false);" if role else ""
+        r = subprocess.run([str(INSTALL / "postgres/bin/psql"), "-d", "moss", "-Atq", "-c", pre + sql],
+                           capture_output=True, text=True, env=env)
+        if r.returncode:
+            raise RuntimeError("psql failed")
+        lines = r.stdout.splitlines()
+        return [x for x in (lines[1:] if role else lines) if x]
+    return psql
+
+
+def moved_client(dest):
+    sys.path.insert(0, str(Path(__file__).parent))
+    import parity_core
+    origin = json.loads((dest / "running.json").read_text())["origin"]
+    client = parity_core.Client(origin, dest / "tls/certificate.pem")
+    acct = json.loads((PRIVATE / "plant.json").read_text())
+    status, _ = client.call("POST", "/api/auth/sign-in/email", {"email": TEST_ACCOUNT, "password": acct["password"]})
+    if status != 200:
+        raise RuntimeError(f"test account sign-in returned HTTP {status}")
+    return client
+
+
+def chat(dest, model_url):
+    """Chat with a tool as the declared test account, through the stand-in agent and the model fixture."""
+    import secrets as pysecrets
+    import chat_row
+    t0 = time.time()
+    client = moved_client(dest)
+    status, me = client.call("GET", "/api/me")
+    if status != 200:
+        raise RuntimeError(f"/api/me returned HTTP {status}")
+    ok, reason = chat_row.run(client, admin_psql(dest), me["user"]["id"], dest / "runner",
+                              Path(__file__).with_name("standin_agent.py"), model_url, pysecrets.token_hex(4))
+    out({"ok": ok, "reason": reason[:200], "seconds": round(time.time() - t0, 1)})
+
+
 def query(dest, sqlfile, store):
     r = sh(BIN / "docker-import-fixture", "query", dest, INSTALL / "postgres", data=Path(sqlfile).read_bytes(),
            env={**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
@@ -507,14 +556,15 @@ def prepare():
 
 
 def screen_start(port):
-    APPDATA.mkdir(exist_ok=True)
+    APPDATA.mkdir(mode=0o700, exist_ok=True)
+    APPDATA.chmod(0o700)
     log = (PRIVATE / "import-dev.log").open("ab")
     p = subprocess.Popen([BIN / "import-dev", APPDATA, INSTALL, str(port), PRIVATE / "import-trace.jsonl", WORK / "move.mossbak"],
                          stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=USER_ENV, start_new_session=True)
     (PRIVATE / "import-dev.pid").write_text(str(p.pid))
     code = "000"
     for _ in range(60):
-        code = curl(f"http://127.0.0.1:{port}/")
+        code = curl(f"https://127.0.0.1:{port}/")
         if code.startswith("2"):
             break
         time.sleep(1)
@@ -540,6 +590,19 @@ def rust_start(port):
     out({"serviceStart": r.returncode, "https": code[:1] + "xx", "seconds": round(time.time() - t0, 1)})
 
 
+def reboot_state(port):
+    """After a reboot: the moved server comes back by itself and the old containers stay down."""
+    code = "000"
+    for _ in range(300):
+        code = curl(f"https://127.0.0.1:{port}/")
+        if code[0] in "23":
+            break
+        time.sleep(1)
+    running = {c: inspect(c)["State"]["Running"] for c in ("moss", "moss-postgres")}
+    policies = {c: inspect(c)["HostConfig"]["RestartPolicy"]["Name"] for c in ("moss", "moss-postgres")}
+    out({"https": code[:1] + "xx", "oldRunning": running, "oldRestart": policies})
+
+
 def main():
     PRIVATE.mkdir(mode=0o700, exist_ok=True)
     cmd, *rest = sys.argv[1:]
@@ -549,6 +612,10 @@ def main():
         start(int(rest[0]))
     elif cmd == "source-digest":
         source_digest()
+    elif cmd == "reboot-state":
+        reboot_state(int(rest[0]))
+    elif cmd == "chat":
+        chat(dest_of(rest[0]), rest[1])
     elif cmd == "manual-release":
         manual_release()
     elif cmd == "fence-state":

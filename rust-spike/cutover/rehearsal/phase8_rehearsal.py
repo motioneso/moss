@@ -133,7 +133,9 @@ def copy_facts(vm, ref):
 
 def ship_tools(vm):
     vm.run("sudo", "sh", "-c", f"mkdir -p {GUEST}/tools {GUEST}/bin && chown -R tester {GUEST}/tools {GUEST}/bin")
-    for p in (HERE / "guest_probe.py", HERE / "phase8_rehearsal_guest.py"):
+    parity = HERE.parent / "parity"
+    for p in (HERE / "guest_probe.py", HERE / "phase8_rehearsal_guest.py", parity / "chat_row.py",
+              parity / "parity_core.py", parity / "standin_agent.py"):
         vm.put(p, f"{GUEST}/tools/{p.name}")
 
 
@@ -215,7 +217,7 @@ def browser_import(run, vm, scratch):
     fwd = tunnel(vm, run.import_port, run.import_port)
     try:
         r = subprocess.run(["node", str(tools / "import.mjs")], capture_output=True, timeout=4 * 3600,
-                           input=json.dumps({"origin": f"http://127.0.0.1:{run.import_port}", "words": words}).encode())
+                           input=json.dumps({"origin": f"https://127.0.0.1:{run.import_port}", "words": words}).encode())
     finally:
         fwd.terminate()
     line = r.stdout.decode().strip().splitlines()[-1] if r.stdout.strip() else "{}"
@@ -286,6 +288,51 @@ def stage_import(run, out):
         vm.stop()
 
 
+def chat_check(run, vm, model_port):
+    """Chat with a tool on the moved copy. The model fixture runs on this host and is reached through a
+    reverse forward, so the guest still has no way out."""
+    sys.path.insert(0, str(HERE.parent / "fixtures"))
+    import phase8_fixtures_linux as fx
+    receipts = run.private / f"run{run.n}-model-receipts.jsonl"
+    receipts.unlink(missing_ok=True)
+    fixture = fx.start("model", "127.0.0.1", model_port, receipts)
+    forward = subprocess.Popen(["ssh", *vm.ssh_args(), "-N", "-o", "ExitOnForwardFailure=yes",
+                                "-R", f"127.0.0.1:{model_port}:127.0.0.1:{model_port}", "tester@127.0.0.1"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(2)
+        expect(forward.poll() is None, "the reverse forward to the model fixture is up")
+        ch = run.step("chat with a tool", False, lambda: guest(vm, "chat", "auto", f"http://127.0.0.1:{model_port}"))
+        run.results["chat"] = ch
+        run.save()
+        expect(ch["ok"], f"chat used a tool through the local model fixture ({ch['reason']})")
+    finally:
+        forward.terminate()
+        fixture.terminate()
+
+
+def stage_after(run, model_port):
+    """Boots a throwaway layer over the moved copy. The boot itself is the reboot check."""
+    expect(run.results.get("moved") is not None, "the import stage finished on this run's copy")
+    disk = run.folder / "after.qcow2"
+    disk.unlink(missing_ok=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", "import.qcow2", "-F", "qcow2", str(disk)], check=True)
+    subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(disk)], check=True)
+    vm = run.vm("after.qcow2")
+    run.step("reboot after the move", False, vm.start)
+    try:
+        ship_tools(vm)
+        probe(vm, "after a reboot", run)
+        rb = run.step("moved server back after reboot", False, lambda: guest(vm, "reboot-state", str(run.app_port)))
+        run.results["reboot"] = rb
+        expect(rb["https"] in ("2xx", "3xx"), "the moved server comes back by itself after a reboot")
+        expect(not any(rb["oldRunning"].values()), "the old containers stay stopped after a reboot")
+        chat_check(run, vm, model_port)
+        run.save()
+    finally:
+        vm.stop()
+
+
 def check_moved(run, vm):
     """Taken after activation and before the moved server's first start, so only the import has written."""
     md = run.step("moved digests", False, lambda: guest(vm, "moved-digest", "auto"))
@@ -318,7 +365,8 @@ def main():
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--app-port", type=int, required=True)
     ap.add_argument("--import-port", type=int, required=True)
-    ap.add_argument("--stage", choices=["source", "import"], required=True)
+    ap.add_argument("--stage", choices=["source", "import", "after"], required=True)
+    ap.add_argument("--model-port", type=int)
     o = ap.parse_args()
     run = Run(o.scratch, o.run, o.app_port, o.import_port)
     out = Path(o.scratch) / "out"
@@ -326,6 +374,8 @@ def main():
         stage_source(run, out)
     elif o.stage == "import":
         stage_import(run, out)
+    elif o.stage == "after":
+        stage_after(run, o.model_port)
     say(f"phase8_rehearsal stage {o.stage}: PASS")
 
 
