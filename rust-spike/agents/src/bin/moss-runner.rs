@@ -210,7 +210,13 @@ impl Accounts {
 
 #[tokio::main]
 async fn main() {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).filter(|a| {
+        let loopback = a == "--loopback";
+        if loopback {
+            moss_agents::ipc::force_loopback();
+        }
+        !loopback
+    });
     let first = args
         .next()
         .unwrap_or_else(|| die("usage: moss-runner <config.json> | --instance <folder>"));
@@ -226,9 +232,9 @@ async fn main() {
         let root = folder.join("runner");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| die(&format!("root: {e}")));
         set_private_dir(&root);
-        let confine = exe.join("moss-confine");
+        let confine = exe.join(format!("moss-confine{}", std::env::consts::EXE_SUFFIX));
         let cfg = Config {
-            gateway_bin: exe.join("moss-tool-gateway"),
+            gateway_bin: exe.join(format!("moss-tool-gateway{}", std::env::consts::EXE_SUFFIX)),
             confine_bin: confine.is_file().then_some(confine),
             accounts: HashMap::new(),
             root: root.clone(),
@@ -268,17 +274,22 @@ async fn main() {
 
     let secret = moss_agents::hello::random_secret();
     let secret_path = cfg.root.join("runner.secret");
-    let socket = cfg.root.join("runner.sock");
     write_private(&secret_path, &secret);
-    let _ = std::fs::remove_file(&socket);
-    let listener =
-        tokio::net::UnixListener::bind(&socket).unwrap_or_else(|e| die(&format!("socket: {e}")));
-    set_private(&socket);
-    eprintln!("moss-runner: listening on {}", socket.display());
+    // Only one of the two address files may exist, so the server never follows a stale one.
+    let _ = std::fs::remove_file(cfg.root.join(moss_agents::ipc::RUNNER_SOCKET_FILE));
+    let _ = std::fs::remove_file(cfg.root.join(moss_agents::ipc::RUNNER_ADDRESS_FILE));
+    let (listener, address) =
+        moss_agents::ipc::Listener::bind(&cfg.root, "runner", moss_agents::ipc::loopback())
+            .unwrap_or_else(|e| die(&format!("socket: {e}")));
+    if address.starts_with(moss_agents::ipc::TCP_PREFIX) {
+        // Written after the listener exists, so a reader never finds an address nobody serves.
+        write_private(&cfg.root.join(moss_agents::ipc::RUNNER_ADDRESS_FILE), &address);
+    }
+    eprintln!("moss-runner: listening on {address}");
 
     let secret = Arc::new(secret);
     loop {
-        let Ok((stream, _)) = listener.accept().await else {
+        let Ok(stream) = listener.accept().await else {
             continue;
         };
         let (runner, accounts, secret) = (runner.clone(), accounts.clone(), secret.clone());
@@ -289,12 +300,12 @@ async fn main() {
 }
 
 async fn serve(
-    stream: tokio::net::UnixStream,
+    stream: moss_agents::ipc::Stream,
     runner: Arc<Runner>,
     accounts: Arc<Accounts>,
     secret: Arc<String>,
 ) -> std::io::Result<()> {
-    let (read, mut write) = stream.into_split();
+    let (read, mut write) = tokio::io::split(stream);
     let mut lines = BufReader::new(read).lines();
     let Some(first) = lines.next_line().await? else {
         return Ok(());
@@ -486,36 +497,7 @@ fn event_json(e: &AgentEvent) -> Value {
 }
 
 fn write_private(path: &std::path::Path, text: &str) {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let _ = std::fs::remove_file(path);
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .unwrap_or_else(|e| die(&format!("secret: {e}")));
-        f.write_all(text.as_bytes())
-            .unwrap_or_else(|e| die(&format!("secret: {e}")));
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, text);
-        die("the runner is not built for this system yet");
-    }
-}
-
-fn set_private(path: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .unwrap_or_else(|e| die(&format!("socket: {e}")));
-    }
-    #[cfg(not(unix))]
-    let _ = path;
+    moss_agents::ipc::write_private(path, text).unwrap_or_else(|e| die(&format!("secret: {e}")));
 }
 
 fn set_private_dir(path: &std::path::Path) {
@@ -550,7 +532,7 @@ mod tests {
         ));
         let (client, server) = tokio::net::UnixStream::pair().unwrap();
         let task = tokio::spawn(serve(
-            server,
+            moss_agents::ipc::Stream::Unix(server),
             runner,
             Arc::new(Accounts::fixed(HashMap::new())),
             Arc::new("expected".into()),
