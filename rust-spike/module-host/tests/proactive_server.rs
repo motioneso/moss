@@ -213,6 +213,8 @@ fn two_people_use_cards_and_feedback_on_the_real_server() {
                 priority_reasons: json!(["waiting"]),
                 target_at: None,
                 expires_at: None,
+                occurred_at: None,
+                metadata: json!({}),
             },
             &now,
         )
