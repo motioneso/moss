@@ -518,6 +518,7 @@ fn die(msg: &str) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     #[tokio::test]
     async fn runner_requires_the_hello_secret_before_ready() {
         let dir = tempfile::tempdir().unwrap();
