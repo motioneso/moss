@@ -177,6 +177,10 @@ def stage_source(run, out):
         run.results["phoneBefore"] = ph
         expect(ph["ok"], "a phone-sized browser signs in, the old worker activates and a draft is saved")
 
+        sp = run.step("links in captured folders", False, lambda: guest(vm, "specials"))
+        run.results["links"] = sp
+        expect(all(sp[k]["links"] == 0 and sp[k]["other"] == 0 for k in ("vault", "notes", "modules")),
+               "the folders the plan copies hold no links or special files")
         ex = run.step("export", True, lambda: guest(vm, "export"))
         expect(ex["exported"] and ex["words"] == 24, "the exporter wrote the archive and 24 recovery words")
         expect(not any(ex["running"].values()), "after export the old app and its database are stopped")

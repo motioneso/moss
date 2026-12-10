@@ -40,9 +40,12 @@ USER_ENV = {**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{UID}", "DBUS_SESSION_B
 PROJECT = "p8"
 ARCHIVE_OF = {"/data/vaults": "vault", "/data/external-notes": "notes", "/data/modules": "modules",
               "/data/cli-auth": "cli-auth", "/data/cli-tools": "cli-tools"}
-INACTIVE = {"modules": "module packages are qualified again before they run",
-            "cli-auth": "CLI sign-ins are bound to the old computer and need a fresh sign-in",
-            "cli-tools": "copied executable caches are not trusted on the new computer"}
+INACTIVE = {"modules": "module packages are qualified again before they run"}
+
+# The exporter refuses links (backup/src/docker.rs:589) and both CLI roots hold them, so the plan
+# rebuilds them instead of copying: every CLI signs in again and reinstalls on the new computer.
+NOT_CARRIED = {"cli-auth": "CLI sign-ins hold links the exporter refuses; sign in again after the move",
+               "cli-tools": "CLI installs hold links the exporter refuses; reinstalled after the move"}
 RECONSTRUCTED = {"/run/jarv1s": "runtime sockets, recreated at start",
                  "/app/.cache/huggingface": "model cache, downloaded again",
                  "/data/control": "host control channel of the old install, not part of the data",
@@ -207,6 +210,32 @@ def files_digest_folder(folder):
     return {"digest": digest, "files": int(count)}
 
 
+SPECIALS_SH = r"""
+cd "$1"
+links=0; nm=0; inside=0; outside=0; dangling=0
+find . -type l -print0 | xargs -0 -r -n1 sh -c '
+  t=$(readlink -f "$0" 2>/dev/null)
+  if [ -z "$t" ] || [ ! -e "$t" ]; then echo dangling
+  elif [ "${t#/r/}" != "$t" ]; then echo inside
+  else echo outside; fi' | sort | uniq -c | awk '{printf "%s=%s ", $2, $1}'
+echo
+printf "links=%s nm=%s other=%s files=%s\n" "$(find . -type l | wc -l)" "$(find . -type l -path '*/node_modules/*' | wc -l)" \
+  "$(find . ! -type f ! -type d ! -type l | wc -l)" "$(find . -type f | wc -l)"
+"""
+
+
+def specials():
+    """Counts the entries the exporter refuses (links and special files) in each captured root."""
+    helper = inspect("moss-postgres")["Image"]
+    counts = {}
+    for name, vol in root_volumes().items():
+        r = sh("docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/r:ro", "--entrypoint", "sh", helper,
+               "-c", SPECIALS_SH, "sh", "/r")
+        pairs = dict(kv.split("=") for kv in r.stdout.decode().split())
+        counts[name] = {k: int(v) for k, v in pairs.items()}
+    out(counts)
+
+
 def source_digest():
     """Taken at the fence: the exporter has stopped the app and dumped the database read-only."""
     t0 = time.time()
@@ -231,7 +260,9 @@ def export():
     mounts = []
     for m in app["Mounts"]:
         target = m["Destination"]
-        if target in ARCHIVE_OF:
+        if target in ARCHIVE_OF and ARCHIVE_OF[target] in NOT_CARRIED:
+            mounts.append({"container": "moss", "target": target, "disposition": "reconstructed", "reason": NOT_CARRIED[ARCHIVE_OF[target]]})
+        elif target in ARCHIVE_OF:
             name = ARCHIVE_OF[target]
             if name in INACTIVE:
                 mounts.append({"container": "moss", "target": target, "archive": name, "disposition": "preserved-inactive", "reason": INACTIVE[name]})
@@ -277,6 +308,49 @@ def export():
          "running": states, "restart": policies, "receipt": archive.with_suffix(".fence.json").exists()})
 
 
+def fence_state():
+    """What a refused export left on the source: container state, restart policies and leftover files."""
+    states = {c: inspect(c)["State"]["Running"] for c in ("moss", "moss-postgres")}
+    policies = {c: inspect(c)["HostConfig"]["RestartPolicy"]["Name"] for c in ("moss", "moss-postgres")}
+    archive = WORK / "move.mossbak"
+    receipt = archive.with_suffix(".fence.json")
+    stage = json.loads(receipt.read_text()).get("stage") if receipt.exists() else None
+    out({"running": states, "restart": policies, "archive": archive.exists(), "receipt": receipt.exists(),
+         "stage": stage if stage in ("fencing", "fenced", "captured", "released", "failed", "rolled-back") else
+         (None if stage is None else "other")})
+
+
+def manual_release():
+    """What an operator must do by hand after a refused export: the exporter leaves the source fenced and
+    release-fence needs a retired Rust instance. Same steps as release-fence, without the data check."""
+    receipt_path = WORK / "move.fence.json"
+    receipt = json.loads(receipt_path.read_text())
+    containers = receipt["containers"]
+    db = inspect("moss-postgres")["Id"]
+    sh("docker", "start", db)
+    for c in containers:
+        policy = c["restartBefore"]
+        name, retries = policy.get("Name") or "no", policy.get("MaximumRetryCount") or 0
+        sh("docker", "update", f"--restart={name}:{retries}" if name == "on-failure" and retries else f"--restart={name}", c["id"])
+    networks = 0
+    for c in containers:
+        if c["id"] != db:
+            continue
+        attached = inspect(db)["NetworkSettings"]["Networks"]
+        for net in c["networksBefore"]:
+            if net in attached:
+                continue
+            aliases = [a for a in (c["networkAliases"].get(net) or []) if a != db[:12]]
+            sh("docker", "network", "connect", *[x for a in aliases for x in ("--alias", a)], net, db)
+            networks += 1
+    for c in containers:
+        if c["id"] != db:
+            sh("docker", "start", c["id"])
+    receipt_path.rename(receipt_path.with_name(f"move.fence.refused-{int(time.time())}.json"))
+    states = {c: inspect(c)["State"]["Running"] for c in ("moss", "moss-postgres")}
+    out({"released": True, "networks": networks, "running": states})
+
+
 def query(dest, sqlfile, store):
     r = sh(BIN / "docker-import-fixture", "query", dest, INSTALL / "postgres", data=Path(sqlfile).read_bytes(),
            env={**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
@@ -300,15 +374,17 @@ def moved_digest(dest):
     count_differ = [t for t in differ if old[t].split(":")[0] != moved[t].split(":")[0]]
     places = {"vault": dest / "vault/private", "notes": dest / "vault/notes", "modules": dest / "preserved/modules",
               "cli-auth": dest / "preserved/cli-auth", "cli-tools": dest / "preserved/cli-tools"}
-    files = {name: files_digest_folder(places[name]) for name in src["roots"]}
-    roots = {name: files[name]["digest"] == src["roots"][name]["digest"] for name in src["roots"]}
+    carried = [name for name in src["roots"] if name not in NOT_CARRIED]
+    files = {name: files_digest_folder(places[name]) for name in carried}
+    roots = {name: files[name]["digest"] == src["roots"][name]["digest"] for name in carried}
     private("moved-digest.json", {"tables": moved, "roots": files})
     # Schema object names only: which tables differ, never their values.
     out({"tables": len(old), "matched": len(common) - len(differ), "differ": differ, "countDiffer": count_differ,
          "differCounts": {t: [int(old[t].split(":")[0]), int(moved[t].split(":")[0])] for t in differ},
          "onlySource": sorted(set(old) - set(moved)), "onlyMoved": len(set(moved) - set(old)),
          "otherSourceDatabases": sorted(d for d in src["databases"] if d != "jarv1s"),
-         "roots": roots, "rootFiles": {k: [src["roots"][k]["files"], files[k]["files"]] for k in src["roots"]},
+         "roots": roots, "rootFiles": {k: [src["roots"][k]["files"], files[k]["files"]] for k in carried},
+         "notCarriedByPlan": {k: src["roots"][k]["files"] for k in src["roots"] if k in NOT_CARRIED},
          "seconds": round(time.time() - t0, 1)})
 
 
@@ -473,6 +549,12 @@ def main():
         start(int(rest[0]))
     elif cmd == "source-digest":
         source_digest()
+    elif cmd == "manual-release":
+        manual_release()
+    elif cmd == "fence-state":
+        fence_state()
+    elif cmd == "specials":
+        specials()
     elif cmd == "export":
         export()
     elif cmd == "moved-digest":
