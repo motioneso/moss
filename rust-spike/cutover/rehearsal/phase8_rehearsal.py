@@ -291,7 +291,9 @@ def stage_import(run, out):
         if not (out / "install.tgz").exists():
             subprocess.run(["tar", "-czf", str(out / "install.tgz"), "-C", str(run.scratch / "staged"), "."], check=True)
         vm.put(out / "install.tgz", f"{GUEST}/install.tgz")
-        expect(guest(vm, "prepare")["prepared"], "the staged install is unpacked with a key store")
+        pr = guest(vm, "prepare")
+        expect(pr["prepared"], "the staged install is unpacked")
+        expect(pr["keyringDaemons"] == 1, f"exactly one key store runs ({pr['keyringDaemons']})")
         expect(guest(vm, "screen-start", str(run.import_port))["screen"], "the import screen answers")
         try:
             b = run.step("import through the screen", True, lambda: browser_import(run, vm, run.scratch))

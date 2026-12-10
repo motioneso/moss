@@ -681,6 +681,10 @@ def prepare():
                     "Restart=always\n[Install]\nWantedBy=default.target\n")
     sh("systemctl", "--user", "daemon-reload", env=USER_ENV)
     sh("systemctl", "--user", "stop", "p8-keyring.service", check=False, env=USER_ENV)
+    # Earlier proofs left their own keyring units in part 7's image; two daemons race for the bus.
+    for other in unit.parent.glob("*.service"):
+        if other != unit and "gnome-keyring-daemon" in other.read_text():
+            sh("systemctl", "--user", "disable", "--now", other.name, check=False, env=USER_ENV)
     # A locked daemon started by D-Bus would answer first; replace it with the unlocked one.
     sh("pkill", "-x", "gnome-keyring-d", check=False)
     time.sleep(1)
@@ -689,7 +693,9 @@ def prepare():
     (home / ".local/share/keyrings/default").write_text("login")
     sh("systemctl", "--user", "enable", "--now", "p8-keyring.service", env=USER_ENV)
     time.sleep(3)
-    out({"prepared": (INSTALL / "moss-launcher").exists() and (INSTALL / "moss-server").exists()})
+    owners = sh("pgrep", "-c", "-x", "gnome-keyring-d", check=False).stdout.decode().strip()
+    out({"prepared": (INSTALL / "moss-launcher").exists() and (INSTALL / "moss-server").exists(),
+         "keyringDaemons": int(owners or 0)})
 
 
 def screen_start(port):
