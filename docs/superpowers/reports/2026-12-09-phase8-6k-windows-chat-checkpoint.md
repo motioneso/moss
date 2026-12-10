@@ -53,3 +53,9 @@ The server and launcher were also built for Windows. They ran in a fresh Windows
 - Codex sign-in is unavailable on Windows (the 6j stub remains).
 - Windows file confinement (see above).
 - Two model relay tests fail on a freshly booted Windows VM (clock underflow in the test).
+
+## Follow-up (JS-537)
+
+- The gateway program answering `initialize` and `tools/list` over loopback now has a test that runs the real program (`rust-spike/agents/tests/gateway_binary.rs`). It passes on Linux and fails when `initialize` handling is broken. It has not been run on Windows.
+- Windows and macOS confinement is designed, not built: `docs/superpowers/specs/2026-12-09-rust-agent-confinement-windows-macos-design.md`.
+- Still not done: the real chat turn on a Windows VM from the installer. The installer needs Inno Setup (not on this box and not approved to install), and there is no Windows parity driver or Windows stand-in agent yet.
