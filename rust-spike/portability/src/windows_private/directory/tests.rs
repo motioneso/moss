@@ -259,3 +259,24 @@ fn open_below_accepts_a_folder_a_program_made_and_refuses_a_junction() {
     assert!(PrivateDirectory::open_below(&base, &names, false).is_err());
     assert!(PrivateDirectory::open_below(&base, &names, true).is_err());
 }
+
+#[test]
+fn open_below_resets_an_existing_folder_with_a_wider_acl() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("runner");
+    let folder = base.join("home");
+    std::fs::create_dir_all(&folder).unwrap();
+    // Everyone may read this folder, so it does not meet the private policy.
+    let grant = std::process::Command::new("icacls")
+        .arg(&folder)
+        .args(["/grant", "*S-1-1-0:(OI)(CI)(R)"])
+        .output()
+        .unwrap();
+    assert!(grant.status.success());
+    assert!(crate::windows_private::open_directory(&folder).is_err());
+    let names = [OsStr::new("home")];
+    let opened = PrivateDirectory::open_below(&base, &names, false).unwrap();
+    // The ACL is now the private one: only this user and SYSTEM, nothing inherited.
+    drop(opened);
+    assert!(crate::windows_private::open_directory(&folder).is_ok());
+}

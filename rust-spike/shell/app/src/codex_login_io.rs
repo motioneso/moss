@@ -168,8 +168,9 @@ impl Home {
             create,
         )
     }
-    /// Every directory is pinned without following links. The final one holds the login and
-    /// carries a private ACL for this user only.
+    /// Every directory is pinned without following links. The final one holds the login. A new
+    /// one is created private. An existing one must be this user's and has its ACL reset to
+    /// the private one (this user and SYSTEM) if it differs.
     fn directories(root: &Path, names: &[String], create: bool) -> std::io::Result<Self> {
         let names: Vec<&std::ffi::OsStr> = names.iter().map(std::ffi::OsStr::new).collect();
         portability::windows_private::directory::PrivateDirectory::open_below(root, &names, create)

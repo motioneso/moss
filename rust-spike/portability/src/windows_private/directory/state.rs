@@ -28,8 +28,9 @@ impl PrivateDirectory {
     }
 
     /// Read a regular, single-link file of at most `limit` bytes from this private directory.
-    /// The file's own ACL is not checked: the pinned private parent is what keeps other users
-    /// out. A reparse point or hard link is refused. Missing is `Ok(None)`.
+    /// The directory's private ACL keeps other users out. The file's own ACL is not checked,
+    /// but its owner must be this user. A reparse point or hard link is refused. Missing is
+    /// `Ok(None)`.
     pub fn read_bounded(&self, name: &OsStr, limit: u64) -> io::Result<Option<Vec<u8>>> {
         use std::io::Read;
         let path = self.child_path(name)?;
@@ -49,8 +50,9 @@ impl PrivateDirectory {
         if info.attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) != 0
             || info.links != 1
             || file.metadata()?.len() > limit
+            || !owned_by_current_user(&file)?
         {
-            return Err(refused("not a plain, single-link file within the size limit"));
+            return Err(refused("not a plain, single-link file of this user within the size limit"));
         }
         let mut bytes = Vec::new();
         file.take(limit + 1).read_to_end(&mut bytes)?;
