@@ -584,6 +584,9 @@ def moved_client(dest):
 def chat(dest, model_url):
     """Chat with a tool as the declared test account, through the stand-in agent and the model fixture."""
     import secrets as pysecrets
+
+    # -I leaves the tools folder off the import path.
+    sys.path.insert(0, str(Path(__file__).parent))
     import chat_row
     t0 = time.time()
     client = moved_client(dest)
