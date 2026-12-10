@@ -566,6 +566,14 @@ def moved_digest(dest):
          "seconds": round(time.time() - t0, 1)})
 
 
+def tamper_one(dest):
+    """Negative control on a throwaway layer: appends one byte to one moved notes file."""
+    target = next(p for p in sorted((dest / "vault/notes").rglob("*")) if p.is_file())
+    with open(target, "ab") as f:
+        f.write(b"\n")
+    out({"tampered": 1})
+
+
 TEST_ACCOUNT = "p8-rehearsal@example.invalid"
 
 # Every moved account, by how it can sign in on Rust. Rust signs in with email and password only
@@ -763,6 +771,8 @@ def main():
         moved_digest(dest_of(rest[0]))
     elif cmd == "plant":
         plant(int(rest[0]))
+    elif cmd == "tamper-one":
+        tamper_one(dest_of(rest[0]))
     elif cmd == "accounts":
         accounts(dest_of(rest[0]), control=rest[1:] == ["control"])
     elif cmd == "sessions":

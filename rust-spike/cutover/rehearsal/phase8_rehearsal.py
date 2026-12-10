@@ -362,6 +362,34 @@ def stage_after(run, model_port):
         vm.stop()
 
 
+def stage_controls(run):
+    """Shows the checks fail: one changed file, one stranded account. Throwaway layer, deleted after."""
+    expect(run.results.get("moved") is not None, "the import stage finished on this run's copy")
+    disk = run.folder / "control.qcow2"
+    disk.unlink(missing_ok=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", "import.qcow2", "-F", "qcow2", str(disk)], check=True)
+    subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(disk)], check=True)
+    vm = run.vm("control.qcow2")
+    vm.start()
+    try:
+        ship_tools(vm)
+        probe(vm, "controls", run)
+        guest(vm, "tamper-one", "auto")
+        md = guest(vm, "moved-digest", "auto")
+        expect(md["roots"].get("notes") is False, "the digest check fails when one moved file changes")
+        r = vm.run("python3", "-I", f"{GUEST}/tools/phase8_rehearsal_guest.py", "accounts", "auto", "control",
+                   check=False, step="accounts control")
+        ac = json.loads(r.stdout.decode().strip().splitlines()[-1])
+        expect(r.returncode != 0 and ac["pass"] is False and ac["stranded"] >= 1,
+               "the account check fails on a stranded account")
+        run.results["controls"] = {"changedFileCaught": True, "strandedAccountCaught": True,
+                                   "otherRootsStillMatch": all(v for k, v in md["roots"].items() if k != "notes")}
+        run.save()
+    finally:
+        vm.stop()
+        disk.unlink(missing_ok=True)
+
+
 def check_moved(run, vm):
     """Taken after activation and before the moved server's first start, so only the import has written."""
     md = run.step("moved digests", False, lambda: guest(vm, "moved-digest", "auto"))
@@ -394,7 +422,7 @@ def main():
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--app-port", type=int, required=True)
     ap.add_argument("--import-port", type=int, required=True)
-    ap.add_argument("--stage", choices=["source", "import", "after"], required=True)
+    ap.add_argument("--stage", choices=["source", "import", "after", "controls"], required=True)
     ap.add_argument("--model-port", type=int)
     ap.add_argument("--no-rename", action="store_true", help="the build accepts every name (JS-535)")
     ap.add_argument("--no-aside", action="store_true", help="the build accepts carried JSON over 16 MiB")
@@ -409,6 +437,8 @@ def main():
         stage_import(run, out)
     elif o.stage == "after":
         stage_after(run, o.model_port)
+    elif o.stage == "controls":
+        stage_controls(run)
     say(f"phase8_rehearsal stage {o.stage}: PASS")
 
 
