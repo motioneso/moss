@@ -225,6 +225,7 @@ fn prepare(store: &Store, install: &Path, folder: &Path) -> Result<(), Failure> 
         listen: std::net::SocketAddr::from(([0, 0, 0, 0], port)),
         origins,
         sharing: false,
+        redirect_plain_http: false,
         certificate: tls.join("certificate.pem"),
         private_key: tls.join("key.pem"),
         credentials: credentials_path,
