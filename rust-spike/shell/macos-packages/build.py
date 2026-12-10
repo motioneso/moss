@@ -8,9 +8,11 @@ inside the bundle, apart from user data.
 
 Library validation: the phase 1 Mac proof found pgvector would not load
 under library validation with ad-hoc signatures, so the bundled Postgres
-server program carries the disable-library-validation entitlement as a
-precaution. The package record says so plainly, and the gate measures on the
-current system whether it was needed. No other bundled program gets it.
+server program carries the disable-library-validation entitlement. The
+macOS 26.5 parity run (JS-538) found initdb refusing to load the bundled
+libpq for the same reason (different Team IDs), so every program in the
+bundled Postgres bin folder carries it. The package record says so plainly.
+No other bundled program gets it.
 """
 import argparse
 import hashlib
@@ -29,7 +31,6 @@ PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher")
 DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", "pg_config")
 # Only the server program loads pgvector, so only it needs library validation
 # off. Its tools start or supervise that same signed server program.
-ENTITLED_PROGRAMS = ("postgres",)
 MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                 b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
                 b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
@@ -130,7 +131,7 @@ def macho_files(app):
 
 def is_database_program(app, file):
     parts = file.relative_to(app).parts
-    return "postgres" in parts and parts[-2] == "bin" and file.name in ENTITLED_PROGRAMS
+    return "postgres" in parts and parts[-2] == "bin"
 
 
 def sign(app):

@@ -22,10 +22,10 @@ libraries first, then the bundle. `codesign --verify --strict --deep` must pass.
 ## Library validation
 
 The phase 1 Mac proof found pgvector would not load under library validation
-with ad-hoc signatures. Only the PostgreSQL server program (`postgres`, the
-one that loads pgvector) therefore carries the
-`disable-library-validation` entitlement, as a precaution. No other bundled
-program gets it. The gate re-signs a copy without the entitlement and records
+with ad-hoc signatures, and the macOS 26.5 parity run found `initdb` refusing
+to load the bundled libpq (different Team IDs). Every program in the bundled
+PostgreSQL `bin` folder therefore carries the
+`disable-library-validation` entitlement. No other bundled program gets it. The gate re-signs a copy without the entitlement and records
 whether pgvector still loads (a failure counts only when its output names
 library validation or the code signature). On the current macOS runner it did load, so the
 record there said the entitlement was not needed on that system. It stays in

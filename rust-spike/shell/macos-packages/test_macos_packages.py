@@ -84,6 +84,9 @@ class MacPackageTests(unittest.TestCase):
         _, app = self.build()
         macos = app / "Contents/Resources/programs/versions/7.0.0"
         self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/postgres"))
+        # initdb loads the bundled libpq and is refused under library validation on macOS 26.5.
+        self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/initdb"))
+        self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/pg_ctl"))
         self.assertFalse(BUILD.is_database_program(app, macos / "moss-server"))
         self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.dylib"))
 
