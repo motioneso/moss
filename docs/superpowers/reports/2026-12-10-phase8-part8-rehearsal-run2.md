@@ -5,10 +5,10 @@ Task JS-544. Build under test: `146a27f0e`. **Fail: the move imports and activat
 ## Results
 
 | Check                                                  | Run 2                                                                                                                               |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Build and stage first-party packages and cutover tools | Pass, 20 packages                                                                                                                   |
 | Rehearsal copy unit checks                             | Pass, 6 tests                                                                                                                       |
-| Fresh copy                                             | 69.4                                                                                                                                | no, cargo overlap |
+| Fresh copy against part 7’s reference                  | Pass, 249 tables, 2,209,921 rows, 15 roles, 9 mounts                                                                                |
 | Outbound probes                                        | Pass, no outside destination reached                                                                                                |
 | Declared test account and phone browser on old app     | Pass                                                                                                                                |
 | Accented file names without renaming                   | Pass, 13 unchanged files                                                                                                            |
