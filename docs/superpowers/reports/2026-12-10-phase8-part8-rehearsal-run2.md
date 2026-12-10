@@ -5,10 +5,10 @@ Task JS-544. Build under test: `146a27f0e`. **Fail: the move imports and activat
 ## Results
 
 | Check                                                  | Run 2                                                                                                                               |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | Build and stage first-party packages and cutover tools | Pass, 20 packages                                                                                                                   |
 | Rehearsal copy unit checks                             | Pass, 6 tests                                                                                                                       |
-| Fresh copy against part 7's reference                  | Pass, 249 tables, 2,209,921 rows, 15 roles, 9 mounts                                                                                |
+| Fresh copy                                             | 69.4                                                                                                                                | no, cargo overlap |
 | Outbound probes                                        | Pass, no outside destination reached                                                                                                |
 | Declared test account and phone browser on old app     | Pass                                                                                                                                |
 | Accented file names without renaming                   | Pass, 13 unchanged files                                                                                                            |
@@ -23,7 +23,7 @@ Task JS-544. Build under test: `146a27f0e`. **Fail: the move imports and activat
 | HTTPS front configuration without a stand-in           | Pass, unchanged digest, 1 front among 6 origins                                                                                     |
 | First-start module readiness                           | Fail, install error after 766.6 seconds, 0 navigation links                                                                         |
 | Module reads on earlier bounded-start attempt          | Fail, 4 catalog entries, 2 expected modules missing, 0 of 6 reads pass; all return 503                                              |
-| Chat through local model fixture                       | Fail, 60.9-second timeout, 0 model receipt lines; no tool call proven                                                               |
+| Chat through local model fixture                       | Fail on earlier partial-start copy, 60.9-second timeout; model receipt file absent; no tool call proven                             |
 | Changed-file and stranded-account negative controls    | Pass, both detected; other roots unchanged                                                                                          |
 | Phone browser after move                               | Pass for HTTPS page and signed-out state; old HTTP-origin draft not carried                                                         |
 | Reboot after move                                      | Pass for HTTPS availability; 0 old containers running                                                                               |
@@ -38,39 +38,39 @@ The run used `--no-rename` and `--no-aside`, retained the original front configu
 
 Seconds are host wall time. “Downtime” marks the harness's cutover or alternative rollback operations, not a completed outage total. Import substeps are included in the import row and must not be added twice. Preparatory boots, proof checks and retries are separate measurements.
 
-| Step                                             |             Seconds | Downtime                  |
-| ------------------------------------------------ | ------------------: | ------------------------- |
-| Fresh copy                                       |                69.4 | no                        |
-| Boot                                             |                25.5 | no                        |
-| Copy against reference                           |               143.9 | no                        |
-| Old stack as one project                         |                 0.9 | no                        |
-| Old app start                                    |                40.7 | no                        |
-| Test account on old app                          |                 1.2 | no                        |
-| Phone browser on old app                         |                 4.8 | no                        |
-| Links in captured folders                        |                 7.1 | no                        |
-| Unchanged file input counts                      |                 4.4 | no                        |
-| Export                                           |               440.4 | yes                       |
-| Source digest at fence                           |               283.4 | no                        |
-| Boot after export                                |                15.5 | no                        |
-| Import through screen                            |              1224.9 | yes                       |
-| Import: open / choose / check                    |    0.2 / 1.3 / 60.4 | included                  |
-| Import: move / reconciliation / activate         | 1140.6 / 1.2 / 17.9 | included                  |
-| Moved digests, extended-start attempt            |               158.6 | no                        |
-| Boot activated copy, extended-start attempt      |                 8.0 | no                        |
-| Moved server HTTPS start, extended-start attempt |                 1.5 | yes                       |
-| Module readiness, failed installation            |               766.6 | yes                       |
-| Earlier readiness attempt, timed out             |               902.3 | yes, separate retry       |
-| Boot for independent checks                      |                11.3 | no                        |
-| Phone browser after move                         |                 4.0 | no                        |
-| Browser module reads / API module reads          |           3.8 / 1.1 | no                        |
-| Reboot / HTTPS back                              |           8.6 / 0.7 | no                        |
-| Chat tool attempt, timed out                     |                60.9 | no                        |
-| Before-writes rollback: retire                   |               118.8 | yes, alternative rollback |
-| Before-writes rollback: old data against fence   |               240.9 | no                        |
-| Before-writes rollback: release                  |               124.2 | yes, alternative rollback |
-| Before-writes rollback: reboot                   |                 8.3 | no                        |
-| After-writes rollback: freeze and pin            |              1303.0 | yes, alternative rollback |
-| After-writes rollback: verify pinned branch      |               940.4 | no, contended             |
+| Step                                             |             Seconds | Downtime                                   |
+| ------------------------------------------------ | ------------------: | ------------------------------------------ |
+| Fresh copy                                       |                69.4 | no, cargo overlap                          |
+| Boot                                             |                25.5 | no                                         |
+| Copy against reference                           |               143.9 | no                                         |
+| Old stack as one project                         |                 0.9 | no                                         |
+| Old app start                                    |                40.7 | no                                         |
+| Test account on old app                          |                 1.2 | no                                         |
+| Phone browser on old app                         |                 4.8 | no                                         |
+| Links in captured folders                        |                 7.1 | no                                         |
+| Unchanged file input counts                      |                 4.4 | no                                         |
+| Export                                           |               440.4 | yes                                        |
+| Source digest at fence                           |               283.4 | no                                         |
+| Boot after export                                |                15.5 | no                                         |
+| Import through screen                            |              1224.9 | yes, memory pressure                       |
+| Import: open / choose / check                    |    0.2 / 1.3 / 60.4 | included                                   |
+| Import: move / reconciliation / activate         | 1140.6 / 1.2 / 17.9 | included                                   |
+| Moved digests, extended-start attempt            |               158.6 | no                                         |
+| Boot activated copy, extended-start attempt      |                 8.0 | no                                         |
+| Moved server HTTPS start, extended-start attempt |                 1.5 | yes                                        |
+| Module readiness, failed installation            |               766.6 | yes                                        |
+| Earlier readiness attempt, timed out             |               902.3 | yes, separate retry                        |
+| Boot for independent checks                      |                11.3 | no                                         |
+| Phone browser after move                         |                 4.0 | no                                         |
+| Browser module reads / API module reads          |           3.8 / 1.1 | no                                         |
+| Reboot / HTTPS back                              |           8.6 / 0.7 | no                                         |
+| Chat tool attempt, timed out                     |                60.9 | no                                         |
+| Before-writes rollback: retire                   |               118.8 | yes, alternative rollback                  |
+| Before-writes rollback: old data against fence   |               240.9 | no                                         |
+| Before-writes rollback: release                  |               124.2 | yes, alternative rollback                  |
+| Before-writes rollback: reboot                   |                 8.3 | no                                         |
+| After-writes rollback: freeze and pin            |              1303.0 | yes, alternative rollback; memory pressure |
+| After-writes rollback: verify pinned branch      |               940.4 | no, contended                              |
 
 The 900-second readiness attempt expired while still bootstrapping, without a reported install error. A new overlay from the same untouched activated snapshot used a 3,600-second limit; installation reported failure after 766.6 seconds. These are two independent first-start attempts, not cumulative startup time. Session, front, negative-control, module-read, chat and reboot results above belong to the earlier attempt and were not repeated after the extended attempt failed. Before-writes rollback used a separate overlay of the untouched activation snapshot.
 
@@ -79,7 +79,7 @@ The after-writes rollback runs on the failed-startup copy. Retirement refused af
 ## Findings
 
 - **Module startup: fail.** The first reported failure includes “The module data could not be set up.” and “Snapshot owner mismatch”; subsequent recovery attempts report the owner mismatch. The underlying data-setup cause is not established. A snapshot-copy statement was observed active for 709 seconds against a source table with 224,994 rows; this is a measured delay, not proof of the failure's cause.
-- **Chat tool journey: fail.** No local-model receipt or tool call was observed before timeout. The cause is not established.
+- **Chat tool journey: fail.** The attempt ran on the earlier partial-start copy, where all 6 module reads failed. The model receipt file was absent, so no receipt or tool call was observed before timeout. The module failure may be related, but the timeout cause is not established.
 - **Known plan exclusions remain:** 1 additional source database and 38,564 files in 2 CLI roots were not carried. The moved table/file comparisons cover the plan's carried data.
 - **Phone draft:** the old HTTP-origin draft did not appear at the new HTTPS origin.
 
