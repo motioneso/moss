@@ -1,4 +1,5 @@
 //! Synthetic copy of the old app's Finance table ownership and shape.
+mod permissions;
 use moss_module_host::{
     archive::Package, manifest::Ledger, migrations::PostgresLifecycle, store::Lifecycle,
 };
