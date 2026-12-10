@@ -358,6 +358,11 @@ pub(super) fn restore(
             )
             .map_err(|_| Error::Database("shared-account notice"))?);
     }
+    // Old browser sessions crossed the home network over plain http. Both tables decide
+    // sign-in (cookie sessions and the legacy bearer id), so both are emptied here, in the
+    // staged database that activation later starts. No server runs on it before then.
+    // Nothing else is revoked: API keys, connector credentials and device tokens stay.
+    report["endedSessions"] = json!(end_carried_sessions(&mut client)?);
     // The import's own steps (path remapping, notices) are part of the data Rust starts from.
     // Rollback compares against this record, so only later writes count.
     let every_table = crate::rollback::all_tables(&mut client)
@@ -393,6 +398,17 @@ pub(super) fn restore(
     report["files"] = json!(hashes.len());
     report["fileHashes"] = json!(hashes);
     Ok(report)
+}
+
+/// Deletes every session carried from the old install and returns how many were removed.
+pub(super) fn end_carried_sessions(client: &mut postgres::Client) -> Result<u64, Error> {
+    let mut ended = 0;
+    for table in ["better_auth_sessions", "auth_sessions"] {
+        ended += client
+            .execute(&format!("DELETE FROM app.{table}"), &[])
+            .map_err(|_| Error::Database("end old sessions"))?;
+    }
+    Ok(ended)
 }
 
 /// Audits one carried file for credential envelopes. Small files are read whole. Larger JSON

@@ -60,7 +60,13 @@ fn seed() -> Result<(), String> {
         INSERT INTO import_proof.credentials VALUES ('current',{}::jsonb),('legacy',{}::jsonb),('family',{}::jsonb),('nested',{}::jsonb);\n\
         INSERT INTO import_proof.paths VALUES ('/data/vaults/14da8cd7-d1ef-4d4a-a7a0-595ace14f001/attachment.bin');\n\
         INSERT INTO app.users(id,email) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f001','second-fixture@example.invalid');\n\
-        INSERT INTO app.rls_probe_items(id,owner_user_id,body) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',{});",
+        INSERT INTO app.rls_probe_items(id,owner_user_id,body) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',{});\n\
+        INSERT INTO app.better_auth_sessions(expires_at,token,user_id) VALUES \
+          (now()+interval '1 day','fixture-cookie-1','14da8cd7-d1ef-4d4a-a7a0-595ace14f001'),\
+          (now()+interval '1 day','fixture-cookie-2','24da8cd7-d1ef-4d4a-a7a0-595ace14f001');\n\
+        INSERT INTO app.auth_sessions(id,user_id,expires_at) VALUES \
+          ('34da8cd7-d1ef-4d4a-a7a0-595ace14f001','14da8cd7-d1ef-4d4a-a7a0-595ace14f001',now()+interval '1 day'),\
+          ('34da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',now()+interval '1 day');",
         q(&current.to_string()),q(&legacy.to_string()),q(&family.to_string()),q(&nested.to_string()),q(token["token"].as_str().unwrap()));
     Ok(())
 }
@@ -816,6 +822,17 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
             expect(
                 accounts == 2,
                 "planted accounts survive the real database restore",
+            )?;
+            let sessions: i64 = db
+                .query_one(
+                    "SELECT (SELECT count(*) FROM app.better_auth_sessions) + (SELECT count(*) FROM app.auth_sessions)",
+                    &[],
+                )
+                .map_err(|_| "session read")?
+                .get(0);
+            expect(
+                sessions == 0 && imported["reconciliation"]["verified"]["endedSessions"] == 4,
+                "every session carried from the old install ends at the move",
             )?;
             for id in [
                 "14da8cd7-d1ef-4d4a-a7a0-595ace14f001",
