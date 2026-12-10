@@ -3,7 +3,7 @@
 
   phase8_codex_signin_linux.py --vm USER@HOST [--port N] --package DEB --fixture BIN --out DIR [--skip-setup]
 
-The host drives a browser against the guest's server (through ssh tunnels on the same port numbers) and a
+The guest drives a browser against its own server (inside the guest, at the server's own address) and a
 vendor stand-in that plays the device sign-in, the models check and the chat endpoint. The server is a
 live-proof build; only such a build reads the stand-in's key and models address. Tokens are minted by the
 stand-in, kept in a private guest file, and scanned for in every response, page, log and database row.
@@ -29,12 +29,19 @@ RUN = 'python3 -I ~/p/rust-spike/cutover/parity/guest_codex_signin.py'
 
 class Run:
     def __init__(self, out):
-        self.out, self.steps, self.bodies = out, [], []
+        self.out, self.steps, self.bodies, self.lost = out, [], [], 0
 
     def step(self, name, ok, detail=''):
         self.steps.append({'name': name, 'ok': bool(ok), 'detail': detail})
         print(('PASS ' if ok else 'FAIL ') + name + (f' ({detail})' if detail else ''), flush=True)
         return bool(ok)
+
+
+class LocalVm:
+    """Runs the same commands on this machine, for the part of the proof that runs inside the guest."""
+
+    def ssh(self, cmd, check=True, timeout=3600):
+        return subprocess.run(['bash', '-c', cmd], check=check, text=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
 
 
 def vendor(path, body=None):
@@ -88,7 +95,15 @@ def scenario(run, vm, origin, acct, member_mail):
         run.step('owner signs in', sign_in(owner, acct['email']) == 200)
         run.step('member signs in', sign_in(member, member_mail) == 200)
         page = owner.new_page()
-        page.on('response', lambda r: run.bodies.append((r.url, r.text())) if '/api/' in r.url and r.ok else None)
+
+        def keep(r):
+            # A body is gone once the page navigates away; the server-side scan covers those.
+            try:
+                if '/api/' in r.url and r.ok:
+                    run.bodies.append((r.url, r.text()))
+            except Exception:
+                run.lost += 1
+        page.on('response', keep)
 
         def open_ai():
             page.goto(origin + '/settings/ai')
@@ -221,13 +236,51 @@ def scenario(run, vm, origin, acct, member_mail):
     return len(fresh)
 
 
+def guest_run(o):
+    """Runs inside the guest: the browser reaches the server at its own address, so no tunnel is needed."""
+    out = Path(o.out)
+    out.mkdir(parents=True, exist_ok=True)
+    vm = LocalVm()
+    home = Path.home()
+    origin = json.loads((home / '.local/share/moss/servers/default/running.json').read_text())['origin']
+    acct = json.loads((home / '.moss-parity-account').read_text())
+    run = Run(out)
+    scanned = None
+    tokens = scenario(run, vm, origin, acct, 'member@example.test')
+    scanned = json.loads(vm.ssh(f'{RUN} scan').stdout)
+    leaks = [p for p, _ in scanned['elsewhere']]
+    run.step('every minted token sits only in owner-only login files',
+             tokens and not scanned['elsewhere'] and all(m == '0o600' for _, m in scanned['atRest']),
+             f"files scanned {scanned['files']}, tokens {scanned['minted']}, at rest {len(scanned['atRest'])}")
+    # Control: with a token planted in a log file, the same scan must report it. Then the file goes.
+    bait = home / '.local/share/moss/servers/default/leak-control.log'
+    bait.write_text('x ' + vm.ssh('head -1 ~/codex-vendor/minted.txt').stdout.strip() + '\n')
+    try:
+        control = json.loads(vm.ssh(f'{RUN} scan').stdout)
+    finally:
+        bait.unlink()
+    run.step('control: the scan reports a token planted in a log file', any(p.endswith('leak-control.log') for p, _ in control['elsewhere']))
+    run.step('response bodies read by the browser', len(run.bodies) > 0, f'{len(run.bodies)} read, {run.lost} gone after navigation')
+    (out / 'vendor-log.json').write_text(json.dumps(vendor('/admin/log'), indent=1))
+    status, why = judge(run.steps, leaks)
+    (out / 'results.json').write_text(json.dumps({'status': status, 'reason': why, 'steps': run.steps}, indent=1))
+    print(status, why)
+    return core.EXIT[status]
+
+
 def main():
     ap = argparse.ArgumentParser()
-    for n in ('vm', 'package', 'fixture', 'out'):
-        ap.add_argument('--' + n, required=True)
+    ap.add_argument('--vm')
+    ap.add_argument('--package')
+    ap.add_argument('--fixture')
+    ap.add_argument('--out', required=True)
     ap.add_argument('--port', default='22')
     ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--guest-run', action='store_true', help='run the scenario here, inside the guest')
     o = ap.parse_args()
+    if o.guest_run:
+        return guest_run(o)
+    assert o.vm and o.package and o.fixture, '--vm, --package and --fixture are required'
     out = Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
     vm = Vm(o.vm, o.port)
@@ -250,29 +303,18 @@ def main():
         assert r.returncode == 0, f'owner failed: {r.stdout[-200:]}{r.stderr[-300:]}'
         r = vm.ssh(f'{RUN} prepare --vendor-port {VENDOR_PORT}', check=False)
         assert r.returncode == 0, f'prepare failed: {r.stdout[-300:]}{r.stderr[-300:]}'
-    origin = json.loads(vm.ssh('cat ~/.local/share/moss/servers/default/running.json').stdout)['origin']
-    acct = json.loads(vm.ssh('cat ~/.moss-parity-account').stdout)
-    port = origin.rsplit(':', 1)[1].rstrip('/')
-    tunnel = subprocess.Popen(['ssh', *SSH, '-p', o.port, '-N', '-o', 'ExitOnForwardFailure=yes',
-                               '-L', f'127.0.0.1:{port}:127.0.0.1:{port}', '-L', f'127.0.0.1:{VENDOR_PORT}:127.0.0.1:{VENDOR_PORT}', o.vm],
-                              stdin=subprocess.DEVNULL)
-    time.sleep(3)
-    run = Run(out)
-    leaks = []
-    try:
-        tokens = scenario(run, vm, origin, acct, 'member@example.test')
-        scanned = json.loads(vm.ssh(f'{RUN} scan').stdout)
-        leaks = [p for p, _ in scanned['elsewhere']]
-        run.step('every minted token sits only in owner-only login files',
-                 tokens and not scanned['elsewhere'] and all(m == '0o600' for _, m in scanned['atRest']),
-                 f"files scanned {scanned['files']}, tokens {scanned['minted']}, at rest {len(scanned['atRest'])}")
-        (out / 'vendor-log.json').write_text(json.dumps(vendor('/admin/log'), indent=1))
-    finally:
-        tunnel.terminate()
-    status, why = judge(run.steps, leaks)
-    (out / 'results.json').write_text(json.dumps({'status': status, 'reason': why, 'steps': run.steps}, indent=1))
-    print(status, why)
-    return core.EXIT[status]
+    # The browser runs in the guest, so the page origin is the server's own.
+    if vm.ssh('python3 -c "import playwright"', check=False).returncode != 0:
+        for cmd in ('sudo apt-get update -qq', 'sudo apt-get install -y -qq python3-pip', 'pip install --user --break-system-packages playwright',
+                    'sudo env PYTHONPATH=$(python3 -c "import site;print(site.getusersitepackages())") ~/.local/bin/playwright install-deps chromium', '~/.local/bin/playwright install chromium'):
+            r = vm.ssh(cmd, check=False)
+            assert r.returncode == 0, f'{cmd} failed: {r.stderr[-300:]}'
+    r = vm.ssh(f'rm -rf ~/codex-run; python3 ~/p/rust-spike/cutover/parity/phase8_codex_signin_linux.py --guest-run --out ~/codex-run', check=False)
+    print(r.stdout[-6000:])
+    if r.stderr.strip():
+        print(r.stderr[-1500:])
+    subprocess.run(['scp', '-q', '-r', *SSH, '-P', o.port, f'{o.vm}:codex-run/.', str(out)], check=False)
+    return r.returncode
 
 
 if __name__ == '__main__':

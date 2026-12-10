@@ -46,12 +46,27 @@ the canonical path, and never serialised. Evidence in this change:
 - `codex_login` tests run the vendor check against a local fake for 200, 401, 503, bad JSON and a
   dead port.
 
+## Fresh-VM proof
+
+`rust-spike/cutover/parity/phase8_codex_signin_linux.py` installs a live-proof package on a fresh
+Ubuntu VM, makes an owner and a non-admin member, and drives the real screen in a browser inside the
+guest. A stand-in vendor (`codex_vendor.py`) signs login tokens with its own key and refuses retired
+accounts. A stand-in `codex` program (`codex_standin.py`) runs the device sign-in and chat and prints
+the access token on purpose, so a leak would show. 26 of 26 steps passed on the final run:
+
+- A denied and a cancelled first sign-in leave nothing shared and no sign-in folder.
+- Device sign-in as account A connects; owner chat and member chat both answer as account A.
+- Sign in again with a working login makes no new device sign-in and leaves the file unchanged.
+- With the vendor check unreachable, a denied and a cancelled sign-in leave the shared file byte
+  for byte; chat still works on account A.
+- After the vendor retires account A, owner chat fails; signing in as account B replaces the file;
+  the next owner and member turns answer as account B with no vendor refusal.
+- Every minted token sits only in owner-only login files (3063 files scanned: runner, logs,
+  database). A token planted in a log file is reported by the same scan.
+
 ## Not done
 
-- No fresh-VM run through the real screen. The 6j proof harness and its build inputs are not in the
-  repo, and rebuilding the package chain did not fit this session. The flow is code-complete and
-  host-tested, but unproven end to end.
-- The real device-auth output format was not captured (no network access to the vendor), so the
-  link and code extraction follow the old adapter's patterns.
-- Real vendor sign-in, token refresh and model fetch are unproven.
-- The 6j file-token scrubber was not re-run against a replaced account's tokens.
+- The real vendor: the real Codex program, sign-in page output, token refresh and model list.
+  The stand-ins use the shapes the old adapter and Part 6j expect.
+- Windows, macOS and phone views.
+- One browser response body was lost to navigation; the file scan covers server-side places.
