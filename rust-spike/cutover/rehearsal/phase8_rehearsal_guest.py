@@ -9,10 +9,14 @@ Values, file names and settings stay in /var/tmp/p8/private (mode 700). Commands
   export             run the real exporter with the recovery words on a private pipe
   moved-digest DEST  the same digests on the moved instance, compared with the source
   query DEST SQLFILE run one read-only statement on the moved database, value to a private file
+  plant PORT         sign up and sign in a declared test account on the old app, keep its cookie
+  accounts DEST      classify every moved account: password usable by Rust, held, or stranded
+  sessions PORT      the old app's cookie and the test password against the moved server
 """
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -36,17 +40,31 @@ RECONSTRUCTED = {"/run/jarv1s": "runtime sockets, recreated at start",
                  "/data/control": "host control channel of the old install, not part of the data",
                  "/run/moss-sports-browser": "renderer socket, recreated at start"}
 
-# One statement for both sides: per table, the row count and a digest of the sorted row digests.
-# Sorting the md5 text under "C" keeps the order independent of each server's collation.
-DIGEST_SQL = r"""
-SELECT coalesce(json_object_agg(t, v ORDER BY t), '{}')::text FROM (
-  SELECT format('%I.%I', n.nspname, c.relname) AS t,
-    (xpath('/row/v/text()', query_to_xml(format(
-      'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(h, '''' ORDER BY h COLLATE "C")), '''') AS v '
-      'FROM (SELECT md5(x::text) AS h FROM %I.%I x) y', n.nspname, c.relname), false, true, '')))[1]::text AS v
-  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%') s
+# Per table, the row count and a digest of the sorted row digests. A row digest covers only the
+# source's columns, so a column a Rust migration adds does not count as a change, while a source
+# column that is missing or changed does. Sorting under "C" keeps the order collation-independent.
+COLUMNS_SQL = r"""
+SELECT coalesce(json_object_agg(format('%I.%I', n.nspname, c.relname),
+  (SELECT json_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+   WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped)), '{}')::text
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
 """
+DIGEST_SQL = r"""
+WITH cols AS (SELECT key AS t, ARRAY(SELECT jsonb_array_elements_text(value)) AS c FROM jsonb_each('{COLUMNS}'::jsonb))
+SELECT coalesce(json_object_agg(t, v ORDER BY t), '{{}}')::text FROM (
+  SELECT cols.t, (xpath('/row/v/text()', query_to_xml(format(
+    'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(h, '''' ORDER BY h COLLATE "C")), '''') AS v '
+    'FROM (SELECT md5((SELECT coalesce(jsonb_object_agg(e.key, e.value), ''{{}}'') FROM jsonb_each(to_jsonb(x)) e '
+    'WHERE e.key = ANY(%L::text[]))::text) AS h FROM %s x) y', cols.c, cols.t), false, true, '')))[1]::text AS v
+  FROM cols WHERE to_regclass(cols.t) IS NOT NULL) s
+"""
+
+
+def digest_sql(columns):
+    return DIGEST_SQL.replace("{COLUMNS}", json.dumps(columns).replace("'", "''")).replace("{{}}", "{}")
+
+
 FILES_SH = "cd \"$1\" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1; find . -type f | wc -l"
 
 
@@ -188,11 +206,12 @@ def source_digest():
     if not was_running:
         sh("docker", "start", "moss-postgres")
         wait_db()
-    dbs = {d: json.loads(psql_old(d, DIGEST_SQL)) for d in databases()}
+    columns = {d: json.loads(psql_old(d, COLUMNS_SQL)) for d in databases()}
+    dbs = {d: json.loads(psql_old(d, digest_sql(columns[d]))) for d in databases()}
     if not was_running:
         sh("docker", "stop", "moss-postgres")
     roots = {name: files_digest_volume(vol) for name, vol in root_volumes().items()}
-    private("source-digest.json", {"databases": dbs, "roots": roots})
+    private("source-digest.json", {"databases": dbs, "columns": columns, "roots": roots})
     out({"databases": sorted(dbs), "tables": sum(len(v) for v in dbs.values()),
          "rows": sum(int(x.split(":")[0]) for v in dbs.values() for x in v.values()),
          "roots": {k: v["files"] for k, v in roots.items()}, "seconds": round(time.time() - t0, 1)})
@@ -265,7 +284,7 @@ def moved_digest(dest):
     dest = Path(dest)
     src = json.loads((PRIVATE / "source-digest.json").read_text())
     sqlfile = PRIVATE / "digest.sql"
-    sqlfile.write_text(DIGEST_SQL)
+    sqlfile.write_text(digest_sql(src["columns"]["jarv1s"]))
     moved = json.loads(query(dest, sqlfile, None))
     old = src["databases"]["jarv1s"]
     common = sorted(set(old) & set(moved))
@@ -284,6 +303,91 @@ def moved_digest(dest):
          "seconds": round(time.time() - t0, 1)})
 
 
+TEST_ACCOUNT = "p8-rehearsal@example.invalid"
+
+# Every moved account, by how it can sign in on Rust. Rust signs in with email and password only
+# (safety-core/src/auth.rs routes), checks better-auth scrypt hashes (portability/src/password.rs),
+# and refuses pending and deactivated accounts the same way the old app did. An active account with
+# no usable password has no way in and no reset, so it is stranded. {EXTRA} is empty except in the
+# negative control, which adds one synthetic active account with no credential.
+ACCOUNTS_SQL = r"""
+WITH u AS (SELECT id, status FROM app.users {EXTRA}),
+cred AS (SELECT DISTINCT user_id FROM app.auth_accounts
+         WHERE provider_id = 'credential' AND password ~ '^[0-9a-f]{32}:[0-9a-f]{128}$')
+SELECT json_build_object(
+  'accounts', (SELECT count(*) FROM u),
+  'password', (SELECT count(*) FROM u WHERE id IN (SELECT user_id FROM cred)),
+  'held', (SELECT count(*) FROM u WHERE status IN ('pending', 'deactivated')),
+  'stranded', (SELECT count(*) FROM u WHERE status NOT IN ('pending', 'deactivated') AND id NOT IN (SELECT user_id FROM cred)),
+  'otherProviders', (SELECT coalesce(json_object_agg(provider_id, n), '{}') FROM
+     (SELECT provider_id, count(*) n FROM app.auth_accounts WHERE provider_id <> 'credential' GROUP BY 1) p),
+  'sessions', (SELECT count(*) FROM app.better_auth_sessions),
+  'liveSessions', (SELECT count(*) FROM app.better_auth_sessions WHERE expires_at > now()))::text
+"""
+
+
+def curl(*args, jar=None, save=None, body=None, origin=None):
+    """One request; only the status code comes back."""
+    cmd = ["curl", "-sk", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "60"]
+    if jar:
+        cmd += ["-b", str(jar)]
+    if save:
+        cmd += ["-c", str(save)]
+    if origin:
+        cmd += ["-H", f"Origin: {origin}"]
+    if body is not None:
+        cmd += ["-H", "Content-Type: application/json", "--data-binary", "@-"]
+    r = subprocess.run(cmd + list(args), capture_output=True, input=json.dumps(body).encode() if body is not None else None)
+    return r.stdout.decode() or "000"
+
+
+def plant(port):
+    """The declared test account, made through the old app's own sign-up before the move."""
+    base = f"http://127.0.0.1:{port}"
+    saved = PRIVATE / "plant.json"
+    password = json.loads(saved.read_text())["password"] if saved.exists() else secrets.token_urlsafe(18)
+    saved.write_text(json.dumps({"email": TEST_ACCOUNT, "password": password}))
+    jar = PRIVATE / "old-session.jar"
+    jar.unlink(missing_ok=True)
+    up = curl("-X", "POST", f"{base}/api/auth/sign-up/email", origin=base,
+              body={"email": TEST_ACCOUNT, "password": password, "name": "Rehearsal test"})
+    # New accounts wait for an admin. Approve only the test account, as test setup.
+    approved = sh("docker", "exec", "-i", "moss-postgres", "psql", "-qXAt", "-U", "postgres", "-d", "jarv1s", "-v", "ON_ERROR_STOP=1",
+                  "-c", f"WITH a AS (UPDATE app.users SET status = 'active' WHERE email = '{TEST_ACCOUNT}' RETURNING 1) SELECT count(*) FROM a"
+                  ).stdout.decode().strip()
+    inn = curl("-X", "POST", f"{base}/api/auth/sign-in/email", origin=base, save=jar,
+               body={"email": TEST_ACCOUNT, "password": password})
+    me = curl(f"{base}/api/me", jar=jar)
+    out({"signUp": up, "approved": int(approved), "signIn": inn, "me": me})
+
+
+def accounts(dest, control=False):
+    extra = "UNION ALL SELECT gen_random_uuid(), 'active'" if control else ""
+    sqlfile = PRIVATE / "accounts.sql"
+    sqlfile.write_text(ACCOUNTS_SQL.replace("{EXTRA}", extra))
+    value = json.loads(query(dest, sqlfile, None))
+    value["pass"] = value["stranded"] == 0
+    out(value)
+    if not value["pass"]:
+        sys.exit(1)
+
+
+def sessions(port):
+    """The old app's session cookie and the test password, sent to the moved server."""
+    https, http = f"https://127.0.0.1:{port}", f"http://127.0.0.1:{port}"
+    plant_ = json.loads((PRIVATE / "plant.json").read_text())
+    old = curl(f"{https}/api/me", jar=PRIVATE / "old-session.jar")
+    plain = curl(f"{http}/api/me", jar=PRIVATE / "old-session.jar")
+    jar = PRIVATE / "rust-session.jar"
+    jar.unlink(missing_ok=True)
+    inn = curl("-X", "POST", f"{https}/api/auth/sign-in/email", origin=https, save=jar,
+               body={"email": plant_["email"], "password": plant_["password"]})
+    me = curl(f"{https}/api/me", jar=jar)
+    wrong = curl("-X", "POST", f"{https}/api/auth/sign-in/email", origin=https,
+                 body={"email": plant_["email"], "password": plant_["password"] + "x"})
+    out({"oldCookieHttps": old, "oldCookiePlainHttp": plain, "signIn": inn, "me": me, "wrongPassword": wrong})
+
+
 def main():
     PRIVATE.mkdir(mode=0o700, exist_ok=True)
     cmd, *rest = sys.argv[1:]
@@ -297,6 +401,12 @@ def main():
         export()
     elif cmd == "moved-digest":
         moved_digest(rest[0])
+    elif cmd == "plant":
+        plant(int(rest[0]))
+    elif cmd == "accounts":
+        accounts(rest[0], control=rest[1:] == ["control"])
+    elif cmd == "sessions":
+        sessions(int(rest[0]))
     elif cmd == "query":
         query(rest[0], rest[1], rest[2])
         out({"query": True})
