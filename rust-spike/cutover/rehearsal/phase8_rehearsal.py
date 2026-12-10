@@ -56,7 +56,7 @@ def unexpected_changes(md):
     return bad
 GUEST = "/var/tmp/p8"
 LATER_DISKS = ("live.qcow2", "after.qcow2", "control.qcow2", "rollback.qcow2")
-LATER_RESULTS = ("screen", "moved", "accounts", "sessions", "phoneAfter", "reads", "reboot", "chat", "controls", "rollback")
+LATER_RESULTS = ("screen", "moved", "accounts", "sessions", "phoneAfter", "reads", "reboot", "chat", "controls", "rollback", "afterWrites")
 MOUNT_ROOTS = {"/data/vaults": "vault", "/data/modules": "modules", "/data/cli-auth": "cli-auth",
                "/data/cli-tools": "cli-tools", "/data/external-notes": "notes"}
 
@@ -467,6 +467,45 @@ def stage_rollback(run):
         disk.unlink(missing_ok=True)
 
 
+def stage_after_writes(run):
+    """Rollback once the moved server has taken writes, on a throwaway layer over the live copy: the
+    default rollback refuses, the branch is frozen and pinned, and the old app stays fenced."""
+    expect(run.results.get("sessions") is not None, "the live part of the import stage finished on this run's copy")
+    disk = run.overlay("rollback.qcow2", "live.qcow2")
+    vm = run.vm("rollback.qcow2")
+    vm.start()
+    res = {}
+    try:
+        ship_tools(vm)
+        probe(vm, "after-writes rollback", run)
+        port = str(run.app_port)
+        rt = guest(vm, "rollback", "retire")
+        res["retire"] = rt
+        expect(rt["code"] == "rollback_rust_wrote" and rt["changedTables"],
+               f"retire refuses once Rust has written ({rt['code']}, {len(rt['changedTables'])} tables)")
+        fz = run.step("rollback after writes: freeze and pin the branch", True, lambda: guest(vm, "rollback", "freeze"))
+        res["freeze"] = fz
+        run.results["afterWrites"] = res
+        run.save()
+        expect(fz["ok"] and fz["list"], f"freeze pins a backup of the Rust branch ({fz['code']})")
+        vb = run.step("rollback after writes: verify the pinned branch", False, lambda: guest(vm, "rollback", "verify"))
+        res["verify"] = vb
+        expect(vb["ok"] and vb["list"] == fz["list"], f"the pinned backup restores and lists the same records ({vb['code']})")
+        rl = guest(vm, "rollback", "release")
+        res["release"] = rl
+        expect(rl["code"] == "release_rust_wrote", f"the old app cannot start on the fenced original once Rust wrote ({rl['code']})")
+        st = guest(vm, "rollback-state", port)
+        res["state"] = st
+        expect(not any(st["oldRunning"].values()) and st["rustRunning"] == 0 and st["retired"],
+               f"both sides stay stopped until the owner reconciles ({st})")
+        res["pass"] = True
+    finally:
+        run.results["afterWrites"] = res
+        run.save()
+        vm.stop()
+        disk.unlink(missing_ok=True)
+
+
 def check_moved(run, vm):
     """Taken after activation and before the moved server's first start, so only the import has written."""
     md = run.step("moved digests", False, lambda: guest(vm, "moved-digest", "auto"))
@@ -499,7 +538,7 @@ def main():
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--app-port", type=int, required=True)
     ap.add_argument("--import-port", type=int, required=True)
-    ap.add_argument("--stage", choices=["source", "import", "after", "controls", "rollback"], required=True)
+    ap.add_argument("--stage", choices=["source", "import", "after", "controls", "rollback", "after-writes"], required=True)
     ap.add_argument("--model-port", type=int)
     ap.add_argument("--no-rename", action="store_true", help="the build accepts every name (JS-535)")
     ap.add_argument("--no-aside", action="store_true", help="the build accepts carried JSON over 16 MiB")
@@ -518,6 +557,8 @@ def main():
         stage_controls(run)
     elif o.stage == "rollback":
         stage_rollback(run)
+    elif o.stage == "after-writes":
+        stage_after_writes(run)
     say(f"phase8_rehearsal stage {o.stage}: PASS")
 
 

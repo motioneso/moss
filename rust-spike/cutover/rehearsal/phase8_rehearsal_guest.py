@@ -669,8 +669,9 @@ def rollback(action):
     """One rollback command of the real exporter. Prints the refusal code and, for a write refusal,
     the changed table names; never the rest of the message."""
     dest = dest_of("auto")
-    if action == "retire":
-        args = ["retire-instance", "--instance", dest, "--install", INSTALL]
+    if action in ("retire", "freeze", "verify"):
+        verb = {"retire": "retire-instance", "freeze": "freeze-instance", "verify": "verify-branch"}[action]
+        args = [verb, "--instance", dest, "--install", INSTALL]
     else:
         args = ["release-fence", WORK / "move.fence.json", "--instance", dest]
     t0 = time.time()
@@ -686,7 +687,10 @@ def rollback(action):
     out({"ok": bool(rep.get("ok")), "exit": r.returncode, "code": code,
          "changedTables": found.group(1).split(", ") if found else [],
          "tablesChecked": rep.get("tablesChecked"), "containers": rep.get("containers"),
-         "dataMatches": rep.get("dataMatches"), "seconds": round(time.time() - t0, 1)})
+         "dataMatches": rep.get("dataMatches"),
+         # Branch summaries carry module names and counts only (backup/src/branch.rs summary()).
+         "list": rep.get("list"), "backupBytes": (rep.get("backup") or {}).get("size"),
+         "seconds": round(time.time() - t0, 1)})
 
 
 def rollback_state(port):
