@@ -2,6 +2,7 @@
 //! Dropping the flow or navigating away never removes the durable consumer fence.
 mod activation;
 mod archive;
+pub(crate) use archive::names as check_names;
 mod credentials;
 mod database;
 pub mod pending;
@@ -287,6 +288,12 @@ fn absent(destination: &Path) -> Result<(), Error> {
         return Err(Error::Destination);
     }
     Ok(())
+}
+
+/// Marks the fence receipt beside the archive once this Moss is active, so `start-old-app` cannot
+/// bring the old app back beside it. Returns false when no receipt sits beside the archive.
+pub fn mark_source_taken(archive: &Path) -> bool {
+    crate::rollback::mark_data_taken(&archive.with_extension("fence.json")).is_ok()
 }
 
 /// Returns owner-private facts only after fully opening the archive. The supplied capacity is

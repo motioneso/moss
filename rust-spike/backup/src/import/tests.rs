@@ -121,19 +121,10 @@ fn rejects_nonempty_destination_wrong_key_and_late_damage() {
 }
 
 #[test]
-fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
+fn rejects_capacity_and_path_tricks() {
     let root = tempfile::tempdir().unwrap();
-    let (archive, words) = fixture(
-        root.path(),
-        &[
-            "source-vault/CON.txt",
-            "source-vault/é.md",
-            "source-vault/trailing. ",
-        ],
-    );
+    let (archive, words) = fixture(root.path(), &["source-vault/ok.md"]);
     let dest = root.path().join("new");
-    let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
-    assert_eq!(report["unportableFilenames"].as_array().unwrap().len(), 3);
     let mut small = plan();
     small.capacity_bytes = 1;
     assert!(matches!(
@@ -141,13 +132,96 @@ fn rejects_capacity_unsafe_names_and_unicode_without_deliberate_placement() {
         Err(Error::Capacity)
     ));
     let mut dangerous = plan();
-    dangerous
-        .renames
-        .insert("source-vault/CON.txt".into(), "../escape".into());
-    assert!(matches!(
-        preflight(&archive, &words, &dest, &dangerous),
-        Err(Error::Placement)
-    ));
+    for trick in [
+        "../escape",
+        "vault/./x",
+        "vault//x",
+        "vault/a\\b",
+        "vault/a:b",
+        "vault/a\0b",
+        "",
+    ] {
+        dangerous
+            .renames
+            .insert("source-vault/ok.md".into(), trick.into());
+        assert!(
+            matches!(
+                preflight(&archive, &words, &dest, &dangerous),
+                Err(Error::Placement)
+            ),
+            "{trick:?} must refuse"
+        );
+    }
+}
+
+#[test]
+fn unicode_names_import_intact_with_matching_digests() {
+    let root = tempfile::tempdir().unwrap();
+    let names = [
+        "source-vault/café.md",
+        "source-vault/日本語/メモ.md",
+        "source-vault/🙂 plan #1 (draft) & more.md",
+        "source-vault/100% [x] {y} ~z @home $5 +1.md",
+    ];
+    let (archive, words) = fixture(root.path(), &names);
+    let dest = root.path().join("new");
+    let facts = preflight(&archive, &words, &dest, &plan()).unwrap();
+    assert_eq!(facts.report["canStage"], true);
+    assert!(facts.report["unportableFilenames"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    for name in names {
+        let target = format!("vault/private/{}", &name["source-vault/".len()..]);
+        assert_eq!(facts.report["placements"][name], target.as_str());
+        // The archive digest check in the scan passed, so the bytes match the manifest.
+        assert_eq!(
+            facts.scan.manifest["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["path"] == name)
+                .unwrap()["sha256"],
+            hex::encode(Sha256::digest(b"bytes"))
+        );
+    }
+}
+
+#[test]
+fn composed_and_decomposed_spellings_and_case_differences_collide() {
+    let root = tempfile::tempdir().unwrap();
+    let dest = root.path().join("new");
+    for pair in [
+        ["source-vault/caf\u{e9}.md", "source-vault/cafe\u{301}.md"],
+        ["source-vault/Caf\u{c9}.md", "source-vault/caf\u{e9}.md"],
+        ["source-vault/Stra\u{df}e.md", "source-vault/STRASSE.md"],
+        ["source-vault/\u{c9}/one.md", "source-vault/e\u{301}/two.md"],
+    ] {
+        let (archive, words) = fixture(root.path(), &pair);
+        let facts = preflight(&archive, &words, &dest, &plan()).unwrap();
+        assert_eq!(facts.report["canStage"], false, "{pair:?}");
+        assert!(
+            !facts.report["filenameCollisions"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{pair:?}"
+        );
+        fs::remove_file(root.path().join("move.mossbak")).unwrap();
+    }
+}
+
+#[test]
+fn names_the_target_cannot_hold_are_listed_with_a_reason() {
+    let root = tempfile::tempdir().unwrap();
+    let long = format!("source-vault/{}.md", "é".repeat(200));
+    let (archive, words) = fixture(root.path(), &["source-vault/fine é.md", long.as_str()]);
+    let dest = root.path().join("new");
+    let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
+    let bad = report["unportableFilenames"].as_array().unwrap();
+    assert_eq!(bad.len(), 1);
+    assert_eq!(bad[0]["name"], long.as_str());
+    assert!(bad[0]["reason"].as_str().unwrap().contains("longer"));
 }
 
 #[test]
@@ -228,10 +302,13 @@ fn native_custody_carries_the_ai_key_id_and_retired_keys() {
     assert_eq!(payload["module_ai_keys_retired"], retired);
     // No rotation: nothing extra is written.
     let plain = credentials::native_payload(&env(vec![])).unwrap();
-    assert!(plain.get("module_ai_keys_retired").is_none() && plain.get("module_ai_key_id").is_none());
+    assert!(
+        plain.get("module_ai_keys_retired").is_none() && plain.get("module_ai_key_id").is_none()
+    );
     // A list the old app would refuse stops the import instead of being dropped.
     for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
-        let result = credentials::native_payload(&env(vec![format!("JARVIS_AI_SECRET_KEYS={bad}")]));
+        let result =
+            credentials::native_payload(&env(vec![format!("JARVIS_AI_SECRET_KEYS={bad}")]));
         assert!(matches!(result, Err(Error::Credentials)), "{bad}");
     }
 }
@@ -259,7 +336,8 @@ fn native_custody_carries_the_connector_key_id_and_retired_keys() {
     let plain = credentials::native_payload(&env(vec![])).unwrap();
     assert!(plain.get("module_connector_keys_retired").is_none());
     for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
-        let result = credentials::native_payload(&env(vec![format!("JARVIS_CONNECTOR_SECRET_KEYS={bad}")]));
+        let result =
+            credentials::native_payload(&env(vec![format!("JARVIS_CONNECTOR_SECRET_KEYS={bad}")]));
         assert!(matches!(result, Err(Error::Credentials)), "{bad}");
     }
 }

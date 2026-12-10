@@ -6,8 +6,11 @@ and its native configuration/startup adapter. There is no import route or screen
 1. Call `preflight` with a new absolute destination, measured free capacity, the native schema
    ceiling, qualified module IDs, and explicit placements for captured mounts. Show its private
    report: source versions, accounts, sizes, inactive modules, credentials needing sign-in,
-   filename collisions and the shared-computer-account notice. Unicode or Windows-incompatible
-   names need a deliberate portable rename. Collisions block staging.
+   filename collisions and the shared-computer-account notice. Names in any script
+   are accepted. A name this computer cannot hold (too long, or Windows-reserved on Windows) is
+   listed in `unportableFilenames` as `{name, reason}` and needs a deliberate rename. Collisions
+   compare names after Unicode NFC and case folding, so `é` composed or decomposed, and `A`/`a`,
+   collide. Collisions and unholdable names block staging.
 2. After authorization, call `stage` with the same inspection. It reopens the archive, restores
    an isolated bundled database, compares source row/file digests, authenticates discovered
    credential envelopes, validates migration history, migrates offline and remaps only the

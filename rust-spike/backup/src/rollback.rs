@@ -297,15 +297,96 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
             "The receipt has no record of the old data.",
         ));
     }
+    restart_sources(receipt_path, receipt)
+}
+
+/// Starts the old app again after an export that never led to an import (the names were refused,
+/// or the owner changed their mind). `nothing_imported` is the
+/// owner's confirmation that no Rust instance took this data. Once Rust has taken it, only
+/// `release` or the reconcile path is safe. The old database is compared with the export digest
+/// when the export got far enough to record one.
+pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value, String> {
+    if !nothing_imported {
+        return Err(refuse(
+            "start_needs_confirmation",
+            "Add --nothing-imported to confirm no Moss on this or another computer has taken this data.",
+        ));
+    }
+    let mut receipt = read_json(receipt_path)?;
+    if receipt["kind"] != "moss-docker-fence" || receipt["version"] != 1 {
+        return Err("Not a supported Docker fence receipt".into());
+    }
+    // Staging a move onto a Moss computer marks the receipt (see `mark_data_taken`). From then
+    // on the old app may only start through `release-fence`, which needs Rust retired first.
+    if receipt["dataTaken"] == true {
+        return Err(refuse(
+            "start_data_taken",
+            "A Moss already took this data. Start the old app only with release-fence, after that Moss is retired.",
+        ));
+    }
+    match receipt["stage"].as_str() {
+        Some("fenced") => (),
+        // Only a half-finished `start-old-app` can resume here. A `releasing` receipt from
+        // `release` belongs to the Rust-retired path and must finish through `release-fence`.
+        Some("releasing") if receipt["restartedBy"] == "start-old-app" => {
+            receipt["stage"] = json!("fenced")
+        }
+        Some("releasing") => {
+            return Err(refuse(
+                "start_use_release",
+                "This receipt is part way through release-fence. Finish it with release-fence.",
+            ))
+        }
+        Some("released") => {
+            return Err(refuse(
+                "start_already_released",
+                "The old app was already started again from this receipt.",
+            ))
+        }
+        Some("fencing") => {
+            return Err(refuse(
+                "start_partly_fenced",
+                "The export stopped before the old app was fully stopped. Check each container with docker ps, then start the stopped ones with docker start.",
+            ))
+        }
+        _ => return Err("Not a supported Docker fence receipt".into()),
+    }
+    // Same live checks as `release`: full identities, everything stopped, nothing else writing.
+    docker::check_fence(&receipt)?;
+    receipt["stage"] = json!("releasing");
+    receipt["restartedBy"] = json!("start-old-app");
+    restart_sources(receipt_path, receipt)
+}
+
+/// Records on the fence receipt that a Moss staged this export, so `start_again` refuses.
+/// Best effort: the receipt may sit on another computer, where only the owner's confirmation applies.
+pub fn mark_data_taken(receipt_path: &Path) -> Result<(), String> {
+    let mut receipt = read_json(receipt_path)?;
+    if receipt["kind"] != "moss-docker-fence" || receipt["version"] != 1 {
+        return Err("Not a supported Docker fence receipt".into());
+    }
+    receipt["dataTaken"] = json!(true);
+    docker::receipt_write(receipt_path, &receipt, false)
+}
+
+fn restart_sources(receipt_path: &Path, mut receipt: Value) -> Result<Value, String> {
     docker::receipt_write(receipt_path, &receipt, false)?;
     let ids = container_ids(&receipt);
+    let original = receipt["originalDigest"].clone();
+    let checked = original.is_object();
+    // The database is always the last container in the receipt inventory.
     let db_id = original["databaseContainer"]
         .as_str()
+        .or_else(|| ids.last().map(String::as_str))
         .ok_or("receipt database")?
         .to_owned();
     // 3. Database alone with restart=no and no network, then compare before anything else changes.
     Docker.output(&["start", &db_id], "start the old database")?;
-    let verdict = verify_original(&original, &db_id);
+    let verdict = if checked {
+        verify_original(&original, &db_id)
+    } else {
+        Ok(())
+    };
     if let Err(e) = verdict {
         let _ = Docker.output(&["stop", "--time", "30", &db_id], "stop the old database");
         return Err(refuse("release_data_changed", &e));
@@ -360,7 +441,7 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     docker::receipt_write(receipt_path, &receipt, false)?;
     Ok(
         json!({"released":true,"containers":ids.len(),"networks":reconnected.len(),
-        "dataMatches":true}),
+        "dataMatches":checked}),
     )
 }
 
@@ -430,4 +511,44 @@ pub(crate) fn verify_original(original: &Value, db_id: &str) -> Result<(), Strin
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receipt(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("move.fence.json");
+        std::fs::write(
+            &path,
+            json!({"kind":"moss-docker-fence","version":1,"stage":"fenced","containers":[]})
+                .to_string(),
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn start_again_refuses_once_a_moss_took_the_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = receipt(dir.path());
+        mark_data_taken(&path).unwrap();
+        assert_eq!(read_json(&path).unwrap()["dataTaken"], true);
+        let error = start_again(&path, true).unwrap_err();
+        assert!(error.starts_with("start_data_taken"), "{error}");
+    }
+
+    #[test]
+    fn start_again_refuses_a_release_fence_receipt_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("move.fence.json");
+        std::fs::write(
+            &path,
+            json!({"kind":"moss-docker-fence","version":1,"stage":"releasing","containers":[]})
+                .to_string(),
+        )
+        .unwrap();
+        let error = start_again(&path, true).unwrap_err();
+        assert!(error.starts_with("start_use_release"), "{error}");
+    }
 }

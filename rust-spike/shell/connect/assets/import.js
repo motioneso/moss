@@ -85,6 +85,43 @@ function folderRows(s, inputs) {
   return rows;
 }
 
+// Names the move cannot place, one line each with the reason, and the way to start the old app
+// again. The export stops the old app, so a refusal must say how to bring it back.
+function shellQuote(text) {
+  return /^[A-Za-z0-9._/-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
+function refusedFiles(facts, s) {
+  if (!facts || facts.canStage !== false || s.error) return [];
+  const bad = facts.unportableFilenames || [];
+  const base = String(s.file || "moss.mossbak")
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.[^.]*$/, "");
+  const lines = [
+    ...bad.map((entry) => (typeof entry === "string" ? entry : `${entry.name}: ${entry.reason}`)),
+    ...(facts.filenameCollisions || []).map(
+      (entry) =>
+        `${entry.first} and ${entry.second}: the same name once capital letters and accent spelling are ignored`
+    )
+  ];
+  return [
+    el(
+      "p",
+      { class: "connect-error", role: "alert" },
+      lines.length
+        ? "These files cannot move as they are:"
+        : "Some file names cannot move. Rename them on the Docker computer, then export again."
+    ),
+    ...lines.map((line) => muted(line)),
+    muted(
+      "The export stopped your old Moss. If you have not moved this data into Moss, start it again on the Docker computer with: " +
+        `moss-docker-export start-old-app ${shellQuote(base + ".fence.json")} --nothing-imported` +
+        ". The receipt file is in the folder you exported to. Never use this after Activate."
+    )
+  ];
+}
+
 function importScreen(s) {
   const words = el("textarea", {
     class: "jds-textarea",
@@ -139,13 +176,7 @@ function importScreen(s) {
       ? el("p", { class: "connect-muted", role: "note" }, facts.sharedInstallNotice)
       : "",
     facts ? el("p", { class: "connect-muted" }, "Every account moves together.") : "",
-    facts && facts.canStage === false && !s.error
-      ? el(
-          "p",
-          { class: "connect-error", role: "alert" },
-          "Some file names must be sorted out on the Docker computer before moving."
-        )
-      : "",
+    ...refusedFiles(facts, s),
     el("p", { class: "jds-eyebrow" }, "3 · Move"),
     el(
       "div",

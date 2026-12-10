@@ -77,6 +77,11 @@ Choose a new archive path in an existing private directory and run from a termin
 moss-docker-export --config move-plan.json --output move.mossbak
 ```
 
+Before it changes anything, the exporter reads every captured mount with `docker cp` (this works
+on running containers) and refuses unmovable file names (path tricks, non-UTF-8 names, links,
+special files, duplicates), listing each by name. The old app is still running when this happens.
+It then prints that the old app and database are about to stop, with the exact `start-old-app` command for the receipt. A receipt still in `fencing` (stopped part way) is refused by `start-old-app`; start those containers by hand.
+
 The exporter reserves the archive and a synced owner-only `move.fence.json` receipt before changing
 the source. It sets all selected restart policies to `no`, verifies them, and stops and verifies
 every writer. It disconnects the database's networks, refuses remaining client sessions, then runs
@@ -166,6 +171,12 @@ starts the Rust database alone and compares every imported table with the digest
 of the import. Any difference refuses with `rollback_rust_wrote` and names up to six tables. Otherwise
 it writes `instance-retired` in the instance folder. From then on the launcher, the server and the
 one-writer checks refuse to start with `app_import_rolled_back`.
+
+`start-old-app RECEIPT --nothing-imported` starts the old app again after an export that never
+led to an import (names refused on the import screen, or an abandoned export whose receipt reached `fenced`). It needs the
+flag as the owner's confirmation that no Moss took the data. It starts the database alone, compares
+it with the receipt's `originalDigest` when the export got far enough to record one, then restores
+restart policies and networks and starts the app and worker. Activating the move marks the receipt (`dataTaken`) when it sits beside the archive, and `start-old-app` then refuses with `start_data_taken`; use `release-fence` after that Moss is retired. A move that was only checked or staged, or that was cancelled, leaves the receipt unmarked, so `start-old-app` still works. If the receipt is on another computer the mark cannot be written, so never run it after Activate.
 
 `release-fence` refuses unless the instance is retired. It starts the old database alone and compares
 row digests and vault file digests with the `originalDigest` in the receipt sidecar. A difference
