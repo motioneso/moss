@@ -168,6 +168,17 @@ class Orchestrator(unittest.TestCase):
         self.assertIn('rust-spike/backup/data/phase8-classification.json', names)
         self.assertFalse([n for n in names if '/test_' in n or n.endswith('.md')])
 
+    def test_pack_carries_manifests_so_the_checklist_has_every_module_row(self):
+        import phase8_parity_windows as o
+        import parity_core
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            zipfile.ZipFile(o.pack(Path(d) / 'p.zip')).extractall(Path(d) / 'tree')
+            packed = [r.id for r in parity_core.build_checklist(Path(d) / 'tree')]
+        here = [r.id for r in parity_core.build_checklist()]
+        self.assertEqual(len([i for i in packed if i.startswith('module:')]), 40)
+        self.assertEqual(packed, here)
+
     def test_step_commands(self):
         import phase8_parity_windows as o
         self.assertIn('--inputs', o.guest_step('setup'))

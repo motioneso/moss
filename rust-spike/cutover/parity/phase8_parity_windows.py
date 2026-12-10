@@ -29,12 +29,15 @@ PY = GUEST_RUN + r'\py\python.exe'
 
 
 def pack(out):
-    """The driver and its data in the repo layout the rows expect. Tests and notes stay behind."""
+    """The driver, its data and the module manifests in the repo layout the rows expect. Tests and notes stay behind."""
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for folder in TREE:
             for f in sorted((ROOT / folder).iterdir()):
                 if f.is_file() and not f.name.startswith('test_') and f.suffix != '.md':
                     z.write(f, f.relative_to(ROOT))
+        # The checklist builds the module rows from these manifests, as on Linux.
+        for m in sorted((ROOT / 'modules').glob('*/moss.module.json')):
+            z.write(m, m.relative_to(ROOT))
     return out
 
 
