@@ -343,6 +343,7 @@ def finish_import(run, vm):
     vm = run.vm("live.qcow2")
     run.step("boot the activated copy", False, vm.start)
     try:
+        probe(vm, "activated copy booted, nothing started", run)
         # Stand-in: the moved server refuses the carried https front (Not done), so drop it.
         so = run.step("stand-in: drop origins the moved server refuses", True, lambda: guest(vm, "origins-standin"))
         run.results["originsStandin"] = so
@@ -381,8 +382,13 @@ def stage_import_checks(run):
             run.results.pop(key, None)
     run.save()
     vm = run.vm("import.qcow2")
-    vm.start()
-    ship_tools(vm)
+    try:
+        vm.start()
+        ship_tools(vm)
+        probe(vm, "import checks, nothing started", run)
+    except BaseException:
+        vm.stop()
+        raise
     finish_import(run, vm)
 
 
@@ -564,6 +570,8 @@ def check_moved(run, vm):
     expect(not md["onlySource"], f"every source table exists on the moved copy ({len(md['onlySource'])} missing)")
     expect(not unexpected, f"every source table outside the import's own writes matches row for row ({unexpected})")
     expect(all(md["roots"].values()), f"every captured root matches file for file ({md['roots']})")
+    if md.get("otherSourceDatabases"):
+        finding(run, "otherDatabases", f"{len(md['otherSourceDatabases'])} other source database(s) not carried by the move")
     ac = guest(vm, "accounts", "auto")
     run.results["accounts"] = ac
     run.save()
@@ -581,8 +589,11 @@ def check_sessions(run, vm):
     # is neither: recorded as a finding so the rest of the run still measures.
     if se["oldCookieHttps"] == "200":
         outcome = "carried"
-    elif se["oldCookieHttps"] == "401" and se.get("oldTokenUnderOtherName") in ("401", None):
+    elif se["oldCookieHttps"] == "401" and se.get("oldTokenUnderOtherName") == "401":
         outcome = "revoked"
+    elif se.get("oldTokenUnderOtherName") is None:
+        outcome = "not measured"
+        finding(run, "sessions", "old sessions not measured: the old cookie jar held no session cookie")
     else:
         outcome = "refused by cookie name, token still valid"
         finding(run, "sessions", "old sessions neither carry over nor are revoked: the old cookie name is ignored "

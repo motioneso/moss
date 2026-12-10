@@ -17,30 +17,30 @@ the disk the stage before it left.
 
 ## Results
 
-| Check                                                                  | Run 1                                         |
-| ---------------------------------------------------------------------- | --------------------------------------------- |
-| Outbound probe, every boot (17 probes)                                 | Nothing outside reachable                     |
-| Fresh copy matches part 7's reference (249 tables, 15 roles, 9 mounts) | Pass                                          |
-| Real export through the fence                                          | Pass, 3.04 GB archive, receipt written        |
-| Import through the real screen, reconciliation, activation             | Pass                                          |
-| Every source table exists on the moved copy                            | Pass, 248 of 248                              |
-| Rows match table by table                                              | Pass, 247 equal; 1 changed by the import only |
-| Declared path rewrites change only the declared columns                | Pass                                          |
-| File roots carried (modules 100, notes 5160, vault 1812 files)         | Pass, digests equal                           |
-| Every account signs in or has an owner-run recovery (2 accounts)       | Pass, 0 stranded                              |
-| Test account signs in on the moved server; wrong password refused      | Pass                                          |
-| Old sessions carry over or are all revoked                             | Finding: neither (JS-541)                     |
-| Phone-sized browser with the old app, before and after                 | Rust page loads; old draft lost (see Notes)   |
-| One read per module                                                    | Finding: no modules mounted (JS-540)          |
-| Chat with tools through the local model fixture                        | Finding: no tool reached the model (JS-540)   |
-| Reboot: moved server back by itself, old containers stay stopped       | Pass                                          |
-| Control: one moved file changed                                        | Digest check fails, as it must                |
-| Control: one account stranded                                          | Account check fails, as it must               |
-| Rollback before writes: retire, start attempts refused, old app back   | Pass, old data equals the fence digest        |
-| Rollback before writes, after a reboot                                 | Pass, only the old side runs                  |
-| Rollback after writes: retire refuses once Rust wrote                  | Pass                                          |
-| Rollback after writes: freeze pins a backup of the Rust branch         | Pass, 3.18 GB backup                          |
-| Rollback after writes: pinned backup verifies, old app stays fenced    | Pass, same records, both sides stay stopped   |
+| Check                                                                       | Run 1                                         |
+| --------------------------------------------------------------------------- | --------------------------------------------- |
+| Outbound probe on each boot, before the old app starts                      | Nothing outside reachable, every probe        |
+| Fresh copy matches part 7's reference (249 tables, 15 roles, 9 mounts)      | Pass                                          |
+| Real export through the fence                                               | Pass, 3.04 GB archive, receipt written        |
+| Import through the real screen, reconciliation, activation                  | Pass                                          |
+| Every source table exists on the moved copy                                 | Pass, 248 of 248                              |
+| Rows match table by table                                                   | Pass, 247 equal; 1 changed by the import only |
+| Declared path rewrites change only the declared columns                     | Pass                                          |
+| File roots carried (modules 100, notes 5160, vault 1812 files)              | Pass, digests equal                           |
+| Every active account has a password the moved server can check (2 accounts) | Pass, 0 stranded                              |
+| Declared test account signs in on the moved server; wrong password refused  | Pass                                          |
+| Old sessions carry over or are all revoked                                  | Finding: neither (JS-541)                     |
+| Phone-sized browser with the old app, before and after                      | Rust page loads; old draft lost (see Notes)   |
+| One read per module                                                         | Finding: no modules mounted (JS-540)          |
+| Chat with tools through the local model fixture                             | Finding: no tool reached the model (JS-540)   |
+| Reboot: moved server back by itself, old containers stay stopped            | Pass                                          |
+| Control: one moved file changed                                             | Digest check fails, as it must                |
+| Control: one account stranded                                               | Account check fails, as it must               |
+| Rollback before writes: retire, start attempts refused, old app back        | Pass, old data equals the fence digest        |
+| Rollback before writes, after a reboot                                      | Pass, only the old side runs                  |
+| Rollback after writes: retire refuses once Rust wrote                       | Pass                                          |
+| Rollback after writes: freeze pins a backup of the Rust branch              | Pass, 3.18 GB backup                          |
+| Rollback after writes: pinned backup verifies, old app stays fenced         | Pass, same records, both sides stay stopped   |
 
 ## Run 1 timings
 
@@ -92,7 +92,7 @@ after-writes rollback costs the freeze.
 
 Each is a difference from the old app or a missing proof, with its cause.
 
-- The exporter refuses links (`backup/src/docker.rs:589`), and the two CLI folders hold 891 of
+- The exporter refuses links (`backup/src/docker.rs:626-628`), and the two CLI folders hold 891 of
   them (857 dangling). So those folders (38,416 files) are not carried: every CLI signs in again and
   reinstalls after the move.
 - File names outside ASCII were refused, the screen did not list refused names, nothing checked
@@ -108,7 +108,7 @@ Each is a difference from the old app or a missing proof, with its cause.
   from the moved server's network settings, logged and timed.
 - No modules after the move. The Docker import offers only modules named in a file nothing writes
   (`shell/connect/src/docker_import.rs:175-181`) and never writes the server's module settings, which
-  module routes need (`shell/app/src/main.rs:710-715, 806`; compare `shell/app/src/provision.rs:214-222`).
+  module routes need (`shell/app/src/main.rs:710-715, 806`; compare `shell/connect/src/provision.rs:213-222`).
   JS-540. So reads, chat with tools and one job per kind fail on real data.
 - Old sessions are neither carried nor revoked. Over https the moved server reads the session cookie
   under another name (`safety-core/src/auth.rs:69-75`), so old cookies are refused while their tokens
@@ -120,10 +120,19 @@ Each is a difference from the old app or a missing proof, with its cause.
 - The second computer adding the moved server is a native-app flow (`shell/connect/src/main.rs:1084,
 1542`); not run in a second VM.
 - Reconciliation part 4b and the old-runner ledger check are not run on real data.
-- Ben's one sign-in on the copy is not done yet. It moves to run 2.
+- Ben's one sign-in on the copy is not done yet. It moves to run 2. Until then only the declared
+  test account has signed in on the moved server.
+- On the boot that first started the moved server, the probe ran after the server started, not
+  before. The VM's network was the same no-way-out network every earlier probe proved, but the
+  order breaks the rule. The harness now probes first on every boot; run 2 proves it.
+- Prod's database server also holds one other database, named like the throwaway build databases
+  the test scripts make. The move does not carry it, and run 1 did not flag it. The harness now
+  records it as a finding.
 
 ## Notes
 
+- The copy check skips the raw database file digests, because part 7 started the database after
+  hashing them. Rows, roles and jobs still compare.
 - A chat draft typed on the old plain-http address is lost at the move, because the moved server
   redirects every plain-http request to https (`network/src/redirect.rs:61-79`). One-time effect.
 - Clients that used the https front address are not proven (JS-539).

@@ -42,7 +42,7 @@ ARCHIVE_OF = {"/data/vaults": "vault", "/data/external-notes": "notes", "/data/m
               "/data/cli-auth": "cli-auth", "/data/cli-tools": "cli-tools"}
 INACTIVE = {"modules": "module packages are qualified again before they run"}
 
-# The exporter refuses links (backup/src/docker.rs:589) and both CLI roots hold them, so the plan
+# The exporter refuses links (backup/src/docker.rs:626-628) and both CLI roots hold them, so the plan
 # rebuilds them instead of copying: every CLI signs in again and reinstalls on the new computer.
 NOT_CARRIED = {"cli-auth": "CLI sign-ins hold links the exporter refuses; sign in again after the move",
                "cli-tools": "CLI installs hold links the exporter refuses; reinstalled after the move"}
@@ -492,8 +492,7 @@ def export():
             reason = json.loads(stdout).get("error", "unknown")
         except ValueError:
             reason = "unreadable report"
-        # Exporter errors are fixed sentences; still cut anything that looks like a path or address.
-        out({"exported": False, "reason": re.sub(r"[/@:]\S+", "<cut>", reason)[:200], "seconds": seconds})
+        out({"exported": False, "reason": safe_text(reason), "seconds": seconds})
         sys.exit(1)
     (WORK / "words").write_bytes(words)
     (WORK / "words").chmod(0o600)
@@ -1020,9 +1019,17 @@ def main():
         raise SystemExit("unknown command")
 
 
+def safe_text(text):
+    """The fixed sentence at the end of an error, with anything like a path or address cut.
+    Some exporter errors start with the file name ("{name}: a link ..."), so keep only the last part."""
+    return re.sub(r"[/@:]\S+", "<cut>", str(text).rsplit(": ", 1)[-1])[:200]
+
+
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:  # noqa: BLE001
-        out({"error": str(e)[:200]})
+        private("guest-error.txt", {"type": type(e).__name__, "text": str(e)})
+        # Only this script's own refusals carry a sentence; any other error may echo a value.
+        out({"error": safe_text(e) if isinstance(e, RuntimeError) else type(e).__name__})
         sys.exit(1)

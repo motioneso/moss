@@ -521,8 +521,6 @@ fn rust_plant(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `ledger DEST PG`: starts the Rust database alone and prints both migration ledgers as JSON,
-/// so the old TypeScript runner can be tried against the real rows Rust left behind.
 /// `query DEST POSTGRES < SQL`: print the one text value a read-only statement returns from the
 /// moved database. A stopped cluster is started for the read and stopped again. Failures name only
 /// the SQLSTATE, never a value.
@@ -561,6 +559,8 @@ fn query(destination: &Path, pg: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `ledger DEST PG`: starts the Rust database alone and prints both migration ledgers as JSON,
+/// so the old TypeScript runner can be tried against the real rows Rust left behind.
 fn ledger(destination: &Path, pg: &Path) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
     let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
