@@ -87,9 +87,23 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
     })
 }
 
+/// File names an agent program can have. Windows cannot start a bare name, so its installs are
+/// `.exe` or `.cmd` (an npm shim).
+fn program_names(name: &str, windows: bool) -> Vec<String> {
+    let mut names = vec![name.to_string()];
+    if windows {
+        names.extend([format!("{name}.exe"), format!("{name}.cmd")]);
+    }
+    names
+}
+
 /// Where an agent program is found. The instance's own folder comes first, then the usual
 /// places a person installs a command-line agent.
 pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<PathBuf> {
+    find_program_on(runner, name, home, cfg!(windows))
+}
+
+fn find_program_on(runner: &Path, name: &str, home: Option<&Path>, windows: bool) -> Option<PathBuf> {
     let mut places = vec![runner.join("programs")];
     places.extend(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
     if let Some(home) = home {
@@ -98,10 +112,14 @@ pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<Pa
             home.join(".npm-global/bin"),
             home.join(".opencode/bin"),
         ]);
+        if windows {
+            places.push(home.join("AppData/Roaming/npm"));
+        }
     }
+    let names = program_names(name, windows);
     places
         .into_iter()
-        .map(|p| p.join(name))
+        .flat_map(|p| names.iter().map(move |n| p.join(n)))
         .find(|p| p.is_file())
 }
 
@@ -353,6 +371,27 @@ mod tests {
             Some(dir.join("programs/zzz-agent"))
         );
         assert_eq!(find_program(&dir, "no-such-agent-here", None), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn windows_finds_exe_and_cmd_installs_and_linux_does_not() {
+        let dir = scratch();
+        let home = dir.join("home");
+        std::fs::create_dir_all(dir.join("programs")).unwrap();
+        std::fs::create_dir_all(home.join("AppData/Roaming/npm")).unwrap();
+        std::fs::write(dir.join("programs/zzz-agent.cmd"), b"x").unwrap();
+        std::fs::write(home.join("AppData/Roaming/npm/zzz-npm.cmd"), b"x").unwrap();
+        assert_eq!(
+            find_program_on(&dir, "zzz-agent", None, true),
+            Some(dir.join("programs/zzz-agent.cmd"))
+        );
+        assert_eq!(
+            find_program_on(&dir, "zzz-npm", Some(&home), true),
+            Some(home.join("AppData/Roaming/npm/zzz-npm.cmd"))
+        );
+        assert_eq!(find_program_on(&dir, "zzz-agent", None, false), None);
+        assert_eq!(find_program_on(&dir, "zzz-npm", Some(&home), false), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

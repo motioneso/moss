@@ -61,7 +61,8 @@ def fixture(path, body):
         config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
         cfg = {'url': config['provider']['moss']['options']['baseURL'].removesuffix('/v1'), 'key': os.environ['MOSS_AI_KEY']}
     else:
-        cfg = json.load(open(os.path.join(os.environ['HOME'], 'standin.json')))
+        home = os.environ.get('HOME') or os.environ['USERPROFILE']
+        cfg = json.load(open(os.path.join(home, 'standin.json')))
     req = urllib.request.Request(cfg['url'].rstrip('/') + path, json.dumps(body).encode(),
                                  {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.get('key', '')})
     with urllib.request.urlopen(req, timeout=60) as r:
