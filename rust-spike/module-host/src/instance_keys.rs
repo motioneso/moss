@@ -50,8 +50,11 @@ fn instance_access() -> AccessContext {
     AccessContext::new(uuid::Uuid::nil(), "instance-credential")
 }
 
+/// A declared key group with its (name, value) pairs.
+type DeclaredKeys = (String, Vec<(String, String)>);
+
 impl Installer {
-    fn declared_keys(&self, id: &str) -> Result<Vec<(String, Vec<(String, String)>)>> {
+    fn declared_keys(&self, id: &str) -> Result<Vec<DeclaredKeys>> {
         let state = self.catalog.load()?;
         let module = state.installed.get(id).context("Module is not installed")?;
         Ok(module

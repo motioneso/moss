@@ -5,6 +5,8 @@
 #![allow(dead_code)]
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+
+type OnRequest = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -38,7 +40,7 @@ pub struct FakeSpeechServer {
     pub received: Arc<Mutex<Vec<Received>>>,
     pub mode: Arc<Mutex<Mode>>,
     /// Runs once the request has arrived and before the answer goes out.
-    pub on_request: Arc<Mutex<Option<Box<dyn Fn() + Send>>>>,
+    pub on_request: OnRequest,
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -95,7 +97,7 @@ impl FakeSpeechServer {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let received = Arc::new(Mutex::new(Vec::new()));
         let mode = Arc::new(Mutex::new(Mode::Normal));
-        let on_request: Arc<Mutex<Option<Box<dyn Fn() + Send>>>> = Arc::new(Mutex::new(None));
+        let on_request: OnRequest = Arc::new(Mutex::new(None));
         let (r, m, hook) = (received.clone(), mode.clone(), on_request.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
