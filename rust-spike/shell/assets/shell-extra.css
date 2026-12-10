@@ -110,3 +110,57 @@ moss-goals-today {
     flex-direction: column;
   }
 }
+
+/* Today with no quick-actions rail: one column. */
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) > .cmd-main {
+  grid-row: auto;
+}
+
+.today-hero__title {
+  word-spacing: 0.12em;
+}
+
+.today-hero--pending {
+  min-height: 340px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* P1 AI settings: shared primitives carry the visual treatment. */
+.ai-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-7);
+}
+.ai-settings-form {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+.ai-settings-grid > * {
+  min-width: 0;
+}
+.ai-settings input,
+.ai-settings select {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .ai-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ai-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
