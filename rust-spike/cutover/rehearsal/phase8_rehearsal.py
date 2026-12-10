@@ -29,6 +29,29 @@ from lvm import LibvirtVm  # noqa: E402
 from vm import expect, say  # noqa: E402
 
 PART7 = Path("/mnt/unity-nvme2/work/moss/js-7/js476")
+# Tables the import itself may change, fixed from the code before any result was read:
+# offline migrations record themselves, reconciliation holds or completes pending jobs and pauses
+# rotated connectors, and the shared-computer notice adds rows. Path remapping adds the tables the
+# import report names. Every other source table must match row for row.
+# "same" keeps the row count; "grow" may only add rows.
+IMPORT_WRITES = {
+    "app.schema_migrations": ("grow", "backup/src/import/database.rs:349 offline migrations"),
+    "app.module_schema_migrations": ("grow", "backup/src/import/database.rs:349 offline migrations"),
+    "pgboss.job": ("same", "backup/src/reconcile.rs:465-468 pending jobs held or completed"),
+    "app.connector_accounts": ("same", "backup/src/reconcile.rs:471 rotated connectors paused"),
+    "app.notifications": ("grow", "backup/src/import/database.rs:362 shared-computer notice"),
+}
+
+
+def unexpected_changes(md):
+    """Source tables that changed outside the import's own declared writes, or broke their count rule."""
+    bad = []
+    for t in md["differ"]:
+        rule = IMPORT_WRITES.get(t, (None,))[0]
+        src, moved = md["differCounts"][t]
+        if rule is None or (rule == "same" and moved != src) or (rule == "grow" and moved < src):
+            bad.append(t)
+    return bad
 GUEST = "/var/tmp/p8"
 MOUNT_ROOTS = {"/data/vaults": "vault", "/data/modules": "modules", "/data/cli-auth": "cli-auth",
                "/data/cli-tools": "cli-tools", "/data/external-notes": "notes"}
@@ -146,6 +169,10 @@ def stage_source(run, out):
         st = run.step("old app start", False, lambda: guest(vm, "start", str(run.app_port)))
         expect(st["started"], "the old app answers on its published port")
         probe(vm, "old app running", run)
+        pl = run.step("test account on the old app", False, lambda: guest(vm, "plant", str(run.app_port)))
+        run.results["plant"] = pl
+        expect(pl["signUp"] == "200" and pl["approved"] == 1 and pl["signIn"] == "200" and pl["me"] == "200",
+               "the declared test account signs up, is approved and signs in on the old app")
 
         ex = run.step("export", True, lambda: guest(vm, "export"))
         expect(ex["exported"] and ex["words"] == 24, "the exporter wrote the archive and 24 recovery words")
@@ -157,6 +184,96 @@ def stage_source(run, out):
         run.save()
     finally:
         vm.stop()
+
+
+def tunnel(vm, local, remote):
+    """A loopback forward through the VM's ssh, added without a restart."""
+    p = subprocess.Popen(["ssh", *vm.ssh_args(), "-N", "-o", "ExitOnForwardFailure=yes",
+                          "-L", f"127.0.0.1:{local}:127.0.0.1:{remote}", "tester@127.0.0.1"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    expect(p.poll() is None, f"the forward to guest port {remote} is up")
+    return p
+
+
+def browser_import(run, vm, scratch):
+    """The real import screen in a real browser. The recovery words go from the guest to the
+    browser through this process's memory and are never printed."""
+    words = vm.run("cat", f"{GUEST}/work/words").stdout.decode().strip()
+    tools = scratch / "browser"
+    tools.mkdir(exist_ok=True)
+    shutil.copy(HERE / "phase8-rehearsal-import.mjs", tools / "import.mjs")
+    if not (tools / "node_modules").exists():
+        (tools / "node_modules").symlink_to(Path.home() / "Jarv1s/node_modules")
+    fwd = tunnel(vm, run.import_port, run.import_port)
+    try:
+        r = subprocess.run(["node", str(tools / "import.mjs")], capture_output=True, timeout=4 * 3600,
+                           input=json.dumps({"origin": f"http://127.0.0.1:{run.import_port}", "words": words}).encode())
+    finally:
+        fwd.terminate()
+    line = r.stdout.decode().strip().splitlines()[-1] if r.stdout.strip() else "{}"
+    return json.loads(line)
+
+
+def stage_import(run, out):
+    expect(run.results.get("source") is not None, "the source stage finished on this run's copy")
+    disk = run.folder / "import.qcow2"
+    disk.unlink(missing_ok=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", "copy.qcow2", "-F", "qcow2", str(disk)], check=True)
+    subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(disk)], check=True)
+    vm = run.vm("import.qcow2")
+    run.step("boot after export", False, vm.start)
+    try:
+        ship_tools(vm)
+        probe(vm, "after export, before import", run)
+        ship_binaries(vm, out)
+        if not (out / "install.tgz").exists():
+            subprocess.run(["tar", "-czf", str(out / "install.tgz"), "-C", str(run.scratch / "staged"), "."], check=True)
+        vm.put(out / "install.tgz", f"{GUEST}/install.tgz")
+        expect(guest(vm, "prepare")["prepared"], "the staged install is unpacked with a key store")
+        expect(guest(vm, "screen-start", str(run.import_port))["screen"], "the import screen answers")
+        try:
+            b = run.step("import through the screen", True, lambda: browser_import(run, vm, run.scratch))
+        finally:
+            guest(vm, "screen-stop")
+        run.results["screen"] = b
+        run.save()
+        expect(b.get("ok"), f"the import screen moved and activated the copy (stopped at {b.get('failedAt')}, {b.get('code')})")
+        for name, seconds in b["steps"].items():
+            run.results["steps"].append({"name": f"screen: {name}", "seconds": seconds, "downtime": True, "within": "import through the screen"})
+        check_moved(run, vm)
+        rs = run.step("moved server start", True, lambda: guest(vm, "rust-start", str(run.app_port)))
+        expect(rs["https"] in ("2xx", "3xx"), "the moved server answers https on the old port")
+        probe(vm, "moved server running", run)
+        check_sessions(run, vm)
+    finally:
+        vm.stop()
+
+
+def check_moved(run, vm):
+    """Taken after activation and before the moved server's first start, so only the import has written."""
+    md = run.step("moved digests", False, lambda: guest(vm, "moved-digest", "auto"))
+    unexpected = unexpected_changes(md)
+    run.results["moved"] = {**md, "unexpected": unexpected}
+    run.save()
+    expect(not md["onlySource"], f"every source table exists on the moved copy ({len(md['onlySource'])} missing)")
+    expect(not unexpected, f"every source table outside the import's own writes matches row for row ({unexpected})")
+    expect(all(md["roots"].values()), f"every captured root matches file for file ({md['roots']})")
+    ac = guest(vm, "accounts", "auto")
+    run.results["accounts"] = ac
+    run.save()
+    expect(ac["pass"], f"no account is stranded ({ac['stranded']} of {ac['accounts']})")
+
+
+def check_sessions(run, vm):
+    se = guest(vm, "sessions", str(run.app_port))
+    run.results["sessions"] = se
+    run.save()
+    expect(se["signIn"] == "200" and se["me"] == "200", "the test account signs in on the moved server")
+    expect(se["wrongPassword"] in ("401", "403"), "a wrong password is refused")
+    # Sessions carry over when the old app's cookie works on the moved server. Anything else is a
+    # finding to explain, never a pass by default.
+    expect(se["oldCookieHttps"] == "200", f"the old app's session cookie carries over ({se['oldCookieHttps']})")
 
 
 def main():
@@ -171,6 +288,8 @@ def main():
     out = Path(o.scratch) / "out"
     if o.stage == "source":
         stage_source(run, out)
+    elif o.stage == "import":
+        stage_import(run, out)
     say(f"phase8_rehearsal stage {o.stage}: PASS")
 
 

@@ -12,6 +12,11 @@ Values, file names and settings stay in /var/tmp/p8/private (mode 700). Commands
   plant PORT         sign up and sign in a declared test account on the old app, keep its cookie
   accounts DEST      classify every moved account: password usable by Rust, held, or stranded
   sessions PORT      the old app's cookie and the test password against the moved server
+  prepare            unpack the staged install, a throwaway key store and lingering user services
+  screen-start PORT  run the import screen (import-dev) on loopback, the archive as the picked file
+  screen-stop        stop the import screen
+  rust-start PORT    start the moved instance the way the app opens it, wait for https on PORT
+DEST "auto" means the one imported instance under the screen's data folder.
 """
 import json
 import os
@@ -29,6 +34,9 @@ BIN = ROOT / "bin"
 INSTALL = ROOT / "install"
 WORK = ROOT / "work"
 PRIVATE = ROOT / "private"
+APPDATA = ROOT / "appdata"
+UID = os.getuid()
+USER_ENV = {**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{UID}", "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{UID}/bus"}
 PROJECT = "p8"
 ARCHIVE_OF = {"/data/vaults": "vault", "/data/external-notes": "notes", "/data/modules": "modules",
               "/data/cli-auth": "cli-auth", "/data/cli-tools": "cli-tools"}
@@ -297,6 +305,7 @@ def moved_digest(dest):
     private("moved-digest.json", {"tables": moved, "roots": files})
     # Schema object names only: which tables differ, never their values.
     out({"tables": len(old), "matched": len(common) - len(differ), "differ": differ, "countDiffer": count_differ,
+         "differCounts": {t: [int(old[t].split(":")[0]), int(moved[t].split(":")[0])] for t in differ},
          "onlySource": sorted(set(old) - set(moved)), "onlyMoved": len(set(moved) - set(old)),
          "otherSourceDatabases": sorted(d for d in src["databases"] if d != "jarv1s"),
          "roots": roots, "rootFiles": {k: [src["roots"][k]["files"], files[k]["files"]] for k in src["roots"]},
@@ -388,6 +397,73 @@ def sessions(port):
     out({"oldCookieHttps": old, "oldCookiePlainHttp": plain, "signIn": inn, "me": me, "wrongPassword": wrong})
 
 
+def dest_of(arg):
+    if arg != "auto":
+        return Path(arg)
+    found = sorted((APPDATA / "servers").glob("imported-*"))
+    if len(found) != 1:
+        raise RuntimeError(f"expected one imported instance, found {len(found)}")
+    return found[0]
+
+
+def prepare():
+    """The staged install, as the package lays it out, and a key store that outlives one command."""
+    sh("rm", "-rf", INSTALL)
+    INSTALL.mkdir(parents=True)
+    sh("tar", "-xzf", ROOT / "install.tgz", "-C", INSTALL)
+    sh("sudo", "loginctl", "enable-linger", os.environ.get("USER", "tester"))
+    home = Path.home()
+    unit = home / ".config/systemd/user/p8-keyring.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Service]\nExecStart=/bin/sh -c 'echo p8-throwaway-keyring | exec gnome-keyring-daemon --foreground --unlock --components=secrets'\n"
+                    "Restart=always\n[Install]\nWantedBy=default.target\n")
+    sh("systemctl", "--user", "daemon-reload", env=USER_ENV)
+    sh("systemctl", "--user", "stop", "p8-keyring.service", check=False, env=USER_ENV)
+    # A locked daemon started by D-Bus would answer first; replace it with the unlocked one.
+    sh("pkill", "-x", "gnome-keyring-d", check=False)
+    time.sleep(1)
+    sh("rm", "-rf", home / ".local/share/keyrings", APPDATA)
+    (home / ".local/share/keyrings").mkdir(parents=True)
+    (home / ".local/share/keyrings/default").write_text("login")
+    sh("systemctl", "--user", "enable", "--now", "p8-keyring.service", env=USER_ENV)
+    time.sleep(3)
+    out({"prepared": (INSTALL / "moss-launcher").exists() and (INSTALL / "moss-server").exists()})
+
+
+def screen_start(port):
+    APPDATA.mkdir(exist_ok=True)
+    log = (PRIVATE / "import-dev.log").open("ab")
+    p = subprocess.Popen([BIN / "import-dev", APPDATA, INSTALL, str(port), PRIVATE / "import-trace.jsonl", WORK / "move.mossbak"],
+                         stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=USER_ENV, start_new_session=True)
+    (PRIVATE / "import-dev.pid").write_text(str(p.pid))
+    code = "000"
+    for _ in range(60):
+        code = curl(f"http://127.0.0.1:{port}/")
+        if code.startswith("2"):
+            break
+        time.sleep(1)
+    out({"screen": code.startswith("2")})
+
+
+def screen_stop():
+    pid = int((PRIVATE / "import-dev.pid").read_text())
+    sh("kill", str(pid), check=False)
+    out({"stopped": True})
+
+
+def rust_start(port):
+    t0 = time.time()
+    dest = dest_of("auto")
+    r = sh(INSTALL / "moss-launcher", "service-start", dest, check=False, env=USER_ENV)
+    code = "000"
+    for _ in range(300):
+        code = curl(f"https://127.0.0.1:{port}/")
+        if code[0] in "23":
+            break
+        time.sleep(1)
+    out({"serviceStart": r.returncode, "https": code[:1] + "xx", "seconds": round(time.time() - t0, 1)})
+
+
 def main():
     PRIVATE.mkdir(mode=0o700, exist_ok=True)
     cmd, *rest = sys.argv[1:]
@@ -400,13 +476,21 @@ def main():
     elif cmd == "export":
         export()
     elif cmd == "moved-digest":
-        moved_digest(rest[0])
+        moved_digest(dest_of(rest[0]))
     elif cmd == "plant":
         plant(int(rest[0]))
     elif cmd == "accounts":
-        accounts(rest[0], control=rest[1:] == ["control"])
+        accounts(dest_of(rest[0]), control=rest[1:] == ["control"])
     elif cmd == "sessions":
         sessions(int(rest[0]))
+    elif cmd == "prepare":
+        prepare()
+    elif cmd == "screen-start":
+        screen_start(int(rest[0]))
+    elif cmd == "screen-stop":
+        screen_stop()
+    elif cmd == "rust-start":
+        rust_start(int(rest[0]))
     elif cmd == "query":
         query(rest[0], rest[1], rest[2])
         out({"query": True})
