@@ -318,7 +318,17 @@ pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value,
     }
     match receipt["stage"].as_str() {
         Some("fenced") => (),
-        Some("releasing") => receipt["stage"] = json!("fenced"),
+        // Only a half-finished `start-old-app` can resume here. A `releasing` receipt from
+        // `release` belongs to the Rust-retired path and must finish through `release-fence`.
+        Some("releasing") if receipt["restartedBy"] == "start-old-app" => {
+            receipt["stage"] = json!("fenced")
+        }
+        Some("releasing") => {
+            return Err(refuse(
+                "start_use_release",
+                "This receipt is part way through release-fence. Finish it with release-fence.",
+            ))
+        }
         Some("released") => {
             return Err(refuse(
                 "start_already_released",
@@ -336,6 +346,7 @@ pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value,
     // Same live checks as `release`: full identities, everything stopped, nothing else writing.
     docker::check_fence(&receipt)?;
     receipt["stage"] = json!("releasing");
+    receipt["restartedBy"] = json!("start-old-app");
     restart_sources(receipt_path, receipt)
 }
 

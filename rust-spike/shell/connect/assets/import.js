@@ -87,6 +87,10 @@ function folderRows(s, inputs) {
 
 // Names the move cannot place, one line each with the reason, and the way to start the old app
 // again. The export stops the old app, so a refusal must say how to bring it back.
+function shellQuote(text) {
+  return /^[A-Za-z0-9._/-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
 function refusedFiles(facts, s) {
   if (!facts || facts.canStage !== false || s.error) return [];
   const bad = facts.unportableFilenames || [];
@@ -112,7 +116,8 @@ function refusedFiles(facts, s) {
     ...lines.map((line) => muted(line)),
     muted(
       "The export stopped your old Moss. If you have not moved this data into Moss, start it again on the Docker computer with: " +
-        `moss-docker-export start-old-app ${base}.fence.json --nothing-imported`
+        `moss-docker-export start-old-app ${shellQuote(base + ".fence.json")} --nothing-imported` +
+        ". The receipt file is in the folder you exported to. Never use this after Activate."
     )
   ];
 }
