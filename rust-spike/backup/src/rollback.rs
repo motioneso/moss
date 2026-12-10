@@ -297,15 +297,57 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
             "The receipt has no record of the old data.",
         ));
     }
+    restart_sources(receipt_path, receipt)
+}
+
+/// Starts the old app again after an export that never led to an import (the names were refused,
+/// the owner changed their mind, or the export stopped part way). `nothing_imported` is the
+/// owner's confirmation that no Rust instance took this data. Once Rust has taken it, only
+/// `release` or the reconcile path is safe. The old database is compared with the export digest
+/// when the export got far enough to record one.
+pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value, String> {
+    if !nothing_imported {
+        return Err(refuse(
+            "start_needs_confirmation",
+            "Add --nothing-imported to confirm no Moss on this or another computer has taken this data.",
+        ));
+    }
+    let mut receipt = read_json(receipt_path)?;
+    if receipt["kind"] != "moss-docker-fence" || receipt["version"] != 1 {
+        return Err("Not a supported Docker fence receipt".into());
+    }
+    match receipt["stage"].as_str() {
+        Some("fencing" | "fenced" | "releasing") => (),
+        Some("released") => {
+            return Err(refuse(
+                "start_already_released",
+                "The old app was already started again from this receipt.",
+            ))
+        }
+        _ => return Err("Not a supported Docker fence receipt".into()),
+    }
+    receipt["stage"] = json!("releasing");
+    restart_sources(receipt_path, receipt)
+}
+
+fn restart_sources(receipt_path: &Path, mut receipt: Value) -> Result<Value, String> {
     docker::receipt_write(receipt_path, &receipt, false)?;
     let ids = container_ids(&receipt);
+    let original = receipt["originalDigest"].clone();
+    let checked = original.is_object();
+    // The database is always the last container in the receipt inventory.
     let db_id = original["databaseContainer"]
         .as_str()
+        .or_else(|| ids.last().map(String::as_str))
         .ok_or("receipt database")?
         .to_owned();
     // 3. Database alone with restart=no and no network, then compare before anything else changes.
     Docker.output(&["start", &db_id], "start the old database")?;
-    let verdict = verify_original(&original, &db_id);
+    let verdict = if checked {
+        verify_original(&original, &db_id)
+    } else {
+        Ok(())
+    };
     if let Err(e) = verdict {
         let _ = Docker.output(&["stop", "--time", "30", &db_id], "stop the old database");
         return Err(refuse("release_data_changed", &e));
@@ -360,7 +402,7 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
     docker::receipt_write(receipt_path, &receipt, false)?;
     Ok(
         json!({"released":true,"containers":ids.len(),"networks":reconnected.len(),
-        "dataMatches":true}),
+        "dataMatches":checked}),
     )
 }
 

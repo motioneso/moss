@@ -128,6 +128,17 @@ fn run() -> Result<Value, String> {
             moss_backup::reconcile::accept(receipt, instance, install, digest.ok_or(usage)?)
         };
     }
+    // `start-old-app RECEIPT --nothing-imported` starts the old app again after an export that
+    // was refused or abandoned before any import.
+    if args.first().map(String::as_str) == Some("start-old-app") {
+        if args.len() != 3 || args[2] != "--nothing-imported" {
+            return Err(
+                "usage: moss-docker-export start-old-app receipt.fence.json --nothing-imported"
+                    .into(),
+            );
+        }
+        return moss_backup::rollback::start_again(Path::new(&args[1]), true);
+    }
     if args.first().map(String::as_str) == Some("release-fence") {
         if args.len() != 4 || args[2] != "--instance" {
             return Err("usage: moss-docker-export release-fence receipt.json --instance F".into());
