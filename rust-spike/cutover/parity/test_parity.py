@@ -1153,19 +1153,23 @@ class F5RowTests(unittest.TestCase):
     def test_digest_fails_when_the_watermark_is_older_than_the_notice(self):
         self.assertEqual(self.si.judge_digest({'lastDigestSentAt': '2026-12-09T00:00:00.000Z'}, '2026-12-10T10:00:00.000Z')[0], core.FAIL)
 
+    def own_rows(self):
+        """Every row this class covers, read from the modules that define them, so import order never matters."""
+        return {**self.f5.ROWS, self.pro.ROW: self.pro.job_proactive_scan, **self.si.STANDIN_ROWS}
+
     def test_new_rows_are_registered_and_on_the_checklist(self):
         ids = {r.id for r in core.build_checklist()}
         for rid in ('job:host:chat.archive-day', 'job:host:chat.notify-reminder', 'job:host:connectors.email-refresh-dispatch',
                     'job:host:notifications.digest.compose', 'job:host:proactive-scan-source'):
             self.assertIn(rid, ids)
-            self.assertIn(rid, core.JOB_ROWS)
+            self.assertIn(rid, self.own_rows())
 
     def test_digest_is_a_mail_row_so_the_mail_controls_must_fail_it(self):
         self.assertIn('job:host:notifications.digest.compose', self.si.MAIL_ROWS)
 
     def test_every_new_control_names_a_registered_row(self):
         for control, row in self.f5.CONTROL_ROWS.items():
-            self.assertIn(row, core.JOB_ROWS, control)
+            self.assertIn(row, self.own_rows(), control)
 
     def test_the_proactive_queue_row_is_incomplete_without_the_mail_stand_in(self):
         self.assertEqual(self.pro.job_proactive_scan(None, {'mail': None})[0], core.INCOMPLETE)
