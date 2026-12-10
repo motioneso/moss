@@ -301,7 +301,7 @@ pub fn release(receipt_path: &Path, instance: &Path) -> Result<Value, String> {
 }
 
 /// Starts the old app again after an export that never led to an import (the names were refused,
-/// the owner changed their mind, or the export stopped part way). `nothing_imported` is the
+/// or the owner changed their mind). `nothing_imported` is the
 /// owner's confirmation that no Rust instance took this data. Once Rust has taken it, only
 /// `release` or the reconcile path is safe. The old database is compared with the export digest
 /// when the export got far enough to record one.
@@ -317,15 +317,24 @@ pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value,
         return Err("Not a supported Docker fence receipt".into());
     }
     match receipt["stage"].as_str() {
-        Some("fencing" | "fenced" | "releasing") => (),
+        Some("fenced") => (),
+        Some("releasing") => receipt["stage"] = json!("fenced"),
         Some("released") => {
             return Err(refuse(
                 "start_already_released",
                 "The old app was already started again from this receipt.",
             ))
         }
+        Some("fencing") => {
+            return Err(refuse(
+                "start_partly_fenced",
+                "The export stopped before the old app was fully stopped. Check each container with docker ps, then start the stopped ones with docker start.",
+            ))
+        }
         _ => return Err("Not a supported Docker fence receipt".into()),
     }
+    // Same live checks as `release`: full identities, everything stopped, nothing else writing.
+    docker::check_fence(&receipt)?;
     receipt["stage"] = json!("releasing");
     restart_sources(receipt_path, receipt)
 }

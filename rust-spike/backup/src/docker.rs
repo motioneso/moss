@@ -65,9 +65,7 @@ impl Docker {
             .map_err(|_| format!("Could not wait for Docker to {operation}"))?;
         let value = result?;
         if !status.success() {
-            return Err(format!(
-                "Docker could not {operation}."
-            ));
+            return Err(format!("Docker could not {operation}."));
         }
         Ok(value)
     }
@@ -382,11 +380,18 @@ pub fn export(
             "{} file name(s) cannot move. The old app was not stopped. {}{}",
             problems.len(),
             shown.join("; "),
-            if more > 0 { format!("; and {more} more") } else { String::new() }
+            if more > 0 {
+                format!("; and {more} more")
+            } else {
+                String::new()
+            }
         ));
     }
-    eprintln!("Stopping the old Moss app and its database now. If the move does not go ahead, start it again with: moss-docker-export start-old-app <receipt>.fence.json --nothing-imported");
     let receipt_path = output.with_extension("fence.json");
+    eprintln!(
+        "Stopping the old Moss app and its database now. To start them again if the move does not go ahead, run: moss-docker-export start-old-app {} --nothing-imported",
+        receipt_path.display()
+    );
     let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),"networkAliases":i["NetworkSettings"]["Networks"].as_object().map(|o|o.iter().map(|(k,v)|(k.clone(),v["Aliases"].clone())).collect::<serde_json::Map<_,_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory),"address":crate::takeover::record(&inventory[..inventory.len() - 1])});
     // Reserve both files before changing the source. No plaintext dump or copied vault on disk.
     let file = crate::create_private_file(output)
@@ -603,9 +608,9 @@ fn entry_name(
 ) -> Result<Option<String>, String> {
     let path = entry.path().map_err(|_| "A source path is not portable")?;
     let shown = path.to_string_lossy().into_owned();
-    let name = path
-        .to_str()
-        .ok_or_else(|| format!("{shown}: the name is not valid UTF-8; preserve it separately before moving"))?;
+    let name = path.to_str().ok_or_else(|| {
+        format!("{shown}: the name is not valid UTF-8; preserve it separately before moving")
+    })?;
     let (_, relative) = name.split_once('/').unwrap_or((name, ""));
     let name = if relative.is_empty() {
         prefix.to_owned()
@@ -630,7 +635,8 @@ fn entry_name(
 }
 
 /// Reads one mount without changing it (`docker cp` works on a running container) and returns
-/// every name the move would refuse. Runs before anything is stopped.
+/// every name the move would refuse, including names that would collide once case and accent
+/// spelling are ignored. Runs before anything is stopped.
 fn mount_name_problems(container: &str, target: &str, prefix: &str) -> Result<Vec<String>, String> {
     Docker.stream(
         &["cp", &format!("{container}:{target}"), "-"],
@@ -650,9 +656,32 @@ fn mount_name_problems(container: &str, target: &str, prefix: &str) -> Result<Ve
             }
             io::copy(tar.into_inner(), &mut io::sink())
                 .map_err(|_| "Cannot finish reading the source mount")?;
+            problems.extend(name_set_problems(&names));
             Ok(problems)
         },
     )
+}
+
+/// Collisions and names no file system holds, for a whole set of archive names.
+fn name_set_problems(names: &BTreeSet<String>) -> Vec<String> {
+    let mapped = names.iter().map(|n| (n.clone(), n.clone())).collect();
+    let (collisions, unholdable) = crate::import::check_names(&mapped);
+    let mut problems = Vec::new();
+    for c in collisions {
+        problems.push(format!(
+            "{} and {}: the names are the same once capital letters and accent spelling are ignored",
+            c["first"].as_str().unwrap_or(""),
+            c["second"].as_str().unwrap_or("")
+        ));
+    }
+    for u in unholdable {
+        problems.push(format!(
+            "{}: {}",
+            u["name"].as_str().unwrap_or(""),
+            u["reason"].as_str().unwrap_or("")
+        ));
+    }
+    problems
 }
 
 fn capture_mount<W: Write>(
@@ -733,9 +762,33 @@ mod tests {
             results.push(entry_name(&entry.unwrap(), "source-vault", &mut names));
         }
         assert_eq!(results[0], Ok(None));
-        assert_eq!(results[1], Ok(Some("source-vault/café 🙂 #1.md".to_owned())));
-        assert!(results[2].clone().unwrap_err().starts_with("source-vault/a:b.md:"));
-        assert!(results[3].clone().unwrap_err().starts_with("source-vault/link:"));
+        assert_eq!(
+            results[1],
+            Ok(Some("source-vault/café 🙂 #1.md".to_owned()))
+        );
+        assert!(results[2]
+            .clone()
+            .unwrap_err()
+            .starts_with("source-vault/a:b.md:"));
+        assert!(results[3]
+            .clone()
+            .unwrap_err()
+            .starts_with("source-vault/link:"));
         assert!(results[4].clone().unwrap_err().contains("twice"));
+    }
+
+    #[test]
+    fn collisions_and_overlong_names_are_refused_before_the_stop() {
+        let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+        for pair in [
+            ["v/Note.md", "v/note.md"],
+            ["v/caf\u{e9}.md", "v/cafe\u{301}.md"],
+            ["v/A/x.md", "v/a/y.md"],
+        ] {
+            assert!(!name_set_problems(&set(&pair)).is_empty(), "{pair:?}");
+        }
+        assert!(name_set_problems(&set(&["v/café.md", "v/café 2.md", "v/日本.md"])).is_empty());
+        let long = format!("v/{}", "é".repeat(200));
+        assert_eq!(name_set_problems(&set(&[long.as_str()])).len(), 1);
     }
 }

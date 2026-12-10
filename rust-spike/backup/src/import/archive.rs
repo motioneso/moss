@@ -110,8 +110,6 @@ fn component_problem(name: &str) -> Option<&'static str> {
         {
             return Some("Windows reserves this name");
         }
-    } else if name.chars().any(char::is_control) {
-        return Some("the name has a control character");
     }
     None
 }
@@ -120,7 +118,7 @@ fn component_problem(name: &str) -> Option<&'static str> {
 /// composed form (so NFC and NFD spellings match) and case folded (so `A` and `a`, or `É` and
 /// `é`, match). Applied on every target because a later move to a Mac or Windows
 /// computer must not silently merge two notes.
-pub(super) fn collision_key(name: &str) -> String {
+pub(crate) fn collision_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     name.nfc()
         .flat_map(char::to_lowercase)
@@ -133,7 +131,7 @@ pub(super) fn collision_key(name: &str) -> String {
 
 /// Folder components participate too: `A/one` and `a/two` must not silently merge.
 /// Returns the collisions and, for each name the target cannot hold, why.
-fn names(mapped: &BTreeMap<String, String>) -> (Vec<Value>, Vec<Value>) {
+pub(crate) fn names(mapped: &BTreeMap<String, String>) -> (Vec<Value>, Vec<Value>) {
     let mut folded = BTreeMap::new();
     let mut collisions = Vec::new();
     let mut incompatible = Vec::new();

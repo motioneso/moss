@@ -94,20 +94,24 @@ function refusedFiles(facts, s) {
     .split(/[\\/]/)
     .pop()
     .replace(/\.[^.]*$/, "");
-  const lines = bad.map((entry) =>
-    typeof entry === "string" ? entry : `${entry.name}: ${entry.reason}`
-  );
+  const lines = [
+    ...bad.map((entry) => (typeof entry === "string" ? entry : `${entry.name}: ${entry.reason}`)),
+    ...(facts.filenameCollisions || []).map(
+      (entry) =>
+        `${entry.first} and ${entry.second}: the same name once capital letters and accent spelling are ignored`
+    )
+  ];
   return [
     el(
       "p",
       { class: "connect-error", role: "alert" },
-      bad.length
-        ? "These files cannot move:"
-        : "Some files share a name on this computer. Rename them on the Docker computer before moving."
+      lines.length
+        ? "These files cannot move as they are:"
+        : "Some file names cannot move. Rename them on the Docker computer, then export again."
     ),
     ...lines.map((line) => muted(line)),
     muted(
-      "The export stopped your old Moss. To start it again, on the Docker computer run: " +
+      "The export stopped your old Moss. If you have not moved this data into Moss, start it again on the Docker computer with: " +
         `moss-docker-export start-old-app ${base}.fence.json --nothing-imported`
     )
   ];

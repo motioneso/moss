@@ -107,7 +107,11 @@ fn run() -> Result<Value, String> {
         let usage = format!(
             "usage: moss-docker-export {} RECEIPT --instance F --install I{}",
             args[0],
-            if args[0] == "reconcile-accept" { " --digest D" } else { "" }
+            if args[0] == "reconcile-accept" {
+                " --digest D"
+            } else {
+                ""
+            }
         );
         let (mut instance, mut install, mut digest) = (None, None, None);
         for pair in args.get(2..).unwrap_or(&[]).chunks(2) {

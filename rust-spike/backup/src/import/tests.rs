@@ -302,10 +302,13 @@ fn native_custody_carries_the_ai_key_id_and_retired_keys() {
     assert_eq!(payload["module_ai_keys_retired"], retired);
     // No rotation: nothing extra is written.
     let plain = credentials::native_payload(&env(vec![])).unwrap();
-    assert!(plain.get("module_ai_keys_retired").is_none() && plain.get("module_ai_key_id").is_none());
+    assert!(
+        plain.get("module_ai_keys_retired").is_none() && plain.get("module_ai_key_id").is_none()
+    );
     // A list the old app would refuse stops the import instead of being dropped.
     for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
-        let result = credentials::native_payload(&env(vec![format!("JARVIS_AI_SECRET_KEYS={bad}")]));
+        let result =
+            credentials::native_payload(&env(vec![format!("JARVIS_AI_SECRET_KEYS={bad}")]));
         assert!(matches!(result, Err(Error::Credentials)), "{bad}");
     }
 }
@@ -333,7 +336,8 @@ fn native_custody_carries_the_connector_key_id_and_retired_keys() {
     let plain = credentials::native_payload(&env(vec![])).unwrap();
     assert!(plain.get("module_connector_keys_retired").is_none());
     for bad in ["{not json", "[\"x\"]", "{\"v1\":\"\"}"] {
-        let result = credentials::native_payload(&env(vec![format!("JARVIS_CONNECTOR_SECRET_KEYS={bad}")]));
+        let result =
+            credentials::native_payload(&env(vec![format!("JARVIS_CONNECTOR_SECRET_KEYS={bad}")]));
         assert!(matches!(result, Err(Error::Credentials)), "{bad}");
     }
 }

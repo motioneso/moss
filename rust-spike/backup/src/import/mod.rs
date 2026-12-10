@@ -2,6 +2,7 @@
 //! Dropping the flow or navigating away never removes the durable consumer fence.
 mod activation;
 mod archive;
+pub(crate) use archive::names as check_names;
 mod credentials;
 mod database;
 pub mod pending;
