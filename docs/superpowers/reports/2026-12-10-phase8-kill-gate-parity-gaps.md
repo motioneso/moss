@@ -105,13 +105,13 @@ the fixture fallback (`parity_core.py:557`). All are incomplete on both distros.
 
 ### Push rows
 
-| Row                               | Cause                                                                                                                                                | Class                           |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `host:chat.deliver-reminder`      | Proof is a push peer receipt, and a release build ignores the peer (`rust-spike/host-jobs/src/sender.rs:48-50`). Kind at `reminder_deliver.rs:17`    | stand-in/fixture, no ruling yet |
-| `host:chat.heartbeat-notify`      | Same. Kind at `chat_jobs.rs:15`                                                                                                                      | stand-in/fixture, no ruling yet |
-| `host:notifications.push.deliver` | Same. Kind at `push_jobs.rs:20`                                                                                                                      | stand-in/fixture, no ruling yet |
-| `host:notifications.push.summary` | Same. Kind at `push_jobs.rs:21`. Recorded as "no job row written"                                                                                    | stand-in/fixture, no ruling yet |
-| `host:chat.notify-reminder`       | Its proof is a notification row, not a push receipt (dispositions file), so it can run on a release build. No row written. Kind at `chat_jobs.rs:14` | harness                         |
+| Row                               | Cause                                                                                                                                                                         | Class                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `host:chat.deliver-reminder`      | Proof is a push peer receipt, and a release build ignores the peer (`rust-spike/host-jobs/src/sender.rs:48-50`). Kind at `rust-spike/host-jobs/src/reminder_deliver.rs:17`    | stand-in/fixture, no ruling yet |
+| `host:chat.heartbeat-notify`      | Same. Kind at `rust-spike/host-jobs/src/chat_jobs.rs:15`                                                                                                                      | stand-in/fixture, no ruling yet |
+| `host:notifications.push.deliver` | Same. Kind at `rust-spike/host-jobs/src/push_jobs.rs:20`                                                                                                                      | stand-in/fixture, no ruling yet |
+| `host:notifications.push.summary` | Same. Kind at `rust-spike/host-jobs/src/push_jobs.rs:21`. Recorded as "no job row written"                                                                                    | stand-in/fixture, no ruling yet |
+| `host:chat.notify-reminder`       | Its proof is a notification row, not a push receipt (dispositions file), so it can run on a release build. No row written. Kind at `rust-spike/host-jobs/src/chat_jobs.rs:14` | harness                         |
 
 ### Other job rows with no passing check
 
@@ -162,8 +162,9 @@ fail on Windows once these rows run.
 
 Counts are rows per platform (Linux, Windows) that a task closes or settles. A row open on both
 counts twice. Together with the decisions below they cover all 158: 39 Linux, 79 Windows incomplete
-and 40 Windows rows never created. A Windows row counts as closed only on a run of the shipped MSVC
-build, since 6b ran a GNU build that also lacked `onnxruntime.dll`.
+and 40 Windows rows never created. A Windows row counts as closed only on an MSVC build (the shipped
+toolchain), a debug build where E9 allows it. Part 6b ran a GNU build that also lacked
+`onnxruntime.dll`.
 
 | #   | Follow-up                                                                                                                                                                                                                                                                             | Size | Closes | Depends on                  |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ | --------------------------- |
