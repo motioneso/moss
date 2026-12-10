@@ -55,6 +55,8 @@ def unexpected_changes(md):
             bad.append(t)
     return bad
 GUEST = "/var/tmp/p8"
+LATER_DISKS = ("live.qcow2", "after.qcow2", "control.qcow2", "rollback.qcow2")
+LATER_RESULTS = ("screen", "moved", "accounts", "sessions", "phoneAfter", "reads", "reboot", "chat", "controls", "rollback")
 MOUNT_ROOTS = {"/data/vaults": "vault", "/data/modules": "modules", "/data/cli-auth": "cli-auth",
                "/data/cli-tools": "cli-tools", "/data/external-notes": "notes"}
 
@@ -70,8 +72,16 @@ class Run:
         self.results_file = self.folder / "results.json"
         self.results = json.loads(self.results_file.read_text()) if self.results_file.exists() else {"steps": []}
 
-    def vm(self, disk):
-        return LibvirtVm(self.folder, disk, f"js534-run{self.n}", self.private / "key", self.private / "err.log")
+    def vm(self, disk, name=None):
+        return LibvirtVm(self.folder, disk, name or f"js534-run{self.n}", self.private / "key", self.private / "err.log")
+
+    def overlay(self, disk, base):
+        """A fresh throwaway layer; `base` stays untouched from here on."""
+        path = self.folder / disk
+        path.unlink(missing_ok=True)
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", base, "-F", "qcow2", str(path)], check=True)
+        subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(path)], check=True)
+        return path
 
     def save(self):
         self.results_file.write_text(json.dumps(self.results, indent=1))
@@ -278,10 +288,14 @@ def browser_client(run, vm, mode):
 
 def stage_import(run, out):
     expect(run.results.get("source") is not None, "the source stage finished on this run's copy")
-    disk = run.folder / "import.qcow2"
-    disk.unlink(missing_ok=True)
-    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", "copy.qcow2", "-F", "qcow2", str(disk)], check=True)
-    subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(disk)], check=True)
+    # An import rerun voids everything built on the last one.
+    for stale in LATER_DISKS:
+        (run.folder / stale).unlink(missing_ok=True)
+    for key in LATER_RESULTS:
+        run.results.pop(key, None)
+    run.results["steps"] = [x for x in run.results["steps"] if not x["name"].startswith("screen: ")]
+    run.save()
+    run.overlay("import.qcow2", "copy.qcow2")
     vm = run.vm("import.qcow2")
     run.step("boot after export", False, vm.start)
     try:
@@ -306,6 +320,12 @@ def stage_import(run, out):
         for name, seconds in b["steps"].items():
             run.results["steps"].append({"name": f"screen: {name}", "seconds": seconds, "downtime": True, "within": "import through the screen"})
         check_moved(run, vm)
+        # import.qcow2 stays as activation left it, before the moved server ever ran: the base for
+        # the before-writes rollback. Everything after runs on a layer above it.
+        vm.stop()
+        run.overlay("live.qcow2", "import.qcow2")
+        vm = run.vm("live.qcow2")
+        run.step("boot the activated copy", False, vm.start)
         rs = run.step("moved server start", True, lambda: guest(vm, "rust-start", str(run.app_port)))
         expect(rs["https"] in ("2xx", "3xx"), "the moved server answers https on the old port")
         probe(vm, "moved server running", run)
@@ -345,10 +365,7 @@ def chat_check(run, vm, model_port):
 def stage_after(run, model_port):
     """Boots a throwaway layer over the moved copy. The boot itself is the reboot check."""
     expect(run.results.get("moved") is not None, "the import stage finished on this run's copy")
-    disk = run.folder / "after.qcow2"
-    disk.unlink(missing_ok=True)
-    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", "import.qcow2", "-F", "qcow2", str(disk)], check=True)
-    subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(disk)], check=True)
+    disk = run.overlay("after.qcow2", "live.qcow2")
     vm = run.vm("after.qcow2")
     run.step("reboot after the move", False, vm.start)
     try:
@@ -367,10 +384,7 @@ def stage_after(run, model_port):
 def stage_controls(run):
     """Shows the checks fail: one changed file, one stranded account. Throwaway layer, deleted after."""
     expect(run.results.get("moved") is not None, "the import stage finished on this run's copy")
-    disk = run.folder / "control.qcow2"
-    disk.unlink(missing_ok=True)
-    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", "import.qcow2", "-F", "qcow2", str(disk)], check=True)
-    subprocess.run(["setfacl", "-m", "u:libvirt-qemu:rw", str(disk)], check=True)
+    disk = run.overlay("control.qcow2", "live.qcow2")
     vm = run.vm("control.qcow2")
     vm.start()
     try:
@@ -388,6 +402,67 @@ def stage_controls(run):
                                    "otherRootsStillMatch": all(v for k, v in md["roots"].items() if k != "notes")}
         run.save()
     finally:
+        vm.stop()
+        disk.unlink(missing_ok=True)
+
+
+def stage_rollback(run):
+    """The default rollback before any Rust write, on a throwaway layer over the activated copy:
+    retire the moved server, then release the old app's fence with the real exporter."""
+    expect(run.results.get("moved") is not None, "the import stage finished on this run's copy")
+    disk = run.overlay("rollback.qcow2", "import.qcow2")
+    vm = run.vm("rollback.qcow2")
+    vm.start()
+    res = {}
+    try:
+        ship_tools(vm)
+        probe(vm, "rollback, before retiring", run)
+        port = str(run.app_port)
+        res["start"] = guest(vm, "rollback-state", port)
+        early = guest(vm, "rollback", "release")
+        expect(early["code"] == "release_not_retired", f"release before retiring refuses ({early['code']})")
+        rt = run.step("rollback: retire the moved server", True, lambda: guest(vm, "rollback", "retire"))
+        res["retire"] = rt
+        run.results["rollback"] = res
+        run.save()
+        expect(rt["ok"], f"retire finds no Rust write ({rt['code']}, {len(rt['changedTables'])} changed tables)")
+        st = guest(vm, "rollback-state", port)
+        expect(st["retired"] and st["units"] == 0 and st["rustRunning"] == 0, f"Rust is retired, stopped and unregistered ({st})")
+        at = guest(vm, "start-attempts")
+        res["startAttempts"] = at
+        expect(at["rustRunning"] == 0 and at["service-start"] != 0, f"no way starts the retired server ({at})")
+        guest(vm, "old-tamper", "on")
+        bad = guest(vm, "rollback", "release")
+        guest(vm, "old-tamper", "off")
+        expect(bad["code"] == "release_data_changed", f"release refuses on a changed old vault ({bad['code']})")
+        st = guest(vm, "rollback-state", port)
+        expect(not any(st["oldRunning"].values()), "after that refusal the old side is still stopped")
+        cmp = run.step("rollback: old data against the fence digest", False, lambda: guest(vm, "old-compare", "all"))
+        res["oldStopped"] = cmp
+        expect(cmp["equal"], f"with the old side stopped, every old table and root equals the fence digest ({cmp['differ']}, {cmp['roots']})")
+        rl = run.step("rollback: release the old app", True, lambda: guest(vm, "rollback", "release"))
+        res["release"] = rl
+        expect(rl["ok"] and rl["dataMatches"], f"release restarts the old app ({rl['code']})")
+        probe(vm, "rollback, old app released", run)
+        st = guest(vm, "rollback-state", port)
+        res["released"] = st
+        expect(all(st["oldRunning"].values()) and st["rustRunning"] == 0 and st["receiptStage"] == "released",
+               f"the old app runs and Rust does not ({st})")
+        up = guest(vm, "old-compare", "users")
+        expect(up["equal"], f"after release the account tables and every root still equal the fence digest ({up['differ']})")
+        vm.stop()
+        run.step("rollback: reboot", False, vm.start)
+        probe(vm, "rollback, after a reboot", run)
+        st = guest(vm, "rollback-state", port)
+        res["afterReboot"] = st
+        expect(all(st["oldRunning"].values()) and st["rustRunning"] == 0 and st["units"] == 0,
+               f"after a reboot only the old side runs ({st})")
+        at = guest(vm, "start-attempts")
+        expect(at["rustRunning"] == 0, f"after a reboot the retired server still cannot start ({at})")
+        res["pass"] = True
+    finally:
+        run.results["rollback"] = res
+        run.save()
         vm.stop()
         disk.unlink(missing_ok=True)
 
@@ -424,7 +499,7 @@ def main():
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--app-port", type=int, required=True)
     ap.add_argument("--import-port", type=int, required=True)
-    ap.add_argument("--stage", choices=["source", "import", "after", "controls"], required=True)
+    ap.add_argument("--stage", choices=["source", "import", "after", "controls", "rollback"], required=True)
     ap.add_argument("--model-port", type=int)
     ap.add_argument("--no-rename", action="store_true", help="the build accepts every name (JS-535)")
     ap.add_argument("--no-aside", action="store_true", help="the build accepts carried JSON over 16 MiB")
@@ -441,6 +516,8 @@ def main():
         stage_after(run, o.model_port)
     elif o.stage == "controls":
         stage_controls(run)
+    elif o.stage == "rollback":
+        stage_rollback(run)
     say(f"phase8_rehearsal stage {o.stage}: PASS")
 
 

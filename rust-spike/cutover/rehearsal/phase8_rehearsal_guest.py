@@ -365,18 +365,24 @@ def aside_big_json():
     out({"setAside": moved, "mib": sorted(sizes), "leftAfter": left, "seconds": round(time.time() - t0, 1)})
 
 
-def source_digest():
-    """Taken at the fence: the exporter has stopped the app and dumped the database read-only."""
-    t0 = time.time()
+def old_digest(columns=None):
+    """Every old table and root, independent of the exporter. Leaves the database as it found it."""
     was_running = inspect("moss-postgres")["State"]["Running"]
     if not was_running:
         sh("docker", "start", "moss-postgres")
         wait_db()
-    columns = {d: json.loads(psql_old(d, COLUMNS_SQL)) for d in databases()}
+    columns = columns or {d: json.loads(psql_old(d, COLUMNS_SQL)) for d in databases()}
     dbs = {d: json.loads(psql_old(d, digest_sql(columns[d]))) for d in databases()}
     if not was_running:
         sh("docker", "stop", "moss-postgres")
     roots = {name: files_digest_volume(vol) for name, vol in root_volumes().items()}
+    return dbs, columns, roots
+
+
+def source_digest():
+    """Taken at the fence: the exporter has stopped the app and dumped the database read-only."""
+    t0 = time.time()
+    dbs, columns, roots = old_digest()
     private("source-digest.json", {"databases": dbs, "columns": columns, "roots": roots})
     out({"databases": sorted(dbs), "tables": sum(len(v) for v in dbs.values()),
          "rows": sum(int(x.split(":")[0]) for v in dbs.values() for x in v.values()),
@@ -659,6 +665,82 @@ def sessions(port):
     out({"oldCookieHttps": old, "oldCookiePlainHttp": plain, "signIn": inn, "me": me, "wrongPassword": wrong})
 
 
+def rollback(action):
+    """One rollback command of the real exporter. Prints the refusal code and, for a write refusal,
+    the changed table names; never the rest of the message."""
+    dest = dest_of("auto")
+    if action == "retire":
+        args = ["retire-instance", "--instance", dest, "--install", INSTALL]
+    else:
+        args = ["release-fence", WORK / "move.fence.json", "--instance", dest]
+    t0 = time.time()
+    r = sh(BIN / "moss-docker-export", *args, check=False, env=USER_ENV)
+    lines = r.stdout.decode(errors="replace").strip().splitlines()
+    try:
+        rep = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        rep = {"ok": False, "error": "unreadable report"}
+    error = rep.get("error") or ""
+    code = error.split(":", 1)[0] if re.fullmatch(r"[a-z_]+", error.split(":", 1)[0]) else ("other" if error else None)
+    found = re.search(r"\(([a-z0-9_., ]+)\); run freeze-instance", error)
+    out({"ok": bool(rep.get("ok")), "exit": r.returncode, "code": code,
+         "changedTables": found.group(1).split(", ") if found else [],
+         "tablesChecked": rep.get("tablesChecked"), "containers": rep.get("containers"),
+         "dataMatches": rep.get("dataMatches"), "seconds": round(time.time() - t0, 1)})
+
+
+def rollback_state(port):
+    """Both sides at a glance: which runs, what is registered, what the receipt says."""
+    dest = dest_of("auto")
+    units = sh("sh", "-c", "systemctl --user list-unit-files 'moss-server-*' --no-legend | wc -l",
+               check=False, env=USER_ENV).stdout.decode().strip()
+    servers = sh("pgrep", "-c", "-x", "moss-server", check=False).stdout.decode().strip()
+    receipt = WORK / "move.fence.json"
+    stage = json.loads(receipt.read_text()).get("stage") if receipt.exists() else None
+    out({"retired": (dest / "instance-retired").exists(), "units": int(units or 0), "rustRunning": int(servers or 0),
+         "https": curl(f"https://127.0.0.1:{port}/")[:1] + "xx",
+         "oldRunning": {c: inspect(c)["State"]["Running"] for c in ("moss", "moss-postgres")},
+         "oldRestart": {c: inspect(c)["HostConfig"]["RestartPolicy"]["Name"] for c in ("moss", "moss-postgres")},
+         "receiptStage": stage if stage in ("fencing", "fenced", "releasing", "released") else (None if stage is None else "other")})
+
+
+def start_attempts():
+    """Every way to start a retired instance. Reports whether a server process came up."""
+    dest = dest_of("auto")
+    res = {"service-start": sh(INSTALL / "moss-launcher", "service-start", dest, check=False, env=USER_ENV).returncode}
+    # A login start finds no stop marker, so the check in the run action is what must refuse.
+    (dest / "service-stopped").unlink(missing_ok=True)
+    res["service-run"] = sh("timeout", "10", INSTALL / "moss-launcher", "service-run", dest, check=False, env=USER_ENV).returncode
+    sh("sh", "-c", "systemctl --user start 'moss-server-*.service'", check=False, env=USER_ENV)
+    time.sleep(5)
+    res["rustRunning"] = int(sh("pgrep", "-c", "-x", "moss-server", check=False).stdout.decode().strip() or 0)
+    out(res)
+
+
+def old_tamper(on):
+    """Adds or removes one marker file in the old vault volume while the old side is stopped."""
+    vol = root_volumes()["vault"]
+    helper = inspect("moss-postgres")["Image"]
+    cmd = "touch /r/.p8-rollback-tamper" if on else "rm -f /r/.p8-rollback-tamper"
+    sh("docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/r", "--entrypoint", "sh", helper, "-c", cmd)
+    out({"tampered": on})
+
+
+def old_compare(scope):
+    """Compares the old side with the digest taken at the fence. `all` covers every table and root;
+    `users` covers the account tables and roots, which a running old app does not change on start."""
+    t0 = time.time()
+    src = json.loads((PRIVATE / "source-digest.json").read_text())
+    dbs, _, roots = old_digest(src["columns"])
+    tables = src["databases"]["jarv1s"]
+    keep = [t for t in tables if scope == "all" or t in ("app.users", "app.auth_accounts")]
+    differ = [t for t in keep if dbs["jarv1s"].get(t) != tables[t]]
+    other = [d for d in src["databases"] if d != "jarv1s" and scope == "all" and dbs.get(d) != src["databases"][d]]
+    rootsMatch = {k: roots[k]["digest"] == src["roots"][k]["digest"] for k in src["roots"]}
+    out({"equal": not differ and not other and all(rootsMatch.values()), "tables": len(keep), "differ": differ,
+         "otherDatabasesDiffer": other, "roots": rootsMatch, "seconds": round(time.time() - t0, 1)})
+
+
 def dest_of(arg):
     if arg != "auto":
         return Path(arg)
@@ -791,6 +873,16 @@ def main():
         screen_stop()
     elif cmd == "rust-start":
         rust_start(int(rest[0]))
+    elif cmd == "rollback":
+        rollback(rest[0])
+    elif cmd == "rollback-state":
+        rollback_state(int(rest[0]))
+    elif cmd == "start-attempts":
+        start_attempts()
+    elif cmd == "old-tamper":
+        old_tamper(rest[0] == "on")
+    elif cmd == "old-compare":
+        old_compare(rest[0])
     elif cmd == "query":
         query(rest[0], rest[1], rest[2])
         out({"query": True})
