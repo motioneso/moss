@@ -316,6 +316,14 @@ pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value,
     if receipt["kind"] != "moss-docker-fence" || receipt["version"] != 1 {
         return Err("Not a supported Docker fence receipt".into());
     }
+    // Staging a move onto a Moss computer marks the receipt (see `mark_data_taken`). From then
+    // on the old app may only start through `release-fence`, which needs Rust retired first.
+    if receipt["dataTaken"] == true {
+        return Err(refuse(
+            "start_data_taken",
+            "A Moss already took this data. Start the old app only with release-fence, after that Moss is retired.",
+        ));
+    }
     match receipt["stage"].as_str() {
         Some("fenced") => (),
         // Only a half-finished `start-old-app` can resume here. A `releasing` receipt from
@@ -348,6 +356,17 @@ pub fn start_again(receipt_path: &Path, nothing_imported: bool) -> Result<Value,
     receipt["stage"] = json!("releasing");
     receipt["restartedBy"] = json!("start-old-app");
     restart_sources(receipt_path, receipt)
+}
+
+/// Records on the fence receipt that a Moss staged this export, so `start_again` refuses.
+/// Best effort: the receipt may sit on another computer, where only the owner's confirmation applies.
+pub fn mark_data_taken(receipt_path: &Path) -> Result<(), String> {
+    let mut receipt = read_json(receipt_path)?;
+    if receipt["kind"] != "moss-docker-fence" || receipt["version"] != 1 {
+        return Err("Not a supported Docker fence receipt".into());
+    }
+    receipt["dataTaken"] = json!(true);
+    docker::receipt_write(receipt_path, &receipt, false)
 }
 
 fn restart_sources(receipt_path: &Path, mut receipt: Value) -> Result<Value, String> {
@@ -492,4 +511,44 @@ pub(crate) fn verify_original(original: &Value, db_id: &str) -> Result<(), Strin
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receipt(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("move.fence.json");
+        std::fs::write(
+            &path,
+            json!({"kind":"moss-docker-fence","version":1,"stage":"fenced","containers":[]})
+                .to_string(),
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn start_again_refuses_once_a_moss_took_the_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = receipt(dir.path());
+        mark_data_taken(&path).unwrap();
+        assert_eq!(read_json(&path).unwrap()["dataTaken"], true);
+        let error = start_again(&path, true).unwrap_err();
+        assert!(error.starts_with("start_data_taken"), "{error}");
+    }
+
+    #[test]
+    fn start_again_refuses_a_release_fence_receipt_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("move.fence.json");
+        std::fs::write(
+            &path,
+            json!({"kind":"moss-docker-fence","version":1,"stage":"releasing","containers":[]})
+                .to_string(),
+        )
+        .unwrap();
+        let error = start_again(&path, true).unwrap_err();
+        assert!(error.starts_with("start_use_release"), "{error}");
+    }
 }

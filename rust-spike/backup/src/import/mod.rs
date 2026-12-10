@@ -464,6 +464,9 @@ pub fn stage(
         File::open(parent)
             .and_then(|f| f.sync_all())
             .map_err(|_| Error::Database("filesystem"))?;
+        // The data now lives here. Mark the fence receipt next to the archive, when it is
+        // reachable, so the old app cannot be started again beside this copy.
+        let _ = crate::rollback::mark_data_taken(&path.with_extension("fence.json"));
         Ok(
             json!({"reconciliation":reconciliation,"approvalDigest":digest(&reconciliation),"destination":destination}),
         )
