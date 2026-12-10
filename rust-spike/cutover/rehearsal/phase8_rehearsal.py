@@ -538,7 +538,8 @@ def stage_after_writes(run):
         expect(fz["ok"] and fz["list"], f"freeze pins a backup of the Rust branch ({fz['code']})")
         vb = run.step("rollback after writes: verify the pinned branch", False, lambda: guest(vm, "rollback", "verify"))
         res["verify"] = vb
-        expect(vb["ok"] and vb["list"] == fz["list"], f"the pinned backup restores and lists the same records ({vb['code']})")
+        expect(vb["ok"] and vb["list"] == fz["list"] and vb["backupId"] == fz["backupId"],
+               f"the pinned backup restores and lists the same records ({vb['code']})")
         rl = guest(vm, "rollback", "release")
         res["release"] = rl
         expect(rl["code"] == "release_rust_wrote", f"the old app cannot start on the fenced original once Rust wrote ({rl['code']})")

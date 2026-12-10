@@ -774,12 +774,15 @@ def rollback(action):
     error = rep.get("error") or ""
     code = error.split(":", 1)[0] if re.fullmatch(r"[a-z_]+", error.split(":", 1)[0]) else ("other" if error else None)
     found = re.search(r"\(([a-z0-9_., ]+)\); run freeze-instance", error)
+    # freeze reports the backup as an object, verify-branch as its id (backup/src/branch.rs:471, 505).
+    backup = rep.get("backup") or {}
+    backup = backup if isinstance(backup, dict) else {"id": backup}
     out({"ok": bool(rep.get("ok")), "exit": r.returncode, "code": code,
          "changedTables": found.group(1).split(", ") if found else [],
          "tablesChecked": rep.get("tablesChecked"), "containers": rep.get("containers"),
          "dataMatches": rep.get("dataMatches"),
          # Branch summaries carry module names and counts only (backup/src/branch.rs summary()).
-         "list": rep.get("list"), "backupBytes": (rep.get("backup") or {}).get("size"),
+         "list": rep.get("list"), "backupBytes": backup.get("size"), "backupId": backup.get("id"),
          "seconds": round(time.time() - t0, 1)})
 
 
