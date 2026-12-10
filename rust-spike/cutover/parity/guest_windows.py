@@ -12,6 +12,7 @@ Standard library only.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -19,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guest_linux  # noqa: E402
+from guest_tcp_relay import Relay  # noqa: E402
 
 HOME = Path.home()
 LOCAL = Path(os.environ.get('LOCALAPPDATA') or HOME / 'AppData/Local')
@@ -136,6 +138,8 @@ def setup(args):
     reset()
     sh(setup_exe, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', f'/LOG={HOME / "install.log"}')
     program = program_dir()
+    if getattr(args, 'overlay', None):
+        shutil.copytree(args.overlay, program, dirs_exist_ok=True)
     FOLDER.parent.mkdir(parents=True, exist_ok=True)
     sh(fixture, program, FOLDER, PORT)
     migrate_keys(program)
@@ -148,6 +152,16 @@ def setup(args):
 
 
 def run(args):
+    if args.model_url:
+        # The agent's stand-in accepts a loopback fixture. The host fixture binds to host
+        # loopback, reached via the VM harness address, so relay it inside the guest first.
+        original = args.model_url
+        with Relay(original) as relay:
+            args.model_url = relay.url
+            try:
+                return guest_linux.run(args, folder=FOLDER, db=(psql, open_admin), agent=install_agent)
+            finally:
+                args.model_url = original
     return guest_linux.run(args, folder=FOLDER, db=(psql, open_admin), agent=install_agent)
 
 
@@ -195,6 +209,7 @@ def parser():
         p = sub.add_parser(name)
         if name in ('all', 'setup'):
             p.add_argument('--inputs', required=True, help='folder holding Moss-*-setup.exe and instance-fixture.exe')
+            p.add_argument('--overlay', help='program files to overlay after install and before creating the instance')
         if name != 'setup':
             p.add_argument('--out', required=True)
         if name in ('all', 'run'):
