@@ -65,7 +65,7 @@ def guest_step(step, model_url=None, negative=None, overlay=False):
 
 def prepare(serve, python, installer, fixture, overlay=None):
     """PowerShell that gives the guest a clean run folder with Python, the installer and the fixture."""
-    get = lambda name, dest: f'iwr {serve}/{name} -OutFile {dest}'
+    get = lambda name, dest: f'iwr -UseBasicParsing {serve}/{name} -OutFile {dest}'
     overlay_cmd = (f"{get(overlay, 'overlay.zip')}; Expand-Archive overlay.zip in\\overlay -Force; " if overlay else '')
     return (f"$ProgressPreference='SilentlyContinue'; Remove-Item {GUEST_RUN} -Recurse -Force -ErrorAction SilentlyContinue; "
             f"New-Item -ItemType Directory -Force {GUEST_RUN}\\in | Out-Null; cd {GUEST_RUN}; "
@@ -116,7 +116,13 @@ def run_rows(exec_path, out, model_url, negative=None, job_negative=None, build_
             (out / f'{source}-run.txt').write_text(log)
             raw = guest(exec_path, f'[IO.File]::ReadAllText("{GUEST_RUN}\\{filename}")')
             (out / f'{source}.json').write_text(raw)
-            payloads[source] = json.loads(raw)
+            payload = json.loads(raw)
+            if not isinstance(payload, dict) or not isinstance(payload.get('rows'), list):
+                raise ValueError('receipt is not an object with rows')
+            if any(not isinstance(row, dict) or not isinstance(row.get('id'), str)
+                   or row.get('status') not in core.EXIT for row in payload['rows']):
+                raise ValueError('invalid receipt row')
+            payloads[source] = payload
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             errors[source] = f'{source} driver did not finish: {type(exc).__name__}'
             payloads[source] = {}
@@ -125,7 +131,7 @@ def run_rows(exec_path, out, model_url, negative=None, job_negative=None, build_
     return result
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--exec', required=True, help='program that runs one PowerShell command on the guest')
     ap.add_argument('--serve', required=True, help='base address the guest fetches files from')
@@ -138,16 +144,18 @@ def main():
     ap.add_argument('--overlay', help='optional program overlay zip in the served folder, applied before instance creation')
     ap.add_argument('--negative')
     ap.add_argument('--job-negative', choices=('wrong-task', 'guard-removed'))
-    ap.add_argument('--build-flavor', choices=('msvc', 'gnu'), default='msvc',
+    ap.add_argument('--build-flavor', choices=('msvc', 'gnu'), required=True,
                     help='GNU results require a separate Microsoft build rerun')
     ap.add_argument('--skip-setup', action='store_true')
-    o = ap.parse_args()
+    o = ap.parse_args(argv)
+    if o.skip_setup and o.overlay:
+        ap.error('--overlay needs setup; it cannot be combined with --skip-setup')
     o.out.mkdir(parents=True, exist_ok=True)
     pack(o.serve_dir / 'parity.zip')
     if not o.skip_setup:
         print(guest(o.exec, prepare(o.serve, o.python, o.installer, o.fixture, o.overlay)))
     print(guest(o.exec, f"$ProgressPreference='SilentlyContinue'; cd {GUEST_RUN}; Remove-Item tree -Recurse -Force -ErrorAction SilentlyContinue; "
-                        f"iwr {o.serve}/parity.zip -OutFile parity.zip; Expand-Archive parity.zip tree -Force; 'sent'"))
+                        f"iwr -UseBasicParsing {o.serve}/parity.zip -OutFile parity.zip; Expand-Archive parity.zip tree -Force; 'sent'"))
     if not o.skip_setup:
         print(guest(o.exec, guest_step('setup', overlay=bool(o.overlay))))
     model = proof_fixtures.Model()

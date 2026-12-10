@@ -3,6 +3,7 @@ import argparse
 import http.server
 import json
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -79,6 +80,42 @@ class Results(unittest.TestCase):
         self.assertEqual(len(result['rows']), len(core.build_checklist()) + 2)
         self.assertIn('core', result['driverErrors'])
         self.assertTrue(all(r['status'] == core.PASS for r in result['rows'] if r['id'].startswith('job:')))
+
+    def test_invalid_json_shapes_leave_rows_incomplete_instead_of_crashing(self):
+        for raw in ('null', '[]', '{"rows": [null]}'):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(windows, 'guest', side_effect=['core log', raw, 'job log', raw]):
+                result = windows.run_rows('exec', Path(d), 'http://host:9')
+                self.assertEqual(result['counts'][core.INCOMPLETE], len(result['rows']))
+                self.assertEqual(set(result['driverErrors']), {'core', 'jobs'})
+
+    def test_exec_failure_is_not_treated_as_successful_output(self):
+        with mock.patch.object(windows.subprocess, 'run', return_value=subprocess.CompletedProcess('exec', 3, 'partial output')):
+            with self.assertRaises(subprocess.CalledProcessError):
+                windows.guest('exec', 'command')
+
+    def test_skip_setup_discards_old_receipts_before_running_both_drivers(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(windows, 'pack'), \
+                mock.patch.object(windows.proof_fixtures, 'Model'), mock.patch.object(windows, 'guest') as guest, \
+                mock.patch.object(windows, 'run_rows', return_value={'verdict': core.INCOMPLETE}) as run:
+            events = []
+            guest.side_effect = lambda *a: events.append(a[1]) or ''
+            run.side_effect = lambda *a: events.append('run both') or {'verdict': core.INCOMPLETE}
+            argv = ['--exec', 'exec', '--serve', 'http://host:9', '--serve-dir', d, '--out', d,
+                    '--skip-setup', '--build-flavor', 'gnu']
+            self.assertEqual(windows.main(argv), 3)
+            self.assertIn('Remove-Item', events[-2])
+            self.assertIn('results.json', events[-2])
+            self.assertIn('jobs.json', events[-2])
+            self.assertEqual(events[-1], 'run both')
+
+    def test_build_label_is_required_and_overlay_cannot_be_silently_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            argv = ['--exec', 'exec', '--serve', 'http://host:9', '--serve-dir', d, '--out', d]
+            with self.assertRaises(SystemExit):
+                windows.main(argv)
+            with self.assertRaises(SystemExit):
+                windows.main(argv + ['--build-flavor', 'gnu', '--skip-setup', '--overlay', 'gnu.zip'])
 
 
 class LoopbackRelay(unittest.TestCase):
