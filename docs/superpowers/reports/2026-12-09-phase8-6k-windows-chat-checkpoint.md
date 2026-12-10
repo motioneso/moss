@@ -39,7 +39,7 @@ The Windows programs were built with mingw-w64 for the `x86_64-pc-windows-gnu` t
 
 They ran in a fresh Windows 11 Enterprise VM (copy of the clean-pre-moss snapshot), as the standard user `MossTest`, not from the installer. The search-model library was switched to load at run time for the build only (no prebuilt binary exists for the GNU target); that edit is not committed.
 
-- Agents tests on Windows: 33 pass, 0 fail. Two Unix-path tests (`/tmp` and the 100-character socket path limit) are now Unix-only. Four more tests need the build machine's source folder to exist; they pass once it does.
+- Agents tests on Windows: 33 pass, 0 fail. Two Unix-path tests (`/tmp` and the 100-character socket path limit) are now Unix-only. Three more tests need the build machine's source folder to exist; they pass once it does.
 - Server runner tests on Windows: 25 pass, 2 fail. Both failures are in the model relay tests and panic at `Instant - Duration` underflow on a freshly booted VM; they are not chat-transport code and were not changed.
 - Server `loopback_bridge_forwards_results_and_explicit_conversation_boundary` passes on Windows.
 - Real programs: `moss-runner.exe` writes `tcp://127.0.0.1:<port>`, listens on `127.0.0.1` only, and closes a client that sends the wrong secret without a reply. `moss-tool-gateway.exe` dials that loopback address and sends its lease.
