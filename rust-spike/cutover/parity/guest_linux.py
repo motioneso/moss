@@ -38,6 +38,8 @@ def install_package(pkg):
         sh('sudo', 'apt-get', 'install', '-y', '--reinstall', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
     else:
         sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', 'firewalld')
+        # The package helper provisions firewalld before share_config is called.
+        sh('sudo', 'systemctl', 'enable', '--now', 'firewalld')
         # Release and debug proof RPMs share a version. dnf install leaves an
         # already installed version untouched, even when the local bytes differ.
         name = sh('rpm', '-qp', '--qf', '%{NAME}', pkg).stdout.strip()

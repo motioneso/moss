@@ -32,6 +32,7 @@ class PackageMode(unittest.TestCase):
         calls = self.check_fedora_mode(False)
         self.assertTrue(any(args[:4] == ('sudo', 'dnf', 'install', '-y') and 'firewalld' in args
                             for args in calls))
+        self.assertIn(('sudo', 'systemctl', 'enable', '--now', 'firewalld'), calls)
 
 
 class SharingSetup(unittest.TestCase):
