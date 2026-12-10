@@ -8,6 +8,10 @@ Three throwaway published Docker stacks with generated data:
   C. an archive from the OLD exporter (main, no name check) holding a clash. The screen lists the
      files and the reason, and `start-old-app` then brings the stopped app back.
 No intercepted responses.
+
+Run it on a Docker host with no other containers. The one-writer check refuses a source while any
+other container on the host mounts a parent of the source volume, so B and C stop at the export on a
+busy box (A still passes, because it refuses before that check).
 """
 import argparse
 import hashlib
@@ -34,6 +38,21 @@ NOTES = {
     "Ångström — v2 (draft).md": "dash and parentheses\n",
 }
 CLASH = {"Note.md": "capital\n", "note.md": "lower\n"}
+
+
+_command = p7.command
+
+
+def command_local_images(args, **kwargs):
+    """Skip `docker pull` for an image already on this computer (a locally built tag is not published)."""
+    if list(map(str, args[:2])) == ["docker", "pull"]:
+        have = _command(["docker", "image", "inspect", args[2]], check=False)
+        if have.returncode == 0:
+            return have
+    return _command(args, **kwargs)
+
+
+p7.command = command_local_images
 
 
 def sha(text):
@@ -107,7 +126,7 @@ class NamesRunner(RestoreRunner):
             seeded(stack)
             write_notes(stack, {"Café.md": "one\n", "café.md": "two\n"})
             result, words = stack.run_export(plan_for(stack), self.scratch / "a.mossbak")
-            message = (result.stderr or b"").decode()
+            message = (result.stdout or b"").decode()
             expect(result.returncode != 0 and not words, "exporter refuses a case-only name clash")
             expect("The old app was not stopped" in message and "Café.md" in message and "café.md" in message,
                    "the refusal names both files and says the old app was not stopped")
@@ -121,36 +140,6 @@ class NamesRunner(RestoreRunner):
                           self.target_env, self.scratch / "import-dev.log")
         wait_http(f"https://127.0.0.1:{port}", dev)
         common["origin"] = f"https://127.0.0.1:{port}"
-
-        # C. old exporter archive with a clash: screen refusal, then start the old app again
-        work = self.scratch / "stack-c"
-        work.mkdir()
-        stack = Stack(work)
-        try:
-            seeded(stack)
-            write_notes(stack, CLASH)
-            archive = self.scratch / "move.mossbak"
-            p7.TARGET = old_target
-            try:
-                result, words = stack.run_export(plan_for(stack), archive)
-            finally:
-                p7.TARGET = new_target
-            expect(result.returncode == 0 and bool(words), "the old exporter (main) accepts the clash and stops the app")
-            stack.assert_fenced([stack.container(s) for s in ("app", "worker", "postgres")])
-            expect(not alive(stack.port), "the old app is stopped")
-            self.browse({**common, "mode": "refuse", "archive": str(archive), "words": words.decode().split(),
-                         "expect": ["Note\\.md and .*note\\.md", "the same name"]})
-            receipt = archive.with_suffix(".fence.json")
-            refused = command([new_target / "debug/moss-docker-export", "start-old-app", receipt], check=False)
-            expect(refused.returncode != 0, "start-old-app refuses without the --nothing-imported confirmation")
-            command([new_target / "debug/moss-docker-export", "start-old-app", receipt, "--nothing-imported"])
-            for _ in range(60):
-                if alive(stack.port):
-                    break
-                subprocess.run(["sleep", "2"])
-            expect(alive(stack.port), "the old app answers again after start-old-app")
-        finally:
-            stack.close()
 
         # B. Unicode names all the way through
         work = self.scratch / "stack-b"
@@ -168,6 +157,37 @@ class NamesRunner(RestoreRunner):
         finally:
             stack.close()
 
+        # C. old exporter archive with a clash: screen refusal, then start the old app again
+        work = self.scratch / "stack-c"
+        work.mkdir()
+        stack = Stack(work)
+        try:
+            seeded(stack)
+            write_notes(stack, CLASH)
+            archive = self.scratch / "move.mossbak"
+            p7.TARGET = old_target
+            try:
+                result, words = stack.run_export(plan_for(stack), archive)
+            finally:
+                p7.TARGET = new_target
+            if result.returncode:
+                print("old exporter said:", result.stdout.decode()[-600:], flush=True)
+            expect(result.returncode == 0 and bool(words), "the old exporter (main) accepts the clash and stops the app")
+            stack.assert_fenced([stack.container(s) for s in ("app", "worker", "postgres")])
+            expect(not alive(stack.port), "the old app is stopped")
+            self.browse({**common, "mode": "refuse", "archive": str(archive), "words": words.decode().split(),
+                         "expect": ["Note\\.md and .*note\\.md", "the same name"]})
+            receipt = archive.with_suffix(".fence.json")
+            refused = command([new_target / "debug/moss-docker-export", "start-old-app", receipt], check=False)
+            expect(refused.returncode != 0, "start-old-app refuses without the --nothing-imported confirmation")
+            command([new_target / "debug/moss-docker-export", "start-old-app", receipt, "--nothing-imported"])
+            for _ in range(60):
+                if alive(stack.port):
+                    break
+                subprocess.run(["sleep", "2"])
+            expect(alive(stack.port), "the old app answers again after start-old-app")
+        finally:
+            stack.close()
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
