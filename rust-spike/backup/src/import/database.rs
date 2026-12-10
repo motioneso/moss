@@ -306,15 +306,7 @@ pub(super) fn restore(
                 out.sync_all()
                     .map_err(|_| Error::Database("restore files"))?;
                 drop(out);
-                if size <= super::archive::METADATA_LIMIT {
-                    let bytes =
-                        std::fs::read(&path).map_err(|_| Error::Database("restore files"))?;
-                    if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
-                        audit.collect(&value)?;
-                    }
-                } else if path.extension().is_some_and(|e| e == "json") {
-                    return Err(Error::Credentials);
-                }
+                audit_file(&path, size, &mut audit)?;
                 if hashes
                     .insert(name, json!({"size":size,"sha256":hash}))
                     .is_some()
@@ -401,6 +393,21 @@ pub(super) fn restore(
     report["files"] = json!(hashes.len());
     report["fileHashes"] = json!(hashes);
     Ok(report)
+}
+
+/// Audits one carried file for credential envelopes. Small files are read whole. Larger JSON
+/// files are read as a stream so the size never makes them look like credentials.
+pub(super) fn audit_file(path: &Path, size: u64, audit: &mut Audit) -> Result<(), Error> {
+    if size <= super::archive::METADATA_LIMIT {
+        let bytes = std::fs::read(path).map_err(|_| Error::Database("restore files"))?;
+        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            audit.collect(&value)?;
+        }
+    } else if path.extension().is_some_and(|e| e == "json") {
+        let file = std::fs::File::open(path).map_err(|_| Error::Database("restore files"))?;
+        audit.collect_reader(file)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

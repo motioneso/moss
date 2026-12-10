@@ -569,3 +569,232 @@ fn phase8_activation_uses_the_live_one_writer_check() {
         }
     }
 }
+
+mod big_json {
+    use super::*;
+    use portability::secrets::{resolve_keyring, JsonSecretCipher};
+    use std::io::Write;
+
+    const LARGE: u64 = 69 * 1024 * 1024;
+
+    fn key_env() -> portability::secrets::Env {
+        [
+            ("NODE_ENV".into(), "production".into()),
+            (
+                "JARVIS_AI_SECRET_KEY".into(),
+                hex::encode(rand::random::<[u8; 32]>()),
+            ),
+        ]
+        .into()
+    }
+
+    fn bundle(env: &portability::secrets::Env) -> Value {
+        json!({"containers":[{"environment":env.iter().map(|(k,v)|format!("{k}={v}")).collect::<Vec<_>>()}]})
+    }
+
+    fn cipher(env: &portability::secrets::Env) -> JsonSecretCipher {
+        let ring = resolve_keyring(
+            "JARVIS_AI_SECRET_KEY",
+            "JARVIS_AI_SECRET_KEY_ID",
+            "JARVIS_AI_SECRET_KEYS",
+            "",
+            env,
+        )
+        .unwrap();
+        JsonSecretCipher::new(ring, "fixture")
+    }
+
+    /// Writes an array of note-like records until the file passes `target` bytes.
+    /// `extra` entries land in the middle and the end of the array.
+    fn write_big(path: &Path, target: u64, extra: &[Value]) -> (u64, String) {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+        out.write_all(b"[").unwrap();
+        let mut n = 0u64;
+        let mut written = 1u64;
+        let mut extras = extra.iter();
+        while written < target {
+            let record = json!({"id":n,"title":format!("note {n}"),"tags":["a","b",{"deep":[1,2,{"x":null}]}],
+                "body":"lorem ipsum dolor sit amet ".repeat(30),"nested":"{\"not\":\"an envelope\"}"})
+            .to_string();
+            let mut piece = if n == 0 { String::new() } else { ",".into() };
+            piece += &record;
+            if n == 2000 || written > target - 200_000 {
+                if let Some(e) = extras.next() {
+                    piece += &format!(",{e}");
+                }
+            }
+            out.write_all(piece.as_bytes()).unwrap();
+            written += piece.len() as u64;
+            n += 1;
+        }
+        for e in extras {
+            out.write_all(format!(",{e}").as_bytes()).unwrap();
+        }
+        out.write_all(b"]").unwrap();
+        out.flush().unwrap();
+        drop(out);
+        let bytes = std::fs::metadata(path).unwrap().len();
+        (bytes, file_digest(path))
+    }
+
+    fn file_digest(path: &Path) -> String {
+        let mut hash = Sha256::new();
+        std::io::copy(&mut std::fs::File::open(path).unwrap(), &mut hash).unwrap();
+        hex::encode(hash.finalize())
+    }
+
+    fn peak_kib() -> u64 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmHWM:"))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+            .unwrap()
+    }
+
+    fn outcome(audit: &mut credentials::Audit) -> Result<usize, Error> {
+        audit.finish().map(|_| audit.count)
+    }
+
+    /// Streaming and whole-document audits must agree on every shape the old path saw.
+    #[test]
+    fn streaming_audit_matches_the_whole_document_audit() {
+        let env = key_env();
+        let sealed = cipher(&env).encrypt_json(json!({"token":"t"}).as_object().unwrap());
+        let foreign = cipher(&key_env()).encrypt_json(json!({"token":"u"}).as_object().unwrap());
+        let loose = json!({"ciphertext":"a","iv":"b","tag":"c"});
+        let deep = |n: usize| "[".repeat(n) + &"]".repeat(n);
+        let docs: Vec<String> = vec![
+            "{}".into(),
+            "[1,2,3]".into(),
+            "7".into(),
+            sealed.to_string(),
+            foreign.to_string(),
+            loose.to_string(),
+            json!([{"a":[sealed.clone(), {"b":foreign.clone()}]}]).to_string(),
+            json!({"embedded":json!([sealed.clone()]).to_string()}).to_string(),
+            json!({"embedded":json!({"x":foreign.clone()}).to_string()}).to_string(),
+            json!({"embedded":"{ not json"}).to_string(),
+            // an envelope's own children are not walked
+            json!({"algorithm":"aes-256-gcm","inner":foreign.clone()}).to_string(),
+            json!({"algorithm":"aes-256-gcm","keyId":{"x":1},"iv":"a","tag":"b","ciphertext":"c"})
+                .to_string(),
+            json!({"k":1,"k":2,"nested":{"k":sealed.clone()}}).to_string(),
+            deep(64),
+            deep(65),
+            deep(128),
+            deep(200),
+            format!("{{\"a\":{}}}", deep(70)),
+            "[1,2".into(),
+            "{\"a\":}".into(),
+            format!("{} trailing", sealed),
+            format!("{}{}", sealed, foreign),
+            json!([sealed.clone(), foreign.clone()]).to_string(),
+        ];
+        for doc in docs {
+            let mut whole = credentials::Audit::new(&bundle(&env)).unwrap();
+            let mut stream = credentials::Audit::new(&bundle(&env)).unwrap();
+            let a = match serde_json::from_str::<Value>(&doc) {
+                Ok(v) => whole.collect(&v).and_then(|_| outcome(&mut whole)),
+                Err(_) => outcome(&mut whole),
+            };
+            let b = stream
+                .collect_reader(doc.as_bytes())
+                .and_then(|_| outcome(&mut stream));
+            let show = |r: &Result<usize, Error>| match r {
+                Ok(n) => format!("ok {n}"),
+                Err(e) => format!("{e:?}"),
+            };
+            assert_eq!(show(&a), show(&b), "{}", &doc[..doc.len().min(80)]);
+        }
+    }
+
+    #[test]
+    fn large_json_files_are_audited_not_refused() {
+        let env = key_env();
+        let sealed = cipher(&env).encrypt_json(json!({"token":"t"}).as_object().unwrap());
+        let foreign = cipher(&key_env()).encrypt_json(json!({"token":"u"}).as_object().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+
+        // No credentials: carried, counted as nothing.
+        let clean = dir.path().join("clean.json");
+        let (size, _) = write_big(&clean, 17 * 1024 * 1024, &[]);
+        assert!(size > archive::METADATA_LIMIT);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&clean, size, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 0);
+
+        // A readable credential deep in the file is found and opened.
+        let held = dir.path().join("held.json");
+        let (size, _) = write_big(&held, 17 * 1024 * 1024, &[sealed]);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&held, size, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 1);
+
+        // A credential the carried keys cannot open still stops the import.
+        let lost = dir.path().join("lost.json");
+        let (size, _) = write_big(&lost, 17 * 1024 * 1024, &[foreign.clone()]);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&lost, size, &mut audit).unwrap();
+        assert!(matches!(outcome(&mut audit), Err(Error::Credentials)));
+
+        // A large file that is not JSON is skipped, as a small one is.
+        let junk = dir.path().join("junk.json");
+        let mut text = vec![b'x'; 17 * 1024 * 1024];
+        text.extend_from_slice(foreign.to_string().as_bytes());
+        std::fs::write(&junk, &text).unwrap();
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&junk, text.len() as u64, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 0);
+
+        // Other large files are not audited, as before.
+        let blob = dir.path().join("blob.bin");
+        std::fs::copy(&lost, &blob).unwrap();
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        database::audit_file(&blob, size, &mut audit).unwrap();
+        assert_eq!(outcome(&mut audit).unwrap(), 0);
+    }
+
+    /// Runs in its own process so the peak figure covers only this audit.
+    #[test]
+    fn a_69_mib_json_file_audits_in_bounded_memory() {
+        if std::env::var("BIGJSON_CHILD").is_err() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "import::tests::big_json::a_69_mib_json_file_audits_in_bounded_memory",
+                    "--nocapture",
+                ])
+                .env("BIGJSON_CHILD", "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+            for line in text.lines().filter(|l| l.starts_with("BIGJSON")) {
+                println!("{line}");
+            }
+            return;
+        }
+        let env = key_env();
+        let sealed = cipher(&env).encrypt_json(json!({"token":"t"}).as_object().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        let (size, digest) = write_big(&path, LARGE, &[sealed]);
+        assert!(size >= LARGE);
+        let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
+        let before = peak_kib();
+        database::audit_file(&path, size, &mut audit).unwrap();
+        let after = peak_kib();
+        assert_eq!(outcome(&mut audit).unwrap(), 1);
+        // The file is untouched and still matches its digest.
+        assert_eq!(file_digest(&path), digest);
+        println!(
+            "BIGJSON file {} MiB, peak before {} MiB, after {} MiB, growth {} MiB",
+            size >> 20,
+            before >> 10,
+            after >> 10,
+            (after - before) >> 10
+        );
+        assert!(after - before < 16 * 1024, "audit grew peak memory by {} KiB", after - before);
+    }
+}
