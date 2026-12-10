@@ -250,7 +250,7 @@ Not proven without a Mac: the real hdiutil, Keychain and launchctl calls, and th
 ## Windows run (part 6b)
 
 `guest_windows.py` is the guest driver and `phase8_parity_windows.py` the host orchestrator. The
-rows, results file and exit codes match Linux, because the driver calls the shared `guest_linux.run`
+core checklist and exit codes match Linux, because the driver calls the shared `guest_linux.run`
 with a Windows database, agent installer and instance folder.
 
 The guest is a Windows 11 VM with a standard user. The orchestrator downloads the embeddable Python,
@@ -259,10 +259,16 @@ starts the login service, runs the rows and fetches `results.json`.
 
 ```
 python3 -I phase8_parity_windows.py --exec <runs one PowerShell command on the guest> \
-  --serve http://10.0.2.2:<port> --serve-dir <folder with the files> --out <results folder>
+  --serve http://10.0.2.2:<port> --serve-dir <folder with the files> --out <results folder> \
+  --build-flavor msvc
 ```
 
-- The model fixture runs on the host and the guest reaches it at the QEMU host address.
+- The core and plain-job drivers run in order. Raw receipts stay separate; `results.json` merges
+  their checklist rows and adds job-kind and owner-isolation diagnostics. Missing receipts are incomplete.
+- Use `--overlay <zip>` to replace programs before instance creation, and `--build-flavor gnu`
+  for GNU results. GNU results still need the Microsoft build rerun. Overlay requires setup.
+- The model fixture runs on the host; a guest-loopback relay forwards chat requests to it.
+  The Windows server proof environment and model-backed job fixtures remain deferred.
 - The stand-in agent is installed as `opencode.cmd` next to `standin_agent.py`, so the chat row
   exercises the real agent lookup.
 - `guest_windows.py uninstall` stops the service, runs the uninstaller and reports what is left.
