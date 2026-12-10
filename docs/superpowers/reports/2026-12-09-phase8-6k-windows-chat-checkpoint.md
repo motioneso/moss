@@ -35,11 +35,11 @@ A loopback port is reachable by any local user, so the secret and the lease are 
 
 ## Windows run (GNU build, not the shipped build)
 
-The Windows programs were built with mingw-w64 for the `x86_64-pc-windows-gnu` target, because this box has no MSVC toolchain. The shipped installer is built for MSVC on GitHub. This run shows the chat pieces work on Windows. It does not show the shipped MSVC build works.
+The Windows programs were built with mingw-w64 for the `x86_64-pc-windows-gnu` target, because this box has no MSVC toolchain. The shipped installer is built for MSVC on GitHub. This run shows the runner, gateway and loopback bridge work on Windows; no real chat turn ran. It does not show the shipped MSVC build works.
 
-They ran in a fresh Windows 11 Enterprise VM (copy of the clean-pre-moss snapshot), as the standard user `MossTest`, not from the installer. The search-model library was switched to load at run time for the build only (no prebuilt binary exists for the GNU target); that edit is not committed.
+The server and launcher were also built for Windows. They ran in a fresh Windows 11 Enterprise VM (copy of the clean-pre-moss snapshot), as the standard user `MossTest`, not from the installer. The search-model library was switched to load at run time for the build only (no prebuilt binary exists for the GNU target); that edit is not committed.
 
-- Agents tests on Windows: 33 pass, 0 fail. Two Unix-path tests (`/tmp` and the 100-character socket path limit) are now Unix-only. Three more tests need the build machine's source folder to exist; they pass once it does.
+- Agent library tests on Windows: 33 pass, 0 fail (35 on Linux; the 2 Unix-path tests are now Unix-only, and the 48 earlier figure also counts the runner and gateway program tests). Three of the 33 need the build machine's source folder to exist, so it was created in the VM.
 - Server runner tests on Windows: 25 pass, 2 fail. Both failures are in the model relay tests and panic at `Instant - Duration` underflow on a freshly booted VM; they are not chat-transport code and were not changed.
 - Server `loopback_bridge_forwards_results_and_explicit_conversation_boundary` passes on Windows.
 - Real programs: `moss-runner.exe` writes `tcp://127.0.0.1:<port>`, listens on `127.0.0.1` only, and closes a client that sends the wrong secret without a reply. `moss-tool-gateway.exe` dials that loopback address and sends its lease.
