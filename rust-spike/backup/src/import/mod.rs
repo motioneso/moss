@@ -2,11 +2,18 @@
 //! Dropping the flow or navigating away never removes the durable consumer fence.
 mod activation;
 mod archive;
+pub(crate) use archive::names as check_names;
 mod credentials;
 mod database;
 pub mod pending;
 
 pub use activation::{activate, reconciliation};
+
+/// The credentials an import stores for the native app, from a Docker credential bundle.
+/// Public so the push proof can run the real import step.
+pub fn native_credentials(bundle: &serde_json::Value) -> Result<serde_json::Value, Error> {
+    credentials::native_payload(bundle)
+}
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -154,9 +161,11 @@ impl Plan {
         }
         let root = mount["archive"].as_str().ok_or(Error::Placement)?;
         let destination = self.destination_of(root, mount)?;
-        let target = self.renames.get(original).cloned().unwrap_or_else(|| {
-            format!("{destination}/{}", &original[root.len() + 1..])
-        });
+        let target = self
+            .renames
+            .get(original)
+            .cloned()
+            .unwrap_or_else(|| format!("{destination}/{}", &original[root.len() + 1..]));
         if mount["disposition"] == "preserved-inactive" && !target.starts_with("preserved/") {
             return Err(Error::Placement);
         }
@@ -279,6 +288,12 @@ fn absent(destination: &Path) -> Result<(), Error> {
         return Err(Error::Destination);
     }
     Ok(())
+}
+
+/// Marks the fence receipt beside the archive once this Moss is active, so `start-old-app` cannot
+/// bring the old app back beside it. Returns false when no receipt sits beside the archive.
+pub fn mark_source_taken(archive: &Path) -> bool {
+    crate::rollback::mark_data_taken(&archive.with_extension("fence.json")).is_ok()
 }
 
 /// Returns owner-private facts only after fully opening the archive. The supplied capacity is
@@ -419,7 +434,7 @@ pub fn stage(
             "preflight":current.report,"verified":data,"sourceFence":current.scan.manifest["sourceFence"],
             "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"kept as protected history; one import record per source job; no Node consumer, no automatic retry; see pendingWork",
                 "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"unported module rows preserved; the native adapter must keep unavailable modules inactive and enable only qualified packages",
-                "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
+                "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained","sessions":"every carried sign-in ended; everyone signs in again on the new address"},
             "requiresInactiveAcknowledgement":true,"workersStarted":false});
         write_json(&stage.join(REPORT), &reconciliation)?;
         write_json(

@@ -60,7 +60,13 @@ fn seed() -> Result<(), String> {
         INSERT INTO import_proof.credentials VALUES ('current',{}::jsonb),('legacy',{}::jsonb),('family',{}::jsonb),('nested',{}::jsonb);\n\
         INSERT INTO import_proof.paths VALUES ('/data/vaults/14da8cd7-d1ef-4d4a-a7a0-595ace14f001/attachment.bin');\n\
         INSERT INTO app.users(id,email) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f001','second-fixture@example.invalid');\n\
-        INSERT INTO app.rls_probe_items(id,owner_user_id,body) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',{});",
+        INSERT INTO app.rls_probe_items(id,owner_user_id,body) VALUES ('24da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',{});\n\
+        INSERT INTO app.better_auth_sessions(expires_at,token,user_id) VALUES \
+          (now()+interval '1 day','fixture-cookie-1','14da8cd7-d1ef-4d4a-a7a0-595ace14f001'),\
+          (now()+interval '1 day','fixture-cookie-2','24da8cd7-d1ef-4d4a-a7a0-595ace14f001');\n\
+        INSERT INTO app.auth_sessions(id,user_id,expires_at) VALUES \
+          ('34da8cd7-d1ef-4d4a-a7a0-595ace14f001','14da8cd7-d1ef-4d4a-a7a0-595ace14f001',now()+interval '1 day'),\
+          ('34da8cd7-d1ef-4d4a-a7a0-595ace14f002','24da8cd7-d1ef-4d4a-a7a0-595ace14f001',now()+interval '1 day');",
         q(&current.to_string()),q(&legacy.to_string()),q(&family.to_string()),q(&nested.to_string()),q(token["token"].as_str().unwrap()));
     Ok(())
 }
@@ -334,8 +340,7 @@ fn approve(destination: &Path) -> Result<(), String> {
 /// shared-account notices as JSON, so the screen proof can read what the owner's choices became.
 fn settings(destination: &Path, pg: &Path) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
-    let layout =
-        Layout::create(&destination.join("database")).map_err(|_| "destination layout")?;
+    let layout = Layout::create(&destination.join("database")).map_err(|_| "destination layout")?;
     let _lock = cluster::lock(&layout)?;
     let listen = if cfg!(unix) {
         Listen::SocketOnly
@@ -365,6 +370,184 @@ fn settings(destination: &Path, pg: &Path) -> Result<(), String> {
             .collect::<Vec<_>>();
         Ok(json!({"preferences": preferences, "notices": notices}))
     })();
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    let value = read?;
+    stopped?;
+    println!("{value}");
+    Ok(())
+}
+
+/// `import SOURCE DEST PG REPO`: a real import that stops at "awaiting approval" and keeps the
+/// key store entry, so a later `activate-service` can start the instance. Prints the digest.
+fn import_only(source: &Path, destination: &Path, pg: &Path, repo: &Path) -> Result<(), String> {
+    let bundle = Bundle::new(pg)?;
+    let plan = plan(source, destination, repo)?;
+    let words = words(source)?;
+    let archive = source.join("move.mossbak");
+    let mut store = private_store();
+    expect(
+        store.probe().is_ok(),
+        "native key store is available before import",
+    )?;
+    let facts =
+        import::preflight(&archive, &words, destination, &plan).map_err(|e| e.to_string())?;
+    let imported = import::stage(
+        &archive,
+        &words,
+        destination,
+        &plan,
+        &facts,
+        &bundle,
+        repo,
+        store.as_mut(),
+        |_, _| Ok(()),
+    )
+    .map_err(|e| e.to_string())?;
+    println!("{}", json!({"approvalDigest": imported["approvalDigest"]}));
+    Ok(())
+}
+
+/// `activate-service DEST INSTALL`: approve the report, check the live source fence, then start
+/// the instance through the installed launcher's service (a real systemd unit on Linux).
+fn activate_service(destination: &Path, install: &Path) -> Result<(), String> {
+    let value = import::reconciliation(destination).map_err(|e| e.to_string())?;
+    let digest = value["approvalDigest"]
+        .as_str()
+        .ok_or("approval digest")?
+        .to_owned();
+    import::activate(
+        destination,
+        &digest,
+        true,
+        |receipt| moss_backup::docker::check_fence(receipt),
+        |_| {
+            let status = Command::new(install.join("moss-launcher"))
+                .arg("service-start")
+                .arg(destination)
+                .stdin(Stdio::null())
+                .status()
+                .map_err(|_| "launcher")?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err("service start".into())
+            }
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// `rust-write DEST`: one accepted write on the Rust side, for the rollback negative case.
+fn rust_write(destination: &Path, pg: &Path, mode: &str) -> Result<(), String> {
+    let bundle = Bundle::new(pg)?;
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let wrote = connect(destination).and_then(|mut db| {
+        let half_freeze =
+            format!("ALTER DATABASE {APP_DATABASE} SET default_transaction_read_only = on");
+        let sql = if mode == "late" {
+            "INSERT INTO rw_notes.items VALUES ('late-1','z')"
+        } else if mode == "drop" {
+            "DROP TABLE import_proof.paths"
+        } else if mode == "half-freeze" {
+            &half_freeze
+        } else {
+            "UPDATE import_proof.worker_canary SET requests=requests+1; \
+             CREATE SCHEMA rw_notes; CREATE TABLE rw_notes.items(id text PRIMARY KEY, body text); \
+             INSERT INTO rw_notes.items VALUES ('note-1','a'),('note-2','b'); \
+             CREATE SCHEMA rw_tasks; CREATE TABLE rw_tasks.items(id text PRIMARY KEY, body text); \
+             INSERT INTO rw_tasks.items VALUES ('task-1','c'); \
+             CREATE SCHEMA rw_goals; CREATE TABLE rw_goals.items(id text PRIMARY KEY, body text); \
+             INSERT INTO rw_goals.items VALUES ('goal-1','d'),('goal-2','e'),('goal-3','f')"
+        };
+        db.batch_execute(sql).map_err(|_| "write".to_owned())
+    });
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    wrote?;
+    stopped?;
+    Ok(())
+}
+
+/// `rust-plant DEST PG ENVELOPE SEND UNSURE USER`: what Rust did after activation. It finished the
+/// send job, is part-way through the other one, and rotated one user's connector secret.
+fn rust_plant(args: &[String]) -> Result<(), String> {
+    let (destination, pg) = (Path::new(&args[0]), Path::new(&args[1]));
+    let envelope = fs::read_to_string(&args[2]).map_err(|_| "envelope file")?;
+    let (send, unsure, user) = (args[3].as_str(), args[4].as_str(), args[5].as_str());
+    let bundle = Bundle::new(pg)?;
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) { Listen::SocketOnly } else { Listen::Loopback(None) };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let wrote = connect(destination).and_then(|mut db| {
+        db.batch_execute(
+            "CREATE SCHEMA IF NOT EXISTS moss_queue; \
+             CREATE TABLE IF NOT EXISTS moss_queue.jobs (id uuid PRIMARY KEY, actor_user_id uuid NOT NULL, queue text NOT NULL, \
+              idempotency_key uuid NOT NULL, payload jsonb NOT NULL, state text NOT NULL DEFAULT 'pending', run_at timestamptz NOT NULL, \
+              attempts integer NOT NULL DEFAULT 0, retry_limit integer NOT NULL, retry_delay_seconds integer NOT NULL, \
+              retry_backoff boolean NOT NULL, lease_seconds integer NOT NULL, lease_until timestamptz, lease_token uuid, failure_code text, \
+              UNIQUE (actor_user_id, queue, idempotency_key))",
+        )
+        .map_err(|_| "queue table")?;
+        for (job, state) in [(send, "completed"), (unsure, "running")] {
+            let n = db
+                .execute(
+                    "INSERT INTO moss_queue.jobs(id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, \
+                     retry_limit, retry_delay_seconds, retry_backoff, lease_seconds) \
+                     SELECT gen_random_uuid(), actor_user_id, 'sync', source_job_id, '{}'::jsonb, $2::text, now(), 1, 3, 30, false, 60 \
+                     FROM moss_import.pending_jobs WHERE source_job_id = $1::text::uuid AND actor_user_id IS NOT NULL",
+                    &[&job, &state],
+                )
+                .map_err(|_| "queue row")?;
+            if n != 1 {
+                return Err(format!("the import recorded no job {job}"));
+            }
+        }
+        let n = db
+            .execute(
+                "UPDATE app.connector_accounts SET encrypted_secret = $1::text::jsonb WHERE owner_user_id = $2::text::uuid",
+                &[&envelope.trim(), &user],
+            )
+            .map_err(|_| "rotate secret")?;
+        if n != 1 {
+            return Err("no connector account to rotate".into());
+        }
+        Ok(())
+    });
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    wrote?;
+    stopped?;
+    Ok(())
+}
+
+/// `ledger DEST PG`: starts the Rust database alone and prints both migration ledgers as JSON,
+/// so the old TypeScript runner can be tried against the real rows Rust left behind.
+fn ledger(destination: &Path, pg: &Path) -> Result<(), String> {
+    let bundle = Bundle::new(pg)?;
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let read = connect(destination).and_then(|mut db| {
+        let one = |db: &mut postgres::Client, sql: &str| -> Result<String, String> {
+            Ok(db.query_one(sql, &[]).map_err(|_| "ledger read")?.get::<_, String>(0))
+        };
+        Ok(json!({
+            "core": serde_json::from_str::<serde_json::Value>(&one(&mut db, "SELECT coalesce(jsonb_agg(t ORDER BY t.version),'[]')::text FROM app.schema_migrations t")?).map_err(|_| "ledger")?,
+            "module": serde_json::from_str::<serde_json::Value>(&one(&mut db, "SELECT coalesce(jsonb_agg(t ORDER BY t.module_id,t.version),'[]')::text FROM app.module_schema_migrations t")?).map_err(|_| "ledger")?,
+        }))
+    });
     let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
     let value = read?;
     stopped?;
@@ -640,6 +823,17 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                 accounts == 2,
                 "planted accounts survive the real database restore",
             )?;
+            let sessions: i64 = db
+                .query_one(
+                    "SELECT (SELECT count(*) FROM app.better_auth_sessions) + (SELECT count(*) FROM app.auth_sessions)",
+                    &[],
+                )
+                .map_err(|_| "session read")?
+                .get(0);
+            expect(
+                sessions == 0 && imported["reconciliation"]["verified"]["endedSessions"] == 4,
+                "every session carried from the old install ends at the move",
+            )?;
             for id in [
                 "14da8cd7-d1ef-4d4a-a7a0-595ace14f001",
                 "24da8cd7-d1ef-4d4a-a7a0-595ace14f001",
@@ -772,6 +966,31 @@ fn main() {
         Some("worker") if args.len() == 2 => worker(Path::new(&args[1])),
         Some("approve") if args.len() == 2 => approve(Path::new(&args[1])),
         Some("settings") if args.len() == 3 => settings(Path::new(&args[1]), Path::new(&args[2])),
+        Some("import") if args.len() == 5 => import_only(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+        ),
+        Some("activate-service") if args.len() == 3 => {
+            activate_service(Path::new(&args[1]), Path::new(&args[2]))
+        }
+        Some("ledger") if args.len() == 3 => ledger(Path::new(&args[1]), Path::new(&args[2])),
+        Some("rust-plant") if args.len() == 7 => rust_plant(&args[1..]),
+        Some("rust-write") if args.len() == 3 => {
+            rust_write(Path::new(&args[1]), Path::new(&args[2]), "writes")
+        }
+        Some("late-write") if args.len() == 3 => {
+            rust_write(Path::new(&args[1]), Path::new(&args[2]), "late")
+        }
+        Some(mode @ ("drop-table" | "half-freeze")) if args.len() == 3 => rust_write(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            mode.trim_end_matches("-table"),
+        ),
+        Some("report") if args.len() == 2 => import::reconciliation(Path::new(&args[1]))
+            .map(|value| println!("{}", json!({"rollbackBranch": value["rollbackBranch"]})))
+            .map_err(|e| e.to_string()),
         Some("prove") if args.len() == 5 => prove(
             Path::new(&args[1]),
             Path::new(&args[2]),

@@ -22,6 +22,9 @@ pub struct Config {
     pub origins: Vec<String>,
     #[serde(default)]
     pub sharing: bool,
+    /// Set when this server took over an address that clients reached over plain http.
+    #[serde(default)]
+    pub redirect_plain_http: bool,
     pub certificate: PathBuf,
     pub private_key: PathBuf,
     pub credentials: PathBuf,
@@ -34,6 +37,33 @@ struct Credentials {
     auth_url: String,
     auth_secret: String,
     connector_key: String,
+    #[serde(default)]
+    module_connector_key: Option<String>,
+    #[serde(default)]
+    module_connector_key_id: Option<String>,
+    #[serde(default)]
+    module_connector_keys_retired: Option<String>,
+}
+
+/// The old app's connector key variables for `key`: its id and every retired key it still
+/// held, so connector credentials sealed before a rotation keep opening. The id and retired
+/// keys belong to `imported`; any other key gets neither.
+pub fn connector_keyring_env(
+    key: &str,
+    imported: Option<&str>,
+    id: Option<&str>,
+    retired: Option<&str>,
+) -> std::collections::HashMap<String, String> {
+    let mut env = std::collections::HashMap::from([("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())]);
+    if imported == Some(key) {
+        if let Some(id) = id.filter(|id| !id.is_empty()) {
+            env.insert("JARVIS_CONNECTOR_SECRET_KEY_ID".into(), id.into());
+        }
+        if let Some(retired) = retired.filter(|r| !r.is_empty()) {
+            env.insert("JARVIS_CONNECTOR_SECRET_KEYS".into(), retired.into());
+        }
+    }
+    env
 }
 
 impl Config {
@@ -82,15 +112,42 @@ impl Config {
         }) {
             return Err("Keep a loopback origin for local owner setup and recovery".into());
         }
-        if self.origins.iter().any(|o| {
-            url::Url::parse(o)
-                .ok()
-                .and_then(|u| u.port_or_known_default())
-                != Some(self.listen.port())
-        }) {
-            return Err("Every trusted origin must use the listener's port".into());
-        }
+        self.check_ports()?;
         Ok(policy)
+    }
+
+    /// An origin on the listener's port is this server. An origin on another port is accepted
+    /// only as a front, meaning a proxy the owner set up that forwards to this listener, and
+    /// only when it names a different host from every origin on the listener's port.
+    /// Browsers share cookies across ports of one host, so an off-port origin on a host this
+    /// server also answers for could read or overwrite the session cookie of another program.
+    /// Loopback origins must always use the listener's port. The list comes from the
+    /// owner's configuration file only; no request can add to it.
+    fn check_ports(&self) -> Result<(), String> {
+        let parsed: Vec<url::Url> = self
+            .origins
+            .iter()
+            .map(|o| url::Url::parse(o).map_err(|_| "Invalid HTTPS origin".to_owned()))
+            .collect::<Result<_, _>>()?;
+        let port = Some(self.listen.port());
+        let own_hosts: Vec<&str> = parsed
+            .iter()
+            .filter(|u| u.port_or_known_default() == port)
+            .filter_map(|u| u.host_str())
+            .collect();
+        for url in parsed.iter().filter(|u| u.port_or_known_default() != port) {
+            let host = url.host_str().unwrap_or_default();
+            let bare = host.trim_matches(['[', ']']);
+            let local = host == "localhost"
+                || bare.parse::<std::net::IpAddr>().is_ok_and(crate::policy::loopback);
+            if local {
+                return Err("Every local origin must use the listener's port".into());
+            }
+            if own_hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+                return Err("A front origin must name a different host from the listener's own origins".into());
+            }
+        }
+        Ok(())
     }
 
     pub fn write(&self, path: &Path) -> Result<(), String> {
@@ -137,7 +194,14 @@ impl Config {
         env.insert("BETTER_AUTH_SECRET".into(), c.auth_secret);
         // Select Secure cookies for native TLS; no proxy headers are trusted.
         env.insert("JARVIS_TRUST_PROXY".into(), "loopback".into());
-        env.insert("JARVIS_CONNECTOR_SECRET_KEY".into(), c.connector_key);
+        // The retired keys ride with the key they were imported beside (the module key).
+        let imported = c.module_connector_key.as_deref().unwrap_or(&c.connector_key);
+        env.extend(connector_keyring_env(
+            &c.connector_key,
+            Some(imported),
+            c.module_connector_key_id.as_deref(),
+            c.module_connector_keys_retired.as_deref(),
+        ));
         env.insert("JARVIS_AUTH_BASE_URL".into(), self.origins[0].clone());
         env.insert("JARVIS_AUTH_TRUSTED_ORIGINS".into(), self.origins.join(","));
         let app = Database::connect(&c.app_url, 8, RuntimeRole::App)
@@ -270,6 +334,14 @@ fn can_rename_in(dir: &Path) -> bool {
 pub struct ModuleSecrets {
     pub connector_key: String,
     pub ai_key: Option<String>,
+    /// Id the old app gave the current AI key. Absent means the default.
+    pub ai_key_id: Option<String>,
+    /// Retired AI keys as the old app's JSON object of {id: secret}.
+    pub ai_keys_retired: Option<String>,
+    /// Id the old app gave the current connector key. Absent means the default.
+    pub connector_key_id: Option<String>,
+    /// Retired connector keys as the old app's JSON object of {id: secret}.
+    pub connector_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -323,23 +395,6 @@ impl Config {
     /// present: connector key, module AI key if any, and the app address that
     /// the module settings used to repeat as their producer address.
     pub fn module_secrets(&self) -> Result<ModuleSecrets, String> {
-        #[derive(Deserialize)]
-        struct OnlyKeys {
-            connector_key: String,
-            #[serde(default)]
-            module_ai_key: Option<String>,
-            app_url: String,
-            #[serde(default)]
-            module_migrations_url: Option<String>,
-            #[serde(default)]
-            module_worker_url: Option<String>,
-            #[serde(default)]
-            module_embeddings_key: Option<String>,
-            #[serde(default)]
-            module_producer_url: Option<String>,
-            #[serde(default)]
-            module_connector_key: Option<String>,
-        }
         let raw = private_read(&self.credentials)?;
         let plain = if is_bundle(&raw) {
             let instance = self
@@ -364,24 +419,58 @@ impl Config {
         } else {
             raw
         };
-        let parsed: OnlyKeys =
-            serde_json::from_slice(&plain).map_err(|_| "Invalid credential file")?;
-        Ok(ModuleSecrets {
-            // Module-specific values ride in the bundle when they differ
-            // from the credentials file's own values, and win here.
-            connector_key: parsed.module_connector_key.unwrap_or(parsed.connector_key),
-            ai_key: parsed.module_ai_key,
-            producer_url: parsed.module_producer_url.unwrap_or(parsed.app_url),
-            migrations_url: parsed.module_migrations_url,
-            worker_url: parsed.module_worker_url,
-            embeddings_api_key: parsed.module_embeddings_key,
-        })
+        module_secrets_from_plain(&plain)
     }
 
     /// The connector key from the credentials, opening a wrapped bundle if present.
     pub fn connector_key(&self) -> Result<String, String> {
         Ok(self.module_secrets()?.connector_key)
     }
+}
+
+/// Reads the module secrets out of opened credentials.
+pub fn module_secrets_from_plain(plain: &[u8]) -> Result<ModuleSecrets, String> {
+    #[derive(Deserialize)]
+    struct OnlyKeys {
+        connector_key: String,
+        #[serde(default)]
+        module_ai_key: Option<String>,
+        #[serde(default)]
+        module_ai_key_id: Option<String>,
+        #[serde(default)]
+        module_ai_keys_retired: Option<String>,
+        #[serde(default)]
+        module_connector_key_id: Option<String>,
+        #[serde(default)]
+        module_connector_keys_retired: Option<String>,
+        app_url: String,
+        #[serde(default)]
+        module_migrations_url: Option<String>,
+        #[serde(default)]
+        module_worker_url: Option<String>,
+        #[serde(default)]
+        module_embeddings_key: Option<String>,
+        #[serde(default)]
+        module_producer_url: Option<String>,
+        #[serde(default)]
+        module_connector_key: Option<String>,
+    }
+    let parsed: OnlyKeys =
+        serde_json::from_slice(plain).map_err(|_| "Invalid credential file")?;
+    Ok(ModuleSecrets {
+        // Module-specific values ride in the bundle when they differ
+        // from the credentials file's own values, and win here.
+        connector_key: parsed.module_connector_key.unwrap_or(parsed.connector_key),
+        ai_key: parsed.module_ai_key,
+        ai_key_id: parsed.module_ai_key_id,
+        ai_keys_retired: parsed.module_ai_keys_retired,
+        connector_key_id: parsed.module_connector_key_id,
+        connector_keys_retired: parsed.module_connector_keys_retired,
+        producer_url: parsed.module_producer_url.unwrap_or(parsed.app_url),
+        migrations_url: parsed.module_migrations_url,
+        worker_url: parsed.module_worker_url,
+        embeddings_api_key: parsed.module_embeddings_key,
+    })
 }
 
 #[cfg(test)]
@@ -542,5 +631,79 @@ mod replace_tests {
         assert!(can_rename_in(&dir));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
         fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod front_tests {
+    use super::*;
+    use axum::http::{HeaderMap, HeaderValue, Method};
+
+    /// Shaped like a moved install: three listener-port origins and one https front on 443.
+    fn moved(origins: &[&str], port: u16) -> Config {
+        Config {
+            listen: ([0, 0, 0, 0], port).into(),
+            origins: origins.iter().map(|o| (*o).to_owned()).collect(),
+            sharing: true,
+            redirect_plain_http: true,
+            certificate: "c".into(),
+            private_key: "k".into(),
+            credentials: "x".into(),
+        }
+    }
+
+    const PROD: [&str; 4] = [
+        "https://127.0.0.1:1533",
+        "https://localhost:1533",
+        "https://moss.example.org",
+        "https://moss.lan:1533",
+    ];
+
+    fn headers(host: &str, origin: Option<&str>) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert("host", HeaderValue::from_str(host).unwrap());
+        if let Some(o) = origin {
+            h.insert("origin", HeaderValue::from_str(o).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn an_owner_configured_front_on_another_port_is_accepted() {
+        assert!(moved(&PROD, 1533).policy().is_ok());
+    }
+
+    #[test]
+    fn a_front_on_the_hosts_own_name_or_a_loopback_off_port_is_refused() {
+        // Same host as an origin served here: cookies are shared across ports.
+        let same_host = ["https://127.0.0.1:1533", "https://localhost:1533", "https://moss.lan:1533", "https://moss.lan:8443"];
+        assert!(moved(&same_host, 1533).policy().is_err());
+        let local = ["https://127.0.0.1:1533", "https://localhost:9999"];
+        assert!(moved(&local, 1533).policy().is_err());
+        // The loopback origin is still required.
+        assert!(moved(&["https://moss.example.org"], 1533).policy().is_err());
+    }
+
+    #[test]
+    fn requests_through_the_front_pass_and_unlisted_origins_are_refused() {
+        let policy = moved(&PROD, 1533).policy().unwrap();
+        let peer: std::net::IpAddr = [127, 0, 0, 1].into();
+        let get = &Method::GET;
+        let post = &Method::POST;
+        assert_eq!(policy.check(&headers("moss.example.org", None), get, peer), Ok(()));
+        assert_eq!(
+            policy.check(&headers("moss.example.org", Some("https://moss.example.org")), post, peer),
+            Ok(())
+        );
+        // A page on another site cannot post through the front.
+        assert_eq!(
+            policy.check(&headers("moss.example.org", Some("https://evil.example")), post, peer),
+            Err(403)
+        );
+        // An unlisted host, or the front's name on the wrong port, is not this server.
+        assert_eq!(policy.check(&headers("other.example.org", None), get, peer), Err(421));
+        assert_eq!(policy.check(&headers("moss.example.org:8443", None), get, peer), Err(421));
+        // The front never gives setup rights: only a loopback origin does.
+        assert!(!policy.local_authority(&headers("moss.example.org", None)));
     }
 }
