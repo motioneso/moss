@@ -150,8 +150,11 @@ def ship_binaries(vm, out):
 
 
 def stage_source(run, out):
-    if not (run.folder / "copy.qcow2").exists() or run.results.get("source") is None:
-        run.step("fresh copy", False, lambda: fresh_copy(run))
+    # Every source stage starts from part 7's capture; overlays on an older copy are void.
+    for stale in ("import.qcow2", "after.qcow2"):
+        (run.folder / stale).unlink(missing_ok=True)
+    run.results = {"steps": []}
+    run.step("fresh copy", False, lambda: fresh_copy(run))
     vm = run.vm("copy.qcow2")
     run.step("boot", False, vm.start)
     try:
