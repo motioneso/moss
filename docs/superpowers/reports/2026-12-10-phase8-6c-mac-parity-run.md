@@ -1,46 +1,66 @@
-# Phase 8 part 6c: Mac parity run (JS-538), interim report
+# Phase 8 part 6c: Mac parity run (JS-538)
 
-Status: run not complete. The result file is pending one step that needs a desktop session.
+## Result
 
-## Machine
+Verdict `incomplete`: 41 pass, 0 fail, 83 incomplete (124 rows). No row failed. The run went to
+the end on the sixth attempt, after three real Mac package bugs were found and fixed.
 
-macOS 26.5.2 (build 25F84), arm64, 8 GB, Xcode present. Run directly in the owner's account, no VM.
+Machine: macOS 26.5.2 (build 25F84), arm64, 8 GB. Run directly in the owner's account, no VM,
+with the unsigned (ad-hoc signed) package built from this branch.
 
-## What ran
+## Package bugs found and fixed
 
-1. Built the unsigned Mac package on the Mac from the branch, same steps as the CI job, with these deviations:
-   - The module bundle (20 first-party packages) was built on a Linux machine and copied over, because the
-     Mac ran out of disk during module packaging. The packages are wasm components built with
-     path remapping and are platform independent; the bundle is the same unsigned-preview kind.
-   - The first Mac database build was reused rather than rebuilt.
-   - Bison and flex came from Homebrew (the system bison is 2.3).
-2. Started the runner (`guest_mac.py all`).
+| # | Symptom | Cause | Fix |
+|---|---------|-------|-----|
+| 1 | Setup died: `initdb` aborted with "different Team IDs" | Only `postgres` had the disable-library-validation entitlement | Every program in the bundled Postgres `bin` folder gets it |
+| 2 | `moss-launcher service-start` exited 1 ("could not use its background service") | The service looks for `programs/moss-launcher`; the Mac bundle only had the launcher at `Contents/MacOS/Moss` and inside the version folder | Package copies the launcher to `programs/moss-launcher`, as the Linux package does |
+| 3 | Server killed every ~11 s with "Code Signature Invalid" while installing the first module | wasmtime writes machine code at run time; `moss-server` had no JIT permission | `moss-server` signed with allow-jit and allow-unsigned-executable-memory (allow-jit alone still crashed; confirmed on the Mac) |
 
-## Finding 1 (fixed): initdb refused to load libpq on macOS 26.5
+Each fix has a host test in `test_macos_packages.py`; the launcher test fails without the fix.
+Package tests (7) and negative controls pass.
 
-The runner's setup step died: `initdb` aborted at launch with
-"code signature ... not valid for use in process: mapping process and mapped file (non-platform) have
-different Team IDs". Only `postgres` carried the disable-library-validation entitlement, so every
-other Postgres program in the bundle was subject to library validation.
+## Non-pass rows (83 incomplete)
 
-Confirmed by re-signing a copy of `initdb` with the entitlement: it then started. Fix: every program in
-the bundled Postgres `bin` folder gets the entitlement (`build.py`, README, tests updated). The existing
-package was re-signed with the fixed signing code and re-checked with `codesign --verify --strict --deep`;
-`initdb` then ran. Mac CI for the package contract tests and negative controls pass locally.
+None is a failure. Each row says why it did not run.
 
-## Finding 2 (open): key store is locked over ssh
+| Rows | Reason |
+|------|--------|
+| 1 access | Sharing needs the OS permission prompt, not driven on a headless guest |
+| 1 backup | Not run |
+| 1 chat | No model fixture, so no real chat turn was sent |
+| 20 jobs | Need the model fixture planned for phase 8 part 7 |
+| 4 jobs | Need the test peer planned for phase 8 part 7 |
+| 5 jobs | Need an outside service; no fixture exists |
+| 7 jobs | No Rust counterpart yet (build parts 6u04, 6u12, 6u23, 6u27, 6u29, 6u33, 6u34) |
+| 40 jobs | No job row written yet for the kind |
+| 3 modules | No safe write found (needs a linked account, a notes folder or a payment source) |
+| 1 today | Needs a browser tool (`playwright`) that is not installed on the Mac |
 
-After the fix, setup got to moving keys into the login Keychain and stopped with "key store is locked".
-The ssh session has no desktop login session on the Mac (`launchctl managername` says Background), so the
-login Keychain cannot be used. This is a limit of how the run was started, not a product result. The run
-needs a Terminal window on the desktop. A one-line command for that is prepared.
+These are the same kinds of gaps as on the other platforms; none is Mac specific except the Today
+row, which needs the browser tool installed on the Mac.
 
-## Counts
+## Known limits of unsigned test builds
 
-None yet. `results.json` does not exist. Expected verdict is `incomplete` with `fail` 0; nothing here
-supports or refutes that.
+- The login key store remembers an ad-hoc signed program by its exact build. Each rebuild shows the
+  "Always Allow" popup again.
+- A key store unlock in one ssh login does not carry to another. The run has to start from the same
+  window that unlocked, and the first use needs the popup answered on the Mac screen.
 
-## Not done
+## Deviations from the plan
 
-- The parity rows themselves.
-- Cleanup on the Mac (remove the Moss app and its data, build output). Rust in the owner's home stays until asked.
+- The module bundle (20 first-party packages) was built on a Linux machine and copied over, because
+  the Mac ran short of disk during module packaging. The packages are wasm components built with path
+  remapping, and the repo already tests that Linux and macOS builds are identical.
+- The first Mac database build was reused rather than rebuilt.
+- The Linux bundle build used the shared Linux Rust setup in a scratch folder (read only). Nothing was
+  changed in the Linux home Rust install (an add-target attempt did nothing).
+
+## Mac cleanup
+
+Installed on the Mac for this task (left in place unless asked): Rust 1.95.0 with the wasm targets in
+`~/.rustup` and `~/.cargo`, and Homebrew bison and flex.
+
+Removed: the Moss app, its data folder, its background service and launch agent, the one key store
+entry it created, and everything in the work folder except small scripts and logs.
+
+Not changed: Trail Marker, system settings, firewall, login items, shell profile files.
