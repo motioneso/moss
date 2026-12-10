@@ -85,6 +85,34 @@ function folderRows(s, inputs) {
   return rows;
 }
 
+// Names the move cannot place, one line each with the reason, and the way to start the old app
+// again. The export stops the old app, so a refusal must say how to bring it back.
+function refusedFiles(facts, s) {
+  if (!facts || facts.canStage !== false || s.error) return [];
+  const bad = facts.unportableFilenames || [];
+  const base = String(s.file || "moss.mossbak")
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.[^.]*$/, "");
+  const lines = bad.map((entry) =>
+    typeof entry === "string" ? entry : `${entry.name}: ${entry.reason}`
+  );
+  return [
+    el(
+      "p",
+      { class: "connect-error", role: "alert" },
+      bad.length
+        ? "These files cannot move:"
+        : "Some files share a name on this computer. Rename them on the Docker computer before moving."
+    ),
+    ...lines.map((line) => muted(line)),
+    muted(
+      "The export stopped your old Moss. To start it again, on the Docker computer run: " +
+        `moss-docker-export start-old-app ${base}.fence.json --nothing-imported`
+    )
+  ];
+}
+
 function importScreen(s) {
   const words = el("textarea", {
     class: "jds-textarea",
@@ -139,13 +167,7 @@ function importScreen(s) {
       ? el("p", { class: "connect-muted", role: "note" }, facts.sharedInstallNotice)
       : "",
     facts ? el("p", { class: "connect-muted" }, "Every account moves together.") : "",
-    facts && facts.canStage === false && !s.error
-      ? el(
-          "p",
-          { class: "connect-error", role: "alert" },
-          "Some file names must be sorted out on the Docker computer before moving."
-        )
-      : "",
+    ...refusedFiles(facts, s),
     el("p", { class: "jds-eyebrow" }, "3 · Move"),
     el(
       "div",
