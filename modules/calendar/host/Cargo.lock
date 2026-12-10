@@ -1613,6 +1613,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "moss-module-sdk",
+ "moss-zone",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1756,6 +1757,13 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "moss-zone"
+version = "0.1.0"
+dependencies = [
+ "chrono-tz",
 ]
 
 [[package]]

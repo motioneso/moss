@@ -52,6 +52,7 @@ fn the_package_builds_and_the_manifest_validates() {
         "ui/index.html",
         "ui/briefing.html",
         "ui/settings.mjs",
+        "ui/checkins.mjs",
         "ui/briefing.mjs",
         "ui/briefings.css",
         "ui/reader.css",

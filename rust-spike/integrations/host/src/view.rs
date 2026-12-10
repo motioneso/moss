@@ -3,6 +3,7 @@
 //!
 //! Tool preparation is not ported, so no tool is ever "ready". Every tool that would wait on a
 //! preparation reads as `preparing`.
+use crate::prepare::{definition_fingerprint, has_root_combinator, parse_map, PrepMap, Reason};
 use crate::store::Row;
 use moss_integrations::sortmap::{tool_sort_state, SortFailure, ToolSort};
 use moss_integrations::{attempt_live, names::readable_tool_names, tool::Tool};
@@ -205,11 +206,12 @@ pub struct ViewOptions {
     pub now_ms: i64,
 }
 
-/// `classifierSortView` without preparation, one entry per discovered tool.
+/// `classifierSortView`, one entry per discovered tool.
 pub fn sort_view(row: &Row, options: ViewOptions) -> Vec<Value> {
     let tools = &row.discovered_tools;
     let free = readable_tool_names(tools);
     let kept_out: BTreeSet<&String> = row.classifier_kept_out_tools.iter().collect();
+    let prep = parse_map(&row.classifier_preparation);
     let ordinary: BTreeSet<String> =
         effective_enabled_tools(tools, &row.enabled_groups, &row.enabled_tools, &row.muted_tools)
             .into_iter()
@@ -219,9 +221,9 @@ pub fn sort_view(row: &Row, options: ViewOptions) -> Vec<Value> {
         .iter()
         .map(|tool| {
             let sort = shown_sort(tool_sort_state(&row.classifier_sort, tool), options.now_ms);
-            let state = standing_state(row, tool, &sort, &kept_out, &ordinary, options);
+            let state = standing_state(row, tool, &sort, &kept_out, &ordinary, &prep, options);
             let failed_at = match (&state, &sort) {
-                (Standing::Failed, ToolSort::Failed { failed_at, .. }) => Some(failed_at.clone()),
+                (Standing::Failed { failed_at, .. }, _) => Some(failed_at.clone()),
                 (_, ToolSort::Failed { failed_at, .. }) => Some(failed_at.clone()),
                 _ => None,
             };
@@ -265,8 +267,14 @@ pub fn sort_view(row: &Row, options: ViewOptions) -> Vec<Value> {
                 "failedAt": failed_at.map_or(Value::Null, Value::String),
                 "keptOut": kept_out.contains(&tool.name),
                 "classifierState": state.name(),
-                "preparationFailure": if matches!(state, Standing::Failed) { json!("no_model") } else { Value::Null },
-                "preparedAt": Value::Null,
+                "preparationFailure": match &state {
+                    Standing::Failed { reason, .. } => json!(shown_preparation_failure(*reason)),
+                    _ => Value::Null,
+                },
+                "preparedAt": match &state {
+                    Standing::Ready { prepared_at } => json!(prepared_at),
+                    _ => Value::Null,
+                },
             })
         })
         .collect()
@@ -298,7 +306,8 @@ enum Standing {
     KeptOut,
     NotUsed,
     Preparing,
-    Failed,
+    Ready { prepared_at: String },
+    Failed { reason: Reason, failed_at: String },
 }
 
 impl Standing {
@@ -308,17 +317,21 @@ impl Standing {
             Self::KeptOut => "kept_out",
             Self::NotUsed => "not_used",
             Self::Preparing => "preparing",
-            Self::Failed => "failed",
+            Self::Ready { .. } => "ready",
+            Self::Failed { .. } => "failed",
         }
     }
 }
 
+/// `toolStandings` for one tool. An old preparation for the current definition keeps a tool
+/// ready while it is being prepared again, as the old code did.
 fn standing_state(
     row: &Row,
     tool: &Tool,
     sort: &ToolSort,
     kept_out: &BTreeSet<&String>,
     ordinary: &BTreeSet<String>,
+    prep: &PrepMap,
     options: ViewOptions,
 ) -> Standing {
     if !row.classifier_enabled {
@@ -330,16 +343,42 @@ fn standing_state(
     if !ordinary.contains(&tool.name) {
         return Standing::NotUsed;
     }
-    match sort {
-        ToolSort::Failed { failure: SortFailure::NoModel, .. } => {
-            if options.model_ready {
-                Standing::Preparing
-            } else {
-                Standing::Failed
-            }
+    // A sort that failed for want of a model fails the classifier the same way.
+    if let ToolSort::Failed { failure, failed_at } = sort {
+        if !matches!(failure, SortFailure::NoModel) {
+            return Standing::NotUsed;
         }
-        ToolSort::Failed { .. } => Standing::NotUsed,
-        _ => Standing::Preparing,
+        if options.model_ready {
+            return Standing::Preparing;
+        }
+        return Standing::Failed { reason: Reason::NoModel, failed_at: failed_at.clone() };
+    }
+    if !matches!(sort, ToolSort::Current { .. }) {
+        return Standing::Preparing;
+    }
+    let fingerprint = definition_fingerprint(tool);
+    if prep.entries.get(&tool.name).is_some_and(|(fp, _)| *fp == fingerprint) {
+        let prepared_at = prep.reviewed_at.get(&tool.name).cloned().unwrap_or_default();
+        return Standing::Ready { prepared_at };
+    }
+    if has_root_combinator(&tool.input_schema) {
+        return Standing::NotUsed;
+    }
+    if let Some(f) = prep.failures.get(&tool.name).filter(|f| f.fingerprint == fingerprint) {
+        let resumes = options.model_ready && f.reason == Reason::NoModel;
+        let running = f.reason == Reason::Interrupted && attempt_live(&f.failed_at, options.now_ms);
+        if !resumes && !running {
+            return Standing::Failed { reason: f.reason, failed_at: f.failed_at.clone() };
+        }
+    }
+    Standing::Preparing
+}
+
+/// An interrupted call is shown as the provider error it stands for.
+fn shown_preparation_failure(reason: Reason) -> &'static str {
+    match reason {
+        Reason::Interrupted => "provider_error",
+        other => other.name(),
     }
 }
 

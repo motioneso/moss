@@ -134,6 +134,26 @@ pub fn is_mail_provider(provider: &str) -> bool {
     provider.starts_with("imap-")
 }
 
+/// The error a refresh job returns while another sync holds the account. Its public code keeps
+/// `failed` from treating the busy answer as a fault in a sync that holds the claim.
+const NOT_READY: &str = r#"{"mossPublicError":{"code":"MailBusy","message":"Mail sync is not ready"}}"#;
+
+/// Runs after a job turn ends in a fault the module never reported, such as a trap or the call
+/// time limit. The turn can no longer record its own finish, so this call frees the account.
+pub fn failed(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
+    let failure: Value = serde_json::from_str(payload).map_err(|_| "Invalid mail sync failure")?;
+    let account = failure["parameters"]["account-id"].as_str();
+    let ours = matches!(failure["queue"].as_str(), Some(QUEUE | REFRESH_QUEUE));
+    if let (true, Some(account), Some("HostError")) = (ours, account, failure["error"].as_str()) {
+        // A refresh job is retried by the queue, so only the claim is freed here.
+        // A later turn of a sync owns the claim its first turn took. A first turn may have faulted
+        // before taking one, so it frees only a claim started since the turn began.
+        let since = (failure["parameters"]["cursor"].as_u64() == Some(0)).then(|| failure["turnStartedMicros"].as_u64()).flatten();
+        finish_claimed(host, account, since);
+    }
+    Ok("{}".into())
+}
+
 pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
     let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid mail sync job")?;
     let refresh = match job["queue"].as_str() {
@@ -160,12 +180,26 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
         match outcome {
             // The account is mid-sync or the host failed, so a queue retry tries again. A stuck
             // row is failed by the refresh sweep.
-            "busy" | "failed" if cursor == 0 => return Err("Mail sync is not ready".into()),
+            "busy" | "failed" if cursor == 0 => return Err(NOT_READY.into()),
             "inactive" => refresh::finish(host, id, account, "failed", Some("no-active-connection"), 0, 0),
             _ => {}
         }
     }
     Ok(json!({"outcome":outcome}).to_string())
+}
+
+/// Records a failed run for a turn that faulted. With `since`, only a claim started at or after
+/// that time (microseconds since the epoch) is freed.
+fn finish_claimed(host: &impl Host, account: &str, since: Option<u64>) {
+    let _ = kv(
+        host,
+        "set",
+        "connectors.imap-sync-finish",
+        json!({
+            "accountId":account,"status":"failed","error":"email-error","claimedSince":since,
+            "counts":{"emailUpserted":0,"emailFailures":0,"truncated":false},
+        }),
+    );
 }
 
 fn finish(host: &impl Host, account: &str, status: &str, error: Option<&str>, upserted: u64, failures: u64, truncated: bool, refresh: Option<&str>) {
@@ -374,6 +408,36 @@ mod tests {
 
     fn job(cursor: u64) -> String {
         json!({"queue":QUEUE,"parameters":job_params("acct", cursor, 0, 0)}).to_string()
+    }
+
+    #[test]
+    fn a_turn_that_hit_the_call_limit_frees_the_account() {
+        let host = Script::new(&[]);
+        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 50, 0, 0),"error":"HostError"}).to_string();
+        failed(&host, &payload).unwrap();
+        let finishes = host.named("connectors.imap-sync-finish");
+        assert_eq!(finishes.len(), 1);
+        assert_eq!(finishes[0]["accountId"], "acct");
+        assert_eq!(finishes[0]["status"], "failed");
+        assert!(finishes[0]["claimedSince"].is_null(), "a later turn owns the claim outright");
+    }
+
+    #[test]
+    fn a_first_turn_frees_only_a_claim_started_since_it_began() {
+        let host = Script::new(&[]);
+        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 0, 0, 0),"error":"HostError","turnStartedMicros":1234}).to_string();
+        failed(&host, &payload).unwrap();
+        assert_eq!(host.named("connectors.imap-sync-finish")[0]["claimedSince"], 1234);
+    }
+
+    #[test]
+    fn a_busy_answer_does_not_free_a_claim_another_sync_holds() {
+        let host = Script::new(&[]);
+        let envelope: Value = serde_json::from_str(NOT_READY).unwrap();
+        assert_eq!(envelope["mossPublicError"]["code"], "MailBusy");
+        let payload = json!({"queue":REFRESH_QUEUE,"parameters":{"account-id":"acct","refresh-id":"r1"},"error":"MailBusy"}).to_string();
+        failed(&host, &payload).unwrap();
+        assert!(host.named("connectors.imap-sync-finish").is_empty());
     }
 
     #[test]
