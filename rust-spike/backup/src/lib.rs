@@ -97,7 +97,7 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             }
             // A model folder's download lock. The running server holds it, and Windows refuses
             // to read a byte-locked file, so a backup taken mid-download would fail.
-            if text == ".lock" {
+            if text == ".lock" && prefix.starts_with("modules/models/") {
                 continue;
             }
             let name = format!("{prefix}{text}");
@@ -280,9 +280,10 @@ mod tests {
         std::fs::create_dir_all(&models).unwrap();
         std::fs::write(models.join(".lock"), b"").unwrap();
         std::fs::write(models.join("weights.bin"), b"w").unwrap();
+        std::fs::write(root.path().join(".lock"), b"mine").unwrap();
         let (files, _) = instance_files(root.path()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["modules/models/m/weights.bin"]);
+        assert_eq!(names, [".lock", "modules/models/m/weights.bin"]);
     }
 
     #[test]
