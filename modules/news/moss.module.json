@@ -470,5 +470,9 @@
       ]
     }
   ],
-  "optionalRequires": {}
+  "optionalRequires": {},
+  "jobRetentions": {
+    "news-refresh": 60,
+    "news-revalidate": 60
+  }
 }
