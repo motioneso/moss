@@ -40,7 +40,8 @@ impl PrivateDirectory {
 
     /// Open the directory `names` below an existing `base`. The whole path is pinned without
     /// following reparse points. A missing final directory is created with the private ACL
-    /// when `create` is set; an existing one is accepted whatever its ACL. The directories
+    /// when `create` is set; an existing one must be owned by this user and has its ACL reset to
+    /// the private one. The directories
     /// before it are created with default ACLs if missing (`create`), because the caller
     /// owns them already.
     pub fn open_below(base: &Path, names: &[&OsStr], create: bool) -> io::Result<Self> {
