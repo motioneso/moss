@@ -66,6 +66,7 @@ class Run:
         self.private = self.scratch / "private"
         self.app_port, self.import_port = app_port, import_port
         self.rename = True
+        self.aside = True
         self.results_file = self.folder / "results.json"
         self.results = json.loads(self.results_file.read_text()) if self.results_file.exists() else {"steps": []}
 
@@ -170,7 +171,7 @@ def stage_source(run, out):
 
         ship_binaries(vm, out)
         st = run.step("old stack as one project", False, lambda: guest(vm, "stack", str(run.app_port)))
-        expect(st["stack"], "the rebuilt containers keep part 7's images and volumes")
+        expect(st["stack"], "the rebuilt containers keep part 7's images and volumes, each setting once")
         st = run.step("old app start", False, lambda: guest(vm, "start", str(run.app_port)))
         expect(st["started"], "the old app answers on its published port")
         probe(vm, "old app running", run)
@@ -192,6 +193,11 @@ def stage_source(run, out):
             rn = run.step("rename refused file names", False, lambda: guest(vm, "rename-names"))
             expect(rn["refusedAfter"] == 0, "no carried file name is refused after the rename")
             run.results["renamed"] = rn
+        if run.aside:
+            # Stand-in: the import refuses any carried .json over 16 MiB (backup/src/import/database.rs:315).
+            ab = run.step("set aside oversized JSON files", False, lambda: guest(vm, "aside-big-json"))
+            expect(ab["leftAfter"] == 0, "no carried JSON file is over the import's 16 MiB limit after the set-aside")
+            run.results["setAside"] = ab
         ex = run.step("export", True, lambda: guest(vm, "export"))
         expect(ex["exported"] and ex["words"] == 24, "the exporter wrote the archive and 24 recovery words")
         expect(not any(ex["running"].values()), "after export the old app and its database are stopped")
@@ -388,9 +394,11 @@ def main():
     ap.add_argument("--stage", choices=["source", "import", "after"], required=True)
     ap.add_argument("--model-port", type=int)
     ap.add_argument("--no-rename", action="store_true", help="the build accepts every name (JS-535)")
+    ap.add_argument("--no-aside", action="store_true", help="the build accepts carried JSON over 16 MiB")
     o = ap.parse_args()
     run = Run(o.scratch, o.run, o.app_port, o.import_port)
     run.rename = not o.no_rename
+    run.aside = not o.no_aside
     out = Path(o.scratch) / "out"
     if o.stage == "source":
         stage_source(run, out)

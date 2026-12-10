@@ -139,9 +139,14 @@ def stack(port):
     origins = env_file("app.env").get("JARVIS_AUTH_TRUSTED_ORIGINS", "")
     extra = f"http://127.0.0.1:{port}"
     origins = origins + ("," if origins else "") + extra if extra not in origins.split(",") else origins
+    # Replace the line rather than adding -e, which would give the container the name twice.
+    lines = [l for l in (KEYS / "app.env").read_text().splitlines() if not l.startswith("JARVIS_AUTH_TRUSTED_ORIGINS=")]
+    rehearsal_env = KEYS / "app-rehearsal.env"
+    rehearsal_env.write_text("\n".join(lines + [f"JARVIS_AUTH_TRUSTED_ORIGINS={origins}"]) + "\n")
+    rehearsal_env.chmod(0o600)
     args = ["docker", "create", "--name", "moss", *labels, "--label", "com.docker.compose.service=app",
             "--network", "p8pub", "-p", f"0.0.0.0:{port}:3000", "--restart", "unless-stopped",
-            "--env-file", KEYS / "app.env", "-e", f"JARVIS_AUTH_TRUSTED_ORIGINS={origins}"]
+            "--env-file", rehearsal_env]
     for name, target, rw in volumes:
         args += ["-v", f"{name}:{target}" + ("" if rw else ":ro")]
     sh(*args, app["Image"])
@@ -149,7 +154,9 @@ def stack(port):
     new_app, new_db = inspect("moss"), inspect("moss-postgres")
     same = {"appImage": new_app["Image"] == app["Image"], "dbImage": new_db["Image"] == db["Image"],
             "appMounts": sorted((m["Name"], m["Destination"]) for m in new_app["Mounts"]) == sorted((n, t) for n, t, _ in volumes),
-            "dbMounts": [m["Destination"] for m in new_db["Mounts"]] == ["/var/lib/postgresql/data"]}
+            "dbMounts": [m["Destination"] for m in new_db["Mounts"]] == ["/var/lib/postgresql/data"],
+            "envNamesOnce": all(len(names) == len(set(names)) for names in
+                                ([e.split("=", 1)[0] for e in c["Config"]["Env"] or []] for c in (new_app, new_db)))}
     out({"stack": all(same.values()), "same": same, "dbAliases": len(hosts), "mounts": len(volumes), "dropRule": True})
 
 
@@ -332,6 +339,30 @@ def rename_names():
     left = rename_plan()
     out({"renamed": {k: len(v) for k, v in plans.items()}, "refusedAfter": sum(len(v) for v in left.values()),
          "seconds": round(time.time() - t0, 1)})
+
+
+BIG_JSON = 16 * 1024 * 1024
+
+
+def aside_big_json():
+    """Moves carried .json files over the import's 16 MiB audit limit into a private holding volume."""
+    t0 = time.time()
+    helper = inspect("moss-postgres")["Image"]
+    moved, sizes, left = {}, [], 0
+    for name, vol in root_volumes().items():
+        if name in NOT_CARRIED:
+            continue
+        find = f"cd /r && find . -type f -name '*.json' -size +{BIG_JSON}c"
+        r = sh("docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/r", "-v", "p8-aside:/a", "--entrypoint", "sh",
+               helper, "-c", find + " -exec sh -c 'wc -c < \"$1\"' sh {} \\; && " + find + " -print0 | xargs -0 -r -n1 sh -c "
+               f"'mkdir -p \"/a/{name}/$(dirname \"$1\")\" && mv -n -- \"$1\" \"/a/{name}/$1\" && [ ! -e \"$1\" ]' sh")
+        found = [int(x) for x in r.stdout.decode().split()]
+        moved[name] = len(found)
+        sizes += [x >> 20 for x in found]
+        r = sh("docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/r:ro", "--entrypoint", "sh", helper,
+               "-c", find + " -exec echo x \\;", "sh")
+        left += r.stdout.count(b"x")
+    out({"setAside": moved, "mib": sorted(sizes), "leftAfter": left, "seconds": round(time.time() - t0, 1)})
 
 
 def source_digest():
@@ -722,6 +753,8 @@ def main():
         specials()
     elif cmd == "name-refs":
         name_refs()
+    elif cmd == "aside-big-json":
+        aside_big_json()
     elif cmd == "rename-names":
         rename_names()
     elif cmd == "export":
