@@ -158,7 +158,9 @@ function paint(result) {
               ? "Moss is not allowed to write to the backups folder."
               : settings.problem === "app_backup_database"
                 ? "Moss could not read its data to back it up."
-                : "The backups folder is not reachable.";
+                : settings.problem === "app_backup_failed"
+                  ? "The backup failed. The server log says why."
+                  : "The backups folder is not reachable.";
     say(message, settings.problem);
   }
 }

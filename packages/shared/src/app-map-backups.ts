@@ -58,6 +58,14 @@ export const BACKUP_ERRORS: readonly CoreAppErrorDeclaration[] = [
       "Moss could not read its own data to make the backup. Retry; if it keeps failing, restart Moss."
   },
   {
+    code: "app_backup_failed",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-backups-retry",
+    description:
+      "A backup could not be made for a reason Moss cannot name. Retry; the server log records the stage and error number, never file names or contents."
+  },
+  {
     code: "app_backup_busy",
     runtime: "rust",
     class: "transient",

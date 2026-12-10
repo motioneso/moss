@@ -61,6 +61,7 @@ fn failure(code: &str) -> Response {
         "app_backup_disk_full" => "The backups drive is full. Free some space and try again.",
         "app_backup_permission" => "Moss is not allowed to write to the backups folder.",
         "app_backup_database" => "Moss could not read its data to back it up.",
+        "app_backup_failed" => "The backup failed. The server log says why.",
         _ => "The backups folder is not reachable.",
     };
     (
@@ -73,16 +74,40 @@ fn failure(code: &str) -> Response {
 /// the stage, the category and the operating system's error number are ever logged.
 pub(crate) fn backup_cause(error: &str) -> &'static str {
     let text = error.to_ascii_lowercase();
+    // The same number means different things on Windows and Linux.
+    let (full, denied): (&[i32], &[i32]) = if cfg!(windows) {
+        (&[39, 112], &[5])
+    } else {
+        (&[28], &[1, 13])
+    };
     let os = os_error(&text);
-    if matches!(os, Some(28 | 112)) || text.contains("no space left") || text.contains("disk full")
+    if os.is_some_and(|n| full.contains(&n))
+        || text.contains("no space left")
+        || text.contains("not enough space")
+        || text.contains("disk full")
     {
         "app_backup_disk_full"
-    } else if matches!(os, Some(1 | 5 | 13)) || text.contains("permission denied") || text.contains("access is denied") {
+    } else if os.is_some_and(|n| denied.contains(&n))
+        || text.contains("permission denied")
+        || text.contains("access is denied")
+    {
         "app_backup_permission"
-    } else if text.contains("database") || text.contains("postgres") || text.contains("connection") {
+    } else if [
+        "database",
+        "postgres",
+        "connection",
+        "error connecting",
+        "fatal:",
+        "error:",
+        "lock timeout",
+        "app tables",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
+    {
         "app_backup_database"
     } else {
-        "app_backup_unavailable"
+        "app_backup_failed"
     }
 }
 fn os_error(text: &str) -> Option<i32> {
@@ -392,8 +417,33 @@ mod tests {
     }
     #[test]
     fn failure_causes_are_sorted_plainly() {
-        assert_eq!(backup_cause("x: Permission denied (os error 13)"), "app_backup_permission");
+        assert_eq!(backup_cause("x: Permission denied"), "app_backup_permission");
         assert_eq!(backup_cause("database connection refused"), "app_backup_database");
-        assert_eq!(backup_cause("something else"), "app_backup_unavailable");
+        assert_eq!(backup_cause("FATAL: terminating connection"), "app_backup_database");
+        assert_eq!(
+            backup_cause("hold the app tables for the backup: ERROR: lock timeout"),
+            "app_backup_database"
+        );
+        assert_eq!(backup_cause("archive: broken pipe"), "app_backup_failed");
+        assert_eq!(backup_cause("write fence: busy"), "app_backup_failed");
+    }
+    #[test]
+    fn a_recorded_cause_survives_saving_and_reading_the_settings() {
+        let instance = std::env::temp_dir().join(format!("moss-backup-cause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&instance).unwrap();
+        for code in [
+            "app_backup_disk_full",
+            "app_backup_permission",
+            "app_backup_database",
+            "app_backup_failed",
+        ] {
+            let mut settings = moss_backup::settings::Settings::default();
+            settings.problem = Some(code);
+            settings.save(&instance).unwrap();
+            let read = moss_backup::settings::read(&instance).unwrap();
+            assert_eq!(read.problem, Some(code));
+            assert_eq!(read.json(&instance)["problem"], code);
+        }
+        std::fs::remove_dir_all(instance).unwrap();
     }
 }

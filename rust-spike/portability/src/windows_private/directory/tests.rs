@@ -206,3 +206,53 @@ fn ancestor_delete_handles_are_refused_even_after_parent_value_drops() {
     drop(delete_handle(&ancestor).unwrap());
     drop(delete_handle(temp.path()).unwrap());
 }
+
+#[test]
+fn open_below_makes_only_the_last_directory_private_and_reads_foreign_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("runner");
+    std::fs::create_dir(&base).unwrap();
+    let names = [OsStr::new("accounts"), OsStr::new("a1"), OsStr::new(".codex")];
+    assert!(PrivateDirectory::open_below(&base, &names, false).is_err());
+    let home = PrivateDirectory::open_below(&base, &names, true).unwrap();
+    // A second create opens the existing private directory.
+    assert!(PrivateDirectory::open_below(&base, &names, true).is_ok());
+    assert_eq!(home.read_bounded(OsStr::new("auth.json"), 64).unwrap(), None);
+    // A program in the directory writes with an inherited ACL; it is still readable and
+    // replaceable.
+    std::fs::write(home.path().join("auth.json"), b"first").unwrap();
+    assert_eq!(
+        home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
+        b"first"
+    );
+    assert!(home.read_bounded(OsStr::new("auth.json"), 3).is_err());
+    home.replace_file_any(OsStr::new("auth.json"), b"second").unwrap();
+    assert_eq!(
+        home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
+        b"second"
+    );
+    std::fs::hard_link(home.path().join("auth.json"), base.join("alias")).unwrap();
+    assert!(home.read_bounded(OsStr::new("auth.json"), 64).is_err());
+}
+
+#[test]
+fn open_below_accepts_a_folder_a_program_made_and_refuses_a_junction() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("runner");
+    let home = base.join("home");
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    let names = [OsStr::new("home"), OsStr::new(".codex")];
+    assert!(PrivateDirectory::open_below(&base, &names, false).is_ok());
+    std::fs::remove_dir(home.join(".codex")).unwrap();
+    let elsewhere = temp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(home.join(".codex"))
+        .arg(&elsewhere)
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert!(PrivateDirectory::open_below(&base, &names, false).is_err());
+    assert!(PrivateDirectory::open_below(&base, &names, true).is_err());
+}

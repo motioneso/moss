@@ -82,6 +82,7 @@ pub fn read(instance: &Path) -> Result<Settings, String> {
             Some("app_backup_disk_full") => Some("app_backup_disk_full"),
             Some("app_backup_permission") => Some("app_backup_permission"),
             Some("app_backup_database") => Some("app_backup_database"),
+            Some("app_backup_failed") => Some("app_backup_failed"),
             _ => None,
         },
     })

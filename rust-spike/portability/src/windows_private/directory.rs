@@ -37,11 +37,11 @@ impl PrivateDirectory {
         Self::root(path, true)
     }
 
-    /// Open a private directory `names` below an existing `base`. The whole path is pinned
-    /// without following reparse points. Only the final directory must be private: it is
-    /// created with the private ACL when `create` is set, and validated when it exists. The
-    /// directories before it are created with default ACLs if missing (`create`), because the
-    /// caller owns them already.
+    /// Open the directory `names` below an existing `base`. The whole path is pinned without
+    /// following reparse points. A missing final directory is created with the private ACL
+    /// when `create` is set; an existing one is accepted whatever its ACL. The directories
+    /// before it are created with default ACLs if missing (`create`), because the caller
+    /// owns them already.
     pub fn open_below(base: &Path, names: &[&OsStr], create: bool) -> io::Result<Self> {
         crate::windows_child::require_standard_user()?;
         let (mut current, parts) = local_path(base)?;
@@ -64,15 +64,15 @@ impl PrivateDirectory {
             current.push(name);
             let last = index + 1 == steps.len() && !names.is_empty();
             let directory = if last {
-                match if create {
-                    create_directory(&current)
-                } else {
-                    open_directory(&current)
-                } {
-                    Err(e) if create && e.kind() == io::ErrorKind::AlreadyExists => {
-                        open_directory(&current)?
+                // A program such as the login tool may have made this folder with an ordinary
+                // ACL. An existing folder is accepted as long as it is a real directory, never
+                // a link; a new one is private.
+                match open_ancestor(&current) {
+                    Ok(existing) => existing,
+                    Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
+                        create_directory(&current)?
                     }
-                    other => other?,
+                    Err(e) => return Err(e),
                 }
             } else {
                 if create && index >= parts.len() {

@@ -172,6 +172,6 @@ pub async fn promote(root: &Path, owner: Uuid, raw: &Secret) -> anyhow::Result<(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "codex_shared_tests.rs"]
 mod tests;
