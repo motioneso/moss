@@ -739,6 +739,18 @@ mod front_tests {
     }
 
     #[test]
+    fn a_front_post_with_a_foreign_origin_is_refused_with_sharing_off() {
+        let policy = sharing_off(&PROD);
+        let lo: std::net::IpAddr = [127, 0, 0, 1].into();
+        let post = &Method::POST;
+        assert_eq!(policy.check(&headers("moss.example.org", None), post, lo), Err(403));
+        assert_eq!(
+            policy.check(&headers("moss.example.org", Some("https://evil.example")), post, lo),
+            Err(403)
+        );
+    }
+
+    #[test]
     fn a_listener_port_name_over_loopback_keeps_todays_refusal_with_sharing_off() {
         // moss.lan:1533 is served here directly, not a front, so Sharing still gates it.
         let policy = sharing_off(&PROD);

@@ -306,7 +306,7 @@ function importDoneScreen(s) {
           muted(
             "Your https link through a proxy needs one change. Point the proxy at https on port " +
               s.frontPort +
-              " of this computer and let it accept this Moss's own certificate and keep the original Host header. Your link then works without turning on Sharing. Sharing is only needed for phones and other computers that reach Moss directly, and it asks your computer for administrator approval to open the port."
+              " of this computer and let it accept this Moss's own certificate and keep the original Host header. Your link then works without turning on Sharing, and anyone who can reach that proxy can reach Moss. Sharing is only needed for phones and other computers that reach Moss directly, and it asks your computer for administrator approval to open the port."
           )
         ]
       : []),
