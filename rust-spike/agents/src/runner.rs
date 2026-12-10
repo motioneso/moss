@@ -122,6 +122,26 @@ pub enum RunnerError {
     Agent(#[from] AgentError),
 }
 
+impl RunnerError {
+    /// A fixed name for the failure, safe to log because it never carries agent output or paths.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            RunnerError::BadAccount => "bad-account",
+            RunnerError::Folders(_) => "folders",
+            RunnerError::RootExposed => "root-exposed",
+            RunnerError::SignInOverlap => "sign-in-overlap",
+            RunnerError::SignInShared => "sign-in-shared",
+            RunnerError::PersonHome => "person-home",
+            RunnerError::Agent(AgentError::Launch(_)) => "agent-launch",
+            RunnerError::Agent(AgentError::Protocol(_)) => "agent-protocol",
+            RunnerError::Agent(AgentError::Rpc(_)) => "agent-refused",
+            RunnerError::Agent(AgentError::Exited(_)) => "agent-exited",
+            RunnerError::Agent(AgentError::Timeout(_)) => "agent-timeout",
+            RunnerError::Agent(AgentError::NotSignedIn(_)) => "agent-not-signed-in",
+        }
+    }
+}
+
 /// True when `sign_in` is the person's home, holds it, or sits anywhere in it outside the
 /// account's own tree. Any such folder can hold files the person's unconfined programs run later.
 pub fn touches_person_home(sign_in: &Path, person: &Path, account_tree: &Path) -> bool {
@@ -570,6 +590,15 @@ pub fn plain_facts() -> CallFactsFn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_kind_names_the_failure_without_its_text() {
+        assert_eq!(RunnerError::RootExposed.kind(), "root-exposed");
+        let launch = RunnerError::Agent(AgentError::Launch("/secret/path: nope".into()));
+        assert_eq!(launch.kind(), "agent-launch");
+        assert!(!launch.kind().contains("secret"));
+        assert_eq!(RunnerError::PersonHome.kind(), "person-home");
+    }
 
     struct NoTools;
     impl ToolHost for NoTools {
