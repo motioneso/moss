@@ -94,11 +94,14 @@ class Setup(unittest.TestCase):
             overlay = Path(d) / 'overlay'
             overlay.mkdir()
             (overlay / 'moss-server.exe').write_text('GNU program marker')
+            (overlay / 'moss-confine.exe').write_text('unsupported Linux helper')
 
             def fake(*cmd, **kw):
                 rec(*cmd)
                 if str(cmd[0]).endswith('instance-fixture.exe'):
                     self.assertEqual((prog / 'moss-server.exe').read_text(), 'GNU program marker')
+                    self.assertFalse((prog / 'moss-confine.exe').exists(),
+                                     'Windows staging excludes the unsupported confinement helper')
                 if str(cmd[0]).endswith('moss-launcher.exe') and cmd[1] == 'service-start':
                     folder.mkdir(parents=True, exist_ok=True)
                     (folder / 'running.json').write_text('{}')
