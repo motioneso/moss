@@ -318,7 +318,8 @@ impl Flow {
                 json!({"screen": "docker-import-done",
                     "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy()),
                     "started": result["started"],
-                    "sharingReminder": self.was_shared()})
+                    "sharingReminder": self.was_shared(),
+                    "frontPort": self.front_port()})
             }
             Err(error) => self.problem_on_result(error),
         }
@@ -328,6 +329,11 @@ impl Flow {
     /// move, so the done screen tells the owner to turn it on.
     fn was_shared(&self) -> bool {
         self.destination.join(TAKEOVER_NOTE).is_file()
+    }
+
+    /// The port the owner's https front must forward to, when the old install had a front.
+    fn front_port(&self) -> Option<u16> {
+        std::fs::read_to_string(self.destination.join(FRONT_NOTE)).ok()?.trim().parse().ok()
     }
 
     pub fn reconciliation(&self) -> Value {
@@ -372,7 +378,13 @@ pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<
     moss_backup::docker::check_fence(receipt)?;
     let plan = moss_backup::takeover::plan(receipt)?;
     let shared = plan.was_shared;
+    let front_port = (!plan.fronted.is_empty()).then_some(plan.port);
     apply_takeover(destination, install, plan)?;
+    // A front forwards plain http where the old app spoke it; this server speaks https only.
+    if let Some(port) = front_port {
+        std::fs::write(destination.join(FRONT_NOTE), format!("{port}\n"))
+            .map_err(|_| "cannot record the front reminder".to_owned())?;
+    }
     // The done screen reads this note; it holds no address or secret.
     if shared {
         std::fs::write(destination.join(TAKEOVER_NOTE), "old port was open to other devices\n")
@@ -380,6 +392,10 @@ pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<
     }
     Ok(())
 }
+
+/// Holds the new port, and exists only when the old install was reached through an https front
+/// such as a proxy. The owner must point that front at https on this port.
+const FRONT_NOTE: &str = "takeover-front-port";
 
 /// Present only when the old Docker port was open to other devices.
 const TAKEOVER_NOTE: &str = "takeover-was-shared";
@@ -434,6 +450,30 @@ mod takeover_tests {
         std::fs::write(dir.join("tls/marker"), "old").unwrap();
         std::fs::write(dir.join("network.json"), "old-config").unwrap();
         dir
+    }
+
+    /// The takeover plan for an install reached through an https front starts on its own
+    /// settings: the front origin is trusted, the file round-trips, and the policy accepts it.
+    #[test]
+    fn a_prod_shaped_plan_with_an_https_front_starts() {
+        let receipt = serde_json::json!({"address":{"ports":[1533],"shared":true,
+            "origins":["http://moss.lan:1533","https://moss.example.org"]}});
+        let plan = moss_backup::takeover::plan(&receipt).unwrap();
+        let dir = folder("front");
+        let file = dir.join("round-trip.json");
+        let config = Config {
+            listen: ([0, 0, 0, 0], plan.port).into(),
+            origins: plan.origins,
+            sharing: false,
+            redirect_plain_http: true,
+            certificate: dir.join("tls/certificate.pem"),
+            private_key: dir.join("tls/key.pem"),
+            credentials: dir.join("credentials.json"),
+        };
+        config.write(&file).unwrap();
+        let read = Config::read(&file).expect("the server must start with the front origin");
+        assert!(read.origins.iter().any(|o| o == "https://moss.example.org"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A source that cannot be proven fenced changes nothing.

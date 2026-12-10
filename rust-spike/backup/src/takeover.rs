@@ -89,8 +89,12 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
                 plain.push(origin.to_owned());
             }
             "https" => {
-                origins.insert(origin.to_owned());
-                fronted.push(origin.to_owned());
+                // The trusted list holds canonical origins, so a default port is dropped.
+                let canonical = url::Url::parse(origin)
+                    .map(|u| u.origin().ascii_serialization())
+                    .unwrap_or_else(|_| origin.to_owned());
+                origins.insert(canonical.clone());
+                fronted.push(canonical);
             }
             _ => {}
         }
@@ -128,6 +132,12 @@ mod tests {
             plan.origins,
             ["https://127.0.0.1:1533", "https://localhost:1533", "https://moss.example.org", "https://moss.lan:1533"]
         );
+    }
+
+    #[test]
+    fn an_https_front_with_its_default_port_is_kept_in_canonical_form() {
+        let receipt = json!({"address":{"ports":[1533],"origins":["https://moss.example.org:443"],"shared":false}});
+        assert_eq!(plan(&receipt).unwrap().fronted, ["https://moss.example.org"]);
     }
 
     #[test]
