@@ -199,6 +199,9 @@ struct Failure {
     queue: String,
     parameters: Reference,
     error: String,
+    // Host timing belongs to the failure envelope, even though Goals does not use it.
+    #[serde(default, rename = "turnStartedMicros")]
+    _turn_started_micros: Option<u64>,
 }
 
 /// Records the class of a failed attempt. The host calls this in its own committed call because

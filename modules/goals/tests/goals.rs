@@ -418,6 +418,21 @@ fn an_archived_goal_is_forgotten_and_a_failed_write_records_its_class() {
 }
 
 #[test]
+fn the_hosts_failure_notice_records_the_class_with_turn_timing() {
+    let f = Fake::new();
+    let (_, goal) = create(&f, "Run");
+    // This is the envelope emitted by module-host's work_one, including its host timing.
+    let report = json!({"queue":"goals-memory-sync","parameters":{"goal-id":goal["id"]},
+        "error":"MemoryError","turnStartedMicros":123456789_u64}).to_string();
+    moss_goals_module::handle(&f, "job-failed", &report).unwrap();
+    assert_eq!(f.tables.borrow()["app.moss_goals"][0]["memory_sync_error_class"], "MemoryError");
+    // Continue to refuse unrelated fields rather than accepting arbitrary envelopes.
+    let mut unknown: Value = serde_json::from_str(&report).unwrap();
+    unknown["unexpected"] = json!(true);
+    assert!(moss_goals_module::handle(&f, "job-failed", &unknown.to_string()).is_err());
+}
+
+#[test]
 fn a_sync_for_a_missing_goal_does_nothing_and_a_wrong_queue_is_refused() {
     let f = Fake::new();
     assert!(sync(&f, "00000000-0000-4000-8000-0000000000ff").is_ok());

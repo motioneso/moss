@@ -4,7 +4,7 @@
   "name": "Goals",
   "description": "Private long-running goals and evidence, with five chat tools under the host's approval rules and an active-goals data call for Today. The Today screen shows active goals. A saved goal is copied into Moss's memory, and an archived or removed goal is forgotten there.",
   "publisher": "Moss",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -161,7 +161,7 @@
     },
     {
       "id": "goals.memory-sync",
-      "description": "When a goal is changed or given evidence, Moss copies it into its memory in the background, with the outcome, status, priority, target, progress, blockers, next action and the ten newest evidence lines. An archived or removed goal is forgotten there. A failed copy is tried again up to three times, a minute apart at first.",
+      "description": "When a goal is changed or given evidence, Moss copies it into its memory in the background, with the outcome, status, priority, target, progress, blockers, next action and the ten newest evidence lines. An archived or removed goal is forgotten there. A failed copy is tried again up to three times, a minute apart at first. The goal keeps the kind of failure when a copy cannot be saved.",
       "errors": []
     },
     {

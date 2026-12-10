@@ -79,7 +79,7 @@ def judge(client, model_url, model, marker, thread, why, skip=0):
         return False, f'the model fixture receipts could not be read: {e}'
     hits = [r for r in seen if r.get('path') == '/v1/chat/completions']
     if not any(r.get('model') == model and TOOL in (r.get('tools') or []) for r in hits):
-        return False, 'the model fixture never received the saved model with the tool offered; the server did not use the runner'
+        return False, 'the model fixture never received the saved model with the tool offered'
     if not any(r.get('tool_call') == TOOL for r in hits):
         return False, 'the model fixture never returned the tool call'
     status, tasks = client.call('GET', '/api/m/tasks/tasks')
