@@ -61,10 +61,17 @@ the access token on purpose, so a leak would show. 26 of 26 steps passed on the 
   for byte; chat still works on account A.
 - After the vendor retires account A, owner chat fails; signing in as account B replaces the file;
   the next owner and member turns answer as account B with no vendor refusal.
-- Every minted token sits only in owner-only login files (3063 files scanned: runner, logs,
-  database). A token planted in a log file is reported by the same scan.
+- No minted token was found in the server folder (runner, logs, database; 3063 files) or the vendor
+  stand-in's log, other than the owner-only login files. A token planted in a log file is reported
+  by the same scan. The system journal, the rest of the home folder, and chat responses fetched
+  outside the owner's page (owner and member chat calls) were not scanned.
 
 ## Not done
+
+- An approved sign-in whose login then fails the vendor check was proven by host tests only
+  (`codex_shared`, `agent_signin`), not in the VM. The VM covers denied and cancelled sign-ins.
+- The steps that check the retired account's chat and the cancel folder are indirect: the vendor log
+  shows the 401 and the single approval, but the steps themselves accept any non-success text.
 
 - The real vendor: the real Codex program, sign-in page output, token refresh and model list.
   The stand-ins use the shapes the old adapter and Part 6j expect.
