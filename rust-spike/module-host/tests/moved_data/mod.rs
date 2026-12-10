@@ -91,6 +91,7 @@ fn old_install_owner_survives_adoption_and_failed_migration() {
         Some("42703")
     );
     let restored = lifecycle.restore("finance", &snapshot);
+    println!("Synthetic old-app adoption: {adoption:?}; recovery: {restored:?}");
     let state = rt.block_on(async {
         let row = db.query_one("SELECT pg_get_userbyid(relowner),relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid='app.finance_items'::regclass", &[]).await.unwrap();
         let owner: String = row.get(0);

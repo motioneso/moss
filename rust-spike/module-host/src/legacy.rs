@@ -43,6 +43,55 @@ pub fn owns(module: &str, table: &str) -> bool {
         .is_some_and(|t| t.iter().any(|t| t == table))
 }
 
+/// Old external modules used a per-module install role. This exception is bound to
+/// the release inventory, never to a table or role selected by downloaded SQL.
+pub(crate) fn table_owner(module: &str, table: &str, role: &str) -> bool {
+    owns(module, table)
+        && (role == "jarvis_migration_owner"
+            || (has_ledger(module, &Ledger::ModuleLegacy)
+                && role == format!("jarvis_mod_{}_install", module.replace('-', "_"))))
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::table_owner;
+
+    #[test]
+    fn old_install_roles_are_bound_to_their_frozen_tables() {
+        assert!(table_owner(
+            "finance",
+            "app.finance_items",
+            "jarvis_mod_finance_install"
+        ));
+        assert!(table_owner(
+            "meals",
+            "app.meals_kitchens",
+            "jarvis_mod_meals_install"
+        ));
+        assert!(table_owner("tasks", "app.tasks", "jarvis_migration_owner"));
+        assert!(!table_owner(
+            "finance",
+            "app.finance_items",
+            "jarvis_mod_meals_install"
+        ));
+        assert!(!table_owner(
+            "finance",
+            "app.finance_new",
+            "jarvis_mod_finance_install"
+        ));
+        assert!(!table_owner(
+            "tasks",
+            "app.tasks",
+            "jarvis_mod_tasks_install"
+        ));
+        assert!(!table_owner(
+            "sample.fake",
+            "app.finance_items",
+            "jarvis_mod_finance_install"
+        ));
+    }
+}
+
 /// A legacy trigger function survives table removal. Keep it available for snapshot
 /// recovery, then clear it only when its frozen migration is actually replayed.
 pub(crate) async fn prepare_replay(
@@ -62,7 +111,12 @@ pub fn sharing(module: &str, table: &str, resource: &str, key: &str) -> bool {
         (module, table, resource, key),
         ("calendar", "app.calendar_events", "calendar_event", "id")
             | ("email", "app.email_messages", "email_message", "id")
-            | ("briefings", "app.briefing_definitions", "briefing_definition", "id")
+            | (
+                "briefings",
+                "app.briefing_definitions",
+                "briefing_definition",
+                "id"
+            )
     )
 }
 pub fn entry(module: &str, path: &str) -> Option<&'static File> {

@@ -133,7 +133,10 @@ impl Lifecycle for PostgresLifecycle {
     }
     fn sweep_paused_jobs(&self) -> Result<()> {
         {
-            let mut last = self.last_paused_sweep.lock().map_err(|_| anyhow::anyhow!("Sweep is busy"))?;
+            let mut last = self
+                .last_paused_sweep
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Sweep is busy"))?;
             if last.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60)) {
                 return Ok(());
             }
@@ -228,7 +231,7 @@ impl Lifecycle for PostgresLifecycle {
             }
             for table in &new.manifest.database.owned_tables {
                 let actual_owner:String=tx.query_one("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=$1::text::regclass", &[table]).await?.get(0);
-                let legacy=crate::legacy::owns(id,table)&&new.manifest.database.ledger!=crate::manifest::Ledger::Module&&actual_owner=="jarvis_migration_owner";
+                let legacy=new.manifest.database.ledger!=crate::manifest::Ledger::Module&&crate::legacy::table_owner(id,table,&actual_owner);
                 ensure!(actual_owner==owner||legacy,"A declared table belongs to a different owner");
                 if let Some(existing)=tx.query_opt("SELECT module_id FROM moss_modules.owned_tables WHERE name=$1", &[table]).await? {
                     ensure!(existing.get::<_,String>(0)==*id,"Another module owns this table");
