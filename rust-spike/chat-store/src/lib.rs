@@ -318,7 +318,7 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .query(
             "SELECT id, role::text, body, status <> 'stored', COALESCE(tool_metadata->'heartbeatMuteV1',
                      (SELECT e->'result' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(tool_metadata->'activity') = 'array' THEN tool_metadata->'activity' ELSE '[]'::jsonb END) e
-                       WHERE e->>'kind' = 'action_result' AND e->>'toolName' = 'chat.heartbeatMute' AND e ? 'result' LIMIT 1))
+                       WHERE e->>'kind' = 'action_result' AND e->>'toolName' = 'chat.heartbeatMute' AND e->'result'->>'status' IN ('muted', 'choose') LIMIT 1))
                 FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
                 AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
