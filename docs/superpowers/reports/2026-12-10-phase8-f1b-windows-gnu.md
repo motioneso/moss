@@ -54,12 +54,22 @@ The job-kind probe returned 68 covered server kinds. The isolation probe saw 24 
 
 | Row | Observed error | Assessment |
 |---|---|---|
-| `chat-tools` | The model fixture never received the saved model with the tool offered; the server did not use the runner | Unresolved server/runner/Windows-agent-fixture failure. Standalone guest relay traffic works; that does not prove agent launch or server fixture setup. |
+| `chat-tools` | The model fixture never received the saved model with the tool offered; the server did not use the runner | JS-554 found that the GNU overlay includes the unsupported Windows confinement helper. The adapter now follows normal Windows staging and omits it; the host regression fails before and passes after that change. Whether this explains the row still needs a Windows rerun. |
 | `backup-create` | HTTP 422, `app_backup_failed`; sanitized server log: `backup failed at capture: app_backup_failed os_error=2` | Product-facing backup failure on this GNU overlay. Missing-file root cause is not established. Backup verification could not run. |
-| `job:goals:goals-memory-sync` | Run completed but its result is missing: after a failed sync the goal recorded `[]` | Product assertion failure needing triage; no product fix attempted here. |
+| `job:goals:goals-memory-sync` | Run completed but its result is missing: after a failed sync the goal recorded `[]` | JS-554 found a product envelope mismatch: the host sends `turnStartedMicros`, which Goals rejected as an unknown field. Goals now accepts that optional host timing while refusing unrelated fields. The exact-envelope regression and installed Windows rerun remain pending the box-load hold. |
 | `job:host:chat.heartbeat-sweep` | Check crashed: module `os` has no attribute `getuid` | Confirmed Windows harness bug: the shared row restarted a Linux service. The Windows adapter now supplies service stop/start and refreshes the client origin. Host tests and a seam-removal negative control pass/fail as intended. The fixed row is not yet Windows-qualified. |
 
-No root-cause-confirmed Rust product defect is claimed from these receipts alone. The three product-facing failures above are the concrete follow-up list; the fourth was a harness failure.
+The original receipts alone did not establish a Rust product cause. JS-554 source inspection subsequently found the Goals failure-envelope defect described below. Chat and backup remain open until targeted runtime evidence is captured; the fourth failure was a harness defect.
+
+### JS-554 triage follow-up (in progress)
+
+The original counts above remain the completed JS-549 run, not results from the follow-up.
+
+- **Goals:** `rust-spike/module-host/src/jobs.rs::work_one` emits `job-failed` with `queue`, `parameters`, `error` and `turnStartedMicros`. `modules/goals/src/sync.rs::Failure` denied unknown fields and omitted the timing field. That rejects the host envelope before saving `memory_sync_error_class`; the host deliberately ignores callback errors. This explains the job row reading no recorded class. The fix accepts optional unsigned host timing and retains unknown-field refusal. It is a product defect across platforms, not a GNU-only issue.
+- **Chat candidate:** `moss-runner` selects a confinement helper whenever one exists beside it; `moss-confine` exits 126 on Windows. The GNU zip included that helper, while `stage-install.py::CHAT_PROGRAMS_WINDOWS` intentionally stages only the runner and gateway. The Windows overlay adapter now matches the shipped layout. This is deliberately a harness correction: it does not change runner behavior for manually assembled installations with unsupported programs. A passing row and an original-overlay negative control are still needed to connect this candidate to the recorded symptom.
+- **Backup:** the sanitized `os_error=2` does not identify which operation failed. The next probe is the backup CLI against the disposable guest instance, which can distinguish missing dump tools, capture input files and private database state without changing the server's privacy-preserving logs.
+
+Host evidence so far: Windows adapter 13 tests, Windows orchestration 12 tests, shared parity 108 tests, macOS adapter 20 tests and Goals UI 3 tests pass. The overlay regression failed before the exclusion and passed after it. No cargo build or VM has been started during the coordinator's JS-550 timing hold. Rust red/green and installed Windows results are not yet claimed.
 
 ### Rerun limit
 
