@@ -286,7 +286,7 @@ fn the_credential_never_reaches_the_model_or_the_queue() {
     let f = Fixture::new(false);
     let id = f.create(f.a, "svc");
     f.rt.block_on(async {
-        let jobs = SortJobs { db: f.worker_db.clone(), cipher: f.state.cipher.clone(), model: f.model.clone() };
+        let jobs = SortJobs { db: f.worker_db.clone(), cipher: f.state.cipher.clone(), model: f.model.clone(), queue: None };
         jobs.run(f.a, &id, Op::Sort).await.unwrap();
     });
     let prompts = f.model.prompts.lock().unwrap().join("\n");
@@ -314,7 +314,7 @@ fn the_worker_runs_a_queued_sort_through_the_real_queue() {
     let id = f.create(f.a, "svc");
     f.rt.block_on(async {
         moss_integrations_host::jobs::enqueue_sort(&f.producer, f.a, &id, Op::Sort).await.unwrap();
-        let jobs = SortJobs { db: f.worker_db.clone(), cipher: f.state.cipher.clone(), model: f.model.clone() };
+        let jobs = SortJobs { db: f.worker_db.clone(), cipher: f.state.cipher.clone(), model: f.model.clone(), queue: None };
         let mut ran = 0;
         while f.worker.run_one(&jobs).await.unwrap() {
             ran += 1;

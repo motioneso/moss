@@ -75,6 +75,14 @@ pub trait Lifecycle: Send + Sync {
 
     fn is_admin(&self, access: &AccessContext) -> Result<bool>;
     fn pause_jobs(&self, id: &str) -> Result<()>;
+    /// Cancels the module's waiting jobs (running ones finish). `actor` limits it to one account.
+    fn cancel_waiting_jobs(&self, _id: &str, _actor: Option<uuid::Uuid>) -> Result<()> {
+        Ok(())
+    }
+    /// Deletes expired rows of paused modules, which the worker role cannot see.
+    fn sweep_paused_jobs(&self) -> Result<()> {
+        Ok(())
+    }
     fn resume_jobs(&self, id: &str) -> Result<()>;
     fn snapshot(&self, id: &str) -> Result<String>;
     fn migrate(&self, new: &Package, old: Option<&Installed>) -> Result<()>;
@@ -99,6 +107,8 @@ pub struct Installer {
     pub(crate) moss: Version,
     pub(crate) inventory: LegacyInventory,
     pub(crate) fence: RwLock<()>,
+    /// Modules compiled so far during start-up warm-up. `None` outside warm-up.
+    pub(crate) warm: RwLock<Option<std::collections::BTreeSet<String>>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Approval {
@@ -160,6 +170,7 @@ impl Installer {
             moss,
             inventory,
             fence: RwLock::new(()),
+            warm: RwLock::new(None),
         };
         let _disk_lock = installer.disk_lock(true)?;
         installer.recover_locked()?;
@@ -178,6 +189,62 @@ impl Installer {
             }
         }
         Ok(installer)
+    }
+    /// Compiles every active module, jobs-first, so the first job turn never pays for it.
+    /// Jobs for a module become claimable as soon as it and the modules it calls are done.
+    pub fn warm_up(&self) -> Result<()> {
+        // Whatever happens, even a panic, no module stays held back.
+        struct Release<'a>(&'a RwLock<Option<std::collections::BTreeSet<String>>>);
+        impl Drop for Release<'_> {
+            fn drop(&mut self) {
+                if let Ok(mut warm) = self.0.write() {
+                    *warm = None;
+                }
+            }
+        }
+        let _release = Release(&self.warm);
+        self.compile_all()
+    }
+    /// Until `warm_up` finishes, jobs are claimable only for modules already compiled.
+    pub fn hold_jobs_until_warm(&self) {
+        if let Ok(mut warm) = self.warm.write() {
+            *warm = Some(Default::default());
+        }
+    }
+    fn compile_all(&self) -> Result<()> {
+        let state = self.catalog.load()?;
+        let active: Vec<_> = state.installed.values().filter(|m| !m.is_blocked()).collect();
+        let deps: crate::warmup::Dependencies = active
+            .iter()
+            .map(|m| {
+                let calls = m
+                    .manifest
+                    .requires
+                    .keys()
+                    .chain(m.manifest.optional_requires.keys())
+                    .filter(|id| active.iter().any(|a| &a.manifest.id == *id))
+                    .cloned()
+                    .collect();
+                (m.manifest.id.clone(), calls)
+            })
+            .collect();
+        let with_jobs = active
+            .iter()
+            .filter(|m| !m.manifest.jobs.is_empty())
+            .map(|m| m.manifest.id.clone())
+            .collect();
+        let order = crate::warmup::order(&deps, &with_jobs);
+        crate::warmup::run_parallel(order.len(), crate::warmup::threads(), |at| {
+            let id = &order[at];
+            let package = self.read_package_trusted(&state.installed[id].digest)?;
+            if let Some(wasm) = package.files.get("code/module.wasm") {
+                self.host.warm(wasm)?;
+            }
+            if let Ok(mut warm) = self.warm.write() {
+                warm.get_or_insert_with(Default::default).insert(id.clone());
+            }
+            Ok(())
+        })
     }
     pub(crate) fn disk_lock(&self, exclusive: bool) -> Result<std::fs::File> {
         let file = std::fs::OpenOptions::new()
