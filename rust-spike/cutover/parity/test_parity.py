@@ -1171,7 +1171,7 @@ class F5RowTests(unittest.TestCase):
         self.assertEqual(self.pro.job_proactive_scan(None, {'mail': None})[0], core.INCOMPLETE)
 
     def test_dispatch_control_fails_when_the_sweep_schedule_is_disabled(self):
-        sql = FakeSql({'SELECT count(*)': ['0']})
+        sql = FakeSql({'SELECT count(*)': ['0'], 'UPDATE moss_queue.schedules SET disabled_reason': ['1']})
         def call(self, m, p, b=None, timeout=60):
             if p.endswith('/accounts'):
                 return 200, {'accounts': [{'id': 'a1', 'providerId': core.MAIL_PROVIDER, 'status': 'active'}]}
@@ -1183,3 +1183,13 @@ class F5RowTests(unittest.TestCase):
         self.assertEqual(status, core.FAIL)
         self.assertIn('sweep never ran', why)
         self.assertTrue(any("disabled_reason = NULL" in x for x in sql.seen), 'the schedule must be restored')
+
+    def test_dispatch_control_is_incomplete_when_no_schedule_could_be_paused(self):
+        sql = FakeSql({})
+        def call(self, m, p, b=None, timeout=60):
+            if p.endswith('/accounts'):
+                return 200, {'accounts': [{'id': 'a1', 'providerId': core.MAIL_PROVIDER, 'status': 'active'}]}
+            return (202, {'refreshId': 'f1'}) if m == 'POST' else (200, {'kinds': [], 'runs': []})
+        client = type('C', (), {'call': call})()
+        ctx = {'sql': sql, 'mail': {'username': 'u', 'password': 'p'}, 'negative': 'no-dispatch'}
+        self.assertEqual(self.f5.job_email_refresh_dispatch(client, ctx)[0], core.INCOMPLETE)
