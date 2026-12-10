@@ -75,8 +75,10 @@ def run_push(client, ctx, kind):
         reminder, message, _ = _plant_reminder(ctx, owner, False)
         # A due reminder may only target the main drawer. The reserved reply must
         # be absent until the real delivery handler creates it.
-        sql(f"UPDATE app.chat_threads SET is_main=false WHERE owner_user_id={_q(owner)} AND is_main RETURNING 1")
-        sql(f"UPDATE app.chat_threads SET is_main=true WHERE id=(SELECT thread_id FROM app.chat_reminders WHERE id={_q(reminder)}) RETURNING 1")
+        # The Main-chat trigger checks actor context even for the fixture admin.
+        actor = f"SELECT set_config('app.actor_user_id',{_q(owner)},false); "
+        sql(actor + f"UPDATE app.chat_threads SET is_main=false WHERE owner_user_id={_q(owner)} AND is_main RETURNING 1")
+        sql(actor + f"UPDATE app.chat_threads SET is_main=true WHERE id=(SELECT thread_id FROM app.chat_reminders WHERE id={_q(reminder)}) RETURNING 1")
         sql(f'DELETE FROM app.chat_messages WHERE id={_q(message)} RETURNING 1')
         version = int(sql(f'SELECT version FROM app.chat_reminders WHERE id={_q(reminder)}')[0])
         params = {'resourceId': reminder, 'version': version}
