@@ -173,6 +173,9 @@ def stage_source(run, out):
         run.results["plant"] = pl
         expect(pl["signUp"] == "200" and pl["approved"] == 1 and pl["signIn"] == "200" and pl["me"] == "200",
                "the declared test account signs up, is approved and signs in on the old app")
+        ph = run.step("phone browser on the old app", False, lambda: browser_client(run, vm, "before"))
+        run.results["phoneBefore"] = ph
+        expect(ph["ok"], "a phone-sized browser signs in, the old worker activates and a draft is saved")
 
         ex = run.step("export", True, lambda: guest(vm, "export"))
         expect(ex["exported"] and ex["words"] == 24, "the exporter wrote the archive and 24 recovery words")
@@ -215,6 +218,30 @@ def browser_import(run, vm, scratch):
     return json.loads(line)
 
 
+def browser_client(run, vm, mode):
+    """The phone-sized browser profile that crosses the move (phase8-rehearsal-client.mjs). The
+    profile lives in private scratch; the test password goes from the guest to the browser in memory."""
+    plant = json.loads(vm.run("cat", f"{GUEST}/private/plant.json").stdout)
+    tools = run.scratch / "browser"
+    tools.mkdir(exist_ok=True)
+    shutil.copy(HERE / "phase8-rehearsal-client.mjs", tools / "client.mjs")
+    if not (tools / "node_modules").exists():
+        (tools / "node_modules").symlink_to(Path.home() / "Jarv1s/node_modules")
+    profile = run.private / f"run{run.n}-phone-profile"
+    if mode == "before":
+        shutil.rmtree(profile, ignore_errors=True)
+    profile.mkdir(mode=0o700, exist_ok=True)
+    fwd = tunnel(vm, run.app_port, run.app_port)
+    try:
+        r = subprocess.run(["node", str(tools / "client.mjs")], capture_output=True, timeout=900, input=json.dumps(
+            {"mode": mode, "origin": f"http://127.0.0.1:{run.app_port}", "profile": str(profile),
+             "email": plant["email"], "password": plant["password"], "draft": f"rehearsal draft run {run.n}"}).encode())
+    finally:
+        fwd.terminate()
+    line = r.stdout.decode().strip().splitlines()[-1] if r.stdout.strip() else "{}"
+    return json.loads(line)
+
+
 def stage_import(run, out):
     expect(run.results.get("source") is not None, "the source stage finished on this run's copy")
     disk = run.folder / "import.qcow2"
@@ -246,6 +273,9 @@ def stage_import(run, out):
         expect(rs["https"] in ("2xx", "3xx"), "the moved server answers https on the old port")
         probe(vm, "moved server running", run)
         check_sessions(run, vm)
+        ph = run.step("phone browser after the move", False, lambda: browser_client(run, vm, "after"))
+        run.results["phoneAfter"] = ph
+        run.save()
     finally:
         vm.stop()
 
