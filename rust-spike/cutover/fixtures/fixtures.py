@@ -30,6 +30,8 @@ import struct
 import json
 import threading
 import time
+
+from model_job_answers import answer as model_job_answer
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPLY = 'fixture reply'
@@ -72,7 +74,7 @@ def meeting_summary_answer(prompt):
     ids = [] if 'Permitted type IDs: ' not in prompt else json.loads(prompt.split('Permitted type IDs: ', 1)[1].splitlines()[0])
     if ids and NO_READING_WORD not in seg['text']:
         answer['recording'] = {'title': 'Fixture recording', 'typeId': 'brain-dump' if 'brain-dump' in ids else ids[0],
-                               'side': 'work', 'confidence': 0.5, 'reason': 'The fixture is unsure of the side.', 'ideaGroups': []}
+                               'side': 'work', 'confidence': 0.5, 'reason': 'The fixture is unsure of the side.', 'ideaGroups': ([{'title': 'Garden', 'ideas': ['F3 garden idea']}] if 'F3_IDEAS' in seg['text'] else [])}
     return json.dumps(answer)
 
 
@@ -193,6 +195,8 @@ def make_handler(state):
                     msg, finish = {'role': 'assistant', 'content': meeting_summary_answer(prompt_text(body))}, 'stop'
                 elif 'Write setup notes for one tool of a connected service' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps(TOOL_NOTES)}, 'stop'
+                elif model_job_answer(prompt_text(body)) is not None:
+                    msg, finish = {'role': 'assistant', 'content': model_job_answer(prompt_text(body))}, 'stop'
                 else:
                     msg, finish = {'role': 'assistant', 'content': f'{REPLY} from {body.get("model")}'}, 'stop'
                 return self.send(200, {'id': 'chatcmpl-fixture', 'object': 'chat.completion',
