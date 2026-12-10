@@ -523,6 +523,44 @@ fn rust_plant(args: &[String]) -> Result<(), String> {
 
 /// `ledger DEST PG`: starts the Rust database alone and prints both migration ledgers as JSON,
 /// so the old TypeScript runner can be tried against the real rows Rust left behind.
+/// `query DEST POSTGRES < SQL`: print the one text value a read-only statement returns from the
+/// moved database. A stopped cluster is started for the read and stopped again. Failures name only
+/// the SQLSTATE, never a value.
+fn query(destination: &Path, pg: &Path) -> Result<(), String> {
+    let mut sql = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut sql).map_err(|_| "read query")?;
+    let run = |db: &mut postgres::Client| -> Result<String, String> {
+        let code = |e: postgres::Error| {
+            e.code().map_or("query failed".to_owned(), |c| format!("query failed: {}", c.code()))
+        };
+        db.batch_execute("SET TimeZone = 'UTC'; SET extra_float_digits = 3; SET default_transaction_read_only = on")
+            .map_err(code)?;
+        let mut tx = db.transaction().map_err(code)?;
+        let value = tx.query_one(sql.as_str(), &[]).map_err(code)?.get::<_, String>(0);
+        tx.rollback().map_err(code)?;
+        Ok(value)
+    };
+    if let Ok(mut db) = connect(destination) {
+        println!("{}", run(&mut db)?);
+        return Ok(());
+    }
+    let bundle = Bundle::new(pg)?;
+    let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
+    let _lock = cluster::lock(&layout)?;
+    let listen = if cfg!(unix) {
+        Listen::SocketOnly
+    } else {
+        Listen::Loopback(None)
+    };
+    let mut running = cluster::start(&layout, &bundle, &listen, Duration::from_secs(60))?;
+    let value = connect(destination).and_then(|mut db| run(&mut db));
+    let stopped = cluster::stop(&layout, &mut running, Duration::from_secs(30));
+    let value = value?;
+    stopped?;
+    println!("{value}");
+    Ok(())
+}
+
 fn ledger(destination: &Path, pg: &Path) -> Result<(), String> {
     let bundle = Bundle::new(pg)?;
     let layout = Layout::open(&destination.join("database")).map_err(|_| "destination layout")?;
@@ -959,6 +997,7 @@ fn main() {
             activate_service(Path::new(&args[1]), Path::new(&args[2]))
         }
         Some("ledger") if args.len() == 3 => ledger(Path::new(&args[1]), Path::new(&args[2])),
+        Some("query") if args.len() == 3 => query(Path::new(&args[1]), Path::new(&args[2])),
         Some("rust-plant") if args.len() == 7 => rust_plant(&args[1..]),
         Some("rust-write") if args.len() == 3 => {
             rust_write(Path::new(&args[1]), Path::new(&args[2]), "writes")
