@@ -16,8 +16,9 @@ with the unsigned (ad-hoc signed) package built from this branch.
 | 2 | `moss-launcher service-start` exited 1 ("could not use its background service") | The service looks for `programs/moss-launcher`; the Mac bundle only had the launcher at `Contents/MacOS/Moss` and inside the version folder | Package copies the launcher to `programs/moss-launcher`, as the Linux package does |
 | 3 | Server killed every ~11 s with "Code Signature Invalid" while installing the first module | wasmtime writes machine code at run time; `moss-server` had no JIT permission | `moss-server` signed with allow-jit and allow-unsigned-executable-memory (allow-jit alone still crashed; confirmed on the Mac) |
 
-Each fix has a host test in `test_macos_packages.py`; the launcher test fails without the fix.
-Package tests (7) and negative controls pass.
+Each fix has a host test in `test_macos_packages.py` that fails without it (checked by removing each fix).
+The 8 package tests pass. A host test cannot prove a macOS signature, so only the Mac run proves the
+entitlements work.
 
 ## Non-pass rows (83 incomplete)
 
@@ -36,8 +37,7 @@ None is a failure. Each row says why it did not run.
 | 3 modules | No safe write found (needs a linked account, a notes folder or a payment source) |
 | 1 today | Needs a browser tool (`playwright`) that is not installed on the Mac |
 
-These are the same kinds of gaps as on the other platforms; none is Mac specific except the Today
-row, which needs the browser tool installed on the Mac.
+None is a Mac difference except the Today row, which needs the browser tool installed on the Mac.
 
 ## Known limits of unsigned test builds
 
@@ -50,7 +50,7 @@ row, which needs the browser tool installed on the Mac.
 
 - The module bundle (20 first-party packages) was built on a Linux machine and copied over, because
   the Mac ran short of disk during module packaging. The packages are wasm components built with path
-  remapping, and the repo already tests that Linux and macOS builds are identical.
+  remapping, so they do not depend on the platform that built them.
 - The first Mac database build was reused rather than rebuilt.
 - The Linux bundle build used the shared Linux Rust setup in a scratch folder (read only). Nothing was
   changed in the Linux home Rust install (an add-target attempt did nothing).

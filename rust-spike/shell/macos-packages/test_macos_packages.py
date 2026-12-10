@@ -10,6 +10,7 @@ import hashlib
 import os
 import importlib.util
 import json
+from unittest import mock
 from pathlib import Path
 import plistlib
 import tempfile
@@ -83,6 +84,30 @@ class MacPackageTests(unittest.TestCase):
         self.assertFalse(record["notarized"])
         self.assertTrue(record["library_validation_disabled_for_database_programs"])
         self.assertEqual(record["database_programs"], sorted(BUILD.DB_PROGRAMS))
+
+    def test_sign_gives_each_program_its_entitlements(self):
+        _, app = self.build()
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(BUILD.sys, "platform", "darwin"), \
+                mock.patch.object(BUILD, "macho_files", lambda root: [
+                    app / "Contents/MacOS/Moss",
+                    app / "Contents/Resources/programs/versions/7.0.0/moss-server",
+                    app / "Contents/Resources/programs/versions/7.0.0/moss-app",
+                    app / "Contents/Resources/programs/versions/7.0.0/postgres/bin/initdb"]), \
+                mock.patch.object(BUILD.subprocess, "run", fake_run):
+            BUILD.sign(app)
+        server = next(c for c in calls if c[-1].endswith("moss-server"))
+        initdb = next(c for c in calls if c[-1].endswith("initdb"))
+        plain = next(c for c in calls if c[-1].endswith("moss-app"))
+        self.assertIn("--entitlements", server)
+        self.assertIn("--entitlements", initdb)
+        self.assertNotIn("--entitlements", plain)
+        self.assertNotEqual(server[server.index("--entitlements") + 1], initdb[initdb.index("--entitlements") + 1])
 
     def test_jit_entitlements_name_both_permissions(self):
         self.assertIn("com.apple.security.cs.allow-jit", BUILD.JIT_ENTITLEMENTS)

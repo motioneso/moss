@@ -29,8 +29,6 @@ HERE = Path(__file__).resolve().parent
 BUNDLE_ID = "org.moss.Moss"
 PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher")
 DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", "pg_config")
-# Only the server program loads pgvector, so only it needs library validation
-# off. Its tools start or supervise that same signed server program.
 # The server program runs wasm modules through wasmtime, which writes machine
 # code at run time. Under the hardened runtime macOS kills it ("Code Signature
 # Invalid") unless it carries allow-jit and allow-unsigned-executable-memory.
