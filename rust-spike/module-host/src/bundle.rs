@@ -188,6 +188,63 @@ impl Bundle<'_> {
         installer.catalog.commit(expected, &state)
     }
 
+    /// Installs the cached optional modules named in `wanted` that are not installed yet, for a
+    /// moved install whose old modules were active. Names that are not bundled optional
+    /// modules are ignored. Nothing installs once a registry has been seen. Returns the ids
+    /// installed now.
+    pub fn install_optional(
+        &self,
+        installer: &Installer,
+        access: &AccessContext,
+        wanted: &[String],
+    ) -> Result<Vec<String>> {
+        installer.admin(access)?;
+        let mut pending: Vec<&BundleItem<'_>> = self
+            .packages
+            .iter()
+            .filter(|item| !item.default && wanted.iter().any(|id| id == item.package.id))
+            .collect();
+        let mut done = Vec::new();
+        while !pending.is_empty() {
+            let state = installer.catalog.load()?;
+            if !state.registries.is_empty() {
+                break;
+            }
+            pending.retain(|item| {
+                !state.installed.contains_key(item.package.id)
+                    && !state.retained.contains_key(item.package.id)
+            });
+            if pending.is_empty() {
+                break;
+            }
+            // A module goes in once everything it requires is installed.
+            let Some(at) = pending.iter().position(|item| {
+                Package::read(item.bytes, item.package.digest, &installer.moss)
+                    .map(|p| {
+                        p.manifest.requires.iter().all(|(id, range)| {
+                            state
+                                .installed
+                                .get(id)
+                                .is_some_and(|m| range.matches(&m.manifest.version))
+                        })
+                    })
+                    .unwrap_or(false)
+            }) else {
+                anyhow::bail!("A moved module needs a module that cannot be installed");
+            };
+            let item = pending.remove(at);
+            installer.install_cached_bundled(
+                access,
+                self.registry,
+                self.first_party_key,
+                &item.package,
+                &|_| Ok(()),
+            )?;
+            done.push(item.package.id.to_owned());
+        }
+        Ok(done)
+    }
+
     pub fn bootstrap(&self, installer: &Installer, access: &AccessContext) -> Result<()> {
         use std::collections::{BTreeMap, BTreeSet};
         installer.admin(access)?;

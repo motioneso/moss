@@ -47,7 +47,7 @@ fn fixture(root: &Path, names: &[&str]) -> (PathBuf, Vec<String>) {
         files.push(json!({"path":name,"size":5,"sha256":hex::encode(Sha256::digest(b"bytes"))}));
     }
     let manifest = json!({"kind":"moss-docker-move","version":1,"backupId":"fixture","schemaVersion":"0330",
-        "accountsCount":2,"catalog":{"rowDigests":{},"databaseBytes":1},"modules":[{"module_id":"unported"}],"credentialsNotCarried":[{"kind":"cli","reason":"sign in again"}],
+        "accountsCount":2,"catalog":{"rowDigests":{},"databaseBytes":1},"modules":[{"module_id":"unported","status":"installed"},{"module_id":"tasks","status":"installed"},{"module_id":"finance","status":"installing"},{"module_id":"workshop","status":"installed"}],"credentialsNotCarried":[{"kind":"cli","reason":"sign in again"}],
         "database":{"roles":record(b"CREATE ROLE fixture;"),"dump":record(b"synthetic dump")},"files":files,
         "mounts":[{"archive":"source-vault","target":"/data/vaults","disposition":"transferred"}]});
     writer.begin_entry(ENTRY_MANIFEST, "manifest.json").unwrap();
@@ -568,4 +568,24 @@ fn phase8_activation_uses_the_live_one_writer_check() {
             println!("PHASE8 activated");
         }
     }
+}
+
+/// Modules the shipped list carries come over active when the old app had them installed.
+/// Workshop is listed as not carried, and a module still installing is neither active nor lost.
+#[test]
+fn carried_modules_come_over_active_and_workshop_is_listed_not_carried() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, words) = fixture(root.path(), &["source-vault/a"]);
+    let mut carried = plan();
+    carried.available_modules = ported_modules();
+    let facts = preflight(&archive, &words, &root.path().join("new"), &carried).unwrap();
+    assert_eq!(facts.report["modulesActive"], json!(["tasks"]));
+    let missing: Vec<_> = facts.report["modulesNotPorted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["module_id"].as_str().unwrap())
+        .collect();
+    assert!(missing.contains(&"workshop") && missing.contains(&"unported"));
+    assert!(!missing.contains(&"tasks"));
 }

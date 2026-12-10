@@ -89,8 +89,13 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let catalog =
         PostgresCatalog::new(database.clone(), access.clone())?.with_cipher(Arc::new(cipher));
+    // A moved install lists the modules its old app had active.
+    let moved = moss_network::instance::moved_modules(instance);
     match catalog.load() {
-        Ok(state) if state.bundled_bootstrap_complete || !state.registries.is_empty() => {
+        Ok(state)
+            if moved.is_empty()
+                && (state.bundled_bootstrap_complete || !state.registries.is_empty()) =>
+        {
             return Ok(())
         }
         Ok(_) => {}
@@ -118,6 +123,12 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     bundle
         .bootstrap_once(&application.installer, &access)
         .map_err(|error| InstallFailed(error.to_string()))?;
+    if !moved.is_empty() {
+        bundle
+            .install_optional(&application.installer, &access, &moved)
+            .map_err(|error| InstallFailed(error.to_string()))?;
+        moss_network::instance::clear_moved_modules(instance);
+    }
     Ok(())
     })();
     // The owner exists from here on, so any failure is an install failure that logs and backs off.

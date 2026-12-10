@@ -172,12 +172,8 @@ impl Flow {
         Plan {
             capacity_bytes: free_bytes(self.destination.parent().unwrap_or(&self.destination)),
             max_schema_version: max_schema(&self.install.join("schema")),
-            // The installer lists the modules this Moss has qualified for import in the
-            // install folder. No list means none have been qualified yet.
-            available_modules: std::fs::read(self.install.join("qualified-modules.json"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
-                .unwrap_or_default(),
+            // The modules this Moss carries come from the list shipped inside this program.
+            available_modules: import::ported_modules(),
             placements: self.placements(),
             renames: Default::default(),
             path_columns: Self::path_columns(),
@@ -277,6 +273,10 @@ impl Flow {
         event("import-copying");
         let install = self.install.clone();
         let destination = self.destination.clone();
+        let active: Vec<String> = inspection.report["modulesActive"]
+            .as_array()
+            .map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
         match import::stage(
             &path,
             words,
@@ -288,6 +288,7 @@ impl Flow {
             keystore::platform::restore_store(&self.install).as_mut(),
             |stage, _| {
                 prepare(stage, &install, &destination)?;
+                prepare_modules(stage, &destination, &active)?;
                 portability::installed_instances::prepare_restore(&install, stage, &destination)
                     .map_err(|e| e.to_string())?;
                 Ok(())
@@ -362,6 +363,14 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
         credentials: destination.join(keystore::custody::BUNDLE_FILE),
     }
     .write(&stage.join("network.json"))
+}
+
+/// Gives the moved server its module settings, the same file a server made by the app gets
+/// but without secrets (the carried key bundle supplies those), and records the modules the
+/// old install had active so the first start installs them.
+pub(crate) fn prepare_modules(stage: &Path, destination: &Path, active: &[String]) -> Result<(), String> {
+    crate::module_settings::write_module_settings(stage, destination)?;
+    moss_network::instance::write_moved_modules(stage, active)
 }
 
 /// Gives the moved server the old port and the old addresses, once the source is verified
@@ -579,5 +588,42 @@ mod path_column_tests {
         for key in &declared {
             assert!(keys.contains(key), "folder setting {key} has no path-column entry");
         }
+    }
+}
+
+#[cfg(test)]
+mod moved_modules_tests {
+    use super::*;
+
+    /// The moved server gets the module settings file an app-made server gets, pointed at its
+    /// final folder and holding no secret, plus the list of modules to install on first start.
+    #[test]
+    fn move_writes_module_settings_and_the_active_module_list() {
+        let root = std::env::temp_dir().join(format!("moved-modules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (stage, destination) = (root.join("stage"), root.join("final"));
+        std::fs::create_dir_all(&stage).unwrap();
+        prepare_modules(&stage, &destination, &["tasks".into(), "finance".into()]).unwrap();
+        let settings: Value =
+            serde_json::from_slice(&std::fs::read(stage.join("modules.json")).unwrap()).unwrap();
+        assert_eq!(settings["data"], json!(destination.join("modules")));
+        assert_eq!(settings["notes_base"], json!(destination.join("notes")));
+        let keys: Vec<_> = settings.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys, ["data", "notes_base"], "no key, address or password is written");
+        assert_eq!(
+            moss_network::instance::moved_modules(&stage),
+            vec!["tasks".to_owned(), "finance".to_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The shipped list decides what is offered, so a fresh install carries the modules with
+    /// no file beside it, and Workshop and Food are not among them.
+    #[test]
+    fn shipped_list_carries_modules_and_not_workshop_or_food() {
+        let flow = Flow::new(Path::new("/tmp/none"), Path::new("/tmp/none"));
+        let offered = flow.plan().available_modules;
+        assert!(offered.iter().any(|m| m == "tasks"));
+        assert!(!offered.iter().any(|m| m == "workshop" || m == "food"));
     }
 }
