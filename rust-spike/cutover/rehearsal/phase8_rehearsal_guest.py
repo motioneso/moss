@@ -236,6 +236,104 @@ def specials():
     out(counts)
 
 
+# The import accepts only ASCII names that are also valid on Windows (backup/src/import/archive.rs:82,100).
+# Stand-in for JS-535: the owner renames refused names on the old computer before the export, as the
+# import screen asks (shell/connect/assets/import.js:142). Same rule as the backend.
+RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|(COM|LPT)[1-9])$")
+
+
+def portable(part):
+    stem = part.split(".")[0].upper()
+    return (part.isascii() and not part.endswith((".", " ")) and not RESERVED.match(stem)
+            and not any(ord(c) < 32 or ord(c) == 127 or c in '<>"|?*' for c in part))
+
+
+def ascii_part(part):
+    import unicodedata
+    text = "".join(c for c in unicodedata.normalize("NFKD", part) if not unicodedata.combining(c))
+    text = "".join(c if c.isascii() and ord(c) >= 32 and c not in '<>"|?*' else "_" for c in text).rstrip(". ") or "_"
+    return "_" + text if RESERVED.match(text.split(".")[0].upper()) else text
+
+
+def volume_files(vol):
+    helper = inspect("moss-postgres")["Image"]
+    r = sh("docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/r:ro", "--entrypoint", "sh", helper,
+           "-c", "cd /r && find . -mindepth 1 -type f -print0", "sh")
+    return [x[2:] for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x]
+
+
+def rename_plan():
+    """Old -> new relative path per carried root, for every file with a refused name component."""
+    plans = {}
+    for name, vol in root_volumes().items():
+        if name in NOT_CARRIED:
+            continue
+        files = volume_files(vol)
+        taken = {f.lower() for f in files}
+        moves = {}
+        for f in files:
+            parts = f.split("/")
+            if all(portable(x) for x in parts):
+                continue
+            new = "/".join(x if portable(x) else ascii_part(x) for x in parts)
+            stem, dot, ext = new.rpartition(".") if "." in parts[-1] else (new, "", "")
+            n = 2
+            while new.lower() in taken:
+                new = f"{stem}-{n}{dot}{ext}" if dot else f"{new}-{n}"
+                n += 1
+            taken.add(new.lower())
+            moves[f] = new
+        if moves:
+            plans[name] = moves
+    return plans
+
+
+def name_refs():
+    """Counts rows in the old database whose text mentions a refused file by relative path or title."""
+    plans = rename_plan()
+    olds = [old for moves in plans.values() for old in moves]
+    like = lambda v: "'%" + v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("'", "''") + "%'"
+    paths = ",".join(like(o) for o in olds)
+    titles = ",".join(like(o.rsplit("/", 1)[-1].rsplit(".", 1)[0]) for o in olds)
+    result = {"files": len(olds), "databases": {}}
+    for db in databases():
+        columns = json.loads(psql_old(db, r"""
+SELECT coalesce(json_object_agg(t, c), '{}')::text FROM (
+  SELECT format('%I.%I', table_schema, table_name) t, json_agg(format('%I', column_name)) c
+  FROM information_schema.columns c JOIN pg_class k ON k.relname = c.table_name
+  JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = c.table_schema AND k.relkind = 'r'
+  WHERE data_type IN ('text', 'character varying', 'jsonb', 'json')
+    AND table_schema NOT IN ('pg_catalog', 'information_schema') GROUP BY 1) x"""))
+        hits = {"pathRows": 0, "titleRows": 0, "tables": 0}
+        for table, cols in columns.items():
+            text = " || ' ' || ".join(f"coalesce({c}::text, '')" for c in cols)
+            counts = psql_old(db, f"SELECT count(*) FILTER (WHERE ({text}) LIKE ANY (ARRAY[{paths}])) || ' ' || "
+                                  f"count(*) FILTER (WHERE ({text}) LIKE ANY (ARRAY[{titles}])) FROM {table}")
+            p, t = map(int, counts.split())
+            hits["pathRows"] += p
+            hits["titleRows"] += t
+            hits["tables"] += bool(p or t)
+        result["databases"][db] = hits
+    out(result)
+
+
+def rename_names():
+    """Renames refused names inside the copy's folders. The map stays private; output is counts."""
+    t0 = time.time()
+    plans = rename_plan()
+    helper = inspect("moss-postgres")["Image"]
+    vols = root_volumes()
+    for name, moves in plans.items():
+        pairs = "".join(f"{old}\0{new}\0" for old, new in moves.items()).encode("utf-8", "surrogateescape")
+        sh("docker", "run", "--rm", "-i", "--network", "none", "-v", f"{vols[name]}:/r", "--entrypoint", "sh", helper,
+           "-c", 'cd /r && xargs -0 -r -n2 sh -c \'mkdir -p "$(dirname "$2")" && mv -n -- "$1" "$2" && [ -e "$2" ] && [ ! -e "$1" ]\' sh',
+           data=pairs)
+    private("renames.json", plans)
+    left = rename_plan()
+    out({"renamed": {k: len(v) for k, v in plans.items()}, "refusedAfter": sum(len(v) for v in left.values()),
+         "seconds": round(time.time() - t0, 1)})
+
+
 def source_digest():
     """Taken at the fence: the exporter has stopped the app and dumped the database read-only."""
     t0 = time.time()
@@ -622,6 +720,10 @@ def main():
         fence_state()
     elif cmd == "specials":
         specials()
+    elif cmd == "name-refs":
+        name_refs()
+    elif cmd == "rename-names":
+        rename_names()
     elif cmd == "export":
         export()
     elif cmd == "moved-digest":

@@ -47,7 +47,10 @@ try {
   await timed("check export", async () => {
     await page.getByRole("textbox", { name: "Export key words" }).fill(config.words);
     await page.getByRole("button", { name: "Check export", exact: true }).click();
-    await reach(page.getByRole("button", { name: "Move", exact: true }), 3_600_000);
+    const move = page.getByRole("button", { name: "Move", exact: true });
+    await reach(move, 3_600_000);
+    // A check that finds refused file names leaves Move visible but switched off.
+    if (await move.isDisabled()) throw new Error("move switched off after check");
   });
   await timed("move", async () => {
     await page.getByRole("button", { name: "Move", exact: true }).click();
