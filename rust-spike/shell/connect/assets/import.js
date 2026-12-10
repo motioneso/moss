@@ -26,7 +26,7 @@ function factsList(facts) {
     ["Accounts", facts.accounts ?? "—"],
     ["Size", sizeText(facts.archiveBytes)],
     ["Space needed", sizeText(facts.requiredFreeBytes)],
-    ["Not yet", names(facts.modulesNotPorted)],
+    ["Not carried over", names(facts.modulesNotPorted)],
     ["Files with the same name", collisions.length ? collisions.join(", ") : "None"],
     [
       "Sign-ins that do not move",
@@ -259,7 +259,7 @@ function importResultScreen(s) {
     ["Data", `${verified.accounts ?? "—"} accounts, ${tableCount} tables checked`],
     ["Files", `${fileCount} files match`],
     ["Keys", `${verified.credentialsOpened ?? "—"} keys open`],
-    ["Inactive", inactive]
+    ["Not carried over", inactive]
   ]) {
     list.append(el("dt", {}, label), el("dd", {}, String(value)));
   }
@@ -274,7 +274,7 @@ function importResultScreen(s) {
       el(
         "pre",
         { class: "connect-report" },
-        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nInactive: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
+        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nNot carried over: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
       )
     );
     if (s.rollbackBranch) children.push(rollbackList(s.rollbackBranch));

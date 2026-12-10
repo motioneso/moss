@@ -89,8 +89,13 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let catalog =
         PostgresCatalog::new(database.clone(), access.clone())?.with_cipher(Arc::new(cipher));
+    // A moved install lists the modules its old app had active.
+    let moved = moss_network::instance::moved_modules(instance);
     match catalog.load() {
-        Ok(state) if state.bundled_bootstrap_complete || !state.registries.is_empty() => {
+        Ok(state)
+            if moved.is_empty()
+                && (state.bundled_bootstrap_complete || !state.registries.is_empty()) =>
+        {
             return Ok(())
         }
         Ok(_) => {}
@@ -118,6 +123,21 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
     bundle
         .bootstrap_once(&application.installer, &access)
         .map_err(|error| InstallFailed(error.to_string()))?;
+    if !moved.is_empty() && bundle.packages.is_empty() {
+        eprintln!("Moved modules wait for a build that carries the shipped modules: {moved:?}");
+    } else if !moved.is_empty() {
+        let installed = bundle
+            .install_optional(&application.installer, &access, &moved)
+            .map_err(|error| InstallFailed(error.to_string()))?;
+        let missing: Vec<&String> = moved
+            .iter()
+            .filter(|id| bundle.is_optional(id) && !installed.contains(id))
+            .collect();
+        if !missing.is_empty() {
+            eprintln!("Moved modules not newly installed from the shipped copy: {missing:?}");
+        }
+        moss_network::instance::clear_moved_modules(instance);
+    }
     Ok(())
     })();
     // The owner exists from here on, so any failure is an install failure that logs and backs off.

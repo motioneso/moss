@@ -211,3 +211,45 @@ fn a_wrong_key_refuses() {
     assert!(!refusal(result).is_empty());
     assert!(!f.state.load().unwrap().installed.contains_key("finance"));
 }
+
+#[test]
+fn a_moved_install_gets_its_listed_optional_modules_once() {
+    let f = fixture();
+    let public = f.public();
+    let items = [BundleItem { package: f.entry(), bytes: &f.finance.2, default: false }];
+    let bundle = Bundle { registry: "moss", first_party_key: &public, packages: &items };
+    // Names that are not bundled optional modules are ignored.
+    let wanted = vec!["finance".to_owned(), "workshop".to_owned(), "tasks".to_owned()];
+    let done = bundle.install_optional(&f.installer, &f.access(), &wanted).unwrap();
+    assert_eq!(done, vec!["finance".to_owned()]);
+    assert!(f.state.load().unwrap().installed.contains_key("finance"));
+    // A second start finds it installed and does nothing.
+    assert!(bundle.install_optional(&f.installer, &f.access(), &wanted).unwrap().is_empty());
+    // Only an admin can do it.
+    let stranger = AccessContext::new(uuid::Uuid::new_v4(), "stranger");
+    assert!(bundle.install_optional(&f.installer, &stranger, &wanted).is_err());
+}
+
+#[test]
+fn a_moved_install_that_has_seen_a_registry_installs_no_optional_module() {
+    let f = fixture();
+    let registry = tempfile::tempdir().unwrap();
+    f.keys.write(registry.path(), "1.0.0", 1, vec![]);
+    f.installer
+        .refresh(
+            &f.access(),
+            moss_module_host::registry::Source::Folder(registry.path().into()),
+            &common::Keys::public(&f.keys.root),
+            &common::Keys::public(&f.keys.root),
+            "sample-registry",
+        )
+        .unwrap();
+    let public = f.public();
+    let items = [BundleItem { package: f.entry(), bytes: &f.finance.2, default: false }];
+    let bundle = Bundle { registry: "moss", first_party_key: &public, packages: &items };
+    let done = bundle
+        .install_optional(&f.installer, &f.access(), &["finance".to_owned()])
+        .unwrap();
+    assert!(done.is_empty());
+    assert!(!f.state.load().unwrap().installed.contains_key("finance"));
+}
