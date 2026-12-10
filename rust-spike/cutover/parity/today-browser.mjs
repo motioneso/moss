@@ -5,12 +5,14 @@
 // Reads the hero, adds a high-priority task due now through the tasks route, reads the hero again,
 // then uses the Wellness quick actions (log a medication dose, save a mood check-in) and reads
 // each saved record back through the API. No responses are intercepted or rewritten.
-import { chromium } from "playwright";
+import { chromium } from "playwright-core";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const [origin, accountFile, outFile, marker] = process.argv.slice(2);
 const account = JSON.parse(readFileSync(accountFile, "utf8"));
-const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+// A guest with no downloaded browser drives its installed one (for example MOSS_BROWSER_CHANNEL=msedge).
+const channel = process.env.MOSS_BROWSER_CHANNEL || undefined;
+const browser = await chromium.launch({ headless: true, channel, args: ["--no-sandbox"] });
 const context = await browser.newContext({
   ignoreHTTPSErrors: true,
   viewport: { width: 1440, height: 1000 }

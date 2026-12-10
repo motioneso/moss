@@ -160,7 +160,19 @@ def setup(args):
     print('setup done')
 
 
+def use_staged_node(run_dir=None, environ=None):
+    """If the run folder holds a staged node, put it on PATH and drive the installed Edge for Today."""
+    run_dir = Path(run_dir or HOME / 'run')
+    environ = os.environ if environ is None else environ
+    if (run_dir / 'node/node.exe').is_file():
+        environ['PATH'] = str(run_dir / 'node') + os.pathsep + environ.get('PATH', '')
+        environ.setdefault('MOSS_BROWSER_CHANNEL', 'msedge')
+        return True
+    return False
+
+
 def run(args):
+    use_staged_node()
     if args.model_url:
         # The agent's stand-in accepts a loopback fixture. The host fixture binds to host
         # loopback, reached via the VM harness address, so relay it inside the guest first.

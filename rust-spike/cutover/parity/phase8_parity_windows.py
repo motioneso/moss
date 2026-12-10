@@ -65,14 +65,22 @@ def guest_step(step, model_url=None, negative=None, overlay=False):
     return cmd + ' 2>&1 | select -Last 40'
 
 
-def prepare(serve, python, installer, fixture, overlay=None):
+def prepare(serve, python, installer, fixture, overlay=None, node=None, node_modules=None):
     """PowerShell that gives the guest a clean run folder with Python, the installer and the fixture."""
     get = lambda name, dest: f'iwr -UseBasicParsing {serve}/{name} -OutFile {dest}'
     overlay_cmd = (f"{get(overlay, 'overlay.zip')}; Expand-Archive overlay.zip in\\overlay -Force; " if overlay else '')
+    node_cmd = ''
+    if node:
+        # The node zip holds one versioned folder. It is flattened to run\\node, and the playwright-core
+        # package from the repo's own pinned dependency goes beside it for the Today browser script.
+        node_cmd = (f"{get(node, 'node.zip')}; Expand-Archive node.zip nodetmp -Force; "
+                    f"Move-Item (Get-ChildItem nodetmp | select -First 1).FullName node; ")
+        if node_modules:
+            node_cmd += f"{get(node_modules, 'nm.zip')}; Expand-Archive nm.zip . -Force; "
     return (f"$ProgressPreference='SilentlyContinue'; Remove-Item {GUEST_RUN} -Recurse -Force -ErrorAction SilentlyContinue; "
             f"New-Item -ItemType Directory -Force {GUEST_RUN}\\in | Out-Null; cd {GUEST_RUN}; "
             f"{get(python, 'py.zip')}; Expand-Archive py.zip py -Force; "
-            f"{get(installer, 'in\\' + installer)}; {get(fixture, 'in\\' + fixture)}; {overlay_cmd}'prepared'")
+            f"{get(installer, 'in\\' + installer)}; {get(fixture, 'in\\' + fixture)}; {overlay_cmd}{node_cmd}'prepared'")
 
 
 def guest(exec_path, command, timeout=1800):
@@ -177,6 +185,8 @@ def main(argv=None):
     ap.add_argument('--installer', default='Moss-7.0.0-setup.exe', help='installer in the served folder')
     ap.add_argument('--fixture', default='instance-fixture.exe', help='instance fixture in the served folder')
     ap.add_argument('--overlay', help='optional program overlay zip in the served folder, applied before instance creation')
+    ap.add_argument('--node', help='node win-x64 zip in the served folder (for the Today browser)')
+    ap.add_argument('--node-modules', help='zip holding node_modules/playwright-core in the served folder')
     ap.add_argument('--negative')
     ap.add_argument('--job-negative', choices=('wrong-task', 'guard-removed'))
     ap.add_argument('--build-flavor', choices=('msvc', 'gnu'), required=True,
@@ -191,7 +201,7 @@ def main(argv=None):
     o.out.mkdir(parents=True, exist_ok=True)
     pack(o.serve_dir / 'parity.zip')
     if not o.skip_setup:
-        print(guest(o.exec, prepare(o.serve, o.python, o.installer, o.fixture, o.overlay)))
+        print(guest(o.exec, prepare(o.serve, o.python, o.installer, o.fixture, o.overlay, o.node, o.node_modules)))
     print(guest(o.exec, f"$ProgressPreference='SilentlyContinue'; cd {GUEST_RUN}; Remove-Item tree -Recurse -Force -ErrorAction SilentlyContinue; "
                         f"iwr -UseBasicParsing {o.serve}/parity.zip -OutFile parity.zip; Expand-Archive parity.zip tree -Force; 'sent'"))
     if not o.skip_setup:
