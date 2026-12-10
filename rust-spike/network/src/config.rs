@@ -112,15 +112,42 @@ impl Config {
         }) {
             return Err("Keep a loopback origin for local owner setup and recovery".into());
         }
-        if self.origins.iter().any(|o| {
-            url::Url::parse(o)
-                .ok()
-                .and_then(|u| u.port_or_known_default())
-                != Some(self.listen.port())
-        }) {
-            return Err("Every trusted origin must use the listener's port".into());
-        }
+        self.check_ports()?;
         Ok(policy)
+    }
+
+    /// An origin on the listener's port is this server. An origin on another port is accepted
+    /// only as a front, meaning a proxy the owner set up that forwards to this listener, and
+    /// only when it names a different host from every origin on the listener's port.
+    /// Browsers share cookies across ports of one host, so an off-port origin on a host this
+    /// server also answers for could read or overwrite the session cookie of another program.
+    /// Loopback origins must always use the listener's port. The list comes from the
+    /// owner's configuration file only; no request can add to it.
+    fn check_ports(&self) -> Result<(), String> {
+        let parsed: Vec<url::Url> = self
+            .origins
+            .iter()
+            .map(|o| url::Url::parse(o).map_err(|_| "Invalid HTTPS origin".to_owned()))
+            .collect::<Result<_, _>>()?;
+        let port = Some(self.listen.port());
+        let own_hosts: Vec<&str> = parsed
+            .iter()
+            .filter(|u| u.port_or_known_default() == port)
+            .filter_map(|u| u.host_str())
+            .collect();
+        for url in parsed.iter().filter(|u| u.port_or_known_default() != port) {
+            let host = url.host_str().unwrap_or_default();
+            let bare = host.trim_matches(['[', ']']);
+            let local = host == "localhost"
+                || bare.parse::<std::net::IpAddr>().is_ok_and(crate::policy::loopback);
+            if local {
+                return Err("Every local origin must use the listener's port".into());
+            }
+            if own_hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+                return Err("A front origin must name a different host from the listener's own origins".into());
+            }
+        }
+        Ok(())
     }
 
     pub fn write(&self, path: &Path) -> Result<(), String> {
@@ -604,5 +631,79 @@ mod replace_tests {
         assert!(can_rename_in(&dir));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
         fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod front_tests {
+    use super::*;
+    use axum::http::{HeaderMap, HeaderValue, Method};
+
+    /// Shaped like a moved install: three listener-port origins and one https front on 443.
+    fn moved(origins: &[&str], port: u16) -> Config {
+        Config {
+            listen: ([0, 0, 0, 0], port).into(),
+            origins: origins.iter().map(|o| (*o).to_owned()).collect(),
+            sharing: true,
+            redirect_plain_http: true,
+            certificate: "c".into(),
+            private_key: "k".into(),
+            credentials: "x".into(),
+        }
+    }
+
+    const PROD: [&str; 4] = [
+        "https://127.0.0.1:1533",
+        "https://localhost:1533",
+        "https://moss.example.org",
+        "https://moss.lan:1533",
+    ];
+
+    fn headers(host: &str, origin: Option<&str>) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert("host", HeaderValue::from_str(host).unwrap());
+        if let Some(o) = origin {
+            h.insert("origin", HeaderValue::from_str(o).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn an_owner_configured_front_on_another_port_is_accepted() {
+        assert!(moved(&PROD, 1533).policy().is_ok());
+    }
+
+    #[test]
+    fn a_front_on_the_hosts_own_name_or_a_loopback_off_port_is_refused() {
+        // Same host as an origin served here: cookies are shared across ports.
+        let same_host = ["https://127.0.0.1:1533", "https://localhost:1533", "https://moss.lan:1533", "https://moss.lan:8443"];
+        assert!(moved(&same_host, 1533).policy().is_err());
+        let local = ["https://127.0.0.1:1533", "https://localhost:9999"];
+        assert!(moved(&local, 1533).policy().is_err());
+        // The loopback origin is still required.
+        assert!(moved(&["https://moss.example.org"], 1533).policy().is_err());
+    }
+
+    #[test]
+    fn requests_through_the_front_pass_and_unlisted_origins_are_refused() {
+        let policy = moved(&PROD, 1533).policy().unwrap();
+        let peer: std::net::IpAddr = [127, 0, 0, 1].into();
+        let get = &Method::GET;
+        let post = &Method::POST;
+        assert_eq!(policy.check(&headers("moss.example.org", None), get, peer), Ok(()));
+        assert_eq!(
+            policy.check(&headers("moss.example.org", Some("https://moss.example.org")), post, peer),
+            Ok(())
+        );
+        // A page on another site cannot post through the front.
+        assert_eq!(
+            policy.check(&headers("moss.example.org", Some("https://evil.example")), post, peer),
+            Err(403)
+        );
+        // An unlisted host, or the front's name on the wrong port, is not this server.
+        assert_eq!(policy.check(&headers("other.example.org", None), get, peer), Err(421));
+        assert_eq!(policy.check(&headers("moss.example.org:8443", None), get, peer), Err(421));
+        // The front never gives setup rights: only a loopback origin does.
+        assert!(!policy.local_authority(&headers("moss.example.org", None)));
     }
 }

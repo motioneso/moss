@@ -301,6 +301,15 @@ function importDoneScreen(s) {
           )
         ]
       : []),
+    ...(s.frontPort
+      ? [
+          muted(
+            "Your https link through a proxy needs one change. Point the proxy at https on port " +
+              s.frontPort +
+              " of this computer and let it accept this Moss's own certificate and keep the original Host header, then turn on Sharing in Moss settings. Sharing asks your computer for administrator approval to open the port, so only you can give it."
+          )
+        ]
+      : []),
     el(
       "div",
       { class: "connect-actions" },

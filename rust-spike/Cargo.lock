@@ -1291,6 +1291,7 @@ dependencies = [
  "tar",
  "tempfile",
  "unicode-normalization",
+ "url",
 ]
 
 [[package]]

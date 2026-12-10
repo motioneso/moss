@@ -1315,6 +1315,7 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "unicode-normalization",
+ "url",
 ]
 
 [[package]]

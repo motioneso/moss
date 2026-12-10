@@ -89,8 +89,15 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
                 plain.push(origin.to_owned());
             }
             "https" => {
-                origins.insert(origin.to_owned());
-                fronted.push(origin.to_owned());
+                // The trusted list holds canonical origins, so a default port is dropped.
+                let canonical = url::Url::parse(origin)
+                    .map(|u| u.origin().ascii_serialization())
+                    .unwrap_or_else(|_| origin.to_owned());
+                origins.insert(canonical.clone());
+                // Only an address on another port is reached through a front.
+                if url::Url::parse(&canonical).ok().and_then(|u| u.port_or_known_default()) != Some(port) {
+                    fronted.push(canonical);
+                }
             }
             _ => {}
         }
@@ -99,7 +106,10 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
     for host in ["localhost", "127.0.0.1"] {
         origins.insert(format!("https://{host}:{port}"));
     }
-    Ok(Plan { port, origins: origins.into_iter().collect(), plain, fronted, was_shared: address["shared"].as_bool().unwrap_or(false) })
+    // The first origin becomes the sign-in base address, so a loopback one leads.
+    let mut origins: Vec<String> = origins.into_iter().collect();
+    origins.sort_by_key(|o| !o.contains("127.0.0.1"));
+    Ok(Plan { port, origins, plain, fronted, was_shared: address["shared"].as_bool().unwrap_or(false) })
 }
 
 #[cfg(test)]
@@ -128,6 +138,12 @@ mod tests {
             plan.origins,
             ["https://127.0.0.1:1533", "https://localhost:1533", "https://moss.example.org", "https://moss.lan:1533"]
         );
+    }
+
+    #[test]
+    fn an_https_front_with_its_default_port_is_kept_in_canonical_form() {
+        let receipt = json!({"address":{"ports":[1533],"origins":["https://moss.example.org:443"],"shared":false}});
+        assert_eq!(plan(&receipt).unwrap().fronted, ["https://moss.example.org"]);
     }
 
     #[test]
