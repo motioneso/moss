@@ -150,7 +150,7 @@ Mail rows need the GreenMail server on this machine and a tunnel to the guest. P
 | email-refresh-sweep         | the sweep runs cleanly and the finished refresh stays finished                                                 | recovery of a stuck refresh                           |
 | chat.archive-day            | the day's file holds the marker and both turns, and the person's own file of the same name is untouched        | the owner's real time zone rules beyond the saved one |
 | chat.notify-reminder        | a delivered reminder gets one chat notice with the reminder text and a link to the reply                       | the push to a phone (no push peer in this run)        |
-| email-refresh-dispatch      | the sweep queues the account's refresh run and the refresh reads succeeded for that account (job:host row, run as the sweep) | a second account due at once              |
+| email-refresh-dispatch      | the account refresh run is queued, the sweep schedule runs the sweep, and the refresh reads succeeded for that account (the request and sweep share one dispatch step) | a second account due at once              |
 | proactive-scan-source       | all four sources place a card (needs the mail stand-in in the main run, else incomplete)                      | see Proactive scan below                              |
 
 ### Rows that need a local stand-in (part 6p)

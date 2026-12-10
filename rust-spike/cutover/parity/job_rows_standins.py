@@ -15,7 +15,7 @@ import uuid
 
 import parity_core as core
 from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
-from job_rows import advance_schedule, release_delayed
+from job_rows import advance_schedule, release_delayed, _owner_id
 
 CONTROL = 5395
 MAIL_IMAP, MAIL_SMTP = 1143, 1025
@@ -452,10 +452,10 @@ def job_digest_compose(client, ctx):
     kind = 'host:notifications.digest.compose'
     _mail_account(client, ctx)
     sql = ctx['sql']
-    owner = sql("SELECT id FROM app.users ORDER BY created_at LIMIT 1")[0]
+    owner = _owner_id(ctx)
     title = marker('digest')
     planted_at = sql(f"INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,body,module_id) "
-                     f"VALUES(gen_random_uuid(),NULL,'{owner}','{title}','digest body','calendar') "
+                     f"VALUES(gen_random_uuid(),NULL,'{owner}','{title}','digest body','chat') "
                      f"RETURNING to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')")[0]
     s, out = client.call('PUT', '/api/me/notification-digest-preference',
                          {'digest': {'enabled': True, 'cadence': 'daily', 'scheduleMetadata': {'targetTime': '07:00', 'timezone': 'UTC'}}})

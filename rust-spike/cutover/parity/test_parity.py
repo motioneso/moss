@@ -1179,5 +1179,7 @@ class F5RowTests(unittest.TestCase):
         client = type('C', (), {'call': call})()
         ctx = {'sql': sql, 'mail': {'username': 'u', 'password': 'p'}, 'negative': 'no-dispatch'}
         self.f5.SCHEDULE_WAIT = 1
-        with self.assertRaises(AssertionError):
-            self.f5.job_email_refresh_dispatch(client, ctx)
+        status, why = self.f5.job_email_refresh_dispatch(client, ctx)
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('sweep never ran', why)
+        self.assertTrue(any("disabled_reason = NULL" in x for x in sql.seen), 'the schedule must be restored')

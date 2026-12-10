@@ -179,21 +179,30 @@ def judge_dispatch(state, account, imap_runs_before, imap_runs_after):
 
 
 def job_email_refresh_dispatch(client, ctx):
-    """The old dispatch kind is folded into the sweep. A refresh is asked for, the sweep is made due, and the dispatch it
-    makes must queue the account's refresh run and bring the refresh to succeeded."""
+    """The old dispatch kind is folded into the sweep. The request and the sweep share one dispatch step, and the request
+    already runs it once, so the row proves the pair end to end. The account's refresh run must be queued, the sweep
+    schedule must run the sweep, and the refresh must finish succeeded for the account."""
     sweep, imap = 'connectors:email-refresh-sweep', 'connectors:email-refresh-imap'
     account, why = _mail_account(client, ctx)
     if not account:
         return INCOMPLETE, why
+    imap_before = [r['id'] for r in job_runs(client, imap)]
     s, made = client.call('POST', '/api/m/connectors/email-refresh', {'idempotencyKey': str(uuid.uuid4())})
     if s != 202:
         return FAIL, f'asking for a refresh returned HTTP {s}: {json.dumps(made)[:120]}'
-    imap_before = [r['id'] for r in job_runs(client, imap)]
     before = {r['id'] for r in job_runs(client, sweep)}
-    if ctx.get('negative') == 'no-dispatch':
-        ctx['sql']("UPDATE moss_queue.schedules SET disabled_reason = 'parity control' WHERE queue LIKE '%.email-refresh-sweep' RETURNING 1")
-    advance_schedule(ctx, sweep, deadline=SCHEDULE_WAIT)
-    run = wait_job(client, sweep, before)
+    pause = "UPDATE moss_queue.schedules SET disabled_reason = {} WHERE queue LIKE '%.email-refresh-sweep' RETURNING 1"
+    try:
+        if ctx.get('negative') == 'no-dispatch':
+            ctx['sql'](pause.format("'parity control'"))
+        try:
+            advance_schedule(ctx, sweep, deadline=SCHEDULE_WAIT)
+        except AssertionError as e:
+            return FAIL, f'the sweep never ran: {e}'
+        run = wait_job(client, sweep, before)
+    finally:
+        if ctx.get('negative') == 'no-dispatch':
+            ctx['sql'](pause.format('NULL'))
     end, state = time.monotonic() + 600, {}
     while time.monotonic() < end:
         s, state = client.call('GET', '/api/m/connectors/email-refresh/' + made['refreshId'])
