@@ -300,7 +300,14 @@ python3 rust-spike/cutover/parity/phase8_jobs_linux.py \
   --negative model-remove-effect
 ```
 
-Each row requires both a completed job and its own saved effect. The control first runs
+Fourteen rows require both a completed job and their own saved effect. Notes extraction
+stays **incomplete**, including in control runs: the old Notes and Chat providers
+(`packages/notes/src/commitment-provider.ts`, `packages/chat/src/commitment-provider.ts`)
+are stubs returning `[]`. Neither app produces a Notes candidate, so there is no saved
+effect to remove. This is not a pass or a Rust parity regression; implementing real
+extraction needs a future feature spec (JS-553). This row needs no fixture or guest changes.
+
+For the fourteen effect rows, the control first runs
 an intact baseline, removes that effect, then repeats the identical read and judge. Vector
 controls remove the vector while leaving the passage. A failed baseline is **not** a
 valid control: the orchestrator also requires the `effect removed;` diagnostic. This is a
@@ -316,5 +323,5 @@ Windows validation is still separate.
 Run the local groups together from this directory:
 
 ```sh
-python3 -m unittest test_parity test_guest_mac test_guest_windows test_guest_windows_jobs test_model_jobs
+python3 -m unittest test_parity test_guest_mac test_guest_windows test_guest_windows_jobs test_phase8_parity_windows test_model_jobs
 ```

@@ -1,6 +1,7 @@
 """F3 model-fixture rows. Run only against a disposable test guest.
 
-Each row reads its own saved effect. ``model-remove-effect`` removes that effect
+Fourteen rows read their own saved effects; Notes extraction stays incomplete
+because the old text providers are stubs. ``model-remove-effect`` removes an effect
 *after* a completed run, then repeats the identical read and judge. It is a
 checker control, not a claim that a modified handler was installed. Internal
 queues without an HTTP trigger use the existing fixture envelope helpers.
@@ -131,31 +132,13 @@ def job_briefings_run_now(client, ctx):
 
 
 def job_commitments_extraction(client, ctx):
-    if not setup(client, ctx):
-        return core.INCOMPLETE, 'needs the local model fixture'
-    # No product API currently supplies listCommitmentText from Notes. Still
-    # exercise the real request, and require an actual candidate, never a no-op.
-    kind, marker = 'commitments:commitments-extraction', 'F3 promise ' + uid()
-    listing = call(client, 'GET', '/api/m/notes/notes-source/directories')
-    folder = Path(listing['directories'][0]['path']) / 'f3-notes'
-    folder.mkdir(exist_ok=True)
-    call(client, 'PUT', '/api/m/notes/notes-source', {'path': str(folder)})
-    note = folder / ('f3-' + uid() + '.md')
-    note.write_text('I promise to send the garden plan tomorrow. ' + marker)
-    owner = _owner_id(ctx)
-    where = f"owner_user_id={_q(owner)} AND title='Send the garden plan'"
-    prior = ctx['sql'](f'SELECT id FROM app.commitment_candidates WHERE {where}')
-    if prior:
-        where += ' AND id NOT IN (' + ','.join(_q(i) for i in prior) + ')'
-    before = started(client, kind)
-    try:
-        call(client, 'POST', '/api/m/commitments/extract', {'sourceKind': 'notes'})
-        run = _finished(client, kind, before, 120)
-        query = f'SELECT count(*) FROM app.commitment_candidates WHERE {where}'
-        return effect(ctx, run, query, ['1'], f'DELETE FROM app.commitment_candidates WHERE {where}',
-                      'Notes extraction candidate (Notes must export listCommitmentText)')
-    finally:
-        note.unlink(missing_ok=True)
+    # JS-553: this is an unprovable legacy no-op, not a Rust parity regression.
+    # Keep the row visible, including in control runs; never count no effect as a pass.
+    return core.INCOMPLETE, (
+        'old Notes and Chat providers are stubs returning [] '
+        '(packages/notes/src/commitment-provider.ts; packages/chat/src/commitment-provider.ts); '
+        'both apps produce no candidate from notes; no saved effect to remove; '
+        'real text extraction needs a future feature spec')
 
 
 def job_classifier_sort(client, ctx):

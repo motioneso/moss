@@ -1,4 +1,4 @@
-"""F3 row contracts: completed no-ops fail, and controls reread the removed effect."""
+"""F3 contracts: real effects need controls; legacy extraction stubs stay incomplete."""
 import itertools
 import json
 import os
@@ -15,6 +15,7 @@ import job_rows_model as base
 import job_rows_model_features as features
 
 ROWS = {**base.ROWS, **features.ROWS}
+EXTRACTION_ROW = 'job:commitments:commitments-extraction'
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'fixtures'))
 from model_job_answers import answer
 
@@ -51,8 +52,27 @@ class Effects(unittest.TestCase):
             self.assertNotIn('effect removed;', why)
             self.assertNotIn(mock.call('DELETE effect'), sql.call_args_list)
 
-    def test_all_fifteen_rows_require_saved_effect_and_detect_removal(self):
+    def test_notes_extraction_stays_incomplete_without_touching_the_guest(self):
+        for fixture in (None, {'modelPort': 1}):
+            for negative in (None, base.CONTROL):
+                with self.subTest(fixture=fixture, negative=negative):
+                    client, sql = mock.Mock(), mock.Mock()
+                    row = core.Row(EXTRACTION_ROW, 'jobs', 'Notes extraction')
+                    core.run_jobs([row], client, {'fx': fixture, 'sql': sql, 'negative': negative})
+                    self.assertEqual(row.status, core.INCOMPLETE)
+                    self.assertIn('old Notes and Chat providers are stubs returning []', row.reason)
+                    self.assertIn('no candidate', row.reason)
+                    self.assertIn('no saved effect to remove', row.reason)
+                    self.assertIn('packages/notes/src/commitment-provider.ts', row.reason)
+                    self.assertIn('packages/chat/src/commitment-provider.ts', row.reason)
+                    client.assert_not_called()
+                    client.call.assert_not_called()
+                    sql.assert_not_called()
+
+    def test_fourteen_effect_rows_require_saved_effect_and_detect_removal(self):
         self.assertEqual(len(ROWS), 15)
+        effect_rows = {key: fn for key, fn in ROWS.items() if key != EXTRACTION_ROW}
+        self.assertEqual(len(effect_rows), 14)
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
             class Client:
@@ -67,7 +87,7 @@ class Effects(unittest.TestCase):
                                 'meals.plan.create': {'planId': 'plan', 'days': [{'meals': [{'mealId': 'meal'}]}]}}.get(body['tool'], {})
                         return 200, {'data': data}
                     return 200, {}
-            for row, fn in ROWS.items():
+            for row, fn in effect_rows.items():
                 for mode in ('pass', 'missing', 'control'):
                     with self.subTest(row=row, mode=mode):
                         seen, removed = [], False

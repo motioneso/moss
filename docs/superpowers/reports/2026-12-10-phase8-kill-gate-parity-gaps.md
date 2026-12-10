@@ -82,8 +82,10 @@ for the reason in section 2.
 
 ### Job rows with a Rust job kind but no runner row (model fixture)
 
-Each needs the model fixture, which exists since part 6h. No check is registered, so the row takes
-the fixture fallback (`parity_core.py:557`). All are incomplete on both distros.
+In the 6q run these rows took the fixture fallback (`parity_core.py:557`) and were incomplete
+on both distros. JS-552 later registered all fifteen checks and proved fourteen effects on
+Ubuntu. JS-553 corrected the remaining Notes extraction row to incomplete: the old Notes
+and Chat providers return `[]`, so there is no candidate or saved effect in either app.
 
 | Row                                       | Job kind defined at                                                      | Class   |
 | ----------------------------------------- | ------------------------------------------------------------------------ | ------- |
@@ -91,7 +93,7 @@ the fixture fallback (`parity_core.py:557`). All are incomplete on both distros.
 | `briefings:briefings-run`                 | `modules/briefings/src/schedule.rs:8`                                    | harness |
 | `briefings:briefings-run-now`             | `modules/briefings/src/queue.rs:10`                                      | harness |
 | `commitments:commitments-email-judgement` | `modules/commitments/src/jobs.rs:11`                                     | harness |
-| `commitments:commitments-extraction`      | `modules/commitments/src/jobs.rs:10`                                     | harness |
+| `commitments:commitments-extraction`      | `modules/commitments/src/jobs.rs:10`; old Notes/Chat providers are stubs (JS-553, below) | legacy no-op; incomplete |
 | `host:chat.voice-request`                 | `rust-spike/host-jobs/src/voice_request.rs:19`                           | harness |
 | `host:integrations.classifier-sort`       | `rust-spike/integrations/host/src/manifest.rs:9`                         | harness |
 | `meals:meals-log-estimate`                | `modules/meals/src/log.rs:17`                                            | harness |
@@ -170,11 +172,22 @@ allows it, in debug. Part 6b ran a GNU build that also lacked
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ | --------------------------- |
 | F1  | Port the job drivers to Windows (plain, model-fixture, stand-in and update rows), using the Windows database access already in `guest_windows.py:109-118`, plus an MSVC debug build for E9 rows. Runs the 39 rows of section 2 and the 5 Linux-failed or stand-in rows of section 1 | L    | 44     |                             |
 | F2  | Windows pack ships the module manifests; run the 40 module rows on Windows                                                                                                                                                                                                          | S    | 40     |                             |
-| F3  | JS-552 Linux: 15 checks registered; 14 pass, 1 fails (Notes text API missing); 14 removal controls fail as expected, 1 incomplete. [Report](2026-12-10-phase8-f3-model-jobs-linux.md). Windows remains open. | L | 30 | F1 for Windows |
+| F3  | JS-552/JS-553 Linux: 15 checks registered; 14 effects and removal controls proven. Notes extraction stays incomplete in both modes because old Notes/Chat providers return `[]`, not a Rust parity regression. [Report](2026-12-10-phase8-f3-model-jobs-linux.md). No new VM run; Windows remains open. | L | 28; 2 legacy no-op rows stay incomplete | F1 for Windows |
 | F4  | Bookkeeping: add E8-1, E8-2, E8-3 and E8-6 to `phase8-e8-rulings.json` and the plan's Rulings ledger; mark `chat.archive-day` ported in the dispositions file; drop "planned for phase 8 part 7" from the fixture reasons                                                           | S    | 12     |                             |
 | F5  | Rows for five kinds that need no new fixture: `chat.archive-day`, `chat.notify-reminder`, `email-refresh-dispatch` (as the sweep), `digest.compose` (mail stand-in), and `proactive-scan-source` in the main run                                                                    | M    | 10     | F1 for Windows              |
 | F6  | Linux rerun at main now on fresh Ubuntu and Fedora, stand-in harness included, to confirm the fixes after 6q, settle the two unknown failures and run day-plan apply                                                                                                                | M    | 7      | after F3-F5 to save a cycle |
 | F7  | Windows Today, restore and sharing: node and the Today browser on the guest, a second Windows VM, and the sharing prompt. Rerun on the shipped MSVC build                                                                                                                           | M    | 3      | F1, F2 in the same run      |
+
+### Possible future feature: Notes and Chat commitment text (JS-553)
+
+The old [`packages/notes/src/commitment-provider.ts`](../../../packages/notes/src/commitment-provider.ts)
+and [`packages/chat/src/commitment-provider.ts`](../../../packages/chat/src/commitment-provider.ts)
+both return `[]`; their actor and `since` queries are TODOs. Rust also supplies no Notes
+or Chat boundaries (`modules/commitments/src/extract.rs`, `modules/notes/src/guest.rs`).
+The extraction row remains incomplete, like `people:sync-person-memory`, with no saved
+effect to remove. Real text extraction would be a new feature requiring an approved spec
+for ownership, source identity/version and `since` behavior, then module and live controls.
+It is not implemented by JS-553. See the F3 report for the scope correction and local checks.
 
 ### Decisions for Ben
 
