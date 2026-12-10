@@ -5,7 +5,7 @@ use moss_module_host::{
     database::DatabasePorts,
     manifest::{Capability, Ledger},
     migrations::PostgresLifecycle,
-    runtime::{DenyPorts, Host, Limits, Ports},
+    runtime::{CallScope, DenyPorts, Host, Limits, Ports, Request},
     store::Lifecycle,
     transactional_database::TransactionalDatabasePorts,
 };
@@ -15,6 +15,32 @@ use safety_core::{
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
+
+struct Trace(Arc<dyn Ports>);
+impl Ports for Trace {
+    fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
+        let result = self.0.invoke(scope, port, request);
+        if let Err(error) = &result {
+            if let Some(code) = error
+                .downcast_ref::<tokio_postgres::Error>()
+                .and_then(|e| e.code())
+            {
+                println!(
+                    "synthetic read {} SQLSTATE={}",
+                    request.resource,
+                    code.code()
+                );
+            }
+        }
+        result
+    }
+    fn finish_call(&self, scope: &CallScope, success: bool) -> anyhow::Result<()> {
+        self.0.finish_call(scope, success)
+    }
+}
+fn private_count(count: i64) {
+    assert_eq!(count, 1, "cross-account rows visible");
+}
 
 #[test]
 #[ignore = "Only through verify-gate and tools/gate.sh; run serially"]
@@ -78,9 +104,9 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
         for adopted in [true, false] {
             rt.block_on(async {
                 if adopted {
-                    db.batch_execute(&format!("CREATE ROLE {install_role} NOLOGIN NOSUPERUSER NOBYPASSRLS; CREATE ROLE {old_role} NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS; GRANT {old_role} TO jarvis_app_runtime,jarvis_worker_runtime WITH INHERIT FALSE; GRANT USAGE,CREATE ON SCHEMA app TO {install_role}; GRANT REFERENCES(id) ON app.users TO {install_role}; GRANT USAGE ON SCHEMA app TO {old_role}; GRANT EXECUTE ON FUNCTION app.current_actor_user_id() TO {old_role}; SET ROLE {install_role}")).await.unwrap();
+                    db.batch_execute(&format!("CREATE ROLE {install_role} NOLOGIN NOSUPERUSER NOBYPASSRLS; DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='{old_role}') THEN CREATE ROLE {old_role} NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS; END IF; END $$; GRANT {old_role} TO jarvis_app_runtime,jarvis_worker_runtime WITH INHERIT FALSE; GRANT USAGE,CREATE ON SCHEMA app TO {install_role}; GRANT REFERENCES(id) ON app.users TO {install_role}; GRANT USAGE ON SCHEMA app TO {old_role}; GRANT EXECUTE ON FUNCTION app.current_actor_user_id() TO {old_role}; SET ROLE {install_role}")).await.unwrap();
                 } else { db.batch_execute("SET ROLE jarvis_migration_owner").await.unwrap(); }
-                let ddl = if module == "finance" { vec![include_str!("../../../../external-modules/finance/sql/0002_create_finance_accounts.sql")] } else { vec![
+                let ddl = if module == "finance" { vec![include_str!("../../../../external-modules/finance/sql/0002_create_finance_accounts.sql"), include_str!("../../../../external-modules/finance/sql/0020_add_finance_manual_ledger.sql"),include_str!("../../../../external-modules/finance/sql/0022_add_finance_statement_baseline.sql")] } else { vec![
                     include_str!("../../../../external-modules/meals/sql/0001_create_meals_kitchens.sql"),
                     include_str!("../../../../external-modules/meals/sql/0005_create_meals_plans.sql"),
                     include_str!("../../../../external-modules/meals/sql/0006_create_meals_plan_days.sql"),
@@ -106,8 +132,28 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
                     }
                 }
             });
+            let before: Vec<Value> = rt.block_on(async {
+                db.query("SELECT to_jsonb(p)-'roles' FROM pg_policies p WHERE schemaname='app' AND tablename=ANY($1) ORDER BY tablename,policyname",&[&tables.iter().map(|t|t.trim_start_matches("app.").to_string()).collect::<Vec<_>>()]).await.unwrap().iter().map(|r|r.get(0)).collect()
+            });
             lifecycle.migrate(&package, None).unwrap();
             lifecycle.migrate(&package, None).unwrap(); // Reconciliation is idempotent.
+            if adopted {
+                let after: Vec<Value> = rt.block_on(async {
+                    db.query("SELECT to_jsonb(p)-'roles' FROM pg_policies p WHERE schemaname='app' AND tablename=ANY($1) ORDER BY tablename,policyname",&[&tables.iter().map(|t|t.trim_start_matches("app.").to_string()).collect::<Vec<_>>()]).await.unwrap().iter().map(|r|r.get(0)).collect()
+                });
+                assert_eq!(
+                    before, after,
+                    "adoption must preserve policy bodies, commands and modes"
+                );
+            }
+            // Reproduce an already-adopted package missing its runtime grants.
+            // Startup audits must heal it without package or ledger changes.
+            rt.block_on(db.batch_execute(&format!(
+                "REVOKE SELECT ON {} FROM jarvis_app_runtime,jarvis_worker_runtime",
+                tables.join(",")
+            )))
+            .unwrap();
+            lifecycle.audit(&package).unwrap();
             for (env, role) in [
                 ("JS43_APP_URL", RuntimeRole::App),
                 ("JS43_WORKER_URL", RuntimeRole::Worker),
@@ -121,10 +167,11 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
                 let plain: Arc<dyn Ports> =
                     Arc::new(DatabasePorts::new(database, Arc::new(DenyPorts)).unwrap());
                 for (operation, ports) in [("query", ports), ("select", plain)] {
+                    let ports: Arc<dyn Ports> = Arc::new(Trace(ports));
                     for actor in actors {
                         for table in &tables {
                             let request =
-                                json!({"operation":operation,"resource":table,"parameters":{}})
+                                json!({"operation":operation,"resource":table,"parameters":if operation=="query" {json!({"kind":"select"})} else {json!({})}})
                                     .to_string();
                             let read = || {
                                 host.call(
@@ -140,11 +187,7 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
                                 panic!("{module} {table} {env} adopted={adopted}: {e:#}")
                             });
                             let rows: Value = serde_json::from_str(&reply).unwrap();
-                            assert_eq!(
-                                rows.as_array().unwrap().len(),
-                                1,
-                                "cross-account rows visible"
-                            );
+                            private_count(rows.as_array().unwrap().len() as i64);
                             assert_eq!(rows[0]["owner_user_id"], actor.to_string());
                         }
                     }
@@ -157,15 +200,15 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
                 }
                 // The same privacy assertion must detect a removed protection.
                 let tx=db.transaction().await.unwrap();
-                tx.batch_execute(&format!("ALTER TABLE {} DISABLE ROW LEVEL SECURITY; SET LOCAL ROLE {old_role}",tables[0])).await.unwrap();
+                tx.batch_execute(&format!("ALTER TABLE {} DISABLE ROW LEVEL SECURITY; SET LOCAL ROLE jarvis_app_runtime",tables[0])).await.unwrap();
                 let count:i64=tx.query_one(&format!("SELECT count(*) FROM {}",tables[0]),&[]).await.unwrap().get(0);
                 assert_eq!(count,2,"RLS-off control must expose both synthetic rows");
-                assert_ne!(count,1,"the protected count assertion must fail without RLS");
+                assert!(std::panic::catch_unwind(||private_count(count)).is_err(),"the same privacy assertion must fail without RLS");
                 tx.rollback().await.unwrap();
                 db.batch_execute(&format!("DROP TABLE {} CASCADE; DELETE FROM moss_modules.owned_tables WHERE module_id='{module}'",tables.join(","))).await.unwrap();
+                if adopted { db.batch_execute(&format!("DROP OWNED BY {old_role}; DROP ROLE {old_role}; DROP OWNED BY {install_role}; DROP ROLE {install_role}")).await.unwrap(); }
             });
             println!("PASS {module} adopted={adopted}: app/worker, typed/plain reads, admin isolation, forced RLS; RLS-off privacy control FAIL as expected");
         }
-        rt.block_on(async { db.batch_execute(&format!("DROP OWNED BY {old_role}; DROP ROLE {old_role}; DROP OWNED BY {install_role}; DROP ROLE {install_role}")).await.unwrap(); });
     }
 }
