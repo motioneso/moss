@@ -17,6 +17,7 @@ import guest_jobs  # noqa: E402
 import guest_setup_writes  # noqa: E402
 import guest_windows  # noqa: E402
 import job_rows_fixtures  # noqa: E402
+import job_rows_model  # noqa: E402
 from guest_tcp_relay import Relay  # noqa: E402
 
 
@@ -27,6 +28,7 @@ def bind():
     guest_jobs.open_admin = guest_windows.open_admin
     guest_jobs.FOLDER_DB = guest_windows.FOLDER / 'database/run'
     job_rows_fixtures._restart_server = restart_server
+    job_rows_model.AGENT_INSTALLER = guest_windows.install_agent
 
 
 def restart_server(client):

@@ -22,6 +22,8 @@ from job_rows_fixtures import (
 )
 
 CONTROL = 'model-remove-effect'
+# Windows swaps in an installer that writes a .cmd launcher; None keeps the Linux one.
+AGENT_INSTALLER = None
 MODULES = {'backtrack', 'briefings', 'commitments', 'connectors', 'email', 'meals', 'meetings', 'memory', 'notes', 'people', 'tasks'}
 
 
@@ -163,7 +165,7 @@ def install_voice_agent(ctx):
     # the local model fixture. Reuse the established chat parity stand-in.
     from chat_row import install_agent
     from guest_setup_writes import FOLDER
-    install_agent(FOLDER / 'runner', _owner_id(ctx), Path(__file__).with_name('standin_agent.py'),
+    (AGENT_INSTALLER or install_agent)(FOLDER / 'runner', _owner_id(ctx), Path(__file__).with_name('standin_agent.py'),
                   'http://127.0.0.1:%d' % ctx['fx']['modelPort'])
     # The ACP stand-in uses its own fixture address, just like chat_row.run;
     # it has no external subscription or API credential to configure.

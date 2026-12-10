@@ -10,6 +10,7 @@ import guest_setup_writes
 import guest_windows
 import guest_windows_jobs
 import job_rows_fixtures
+import job_rows_model
 import la_time
 import parity_core
 
@@ -17,16 +18,17 @@ import parity_core
 class Bind(unittest.TestCase):
     def test_swaps_in_windows_seams(self):
         orig = (guest_jobs.psql, guest_jobs.open_admin, guest_setup_writes.FOLDER, guest_jobs.FOLDER_DB,
-                job_rows_fixtures._restart_server)
+                job_rows_fixtures._restart_server, job_rows_model.AGENT_INSTALLER)
         try:
             guest_windows_jobs.bind()
             self.assertIs(guest_jobs.psql, guest_windows.psql)
             self.assertIs(guest_jobs.open_admin, guest_windows.open_admin)
             self.assertEqual(guest_setup_writes.FOLDER, guest_windows.FOLDER)
             self.assertIs(job_rows_fixtures._restart_server, guest_windows_jobs.restart_server)
+            self.assertIs(job_rows_model.AGENT_INSTALLER, guest_windows.install_agent)
         finally:
             (guest_jobs.psql, guest_jobs.open_admin, guest_setup_writes.FOLDER, guest_jobs.FOLDER_DB,
-             job_rows_fixtures._restart_server) = orig
+             job_rows_fixtures._restart_server, job_rows_model.AGENT_INSTALLER) = orig
 
     def test_restart_uses_windows_service_and_refreshes_origin_after_it_answers(self):
         client = mock.Mock(origin='https://old')

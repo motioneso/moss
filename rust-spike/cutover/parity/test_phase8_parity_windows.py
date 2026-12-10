@@ -166,5 +166,27 @@ class LoopbackRelay(unittest.TestCase):
         relay.__exit__.assert_called_once()
 
 
+class ModelJobs(unittest.TestCase):
+    def test_runs_fifteen_rows_in_one_quoted_pass_and_stops_the_fixture(self):
+        import tempfile
+        calls = []
+
+        def fake(path, cmd, timeout=1800):
+            calls.append(cmd)
+            if 'ReadAllText' in cmd:
+                return json.dumps({'rows': [{'id': i, 'status': 'pass', 'reason': ''} for i in windows.MODEL_ROWS]})
+            return 'ok'
+        with mock.patch.object(windows, 'guest', fake), tempfile.TemporaryDirectory() as d:
+            counts = windows.model_jobs('x', Path(d), 'http://s', 'seal.exe', '10.0.2.2', negative='model-remove-effect')
+            self.assertTrue((Path(d) / 'model-jobs-control.json').is_file())
+        self.assertEqual(counts, {'pass': 15})
+        rows_cmd = next(c for c in calls if ' rows ' in c)
+        # PowerShell splits an unquoted comma list into separate arguments.
+        self.assertIn('--only "job:backtrack:backtrack.index,', rows_cmd)
+        self.assertEqual(len(windows.MODEL_ROWS), 15)
+        self.assertIn('--negative model-remove-effect', rows_cmd)
+        self.assertTrue(any('fixtures 2>&1' in c for c in calls))
+
+
 if __name__ == '__main__':
     unittest.main()
