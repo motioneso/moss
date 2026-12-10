@@ -90,11 +90,12 @@ def judge(client, model_url, model, marker, thread, why, skip=0):
     return True, ''
 
 
-def run(client, sql, owner, runner, agent_source, model_url, token, negative=None):
-    """One full row. `negative` leaves out one piece so the row has to fail."""
+def run(client, sql, owner, runner, agent_source, model_url, token, negative=None, install=install_agent):
+    """One full row. `negative` leaves out one piece so the row has to fail. `install` puts the
+    stand-in agent where this OS looks for an agent program."""
     model = plant_provider(sql, owner, token)
     if negative != 'no-agent':
-        install_agent(runner, owner, agent_source, model_url)
+        install(runner, owner, agent_source, model_url)
     marker = 'chat-task-' + token
     try:
         skip = len(receipts(model_url))

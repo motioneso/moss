@@ -21,7 +21,9 @@ import parity_core as core  # noqa: E402
 HOME = Path.home()
 FOLDER = HOME / '.local/share/moss/servers/default'
 LIB = HOME / '.local/lib/moss'
-ENV = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+# Windows has no user id and no session bus. Its own driver never calls the Linux-only helpers.
+ENV = (dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+       if hasattr(os, 'getuid') else dict(os.environ))
 
 
 def sh(*cmd, check=True, timeout=900, stdin=None, env=ENV):
@@ -140,20 +142,25 @@ def setup(args):
     print('setup done')
 
 
-def chat_turn(args, acct):
-    """The real chat turn for the chat row, or None when no model fixture address was given."""
+def chat_turn(args, acct, folder=None, db=None, agent=None):
+    """The real chat turn for the chat row, or None when no model fixture address was given.
+
+    `folder`, `db` (a `(sql, open_admin)` pair) and `agent` (the stand-in installer) let another
+    OS use the same row with its own instance folder, database access and agent program."""
     if not getattr(args, 'model_url', None):
         return None
 
     def turn(client):
         import chat_row
         import guest_jobs
-        guest_jobs.open_admin()
+        sql, open_admin = db or (guest_jobs.psql, guest_jobs.open_admin)
+        open_admin()
         status, me = client.call('GET', '/api/me')
         assert status == 200, f'/api/me returned HTTP {status}'
         owner = me['user']['id']
-        return chat_row.run(client, guest_jobs.psql, owner, FOLDER / 'runner', Path(__file__).with_name('standin_agent.py'),
-                            args.model_url, secrets.token_hex(4), getattr(args, 'negative', None))
+        return chat_row.run(client, sql, owner, (folder or FOLDER) / 'runner', Path(__file__).with_name('standin_agent.py'),
+                            args.model_url, secrets.token_hex(4), getattr(args, 'negative', None),
+                            **({'install': agent} if agent else {}))
     return turn
 
 
@@ -179,8 +186,9 @@ def today_browser(origin, acct):
     return drive
 
 
-def run(args, folder=None):
-    """Shared by the macOS guest, which passes its own instance folder."""
+def run(args, folder=None, db=None, agent=None, browser=None):
+    """Shared by the macOS and Windows guests, which pass their own instance folder. Windows also
+    passes its database access, its stand-in agent installer and, when it has one, its Today browser."""
     folder = folder or FOLDER
     origin = json.loads((folder / 'running.json').read_text())['origin']
     ca = folder / 'tls/certificate.pem'
@@ -193,10 +201,10 @@ def run(args, folder=None):
         saved.chmod(0o600)
     # The running server's own job kinds come from the status route inside run_all.
     rows = core.build_checklist()
-    core.run_all(origin, ca, acct, rows, browser=today_browser(origin, acct))
+    core.run_all(origin, ca, acct, rows, browser=browser or today_browser(origin, acct))
     client = core.Client(origin, ca)
     client.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
-    core.run_chat(client, {r.id: r for r in rows}['chat-tools'], chat_turn(args, acct))
+    core.run_chat(client, {r.id: r for r in rows}['chat-tools'], chat_turn(args, acct, folder, db, agent))
     core.run_sharing({r.id: r for r in rows}['phone-sharing'])
     bid = core.run_backup(client, rows)
     (Path(args.out).parent / 'backup-id').write_text(bid or '')
