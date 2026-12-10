@@ -2,7 +2,7 @@
 instance folder, account file and database access, so the rows and results file match Linux.
 
 owner  signs up the first account (only needed when the main run has not).
-rows   runs the plain job rows. Not yet called by phase8_parity_windows. Standard library only.
+rows   runs the plain job rows, called by phase8_parity_windows. Standard library only.
 """
 import argparse
 import sys
@@ -31,7 +31,7 @@ def main(argv=None):
     p.add_argument('--negative')
     p.add_argument('--only')
     a = ap.parse_args(argv)
-    a.mail = a.fixtures = False  # stand-in rows need a guest relay and server environment, not built yet
+    a.mail = a.fixtures = False  # job stand-ins also need the server proof environment; still deferred
     bind()
     return {'owner': guest_setup_writes.owner, 'rows': guest_jobs.rows}[a.cmd](a)
 

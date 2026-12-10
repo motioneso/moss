@@ -91,9 +91,14 @@ class Setup(unittest.TestCase):
             local = Path(d) / 'local'
             folder = local / 'Moss/servers/default'
             prog = local / 'Programs/Moss/versions/7.0.0'
+            overlay = Path(d) / 'overlay'
+            overlay.mkdir()
+            (overlay / 'moss-server.exe').write_text('GNU program marker')
 
             def fake(*cmd, **kw):
                 rec(*cmd)
+                if str(cmd[0]).endswith('instance-fixture.exe'):
+                    self.assertEqual((prog / 'moss-server.exe').read_text(), 'GNU program marker')
                 if str(cmd[0]).endswith('moss-launcher.exe') and cmd[1] == 'service-start':
                     folder.mkdir(parents=True, exist_ok=True)
                     (folder / 'running.json').write_text('{}')
@@ -101,7 +106,7 @@ class Setup(unittest.TestCase):
             with mock.patch.object(gw, 'sh', fake), mock.patch.object(gw, 'FOLDER', folder), \
                     mock.patch.object(gw, 'HOME', Path(d)), mock.patch.object(gw, 'reset'), \
                     mock.patch.object(gw, 'program_dir', return_value=prog):
-                gw.setup(mock.Mock(inputs=str(ins)))
+                gw.setup(mock.Mock(inputs=str(ins), overlay=str(overlay)))
             names = [Path(c[0]).name + ' ' + (c[1] if len(c) > 1 else '') for c in rec.calls]
             self.assertTrue(names[0].startswith('Moss-7.0.0-setup.exe /VERYSILENT'))
             self.assertIn('/SP-', rec.calls[0])
@@ -114,7 +119,7 @@ class Setup(unittest.TestCase):
 class Shared(unittest.TestCase):
     def test_run_hands_windows_pieces_to_shared_driver(self):
         with mock.patch.object(guest_linux, 'run', return_value=0) as run:
-            gw.run(mock.Mock())
+            gw.run(mock.Mock(model_url=None))
         kw = run.call_args.kwargs
         self.assertEqual(kw['folder'], gw.FOLDER)
         self.assertEqual(kw['db'], (gw.psql, gw.open_admin))
