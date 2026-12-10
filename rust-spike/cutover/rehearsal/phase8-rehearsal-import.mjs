@@ -1,6 +1,7 @@
 // Part 8 rehearsal: the real Docker import screen on the real-data copy, through import-dev in the VM.
 // No route interception, no screenshots, no traces. Output is screen names, alert codes and seconds,
 // because the screens show counts from real data. Input on stdin: {origin, words}.
+import { createHash } from "node:crypto";
 import { chromium } from "@playwright/test";
 
 let input = "";
@@ -9,12 +10,13 @@ const config = JSON.parse(input);
 const result = { steps: {}, ok: false };
 let stage = "open";
 const browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
+let page;
 try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: 900 }
   });
-  const page = await context.newPage();
+  page = await context.newPage();
   page.setDefaultTimeout(120_000);
   const alertCode = () =>
     page
@@ -70,6 +72,13 @@ try {
   const code = /^alert (\S+)$/.exec(String(error?.message ?? ""))?.[1] ?? null;
   result.failedAt = stage;
   result.code = code;
+  // Product error sentences are fixed; a digest lets the host name the sentence without printing text.
+  const text = await page
+    ?.locator('[role="alert"]')
+    .first()
+    .textContent({ timeout: 1000 })
+    .catch(() => null);
+  result.alertDigest = text ? createHash("sha256").update(text.trim()).digest("hex").slice(0, 16) : null;
 } finally {
   await browser.close();
 }

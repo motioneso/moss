@@ -13,8 +13,10 @@ Stages, each resumable from the disk it leaves behind:
            digests against the source                                   -> runN/moved.qcow2
 """
 import argparse
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -212,6 +214,16 @@ def tunnel(vm, local, remote):
     return p
 
 
+def import_reasons():
+    """Digest prefix -> error name for the import backend's fixed sentences (backup/src/import/mod.rs)."""
+    src = (HERE.parents[1] / "backup/src/import/mod.rs").read_text()
+    body = src[src.index("pub fn reason"):src.index("impl std::fmt::Display")]
+    return {hashlib.sha256(text.encode()).hexdigest()[:16]: name
+            for name, text in re.findall(r'Self::(\w+)(?:\(_\))? => "([^"]+)"', body)}
+
+
+IMPORT_REASONS = import_reasons()
+
 def browser_import(run, vm, scratch):
     """The real import screen in a real browser. The recovery words go from the guest to the
     browser through this process's memory and are never printed."""
@@ -278,7 +290,8 @@ def stage_import(run, out):
             guest(vm, "screen-stop")
         run.results["screen"] = b
         run.save()
-        expect(b.get("ok"), f"the import screen moved and activated the copy (stopped at {b.get('failedAt')}, {b.get('code')})")
+        expect(b.get("ok"), f"the import screen moved and activated the copy (stopped at {b.get('failedAt')}, {b.get('code')}, "
+                            f"{IMPORT_REASONS.get(b.get('alertDigest'), b.get('alertDigest'))})")
         for name, seconds in b["steps"].items():
             run.results["steps"].append({"name": f"screen: {name}", "seconds": seconds, "downtime": True, "within": "import through the screen"})
         check_moved(run, vm)
