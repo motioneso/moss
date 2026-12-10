@@ -736,7 +736,20 @@ def sessions(port):
     me = curl(f"{https}/api/me", jar=jar)
     wrong = curl("-X", "POST", f"{https}/api/auth/sign-in/email", origin=https,
                  body={"email": plant_["email"], "password": plant_["password"] + "x"})
-    out({"oldCookieHttps": old, "oldCookiePlainHttp": plain, "signIn": inn, "me": me, "wrongPassword": wrong})
+    # The server reads the session cookie under one name, with or without the __Secure- prefix
+    # (safety-core/src/auth.rs:69-75). The old cookie's name and its value under the other name
+    # say whether a refusal is the name or the token. Names and status codes only.
+    names, swapped = [], None
+    for line in (PRIVATE / "old-session.jar").read_text().splitlines():
+        fields = line.removeprefix("#HttpOnly_").split("\t")
+        if len(fields) == 7 and fields[5].endswith("better-auth.session_token"):
+            names.append(fields[5])
+            other = fields[5].removeprefix("__Secure-") if fields[5].startswith("__Secure-") else "__Secure-" + fields[5]
+            swapped = curl("-H", f"Cookie: {other}={fields[6]}", f"{https}/api/me")
+    mine = [l.removeprefix("#HttpOnly_").split("\t")[5] for l in jar.read_text().splitlines()
+            if len(l.removeprefix("#HttpOnly_").split("\t")) == 7 and "session_token" in l]
+    out({"oldCookieHttps": old, "oldCookiePlainHttp": plain, "signIn": inn, "me": me, "wrongPassword": wrong,
+         "oldCookieName": names, "oldTokenUnderOtherName": swapped, "newCookieName": mine})
 
 
 def rollback(action):
