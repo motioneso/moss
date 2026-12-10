@@ -75,12 +75,20 @@ async fn version(program: &Path) -> Option<String> {
     if let Some(v) = cached.as_ref() {
         return Some(v.clone());
     }
+    let mut command = tokio::process::Command::new(program);
+    command.arg("--version").env_clear();
+    #[cfg(windows)]
+    {
+        let home = program.parent().unwrap_or(program).to_string_lossy().into_owned();
+        for (k, v) in moss_agents::runner::windows_environment(&home, program.parent().unwrap_or(program), program) {
+            command.env(k, v);
+        }
+    }
+    #[cfg(not(windows))]
+    command.env("PATH", "/usr/local/bin:/usr/bin:/bin");
     let output = tokio::time::timeout(
         Duration::from_secs(5),
-        tokio::process::Command::new(program)
-            .arg("--version")
-            .env_clear()
-            .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        command
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output(),

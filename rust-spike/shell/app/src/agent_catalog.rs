@@ -79,7 +79,7 @@ pub fn list(runner: &Path) -> Vec<Agent> {
 }
 
 pub fn program(runner: &Path, agent: &Agent) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::runner_config::person_home();
     crate::runner_config::find_program(runner, &agent.program, home.as_deref())
 }
 
@@ -146,6 +146,9 @@ mod tests {
 /// The same reviewed, integrity-pinned native package used by the old installer catalog.
 /// Unknown architectures remain unavailable; no mutable download URL comes from a request.
 pub fn recipe(agent: &Agent) -> Option<(String, String, String)> {
+    if cfg!(windows) {
+        return windows_codex_recipe(agent);
+    }
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -216,8 +219,42 @@ pub fn recipe(agent: &Agent) -> Option<(String, String, String)> {
     ))
 }
 
+/// Windows installs only the Codex agent here, from the same pinned shrinkwrap as Linux.
+fn windows_codex_recipe(agent: &Agent) -> Option<(String, String, String)> {
+    if agent.id != "codex-acp" {
+        return None;
+    }
+    let (arch, triple) = match std::env::consts::ARCH {
+        "x86_64" => ("x64", "x86_64-pc-windows-msvc"),
+        "aarch64" => ("arm64", "aarch64-pc-windows-msvc"),
+        _ => return None,
+    };
+    let lock: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../packages/cli-runner/recipes/openai-compatible/npm-shrinkwrap.json"
+    ))
+    .ok()?;
+    let entry = &lock["packages"][format!("node_modules/@openai/codex-win32-{arch}")];
+    let url = entry["resolved"].as_str()?;
+    if !url.starts_with("https://registry.npmjs.org/") {
+        return None;
+    }
+    Some((
+        url.to_owned(),
+        entry["integrity"]
+            .as_str()?
+            .strip_prefix("sha512-")?
+            .to_owned(),
+        format!("package/vendor/{triple}/bin/codex.exe"),
+    ))
+}
+
 pub async fn install(root: &Path, agent: &Agent) -> anyhow::Result<()> {
-    let target = root.join("programs").join(&agent.program);
+    let file = if cfg!(windows) {
+        format!("{}.exe", agent.program)
+    } else {
+        agent.program.clone()
+    };
+    let target = root.join("programs").join(&file);
     std::fs::create_dir_all(
         target
             .parent()

@@ -132,7 +132,7 @@ pub fn touches_person_home(sign_in: &Path, person: &Path, account_tree: &Path) -
 /// What a Windows program needs to start at all. The agent still inherits nothing else, so a
 /// database address or sign-in secret in the runner's own environment never reaches it.
 #[cfg(windows)]
-fn windows_environment(home: &str, run: &Path, program: &Path) -> Vec<(String, String)> {
+pub fn windows_environment(home: &str, run: &Path, program: &Path) -> Vec<(String, String)> {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let mut path = format!(r"{root}\System32;{root}");
     if let Some(dir) = program.parent() {

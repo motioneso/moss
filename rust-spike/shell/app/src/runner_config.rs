@@ -99,6 +99,11 @@ fn program_names(name: &str, windows: bool) -> Vec<String> {
 
 /// Where an agent program is found. The instance's own folder comes first, then the usual
 /// places a person installs a command-line agent.
+/// The person's own home folder, where they may have installed an agent themselves.
+pub fn person_home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
 pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<PathBuf> {
     find_program_on(runner, name, home, cfg!(windows))
 }
@@ -169,7 +174,7 @@ pub fn apply(
 pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool {
     let account = access.actor_user_id().to_string();
     let choice = read_choice(db, access).await;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = person_home();
     if choice.as_ref().is_some_and(|c| {
         c.kind == "opencode" && find_program(runner, c.program_name, home.as_deref()).is_none()
     }) {
