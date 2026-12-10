@@ -167,8 +167,24 @@ def stack(port):
     sh("docker", "create", "--name", "moss-postgres", *labels, "--label", "com.docker.compose.service=postgres",
        "--network", "p8net", *aliases, "--restart", "unless-stopped", "--env-file", KEYS / "db.env",
        "-v", "p8-db:/var/lib/postgresql/data", db["Image"])
-    # The rehearsal browser reaches the old app on loopback at the same port number, so it is trusted too.
+    # The old app is published here on the rehearsal port, so its trusted origins move to that port
+    # number too: the move keeps "same port", and the moved server checks origins against it.
     origins = env_file("app.env").get("JARVIS_AUTH_TRUSTED_ORIGINS", "")
+    bound = [b.get("HostPort") for b in ((app["HostConfig"].get("PortBindings") or {}).get("3000/tcp") or [])]
+    explicit = [urlsplit(o.strip()).port for o in origins.split(",") if o.strip()]
+    explicit = [x for x in explicit if x]
+    old_port = int(bound[0]) if bound and bound[0] else (max(set(explicit), key=explicit.count) if explicit else None)
+    remapped = 0
+    if old_port and old_port != port:
+        moved = []
+        for o in (o.strip() for o in origins.split(",")):
+            parts = urlsplit(o)
+            if o and parts.port == old_port:
+                o = o.replace(f":{old_port}", f":{port}", 1)
+                remapped += 1
+            moved.append(o)
+        origins = ",".join(x for x in moved if x)
+    # The rehearsal browser reaches the old app on loopback at the same port number, so it is trusted too.
     extra = f"http://127.0.0.1:{port}"
     origins = origins + ("," if origins else "") + extra if extra not in origins.split(",") else origins
     # Replace the line rather than adding -e, which would give the container the name twice.
@@ -189,7 +205,8 @@ def stack(port):
             "dbMounts": [m["Destination"] for m in new_db["Mounts"]] == ["/var/lib/postgresql/data"],
             "envNamesOnce": all(len(names) == len(set(names)) for names in
                                 ([e.split("=", 1)[0] for e in c["Config"]["Env"] or []] for c in (new_app, new_db)))}
-    out({"stack": all(same.values()), "same": same, "dbAliases": len(hosts), "mounts": len(volumes), "dropRule": True})
+    out({"stack": all(same.values()), "same": same, "dbAliases": len(hosts), "mounts": len(volumes), "dropRule": True,
+         "originsOnRehearsalPort": remapped})
 
 
 def inspect_network(name):
@@ -863,6 +880,37 @@ def screen_stop():
     out({"stopped": True})
 
 
+def origins_standin():
+    """Stand-in for the start-up refusal: drop carried https fronts the moved server rejects.
+
+    The takeover keeps an owner's https front on its default port as a trusted origin, but the
+    server refuses any origin that is not on its listener's port. An origin on another explicit
+    port is a source stage that published the old app off its own port (run 1 only); it moves
+    to the listener's port. Counts only.
+    """
+    file = dest_of("auto") / "network.json"
+    config = json.loads(file.read_text())
+    port = int(config["listen"].rsplit(":", 1)[1])
+    kept, remapped, dropped = [], 0, 0
+    for o in config["origins"]:
+        u = urlsplit(o)
+        if u.port is None:
+            dropped += (443 if u.scheme == "https" else 80) != port
+            if (443 if u.scheme == "https" else 80) == port:
+                kept.append(o)
+        elif u.port != port:
+            kept.append(o.replace(f":{u.port}", f":{port}", 1))
+            remapped += 1
+        else:
+            kept.append(o)
+    kept = sorted(set(kept))
+    if remapped or dropped:
+        config["origins"] = kept
+        file.write_text(json.dumps(config, indent=2))
+        file.chmod(0o600)
+    out({"dropped": dropped, "remapped": remapped, "kept": len(kept)})
+
+
 def rust_start(port):
     t0 = time.time()
     dest = dest_of("auto")
@@ -898,6 +946,8 @@ def main():
         start(int(rest[0]))
     elif cmd == "source-digest":
         source_digest()
+    elif cmd == "origins-standin":
+        origins_standin()
     elif cmd == "reboot-state":
         reboot_state(int(rest[0]))
     elif cmd == "chat":

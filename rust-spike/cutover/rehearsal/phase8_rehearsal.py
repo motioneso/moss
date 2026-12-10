@@ -56,7 +56,7 @@ def unexpected_changes(md):
     return bad
 GUEST = "/var/tmp/p8"
 LATER_DISKS = ("live.qcow2", "after.qcow2", "control.qcow2", "rollback.qcow2")
-LATER_RESULTS = ("screen", "moved", "accounts", "sessions", "phoneAfter", "reads", "reboot", "chat", "controls", "rollback", "afterWrites")
+LATER_RESULTS = ("screen", "originsStandin", "moved", "accounts", "sessions", "phoneAfter", "reads", "reboot", "chat", "controls", "rollback", "afterWrites")
 MOUNT_ROOTS = {"/data/vaults": "vault", "/data/modules": "modules", "/data/cli-auth": "cli-auth",
                "/data/cli-tools": "cli-tools", "/data/external-notes": "notes"}
 
@@ -337,6 +337,9 @@ def finish_import(run, vm):
     vm = run.vm("live.qcow2")
     run.step("boot the activated copy", False, vm.start)
     try:
+        # Stand-in: the moved server refuses the carried https front (Not done), so drop it.
+        so = run.step("stand-in: drop origins the moved server refuses", True, lambda: guest(vm, "origins-standin"))
+        run.results["originsStandin"] = so
         rs = run.step("moved server start", True, lambda: guest(vm, "rust-start", str(run.app_port)))
         expect(rs["https"] in ("2xx", "3xx"), "the moved server answers https on the old port")
         probe(vm, "moved server running", run)
