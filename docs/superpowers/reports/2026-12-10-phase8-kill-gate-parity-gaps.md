@@ -34,7 +34,7 @@ Date: 2026-12-10. Task JS-545. Gate item 2 of the
    - "Planned for phase 8 part 7" is stale. The model fixture and push test peer were built in part
      6h (JS-469, `rust-spike/cutover/fixtures/fixtures.py`). The runner's own copy is at
      `proof_fixtures.py:107`.
-   - `chat.archive-day` reads "no Rust counterpart", but its handler shipped in JS-501
+   - `chat.archive-day` reads "no Rust counterpart", but its job kind was registered in JS-501
      (`rust-spike/host-jobs/src/lib.rs:294-305`) before the 6q packages were built. The dispositions
      file still marks it missing.
 4. **Four of the six Linux failures have fixes merged after the run.** These are Today, the chat
@@ -80,7 +80,7 @@ for the reason in section 2.
 | `connectors:calendar-monitor`    | fail Ubuntu debug, pass Fedora   | The owner's monitor record read "degraded". Cause not recorded                                                                                                    | unknown                      | Row moved to the stand-in harness with controls (JS-517, `job_rows_standins.py:298`); rerun |
 | `connectors:email-monitor`       | fail Ubuntu release, pass Fedora | No finished run within 180 seconds. Cause not recorded. JS-525's jobs-first module warm-up may cover it                                                           | unknown                      | Rerun                                                                                       |
 
-### Job rows with a Rust handler but no runner row (model fixture)
+### Job rows with a Rust job kind but no runner row (model fixture)
 
 Each needs the model fixture, which exists since part 6h. No check is registered, so the row takes
 the fixture fallback (`parity_core.py:557`). All are incomplete on both distros.
@@ -162,19 +162,19 @@ fail on Windows once these rows run.
 
 Counts are rows per platform (Linux, Windows) that a task closes or settles. A row open on both
 counts twice. Together with the decisions below they cover all 158: 39 Linux, 79 Windows incomplete
-and 40 Windows rows never created. A Windows row counts as closed only on an MSVC build (the shipped
-toolchain), a debug build where E9 allows it. Part 6b ran a GNU build that also lacked
+and 40 Windows rows never created. A Windows row counts as closed only on an MSVC build, in release or, where E9
+allows it, in debug. Part 6b ran a GNU build that also lacked
 `onnxruntime.dll`.
 
-| #   | Follow-up                                                                                                                                                                                                                                                                             | Size | Closes | Depends on                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ | --------------------------- |
-| F1  | Port the job drivers to Windows (plain, model-fixture, stand-in and update rows), using the Windows database access already in `guest_windows.py:109-118`, plus a Windows debug build for E9 rows. Runs the 39 rows of section 2 and the 5 Linux-failed or stand-in rows of section 1 | L    | 44     |                             |
-| F2  | Windows pack ships the module manifests; run the 40 module rows on Windows                                                                                                                                                                                                            | S    | 40     |                             |
-| F3  | Write job rows for the 15 model-fixture kinds in section 1, on Linux, then on Windows                                                                                                                                                                                                 | L    | 30     | F1 for Windows              |
-| F4  | Bookkeeping: add E8-1, E8-2, E8-3 and E8-6 to `phase8-e8-rulings.json` and the plan's Rulings ledger; mark `chat.archive-day` ported in the dispositions file; drop "planned for phase 8 part 7" from the fixture reasons                                                             | S    | 12     |                             |
-| F5  | Rows for five kinds that need no new fixture: `chat.archive-day`, `chat.notify-reminder`, `email-refresh-dispatch` (as the sweep), `digest.compose` (mail stand-in), and `proactive-scan-source` in the main run                                                                      | M    | 10     | F1 for Windows              |
-| F6  | Linux rerun at main now on fresh Ubuntu and Fedora, stand-in harness included, to confirm the fixes after 6q, settle the two unknown failures and run day-plan apply                                                                                                                  | M    | 7      | after F3-F5 to save a cycle |
-| F7  | Windows Today, restore and sharing: node and the Today browser on the guest, a second Windows VM, and the sharing prompt. Rerun on the shipped MSVC build                                                                                                                             | M    | 3      | F1, F2 in the same run      |
+| #   | Follow-up                                                                                                                                                                                                                                                                           | Size | Closes | Depends on                  |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ | --------------------------- |
+| F1  | Port the job drivers to Windows (plain, model-fixture, stand-in and update rows), using the Windows database access already in `guest_windows.py:109-118`, plus an MSVC debug build for E9 rows. Runs the 39 rows of section 2 and the 5 Linux-failed or stand-in rows of section 1 | L    | 44     |                             |
+| F2  | Windows pack ships the module manifests; run the 40 module rows on Windows                                                                                                                                                                                                          | S    | 40     |                             |
+| F3  | Write job rows for the 15 model-fixture kinds in section 1, on Linux, then on Windows                                                                                                                                                                                               | L    | 30     | F1 for Windows              |
+| F4  | Bookkeeping: add E8-1, E8-2, E8-3 and E8-6 to `phase8-e8-rulings.json` and the plan's Rulings ledger; mark `chat.archive-day` ported in the dispositions file; drop "planned for phase 8 part 7" from the fixture reasons                                                           | S    | 12     |                             |
+| F5  | Rows for five kinds that need no new fixture: `chat.archive-day`, `chat.notify-reminder`, `email-refresh-dispatch` (as the sweep), `digest.compose` (mail stand-in), and `proactive-scan-source` in the main run                                                                    | M    | 10     | F1 for Windows              |
+| F6  | Linux rerun at main now on fresh Ubuntu and Fedora, stand-in harness included, to confirm the fixes after 6q, settle the two unknown failures and run day-plan apply                                                                                                                | M    | 7      | after F3-F5 to save a cycle |
+| F7  | Windows Today, restore and sharing: node and the Today browser on the guest, a second Windows VM, and the sharing prompt. Rerun on the shipped MSVC build                                                                                                                           | M    | 3      | F1, F2 in the same run      |
 
 ### Decisions for Ben
 
