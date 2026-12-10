@@ -543,7 +543,7 @@ def run_jobs(rows, client=None, ctx=None):
             continue
         check = JOB_ROWS.get(r.id) if client is not None else None
         d = getattr(r, 'disposition', {})
-        if (ctx or {}).get('only') and r.id != ctx['only']:
+        if (ctx or {}).get('only') and r.id not in ctx['only'].split(','):
             r.set(INCOMPLETE, 'not selected: this run covers one row')
         elif check:
             try:

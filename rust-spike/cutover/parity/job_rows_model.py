@@ -12,7 +12,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from la_time import la_now
 
 import parity_core as core
 from job_rows import _owner_id
@@ -108,7 +108,7 @@ def briefing(client, ctx, scheduled):
         'title': 'F3 ' + uid(), 'briefingType': 'morning', 'cadence': 'daily' if scheduled else 'manual',
         'enabled': True, 'selectedToolNames': [],
         'scheduleMetadata': {'timezone': 'America/Los_Angeles',
-                             'targetTime': datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%H:%M')}})
+                             'targetTime': la_now().strftime('%H:%M')}})
     definition = made['definition']['id']
     before = started(client, kind)
     if scheduled:

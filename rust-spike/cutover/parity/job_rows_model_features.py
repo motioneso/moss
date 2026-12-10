@@ -1,7 +1,7 @@
 """F3 Meals, Meetings and email judgement effects; disposable guest only."""
 import json
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from la_time import la_now
 
 import parity_core as core
 from job_rows_model import call, setup, uid, started, enqueue, effect
@@ -22,7 +22,7 @@ def new_plan(client):
     meal_tool(client, 'meals.household.save', {'memberId': member['memberId'], 'mealPattern': ['dinner'],
                                             'restrictions': [], 'preferences': []})
     return meal_tool(client, 'meals.plan.create', {
-        'startDate': datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d'),
+        'startDate': la_now().strftime('%Y-%m-%d'),
         'days': 1, 'idempotencyKey': uid(), 'pantryMode': 'ignore', 'mealTypes': ['dinner'], 'allowRepeats': True})
 
 
