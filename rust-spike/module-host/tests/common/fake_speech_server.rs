@@ -5,14 +5,14 @@
 #![allow(dead_code)]
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-
-type OnRequest = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
     net::TcpListener,
     sync::{Arc, Mutex},
 };
+
+type OnRequest = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Mode {
