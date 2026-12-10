@@ -87,8 +87,13 @@ def share_config(ip, port=5199):
     path.write_text(json.dumps(config))
     path.chmod(0o600)
     # A firewall that is on makes the sharing switch matter. SSH stays open for the host.
-    sh('sudo', 'ufw', 'allow', '22/tcp')
-    sh('sudo', 'ufw', '--force', 'enable')
+    if re.search(r'^ID=("?)(ubuntu|debian)', Path('/etc/os-release').read_text(), re.M):
+        sh('sudo', 'ufw', 'allow', '22/tcp')
+        sh('sudo', 'ufw', '--force', 'enable')
+    else:
+        sh('sudo', 'systemctl', 'enable', '--now', 'firewalld')
+        sh('sudo', 'firewall-cmd', '--permanent', '--add-service=ssh')
+        sh('sudo', 'firewall-cmd', '--add-service=ssh')
 
 
 KEYRING_WORD = HOME / '.moss-parity-keyring'
