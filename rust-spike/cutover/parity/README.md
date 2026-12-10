@@ -67,7 +67,7 @@ A's address as an origin, regenerate its certificate for that address, turn the 
 Sharing probe from B: refused while off, answered (page plus a real sign-in) after the owner
 turns sharing on through the server, refused after it is turned off. Exit 0 both pass, 1 any
 fail. The negative flags must exit 1: `wrong-words` fails restore, `sharing-off` fails the probe.
-Not covered: the packaged app window itself (the screen runs from `restore-dev`), Fedora, Windows, Mac.
+Fedora and both Linux pairings are covered by the [F6 rerun report](../../../docs/superpowers/reports/2026-12-10-phase8-f6-linux-rerun.md). Not covered: the packaged app window itself (the screen runs from `restore-dev`), Windows, Mac.
 
 ## Install the bundled optional modules (part 6f)
 
