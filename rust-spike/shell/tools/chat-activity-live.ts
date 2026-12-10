@@ -53,7 +53,7 @@ for (const [manifest, args] of [
 }
 
 function call(method: string, path: string, cookie?: string, body?: unknown) {
-  return new Promise<{ status: number; data: any; cookie: string }>((resolve, reject) => {
+  return new Promise<{ status: number; data: unknown; cookie: string }>((resolve, reject) => {
     const bytes = body === undefined ? undefined : JSON.stringify(body);
     const req = https.request(
       origin + path,
@@ -77,7 +77,7 @@ function call(method: string, path: string, cookie?: string, body?: unknown) {
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("end", () => {
           const raw = Buffer.concat(chunks).toString();
-          let data: any = {};
+          let data: unknown = {};
           try {
             data = JSON.parse(raw);
           } catch {
@@ -216,7 +216,7 @@ try {
     text: "Reply with the single word ok."
   });
   assert([200, 202].includes(sent.status), `send ${sent.status} ${JSON.stringify(sent.data)}`);
-  let rows: any[] = [];
+  let rows: { kind: string; input_tokens: number; output_tokens: number }[] = [];
   const scoped = async (who: string, sql: string) => {
     await app.query("BEGIN");
     try {

@@ -566,18 +566,6 @@ export const aiModuleManifest = {
       permissionId: "ai.view"
     },
     {
-      method: "POST",
-      path: "/api/ai/models/refresh",
-      chat: { access: "blocked", blockedBecause: "self_authority" },
-      permissionId: "ai.manage"
-    },
-    {
-      method: "PUT",
-      path: "/api/ai/chat-default",
-      chat: { access: "blocked", blockedBecause: "self_authority" },
-      permissionId: "ai.route"
-    },
-    {
       method: "PUT",
       path: "/api/ai/chat-model-override",
       chat: { access: "blocked", blockedBecause: "self_authority" },

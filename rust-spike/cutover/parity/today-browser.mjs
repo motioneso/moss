@@ -28,7 +28,10 @@ async function shoot(page, tag) {
   const dir = process.env.SHOTS_DIR;
   if (!dir) return;
   await page.waitForTimeout(3000);
-  for (const [name, w, h] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
+  for (const [name, w, h] of [
+    ["desktop", 1440, 900],
+    ["phone", 390, 844]
+  ]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(800);
     await page.screenshot({ path: `${dir}/today-${tag}-${name}.png`, fullPage: true });
@@ -81,7 +84,10 @@ try {
         remindersEnabled: false
       }
     });
-    if (med.status() >= 300) throw new Error(`creating the medication returned ${med.status()} ${(await med.text()).slice(0, 200)}`);
+    if (med.status() >= 300)
+      throw new Error(
+        `creating the medication returned ${med.status()} ${(await med.text()).slice(0, 200)}`
+      );
     await page.reload();
     const frame = page.frameLocator('[data-module-section="wellness"] iframe').first();
     await frame.getByRole("button", { name: "Log medication" }).click();
