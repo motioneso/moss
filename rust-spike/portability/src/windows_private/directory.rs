@@ -37,6 +37,63 @@ impl PrivateDirectory {
         Self::root(path, true)
     }
 
+    /// Open a private directory `names` below an existing `base`. The whole path is pinned
+    /// without following reparse points. Only the final directory must be private: it is
+    /// created with the private ACL when `create` is set, and validated when it exists. The
+    /// directories before it are created with default ACLs if missing (`create`), because the
+    /// caller owns them already.
+    pub fn open_below(base: &Path, names: &[&OsStr], create: bool) -> io::Result<Self> {
+        crate::windows_child::require_standard_user()?;
+        let (mut current, parts) = local_path(base)?;
+        let drive = wide(&current)?;
+        // SAFETY: drive is a live, NUL-terminated drive-root path. DRIVE_FIXED is 3.
+        if unsafe { GetDriveTypeW(drive.as_ptr()) } != 3 {
+            return Err(refused("private directories require a local fixed drive"));
+        }
+        let mut parent = Arc::new(Pin {
+            _directory: open_ancestor(&current)?,
+            _parent: None,
+        });
+        let steps = parts
+            .iter()
+            .map(|n| n.as_os_str())
+            .chain(names.iter().copied())
+            .collect::<Vec<_>>();
+        for (index, name) in steps.iter().enumerate() {
+            check_name(name)?;
+            current.push(name);
+            let last = index + 1 == steps.len() && !names.is_empty();
+            let directory = if last {
+                match if create {
+                    create_directory(&current)
+                } else {
+                    open_directory(&current)
+                } {
+                    Err(e) if create && e.kind() == io::ErrorKind::AlreadyExists => {
+                        open_directory(&current)?
+                    }
+                    other => other?,
+                }
+            } else {
+                if create && index >= parts.len() {
+                    match std::fs::create_dir(&current) {
+                        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                        _ => (),
+                    }
+                }
+                open_ancestor(&current)?
+            };
+            parent = Arc::new(Pin {
+                _directory: directory,
+                _parent: Some(parent),
+            });
+        }
+        Ok(Self {
+            path: current,
+            _pin: parent,
+        })
+    }
+
     fn root(path: &Path, create: bool) -> io::Result<Self> {
         crate::windows_child::require_standard_user()?;
         let (mut current, names) = local_path(path)?;

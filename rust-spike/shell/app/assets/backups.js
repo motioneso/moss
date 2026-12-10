@@ -152,7 +152,13 @@ function paint(result) {
         ? "Your key store is locked."
         : settings.problem === "app_keystore_unavailable"
           ? "No key store found."
-          : "The backups folder is not reachable.";
+          : settings.problem === "app_backup_disk_full"
+            ? "The backups drive is full. Free some space and try again."
+            : settings.problem === "app_backup_permission"
+              ? "Moss is not allowed to write to the backups folder."
+              : settings.problem === "app_backup_database"
+                ? "Moss could not read its data to back it up."
+                : "The backups folder is not reachable.";
     say(message, settings.problem);
   }
 }

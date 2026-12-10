@@ -236,13 +236,20 @@ async fn begin(
     };
     let mut env = vec![
         ("HOME".into(), home.to_string_lossy().into()),
-        ("PATH".into(), "/usr/local/bin:/usr/bin:/bin".into()),
         ("TERM".into(), "dumb".into()),
         ("NO_COLOR".into(), "1".into()),
         ("BROWSER".into(), "true".into()),
         ("DISABLE_AUTOUPDATER".into(), "1".into()),
         ("TMPDIR".into(), home.to_string_lossy().into()),
     ];
+    #[cfg(windows)]
+    env.extend(moss_agents::runner::windows_environment(
+        &home.to_string_lossy(),
+        &home,
+        &program,
+    ));
+    #[cfg(not(windows))]
+    env.push(("PATH".into(), "/usr/local/bin:/usr/bin:/bin".into()));
     env.extend(extra);
     let terminal = match Terminal::spawn(&TerminalSpec {
         program: program.clone(),

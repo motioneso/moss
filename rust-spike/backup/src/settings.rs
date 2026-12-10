@@ -79,6 +79,9 @@ pub fn read(instance: &Path) -> Result<Settings, String> {
             Some("app_keystore_locked") => Some("app_keystore_locked"),
             Some("app_keystore_unavailable") => Some("app_keystore_unavailable"),
             Some("app_backup_unavailable") => Some("app_backup_unavailable"),
+            Some("app_backup_disk_full") => Some("app_backup_disk_full"),
+            Some("app_backup_permission") => Some("app_backup_permission"),
+            Some("app_backup_database") => Some("app_backup_database"),
             _ => None,
         },
     })

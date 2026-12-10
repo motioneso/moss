@@ -141,9 +141,61 @@ impl Home {
         result
     }
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub struct Home(portability::windows_private::directory::PrivateDirectory);
+#[cfg(windows)]
+impl Home {
+    pub fn open(root: &Path, account: uuid::Uuid, create: bool) -> std::io::Result<Self> {
+        Self::directories(
+            root,
+            &[
+                "accounts".into(),
+                account.to_string(),
+                "home".into(),
+                ".codex".into(),
+            ],
+            create,
+        )
+    }
+    pub fn canonical(root: &Path, owner: uuid::Uuid, create: bool) -> std::io::Result<Self> {
+        Self::directories(root, &["shared-codex".into(), owner.to_string()], create)
+    }
+    /// The private home of one in-progress sign-in. Only the login program writes here.
+    pub fn flow(root: &Path, flow: uuid::Uuid, create: bool) -> std::io::Result<Self> {
+        Self::directories(
+            root,
+            &["codex-login".into(), flow.to_string(), ".codex".into()],
+            create,
+        )
+    }
+    /// Every directory is pinned without following links. The final one holds the login and
+    /// carries a private ACL for this user only.
+    fn directories(root: &Path, names: &[String], create: bool) -> std::io::Result<Self> {
+        let names: Vec<&std::ffi::OsStr> = names.iter().map(std::ffi::OsStr::new).collect();
+        portability::windows_private::directory::PrivateDirectory::open_below(root, &names, create)
+            .map(Self)
+    }
+    pub fn read(&self) -> std::io::Result<Option<Secret>> {
+        let Some(bytes) = self
+            .0
+            .read_bounded(std::ffi::OsStr::new("auth.json"), 1024 * 1024)?
+        else {
+            return Ok(None);
+        };
+        String::from_utf8(bytes)
+            .map(|raw| Some(Secret::new(raw)))
+            .map_err(|_| std::io::Error::other("Invalid Codex login file"))
+    }
+    pub fn write(&self, raw: &Secret) -> std::io::Result<()> {
+        self.0.replace_file_any(
+            std::ffi::OsStr::new("auth.json"),
+            raw.expose_secret().as_bytes(),
+        )
+    }
+}
+#[cfg(not(any(unix, windows)))]
 pub struct Home;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl Home {
     pub fn open(_: &Path, _: uuid::Uuid, _: bool) -> std::io::Result<Self> {
         Err(std::io::Error::other(
