@@ -18,6 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import parity_core as core  # noqa: E402
 import job_rows  # noqa: E402,F401  registers the job rows
 import job_rows_fixtures  # noqa: E402,F401  registers the rows that need a local stand-in
+import job_rows_f5  # noqa: E402,F401  archive-day, notify-reminder and refresh-dispatch rows
+import job_rows_proactive  # noqa: E402,F401  the proactive scan rows
+
+# The proactive scan's mail source imports the stand-in row module. Loading it registers the Google, Outlook and Plaid
+# rows, which cannot run without their stand-ins, so the rows registered so far are put back.
+_registered = dict(core.JOB_ROWS)
+import job_rows_standins  # noqa: E402,F401
+core.JOB_ROWS.clear()
+core.JOB_ROWS.update(_registered)
 from guest_setup_writes import ACCOUNT, client, owner  # noqa: E402
 
 
@@ -187,7 +196,7 @@ if __name__ == '__main__':
     sub.add_parser('owner')
     p = sub.add_parser('rows')
     p.add_argument('--out', required=True)
-    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant', 'stop-model', 'skip-enqueue', 'notes-unguarded', 'facts-unguarded', 'changed-briefing', 'heartbeat-unguarded', 'read-unguarded', 'no-start-schedule'))
+    p.add_argument('--negative', choices=('wrong-task', 'guard-removed', 'stop-speech', 'stop-feed', 'live-grant', 'stop-model', 'skip-enqueue', 'notes-unguarded', 'facts-unguarded', 'changed-briefing', 'heartbeat-unguarded', 'read-unguarded', 'no-start-schedule', *job_rows_f5.CONTROLS, *job_rows_proactive.CONTROLS))
     p.add_argument('--only', help='run only this row id')
     p.add_argument('--mail', action='store_true')
     p.add_argument('--fixtures', action='store_true')

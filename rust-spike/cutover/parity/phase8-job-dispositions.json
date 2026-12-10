@@ -571,13 +571,14 @@
     },
     "chat.archive-day": {
       "scope": "host",
-      "disposition": "missing",
-      "rust": [],
+      "disposition": "ported",
+      "rust": ["rust-spike/host-jobs: archive_job (chat.archive-day)"],
+      "rustQueue": "chat.archive-day",
       "trigger": "event: a chat day closes",
       "plant": "one chat day with turns",
       "result": "the day has an archive row",
       "fixture": "none",
-      "buildPart": "6u04",
+      "buildPart": null,
       "e8": null,
       "note": null
     },

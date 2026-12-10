@@ -15,7 +15,7 @@ import uuid
 
 import parity_core as core
 from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
-from job_rows import advance_schedule, release_delayed
+from job_rows import advance_schedule, release_delayed, _owner_id
 
 CONTROL = 5395
 MAIL_IMAP, MAIL_SMTP = 1143, 1025
@@ -434,6 +434,53 @@ def job_finance_sync_run(client, ctx):
     return judge_run(run, ok, f'the new bank transaction was not stored (stored: {names})')
 
 
+
+def judge_digest(pref, planted_at):
+    """The digest is mailed through the first active mail account. The watermark moves only after the mail
+    server accepted the send, so a watermark at or after the planted notice proves the send."""
+    sent = (pref or {}).get('lastDigestSentAt')
+    if not sent:
+        return FAIL, 'the digest watermark never moved, so no digest was sent'
+    if sent < planted_at:
+        return FAIL, f'the watermark {sent} is older than the planted notice {planted_at}'
+    return PASS, ''
+
+
+def job_digest_compose(client, ctx):
+    """An unread notice is planted, the digest is turned on, and the compose schedule is made due. The digest mails the
+    owner through the stand-in mail server, and the saved watermark moves past the notice."""
+    kind = 'host:notifications.digest.compose'
+    _mail_account(client, ctx)
+    sql = ctx['sql']
+    owner = _owner_id(ctx)
+    title = marker('digest')
+    planted_at = sql(f"INSERT INTO app.notifications(id,actor_user_id,recipient_user_id,title,body,module_id) "
+                     f"VALUES(gen_random_uuid(),NULL,'{owner}','{title}','digest body','chat') "
+                     f"RETURNING to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')")[0]
+    s, out = client.call('PUT', '/api/me/notification-digest-preference',
+                         {'digest': {'enabled': True, 'cadence': 'daily', 'scheduleMetadata': {'targetTime': '07:00', 'timezone': 'UTC'}}})
+    if s != 200:
+        return FAIL, f'saving the digest setting returned HTTP {s}: {json.dumps(out)[:120]}'
+    _stop_mail_if_asked(ctx)
+    queue = "queue='notifications.digest.compose'"
+    before = set(sql(f"SELECT id::text FROM moss_queue.jobs WHERE {queue}"))
+    advance_schedule(ctx, kind)
+    end, run = time.monotonic() + 180, None
+    while time.monotonic() < end and run is None:
+        rows = [r for r in sql(f"SELECT id::text||'|'||state||'|'||coalesce(failure_code,'') FROM moss_queue.jobs WHERE {queue}")
+                if r.split('|')[0] not in before and r.split('|')[1] in ('completed', 'failed')]
+        if rows:
+            _, state, code = rows[0].split('|')
+            run = {'state': state, 'failureCode': code or None}
+        else:
+            time.sleep(2)
+    if run is None:
+        return FAIL, 'the digest job never finished within 180s'
+    raw = sql(f"SELECT value_json::text FROM app.preferences WHERE owner_user_id='{owner}' AND key='notifications:digest'")
+    verdict, why = judge_digest(json.loads(raw[0]) if raw else {}, planted_at)
+    return judge_run(run, verdict == PASS, why)
+
+
 STANDIN_ROWS = {
     'job:connectors:imap-sync': job_imap_sync,
     'job:connectors:email-refresh-imap': job_email_refresh_imap,
@@ -691,11 +738,12 @@ def job_meetings_recording_notice(client, ctx):
     return PASS, ''
 
 STANDIN_ROWS['job:meetings:meetings.recording-notice'] = job_meetings_recording_notice
+STANDIN_ROWS['job:host:notifications.digest.compose'] = job_digest_compose
 
 
 GOOGLE_ROWS = {'job:connectors:google-sync', 'job:connectors:email-refresh-google', 'job:host:connectors.google-sync-continuation',
                'job:connectors:google-sync-sweep', 'job:connectors:calendar-monitor', 'job:host:connectors.email-refresh-account'}
-MAIL_ROWS = {'job:connectors:imap-sync', 'job:connectors:email-refresh-imap'}
+MAIL_ROWS = {'job:connectors:imap-sync', 'job:connectors:email-refresh-imap', 'job:host:notifications.digest.compose'}
 OUTLOOK_ROWS = {'job:connectors:outlook-calendar'}
 PLAID_ROWS = {'job:finance:finance.connect-poll', 'job:finance:finance.sync-run'}
 core.JOB_ROWS.update(STANDIN_ROWS)

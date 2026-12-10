@@ -184,6 +184,14 @@ allows it, in debug. Part 6b ran a GNU build that also lacked
 | `meetings.recording-notice` on a debug build                    | 2    | (a) Accept the debug build. (b) Rewrite the row for the release package, since the model fixture works there                         |
 | `people:sync-person-memory`, which writes nothing in either app | 2    | (a) Accept as unprovable, recorded as a ruling. (b) Plant a test source provider and check the queue only                            |
 
+## Open finding from F5 (JS-546)
+
+The proactive scan row (`host:proactive-scan-source`) fails its email source on the current build. The scan state shows
+`EmailCallFailed` with no signal and no card. The dedicated proactive run fails the same way, so the cause is in the
+build or its setup, not in the main-run wiring. The cause is not found. It needs its own fix, then a rerun of that row
+with a clean quiet-hours control. The archive-day, notify-reminder, refresh-dispatch and digest rows pass on a fresh Linux
+VM and fail when their effect is removed.
+
 ## Not proven
 
 - No row was rerun for this report. "Main now" is read from code and merged commits, not a fresh run.
