@@ -572,7 +572,7 @@ def check_moved(run, vm):
     expect(not unexpected, f"every source table outside the import's own writes matches row for row ({unexpected})")
     expect(all(md["roots"].values()), f"every captured root matches file for file ({md['roots']})")
     if md.get("otherSourceDatabases"):
-        finding(run, "otherDatabases", f"{len(md['otherSourceDatabases'])} other source database(s) not carried by the move")
+        finding(run, "otherDatabases", f"{md['otherSourceDatabases']} other source database(s) not carried by the move")
     ac = guest(vm, "accounts", "auto")
     run.results["accounts"] = ac
     run.save()

@@ -18,6 +18,7 @@ Values, file names and settings stay in /var/tmp/p8/private (mode 700). Commands
   rust-start PORT    start the moved instance the way the app opens it, wait for https on PORT
 DEST "auto" means the one imported instance under the screen's data folder.
 """
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,10 @@ import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
+
+
+class GuestError(RuntimeError):
+    """A refusal written by this script: a fixed sentence with counts or codes, never a value."""
 
 ROOT = Path("/var/tmp/p8")
 KEYS = ROOT / "keys"
@@ -117,7 +122,7 @@ def sh(*args, check=True, data=None, env=None):
         log = PRIVATE / "guest-err.log"
         with log.open("ab") as f:
             f.write(f"--- {args[0]} {args[1] if len(args) > 1 else ''}\n".encode() + r.stderr[-4000:] + b"\n")
-        raise RuntimeError(f"{Path(str(args[0])).name} failed with exit {r.returncode}")
+        raise GuestError(f"{Path(str(args[0])).name} failed with exit {r.returncode}")
     return r
 
 
@@ -152,7 +157,7 @@ def stack(port):
     app, db = inspect("moss"), inspect("moss-postgres")
     volumes = [(m["Name"], m["Destination"], m["RW"]) for m in app["Mounts"] if m["Type"] == "volume"]
     if len(volumes) != len(app["Mounts"]):
-        raise RuntimeError("the app container has a mount that is not a volume")
+        raise GuestError("the app container has a mount that is not a volume")
     hosts = {urlsplit(v).hostname for k, v in env_file("app.env").items() if k.endswith("_DATABASE_URL")}
     hosts.discard(None)
     sh("docker", "rm", "moss", "moss-postgres")
@@ -225,7 +230,7 @@ def wait_db():
         if sh("docker", "exec", "moss-postgres", "pg_isready", "-U", "postgres", check=False).returncode == 0:
             return
         time.sleep(1)
-    raise RuntimeError("the old database did not become ready")
+    raise GuestError("the old database did not become ready")
 
 
 def start(port):
@@ -466,7 +471,7 @@ def export():
         elif target in RECONSTRUCTED:
             mounts.append({"container": "moss", "target": target, "disposition": "reconstructed", "reason": RECONSTRUCTED[target]})
         else:
-            raise RuntimeError("the app has a mount with no planned disposition")
+            raise GuestError("the app has a mount with no planned disposition")
     plan = {"project": PROJECT, "database": "jarv1s", "postgres": "moss-postgres", "writers": ["moss"],
             "externalSupervisorsDisabled": True,
             "credentialsNotCarried": [{"kind": "cli-sessions", "reason": "CLI sign-ins are bound to the old computer; sign in again"}],
@@ -492,7 +497,7 @@ def export():
             reason = json.loads(stdout).get("error", "unknown")
         except ValueError:
             reason = "unreadable report"
-        out({"exported": False, "reason": safe_text(reason), "seconds": seconds})
+        out({"exported": False, "reason": text_digest(reason), "seconds": seconds})
         sys.exit(1)
     (WORK / "words").write_bytes(words)
     (WORK / "words").chmod(0o600)
@@ -562,7 +567,7 @@ def admin_psql(dest):
         r = subprocess.run([str(INSTALL / "postgres/bin/psql"), "-d", "moss", "-Atq", "-c", pre + sql],
                            capture_output=True, text=True, env=env)
         if r.returncode:
-            raise RuntimeError("psql failed")
+            raise GuestError("psql failed")
         lines = r.stdout.splitlines()
         return [x for x in (lines[1:] if role else lines) if x]
     return psql
@@ -576,7 +581,7 @@ def moved_client(dest):
     acct = json.loads((PRIVATE / "plant.json").read_text())
     status, _ = client.call("POST", "/api/auth/sign-in/email", {"email": TEST_ACCOUNT, "password": acct["password"]})
     if status != 200:
-        raise RuntimeError(f"test account sign-in returned HTTP {status}")
+        raise GuestError(f"test account sign-in returned HTTP {status}")
     return client
 
 
@@ -591,10 +596,11 @@ def chat(dest, model_url):
     client = moved_client(dest)
     status, me = client.call("GET", "/api/me")
     if status != 200:
-        raise RuntimeError(f"/api/me returned HTTP {status}")
+        raise GuestError(f"/api/me returned HTTP {status}")
     ok, reason = chat_row.run(client, admin_psql(dest), me["user"]["id"], dest / "runner",
                               Path(__file__).with_name("standin_agent.py"), model_url, pysecrets.token_hex(4))
-    out({"ok": ok, "reason": reason[:200], "seconds": round(time.time() - t0, 1)})
+    # The fixed sentence ends at the first colon; what follows may echo a response.
+    out({"ok": ok, "reason": reason.split(":", 1)[0][:200], "seconds": round(time.time() - t0, 1)})
 
 
 def query(dest, sqlfile, store):
@@ -642,7 +648,7 @@ def moved_digest(dest):
          "pathRewrites": {"tables": rewritten, "onlyDeclaredChanged": all(path_ok.values()), "parts": path_ok},
          "differCounts": {t: [int(old[t].split(":")[0]), int(moved[t].split(":")[0])] for t in differ},
          "onlySource": sorted(set(old) - set(moved)), "onlyMoved": len(set(moved) - set(old)),
-         "otherSourceDatabases": sorted(d for d in src["databases"] if d != "jarv1s"),
+         "otherSourceDatabases": sum(1 for d in src["databases"] if d != "jarv1s"),
          "roots": roots, "rootFiles": {k: [src["roots"][k]["files"], files[k]["files"]] for k in carried},
          "notCarriedByPlan": {k: src["roots"][k]["files"] for k in src["roots"] if k in NOT_CARRIED},
          "seconds": round(time.time() - t0, 1)})
@@ -842,7 +848,7 @@ def dest_of(arg):
         return Path(arg)
     found = sorted((APPDATA / "servers").glob("imported-*"))
     if len(found) != 1:
-        raise RuntimeError(f"expected one imported instance, found {len(found)}")
+        raise GuestError(f"expected one imported instance, found {len(found)}")
     return found[0]
 
 
@@ -1019,10 +1025,9 @@ def main():
         raise SystemExit("unknown command")
 
 
-def safe_text(text):
-    """The fixed sentence at the end of an error, with anything like a path or address cut.
-    Some exporter errors start with the file name ("{name}: a link ..."), so keep only the last part."""
-    return re.sub(r"[/@:]\S+", "<cut>", str(text).rsplit(": ", 1)[-1])[:200]
+def text_digest(text):
+    """Outside text may hold a file or host name, so the terminal gets only its digest prefix."""
+    return "digest " + hashlib.sha256(str(text).encode()).hexdigest()[:12] + ", text in the private folder"
 
 
 if __name__ == "__main__":
@@ -1031,5 +1036,5 @@ if __name__ == "__main__":
     except Exception as e:  # noqa: BLE001
         private("guest-error.txt", {"type": type(e).__name__, "text": str(e)})
         # Only this script's own refusals carry a sentence; any other error may echo a value.
-        out({"error": safe_text(e) if isinstance(e, RuntimeError) else type(e).__name__})
+        out({"error": str(e) if isinstance(e, GuestError) else type(e).__name__})
         sys.exit(1)

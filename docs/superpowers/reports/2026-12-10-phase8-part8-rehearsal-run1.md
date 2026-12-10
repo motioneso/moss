@@ -126,8 +126,14 @@ Each is a difference from the old app or a missing proof, with its cause.
   before. The VM's network was the same no-way-out network every earlier probe proved, but the
   order breaks the rule. The harness now probes first on every boot; run 2 proves it.
 - Prod's database server also holds one other database, named like the throwaway build databases
-  the test scripts make. The move does not carry it, and run 1 did not flag it. The harness now
-  records it as a finding.
+  the test scripts make. The move does not carry it, because the export dumps only the one database
+  its plan names (`backup/src/docker.rs:255, 461`). Run 1 did not flag it. The harness now records
+  it as a finding; whether it matters is open.
+- Every account signing in or completing an owner-controlled recovery is not proven. Run 1 checks
+  that every active account has a password the moved server can check, and signs in the declared
+  test account only. With no reset on the moved server (above), recovery is not possible yet.
+- The review round 1 fixes and the part 7 folder option were compile-checked only. The run 1 copies
+  were deleted for disk space, so run 2 is their first real run.
 
 ## Notes
 
