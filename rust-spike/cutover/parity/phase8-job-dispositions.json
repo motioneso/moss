@@ -91,13 +91,13 @@
       "scope": "manifest",
       "disposition": "ported",
       "rust": ["commitments:commitments-extraction"],
-      "trigger": "event: a note or meeting is saved",
-      "plant": "one note with a promise in it",
-      "result": "a commitment row extracted from the note",
+      "trigger": "request: POST /api/m/commitments/extract with sourceKind notes",
+      "plant": "none: legacy Notes and Chat text providers are stubs",
+      "result": "incomplete: neither app produces a Notes candidate; no saved effect to remove",
       "fixture": "model",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "JS-553: ported describes the job handler, not working Notes extraction. packages/notes/src/commitment-provider.ts and packages/chat/src/commitment-provider.ts both return []; actor and since queries are TODOs. The Notes checklist row stays incomplete in normal and control runs. Real text extraction is a possible future feature requiring an approved spec."
     },
     "connectors:calendar-monitor": {
       "scope": "manifest",
