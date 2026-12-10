@@ -1,5 +1,9 @@
 # Email package
 
+## 0.5.3
+
+- Give the Email guest a bounded fuel allowance for collecting proactive signals. Initializing its text scrubbers exhausted the default allowance and left the email scan in `EmailCallFailed`.
+
 ## 0.5.2
 
 - `collectMonitorSignals` can read the clock, so the proactive scan can collect email signals on a real install.

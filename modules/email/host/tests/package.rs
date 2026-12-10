@@ -21,8 +21,14 @@ impl Ports for Fixed {
         assert_eq!(port, "kv");
         self.0.lock().unwrap().push(request.resource.clone());
         Ok(match request.resource.as_str() {
-            "email.messages" => json!([{"id":"m1","ownerUserId":"u","sender":"s","recipients":[],"subject":"Hi","snippet":null,"bodyExcerpt":null,"summary":null,"signals":{},"receivedAt":"2026-01-01T00:00:00.000Z","externalId":"e","createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}]),
+            "email.messages" => {
+                json!([{"id":"m1","ownerUserId":"u","sender":"s","recipients":[],"subject":"Hi","snippet":null,"bodyExcerpt":null,"summary":null,"signals":{},"receivedAt":"2026-01-01T00:00:00.000Z","externalId":"e","createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}])
+            }
             "email.preferences" => json!({}),
+            "email.recent" => {
+                json!([{"hash":"monitor-proof","subject":"Can you reply about the plan",
+                "snippet":"Please review the plan", "receivedAt":"2026-12-10T12:00:00.000Z"}])
+            }
             "email.cache-write" => json!({"rejected":true}),
             _ => anyhow::bail!("Unexpected resource"),
         })
@@ -32,7 +38,12 @@ impl Ports for Fixed {
 fn call(ports: Arc<dyn Ports>, kind: &str, payload: &str) -> Result<String, anyhow::Error> {
     let manifest = moss_email_host::package::manifest().unwrap();
     let wasm = moss_email_host::package::component(&core()).unwrap();
-    let host = Host::new(Limits::default()).unwrap();
+    // The installed shell allows a module to request up to this ceiling.
+    let host = Host::new(Limits {
+        fuel_ceiling: 250_000_000,
+        ..Limits::default()
+    })
+    .unwrap();
     host.call(
         &wasm,
         Arc::new(manifest),
@@ -46,6 +57,24 @@ fn call(ports: Arc<dyn Ports>, kind: &str, payload: &str) -> Result<String, anyh
 #[test]
 fn rust_component_loads_with_the_real_host() {
     assert_eq!(call(Arc::new(DenyPorts), "health", "{}").unwrap(), "{}");
+}
+
+#[test]
+fn monitor_collects_a_signal_through_the_real_wasm_host() {
+    let ports = Arc::new(Fixed(Mutex::new(vec![])));
+    let context = Arc::new(moss_module_host::context::ContextPorts::new(ports.clone()));
+    let out = call(
+        context,
+        "api",
+        &json!({"name":"collectMonitorSignals",
+        "parameters":{"accountIds":["account"],"maxSignals":20}})
+        .to_string(),
+    )
+    .expect("the proactive email call must finish within the installed host budget");
+    let reply: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["signals"][0]["stableKey"], "email:monitor-proof");
+    assert_eq!(reply["signals"][0]["signalType"], "needs_reply_soon");
+    assert_eq!(*ports.0.lock().unwrap(), ["email.recent"]);
 }
 
 #[test]
@@ -68,7 +97,10 @@ fn a_route_runs_in_wasm_through_declared_kv_resources_only() {
     .unwrap();
     let response: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(response["body"]["settings"]["autoSend"], false);
-    assert_eq!(*ports.0.lock().unwrap(), ["email.messages", "email.preferences"]);
+    assert_eq!(
+        *ports.0.lock().unwrap(),
+        ["email.messages", "email.preferences"]
+    );
 }
 
 #[test]
@@ -92,11 +124,21 @@ fn message_content_is_sent_only_to_the_cache_write_and_never_echoed_in_errors() 
         "recipients":[SENTINEL_ADDRESS],"bodyExcerpt":SENTINEL_BODY}})
     .to_string();
     let ports = Arc::new(Fixed(Mutex::new(vec![])));
-    let refused = call(ports.clone(), "api", &payload).unwrap_err().to_string();
+    let refused = call(ports.clone(), "api", &payload)
+        .unwrap_err()
+        .to_string();
     assert_eq!(*ports.0.lock().unwrap(), ["email.cache-write"]);
-    assert!(!refused.contains(SENTINEL_BODY) && !refused.contains(SENTINEL_ADDRESS), "{refused}");
-    let denied = call(Arc::new(DenyPorts), "api", &payload).unwrap_err().to_string();
-    assert!(!denied.contains(SENTINEL_BODY) && !denied.contains(SENTINEL_ADDRESS), "{denied}");
+    assert!(
+        !refused.contains(SENTINEL_BODY) && !refused.contains(SENTINEL_ADDRESS),
+        "{refused}"
+    );
+    let denied = call(Arc::new(DenyPorts), "api", &payload)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !denied.contains(SENTINEL_BODY) && !denied.contains(SENTINEL_ADDRESS),
+        "{denied}"
+    );
 }
 
 #[test]
@@ -107,7 +149,11 @@ fn undeclared_resources_are_refused() {
         authorize(
             &manifest,
             "kv",
-            &Request { operation: "get".into(), resource: resource.into(), parameters: json!({}) },
+            &Request {
+                operation: "get".into(),
+                resource: resource.into(),
+                parameters: json!({}),
+            },
         )
     };
     assert!(ask("email.messages").is_ok());
@@ -115,16 +161,27 @@ fn undeclared_resources_are_refused() {
     assert!(authorize(
         &manifest,
         "db",
-        &Request { operation: "query".into(), resource: "app.email_messages".into(), parameters: json!({}) }
+        &Request {
+            operation: "query".into(),
+            resource: "app.email_messages".into(),
+            parameters: json!({})
+        }
     )
     .is_err());
     for port in ["http", "net", "model"] {
-        assert!(authorize(
-            &manifest,
-            port,
-            &Request { operation: "get".into(), resource: "x".into(), parameters: json!({}) }
-        )
-        .is_err(), "{port}");
+        assert!(
+            authorize(
+                &manifest,
+                port,
+                &Request {
+                    operation: "get".into(),
+                    resource: "x".into(),
+                    parameters: json!({})
+                }
+            )
+            .is_err(),
+            "{port}"
+        );
     }
 }
 
@@ -140,12 +197,17 @@ fn package_preserves_all_eight_applied_sql_files_byte_for_byte() {
     .unwrap();
     assert_eq!(package.manifest.database.migrations.len(), 8);
     assert!(package.files["ui/email_bg.wasm"].starts_with(b"\0asm"));
-    assert_eq!(package.manifest.screens["/settings/email"], "ui/settings.html");
+    assert_eq!(
+        package.manifest.screens["/settings/email"],
+        "ui/settings.html"
+    );
     moss_module_host::sql::check(&package, &Default::default()).unwrap();
     for path in &package.manifest.database.migrations {
         assert_eq!(
             moss_module_host::legacy::checksum(&package, path).unwrap(),
-            moss_module_host::legacy::entry("email", path).unwrap().checksum
+            moss_module_host::legacy::entry("email", path)
+                .unwrap()
+                .checksum
         );
     }
 }
