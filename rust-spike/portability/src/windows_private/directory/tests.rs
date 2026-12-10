@@ -231,7 +231,10 @@ fn open_below_makes_only_the_last_directory_private_and_reads_foreign_files() {
         home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
         b"second"
     );
-    std::fs::hard_link(home.path().join("auth.json"), base.join("alias")).unwrap();
+    // The pinned directories refuse new entries, so the second link goes in an unpinned folder.
+    let elsewhere = temp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::hard_link(home.path().join("auth.json"), elsewhere.join("alias")).unwrap();
     assert!(home.read_bounded(OsStr::new("auth.json"), 64).is_err());
 }
 
