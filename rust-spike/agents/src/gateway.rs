@@ -124,7 +124,12 @@ impl GatewayHost {
         let (changed, _) = tokio::sync::watch::channel(0);
         let notifications = changed.clone();
         let task = tokio::spawn(async move {
-            while let Ok(stream) = listener.accept().await {
+            loop {
+                // A refused peer or a transient accept error must not end the listener.
+                let Ok(stream) = listener.accept().await else {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    continue;
+                };
                 let (host, confirm, facts, expected, account) = (
                     host.clone(),
                     confirm.clone(),

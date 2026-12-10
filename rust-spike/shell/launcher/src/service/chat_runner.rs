@@ -25,13 +25,15 @@ pub struct Supervised {
 impl Supervised {
     pub fn new(install: &Path, folder: &Path) -> Self {
         let name = format!("moss-runner{}", std::env::consts::EXE_SUFFIX);
-        Self {
+        let supervised = Self {
             program: install.join(name),
             folder: folder.to_path_buf(),
             child: None,
             wait: FIRST_WAIT,
             restart_at: Some(Instant::now()),
-        }
+        };
+        supervised.forget_address();
+        supervised
     }
 
     /// True when this install can run a chat runner.
@@ -68,7 +70,17 @@ impl Supervised {
         }
     }
 
+    /// Removes the loopback address and secret a dead runner left behind, so the server never
+    /// sends its secret to whatever program now owns that port.
+    fn forget_address(&self) {
+        let root = self.folder.join("runner");
+        for name in ["runner.addr", "runner.secret"] {
+            let _ = std::fs::remove_file(root.join(name));
+        }
+    }
+
     fn spawn(&self) -> Option<Child> {
+        self.forget_address();
         let mut options = std::fs::OpenOptions::new();
         options.create(true).append(true);
         #[cfg(unix)]
@@ -112,6 +124,7 @@ impl Supervised {
             let _ = child.wait();
         }
         self.restart_at = None;
+        self.forget_address();
     }
 }
 

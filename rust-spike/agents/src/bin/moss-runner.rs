@@ -210,13 +210,17 @@ impl Accounts {
 
 #[tokio::main]
 async fn main() {
-    let mut args = std::env::args().skip(1).filter(|a| {
-        let loopback = a == "--loopback";
-        if loopback {
-            moss_agents::ipc::force_loopback();
-        }
-        !loopback
-    });
+    let mut args = std::env::args()
+        .skip(1)
+        .filter(|a| {
+            let loopback = a == "--loopback";
+            if loopback {
+                moss_agents::ipc::force_loopback();
+            }
+            !loopback
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
     let first = args
         .next()
         .unwrap_or_else(|| die("usage: moss-runner <config.json> | --instance <folder>"));
