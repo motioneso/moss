@@ -4,7 +4,7 @@
   "name": "Goals",
   "description": "Private long-running goals and evidence, with five chat tools under the host's approval rules and an active-goals data call for Today. The Today screen shows active goals. A saved goal is copied into Moss's memory, and an archived or removed goal is forgotten there.",
   "publisher": "Moss",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
