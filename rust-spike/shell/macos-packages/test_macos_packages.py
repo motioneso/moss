@@ -84,6 +84,10 @@ class MacPackageTests(unittest.TestCase):
         self.assertTrue(record["library_validation_disabled_for_database_programs"])
         self.assertEqual(record["database_programs"], sorted(BUILD.DB_PROGRAMS))
 
+    def test_jit_entitlements_name_both_permissions(self):
+        self.assertIn("com.apple.security.cs.allow-jit", BUILD.JIT_ENTITLEMENTS)
+        self.assertIn("com.apple.security.cs.allow-unsigned-executable-memory", BUILD.JIT_ENTITLEMENTS)
+
     def test_database_program_detection_is_scoped_to_postgres_bin(self):
         _, app = self.build()
         macos = app / "Contents/Resources/programs/versions/7.0.0"

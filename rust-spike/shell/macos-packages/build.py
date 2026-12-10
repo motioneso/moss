@@ -33,14 +33,16 @@ DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", 
 # off. Its tools start or supervise that same signed server program.
 # The server program runs wasm modules through wasmtime, which writes machine
 # code at run time. Under the hardened runtime macOS kills it ("Code Signature
-# Invalid") unless it carries the allow-jit entitlement.
+# Invalid") unless it carries allow-jit and allow-unsigned-executable-memory.
+# wasmtime does not map its code with MAP_JIT, so allow-jit alone is not enough.
 JIT_PROGRAMS = ("moss-server",)
 MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                 b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
                 b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
 JIT_ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>
+<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/>
+<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/></dict></plist>
 """
 DB_ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
