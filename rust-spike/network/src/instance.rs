@@ -103,6 +103,25 @@ pub fn leaf_der(pem: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|_| "Invalid public certificate".into())
 }
 
+/// Records which modules the old install had active, for the moved server's first start.
+pub fn write_moved_modules(folder: &Path, ids: &[String]) -> Result<(), String> {
+    let text = serde_json::to_vec(ids).map_err(|e| e.to_string())?;
+    private_write(&folder.join(MOVED_MODULES_FILE), &text)
+}
+
+/// The recorded module ids. Empty when the file is absent or unreadable.
+pub fn moved_modules(folder: &Path) -> Vec<String> {
+    std::fs::read(folder.join(MOVED_MODULES_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Removes the record once its modules are installed.
+pub fn clear_moved_modules(folder: &Path) {
+    let _ = std::fs::remove_file(folder.join(MOVED_MODULES_FILE));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,23 +171,4 @@ mod tests {
         assert!(!dir.join(RUNNING_FILE).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
-}
-
-/// Records which modules the old install had active, for the moved server's first start.
-pub fn write_moved_modules(folder: &Path, ids: &[String]) -> Result<(), String> {
-    let text = serde_json::to_vec(ids).map_err(|e| e.to_string())?;
-    private_write(&folder.join(MOVED_MODULES_FILE), &text)
-}
-
-/// The recorded module ids. Empty when the file is absent or unreadable.
-pub fn moved_modules(folder: &Path) -> Vec<String> {
-    std::fs::read(folder.join(MOVED_MODULES_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-/// Removes the record once its modules are installed.
-pub fn clear_moved_modules(folder: &Path) {
-    let _ = std::fs::remove_file(folder.join(MOVED_MODULES_FILE));
 }
