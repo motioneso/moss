@@ -24,6 +24,10 @@ pub struct Create {
     pub source_run_id: Option<String>,
     #[serde(default)]
     pub evening_intent: Value,
+    /// Set only by the automatic day plan. Its run is stored in the caller's open transaction, which
+    /// the lookup below cannot see, and its id comes from the declared dependent, never from a request.
+    #[serde(skip)]
+    pub trusted_source: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,11 +185,13 @@ pub fn create(host: &impl Host, input: Create) -> Result<Value> {
         if id.is_empty() {
             return Err(model::invalid("sourceRunId must be an id or null"));
         }
-        let run = host.call("kv", "get", "calendar.briefing-reference", json!({"id":id}))?;
-        if run["run"]["id"] != *id
-            || run["run"]["ownerUserId"] != context(host, "read", "call")?["actorUserId"]
-        {
-            return Err(Error::new(404, "briefing run is not available"));
+        if !input.trusted_source {
+            let run = host.call("kv", "get", "calendar.briefing-reference", json!({"id":id}))?;
+            if run["run"]["id"] != *id
+                || run["run"]["ownerUserId"] != context(host, "read", "call")?["actorUserId"]
+            {
+                return Err(Error::new(404, "briefing run is not available"));
+            }
         }
     }
     let mut q = Query::insert(values(
