@@ -34,8 +34,8 @@ python3 ../module-ui/build-assets.py "$web/module-shared"
 cp assets/index.html "$web/index.html"
 cargo build --release --quiet -p moss-server -p moss-app -p moss-launcher
 cp "$CARGO_TARGET_DIR/release/moss-server" "$CARGO_TARGET_DIR/release/moss-app" "$CARGO_TARGET_DIR/release/moss-launcher" "$out/"
-# The chat runner and the two programs it launches (unix only: the runner listens on a Unix
-# socket, and Windows chat is part 6k).
+# The chat runner and the two programs it launches. On Windows the runner and gateway are built
+# by windows-packages/ci-build.ps1; there is no confinement helper there.
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) ;;
   *)
