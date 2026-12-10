@@ -7,6 +7,7 @@ prove signing, launching or a database start. Those need a Mac and are proven
 by the phase7_mac_package gate on macos-latest.
 """
 import hashlib
+import os
 import importlib.util
 import json
 from pathlib import Path
@@ -67,6 +68,9 @@ class MacPackageTests(unittest.TestCase):
         self.assertEqual((macos / "Moss").read_bytes(), MACHO)
         programs = contents / "Resources/programs"
         self.assertEqual((programs / "current").read_text().strip(), "7.0.0")
+        # The service looks for its launcher beside the versions folder.
+        self.assertEqual((programs / "moss-launcher").read_bytes(), MACHO)
+        self.assertTrue(os.access(programs / "moss-launcher", os.X_OK))
         version = programs / "versions/7.0.0"
         for name in BUILD.PROGRAMS:
             self.assertTrue((version / name).is_file(), name)

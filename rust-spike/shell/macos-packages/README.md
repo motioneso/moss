@@ -9,7 +9,8 @@ on a real Mac. That warning is expected for this part.
 
 `Moss.app` holds a small launcher as `Contents/MacOS/Moss`. The launcher reads
 `Contents/Resources/programs/current` and runs the program version named
-there from `Contents/Resources/programs/versions/<version>`. That version folder is the staged release:
+there from `Contents/Resources/programs/versions/<version>`. A copy of the launcher also sits at
+`Contents/Resources/programs/moss-launcher`, where the background service looks for it (as on Linux). That version folder is the staged release:
 the app, the server, the database supervisor, the pinned PostgreSQL bundle, the
 web pages and the schema. Program versions live inside the bundle apart from
 user data, which stays under the user's Application Support folder. An update

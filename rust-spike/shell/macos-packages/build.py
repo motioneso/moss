@@ -100,6 +100,10 @@ def layout(root, staged, version):
     macos.mkdir(parents=True, exist_ok=True)
     shutil.copy2(staged / "moss-launcher", macos / "Moss")
     (macos / "Moss").chmod(0o755)
+    # The background service finds its launcher at programs/moss-launcher,
+    # the same place the Linux package puts it.
+    shutil.copy2(staged / "moss-launcher", programs / "moss-launcher")
+    (programs / "moss-launcher").chmod(0o755)
     (programs / "current").write_text(version + "\n")
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump(info_plist(version), stream)
