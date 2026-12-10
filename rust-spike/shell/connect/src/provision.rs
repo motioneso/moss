@@ -25,8 +25,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 pub const DATABASE_FOLDER: &str = "database";
-/// The server's module settings, written at setup. The module installer completes it.
-
 /// Why a setup step failed, in words a person can act on.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {

@@ -50,7 +50,7 @@ impl Installer {
         Ok(self.catalog.load()?.registries.is_empty())
     }
 
-    /// Whether a cached optional module could be installed now.
+    /// Whether a cached optional module could be installed now. A module whose requirements cannot be met is skipped.
     pub fn bundled_offer(&self, access: &AccessContext, entry: &BundledPackage<'_>) -> Result<bool> {
         if !self.bundled_install_open(access)? {
             return Ok(false);
@@ -188,6 +188,11 @@ impl Bundle<'_> {
         installer.catalog.commit(expected, &state)
     }
 
+    /// Whether `id` is a bundled module that is not installed by default.
+    pub fn is_optional(&self, id: &str) -> bool {
+        self.packages.iter().any(|item| !item.default && item.package.id == id)
+    }
+
     /// Installs the cached optional modules named in `wanted` that are not installed yet, for a
     /// moved install whose old modules were active. Names that are not bundled optional
     /// modules are ignored. Nothing installs once a registry has been seen. Returns the ids
@@ -230,7 +235,8 @@ impl Bundle<'_> {
                     })
                     .unwrap_or(false)
             }) else {
-                anyhow::bail!("A moved module needs a module that cannot be installed");
+                // The rest need something that is not installed and cannot be; the caller reports them.
+                break;
             };
             let item = pending.remove(at);
             installer.install_cached_bundled(

@@ -124,9 +124,16 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         .bootstrap_once(&application.installer, &access)
         .map_err(|error| InstallFailed(error.to_string()))?;
     if !moved.is_empty() {
-        bundle
+        let installed = bundle
             .install_optional(&application.installer, &access, &moved)
             .map_err(|error| InstallFailed(error.to_string()))?;
+        let missing: Vec<&String> = moved
+            .iter()
+            .filter(|id| bundle.is_optional(id) && !installed.contains(id))
+            .collect();
+        if !missing.is_empty() {
+            eprintln!("Moved modules not newly installed from the shipped copy: {missing:?}");
+        }
         moss_network::instance::clear_moved_modules(instance);
     }
     Ok(())

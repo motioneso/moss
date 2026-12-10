@@ -70,7 +70,7 @@ impl Error {
             Self::Credentials => "A saved credential or family key cannot be opened with the preserved keys. Import has stopped; no replacement key was generated.",
             Self::Database(_) => "The isolated database restore or offline conversion failed. The source archive remains available.",
             Self::Reconciliation => "The imported data does not match its manifest. The destination remains inactive.",
-            Self::Approval => "Review the current reconciliation, acknowledge preserved inactive items and approve before starting this Moss.",
+            Self::Approval => "Review the current reconciliation and approve before starting this Moss.",
             Self::SourceFence => "Moss could not verify that the Docker source is still stopped and fenced. Recheck its stop and restart protection before approving this move.",
             Self::Activation => "Activation did not finish. Keep both installations stopped and reconcile the recorded attempt before starting again.",
             Self::KeyStore => "Moss could not save and reload the imported key. Unlock your computer's key store and try again.",
@@ -458,7 +458,7 @@ pub fn stage(
             "dispositions":{"database":"transferred and verified; offline migrations applied","pgBoss":"kept as protected history; one import record per source job; no Node consumer, no automatic retry; see pendingWork",
                 "roles":"ownership and memberships restored; grants issued by native admin; source login passwords and elevated flags replaced","modules":"modules this Moss carries come over active; unported module rows are preserved inactive",
                 "files":"transferred and verified; ownership mapped to this computer account","credentials":"all discovered envelopes opened; original keyrings retained"},
-            "requiresInactiveAcknowledgement":!current.report["modulesNotPorted"].as_array().map_or(true, |m| m.is_empty()),"workersStarted":false});
+            "requiresInactiveAcknowledgement":false,"workersStarted":false});
         write_json(&stage.join(REPORT), &reconciliation)?;
         write_json(
             &stage.join(STATE),
