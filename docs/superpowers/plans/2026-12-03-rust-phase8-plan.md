@@ -630,4 +630,9 @@ retention floor comes from port plan 4.1 and 4.3.
   with its own part (6u01 to 6u34). The source also names 20 queues outside the 78 (Finance 10, Job
   Search 10), now E8-7 and E8-8. The checklist reads Ben's drop rulings from
   `phase8-e8-rulings.json` and the guest passes the shipped kinds to the runner. Drops proposed: E8-1
-  to E8-8, none decided.
+  to E8-8. Ruled since: see the 2026-12-10 entry.
+- 2026-12-10 (JS-546, F4 of the kill-gate gap report): E8-1, E8-2, E8-3 and E8-6 are recorded as
+  drops in `phase8-e8-rulings.json`, from Ben's 2026-12-04 ruling above, so the six kinds
+  (`module-build`, `platform.module-control`, `rls-probe`, `chat.purge-classifier-shadow-records`,
+  `workflow.step.execute`, `workflow.step.deadletter`) leave the checklist. `chat.archive-day` is
+  marked ported (registered in JS-501), and part 6u04 no longer builds it.

@@ -18,9 +18,18 @@ class Checklist(unittest.TestCase):
             for key in m.get('jobs', {}):
                 self.assertIn(f'job:{mid}:{key}', rows)
 
-    def test_the_only_uncovered_kind_is_the_module_build(self):
-        ids = {r.id for r in core.uncovered_rows(core.build_checklist())}
-        self.assertEqual(ids, {'job:host:module-build'})
+    def test_no_uncovered_kind_stays_on_the_checklist(self):
+        # The module build was the only one, and Ben ruled it dropped (E8-1).
+        self.assertEqual(core.uncovered_rows(core.build_checklist()), [])
+
+    def test_the_six_ruled_drops_are_off_the_checklist(self):
+        ids = {r.id for r in core.build_checklist()}
+        for kind in ('module-build', 'platform.module-control', 'rls-probe',
+                     'chat.purge-classifier-shadow-records', 'workflow.step.execute', 'workflow.step.deadletter'):
+            self.assertNotIn(f'job:host:{kind}', ids)
+
+    def test_archive_day_is_ported(self):
+        self.assertEqual(core.load_dispositions()['chat.archive-day']['disposition'], 'ported')
 
     def test_negative_control_a_kind_marked_uncovered_is_reported(self):
         class Row:
@@ -475,7 +484,7 @@ class JobRowTests(unittest.TestCase):
         core.run_jobs(rows, FakeJobClient(), {})
         by = {r.id: r for r in rows}
         self.assertEqual(by['job:tasks:tasks-deferred-status'].status, core.PASS)
-        self.assertEqual(by['job:host:rls-probe'].status, core.INCOMPLETE)
+        self.assertEqual(by['job:host:chat.voice-request'].status, core.INCOMPLETE)
 
 
 import job_rows  # noqa: E402
