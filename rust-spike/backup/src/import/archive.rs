@@ -70,7 +70,7 @@ pub(super) struct Scan {
     pub bytes: u64,
     pub mapped: BTreeMap<String, String>,
     pub collisions: Vec<Value>,
-    pub incompatible_names: Vec<String>,
+    pub incompatible_names: Vec<Value>,
 }
 
 fn relative_name(name: &str) -> bool {
@@ -79,28 +79,67 @@ fn relative_name(name: &str) -> bool {
     })
 }
 
-fn portable_component(name: &str) -> bool {
+/// Longest single name the target file system stores: bytes on Unix, UTF-16 units on Windows.
+const COMPONENT_LIMIT: usize = 255;
+
+/// Why one path component cannot be created on this computer, or `None` when it can.
+fn component_problem(name: &str) -> Option<&'static str> {
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    !name.ends_with(['.', ' '])
-        && !name
+    let length = if cfg!(windows) {
+        name.encode_utf16().count()
+    } else {
+        name.len()
+    };
+    if length > COMPONENT_LIMIT {
+        return Some("the name is longer than this computer allows");
+    }
+    if cfg!(windows) {
+        if name.ends_with(['.', ' ']) {
+            return Some("Windows does not allow a name ending in a dot or space");
+        }
+        if name
             .chars()
             .any(|c| c.is_control() || "<>\"|?*".contains(c))
-        && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        && !(stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+        {
+            return Some("the name has a character Windows does not allow");
+        }
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+        {
+            return Some("Windows reserves this name");
+        }
+    } else if name.chars().any(char::is_control) {
+        return Some("the name has a control character");
+    }
+    None
+}
+
+/// The key two names share when a file system would treat them as the same file: Unicode
+/// composed form (so NFC and NFD spellings match) and case folded (so `A` and `a`, or `É` and
+/// `é`, match). Applied on every target because a later move to a Mac or Windows
+/// computer must not silently merge two notes.
+pub(super) fn collision_key(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.nfc()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == '\u{3c2}' { '\u{3c3}' } else { c })
+        .collect::<String>()
+        .replace('\u{df}', "ss")
+        .nfc()
+        .collect()
 }
 
 /// Folder components participate too: `A/one` and `a/two` must not silently merge.
-fn names(mapped: &BTreeMap<String, String>) -> (Vec<Value>, Vec<String>) {
+/// Returns the collisions and, for each name the target cannot hold, why.
+fn names(mapped: &BTreeMap<String, String>) -> (Vec<Value>, Vec<Value>) {
     let mut folded = BTreeMap::new();
     let mut collisions = Vec::new();
     let mut incompatible = Vec::new();
     for (original, name) in mapped {
-        if !name.is_ascii() || name.split('/').any(|part| !portable_component(part)) {
-            // Conservatively require a deliberate ASCII placement for Unicode. Do not pretend
-            // lowercase implements the filesystem's Unicode normalization/case-folding rules.
-            incompatible.push(original.clone());
+        if let Some(reason) = name.split('/').find_map(component_problem) {
+            incompatible.push(json!({"name":original,"reason":reason}));
         }
         let mut prefix = String::new();
         let parts: Vec<_> = name.split('/').collect();
@@ -109,7 +148,7 @@ fn names(mapped: &BTreeMap<String, String>) -> (Vec<Value>, Vec<String>) {
                 prefix.push('/');
             }
             prefix.push_str(part);
-            let key = prefix.to_lowercase();
+            let key = collision_key(&prefix);
             let file = i == parts.len() - 1;
             if let Some((previous, previous_file)) = folded.get(&key) {
                 if previous != &prefix || file || *previous_file {
