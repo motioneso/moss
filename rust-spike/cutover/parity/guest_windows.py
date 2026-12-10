@@ -144,6 +144,11 @@ def setup(args):
         # runner wrap every agent in that unsupported helper.
         shutil.copytree(args.overlay, program, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns('moss-confine.exe'))
+        # Login tasks invoke the install-root launcher, outside the selected version.
+        # Keep its supervisor in step with the overlaid server and runner too.
+        launcher = Path(args.overlay) / 'moss-launcher.exe'
+        if launcher.is_file():
+            shutil.copy2(launcher, program.parents[1] / launcher.name)
     FOLDER.parent.mkdir(parents=True, exist_ok=True)
     sh(fixture, program, FOLDER, PORT)
     migrate_keys(program)
