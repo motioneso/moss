@@ -20,12 +20,18 @@ class PackageMode(unittest.TestCase):
             guest_linux.install_package('/tmp/synthetic-debug.rpm')
         action = 'reinstall' if installed else 'install'
         self.assertIn(('sudo', 'dnf', action, '-y', '/tmp/synthetic-debug.rpm'), calls)
+        return calls
 
     def test_reinstalls_same_version_debug_payload(self):
         self.check_fedora_mode(True)
 
     def test_first_install_uses_install(self):
         self.check_fedora_mode(False)
+
+    def test_fedora_installs_firewall_for_sharing(self):
+        calls = self.check_fedora_mode(False)
+        self.assertTrue(any(args[:4] == ('sudo', 'dnf', 'install', '-y') and 'firewalld' in args
+                            for args in calls))
 
 
 class SharingSetup(unittest.TestCase):
