@@ -246,3 +246,25 @@ Tests: `test_guest_mac.py` (in `pnpm test:rust-phase8-parity`) checks the Mac pa
 sources, the install, reset and setup order, and that the Mac results file matches Linux's. A single
 VM has no chat model, sharing prompt, second machine or browser, so those rows stay incomplete as on Linux.
 Not proven without a Mac: the real hdiutil, Keychain and launchctl calls, and the 20 to 40 minute timing.
+
+## Windows run (part 6b)
+
+`guest_windows.py` is the guest driver and `phase8_parity_windows.py` the host orchestrator. The
+rows, results file and exit codes match Linux, because the driver calls the shared `guest_linux.run`
+with a Windows database, agent installer and instance folder.
+
+The guest is a Windows 11 VM with a standard user. The orchestrator downloads the embeddable Python,
+the per-user installer and the instance fixture from a served folder, installs, migrates keys,
+starts the login service, runs the rows and fetches `results.json`.
+
+```
+python3 -I phase8_parity_windows.py --exec <runs one PowerShell command on the guest> \
+  --serve http://10.0.2.2:<port> --serve-dir <folder with the files> --out <results folder>
+```
+
+- The model fixture runs on the host and the guest reaches it at the QEMU host address.
+- The stand-in agent is installed as `opencode.cmd` next to `standin_agent.py`, so the chat row
+  exercises the real agent lookup.
+- `guest_windows.py uninstall` stops the service, runs the uninstaller and reports what is left.
+- Not ported: the extra `phase8_*_linux.py` scripts, Codex sign-in, and the today-real row (no
+  browser on the guest). Sharing and restore on a second machine stay incomplete.
