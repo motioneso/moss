@@ -157,7 +157,7 @@ class NamesRunner(RestoreRunner):
             shutil.copy2(archive.with_suffix(".fence.json"), beside)
             self.browse({**common, "mode": "import", "archive": str(archive), "words": words.decode().split(),
                          "files": {n: sha(t) for n, t in NOTES.items()}})
-            # The stage marked the receipt beside the archive, so the old app cannot restart over the moved data.
+            # Activation marked the receipt beside the archive, so the old app cannot restart over the moved data.
             taken = command([new_target / "debug/moss-docker-export", "start-old-app", beside,
                              "--nothing-imported"], check=False)
             expect(taken.returncode != 0 and b"start_data_taken" in taken.stdout,

@@ -290,6 +290,12 @@ fn absent(destination: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Marks the fence receipt beside the archive once this Moss is active, so `start-old-app` cannot
+/// bring the old app back beside it. Returns false when no receipt sits beside the archive.
+pub fn mark_source_taken(archive: &Path) -> bool {
+    crate::rollback::mark_data_taken(&archive.with_extension("fence.json")).is_ok()
+}
+
 /// Returns owner-private facts only after fully opening the archive. The supplied capacity is
 /// verified free space on the selected filesystem, not a guess from the archive's header.
 pub fn preflight(
@@ -464,9 +470,6 @@ pub fn stage(
         File::open(parent)
             .and_then(|f| f.sync_all())
             .map_err(|_| Error::Database("filesystem"))?;
-        // The data now lives here. Mark the fence receipt next to the archive, when it is
-        // reachable, so the old app cannot be started again beside this copy.
-        let _ = crate::rollback::mark_data_taken(&path.with_extension("fence.json"));
         Ok(
             json!({"reconciliation":reconciliation,"approvalDigest":digest(&reconciliation),"destination":destination}),
         )

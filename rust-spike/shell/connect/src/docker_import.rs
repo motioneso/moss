@@ -312,6 +312,9 @@ impl Flow {
             start,
         ) {
             Ok(result) => {
+                if let Some(archive) = &self.selected {
+                    import::mark_source_taken(archive);
+                }
                 json!({"screen": "docker-import-done",
                     "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy()),
                     "started": result["started"],

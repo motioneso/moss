@@ -176,7 +176,7 @@ one-writer checks refuse to start with `app_import_rolled_back`.
 led to an import (names refused on the import screen, or an abandoned export whose receipt reached `fenced`). It needs the
 flag as the owner's confirmation that no Moss took the data. It starts the database alone, compares
 it with the receipt's `originalDigest` when the export got far enough to record one, then restores
-restart policies and networks and starts the app and worker. Staging the move marks the receipt (`dataTaken`) when it sits beside the archive, and `start-old-app` then refuses with `start_data_taken`; use `release-fence` after that Moss is retired. If the receipt is on another computer the mark cannot be written, so never run it after Activate.
+restart policies and networks and starts the app and worker. Activating the move marks the receipt (`dataTaken`) when it sits beside the archive, and `start-old-app` then refuses with `start_data_taken`; use `release-fence` after that Moss is retired. A move that was only checked or staged, or that was cancelled, leaves the receipt unmarked, so `start-old-app` still works. If the receipt is on another computer the mark cannot be written, so never run it after Activate.
 
 `release-fence` refuses unless the instance is retired. It starts the old database alone and compares
 row digests and vault file digests with the `originalDigest` in the receipt sidecar. A difference
