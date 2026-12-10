@@ -160,7 +160,7 @@ fn local_day(instant_ms: i64, zone: &Tz) -> NaiveDate {
 
 /// Doses of `plan` whose instant falls inside `[from, to]` (milliseconds), oldest first.
 pub fn expand(plan: &Plan, from: i64, to: i64) -> Vec<Occurrence> {
-    let zone: Tz = plan.zone.parse().unwrap_or(chrono_tz::UTC);
+    let zone: Tz = moss_zone::parse(&plan.zone).unwrap_or(chrono_tz::UTC);
     let scan_from = plan.start.max(local_day(from, &zone) - Duration::days(1));
     let unbounded = local_day(to, &zone) + Duration::days(1);
     let scan_to = plan.end.map_or(unbounded, |e| e.min(unbounded));
@@ -179,4 +179,26 @@ pub fn expand(plan: &Plan, from: i64, to: i64) -> Vec<Occurrence> {
     }
     out.sort_by_key(|o| o.at);
     out
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_plan_zone_expands_like_the_proper_spelling() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let plan = |zone: &str| Plan {
+            family: Family::Daily,
+            dose_times: vec!["08:00".into()],
+            start: day,
+            end: Some(day),
+            zone: zone.into(),
+        };
+        let (from, to) = (0, 4_000_000_000_000);
+        let proper = expand(&plan("Asia/Tokyo"), from, to);
+        assert_eq!(proper.len(), 1);
+        assert_eq!(expand(&plan("asia/tokyo"), from, to)[0].at, proper[0].at);
+        assert_ne!(expand(&plan("nowhere/land"), from, to)[0].at, proper[0].at);
+    }
 }
