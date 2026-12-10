@@ -80,6 +80,7 @@ fn main() {
             "producer_url": value["app_url"],
             "worker_url": value["worker_url"],
             "connector_key": value["connector_key"],
+            "ai_key": value["ai_key"],
             "notes_base": folder.join("notes")
         }))
         .unwrap(),
@@ -89,6 +90,7 @@ fn main() {
         listen: ([127, 0, 0, 1], port).into(),
         origins,
         sharing: false,
+        redirect_plain_http: false,
         certificate: folder.join("tls/certificate.pem"),
         private_key: folder.join("tls/key.pem"),
         credentials: folder.join("credentials.json"),

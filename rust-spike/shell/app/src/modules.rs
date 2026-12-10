@@ -26,6 +26,7 @@ use moss_module_host::{
     },
     application::{Application, Configuration},
     folder_settings::{FolderSetting, FolderSettingsPorts},
+    folder_sync_status::FolderSyncStatusPorts,
     frame::AssetPolicy,
     linked_notes::{LinkedNotesPorts, PreferenceFolder, PreferenceFolders},
     memory_cleanup::{MemoryCleanupPorts, MemoryCleanupSource},
@@ -230,6 +231,9 @@ impl Intelligence for SplitIntelligence {
             None => self.generator.embedding_model(scope),
         }
     }
+    fn transcribe(&self, scope: &CallScope, request: &Request) -> Result<Value> {
+        self.generator.transcribe(scope, request)
+    }
     fn chat_capabilities(&self, scope: &CallScope) -> Result<Value> {
         self.generator.chat_capabilities(scope)
     }
@@ -321,9 +325,9 @@ fn linked_notes(
     .with_private_export("notes", "private-export", private_base);
     let linked: Arc<dyn Ports> = Arc::new(LinkedNotesPorts::new(Arc::new(folders), next));
     // Notes folder browse, link and status. The setting keys are fixed here.
-    Ok(Arc::new(
+    let settings: Arc<dyn Ports> = Arc::new(
         FolderSettingsPorts::new(
-            database,
+            database.clone(),
             BTreeMap::from([(
                 ("notes".into(), "source".into()),
                 FolderSetting {
@@ -335,7 +339,13 @@ fn linked_notes(
             linked,
         )?
         .with_account_base(base),
-    ))
+    );
+    // The sync worker saves its outcome (counts or the failure line) as the last-sync status.
+    Ok(Arc::new(FolderSyncStatusPorts::new(
+        database,
+        BTreeMap::from([(("notes".into(), "source".into()), "notes-last-sync".into())]),
+        settings,
+    )?))
 }
 
 pub struct ServerModules {
@@ -347,6 +357,10 @@ pub struct ServerModules {
 pub struct ModuleSecrets {
     pub connector_key: String,
     pub ai_key: Option<String>,
+    pub ai_key_id: Option<String>,
+    pub ai_keys_retired: Option<String>,
+    pub connector_key_id: Option<String>,
+    pub connector_keys_retired: Option<String>,
     pub producer_url: String,
     pub migrations_url: Option<String>,
     pub worker_url: Option<String>,
@@ -358,6 +372,63 @@ static MODULE_SECRETS: std::sync::OnceLock<ModuleSecrets> = std::sync::OnceLock:
 /// Supplies the module secrets from the wrapped credential bundle at start.
 pub fn set_module_secrets(secrets: ModuleSecrets) {
     let _ = MODULE_SECRETS.set(secrets);
+}
+
+/// The AI secret that opens carried credential envelopes, if the install holds one.
+pub fn ai_secret() -> Option<String> {
+    MODULE_SECRETS.get().and_then(|s| s.ai_key.clone())
+}
+
+/// The old app's AI key variables for `key`: its id and every retired key it still held, so
+/// rows sealed before a rotation keep opening.
+pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
+    // The id and retired keys belong to the imported key. A different key in the settings file
+    // gets neither.
+    let secrets = MODULE_SECRETS.get().filter(|s| s.ai_key.as_deref() == Some(key));
+    ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
+}
+
+/// Key that authenticates the compiled-code cache files. It is derived one way from the
+/// connector key, so the cache folder never holds anything that opens a credential.
+fn compiled_cache_key(settings_key: &str) -> Option<Secret> {
+    use sha2::{Digest, Sha256};
+    let key = MODULE_SECRETS
+        .get()
+        .map(|s| s.connector_key.as_str())
+        .filter(|_| settings_key.is_empty())
+        .unwrap_or(settings_key);
+    // Without a connector key anyone could sign a file, so no cache is kept.
+    if key.is_empty() {
+        return None;
+    }
+    let mut hash = Sha256::new();
+    hash.update(b"moss compiled code cache v1");
+    hash.update(key.as_bytes());
+    Some(Secret::new(format!("{:x}", hash.finalize())))
+}
+
+/// The old app's connector key variables for `key`: its id and every retired key it still
+/// held, so connector credentials sealed before a rotation keep opening.
+pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
+    let secrets = MODULE_SECRETS.get();
+    moss_network::config::connector_keyring_env(
+        key,
+        secrets.map(|s| s.connector_key.as_str()),
+        secrets.and_then(|s| s.connector_key_id.as_deref()),
+        secrets.and_then(|s| s.connector_keys_retired.as_deref()),
+    )
+}
+
+/// The same variables from explicit values (the push proof reads them from an import).
+pub fn ai_keyring_env_from(key: &str, id: Option<&str>, retired: Option<&str>) -> std::collections::HashMap<String, String> {
+    let mut env = std::collections::HashMap::from([("JARVIS_AI_SECRET_KEY".to_string(), key.to_string())]);
+    if let Some(id) = id.filter(|id| !id.is_empty()) {
+        env.insert("JARVIS_AI_SECRET_KEY_ID".into(), id.into());
+    }
+    if let Some(retired) = retired.filter(|r| !r.is_empty()) {
+        env.insert("JARVIS_AI_SECRET_KEYS".into(), retired.into());
+    }
+    env
 }
 
 pub fn read_settings(path: &Path) -> Result<Settings> {
@@ -450,9 +521,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             })
         })
         .transpose()?;
-    let cipher = SecretCipher::connectors(
-        &[("JARVIS_CONNECTOR_SECRET_KEY".into(), settings.connector_key)].into(),
-    )
+    let cipher = SecretCipher::connectors(&connector_keyring_env(&settings.connector_key))
     .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let notes_base = settings.notes_base.clone();
     let private_base = settings
@@ -484,7 +553,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
     let generator: Arc<dyn Intelligence> = match &settings.ai_key {
         Some(key) => crate::module_ai::intelligence(
             database.clone(),
-            SecretCipher::ai(&[("JARVIS_AI_SECRET_KEY".into(), key.clone())].into())
+            SecretCipher::ai(&ai_keyring_env(key))
                 .map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
         )?,
         None => Arc::new(UnconfiguredIntelligence),
@@ -534,7 +603,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             cipher: Arc::new(cipher),
             intelligence,
             version: "0.1.0".parse()?,
-            compiled_cache: None,
+            compiled_cache: compiled_cache_key(&settings.connector_key).map(|key| (settings.data.join("compiled-code"), key)),
             fuel_ceiling: Some(settings.fuel_ceiling.unwrap_or(DEFAULT_FUEL_CEILING)),
             browser_dir: settings.browser_dir.clone(),
         },
@@ -580,8 +649,16 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             let device_store =
                 moss_meetings_host::device_store::DeviceStore::new(meetings_database.clone());
             let device_requests = safety_core::device_requests::DeviceRequests::shared();
+            // Side notices are written into the owner's Main chat thread as that owner.
+            let voice_database = meetings_database.clone();
+            let notice_chat = moss_meetings_host::chat::PgMainChat::new(meetings_database.clone())?;
             let services = Arc::new(
                 MeetingsPorts::new(meetings_database, services)?
+                    .with_chat(Arc::new(notice_chat))
+                    .with_voice_chat(Arc::new(moss_meetings_host::chat::PgVoiceChat::new(
+                        voice_database,
+                        Arc::new(crate::chat_voice::HostVoiceQueue::new(&crate::HOST_JOBS)),
+                    )?))
                     .with_recordings(&settings.data.join("modules/files"))?
                     .with_devices(Arc::new(device_store.clone()))
                     .with_capture_authority(Arc::new(
@@ -612,6 +689,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             // connector key. Every other call passes through.
             let mut connectors =
                 ConnectorsPorts::new(connectors_database, services, &connectors_key)?
+                    .with_keyring(&connector_keyring_env(&connectors_key))?
                     .with_worker_url(&connectors_worker_url)?;
             if let Some(url) = &google_test_url {
                 eprintln!("WARNING: test_only_google_token_url is set. Google sign-in talks to {url}, not Google.");
@@ -672,6 +750,7 @@ pub fn routes(slot: Slot, web: PathBuf) -> Router {
         .route("/api/news/images/{id}", any(dispatch))
         .route("/api/news/favicon/{domain}", any(dispatch))
         .route("/api/modules/navigation", get(navigation))
+        .route("/api/jobs/status", get(job_status))
         .route("/api/modules/{module}/screen", get(screen))
         .route("/module-ui/{module}/{digest}/{*path}", get(ui_asset))
         .route(
@@ -738,6 +817,15 @@ pub fn routes(slot: Slot, web: PathBuf) -> Router {
         )
 }
 
+/// What a person is told while module routes have no host. The cause goes to the server log
+/// only.
+pub(crate) fn starting_message() -> String {
+    match crate::module_bootstrap::failure() {
+        Some(_) => "Default modules could not be installed. Moss will try again; the server log has the reason.".into(),
+        None => "Modules are still starting; try again shortly".into(),
+    }
+}
+
 pub(crate) fn host(slot: &Slot) -> Option<Arc<Application>> {
     slot.lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -756,6 +844,9 @@ async fn navigation(
     Extension(access): Extension<AccessContext>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
+        if crate::module_bootstrap::failure().is_some() {
+            return Json(serde_json::json!({ "links": [], "failed": true })).into_response();
+        }
         if crate::module_bootstrap::has_bundle() {
             return Json(serde_json::json!({ "links": [], "bootstrapping": true })).into_response();
         }
@@ -763,6 +854,54 @@ async fn navigation(
     };
     match tokio::task::spawn_blocking(move || application.installer.navigation(&access)).await {
         Ok(Ok(links)) => Json(serde_json::json!({ "links": links })).into_response(),
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct JobStatusQuery {
+    kind: Option<String>,
+    state: Option<String>,
+    limit: Option<i64>,
+}
+
+/// The signed-in account's own job runs and the job kinds this server can run. Read-only.
+/// Row security limits the runs to the caller; no admin sees another account's.
+async fn job_status(
+    State(api): State<Arc<Api>>,
+    Extension(access): Extension<AccessContext>,
+    Query(query): Query<JobStatusQuery>,
+) -> Response {
+    use moss_module_host::job_status::{module_map, DEFAULT_LIMIT};
+    let Some(application) = host(&api.slot) else {
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
+    };
+    let answer = tokio::task::spawn_blocking(move || {
+        let kinds = application.installer.job_kinds(&access)?;
+        let runs = application.jobs.runs(
+            &access,
+            &module_map(&kinds),
+            query.kind.as_deref(),
+            query.state.as_deref(),
+            query.limit.unwrap_or(DEFAULT_LIMIT),
+        )?;
+        let mut names: Vec<String> = kinds.iter().map(|(id, name)| format!("{id}:{name}")).collect();
+        names.extend(
+            moss_integrations_host::manifest::queue_specs()
+                .into_iter()
+                .map(|spec| format!("host:{}", spec.name)),
+        );
+        names.extend(
+            moss_host_jobs::queue_specs()
+                .into_iter()
+                .map(|spec| format!("host:{}", spec.name)),
+        );
+        names.sort();
+        anyhow::Ok(serde_json::json!({ "kinds": names, "runs": runs }))
+    })
+    .await;
+    match answer {
+        Ok(Ok(body)) => ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response(),
         _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -775,7 +914,7 @@ async fn screen(
     Query(query): Query<ScreenQuery>,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     match tokio::task::spawn_blocking(move || {
         application.installer.screen(&access, &module, &query.path)
@@ -801,7 +940,7 @@ async fn ui_asset(
     headers: HeaderMap,
 ) -> Response {
     let Some(application) = host(&api.slot) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let Some(authority) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
         return StatusCode::BAD_REQUEST.into_response();
@@ -839,9 +978,10 @@ async fn ui_asset(
     }
 }
 
-/// Tries to open the host every couple of seconds until it works or `stop` is set, so a module
-/// installed while the server runs is served without a restart. Blocking; run it off the
-/// async executor. Logs one fixed line unless a fixture opts into private diagnostics.
+/// Tries to open the host until it works or `stop` is set, so a module installed while the
+/// server runs is served without a restart. Blocking; run it off the async executor. Waiting
+/// logs one fixed line; a failed first-start install logs its top-level cause and backs off. A fixture can opt into
+/// private diagnostics.
 pub fn load_when_ready(
     slot: Slot,
     path: PathBuf,
@@ -850,32 +990,78 @@ pub fn load_when_ready(
     instance: Option<PathBuf>,
 ) {
     use std::sync::atomic::Ordering;
-    let mut said = false;
-    while !stop.load(Ordering::Relaxed) {
-        let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
-            .and_then(|()| open(&path, database.clone()));
-        if std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some() {
-            if let Err(error) = &result {
-                eprintln!("Module startup failed: {error:#}");
+    let diagnostics = std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some();
+    let host = retry_until_open(
+        || {
+            let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
+                .and_then(|()| {
+                    crate::module_bootstrap::set_failure(None);
+                    open(&path, database.clone())
+                });
+            if diagnostics {
+                if let Err(error) = &result {
+                    eprintln!("Module startup failed: {error:#}");
+                }
             }
-        }
-        match result {
+            result
+        },
+        |delay| {
+            let mut left = delay;
+            let step = std::time::Duration::from_millis(200);
+            while !left.is_zero() {
+                if stop.load(Ordering::Relaxed) {
+                    return false;
+                }
+                let now = left.min(step);
+                std::thread::sleep(now);
+                left -= now;
+            }
+            !stop.load(Ordering::Relaxed)
+        },
+        |line| eprintln!("{line}"),
+    );
+    if let Some(host) = host {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+        eprintln!("moss-server: module host is running");
+    }
+}
+
+/// Attempts `attempt` until it succeeds. Waiting for the owner or a manual install polls every
+/// two seconds. A failed first-start install logs its cause once per attempt, is recorded for
+/// the screens, and backs off between attempts. `wait` returns false to stop.
+fn retry_until_open<T>(
+    mut attempt: impl FnMut() -> Result<T>,
+    mut wait: impl FnMut(std::time::Duration) -> bool,
+    mut log: impl FnMut(&str),
+) -> Option<T> {
+    let (mut said, mut failures) = (false, 0u32);
+    loop {
+        let delay = match attempt() {
             Ok(host) => {
-                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
-                eprintln!("moss-server: module host is running");
-                return;
+                crate::module_bootstrap::set_failure(None);
+                return Some(host);
             }
-            Err(_) if !said => {
-                said = true;
-                eprintln!("moss-server: waiting for owner setup or module installation");
-            }
-            Err(_) => {}
-        }
-        for _ in 0..10 {
-            if stop.load(Ordering::Relaxed) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            Err(error) => match error.downcast_ref::<crate::module_bootstrap::InstallFailed>() {
+                Some(failed) => {
+                    failures += 1;
+                    let delay = crate::module_bootstrap::retry_delay(failures);
+                    crate::module_bootstrap::set_failure(Some(failed.to_string()));
+                    log(&format!(
+                        "moss-server: default module install failed (attempt {failures}): {failed}; trying again in {} s",
+                        delay.as_secs()
+                    ));
+                    delay
+                }
+                None => {
+                    if !std::mem::replace(&mut said, true) {
+                        log("moss-server: waiting for owner setup or module installation");
+                    }
+                    std::time::Duration::from_secs(2)
+                }
+            },
+        };
+        if !wait(delay) {
+            return None;
         }
     }
 }
@@ -906,7 +1092,7 @@ async fn dispatch(
         .as_ref()
         .map(|host| host.application.clone())
     else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
     let Ok(slot) = api.slots.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
@@ -1028,6 +1214,75 @@ fn module_response(output: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
+    /// A bundle missing a dependency fails the same way every time. Over a virtual hour the
+    /// loader must try a handful of times and say why, not once every two seconds.
+    #[test]
+    fn a_failed_first_start_install_logs_its_cause_and_backs_off() {
+        use std::time::Duration;
+        let (mut attempts, mut waited, mut lines) = (0u32, Duration::ZERO, Vec::<String>::new());
+        let hour = Duration::from_secs(3600);
+        let host = super::retry_until_open(
+            || -> anyhow::Result<()> {
+                attempts += 1;
+                Err(crate::module_bootstrap::InstallFailed(
+                    "Default bundle dependencies are missing, incompatible or cyclic".into(),
+                )
+                .into())
+            },
+            |delay| {
+                waited += delay;
+                waited < hour
+            },
+            |line| lines.push(line.to_owned()),
+        );
+        assert!(host.is_none());
+        assert!(attempts <= 10, "retry storm: {attempts} attempts in an hour");
+        assert!(attempts >= 2);
+        assert_eq!(lines.len() as u32, attempts);
+        assert!(lines[0].contains("Default bundle dependencies are missing"));
+        assert!(lines[0].contains("attempt 1"));
+        assert!(crate::module_bootstrap::failure().is_some());
+        // A later success clears the recorded failure.
+        let mut first = true;
+        super::retry_until_open(
+            || {
+                if std::mem::take(&mut first) {
+                    Err(crate::module_bootstrap::InstallFailed("x".into()).into())
+                } else {
+                    Ok(())
+                }
+            },
+            |_| true,
+            |_| {},
+        );
+        assert_eq!(crate::module_bootstrap::failure(), None);
+    }
+
+    #[test]
+    fn waiting_for_the_owner_stays_quiet_and_polls_quickly() {
+        let (mut waits, mut lines) = (Vec::new(), 0);
+        super::retry_until_open(
+            || -> anyhow::Result<()> { Err(anyhow::anyhow!("Create the owner account first")) },
+            |delay| {
+                waits.push(delay);
+                waits.len() < 5
+            },
+            |_| lines += 1,
+        );
+        assert_eq!(lines, 1);
+        assert!(waits.iter().all(|d| d.as_secs() == 2));
+    }
+
+    #[test]
+    fn the_compiled_cache_key_is_long_enough_and_follows_the_connector_key() {
+        let a = super::compiled_cache_key("one-connector-key").unwrap();
+        let b = super::compiled_cache_key("another-connector-key").unwrap();
+        assert!(super::compiled_cache_key("").is_none() || super::MODULE_SECRETS.get().is_some());
+        assert!(a.expose_secret().len() >= 32);
+        assert_ne!(a.expose_secret(), b.expose_secret());
+        assert!(!a.expose_secret().contains("one-connector-key"));
+    }
+
     #[test]
     fn old_weather_paths_reach_the_weather_package() {
         for (old, new) in [
@@ -1106,4 +1361,93 @@ mod tests {
         );
         assert_eq!(alias("/api/news/overview"), "/api/news/overview");
     }
+
+    /// Every place the app builds a connector cipher must read the carried key id and retired
+    /// keys. Building the connected-accounts host needs a live database, so this checks that
+    /// each production call site still goes through the keyring lookup.
+    #[test]
+    fn every_connector_cipher_is_built_from_the_keyring() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for (file, needle) in [
+            ("modules.rs", ".with_keyring(&connector_keyring_env("),
+            ("modules.rs", "SecretCipher::connectors(&connector_keyring_env("),
+            ("module_bootstrap.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+            ("module_embedding.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+        ] {
+            let source = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(source.contains(needle), "{file} no longer builds its connector cipher from the keyring");
+        }
+    }
+
+    /// Run only by the connector proof. It holds a connector credential sealed by the old app's
+    /// own code before a key rotation, and the old app's credential bundle after it. The keys
+    /// come through the real import step, the real credential reader and the same key lookup
+    /// the server uses for connector credentials.
+    #[test]
+    #[ignore]
+    fn phase8_connector_credential_sealed_before_a_rotation_opens() {
+        let fixture: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_CONNECTOR_FIXTURE").unwrap()).unwrap()).unwrap();
+        let bundle = if std::env::var("PHASE8_CONNECTOR_CONTROL").is_ok() { "bundleWithoutRetired" } else { "bundle" };
+        let mut payload = moss_backup::import::native_credentials(&fixture[bundle]).unwrap();
+        payload["app_url"] = serde_json::json!("unused");
+        let secrets = moss_network::config::module_secrets_from_plain(&serde_json::to_vec(&payload).unwrap()).unwrap();
+        let key = secrets.connector_key.clone();
+        set_module_secrets(ModuleSecrets {
+            connector_key: secrets.connector_key,
+            ai_key: secrets.ai_key,
+            ai_key_id: secrets.ai_key_id,
+            ai_keys_retired: secrets.ai_keys_retired,
+            connector_key_id: secrets.connector_key_id,
+            connector_keys_retired: secrets.connector_keys_retired,
+            producer_url: secrets.producer_url,
+            migrations_url: secrets.migrations_url,
+            worker_url: secrets.worker_url,
+            embeddings_api_key: secrets.embeddings_api_key,
+        });
+        // The cipher the connected-accounts host builds from these variables.
+        let cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&key)).unwrap();
+        let opened = cipher
+            .parse_envelope(&fixture["sealed"])
+            .and_then(|envelope| cipher.decrypt_json(&envelope));
+        let ok = opened.as_ref().is_ok_and(|o| o.value.get("refreshToken").and_then(|v| v.as_str()) == Some("sentinel-refresh-token"));
+        println!("PHASE8 connector opened={ok}");
+        assert!(ok, "the connector credential did not open");
+    }
+}
+
+/// Model access for background jobs, built from the same settings the module host reads.
+/// Absent when the install has no AI key, so the model jobs fail without calling anything.
+pub fn job_model(
+    database: Database,
+    settings: &Settings,
+) -> Result<Option<Arc<dyn moss_host_jobs::model_jobs::ModelPort>>> {
+    let Some(key) = &settings.ai_key else {
+        return Ok(None);
+    };
+    let fallback = match &settings.embeddings {
+        Some(e) => Some(FixedEmbeddings::new(
+            e.url
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid embeddings url"))?,
+            e.model.clone(),
+            e.api_key.clone(),
+        )),
+        None => None,
+    };
+    let embeddings = SettingsEmbeddings {
+        settings: Arc::new(EmbeddingConfig::new(
+            database.clone(),
+            &settings.connector_key,
+            &settings.data,
+            fallback.is_some(),
+        )?),
+        fallback,
+    };
+    crate::module_ai::job_model(
+        database,
+        SecretCipher::ai(&ai_keyring_env(key)).map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
+        embeddings,
+    )
+    .map(Some)
 }
