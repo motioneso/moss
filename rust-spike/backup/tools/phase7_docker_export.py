@@ -59,6 +59,9 @@ class Stack:
         self.port = None
         # Extra host:container bind mounts for the app and worker (phase 8 inventory proof).
         self.extra_volumes = []
+        # Extra environment and host entries for the app and worker (phase 8 reconcile proof).
+        self.extra_env = {}
+        self.extra_hosts = []
         self.images_before = set(command(["docker", "image", "ls", "-q", "--no-trunc"]).stdout.split())
         self.image_ids = set()
         self.secrets = [secrets.token_hex(32) for _ in range(9)]
@@ -97,7 +100,7 @@ class Stack:
         expect(5180 <= self.port <= 5299, "throwaway port is reserved in the shared dev range")
         image = os.environ.get("PHASE7_DOCKER_IMAGE", "ghcr.io/motioneso/moss:edge")
         expect(image.startswith("ghcr.io/motioneso/moss:"), "app and worker use the published Moss image")
-        runtime = {"NODE_ENV": "production", "JARVIS_CONNECTOR_SECRET_KEY": self.secrets[1],
+        runtime = {**self.extra_env, "NODE_ENV": "production", "JARVIS_CONNECTOR_SECRET_KEY": self.secrets[1],
                    "JARVIS_AI_SECRET_KEY": self.secrets[2], "JARVIS_CLI_RUNNER_RPC_SECRET": self.secrets[3],
                    "BETTER_AUTH_SECRET": self.secrets[8],
                    "JARVIS_AUTH_BASE_URL": f"http://127.0.0.1:{self.port}",
@@ -114,9 +117,11 @@ class Stack:
             "postgres": {"image": "pgvector/pgvector:pg17", "environment": {"POSTGRES_DB": "jarv1s", "POSTGRES_PASSWORD": self.secrets[0]},
                          "restart": "always", "volumes": ["database:/var/lib/postgresql/data"]},
             "app": {"image": image, "command": ["node", "dist/server.js"], "environment": runtime,
-                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes]},
+                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes],
+                    "extra_hosts": self.extra_hosts},
             "worker": {"image": image, "command": ["node", "dist/worker.js"], "environment": runtime,
-                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes]},
+                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes],
+                       "extra_hosts": self.extra_hosts},
             "migrate": {"image": image, "command": ["node_modules/.bin/tsx", "scripts/migrate.ts"],
                         "environment": runtime, "profiles": ["ops"]}},
                   "volumes": {"database": {}, "vault": {}}}

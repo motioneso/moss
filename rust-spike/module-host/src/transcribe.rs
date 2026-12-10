@@ -320,11 +320,13 @@ pub fn handle(
                     actor: scope.access().actor_user_id(),
                     model: model.unwrap_or_else(|| "unavailable".into()),
                     action: "transcribe",
+                    kind: "transcription",
                     outcome: if failed.is_none() { "ok" } else { "error" },
                     result: match failed {
                         None => format!("{size} bytes"),
                         Some(reason) => format!("{reason}, {size} bytes"),
                     },
+                    ..Default::default()
                 }));
             }
             Ok(reply)

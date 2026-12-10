@@ -92,6 +92,8 @@ pub struct Listening {
     port: u16,
     sharing: bool,
     switch: tokio::sync::mpsc::Receiver<(bool, Reply)>,
+    /// Https origins that old plain-http links are redirected to. Empty means plain http is dropped.
+    redirect: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -177,9 +179,16 @@ impl Listening {
                 port,
                 sharing,
                 switch,
+                redirect: Vec::new(),
             },
             ListenSwitch { tx },
         ))
+    }
+
+    /// Answers plain-http requests on this port with a redirect to one of `origins`.
+    pub fn redirect_plain_http(mut self, origins: Vec<String>) -> Self {
+        self.redirect = origins;
+        self
     }
 
     pub fn port(&self) -> u16 {
@@ -214,6 +223,7 @@ pub async fn serve_in(
         port,
         sharing: false,
         switch,
+        redirect: Vec::new(),
     };
     serve_switched(listening, acceptor, app, folder).await
 }
@@ -253,6 +263,7 @@ pub async fn serve_switched(
     let mut connections = tokio::task::JoinSet::new();
     let (tx, mut accepted) = tokio::sync::mpsc::channel(64);
     let binder = listening.binder.clone();
+    let redirect = Arc::new(listening.redirect.clone());
     let mut switch = listening.switch;
     let mut bound = Some(listening.sharing);
     let mut sockets: Vec<_> = listening
@@ -302,9 +313,14 @@ pub async fn serve_switched(
                 let slots = if crate::policy::loopback(peer.ip()) { &local_slots } else { &remote_slots };
                 let Ok(permit) = slots.clone().try_acquire_owned() else { continue };
                 let acceptor = acceptor.clone();
+                let redirect = redirect.clone();
                 let app = app.clone().layer(Extension(ConnectInfo(peer)));
                 connections.spawn(async move {
                     let _permit = permit;
+                    if !redirect.is_empty() && !crate::redirect::is_tls(&stream).await {
+                        crate::redirect::answer(stream, &redirect).await;
+                        return;
+                    }
                     let Ok(Ok(stream)) = timeout(Duration::from_secs(10), acceptor.accept(stream)).await else { return };
                     // Parser errors and handshake errors deliberately carry no request bytes to logs.
                     let _ = hyper::server::conn::http1::Builder::new()
