@@ -20,6 +20,21 @@ from model_job_answers import answer
 
 
 class Effects(unittest.TestCase):
+    def test_missing_fixture_leaves_every_row_incomplete(self):
+        for key, fn in ROWS.items():
+            with self.subTest(row=key):
+                self.assertEqual(fn(mock.Mock(), {})[0], core.INCOMPLETE)
+
+    def test_enqueue_needs_no_prior_module_job_and_uses_installed_hash(self):
+        sql = mock.Mock(return_value=['id'])
+        with mock.patch.object(base, '_owner_id', return_value='owner'), mock.patch.object(base, 'installed_manifest_hash', return_value='sha256:installed'):
+            base.enqueue({'sql': sql}, 'backtrack', 'backtrack.index', {})
+        statement = sql.call_args.args[0]
+        self.assertNotIn('FROM moss_queue.jobs', statement)
+        self.assertIn('sha256:installed', statement)
+        self.assertIn('"actorUserId": "owner"', statement)
+        self.assertIn('m-1040cc78e11116d37d4a3e826a6a8f2d.backtrack.index', statement)
+
     def test_control_repeats_identical_read_after_removal(self):
         sql = mock.Mock(side_effect=[['1'], [], ['0']])
         result = base.effect({'sql': sql, 'negative': base.CONTROL}, {'state': 'completed'},
@@ -72,6 +87,7 @@ class Effects(unittest.TestCase):
                                 for name, value in [('setup', True), ('started', set()), ('_finished', {'state': 'completed'}), ('_owner_id', 'owner'), ('enqueue', None)]:
                                     stack.enter_context(mock.patch.object(module, name, return_value=value))
                             stack.enter_context(mock.patch.object(base, '_start_host_job'))
+                            stack.enter_context(mock.patch.object(base, 'install_voice_agent'))
                             stack.enter_context(mock.patch.object(base.time, 'monotonic', side_effect=itertools.count(0, 100)))
                             stack.enter_context(mock.patch.object(base, 'plant_segment', return_value='segment'))
                             stack.enter_context(mock.patch.object(base, 'vault_note', side_effect=vault))
@@ -101,6 +117,11 @@ assert rows.keys() <= {r.id for r in c.build_checklist()}
 
 
 class Answers(unittest.TestCase):
+    def test_fixture_cli_runs_in_isolated_python_mode(self):
+        path = Path(__file__).resolve().parents[1] / 'fixtures' / 'fixtures.py'
+        result = subprocess.run([sys.executable, '-I', str(path), '--help'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_other_prompts_fall_through(self):
         self.assertIsNone(answer('ordinary chat'))
 

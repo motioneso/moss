@@ -6,6 +6,7 @@ checker control, not a claim that a modified handler was installed. Internal
 queues without an HTTP trigger use the existing fixture envelope helpers.
 """
 import json
+import hashlib
 import time
 import uuid
 from datetime import datetime
@@ -16,11 +17,11 @@ import parity_core as core
 from job_rows import _owner_id
 from job_rows_fixtures import (
     _q, _plant_model_route, _set_embedding_endpoint, _start_host_job,
-    _enqueue_any, installed_manifest_hash, _finished,
+    installed_manifest_hash, _finished,
 )
 
 CONTROL = 'model-remove-effect'
-MODULES = {'backtrack', 'briefings', 'commitments', 'meals', 'meetings', 'memory', 'notes'}
+MODULES = {'backtrack', 'briefings', 'commitments', 'connectors', 'email', 'meals', 'meetings', 'memory', 'notes', 'people', 'tasks'}
 
 
 def uid():
@@ -45,10 +46,17 @@ def setup(client, ctx, embedding=False):
 
 
 def enqueue(ctx, module, kind, params):
-    # Install supplies the current manifest; do not inherit another module's hash.
-    sql = _enqueue_any(module, kind, params, actor=_owner_id(ctx),
-                       manifest_hash=installed_manifest_hash(ctx, module))
-    assert ctx['sql'](sql + ' RETURNING id'), f'no module envelope available for {module}'
+    # A fresh install may have no module jobs to copy. Use the host's envelope
+    # shape with the installed manifest, and never inherit another actor/hash.
+    owner = _owner_id(ctx)
+    key = 'm-' + hashlib.sha256(module.encode()).hexdigest()[:32]
+    queue = key + '.' + kind
+    payload = {'actorUserId': owner, 'moduleId': key, 'jobKind': queue,
+               'manifestHash': installed_manifest_hash(ctx, module), 'params': params}
+    ctx['sql']('INSERT INTO moss_queue.jobs(id,actor_user_id,queue,idempotency_key,payload,state,run_at,attempts,'
+               'retry_limit,retry_delay_seconds,retry_backoff,lease_seconds) VALUES '
+               f"(gen_random_uuid(),{_q(owner)},{_q(queue)},gen_random_uuid(),{_q(json.dumps(payload))}::jsonb,"
+               "'pending',now(),0,0,30,true,120) RETURNING id")
 
 
 def effect(ctx, run, query, wanted, remove, label):
@@ -87,8 +95,8 @@ def job_backtrack_index(client, ctx):
     enqueue(ctx, 'backtrack', 'backtrack.index', {})
     run = _finished(client, kind, before, 120)
     where = f"source_kind='screen' AND source_path={_q('backtrack/' + segment)}"
-    query = f"SELECT count(*) FROM app.memory_chunks WHERE {where} AND embed_model_name='proof-embedding' AND text LIKE '%F3 screen passage%'"
-    return effect(ctx, run, query, ['1'], f'DELETE FROM app.memory_chunks WHERE {where}', 'screen passage and vector')
+    query = f"SELECT count(*) FROM app.memory_chunks WHERE {where} AND embedding IS NOT NULL AND embed_model_name='proof-embedding' AND text LIKE '%F3 screen passage%'"
+    return effect(ctx, run, query, ['1'], f'UPDATE app.memory_chunks SET embedding=NULL WHERE {where}', 'screen passage and vector')
 
 
 def briefing(client, ctx, scheduled):
@@ -134,12 +142,15 @@ def job_commitments_extraction(client, ctx):
     call(client, 'PUT', '/api/m/notes/notes-source', {'path': str(folder)})
     note = folder / ('f3-' + uid() + '.md')
     note.write_text('I promise to send the garden plan tomorrow. ' + marker)
+    owner = _owner_id(ctx)
+    where = f"owner_user_id={_q(owner)} AND title='Send the garden plan'"
+    prior = ctx['sql'](f'SELECT id FROM app.commitment_candidates WHERE {where}')
+    if prior:
+        where += ' AND id NOT IN (' + ','.join(_q(i) for i in prior) + ')'
     before = started(client, kind)
     try:
         call(client, 'POST', '/api/m/commitments/extract', {'sourceKind': 'notes'})
         run = _finished(client, kind, before, 120)
-        owner = _owner_id(ctx)
-        where = f"owner_user_id={_q(owner)} AND title='Send the garden plan'"
         query = f'SELECT count(*) FROM app.commitment_candidates WHERE {where}'
         return effect(ctx, run, query, ['1'], f'DELETE FROM app.commitment_candidates WHERE {where}',
                       'Notes extraction candidate (Notes must export listCommitmentText)')
@@ -154,7 +165,7 @@ def job_classifier_sort(client, ctx):
     tool = {'name': 'turn_on', 'description': 'Turn a light on', 'group': 'lights', 'readOnly': False,
             'inputSchema': {'type': 'object', 'properties': {'light': {'type': 'string'}}, 'required': ['light']}}
     ctx['sql']('INSERT INTO app.integration_connections(id,owner_user_id,name,kind,url,discovered_tools,enabled_tools) '
-               f"VALUES({_q(conn)},{_q(owner)},'F3 lights','mcp','http://127.0.0.1:9/',{_q(json.dumps([tool]))}::jsonb,ARRAY['turn_on']) RETURNING id")
+               f"VALUES({_q(conn)},{_q(owner)},{_q('F3 lights ' + conn)},'mcp','http://127.0.0.1:9/',{_q(json.dumps([tool]))}::jsonb,ARRAY['turn_on']) RETURNING id")
     kind = 'integrations.classifier-sort'
     before = started(client, kind)
     call(client, 'PATCH', '/api/integrations/' + conn, {'classifierEnabled': True})
@@ -164,9 +175,26 @@ def job_classifier_sort(client, ctx):
                   f"UPDATE app.integration_connections SET classifier_sort='{{\"version\":1,\"entries\":{{}}}}'::jsonb WHERE id={_q(conn)}", 'stored tool sort')
 
 
+def install_voice_agent(ctx):
+    # The real runner needs an ACP program even when its selected provider is
+    # the local model fixture. Reuse the established chat parity stand-in.
+    from chat_row import install_agent
+    from guest_setup_writes import FOLDER
+    install_agent(FOLDER / 'runner', _owner_id(ctx), Path(__file__).with_name('standin_agent.py'),
+                  'http://127.0.0.1:%d' % ctx['fx']['modelPort'])
+    # The ACP stand-in uses its own fixture address, just like chat_row.run;
+    # it has no external subscription or API credential to configure.
+    ctx['sql']("UPDATE app.ai_provider_configs SET auth_method='cli',acp_agent_id='opencode',encrypted_credential='{}'::jsonb "
+               f"WHERE owner_user_id={_q(_owner_id(ctx))} AND display_name='Proof model'")
+
+
 def job_voice_request(client, ctx):
     if not setup(client, ctx):
         return core.INCOMPLETE, 'needs the local model fixture'
+    install_voice_agent(ctx)
+    # Saving the default through Settings also updates the runner's account
+    # configuration; planting a provider in SQL alone cannot do that.
+    call(client, 'PUT', '/api/ai/chat-default', {'modelId': None})
     # The source is a Mac recording, unavailable on Linux. Plant its exact stored
     # handoff shape, then let the real host job and chat runner create the reply.
     owner, request = _owner_id(ctx), uid()
@@ -188,8 +216,10 @@ def job_voice_request(client, ctx):
              f"WHERE v.id={_q(request)} AND v.state='replied' AND m.body LIKE '%fixture reply%'")
     end = time.monotonic() + 90
     while run and ctx['sql'](query) != ['1'] and time.monotonic() < end:
+        if ctx['sql'](f"SELECT state FROM app.chat_voice_requests WHERE id={_q(request)}") == ['interrupted']:
+            break
         time.sleep(2)
-    return effect(ctx, run, query, ['1'], f"UPDATE app.chat_messages SET body='' WHERE id={_q(assistant)}", 'voice reply and replied state')
+    return effect(ctx, run, query, ['1'], f"UPDATE app.chat_messages SET body='F3 removed reply' WHERE id={_q(assistant)}", 'voice reply and replied state')
 
 
 def vault_note(ctx):
@@ -198,7 +228,7 @@ def vault_note(ctx):
     # not product I/O; the job itself must read through VaultContext.
     from guest_setup_writes import FOLDER
     relative = f'notes/generated/{note}/v1.md'
-    path = FOLDER / 'private-notes' / owner / relative
+    path = FOLDER / 'modules' / 'private-notes' / owner / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('F3 private vault garden passage ' + note)
     return relative, path
@@ -221,8 +251,8 @@ def vault_row(client, ctx, nudge):
             call(client, 'POST', '/api/m/memory/vault-index/start', {})
         run = _finished(client, kind, before, 150)
         where = f"source_path={_q(relative)} AND owner_user_id={_q(_owner_id(ctx))}"
-        query = f"SELECT count(*) FROM app.memory_chunks WHERE {where} AND embed_model_name='proof-embedding' AND text LIKE '%F3 private vault garden passage%'"
-        return effect(ctx, run, query, ['1'], f'DELETE FROM app.memory_chunks WHERE {where}', 'private vault passage and vector')
+        query = f"SELECT count(*) FROM app.memory_chunks WHERE {where} AND embedding IS NOT NULL AND embed_model_name='proof-embedding' AND text LIKE '%F3 private vault garden passage%'"
+        return effect(ctx, run, query, ['1'], f'UPDATE app.memory_chunks SET embedding=NULL WHERE {where}', 'private vault passage and vector')
     finally:
         path.unlink(missing_ok=True)
         path.parent.rmdir()
@@ -252,9 +282,13 @@ def job_reembed(client, ctx):
     made = call(client, 'POST', '/api/m/memory/reembed/start', {})
     run = _finished(client, 'memory:memory.reembed-step', before, 180)
     rid = made['id']
-    query = (f"SELECT count(*) FROM app.memory_chunks WHERE {where} AND embed_model_name='proof-embedding' "
+    # A step may finish before the continuation chain swaps all vectors.
+    end = time.monotonic() + 180
+    while ctx['sql'](f'SELECT status FROM app.memory_reembed_runs WHERE id={_q(rid)}') == ['running'] and time.monotonic() < end:
+        time.sleep(2)
+    query = (f"SELECT count(*) FROM app.memory_chunks WHERE {where} AND embedding IS NOT NULL AND embed_model_name='proof-embedding' "
              f"AND EXISTS(SELECT 1 FROM app.memory_reembed_runs WHERE id={_q(rid)} AND status='done' AND total>0)")
-    return effect(ctx, run, query, ['1'], f"UPDATE app.memory_chunks SET embed_model_name='f3-old-model' WHERE {where}", 'completed re-embed and replaced vector model')
+    return effect(ctx, run, query, ['1'], f"UPDATE app.memory_chunks SET embedding=NULL WHERE {where}", 'completed re-embed and replaced vector model')
 
 
 # Keep the ownership map explicit and re-apply it after guest_jobs' stand-in

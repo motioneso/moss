@@ -280,3 +280,41 @@ python3 -I phase8_parity_windows.py --exec <runs one PowerShell command on the g
 - `guest_windows.py uninstall` stops the service, runs the uninstaller and reports what is left.
 - Not ported: the extra `phase8_*_linux.py` scripts, Codex sign-in, and the today-real row (no
   browser on the guest). Sharing and restore on a second machine stay incomplete.
+
+## Model job effects (F3, JS-552)
+
+`job_rows_model.py` and `job_rows_model_features.py` register the fifteen model-fixture
+kinds listed in section 1 of the kill-gate gaps report. `guest_jobs` explicitly reapplies
+their maps after the stand-in import filter, including when Python cached either module.
+They install their first-party prerequisites when the model fixture is enabled.
+
+Run one row on a disposable Linux guest with the existing driver, for example:
+
+```sh
+python3 rust-spike/cutover/parity/phase8_jobs_linux.py \
+  --vm "$VM" --package "$DEB" --fixture "$INSTANCE_FIXTURE" --seal "$SEAL" \
+  --out "$F3_SCRATCH/positive" --only job:backtrack:backtrack.index
+python3 rust-spike/cutover/parity/phase8_jobs_linux.py \
+  --vm "$VM" --package "$DEB" --fixture "$INSTANCE_FIXTURE" --seal "$SEAL" \
+  --skip-setup --out "$F3_SCRATCH/negative" --only job:backtrack:backtrack.index \
+  --negative model-remove-effect
+```
+
+Each row requires both a completed job and its own saved effect. The control first runs
+an intact baseline, removes that effect, then repeats the identical read and judge. Vector
+controls remove the vector while leaving the passage. A failed baseline is **not** a
+valid control: the orchestrator also requires the `effect removed;` diagnostic. This is a
+checker sensitivity control, not a removed-handler build. Use one guest and stop it afterward.
+
+Backtrack, vault nudge and email judgement plant internal queue envelopes with the current
+installed manifest hash when no public trigger exists. Voice uses the existing ACP stand-in
+agent, a credential-free fixture subscription, and the real Settings save to configure the
+runner. No real mail account or model subscription is needed. The private-note fixture uses
+the standard instance fixture's `modules/private-notes` root. The tests are Linux proofs;
+Windows validation is still separate.
+
+Run the local groups together from this directory:
+
+```sh
+python3 -m unittest test_parity test_guest_mac test_guest_windows test_guest_windows_jobs test_model_jobs
+```

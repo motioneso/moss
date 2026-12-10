@@ -28,9 +28,12 @@ import argparse
 import hashlib
 import struct
 import json
+import sys
 import threading
 import time
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from model_job_answers import answer as model_job_answer
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
