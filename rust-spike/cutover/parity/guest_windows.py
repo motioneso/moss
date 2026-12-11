@@ -120,6 +120,28 @@ def psql(sql, role=None, actor=None):
     return [x for x in (lines[1:] if role else lines) if x]
 
 
+def share_config(ip, port=int(PORT), program=None):
+    """Test VM setup. Listen on every interface and name this machine's address in the certificate and
+    the trusted origins, so a second machine can reach the server once sharing is on. Sharing stays off.
+    Runs between instance creation and the first server start."""
+    program = program or program_dir()
+    openssl = program / 'openssl'
+    tls = FOLDER / 'tls'
+    env = dict(os.environ, OPENSSL_CONF=str(openssl / 'openssl.cnf'), OPENSSL_MODULES=str(openssl))
+    subprocess.run([str(openssl / 'openssl.exe'), 'req', '-x509', '-newkey', 'rsa:3072', '-sha256', '-nodes',
+                    '-days', '30', '-subj', '/CN=Moss local', '-addext',
+                    f'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:{ip}',
+                    '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=serverAuth',
+                    '-keyout', str(tls / 'key.pem'), '-out', str(tls / 'certificate.pem')],
+                   env=env, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    path = FOLDER / 'network.json'
+    config = json.loads(path.read_text())
+    config['listen'] = f'0.0.0.0:{port}'
+    config['origins'].append(f'https://{ip}:{port}')
+    config['sharing'] = False
+    path.write_text(json.dumps(config))
+
+
 def install_agent(runner, owner, agent_source, fixture_url):
     """Puts the stand-in agent where the server looks for an agent program. Windows cannot run a bare
     file, so the program is a .cmd that starts the system Python on the stand-in script."""
@@ -149,8 +171,13 @@ def setup(args):
         launcher = Path(args.overlay) / 'moss-launcher.exe'
         if launcher.is_file():
             shutil.copy2(launcher, program.parents[1] / launcher.name)
+    if getattr(args, 'no_instance', False):
+        print('setup done (no instance)')
+        return
     FOLDER.parent.mkdir(parents=True, exist_ok=True)
     sh(fixture, program, FOLDER, PORT)
+    if getattr(args, 'share_ip', None):
+        share_config(args.share_ip)
     migrate_keys(program)
     sh(program / 'moss-launcher.exe', 'service-start', FOLDER)
     end = time.monotonic() + 240
@@ -231,6 +258,8 @@ def parser():
         if name in ('all', 'setup'):
             p.add_argument('--inputs', required=True, help='folder holding Moss-*-setup.exe and instance-fixture.exe')
             p.add_argument('--overlay', help='program files to overlay after install and before creating the instance')
+            p.add_argument('--share-ip', help='name this address in the certificate and listen on every interface (sharing stays off)')
+            p.add_argument('--no-instance', action='store_true', help='install only, as the restore target machine')
         if name != 'setup':
             p.add_argument('--out', required=True)
         if name in ('all', 'run'):

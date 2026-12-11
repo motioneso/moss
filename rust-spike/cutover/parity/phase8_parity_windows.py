@@ -26,6 +26,7 @@ import job_rows_model_features  # noqa: E402
 import parity_core as core  # noqa: E402
 
 TREE = ('rust-spike/cutover/parity', 'rust-spike/backup/data')
+EXTRA_FILES = ('rust-spike/backup/tools/restore-browser.mjs',)
 GUEST_RUN = r'$env:USERPROFILE\run'
 GUEST_DIR = GUEST_RUN + r'\tree\rust-spike\cutover\parity'
 PY = GUEST_RUN + r'\py\python.exe'
@@ -38,6 +39,8 @@ def pack(out):
             for f in sorted((ROOT / folder).iterdir()):
                 if f.is_file() and not f.name.startswith('test_') and f.suffix != '.md':
                     z.write(f, f.relative_to(ROOT))
+        for extra in EXTRA_FILES:
+            z.write(ROOT / extra, extra)
         # The checklist builds the module rows from these manifests, as on Linux.
         for m in sorted((ROOT / 'modules').glob('*/moss.module.json')):
             z.write(m, m.relative_to(ROOT))
