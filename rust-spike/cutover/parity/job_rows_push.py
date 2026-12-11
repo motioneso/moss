@@ -47,6 +47,19 @@ def plant_heartbeat(ctx, owner):
     return occurrence, message
 
 
+def wait_until_due(ctx, reminder, sleep=None, now=None, patience=30):
+    """The database sets a new reminder's due time to its creation time plus its delay, and the handler refuses one
+    that is not due. Waits until the saved due time has passed. Returns whether it has."""
+    sleep, now = sleep or time.sleep, now or time.monotonic
+    due = f'SELECT count(*) FROM app.chat_reminders WHERE id={_q(reminder)} AND due_at <= now()'
+    end = now() + patience
+    while ctx['sql'](due) != ['1']:
+        if now() > end:
+            return False
+        sleep(1)
+    return True
+
+
 def run_push(client, ctx, kind):
     if not ctx.get('push'):
         return core.INCOMPLETE, 'needs the debug push peer harness (Ben ruling 2026-12-10)'
@@ -72,7 +85,7 @@ def run_push(client, ctx, kind):
         params = {'resourceId': occurrence, 'version': 0, 'idempotencyKey': message}
         expected = None
     else:
-        reminder, message, _ = _plant_reminder(ctx, owner, False)
+        reminder, message, _ = _plant_reminder(ctx, owner, False, delay=1)
         # A due reminder may only target the main drawer. The reserved reply must
         # be absent until the real delivery handler creates it.
         # The Main-chat trigger checks actor context even for the fixture admin.
@@ -83,6 +96,8 @@ def run_push(client, ctx, kind):
         version = int(sql(f'SELECT version FROM app.chat_reminders WHERE id={_q(reminder)}')[0])
         params = {'resourceId': reminder, 'version': version}
         expected = None
+        if not wait_until_due(ctx, reminder):
+            return core.FAIL, 'the planted reminder never became due, so delivery could not be judged'
     _start_host_job(ctx, kind, params)
     run = _finished(client, kind, before, 180)
     if expected is None:

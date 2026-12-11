@@ -121,7 +121,7 @@ def job_chat_archive_day(client, ctx):
     return (verdict, f'run completed but its result is missing: {why}') if verdict != PASS else (verdict, why)
 
 
-def _plant_reminder(ctx, owner, delivered):
+def _plant_reminder(ctx, owner, delivered, delay=60):
     """One reminder with its reserved reply, as the reminder sweep leaves it once delivered. Returns (reminder, message, body)."""
     sql = ctx['sql']
     thread, source, reserved, reminder = (str(uuid.uuid4()) for _ in range(4))
@@ -131,7 +131,7 @@ def _plant_reminder(ctx, owner, delivered):
         sql(f"INSERT INTO app.chat_messages(id,thread_id,owner_user_id,role,status,body,model_metadata) VALUES({_q(mid)},{_q(thread)},"
             f"{_q(owner)},{_q(role)},'stored',{_q(text)},'{{}}'::jsonb) RETURNING 1")
     sql(f"INSERT INTO app.chat_reminders(id,owner_user_id,thread_id,source_message_id,reserved_message_id,reminder_text,delay_seconds,due_at,"
-        f"state,delivered_at,late) VALUES({_q(reminder)},{_q(owner)},{_q(thread)},{_q(source)},{_q(reserved)},'stretch',60,"
+        f"state,delivered_at,late) VALUES({_q(reminder)},{_q(owner)},{_q(thread)},{_q(source)},{_q(reserved)},'stretch',{delay},"
         f"now() - interval '1 minute','queued',NULL,NULL) RETURNING 1")
     if delivered:
         sql(f"UPDATE app.chat_reminders SET state='delivered', delivered_at=now(), late=false WHERE id = {_q(reminder)} RETURNING 1")
