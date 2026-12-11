@@ -25,6 +25,14 @@ from parity_core import FAIL, PASS, INCOMPLETE, job_runs, judge_run, wait_job
 from job_rows import advance_schedule, _owner_id
 
 HOME = Path.home()
+
+
+def seal_program():
+    """The seal-ai-credential helper: ~/p/seal-ai-credential, or the .exe beside it on Windows."""
+    exe = HOME / 'p/seal-ai-credential.exe'
+    return exe if exe.is_file() else HOME / 'p/seal-ai-credential'
+
+
 # Modules the fixture rows need installed first (they ship in the package but are not installed by default).
 FIXTURE_MODULES = {'meetings', 'news'}
 FEED_URL = 'https://feeds.proof.test/rss.xml'
@@ -65,7 +73,7 @@ def _plant_speech_route(ctx, fx):
     """The packaged install has no route that sets an AI provider. The provider, its sealed key and one
     speech model are written by the database admin, with the key sealed the way the server seals it."""
     ai_key = (HOME / '.moss-proof-ai-key').read_text().strip()
-    sealed = subprocess.run([str(HOME / 'p/seal-ai-credential')], input='proof-speech-key', text=True, capture_output=True,
+    sealed = subprocess.run([str(seal_program())], input='proof-speech-key', text=True, capture_output=True,
                             env={'JARVIS_AI_SECRET_KEY': ai_key}, check=True).stdout.strip()
     owner, provider, model = _owner_id(ctx), core_uuid(), core_uuid()
     ctx['sql']("DELETE FROM app.ai_configured_models WHERE display_name = 'Proof speech' RETURNING 1")
@@ -287,7 +295,7 @@ def _plant_model_route(ctx, fx):
     server seals it) and one model are written by the database admin. The server then picks it through the
     capability router, as it would for a real provider."""
     ai_key = (HOME / '.moss-proof-ai-key').read_text().strip()
-    sealed = subprocess.run([str(HOME / 'p/seal-ai-credential')], input='proof-model-key', text=True, capture_output=True,
+    sealed = subprocess.run([str(seal_program())], input='proof-model-key', text=True, capture_output=True,
                             env={'JARVIS_AI_SECRET_KEY': ai_key}, check=True).stdout.strip()
     owner, provider, model = _owner_id(ctx), core_uuid(), core_uuid()
     ctx['sql']("DELETE FROM app.ai_configured_models WHERE display_name = 'Proof model' RETURNING 1")

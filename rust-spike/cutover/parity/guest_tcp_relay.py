@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 class Relay:
     """Expose one host HTTP endpoint on guest loopback, including request and response streaming."""
 
-    def __init__(self, url):
+    def __init__(self, url, port=0):
         upstream = urlsplit(url)
         if upstream.scheme != 'http' or not upstream.hostname or not upstream.port:
             raise ValueError('the fixture needs an explicit http host and port')
@@ -41,7 +41,7 @@ class Relay:
         class Server(socketserver.ThreadingTCPServer):
             daemon_threads = True
 
-        self.server = Server(('127.0.0.1', 0), Handler)
+        self.server = Server(('127.0.0.1', port), Handler)
         self.url = urlunsplit(upstream._replace(netloc=f'127.0.0.1:{self.server.server_address[1]}'))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 

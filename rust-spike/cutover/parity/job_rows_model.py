@@ -12,7 +12,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from la_time import la_now
 
 import parity_core as core
 from job_rows import _owner_id
@@ -22,6 +22,8 @@ from job_rows_fixtures import (
 )
 
 CONTROL = 'model-remove-effect'
+# Windows swaps in an installer that writes a .cmd launcher; None keeps the Linux one.
+AGENT_INSTALLER = None
 MODULES = {'backtrack', 'briefings', 'commitments', 'connectors', 'email', 'meals', 'meetings', 'memory', 'notes', 'people', 'tasks'}
 
 
@@ -108,7 +110,7 @@ def briefing(client, ctx, scheduled):
         'title': 'F3 ' + uid(), 'briefingType': 'morning', 'cadence': 'daily' if scheduled else 'manual',
         'enabled': True, 'selectedToolNames': [],
         'scheduleMetadata': {'timezone': 'America/Los_Angeles',
-                             'targetTime': datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%H:%M')}})
+                             'targetTime': la_now().strftime('%H:%M')}})
     definition = made['definition']['id']
     before = started(client, kind)
     if scheduled:
@@ -163,7 +165,7 @@ def install_voice_agent(ctx):
     # the local model fixture. Reuse the established chat parity stand-in.
     from chat_row import install_agent
     from guest_setup_writes import FOLDER
-    install_agent(FOLDER / 'runner', _owner_id(ctx), Path(__file__).with_name('standin_agent.py'),
+    (AGENT_INSTALLER or install_agent)(FOLDER / 'runner', _owner_id(ctx), Path(__file__).with_name('standin_agent.py'),
                   'http://127.0.0.1:%d' % ctx['fx']['modelPort'])
     # The ACP stand-in uses its own fixture address, just like chat_row.run;
     # it has no external subscription or API credential to configure.

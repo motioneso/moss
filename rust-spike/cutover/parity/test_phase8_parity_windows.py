@@ -34,6 +34,12 @@ class Results(unittest.TestCase):
         self.assertIn('Expand-Archive overlay.zip in\\overlay', command)
         self.assertIn('--overlay', windows.guest_step('setup', overlay=True))
 
+    def test_node_and_playwright_are_staged_for_today(self):
+        command = windows.prepare('http://host:9', 'py.zip', 'i.exe', 'f.exe', None, 'node.zip', 'nm.zip')
+        self.assertIn('http://host:9/node.zip', command)
+        self.assertIn('http://host:9/nm.zip', command)
+        self.assertNotIn('node.zip', windows.prepare('http://host:9', 'py.zip', 'i.exe', 'f.exe'))
+
     def test_job_failure_replaces_core_placeholder_and_changes_verdict(self):
         baseline, jobs = receipts()
         row = jobs['rows'][0]
@@ -164,6 +170,28 @@ class LoopbackRelay(unittest.TestCase):
                 guest_windows.run(args)
         self.assertEqual(args.model_url, 'http://host:9')
         relay.__exit__.assert_called_once()
+
+
+class ModelJobs(unittest.TestCase):
+    def test_runs_fifteen_rows_in_one_quoted_pass_and_stops_the_fixture(self):
+        import tempfile
+        calls = []
+
+        def fake(path, cmd, timeout=1800):
+            calls.append(cmd)
+            if 'ReadAllText' in cmd:
+                return json.dumps({'rows': [{'id': i, 'status': 'pass', 'reason': ''} for i in windows.MODEL_ROWS]})
+            return 'ok'
+        with mock.patch.object(windows, 'guest', fake), tempfile.TemporaryDirectory() as d:
+            counts = windows.model_jobs('x', Path(d), 'http://s', 'seal.exe', '10.0.2.2', negative='model-remove-effect')
+            self.assertTrue((Path(d) / 'model-jobs-control.json').is_file())
+        self.assertEqual(counts, {'pass': 15})
+        rows_cmd = next(c for c in calls if ' rows ' in c)
+        # PowerShell splits an unquoted comma list into separate arguments.
+        self.assertIn('--only "job:backtrack:backtrack.index,', rows_cmd)
+        self.assertEqual(len(windows.MODEL_ROWS), 15)
+        self.assertIn('--negative model-remove-effect', rows_cmd)
+        self.assertTrue(any('fixtures 2>&1' in c for c in calls))
 
 
 if __name__ == '__main__':

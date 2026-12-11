@@ -199,5 +199,22 @@ class Orchestrator(unittest.TestCase):
         self.assertNotIn('--model-url', o.guest_step('uninstall', 'http://h:1'))
 
 
+class StagedNode(unittest.TestCase):
+    def test_puts_node_on_path_and_picks_edge(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'node').mkdir()
+            (Path(d) / 'node/node.exe').write_text('x')
+            env = {'PATH': 'C:\\bin'}
+            self.assertTrue(gw.use_staged_node(d, env))
+            self.assertTrue(env['PATH'].startswith(str(Path(d) / 'node')))
+            self.assertEqual(env['MOSS_BROWSER_CHANNEL'], 'msedge')
+
+    def test_leaves_environment_alone_without_node(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {'PATH': 'p'}
+            self.assertFalse(gw.use_staged_node(d, env))
+            self.assertEqual(env, {'PATH': 'p'})
+
+
 if __name__ == '__main__':
     unittest.main()
