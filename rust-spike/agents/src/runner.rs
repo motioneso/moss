@@ -122,6 +122,34 @@ pub enum RunnerError {
     Agent(#[from] AgentError),
 }
 
+impl RunnerError {
+    /// The system's name for a folder failure (for example PermissionDenied). It carries no path.
+    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
+        match self {
+            RunnerError::Folders(e) => Some(e.kind()),
+            _ => None,
+        }
+    }
+
+    /// A fixed name for the failure, safe to log because it never carries agent output or paths.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            RunnerError::BadAccount => "bad-account",
+            RunnerError::Folders(_) => "folders",
+            RunnerError::RootExposed => "root-exposed",
+            RunnerError::SignInOverlap => "sign-in-overlap",
+            RunnerError::SignInShared => "sign-in-shared",
+            RunnerError::PersonHome => "person-home",
+            RunnerError::Agent(AgentError::Launch(_)) => "agent-launch",
+            RunnerError::Agent(AgentError::Protocol(_)) => "agent-protocol",
+            RunnerError::Agent(AgentError::Rpc(_)) => "agent-refused",
+            RunnerError::Agent(AgentError::Exited(_)) => "agent-exited",
+            RunnerError::Agent(AgentError::Timeout(_)) => "agent-timeout",
+            RunnerError::Agent(AgentError::NotSignedIn(_)) => "agent-not-signed-in",
+        }
+    }
+}
+
 /// True when `sign_in` is the person's home, holds it, or sits anywhere in it outside the
 /// account's own tree. Any such folder can hold files the person's unconfined programs run later.
 pub fn touches_person_home(sign_in: &Path, person: &Path, account_tree: &Path) -> bool {
@@ -185,7 +213,8 @@ impl Runner {
 
     /// A folder that reaches `run` and is short enough to hold a unix socket. Unix socket paths
     /// stop at about 100 bytes, which a deep data folder plus an account id exceeds, so a long
-    /// path gets a short symlink under the runner root.
+    /// path gets a short symlink under the runner root, or under a private per-user folder when the
+    /// runner root itself is too deep.
     fn socket_dir(&self, account: &str, run: &Path) -> std::io::Result<PathBuf> {
         // Loopback listeners have no path, so any depth works there.
         // Room for the longest socket name, "/gw-<12 chars>.sock".
@@ -193,27 +222,67 @@ impl Runner {
             return Ok(run.to_path_buf());
         }
         let mut hash = 0xcbf29ce484222325u64;
-        for byte in account.as_bytes() {
+        for byte in self.cfg.root.as_os_str().as_encoded_bytes().iter().chain(account.as_bytes()) {
             hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
         }
-        let dir = self.cfg.root.join("s");
-        std::fs::create_dir_all(&dir)?;
-        let link = dir.join(format!("{:08x}", hash & 0xffff_ffff));
+        let name = format!("{:08x}", hash & 0xffff_ffff);
+        let inside = self.cfg.root.join("s");
+        if inside.join(&name).as_os_str().len() + 20 <= 100 {
+            return Self::link_to(&inside, &name, run);
+        }
+        // A deep data folder cannot hold a socket path. A short folder that only this user can
+        // open can. The per-user runtime folder is preferred; the temp folder is the fallback.
         #[cfg(unix)]
         {
-            if std::fs::read_link(&link).ok().as_deref() != Some(run) {
-                let temporary = dir.join(format!(".{:08x}.{}", hash & 0xffff_ffff, std::process::id()));
-                let _ = std::fs::remove_file(&temporary);
-                std::os::unix::fs::symlink(run, &temporary)?;
-                std::fs::rename(&temporary, &link)?;
-            }
+            let base = std::env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_dir())
+                .unwrap_or_else(std::env::temp_dir);
+            let short = Self::private_dir(&base.join("moss-s"))?;
+            return Self::link_to(&short, &name, run);
         }
-        if link.as_os_str().len() + 20 > 100 {
-            return Err(std::io::Error::other(
-                "the Moss data folder is too deep for the chat runner's sockets",
+        #[allow(unreachable_code)]
+        Err(std::io::Error::other("the Moss data folder is too deep for the chat runner's sockets"))
+    }
+
+    /// Creates `dir` for this user alone. A folder that already exists must be a real folder
+    /// owned by this user with no group or world access, or the call fails.
+    #[cfg(unix)]
+    fn private_dir(dir: &Path) -> std::io::Result<PathBuf> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        let meta = std::fs::symlink_metadata(dir)?;
+        if !meta.is_dir()
+            || meta.uid() != unsafe { libc::geteuid() }
+            || meta.mode() & 0o077 != 0
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the short socket folder is not private to this user",
             ));
         }
+        Ok(dir.to_path_buf())
+    }
+
+    /// Points `dir/name` at `run`, replacing any stale link, and returns the link.
+    #[cfg(unix)]
+    fn link_to(dir: &Path, name: &str, run: &Path) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let link = dir.join(name);
+        if std::fs::read_link(&link).ok().as_deref() != Some(run) {
+            let temporary = dir.join(format!(".{name}.{}", std::process::id()));
+            let _ = std::fs::remove_file(&temporary);
+            std::os::unix::fs::symlink(run, &temporary)?;
+            std::fs::rename(&temporary, &link)?;
+        }
         Ok(link)
+    }
+    #[cfg(not(unix))]
+    fn link_to(_: &Path, _: &str, _: &Path) -> std::io::Result<PathBuf> {
+        Err(std::io::Error::other("unix sockets are not available here"))
     }
 
     fn prepare(&self, account: &str, setup: &AccountSetup) -> Result<AccountFolders, RunnerError> {
@@ -571,6 +640,21 @@ pub fn plain_facts() -> CallFactsFn {
 mod tests {
     use super::*;
 
+    #[test]
+    fn error_kind_names_the_failure_without_its_text() {
+        assert_eq!(RunnerError::RootExposed.kind(), "root-exposed");
+        let launch = RunnerError::Agent(AgentError::Launch("/secret/path: nope".into()));
+        assert_eq!(launch.kind(), "agent-launch");
+        assert!(!launch.kind().contains("secret"));
+        assert_eq!(RunnerError::PersonHome.kind(), "person-home");
+        let folders = RunnerError::Folders(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "/secret/path",
+        ));
+        assert_eq!(folders.io_kind(), Some(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(RunnerError::RootExposed.io_kind(), None);
+    }
+
     struct NoTools;
     impl ToolHost for NoTools {
         fn tools(&self, _: &str) -> Vec<crate::gateway::ToolDef> {
@@ -594,6 +678,51 @@ mod tests {
     }
 
     // Exercises Unix socket paths and /tmp.
+    /// Runs `f` with the per-user runtime folder pointed at `dir`.
+    #[cfg(unix)]
+    fn with_runtime_dir<T>(dir: &Path, f: impl FnOnce() -> T) -> T {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old = std::env::var_os("XDG_RUNTIME_DIR");
+        std::env::set_var("XDG_RUNTIME_DIR", dir);
+        let out = f();
+        match old {
+            Some(v) => std::env::set_var("XDG_RUNTIME_DIR", v),
+            None => std::env::remove_var("XDG_RUNTIME_DIR"),
+        }
+        out
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_short_socket_folder_is_private_and_a_loose_one_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let runtime = tmp.path().join("rt");
+        std::fs::create_dir_all(&runtime).unwrap();
+        let deep = tmp.path().join("d".repeat(90));
+        std::fs::create_dir_all(&deep).unwrap();
+        let run = deep.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let first = with_runtime_dir(&runtime, || runner(&deep).socket_dir("x", &run).unwrap());
+        let folder = runtime.join("moss-s");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&folder), 0o700);
+        // Reuse is fine while the folder stays private.
+        let again = with_runtime_dir(&runtime, || runner(&deep).socket_dir("x", &run).unwrap());
+        assert_eq!(first, again);
+        // A folder another user could open is not trusted.
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let refused = with_runtime_dir(&runtime, || runner(&deep).socket_dir("x", &run));
+        assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        // A link planted in place of the folder is not followed.
+        std::fs::remove_dir_all(&folder).unwrap();
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        assert!(with_runtime_dir(&runtime, || runner(&deep).socket_dir("x", &run)).is_err());
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_deep_data_folder_still_gets_a_socket_sized_path() {
@@ -608,7 +737,11 @@ mod tests {
         assert_eq!(std::fs::canonicalize(&dir).unwrap(), std::fs::canonicalize(&run).unwrap());
         let too_deep = tmp.path().join("c".repeat(90));
         std::fs::create_dir_all(&too_deep).unwrap();
-        assert!(runner(&too_deep).socket_dir("x", &run).is_err());
+        let runtime = tmp.path().join("rt");
+        std::fs::create_dir_all(&runtime).unwrap();
+        let far = with_runtime_dir(&runtime, || runner(&too_deep).socket_dir("x", &run).unwrap());
+        assert!(far.as_os_str().len() + 20 <= 100, "{far:?}");
+        assert_eq!(std::fs::canonicalize(&far).unwrap(), std::fs::canonicalize(&run).unwrap());
         let short = runner(tmp.path());
         let small = tmp.path().join("run");
         std::fs::create_dir_all(&small).unwrap();

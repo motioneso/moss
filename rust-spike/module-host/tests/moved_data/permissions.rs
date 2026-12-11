@@ -154,6 +154,29 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
             )))
             .unwrap();
             lifecycle.audit(&package).unwrap();
+            // The ordinary migration login has no membership in the old install role, as on a
+            // real moved copy. Its startup audit must still pass instead of failing every start.
+            // A real install hands the module schemas and tables to the migration owner.
+            rt.block_on(db.batch_execute(
+                "ALTER SCHEMA moss_modules OWNER TO jarvis_migration_owner; \
+                 ALTER SCHEMA moss_queue OWNER TO jarvis_migration_owner; \
+                 DO $$ DECLARE r record; BEGIN \
+                 FOR r IN SELECT schemaname s, tablename n FROM pg_tables WHERE schemaname IN ('moss_modules','moss_queue') LOOP \
+                 EXECUTE format('ALTER TABLE %I.%I OWNER TO jarvis_migration_owner', r.s, r.n); END LOOP; END $$",
+            ))
+            .unwrap();
+            let limited_app = rt
+                .block_on(Database::connect(&std::env::var("JS43_APP_URL").unwrap(), 2, RuntimeRole::App))
+                .unwrap();
+            let limited = PostgresLifecycle::new(
+                Secret::new(std::env::var("JS43_MIGRATION_URL").unwrap()),
+                limited_app,
+                data.path(),
+            )
+            .unwrap();
+            limited.audit(&package).unwrap_or_else(|e| {
+                panic!("{module} adopted={adopted}: audit with the ordinary migration login: {e:#}")
+            });
             for (env, role) in [
                 ("JS43_APP_URL", RuntimeRole::App),
                 ("JS43_WORKER_URL", RuntimeRole::Worker),
