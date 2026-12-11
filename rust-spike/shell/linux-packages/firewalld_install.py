@@ -257,7 +257,8 @@ def remove_all():
         # Reuse the server's exact OS-rule ownership checks, from the root-owned
         # package seed. Do not run an executable from a user's version directory as root.
         public = command(args + ['--rule'], user=uid, group=gid).strip()
-        stopped = shutil.which('firewall-cmd') is not None and not firewalld_running(command)
+        stopped = bool(public or record.get('firewalld')) and shutil.which('firewall-cmd') is not None \
+            and not firewalld_running(command)
         if public:
             rule = json.loads(public)
             # The owner's record is user-writable and public tokens are readable by anyone.
