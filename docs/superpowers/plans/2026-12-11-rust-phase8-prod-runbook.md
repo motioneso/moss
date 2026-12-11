@@ -26,25 +26,25 @@ the prod move, is NO-GO until every "not met" row is closed or ruled by Ben.
 
 ## Placeholders
 
-| Placeholder         | What it stands for                                                               | Where the real value comes from          |
-| ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
-| `<PROD_HOST>`       | The computer prod runs on                                                        | Ben                                      |
-| `<PROD_ADDRESS>`    | The address and port phones and companions use today                             | The part 7 reference inventory (private) |
-| `<SOURCE_PROJECT>`  | The old Compose project name                                                     | Part 7 inventory                         |
-| `<SOURCE_POSTGRES>` | The old database container                                                       | Part 7 inventory                         |
-| `<SOURCE_WRITERS>`  | Every old container that writes (app, worker, sidecars)                          | Part 7 inventory                         |
-| `<MOVE_PLAN>`       | The export plan JSON (project, database, writers, mounts, supervisors)           | Built from the inventory, private        |
-| `<ARCHIVE>`         | Path of the move archive (`.mossbak`), in a private folder on a disk with space  | Agent picks, private                     |
-| `<RECEIPT>`         | Path of the fence receipt written beside the archive                             | Created by the exporter                  |
-| `<RUST_INSTANCE>`   | The moved server's instance folder                                               | Created by the importer                  |
-| `<INSTALL_FOLDER>`  | The Rust install folder                                                          | The package install                      |
-| `<RECOVERY_WORDS>`  | The export's recovery key, shown once                                            | Ben only, never recorded                 |
-| `<OWNER_ACCOUNT>`   | Ben's own account on prod                                                        | Ben                                      |
-| `<BACKUP_REMOTE>`   | The off-box storage for the independent backup (the `gdrive:` remote and folder) | Ben                                      |
-| `<MACBOOK>`         | Ben's MacBook                                                                    | Ben                                      |
-| `<PHONE>`           | Ben's phone and installed web app                                                | Ben                                      |
-| `<SUPERVISORS>`     | Host units or cron entries that start the old project                            | Part 7 inventory                         |
-| `<WINDOW>`          | The approved downtime window                                                     | Ben                                      |
+| Placeholder         | What it stands for                                                              | Where the real value comes from          |
+| ------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- |
+| `<PROD_HOST>`       | The computer prod runs on                                                       | Ben                                      |
+| `<PROD_ADDRESS>`    | The address and port phones and companions use today                            | The part 7 reference inventory (private) |
+| `<SOURCE_PROJECT>`  | The old Compose project name                                                    | Part 7 inventory                         |
+| `<SOURCE_POSTGRES>` | The old database container                                                      | Part 7 inventory                         |
+| `<SOURCE_WRITERS>`  | Every old container that writes (app, worker, sidecars)                         | Part 7 inventory                         |
+| `<MOVE_PLAN>`       | The export plan JSON (project, database, writers, mounts, supervisors)          | Built from the inventory, private        |
+| `<ARCHIVE>`         | Path of the move archive (`.mossbak`), in a private folder on a disk with space | Agent picks, private                     |
+| `<RECEIPT>`         | Path of the fence receipt written beside the archive                            | Created by the exporter                  |
+| `<RUST_INSTANCE>`   | The moved server's instance folder                                              | Created by the importer                  |
+| `<INSTALL_FOLDER>`  | The Rust install folder                                                         | The package install                      |
+| `<RECOVERY_WORDS>`  | The export's recovery key, shown once                                           | Ben only, never recorded                 |
+| `<OWNER_ACCOUNT>`   | Ben's own account on prod                                                       | Ben                                      |
+| `<BACKUP_REMOTE>`   | The off-box storage for the independent backup (the remote Ben names)           | Ben                                      |
+| `<MACBOOK>`         | Ben's MacBook                                                                   | Ben                                      |
+| `<PHONE>`           | Ben's phone and installed web app                                               | Ben                                      |
+| `<SUPERVISORS>`     | Host units or cron entries that start the old project                           | Part 7 inventory                         |
+| `<WINDOW>`          | The approved downtime window                                                    | Ben                                      |
 
 The private values file also holds the old container list, the volume list and the image IDs,
 copied from the part 7 inventory. Never copy a value from prod's compose or config files into
@@ -68,22 +68,22 @@ this repo. Read those files only to fill the private file.
 Evidence for "met" is a merged report or a recorded result. "Not met" means no evidence exists,
 or the evidence shows a gap. Status as of 2026-12-11, base `59d77dcd1`.
 
-| #   | Item                                    | Status      | Evidence or gap                                                                                                                                                                                                                                             |
-| --- | --------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Kill gate 1: rehearsal, both rollbacks  | **Partly**  | Runs 3 and 4 passed every stage and both rollback cases (run 4: after two fixes found by the run). The timed run on a quiet box has not finished: run 5 (JS-564) is running. Run 4's second pass was slowed by other VMs, so its timings are not clean.     |
-| 2   | Kill gate 2: parity, every OS           | **Not met** | Linux rerun F6: Ubuntu 107 pass, 8 fail, 3 incomplete; Fedora 110 pass, 6 fail, 2 incomplete of 118 rows. Windows F7 partial (13 of 15 model rows; restore, sharing, voice not proven), F11 partial. Mac 6c: 41 pass, 0 fail, 83 incomplete of 124 rows.    |
-| 3   | Kill gate 3: second computer connects   | **Met**     | Rehearsal part 8 requires it; runs 3 and 4 passed the second-computer step through the app. Re-confirm in run 5.                                                                                                                                            |
-| 4   | Parity 6a (Linux)                       | **Not met** | See row 2. Eight Ubuntu and six Fedora rows still fail ([F6 report](../reports/2026-12-10-phase8-f6-linux-rerun.md)). Each needs a fix or a ruling.                                                                                                         |
-| 5   | Parity 6b (Windows)                     | **Not met** | Partial. Needs the restore, sharing and voice rows proven with failing controls (F11 is partial, F12 follows).                                                                                                                                              |
-| 6   | Parity 6c (Mac)                         | **Not met** | 83 of 124 rows incomplete. If Ben's MacBook must connect to prod, Ben accepts the own-account run as the Mac evidence, or the click-only run passes. Otherwise the Mac connects through another computer.                                                   |
-| 7   | Rehearsal part 8                        | **Partly**  | Pass on run 4. Run 5 clean timing pending. Open from run 4: repair of an instance adopted earlier and later updated; an external agent sign-in; Finance and Meals writes; phone browser carry-over of drafts from plain-http origins.                       |
-| 8   | Decisions E1 to E4, E6, E7, E8, E9      | **Met**     | Ruled 2026-12-04 and later: E1 (a), E2 (a), E3 (a), E4 (a), E6 (a), E7 (c), E8 as proposed (E8-9 drop, 2026-12-06), E9 mail on the test server and Google and Plaid on a debug build. See the plan's rulings section.                                       |
-| 9   | Decision E5: app update feed key        | **Not met** | The key does not exist. Ben generates and stores it (Phase 7 D4). The only other route is a new Ben ruling choosing E5 option (b), update prod by hand. This runbook does not assume that.                                                                  |
-| 10  | Phase 7 exit                            | **Partly**  | [Exit report](../reports/2026-12-11-rust-phase7-exit.md): GO to start the runbook, NO-GO to move. Gaps: Linux fresh-owner Today shows sample data; no backup seen from the final native package on Linux; macOS gate unrun; AppImage unqualified.           |
-| 11  | Verified independent backup off the box | **Not met** | No evidence recorded. The step is described in "Step 0.4". The `gdrive:` remote works again. This task did not run a backup of prod. The restore of that backup into a scratch stack and a counts-only comparison to the part 7 reference must be recorded. |
-| 12  | Prod facts match the rehearsal shape    | **Not met** | Reconcile-after-writes supports one database, one app and one worker container, all on Docker volumes. Prod's real shape is in the private part 7 inventory and must be checked against it before the window. Unclassified inventory items must be zero.    |
-| 13  | Signing raised again with Ben           | **Not met** | Ruled "ship unsigned for now". The exit report says to raise it again before the prod move.                                                                                                                                                                 |
-| 14  | Window approved                         | **Not met** | Ben picks `<WINDOW>`. Expected downtime is about 22 minutes from run 4's first pass (see timings); plan for at least 90 minutes with a safety margin and a rollback allowance.                                                                              |
+| #   | Item                                    | Status      | Evidence or gap                                                                                                                                                                                                                                                                                                                                                                                            |
+| --- | --------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Kill gate 1: rehearsal, both rollbacks  | **Partly**  | Run 4 passed every stage and both rollback cases, after two fixes the run found. Run 3 failed (Finance and Meals reads 500, chat missed the fixture) though both of its rollbacks passed. The timed run on a quiet box has not finished: run 5 (JS-564) is running. Run 4 timings are not clean.                                                                                                           |
+| 2   | Kill gate 2: parity, every OS           | **Not met** | Linux rerun F6: Ubuntu 107 pass, 8 fail, 3 incomplete; Fedora 110 pass, 6 fail, 2 incomplete of 118 rows. Windows F7 partial (13 of 15 model rows; restore, sharing, voice not proven), F11 partial. Mac 6c: 41 pass, 0 fail, 83 incomplete of 124 rows.                                                                                                                                                   |
+| 3   | Kill gate 3: second computer connects   | **Not met** | Plan part 8 requires it. Runs 3 and 4 report no second-computer step (run 1 says it was not run; run 2 lists it unproved). Needs run 5 or a later run to show it, with the certificate code compared and Today opened.                                                                                                                                                                                     |
+| 4   | Parity 6a (Linux)                       | **Not met** | See row 2. Eight Ubuntu and six Fedora rows still fail ([F6 report](../reports/2026-12-10-phase8-f6-linux-rerun.md)). Each needs a fix or a ruling.                                                                                                                                                                                                                                                        |
+| 5   | Parity 6b (Windows)                     | **Not met** | Partial. Needs the restore, sharing and voice rows proven with failing controls (F11 is partial, F12 follows).                                                                                                                                                                                                                                                                                             |
+| 6   | Parity 6c (Mac)                         | **Not met** | 83 of 124 rows incomplete. If Ben's MacBook must connect to prod, Ben accepts the own-account run as the Mac evidence, or the click-only run passes. Otherwise the Mac connects through another computer.                                                                                                                                                                                                  |
+| 7   | Rehearsal part 8                        | **Partly**  | Run 4 passed the stages it lists. Not shown by run 4: one job per kind against a test peer, the second computer through the app, client crossing (old installed app, draft, interrupted upload, companion, push). Also open: the repair of an instance adopted earlier and later updated; an external agent sign-in; Finance and Meals writes; drafts from plain-http origins. Run 5 clean timing pending. |
+| 8   | Decisions E1 to E9                      | **Partly**  | Ruled by Ben: E1 (a), E2 (a), E3 (a), E4 (a), E5 (a), E6 (a), E7 (c), E8-1 to E8-6 and E8-9, E9. E8-7 and E8-8 (drop the ten Finance write queues and the Job Search queues) follow the proposal but were flagged to Ben on 2026-12-04, not ruled; they need his yes. E5 is ruled but its key is not met (row 9).                                                                                          |
+| 9   | Decision E5: app update feed key        | **Not met** | The key does not exist. Ben generates and stores it (Phase 7 D4). The only other route is a new Ben ruling choosing E5 option (b), update prod by hand. This runbook does not assume that.                                                                                                                                                                                                                 |
+| 10  | Phase 7 exit                            | **Partly**  | [Exit report](../reports/2026-12-11-rust-phase7-exit.md): GO to start the runbook, NO-GO to move. Gaps: Linux fresh-owner Today shows sample data; no backup seen from the final native package on Linux; macOS gate unrun; AppImage unqualified.                                                                                                                                                          |
+| 11  | Verified independent backup off the box | **Not met** | No evidence recorded. The step is described in "Step 0.4". This task did not run a backup of prod. The restore of that backup into a scratch stack and a counts-only comparison to the part 7 reference must be recorded.                                                                                                                                                                                  |
+| 12  | Prod facts match the rehearsal shape    | **Not met** | Reconcile-after-writes supports one database, one app and one worker container, all on Docker volumes. Prod's real shape is in the private part 7 inventory and must be checked against it before the window. Unclassified inventory items must be zero.                                                                                                                                                   |
+| 13  | Signing raised again with Ben           | **Not met** | Ruled "ship unsigned for now". The exit report says to raise it again before the prod move.                                                                                                                                                                                                                                                                                                                |
+| 14  | Window approved                         | **Not met** | Ben picks `<WINDOW>`. Rough downtime from run 4 numbers is about 29 minutes (see Timings); plan for at least 90 minutes with a margin and a rollback allowance.                                                                                                                                                                                                                                            |
 
 Gate rule: if any check fails, prod does not move. The report says what failed, what fixes it
 and what it costs, and Ben decides.
@@ -109,8 +109,8 @@ Four places where the agent stops and Ben answers yes or no in plain words.
 
 ## Phase 0: before the window (no downtime)
 
-Prod stays stopped on purpose until Phase 1 unless Ben says otherwise. Never start it for any
-check here.
+Per the task brief, prod is stopped on purpose today. Confirm that with Ben at Step 0.1. If it
+is running, the old app is still serving users until Step 1.1; never start it for a check.
 
 ### Step 0.1 Readiness check
 
@@ -122,7 +122,7 @@ check here.
 ### Step 0.2 Fresh build and tools
 
 - Who: Agent.
-- Do: install the Rust package built from the commit the last clean rehearsal passed on, on
+- Do: install the Rust package built from the commit run 5 passed on (run 4's passing build was `4b5b013ef`), on
   `<PROD_HOST>`. Confirm the commit matches run 5's build record. Place `moss-docker-export` and
   the staged first-party packages beside it.
 - Check: the build commit equals the rehearsal commit; the package count equals the rehearsal's
@@ -181,7 +181,7 @@ section of the inventory output instead, and run `check-one-writer` again right 
 - Who: Agent.
 - Do: confirm free space for the archive, the moved data, the pinned after-writes backup and a
   recovery copy. Run 4 used a 3.1 GB export, a 4.4 GB pinned backup and a full second copy of the
-  old data for the recovery path. Plan at least three times the old data size.
+  old data for the recovery path. Size the disk from the live data sizes in the inventory.
 - Check: `df` on the destination disks shows the room; the archive path is on a disk with the room.
 - Undo: none.
 
@@ -272,7 +272,7 @@ moss-docker-export check-fence <RECEIPT>
 - Check: the screen reports every table matched, 0 only moved, 0 missing, and the declared
   changes (run 4: 246 match, 2 declared changes).
 - Timing: `T-screen-move`.
-- Undo: leave the screen. The staged destination is removed on failure. The old data is untouched.
+- Undo: leave the screen. Cleanup of the staged destination is best effort and can leave a fenced folder to remove by hand. The old data is untouched.
   R1 if Ben abandons the move.
 
 ## Phase 3: reconcile
