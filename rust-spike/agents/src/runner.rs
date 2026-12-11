@@ -123,6 +123,14 @@ pub enum RunnerError {
 }
 
 impl RunnerError {
+    /// The system's name for a folder failure (for example PermissionDenied). It carries no path.
+    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
+        match self {
+            RunnerError::Folders(e) => Some(e.kind()),
+            _ => None,
+        }
+    }
+
     /// A fixed name for the failure, safe to log because it never carries agent output or paths.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -598,6 +606,12 @@ mod tests {
         assert_eq!(launch.kind(), "agent-launch");
         assert!(!launch.kind().contains("secret"));
         assert_eq!(RunnerError::PersonHome.kind(), "person-home");
+        let folders = RunnerError::Folders(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "/secret/path",
+        ));
+        assert_eq!(folders.io_kind(), Some(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(RunnerError::RootExposed.io_kind(), None);
     }
 
     struct NoTools;

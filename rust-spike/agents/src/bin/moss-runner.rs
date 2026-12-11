@@ -421,7 +421,11 @@ async fn serve(
                         }
                         // Agent output can contain credentials; keep both log and response generic.
                         Err(e) => {
-                            eprintln!("moss-runner: agent turn failed for {account} ({})", e.kind());
+                            eprintln!(
+                                "moss-runner: agent turn failed for {account} ({}{})",
+                                e.kind(),
+                                e.io_kind().map(|k| format!(", {k:?}")).unwrap_or_default()
+                            );
                             json!({"event": "error", "message": "The agent stopped with an error. Check AI settings and try again."})
                         }
                     };
