@@ -68,10 +68,10 @@ class LibvirtVm(Vm):
         if not self.display:
             return ""
         return ("\n    <video><model type='vga'/></video>"
-                "\n    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>")
+                "\n    <graphics type='vnc'><listen type='socket'/></graphics>")
 
     def link_args(self):
-        """Second NIC on a UDP socket directed at the peer guest’s loopback endpoint.
+        """Second NIC on a UDP socket directed at the loopback endpoint of the peer guest.
 
         `link` is (own_port, peer_port, mac). Both ports bind 127.0.0.1 on the host. The guest
         still has the restricted user NIC above, so the link is the only extra path.

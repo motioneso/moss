@@ -2,9 +2,13 @@
 
 **Kill gate 3 remains open.** The two-guest run awaits VM slots.
 
-Ten host rehearsal tests passed, including four domain configuration tests. Those four check the default restricted NIC, the optional loopback socket link, distinct guest MAC addresses with mirrored endpoints, and the loopback display listener. The shared build produced a readable Debian desktop package. The synthetic export and import helpers built successfully.
+Ten host rehearsal tests passed, including four domain configuration tests. Those four check the default restricted NIC, the optional loopback socket link, distinct guest MAC addresses with mirrored endpoints, and a display backed by a libvirt-managed Unix socket. The shared build produced a readable Debian desktop package. The synthetic export and import helpers built successfully.
 
 On an isolated host display, the packaged app opened **Another computer**, accepted a closed loopback address, and showed “Moss isn't answering at this address.” The host run checked the exact message in the app's accessibility tree and captured the screen. The client guest must repeat this control alongside a successful connection.
+
+The screenshot and test output are in Herdr proof artifact `rust-phase-8-follow-up-f-b545`. Three additional host driver tests passed. They validate the provisioning and sealed guest definitions against the installed libvirt schema and check that a third foreign guest blocks launch.
+
+## Not proven
 
 | Required observation | Result |
 | --- | --- |

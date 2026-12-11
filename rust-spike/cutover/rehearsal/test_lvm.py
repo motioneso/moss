@@ -50,9 +50,10 @@ class DomainTests(unittest.TestCase):
         self.assertIn("udp=127.0.0.1:5701,localaddr=127.0.0.1:5702", b)
         self.assertEqual(len(set(re.findall(r"mac=([0-9a-f:]+)", a + b))), 4)
 
-    def test_display_adds_a_loopback_only_viewer(self):
-        xml = domain(display=True)
-        self.assertIn("listen='127.0.0.1'", xml)
+    def test_display_uses_a_libvirt_managed_unix_socket(self):
+        graphics = ElementTree.fromstring(domain(display=True)).find("devices/graphics")
+        self.assertEqual(graphics.attrib, {"type": "vnc"})
+        self.assertEqual([listener.attrib for listener in graphics], [{"type": "socket"}])
 
 
 if __name__ == "__main__":
