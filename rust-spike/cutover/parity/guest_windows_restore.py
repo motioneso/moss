@@ -20,6 +20,7 @@ b-link        machine B: whether the private link to machine A is alive, judged 
 """
 import argparse
 import base64
+import ctypes
 import json
 import os
 import re
@@ -67,9 +68,10 @@ def wrong_words_control(source):
     makes for the first wrong-words step). It then stops, so no later step can hide a failure."""
     assert FINAL_STEP in source, 'restore script final step changed'
     refused = (
-        '  await restore(config.archive, config.words);\n'
+        '  await restore(config.archive, config.controlWords);\n'
         '  await page.locator(\'[role="alert"][data-code="app_backup_wrong_key"]\').waitFor();\n'
         '  await empty("control wrong words");\n'
+        '  await page.getByRole("alert").screenshot({path: path.join(config.proof, "control-refusal.png")});\n'
         f'  console.log("{CONTROL_REFUSED}");\n'
         '  await browser.close();\n'
         '  process.exit(0);\n')
@@ -90,13 +92,28 @@ def mac_for_address(ipconfig_all, ip):
     return None
 
 
-def neighbor_mac(arp_text, ip):
-    """The hardware address `arp -a` lists for `ip`, lower case with dashes, or None."""
-    for line in arp_text.splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[0] == ip and MAC.fullmatch(parts[1]):
-            return parts[1].lower().replace(':', '-')
-    return None
+class _Neighbor(ctypes.Structure):
+    """MIB_IPNET_ROW2 from the Windows IP Helper API."""
+    _fields_ = [('family', ctypes.c_uint16), ('port', ctypes.c_uint16),
+                ('ipv4', ctypes.c_ubyte * 4), ('address_tail', ctypes.c_ubyte * 20),
+                ('index', ctypes.c_uint32), ('luid', ctypes.c_uint64),
+                ('mac', ctypes.c_ubyte * 32), ('length', ctypes.c_uint32),
+                ('state', ctypes.c_uint32), ('flags', ctypes.c_uint8), ('reachable', ctypes.c_uint32)]
+
+
+def resolve_neighbor(ip, api):
+    """Actively resolve the neighbour. ResolveIpNetEntry2 flushes the cached entry first."""
+    row = _Neighbor()
+    row.family = socket.AF_INET
+    row.ipv4[:] = socket.inet_aton(ip)
+    address = ctypes.c_uint32.from_buffer_copy(bytes(row.ipv4))
+    index = ctypes.c_uint32()
+    if api.GetBestInterface(address, ctypes.byref(index)):
+        return None
+    row.index = index.value
+    if api.ResolveIpNetEntry2(ctypes.byref(row), None) or row.length != 6:
+        return None
+    return bytes(row.mac[:row.length]).hex('-')
 
 
 def with_channel(source):
@@ -275,9 +292,6 @@ def b_restore(args):
     damaged.write_bytes(raw)
     words = (HOME / STORED[0]).read_text().split()
     script = WORK / ('restore-browser-control.mjs' if args.wrong_words else 'restore-browser.mjs')
-    if args.wrong_words:
-        words[0], words[-1] = words[-1], words[0]
-        assert words != (HOME / STORED[0]).read_text().split()
     acct = json.loads((HOME / STORED[1]).read_text())
     app_port, server_port = 5301, 5302
     trace = HOME / 'restore.trace'
@@ -299,6 +313,11 @@ def b_restore(args):
                   'sourceName': f'Moss on {args.source_name}', 'name': acct['name'],
                   'email': acct['email'], 'password': acct['password'], 'proof': str(proof),
                   'damaged': str(damaged)}
+        if args.wrong_words:
+            swapped = words.copy()
+            other = next(i for i, word in enumerate(words) if word != words[0])
+            swapped[0], swapped[other] = swapped[other], swapped[0]
+            config['controlWords'] = swapped
         result = subprocess.run(['node', str(script)], input=json.dumps(config),
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500,
                                 env=os.environ)
@@ -332,13 +351,7 @@ def a_mac(args):
 
 
 def b_link(args):
-    """Wakes the neighbour entry with one connection attempt, then reads it. A closed or filtered port
-    still makes the other machine answer the link-layer request, so this tells a live link from a dead
-    one whatever the firewall says."""
-    with socket.socket() as sock:
-        sock.settimeout(3)
-        sock.connect_ex((args.ip, 9))
-    found = neighbor_mac(gw.sh('arp', '-a', args.ip, check=False).stdout, args.ip)
+    found = resolve_neighbor(args.ip, ctypes.WinDLL('iphlpapi'))
     print(json.dumps({'mac': found, 'alive': bool(found) and found == args.mac.lower()}))
     return 0
 

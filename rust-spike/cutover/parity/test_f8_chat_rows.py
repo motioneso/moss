@@ -143,6 +143,27 @@ class VoiceBreak(unittest.TestCase):
         self.assertIn("'drawer',false,", seen[0])
         self.assertIn("max(last_active_at) + interval '1 second'", seen[0])
 
+    def test_control_requires_a_completed_job_and_its_request_specific_defer(self):
+        import job_rows_model as m
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for name in ('install_voice_agent', 'call', 'started', '_start_host_job', 'show_main'):
+                stack.enter_context(mock.patch.object(m, name))
+            for name, value in [('break_voice_path', True), ('setup', True), ('_owner_id', 'o')]:
+                stack.enter_context(mock.patch.object(m, name, return_value=value))
+            finished = stack.enter_context(mock.patch.object(m, '_finished'))
+            for state, deferred, expected in [('completed', '1', m.core.FAIL), ('completed', '0', m.core.INCOMPLETE),
+                                               ('failed', '1', m.core.INCOMPLETE)]:
+                finished.return_value = {'state': state}
+                calls = []
+                def sql(query):
+                    calls.append(query)
+                    return [deferred] if "j.payload->'params'" in query else []
+                self.assertEqual(m.job_voice_request(None, {'sql': sql})[0], expected)
+                if state == 'completed':
+                    self.assertIn("->>'resourceId'=v.id::text", calls[-1])
+                    self.assertIn("->>'waited'='1'", calls[-1])
+
     def test_the_row_breaks_the_path_after_main_is_shown(self):
         import job_rows_model as m
         order = []

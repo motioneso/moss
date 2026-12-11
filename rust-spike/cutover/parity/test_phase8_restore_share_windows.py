@@ -88,7 +88,7 @@ class Rows(unittest.TestCase):
         self.assertEqual(order, ['on', 'off'])  # the prompt is answered once per change
 
     def test_sharing_off_control_fails_the_sharing_row(self):
-        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.REFUSED, 'x')])
+        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.ANSWERED, ''), (core.REFUSED, 'x')])
         result, r = self.go(FakeA(), b, 'sharing-off')
         self.assertEqual(r['phone-sharing']['status'], core.FAIL)
 
@@ -122,10 +122,15 @@ class Rows(unittest.TestCase):
         self.assertIn('link', r['phone-sharing']['reason'])
 
     def test_sharing_off_control_fails_only_with_the_link_alive(self):
-        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.REFUSED, 'x')], link=True)
+        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.ANSWERED, ''), (core.REFUSED, 'x')], link=True)
         result, r = self.go(FakeA(), b, 'sharing-off')
         self.assertEqual(r['phone-sharing']['status'], core.FAIL)
         self.assertTrue(any(c.startswith('b-link --ip 169.254.1.1 --mac aa-bb-cc-dd-ee-ff') for c in b.calls))
+
+    def test_sharing_control_requires_the_same_sign_in_to_recover(self):
+        b = FakeB([(core.REFUSED, 'error')] * 4)
+        _, rows = self.go(FakeA(), b, 'sharing-off')
+        self.assertEqual(rows['phone-sharing']['status'], core.INCOMPLETE)
 
     def test_unanswered_prompt_fails_sharing_not_silently_passes(self):
         a = FakeA(prompt_answered=lambda: False)

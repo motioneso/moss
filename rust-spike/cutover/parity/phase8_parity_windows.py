@@ -178,6 +178,8 @@ def model_jobs(exec_path, out, serve, seal, host_address, negative=None, owner=F
     counts = {}
     for i in wanted:
         st = rows.get(i, {}).get('status', core.INCOMPLETE)
+        if voice_break and st == core.FAIL and rows[i].get('reason') != job_rows_model.VOICE_DEFERRED:
+            st = core.INCOMPLETE
         counts[st] = counts.get(st, 0) + 1
     print(json.dumps(counts))
     return counts

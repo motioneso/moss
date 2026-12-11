@@ -25,6 +25,17 @@ def is_lock_error(error):
     return getattr(error, 'winerror', None) in (LOCK_VIOLATION, SHARING_VIOLATION)
 
 
+def read_first_byte(path):
+    # The CRT behind Python open/read can translate Win32 error 33 to errno 13
+    # without retaining winerror. ReadFile reports the native error directly.
+    import _winapi
+    handle = _winapi.CreateFile(str(path), 0x80000000, 7, 0, 3, 0, 0)
+    try:
+        _winapi.ReadFile(handle, 1)
+    finally:
+        _winapi.CloseHandle(handle)
+
+
 def scan(folder, skip=SKIP_TOP):
     """Paths under `folder` that cannot be read right now, as (relative path, winerror)."""
     folder = Path(folder)
@@ -35,8 +46,7 @@ def scan(folder, skip=SKIP_TOP):
         for name in files:
             path = Path(root) / name
             try:
-                with open(path, 'rb') as f:
-                    f.read(1)
+                read_first_byte(path)
             except OSError as e:
                 if is_lock_error(e):
                     found.append((path.relative_to(folder).as_posix(), e.winerror))

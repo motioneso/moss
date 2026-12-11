@@ -111,18 +111,11 @@ Ethernet adapter Ethernet 2:
    Link-local IPv6 Address . . . . . : fe80::1%7(Preferred)
    Autoconfiguration IPv4 Address. . : 169.254.7.20(Preferred)
 """
-ARP = """Interface: 169.254.7.21 --- 0x7
-  Internet Address      Physical Address      Type
-  169.254.7.20          52-54-00-aa-bb-02     dynamic
-  169.254.7.2           52-54-00-aa-bb-99     dynamic
-"""
-
-
 class Control(unittest.TestCase):
     def test_final_restore_is_replaced_by_the_wrong_key_refusal(self):
         out = gwr.wrong_words_control(BROWSER)
-        self.assertNotIn('Your Moss is ready', out.split('control wrong words')[0].rsplit('restore(config.archive, config.words)', 1)[1])
-        self.assertIn('app_backup_wrong_key', out.split('control wrong words')[0].rsplit('restore(config.archive, config.words)', 1)[1])
+        self.assertNotIn('Your Moss is ready', out.split('control wrong words')[0].rsplit('restore(config.archive, config.controlWords)', 1)[1])
+        self.assertIn('app_backup_wrong_key', out.split('control wrong words')[0].rsplit('restore(config.archive, config.controlWords)', 1)[1])
         self.assertIn(gwr.CONTROL_REFUSED, out)
         self.assertIn('config.damaged', out)  # the damaged-archive step stays ahead of the control
 
@@ -151,7 +144,8 @@ class Control(unittest.TestCase):
                 config = json.loads(sub.call_args.kwargs['input'])
                 self.assertIn('damaged', config)
                 self.assertTrue(sub.call_args.args[0][1].endswith('restore-browser-control.mjs' if words else 'restore-browser.mjs'))
-                self.assertEqual(config['words'] != ['one', 'two', 'three'], words)
+                self.assertEqual(config['words'], ['one', 'two', 'three'])
+                self.assertEqual(config.get('controlWords'), ['two', 'one', 'three'] if words else None)
 
 
 class LockProbe(unittest.TestCase):
@@ -179,23 +173,29 @@ class Link(unittest.TestCase):
         self.assertEqual(gwr.mac_for_address(IPCONFIG, '169.254.7.20'), '52-54-00-aa-bb-02')
         self.assertIsNone(gwr.mac_for_address(IPCONFIG, '169.254.7.2'))  # not a prefix match
 
-    def test_neighbour_entry_is_read_by_exact_address(self):
-        self.assertEqual(gwr.neighbor_mac(ARP, '169.254.7.20'), '52-54-00-aa-bb-02')
-        self.assertEqual(gwr.neighbor_mac(ARP, '169.254.7.2'), '52-54-00-aa-bb-99')
-        self.assertIsNone(gwr.neighbor_mac(ARP, '169.254.7.9'))
-        self.assertIsNone(gwr.neighbor_mac('  169.254.7.20  ff-ff-ff-ff-ff-ff-ff dynamic', '169.254.7.20'))
+    def test_stale_mac_cannot_pass_without_a_fresh_resolution(self):
+        api = mock.Mock()
+        def route(address, index):
+            index._obj.value = 2
+            return 0
+        def answer(row, _):
+            self.assertEqual(row._obj.index, 2)
+            row._obj.length = 6
+            row._obj.mac[:6] = bytes.fromhex('525400aabb02')
+            return 0
+        api.GetBestInterface.side_effect = route
+        api.ResolveIpNetEntry2.side_effect = answer
+        self.assertEqual(gwr.resolve_neighbor('169.254.7.20', api), '52-54-00-aa-bb-02')
+        api.ResolveIpNetEntry2.side_effect = None
+        api.ResolveIpNetEntry2.return_value = 67
+        self.assertIsNone(gwr.resolve_neighbor('169.254.7.20', api))
 
-    def test_link_is_alive_only_when_the_neighbour_is_machine_a(self):
-        for arp, alive in ((ARP, True), ('', False)):
-            with mock.patch.object(gwr.gw, 'sh', return_value=mock.Mock(stdout=arp)), \
-                    mock.patch.object(gwr.socket.socket, 'connect_ex', return_value=111), \
-                    mock.patch('builtins.print') as shown:
+    def test_link_requires_machine_a_to_answer(self):
+        for mac, alive in [('52-54-00-aa-bb-02', True), ('52-54-00-aa-bb-03', False), (None, False)]:
+            with mock.patch.object(gwr, 'resolve_neighbor', return_value=mac), \
+                    mock.patch.object(gwr.ctypes, 'WinDLL', create=True), mock.patch('builtins.print') as shown:
                 gwr.b_link(mock.Mock(ip='169.254.7.20', mac='52-54-00-AA-BB-02'))
                 self.assertEqual(json.loads(shown.call_args.args[0])['alive'], alive)
-        with mock.patch.object(gwr.gw, 'sh', return_value=mock.Mock(stdout=ARP)), \
-                mock.patch.object(gwr.socket.socket, 'connect_ex', return_value=111), mock.patch('builtins.print') as shown:
-            gwr.b_link(mock.Mock(ip='169.254.7.20', mac='52-54-00-00-00-00'))
-            self.assertFalse(json.loads(shown.call_args.args[0])['alive'])
 
 
 class Sharing(unittest.TestCase):

@@ -185,10 +185,24 @@ def run_rows(a, b, ip_a, out, serve_dir, negative=None, rows_wanted=('sharing', 
         on = probe()
         link = link_state(a, b, ip_a)
         print('link', *link)
+        # After recording the off control, prove the same client, credentials and
+        # server work by enabling sharing and repeating the signed-in probe.
+        recovered = None
+        if negative == 'sharing-off' and link[0]:
+            enabled, detail = change_sharing(a, 'on', uac, uac_delay)
+            recovered = enabled and probe()[0] == core.ANSWERED
         off_ok, detail = change_sharing(a, 'off', uac, uac_delay)
         print('sharing off', off_ok, detail)
         after = probe()
         core.judge_sharing_linked(rows['phone-sharing'], before, on, after, *link)
+        if negative == 'sharing-off' and link[0]:
+            row = rows['phone-sharing']
+            if not recovered or not off_ok or after[0] != core.REFUSED:
+                row.set(core.INCOMPLETE, 'the signed-in sharing check did not recover and close when toggled')
+            elif before[0] == on[0] == core.REFUSED:
+                row.set(core.FAIL, 'sharing was off on a live link; the same sign-in succeeded when sharing was enabled')
+            else:
+                row.set(core.INCOMPLETE, 'the off control did not observe both refusals')
         if turned_on not in ('skipped', True):
             rows['phone-sharing'].set(core.FAIL, 'the owner could not turn sharing on')
     if 'restore' in rows_wanted:

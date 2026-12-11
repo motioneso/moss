@@ -184,6 +184,9 @@ def show_main(ctx, owner, thread):
     ctx['sql'](f"UPDATE app.chat_threads SET last_active_at = greatest(clock_timestamp(), (SELECT max(last_active_at) + interval '1 microsecond' FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer')) WHERE id={_q(thread)} RETURNING 1")
 
 
+VOICE_DEFERRED = 'another drawer chat was selected; the voice job deferred the request without a reply'
+
+
 def break_voice_path(ctx, owner):
     """Voice control. MOSS_PARITY_VOICE_BREAK=1 makes another drawer chat the newest after Main was shown,
     so the drawer no longer shows Main. The product then holds the request back, and the row must fail."""
@@ -220,7 +223,7 @@ def job_voice_request(client, ctx):
         ctx['sql']('INSERT INTO app.chat_threads(id,owner_user_id,title,incognito,surface,is_main,last_active_at) '
                    f"VALUES({_q(thread)},{_q(owner)},'Main',false,'drawer',true,now())")
     show_main(ctx, owner, thread)
-    break_voice_path(ctx, owner)
+    broken = break_voice_path(ctx, owner)
     user, assistant, turn = uid(), uid(), uid()
     ctx['sql']('INSERT INTO app.chat_voice_requests(id,owner_user_id,thread_id,source_device_id,recording_id,fingerprint,'
                'transcript_revision,transcript,captured_at,automatic,auto_send,turn_id,user_message_id,assistant_message_id,state) '
@@ -229,6 +232,16 @@ def job_voice_request(client, ctx):
     before = started(client, 'chat.voice-request')
     _start_host_job(ctx, 'chat.voice-request', {'resourceId': request, 'waited': 0})
     run = _finished(client, 'chat.voice-request', before, 150)
+    if broken:
+        # A 15-second re-offer (one wait unit) is the runner's deferred result.
+        # A dispatch error instead schedules a 60-second retry (four units).
+        check = ("SELECT count(*) FROM app.chat_voice_requests v WHERE v.id=" + _q(request)
+                 + " AND v.state='queued' AND NOT EXISTS (SELECT 1 FROM app.chat_messages m WHERE m.id=v.assistant_message_id)"
+                   " AND EXISTS (SELECT 1 FROM moss_queue.jobs j WHERE j.queue='chat.voice-request'"
+                   " AND j.payload->'params'->>'resourceId'=v.id::text AND j.payload->'params'->>'waited'='1')")
+        if run and run['state'] == 'completed' and ctx['sql'](check) == ['1']:
+            return core.FAIL, VOICE_DEFERRED
+        return core.INCOMPLETE, 'the voice control did not observe a deferred request without a reply'
     # The job offers asynchronously. Wait for its reserved reply, not just queue completion.
     query = (f"SELECT count(*) FROM app.chat_voice_requests v JOIN app.chat_messages m ON m.id=v.assistant_message_id "
              f"WHERE v.id={_q(request)} AND v.state='replied' AND m.body LIKE '%fixture reply%'")
