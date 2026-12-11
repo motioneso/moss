@@ -87,7 +87,10 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
             // A folder the running app removed after it was listed.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir != instance => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir != instance => {
+                skipped.push(prefix.trim_end_matches('/').to_owned());
+                continue;
+            }
             Err(e) => return Err(format!("{}: {e}", dir.display())),
         };
         for entry in entries {
@@ -109,7 +112,10 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             let kind = match entry.file_type() {
                 Ok(kind) => kind,
                 // Removed between the directory read and this check.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    skipped.push(name);
+                    continue;
+                }
                 Err(e) => return Err(format!("{name}: {e}")),
             };
             if entry.path() == backup_folder {
