@@ -514,7 +514,7 @@ class FirewallInstaller(unittest.TestCase):
         self.calls.clear()
         self.firewall.remove_definition(receipt, self.services, self.stopped_daemon, offline=True)
         self.assertFalse((self.services / (receipt['service'] + '.xml')).exists())
-        self.assertIn(['firewall-offline-cmd', '--zone=public', '--remove-service=' + receipt['service']],
+        self.assertIn(['firewall-offline-cmd', '--zone=public', '--remove-service-from-zone=' + receipt['service']],
                       self.calls)
         self.assertFalse(any(call[0] == 'firewall-cmd' for call in self.calls))
 

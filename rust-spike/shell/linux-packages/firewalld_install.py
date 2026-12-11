@@ -179,7 +179,9 @@ def remove_definition(receipt, services=SERVICES, run=command, offline=False):
         zone = '--zone=' + receipt['zone']
         assigned = run(args + [zone, '--list-services']).split()
         if receipt['service'] in assigned:
-            run(args + [zone, '--remove-service=' + receipt['service']])
+            # firewall-offline-cmd reads a bare --remove-service as a lokkit option.
+            flag = '--remove-service-from-zone=' if offline else '--remove-service='
+            run(args + [zone, flag + receipt['service']])
     definition.unlink()
     # Deleting an unassigned definition opens no port. No uninstall/runtime reload.
 
