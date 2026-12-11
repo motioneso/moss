@@ -274,6 +274,20 @@ fn the_verifier_accepts_an_owned_run_and_refuses_anothers() {
 }
 
 #[test]
+fn calendar_reads_a_run_reference_for_the_owner_only() {
+    // Calendar checks a plan's source run through this call.
+    let (fake, id) = setup();
+    let run = "00000000-0000-4000-8000-0000000000d5";
+    fake.seed_run(&id, A, run, "2026-11-11T09:00:00.000Z", json!({}));
+    let own = api(&fake, "getBriefingRunReference", json!({"id": run}));
+    assert_eq!(own["run"]["id"], run);
+    assert_eq!(own["run"]["ownerUserId"], A);
+    fake.as_actor(B);
+    let other = api(&fake, "getBriefingRunReference", json!({"id": run}));
+    assert!(other["run"].is_null(), "{other}");
+}
+
+#[test]
 fn the_approval_version_stays_short_with_many_selected_tools() {
     let (fake, id) = setup();
     let names: Vec<String> = (0..30).map(|i| format!("tasks.some_long_tool_name_{i}")).collect();
