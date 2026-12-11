@@ -128,3 +128,7 @@ configuration was removed and EMPTY confirmed. This is partial acceptance. -->
 The latest proof passed physical Verify and Start/hold enrollment, then expired
 waiting for fresh samples. Ben is recording during his meeting; no additional
 user step is requested during it. Delivery of those samples is unverified. -->
+
+## JS-565 reviewer
+
+The required read-only Claude review returned an expired-login error. Restore the Claude sign-in (recommended), or authorize a fresh Codex reviewer for this task. The three Windows controls have finished.
