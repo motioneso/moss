@@ -2,7 +2,7 @@
 
 ## Verdict
 
-Partial. The shipped Microsoft build passes Today, backup, the Goals job and 13 of the 15 model-fixture job rows on a clean Windows 11 VM. Three rows are not proven: restore on a second VM, phone sharing, and the voice-request job (a real failure).
+Partial. The shipped Microsoft build passes Today, backup, the Goals job and 13 of the 15 model-fixture job rows on a clean Windows 11 VM. Three rows are not proven: restore on a second VM, phone sharing (both need Windows drivers that do not exist yet, a separate task is planned) and the voice-request job (failed before JS-560's fix, not re-run).
 
 ## Build tested
 
@@ -34,7 +34,7 @@ Baseline run (no model stage): 63 pass, 0 fail, 57 incomplete across the 120 cor
 
 - 13 pass. Each one passed with the effect in place and failed with the effect removed (control run: 13 expected failures, each containing "effect removed;"). The Linux result was 14 pass with 14 control failures.
 - `commitments-extraction` is incomplete by the standing ruling (the old providers are stubs and no effect exists to remove).
-- `chat.voice-request` fails on Windows and passed on Linux. The job completes after one try, the request stays `queued` and no reply is written. The same failure appears in the control run before any effect is removed, so it is not a control artefact. The first failing step is the host's dispatch of the queued request (`start_voice_turn`). The server log shows no message from the voice job, and I did not pin the cause. Open a follow-up to trace it.
+- `chat.voice-request` fails on Windows and passed on Linux. The job completes after one try, the request stays `queued` and no reply is written. The same failure appears in the control run before any effect is removed, so it is not a control artefact. The host defers a voice request unless the drawer shows Main (`begin_voice_turn`), which is silent in the log. JS-560 found the same cause on Linux: earlier rows leave a newer chat in the drawer, and its harness fix (`show_main` in `job_rows_model.py`, on main at 585f79b2e) is now merged into this branch. The VM run predates that fix, so this is the likely cause but is unconfirmed. The VM was already deleted, so the row was not re-run. Re-run it on the next Windows pass.
 
 ## Defender
 
@@ -58,7 +58,7 @@ Windows Defender blocked the downloaded test-agent script ("Threat blocked", thr
 
 - restore-second-vm: needs a second Windows VM, the Windows restore helper driven through the restore screen, and the backup carried between machines. The Windows driver for this does not exist yet; the Linux one is `phase8_restore_share_linux.py`.
 - phone-sharing: needs the Windows permission prompt (UAC) driven during sharing setup.
-- chat.voice-request on Windows: real failure, cause unknown.
+- chat.voice-request on Windows: failed on this run. Likely fixed by JS-560's `show_main`, not re-run.
 - Rows left incomplete in the baseline for reasons outside this task: fixture-dependent rows, push rows (debug build only), the People row, three module write rows with no safe write, and rows with no job row yet.
 - Baseline rows that need `--fixtures` (for example chat.embed-turn, chat.extract-facts, chat.heartbeat-beat, chat.scheduled-read, chat.summarize-conversation) were not re-run in this pass.
 
