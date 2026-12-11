@@ -105,11 +105,8 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             if prefix.is_empty() && NOT_COPIED.contains(&text) {
                 continue;
             }
-            // Lock files under the module folders (a model's download lock, a module host's
-            // host, key-value and service locks). The running server holds them byte-locked and
-            // Windows refuses to read a locked file, so a backup taken meanwhile would fail.
-            // They hold no data and are recreated on demand.
-            if prefix.starts_with("modules/") && text.ends_with(".lock") {
+            // Model download locks are runtime state. Other module files may hold user data.
+            if prefix.starts_with("modules/models/") && text == ".lock" {
                 continue;
             }
             let name = format!("{prefix}{text}");
@@ -307,18 +304,15 @@ mod tests {
     }
 
     #[test]
-    fn locks_the_server_holds_are_not_copied() {
+    fn module_install_lock_is_omitted_while_user_lock_files_are_preserved() {
         let root = tempfile::tempdir().unwrap();
         let module = root.path().join("modules/private-notes");
         std::fs::create_dir_all(&module).unwrap();
-        for name in ["host.lock", "kv.lock", "service.lock", "credential-a.lock", "data.json"] {
-            std::fs::write(module.join(name), b"x").unwrap();
-        }
+        std::fs::write(module.join("notes.lock"), b"mine").unwrap();
         std::fs::write(root.path().join("module-install.lock"), b"").unwrap();
-        std::fs::write(root.path().join("notes.lock"), b"mine").unwrap();
         let (files, _) = instance_files(root.path()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["modules/private-notes/data.json", "notes.lock"]);
+        assert_eq!(names, ["modules/private-notes/notes.lock"]);
     }
 
     #[test]
