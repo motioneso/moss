@@ -174,7 +174,7 @@ def install_voice_agent(ctx):
 def show_main(ctx, owner, thread):
     """The drawer shows the owner's most recently active drawer chat, and a voice request is only answered in Main
     when that is what the drawer shows. Earlier rows leave newer chats behind, so make Main the newest."""
-    ctx['sql'](f"UPDATE app.chat_threads SET last_active_at = clock_timestamp() WHERE id={_q(thread)} RETURNING 1")
+    ctx['sql'](f"UPDATE app.chat_threads SET last_active_at = greatest(clock_timestamp(), (SELECT max(last_active_at) + interval '1 microsecond' FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer')) WHERE id={_q(thread)} RETURNING 1")
 
 
 def voice_state(ctx, owner, request, thread):

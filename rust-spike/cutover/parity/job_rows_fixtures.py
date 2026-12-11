@@ -491,8 +491,12 @@ def quiet_heartbeat(ctx, sleep=time.sleep, now=time.monotonic, patience=90):
     busy = ("SELECT count(*) FROM moss_queue.jobs WHERE queue IN ('chat.heartbeat-sweep', 'chat.heartbeat-beat')"
             " AND state IN ('pending', 'running')")
     end = now() + patience
-    while int(ctx['sql'](busy)[0]) and now() < end:
+    left = int(ctx['sql'](busy)[0])
+    while left and now() < end:
         sleep(2)
+        left = int(ctx['sql'](busy)[0])
+    if left:
+        raise RuntimeError('a heartbeat sweep or beat is still queued or running, so check-ins cannot be counted against a quiet baseline')
     notes = int(ctx['sql'](f"SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = {_q(owner)} AND queue = 'chat.heartbeat-notify'")[0])
     return _check_ins(ctx, owner), notes
 

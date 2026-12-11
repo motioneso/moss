@@ -38,6 +38,13 @@ class HeartbeatRow(unittest.TestCase):
         self.assertEqual(len(sleeps), 2)
         self.assertLess(sql.index("DELETE FROM moss_queue.schedules WHERE queue = 'chat.heartbeat-sweep'"), sql.index('state IN'))
 
+    def test_gives_up_loudly_when_the_queue_never_drains(self):
+        sql = FakeSql([('state IN', ['1'])])
+        ticks = iter(range(0, 1000, 50))
+        with mock.patch.object(fx, '_owner_id', return_value=OWNER):
+            with self.assertRaises(RuntimeError):
+                fx.quiet_heartbeat({'sql': sql}, sleep=lambda s: None, now=lambda: next(ticks))
+
     def test_counts_are_measured_against_what_was_already_there(self):
         # An earlier scheduled check-in left one message and one notification job.
         self.assertTrue(fx.heartbeat_counts_ok(2, '1', '0', 2, 0, (1, 1)))
