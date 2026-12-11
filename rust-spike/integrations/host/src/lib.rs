@@ -4,6 +4,8 @@ pub mod jobs;
 pub mod manifest;
 pub mod mcp;
 pub mod ports;
+pub mod prepare;
+pub mod prepare_jobs;
 pub mod routes;
 pub mod store;
 pub mod validate;
