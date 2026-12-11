@@ -18,7 +18,7 @@ fn columns() -> String {
         "id::text, name, kind, url, credential_placement, (credential IS NOT NULL), enabled,
          base_url, spec_pasted, enabled_groups, enabled_tools, muted_tools, unsuppressed_tools,
          classifier_enabled, classifier_sort, classifier_kept_out_tools, discovered_tools,
-         to_char(last_discovery_at AT TIME ZONE 'UTC', {TIME}), last_error"
+         to_char(last_discovery_at AT TIME ZONE 'UTC', {TIME}), last_error, classifier_preparation"
     )
 }
 
@@ -44,6 +44,8 @@ pub struct Row {
     pub discovered_tools: Vec<Tool>,
     pub last_discovery_at: Option<String>,
     pub last_error: Option<String>,
+    /// The stored preparation map, as written. `prepare::parse_map` reads it.
+    pub classifier_preparation: Value,
 }
 
 fn map(row: &PgRow) -> Row {
@@ -72,6 +74,7 @@ fn map(row: &PgRow) -> Row {
         discovered_tools: discovered,
         last_discovery_at: row.get(17),
         last_error: row.get(18),
+        classifier_preparation: row.get::<_, Json<Value>>(19).0,
     }
 }
 
@@ -291,4 +294,85 @@ pub async fn needing_sort(db: &Client) -> Result<Vec<(String, String)>, Error> {
         .query("SELECT owner_user_id::text, connection_id::text FROM app.list_integration_connections_needing_sort()", &[])
         .await?;
     Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+}
+
+/// Left alone by a rewrite only when the map has the shape the old code wrote.
+const WELL_FORMED_PREPARATION: &str = "(jsonb_typeof(classifier_preparation) = 'object'
+  AND classifier_preparation->'version' = '1'::jsonb
+  AND jsonb_typeof(classifier_preparation->'entries') = 'object')";
+
+pub enum SavedEntry {
+    Saved,
+    NotFound,
+    /// The tool is gone or its definition moved on.
+    Conflict,
+    TooMany,
+}
+
+/// Saves one prepared tool and clears that tool's failure, as the old save did. The row is
+/// locked, so the entry cap and the version are read and written as one step.
+pub async fn save_prepared_entry(
+    db: &Client,
+    id: &str,
+    tool: &str,
+    fingerprint: &str,
+    description: &str,
+    arguments: &serde_json::Map<String, Value>,
+    reply_template: &str,
+    at: &str,
+) -> Result<SavedEntry, Error> {
+    let Some(row) = get(db, id, true).await? else { return Ok(SavedEntry::NotFound) };
+    let Some(found) = row.discovered_tools.iter().find(|t| t.name == tool) else { return Ok(SavedEntry::Conflict) };
+    if crate::prepare::definition_fingerprint(found) != fingerprint {
+        return Ok(SavedEntry::Conflict);
+    }
+    let map = crate::prepare::parse_map(&row.classifier_preparation);
+    if !crate::prepare::has_room(&map, tool) {
+        return Ok(SavedEntry::TooMany);
+    }
+    let version = map.entries.get(tool).map_or(0, |(_, v)| *v) + 1;
+    let entry = serde_json::json!({
+        "optIn": true, "reviewedRisk": null, "description": description, "arguments": arguments,
+        "replyTemplate": reply_template, "definitionFingerprint": fingerprint, "reviewedAt": at,
+        "preparationVersion": version,
+    });
+    let sql = format!(
+        "UPDATE app.integration_connections
+         SET classifier_preparation = jsonb_set(
+               CASE WHEN {WELL_FORMED_PREPARATION} THEN classifier_preparation
+                    ELSE '{{\"version\": 1, \"entries\": {{}}}}'::jsonb END,
+               ARRAY['entries', $2::text], $3::jsonb, true) #- ARRAY['failures', $2::text],
+             updated_at = now()
+         WHERE id = $1::text::uuid"
+    );
+    let changed = db.execute(&sql, &[&id, &tool, &Json(entry)]).await?;
+    Ok(if changed > 0 { SavedEntry::Saved } else { SavedEntry::NotFound })
+}
+
+/// Records one failed preparation against the tool's present definition. `false` means nothing
+/// was written: the tool is gone, or the failure history has no room.
+pub async fn save_preparation_failure(
+    db: &Client,
+    id: &str,
+    tool: &str,
+    failure: &crate::prepare::Failure,
+) -> Result<bool, Error> {
+    let Some(row) = get(db, id, true).await? else { return Ok(false) };
+    if !row.discovered_tools.iter().any(|t| t.name == tool) {
+        return Ok(false);
+    }
+    let map = crate::prepare::parse_map(&row.classifier_preparation);
+    let Some(failures) = crate::prepare::with_failure(&map, &row.discovered_tools, tool, failure) else {
+        return Ok(false);
+    };
+    let sql = format!(
+        "UPDATE app.integration_connections
+         SET classifier_preparation = jsonb_set(
+               CASE WHEN {WELL_FORMED_PREPARATION} THEN classifier_preparation
+                    ELSE '{{\"version\": 1, \"entries\": {{}}}}'::jsonb END,
+               ARRAY['failures'], $2::jsonb, true),
+             updated_at = now()
+         WHERE id = $1::text::uuid"
+    );
+    Ok(db.execute(&sql, &[&id, &Json(crate::prepare::failures_json(&failures))]).await? > 0)
 }

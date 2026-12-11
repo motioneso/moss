@@ -35,6 +35,7 @@ pub struct Configuration {
 pub struct Application {
     pub installer: Arc<Installer>,
     pub services: Arc<ServicePorts>,
+    pub jobs: Arc<JobPorts>,
 }
 impl Application {
     /// Database schema setup belongs to the host's migration bootstrap. Open performs crash
@@ -49,7 +50,7 @@ impl Application {
         let local = Arc::new(LocalPorts::new(data)?);
         let sql = Arc::new(DatabasePorts::new(database.clone(), local)?);
         let jobs = Arc::new(JobPorts::new(config.producer, database.clone(), sql)?);
-        let mut services = ServicePorts::new(data, config.cipher, config.intelligence, jobs)?;
+        let mut services = ServicePorts::new(data, config.cipher, config.intelligence, jobs.clone())?;
         if let Some(dir) = config.browser_dir {
             services = services.with_browser(dir);
         }
@@ -91,6 +92,7 @@ impl Application {
         Ok(Self {
             installer,
             services,
+            jobs,
         })
     }
     pub fn dispatch(
@@ -120,7 +122,14 @@ impl Installer {
             module.manifest.accounts.supports_user_disable,
             "This module must stay enabled"
         );
-        self.lifecycle.set_account_enabled(id, access, enabled)
+        self.lifecycle.set_account_enabled(id, access, enabled)?;
+        // An account that turns the module off loses its waiting jobs, so they cannot run on
+        // switching back on.
+        if !enabled {
+            self.lifecycle
+                .cancel_waiting_jobs(id, Some(access.actor_user_id()))?;
+        }
+        Ok(())
     }
     /// Call only from a signed-in server route, with the host's authenticated AccessContext.
     pub fn dispatch(

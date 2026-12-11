@@ -677,7 +677,7 @@ fn installed_finance_package_serves_routes_from_the_real_server() {
         std::sync::Arc::new(moss_module_host::runtime::DenyPorts),
     )
     .unwrap();
-    let activity = serde_json::to_string(&services.activity("finance", &access).unwrap()).unwrap();
+    let _activity = serde_json::to_string(&services.activity("finance", &access).unwrap()).unwrap();
     let stored: i64 = runtime.block_on(async {
         let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
         tokio::spawn(async move {

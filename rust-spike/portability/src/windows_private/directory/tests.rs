@@ -206,3 +206,77 @@ fn ancestor_delete_handles_are_refused_even_after_parent_value_drops() {
     drop(delete_handle(&ancestor).unwrap());
     drop(delete_handle(temp.path()).unwrap());
 }
+
+#[test]
+fn open_below_makes_only_the_last_directory_private_and_reads_foreign_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("runner");
+    std::fs::create_dir(&base).unwrap();
+    let names = [OsStr::new("accounts"), OsStr::new("a1"), OsStr::new(".codex")];
+    assert!(PrivateDirectory::open_below(&base, &names, false).is_err());
+    let home = PrivateDirectory::open_below(&base, &names, true).unwrap();
+    // A second create opens the existing private directory.
+    assert!(PrivateDirectory::open_below(&base, &names, true).is_ok());
+    assert_eq!(home.read_bounded(OsStr::new("auth.json"), 64).unwrap(), None);
+    // A program in the directory writes with an inherited ACL; it is still readable and
+    // replaceable.
+    std::fs::write(home.path().join("auth.json"), b"first").unwrap();
+    assert_eq!(
+        home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
+        b"first"
+    );
+    assert!(home.read_bounded(OsStr::new("auth.json"), 3).is_err());
+    home.replace_file_any(OsStr::new("auth.json"), b"second").unwrap();
+    assert_eq!(
+        home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
+        b"second"
+    );
+    // The pinned directories refuse new entries, so the second link goes in an unpinned folder.
+    let elsewhere = temp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::hard_link(home.path().join("auth.json"), elsewhere.join("alias")).unwrap();
+    assert!(home.read_bounded(OsStr::new("auth.json"), 64).is_err());
+}
+
+#[test]
+fn open_below_accepts_a_folder_a_program_made_and_refuses_a_junction() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("runner");
+    let home = base.join("home");
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    let names = [OsStr::new("home"), OsStr::new(".codex")];
+    assert!(PrivateDirectory::open_below(&base, &names, false).is_ok());
+    std::fs::remove_dir(home.join(".codex")).unwrap();
+    let elsewhere = temp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(home.join(".codex"))
+        .arg(&elsewhere)
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert!(PrivateDirectory::open_below(&base, &names, false).is_err());
+    assert!(PrivateDirectory::open_below(&base, &names, true).is_err());
+}
+
+#[test]
+fn open_below_resets_an_existing_folder_with_a_wider_acl() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("runner");
+    let folder = base.join("home");
+    std::fs::create_dir_all(&folder).unwrap();
+    // Everyone may read this folder, so it does not meet the private policy.
+    let grant = std::process::Command::new("icacls")
+        .arg(&folder)
+        .args(["/grant", "*S-1-1-0:(OI)(CI)(R)"])
+        .output()
+        .unwrap();
+    assert!(grant.status.success());
+    assert!(crate::windows_private::open_directory(&folder).is_err());
+    let names = [OsStr::new("home")];
+    let opened = PrivateDirectory::open_below(&base, &names, false).unwrap();
+    // The ACL is now the private one: only this user and SYSTEM, nothing inherited.
+    drop(opened);
+    assert!(crate::windows_private::open_directory(&folder).is_ok());
+}
