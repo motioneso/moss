@@ -2,6 +2,9 @@
 
 address       print this machine's link-local IPv4 (the private link between the two test machines).
 a-prepare     machine A, after guest_windows setup: owner account, then a backup.
+              With --lock-probe a watcher (guest_windows_lock_probe.py) runs from before owner setup and logs
+              which files give Windows lock error 33 and who holds them. Every backup attempt is recorded.
+a-lock-log    machine A: print the watcher's log and the recorded backup attempts.
 a-archive     machine A: print the newest backup's name and size, or one base64 chunk of it.
 a-secrets     machine A: print the recovery words and the owner account as one JSON line.
 a-sharing     machine A: start the sharing change detached and return at once. The system permission
@@ -11,9 +14,12 @@ b-store       machine B: store the words and account, from a base64 JSON argumen
 b-prepare     machine B: put the restore screen's browser script and the restore helper in place.
 b-restore     machine B: run the restore screen against the real restore flow and the copied backup.
 b-probe       machine B: reach machine A as a second machine would.
+a-mac         machine A: the hardware address of the adapter that holds the private-link address.
+b-link        machine B: actively resolve machine A's private-link address and compare its MAC.
 """
 import argparse
 import base64
+import ctypes
 import json
 import os
 import re
@@ -50,6 +56,64 @@ def retarget_import(source):
 
 BACKUP_ATTEMPTS, BACKUP_PAUSE = 6, 30
 
+CONTROL_REFUSED = 'control: wrong words refused on screen'
+FINAL_STEP = ('  await restore(config.archive, config.words);\n'
+              '  await page.getByRole("heading", { name: "Your Moss is ready", exact: true }).waitFor();\n')
+
+
+def wrong_words_control(source):
+    """The control run's copy of the restore script. Its final restore uses the swapped words, and the
+    run passes only when the screen refuses them with the wrong-key alert (the same check the script
+    makes for the first wrong-words step). It then stops, so no later step can hide a failure."""
+    assert FINAL_STEP in source, 'restore script final step changed'
+    refused = (
+        '  await restore(config.archive, config.controlWords);\n'
+        '  await page.locator(\'[role="alert"][data-code="app_backup_wrong_key"]\').waitFor();\n'
+        '  await empty("control wrong words");\n'
+        '  await page.getByRole("alert").screenshot({path: path.join(config.proof, "control-refusal.png")});\n'
+        f'  console.log("{CONTROL_REFUSED}");\n'
+        '  await browser.close();\n'
+        '  process.exit(0);\n')
+    return source.replace(FINAL_STEP, refused, 1)
+
+
+MAC = re.compile(r'\b[0-9A-Fa-f]{2}(?:[-:][0-9A-Fa-f]{2}){5}\b')
+
+
+def mac_for_address(ipconfig_all, ip):
+    """The hardware address in the `ipconfig /all` block (one adapter) that lists `ip`, lower case with
+    dashes, or None."""
+    for block in re.split(r'\r?\n(?=\S)', ipconfig_all):
+        if re.search(rf'(?<![\d.]){re.escape(ip)}(?![\d.])', block):
+            found = MAC.search(block)
+            if found:
+                return found.group(0).lower().replace(':', '-')
+    return None
+
+
+class _Neighbor(ctypes.Structure):
+    """MIB_IPNET_ROW2 from the Windows IP Helper API."""
+    _fields_ = [('family', ctypes.c_uint16), ('port', ctypes.c_uint16),
+                ('ipv4', ctypes.c_ubyte * 4), ('address_tail', ctypes.c_ubyte * 20),
+                ('index', ctypes.c_uint32), ('luid', ctypes.c_uint64),
+                ('mac', ctypes.c_ubyte * 32), ('length', ctypes.c_uint32),
+                ('state', ctypes.c_uint32), ('flags', ctypes.c_uint8), ('reachable', ctypes.c_uint32)]
+
+
+def resolve_neighbor(ip, api):
+    """Actively resolve the neighbour. ResolveIpNetEntry2 flushes the cached entry first."""
+    row = _Neighbor()
+    row.family = socket.AF_INET
+    row.ipv4[:] = socket.inet_aton(ip)
+    address = ctypes.c_uint32.from_buffer_copy(bytes(row.ipv4))
+    index = ctypes.c_uint32()
+    if api.GetBestInterface(address, ctypes.byref(index)):
+        return None
+    row.index = index.value
+    if api.ResolveIpNetEntry2(ctypes.byref(row), None) or row.length != 6:
+        return None
+    return bytes(row.mac[:row.length]).hex('-')
+
 
 def with_channel(source):
     """Lets the guest drive the Edge already on Windows through MOSS_BROWSER_CHANNEL."""
@@ -83,18 +147,44 @@ def address(args):
     return 0 if ip else 1
 
 
+LOCK_LOG, ATTEMPTS = HOME / 'lock-probe.log', HOME / 'backup-attempts.json'
+
+
+def start_lock_probe(seconds=900):
+    """The watcher, detached. It reads the instance folder as a backup would."""
+    LOCK_LOG.unlink(missing_ok=True)
+    flags = 0x00000008 | 0x00000200 | 0x08000000
+    probe = Path(__file__).resolve().with_name('guest_windows_lock_probe.py')
+    subprocess.Popen([sys.executable, '-I', str(probe), 'watch', '--folder', str(FOLDER), '--log', str(LOCK_LOG),
+                      '--seconds', str(seconds)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+
+
+def a_lock_log(args):
+    print(json.dumps({'watch': LOCK_LOG.read_text().splitlines() if LOCK_LOG.is_file() else [],
+                      'attempts': json.loads(ATTEMPTS.read_text()) if ATTEMPTS.is_file() else []}))
+    return 0
+
+
 def a_prepare(args):
+    if args.lock_probe:
+        start_lock_probe()
+    ATTEMPTS.unlink(missing_ok=True)
+    attempts = []
     acct, c = account(), client()
     status, _ = c.call('POST', '/api/auth/sign-up/email', acct)
     if status != 200:
         # the owner already exists from an earlier pass on this instance
         status, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     assert status == 200, f'owner sign-up or sign-in returned HTTP {status}'
-    # Right after owner setup the backup fails with Windows lock error 33 until the module host is
-    # up. The holder is not identified, so the backup is retried.
+    # Older installers copy live module locks and can fail with Windows error 33.
+    # Keep every attempt so a successful retry cannot hide the initial failure.
     for attempt in range(BACKUP_ATTEMPTS):
         rows = [core.Row('backup-create', 'backup', ''), core.Row('backup-verify', 'backup', '')]
+        started = time.strftime('%H:%M:%S')
         bid = core.run_backup(c, rows)
+        attempts.append({'at': started, 'rows': [r.as_json() for r in rows]})
+        ATTEMPTS.write_text(json.dumps(attempts))
         if bid and all(r.status == core.PASS for r in rows):
             break
         if attempt < BACKUP_ATTEMPTS - 1:
@@ -175,7 +265,9 @@ def b_store(args):
 def b_prepare(args):
     WORK.mkdir(parents=True, exist_ok=True)
     source = (Path(__file__).resolve().parent.parent.parent / 'backup/tools/restore-browser.mjs').read_text()
-    (WORK / 'restore-browser.mjs').write_text(with_channel(retarget_import(source)))
+    prepared = with_channel(retarget_import(source))
+    (WORK / 'restore-browser.mjs').write_text(prepared)
+    (WORK / 'restore-browser-control.mjs').write_text(wrong_words_control(prepared))
     assert gw.use_staged_node(), 'no staged node on this machine'
     assert (RUN / 'node_modules/playwright-core').is_dir(), 'playwright-core is not staged'
     assert (HOME / 'p/restore-dev.exe').is_file(), 'restore helper is not staged'
@@ -198,9 +290,7 @@ def b_restore(args):
     raw[-1] ^= 1
     damaged.write_bytes(raw)
     words = (HOME / STORED[0]).read_text().split()
-    if args.wrong_words:
-        words[0], words[-1] = words[-1], words[0]
-        assert words != (HOME / STORED[0]).read_text().split()
+    script = WORK / ('restore-browser-control.mjs' if args.wrong_words else 'restore-browser.mjs')
     acct = json.loads((HOME / STORED[1]).read_text())
     app_port, server_port = 5301, 5302
     trace = HOME / 'restore.trace'
@@ -220,10 +310,14 @@ def b_restore(args):
         config = {'origin': f'https://127.0.0.1:{app_port}', 'data': str(data), 'trace': str(trace),
                   'archive': str(archive), 'words': words,
                   'sourceName': f'Moss on {args.source_name}', 'name': acct['name'],
-                  'email': acct['email'], 'password': acct['password'], 'proof': str(proof)}
-        if not args.wrong_words:
-            config['damaged'] = str(damaged)
-        result = subprocess.run(['node', str(WORK / 'restore-browser.mjs')], input=json.dumps(config),
+                  'email': acct['email'], 'password': acct['password'], 'proof': str(proof),
+                  'damaged': str(damaged)}
+        if args.wrong_words:
+            swapped = words.copy()
+            other = next(i for i, word in enumerate(words) if word != words[0])
+            swapped[0], swapped[other] = swapped[other], swapped[0]
+            config['controlWords'] = swapped
+        result = subprocess.run(['node', str(script)], input=json.dumps(config),
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500,
                                 env=os.environ)
     finally:
@@ -235,7 +329,7 @@ def b_restore(args):
         gw.sh('taskkill', '/F', '/IM', 'moss-server.exe', '/IM', 'moss-runner.exe',
               '/IM', 'moss-tool-gateway.exe', '/IM', 'postgres.exe', check=False)
     Path(args.out).write_text(json.dumps({'returncode': result.returncode,
-                                           'stdout': result.stdout[-2000:],
+                                           'stdout': result.stdout[-4000:],
                                            'stderr': result.stderr[-1500:]}))
     print(result.stdout[-600:])
     return result.returncode
@@ -248,11 +342,25 @@ def b_probe(args):
     return 0
 
 
+def a_mac(args):
+    ip = link_local_address(gw.sh('ipconfig', check=False).stdout)
+    mac = mac_for_address(gw.sh('ipconfig', '/all', check=False).stdout, ip) if ip else None
+    print(mac or 'none')
+    return 0 if mac else 1
+
+
+def b_link(args):
+    found = resolve_neighbor(args.ip, ctypes.WinDLL('iphlpapi'))
+    print(json.dumps({'mac': found, 'alive': bool(found) and found == args.mac.lower()}))
+    return 0
+
+
 def parser():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('address', 'a-prepare', 'a-secrets', 'b-prepare'):
+    for name in ('address', 'a-secrets', 'b-prepare', 'a-lock-log'):
         sub.add_parser(name)
+    sub.add_parser('a-prepare').add_argument('--lock-probe', action='store_true')
     p = sub.add_parser('a-archive')
     p.add_argument('--offset', type=int)
     p.add_argument('--length', type=int, default=1_000_000)
@@ -265,6 +373,10 @@ def parser():
     p.add_argument('--out', required=True)
     p.add_argument('--source-name', required=True)
     p.add_argument('--wrong-words', action='store_true')
+    sub.add_parser('a-mac')
+    p = sub.add_parser('b-link')
+    p.add_argument('--ip', required=True)
+    p.add_argument('--mac', required=True)
     p = sub.add_parser('b-probe')
     p.add_argument('--origin', required=True)
     p.add_argument('--cert', required=True)
@@ -273,7 +385,8 @@ def parser():
 
 COMMANDS = {'address': address, 'a-prepare': a_prepare, 'a-archive': a_archive, 'a-secrets': a_secrets,
             'a-sharing': a_sharing, 'a-sharing-run': a_sharing_run, 'a-sharing-result': a_sharing_result,
-            'b-store': b_store, 'b-prepare': b_prepare, 'b-restore': b_restore, 'b-probe': b_probe}
+            'b-store': b_store, 'b-prepare': b_prepare, 'b-restore': b_restore, 'b-probe': b_probe,
+            'a-lock-log': a_lock_log, 'a-mac': a_mac, 'b-link': b_link}
 
 if __name__ == '__main__':
     a = parser().parse_args()

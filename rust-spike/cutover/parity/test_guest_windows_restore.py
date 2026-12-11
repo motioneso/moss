@@ -37,7 +37,7 @@ class Helpers(unittest.TestCase):
                 mock.patch.object(gwr, 'account', return_value={'email': 'e', 'password': 'p'}), \
                 mock.patch.object(gwr, 'client') as client, mock.patch.object(gwr.core, 'run_backup', fake_backup):
             client.return_value.call.return_value = (200, {})
-            self.assertEqual(gwr.a_prepare(mock.Mock()), None)
+            self.assertEqual(gwr.a_prepare(mock.Mock(lock_probe=False)), None)
             self.assertEqual((Path(d) / 'backup-id').read_text(), 'bid1')
 
     def test_backup_gives_up_after_the_attempts(self):
@@ -50,7 +50,7 @@ class Helpers(unittest.TestCase):
                 mock.patch.object(gwr, 'client') as client, mock.patch.object(gwr.core, 'run_backup', never):
             client.return_value.call.return_value = (200, {})
             with self.assertRaises(AssertionError):
-                gwr.a_prepare(mock.Mock())
+                gwr.a_prepare(mock.Mock(lock_probe=False))
 
     def test_link_local_address_is_found_in_ipconfig_text(self):
         text = ('Ethernet adapter Ethernet:\n   IPv4 Address. . . : 10.0.2.15\n'
@@ -98,6 +98,104 @@ class Store(unittest.TestCase):
             gwr.b_store(mock.Mock(data=blob))
             self.assertEqual((Path(d) / '.moss-parity-words-a').read_text(), 'one two')
             self.assertEqual(json.loads((Path(d) / '.moss-parity-account-a').read_text()), data['account'])
+
+
+IPCONFIG = """Ethernet adapter Ethernet:
+
+   Physical Address. . . . . . . . . : 52-54-00-AA-BB-01
+   Autoconfiguration IPv4 Address. . : 10.0.2.15(Preferred)
+
+Ethernet adapter Ethernet 2:
+
+   Physical Address. . . . . . . . . : 52-54-00-AA-BB-02
+   Link-local IPv6 Address . . . . . : fe80::1%7(Preferred)
+   Autoconfiguration IPv4 Address. . : 169.254.7.20(Preferred)
+"""
+class Control(unittest.TestCase):
+    def test_final_restore_is_replaced_by_the_wrong_key_refusal(self):
+        out = gwr.wrong_words_control(BROWSER)
+        self.assertNotIn('Your Moss is ready', out.split('control wrong words')[0].rsplit('restore(config.archive, config.controlWords)', 1)[1])
+        self.assertIn('app_backup_wrong_key', out.split('control wrong words')[0].rsplit('restore(config.archive, config.controlWords)', 1)[1])
+        self.assertIn(gwr.CONTROL_REFUSED, out)
+        self.assertIn('config.damaged', out)  # the damaged-archive step stays ahead of the control
+
+    def test_control_edit_fails_loudly_when_the_script_changes(self):
+        with self.assertRaises(AssertionError):
+            gwr.wrong_words_control(BROWSER.replace('Your Moss is ready', 'Done'))
+
+    def test_the_damaged_step_runs_in_both_runs(self):
+        for words in (False, True):
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(gwr, 'HOME', Path(d)), \
+                    mock.patch.object(gwr, 'WORK', Path(d) / 'w'), mock.patch.object(gwr, 'RUN', Path(d)), \
+                    mock.patch.object(gwr.gw, 'use_staged_node', return_value=True), \
+                    mock.patch.object(gwr.gw, 'program_dir', return_value=Path(d)), \
+                    mock.patch.object(gwr.gw, 'sh'), mock.patch.object(gwr.socket.socket, 'connect_ex', return_value=0), \
+                    mock.patch.object(gwr.subprocess, 'Popen') as popen, mock.patch.object(gwr.subprocess, 'run') as sub:
+                (Path(d) / 'restore-archive').mkdir()
+                (Path(d) / 'restore-archive/a.mossbak').write_bytes(b'abc')
+                (Path(d) / '.moss-parity-words-a').write_text('one two three')
+                (Path(d) / '.moss-parity-account-a').write_text(json.dumps({'name': 'n', 'email': 'e', 'password': 'p'}))
+                (Path(d) / 'w').mkdir()
+                (Path(d) / 'w/restore-browser.mjs').write_text('plain')
+                (Path(d) / 'w/restore-browser-control.mjs').write_text('control')
+                sub.return_value = mock.Mock(returncode=0, stdout='', stderr='')
+                popen.return_value.wait.return_value = 0
+                gwr.b_restore(mock.Mock(out=str(Path(d) / 'out.json'), source_name='PC', wrong_words=words))
+                config = json.loads(sub.call_args.kwargs['input'])
+                self.assertIn('damaged', config)
+                self.assertTrue(sub.call_args.args[0][1].endswith('restore-browser-control.mjs' if words else 'restore-browser.mjs'))
+                self.assertEqual(config['words'], ['one', 'two', 'three'])
+                self.assertEqual(config.get('controlWords'), ['two', 'one', 'three'] if words else None)
+
+
+class LockProbe(unittest.TestCase):
+    def test_probe_starts_only_when_asked_and_every_attempt_is_recorded(self):
+        def fake_backup(client, rows):
+            for r in rows:
+                r.set(gwr.core.FAIL, 'HTTP 422')
+            return None
+        for asked in (False, True):
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(gwr, 'HOME', Path(d)), \
+                    mock.patch.object(gwr, 'ATTEMPTS', Path(d) / 'a.json'), mock.patch.object(gwr, 'LOCK_LOG', Path(d) / 'l.log'), \
+                    mock.patch.object(gwr, 'BACKUP_PAUSE', 0), mock.patch.object(gwr, 'BACKUP_ATTEMPTS', 2), \
+                    mock.patch.object(gwr, 'account', return_value={'email': 'e', 'password': 'p'}), \
+                    mock.patch.object(gwr, 'client') as client, mock.patch.object(gwr, 'start_lock_probe') as start, \
+                    mock.patch.object(gwr.core, 'run_backup', fake_backup):
+                client.return_value.call.return_value = (200, {})
+                with self.assertRaises(AssertionError):
+                    gwr.a_prepare(mock.Mock(lock_probe=asked))
+                self.assertEqual(start.called, asked)
+                self.assertEqual(len(json.loads((Path(d) / 'a.json').read_text())), 2)
+
+
+class Link(unittest.TestCase):
+    def test_address_belongs_to_the_adapter_block_that_lists_it(self):
+        self.assertEqual(gwr.mac_for_address(IPCONFIG, '169.254.7.20'), '52-54-00-aa-bb-02')
+        self.assertIsNone(gwr.mac_for_address(IPCONFIG, '169.254.7.2'))  # not a prefix match
+
+    def test_stale_mac_cannot_pass_without_a_fresh_resolution(self):
+        api = mock.Mock()
+        def route(address, index):
+            index._obj.value = 2
+            return 0
+        def answer(row, _):
+            self.assertEqual(row._obj.index, 2)
+            row._obj.length = 6
+            row._obj.mac[:6] = bytes.fromhex('525400aabb02')
+            return 0
+        api.GetBestInterface.side_effect = route
+        api.ResolveIpNetEntry2.side_effect = answer
+        self.assertEqual(gwr.resolve_neighbor('169.254.7.20', api), '52-54-00-aa-bb-02')
+        api.ResolveIpNetEntry2.side_effect = None
+        api.ResolveIpNetEntry2.return_value = 67
+        self.assertIsNone(gwr.resolve_neighbor('169.254.7.20', api))
+
+    def test_link_requires_machine_a_to_answer(self):
+        for mac, alive in [('52-54-00-aa-bb-02', True), ('52-54-00-aa-bb-03', False), (None, False)]:
+            with mock.patch.object(gwr, 'resolve_neighbor', return_value=mac), \
+                    mock.patch.object(gwr.ctypes, 'WinDLL', create=True), mock.patch('builtins.print') as shown:
+                gwr.b_link(mock.Mock(ip='169.254.7.20', mac='52-54-00-AA-BB-02'))
+                self.assertEqual(json.loads(shown.call_args.args[0])['alive'], alive)
 
 
 class Sharing(unittest.TestCase):

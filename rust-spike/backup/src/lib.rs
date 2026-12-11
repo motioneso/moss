@@ -28,7 +28,7 @@ pub const ARCHIVE_SUFFIX: &str = ".mossbak";
 /// Top-level instance entries a backup never copies as files. The database travels as a
 /// dump, the key bundle travels in the archive header, the key-file choice names a path on
 /// this computer only, and the rest are this computer's runtime state.
-const NOT_COPIED: [&str; 18] = [
+const NOT_COPIED: [&str; 19] = [
     portability::update_fence::FILE,
     portability::update_fence::CONSUMERS,
     "service-stopped",
@@ -37,6 +37,8 @@ const NOT_COPIED: [&str; 18] = [
     "backup-settings.json",
     "backup-settings.tmp",
     "service.lock",
+    // The server holds this byte lock while bootstrapping the bundled modules.
+    "module-install.lock",
     "service.pid",
     "running.json",
     "stop-request",
@@ -103,9 +105,12 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             if prefix.is_empty() && NOT_COPIED.contains(&text) {
                 continue;
             }
-            // A model folder's download lock. The running server holds it, and Windows refuses
-            // to read a byte-locked file, so a backup taken mid-download would fail.
-            if text == ".lock" && prefix.starts_with("modules/models/") {
+            // The native module installer holds this host-wide lock while publishing packages.
+            if prefix == "modules/modules/" && text == "host.lock" {
+                continue;
+            }
+            // Model download locks are runtime state. Other module files may hold user data.
+            if prefix.starts_with("modules/models/") && text == ".lock" {
                 continue;
             }
             let name = format!("{prefix}{text}");
@@ -300,6 +305,30 @@ mod tests {
         let (files, _) = instance_files(root.path()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, [".lock", "modules/models/m/weights.bin"]);
+    }
+
+    #[test]
+    fn module_install_lock_is_omitted_along_with_host_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let module = root.path().join("modules/private-notes");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("notes.lock"), b"mine").unwrap();
+        std::fs::write(module.join("host.lock"), b"mine too").unwrap();
+        let host = root.path().join("modules/modules");
+        std::fs::create_dir_all(&host).unwrap();
+        let host_lock = std::fs::File::create(host.join("host.lock")).unwrap();
+        host_lock.lock().unwrap();
+        let install_lock = std::fs::File::create(root.path().join("module-install.lock")).unwrap();
+        install_lock.lock().unwrap();
+        let (files, _) = instance_files(root.path()).unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "modules/private-notes/host.lock",
+                "modules/private-notes/notes.lock"
+            ]
+        );
     }
 
     #[test]

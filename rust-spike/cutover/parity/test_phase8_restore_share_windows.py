@@ -14,6 +14,8 @@ import phase8_restore_share_windows as run  # noqa: E402
 
 WORDS = ['alpha', 'bravo']
 SECRET_PASSWORD = 'hunter2-test'
+DAMAGED = 'damaged archive target listing: []\n'
+REFUSED_OUT = DAMAGED + core.CONTROL_REFUSED + '\n'
 
 
 class FakeA:
@@ -31,6 +33,8 @@ class FakeA:
             return base64.b64encode(self.archive[o:o + n]).decode()
         if args == 'a-archive':
             return json.dumps({'name': 'x.mossbak', 'size': len(self.archive)})
+        if args == 'a-mac':
+            return 'aa-bb-cc-dd-ee-ff'
         if args == 'a-secrets':
             return json.dumps({'words': WORDS, 'account': {'email': 'e', 'password': SECRET_PASSWORD}})
         if args.startswith('a-sharing-result'):
@@ -48,18 +52,21 @@ class FakeA:
 
 
 class FakeB:
-    def __init__(self, probes, restore_rc=0):
-        self.probes, self.restore_rc, self.calls = list(probes), restore_rc, []
+    def __init__(self, probes, restore_rc=0, stdout=None, link=True):
+        self.probes, self.restore_rc, self.calls, self.link = list(probes), restore_rc, [], link
+        self.stdout = DAMAGED if stdout is None else stdout
 
     def run(self, script, args='', timeout=None, tail=40):
         self.calls.append(args)
         if args.startswith('b-probe'):
             state, detail = self.probes.pop(0)
             return json.dumps({'state': state, 'detail': detail})
+        if args.startswith('b-link'):
+            return json.dumps({'alive': self.link, 'mac': 'aa-bb-cc-dd-ee-ff' if self.link else None})
         return ''
 
     def ps(self, command, timeout=None):
-        return json.dumps({'returncode': self.restore_rc, 'stderr': 'boom' if self.restore_rc else ''})
+        return json.dumps({'returncode': self.restore_rc, 'stderr': 'boom' if self.restore_rc else '', 'stdout': self.stdout})
 
 
 def rows(out):
@@ -81,15 +88,49 @@ class Rows(unittest.TestCase):
         self.assertEqual(order, ['on', 'off'])  # the prompt is answered once per change
 
     def test_sharing_off_control_fails_the_sharing_row(self):
-        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.REFUSED, 'x')])
+        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.ANSWERED, ''), (core.REFUSED, 'x')])
         result, r = self.go(FakeA(), b, 'sharing-off')
         self.assertEqual(r['phone-sharing']['status'], core.FAIL)
 
-    def test_wrong_words_control_flag_reaches_the_restore_and_fails_it(self):
-        b = FakeB([(core.REFUSED, ''), (core.ANSWERED, ''), (core.REFUSED, '')], restore_rc=1)
+    def test_wrong_words_control_fails_because_the_screen_refused(self):
+        b = FakeB([(core.REFUSED, ''), (core.ANSWERED, ''), (core.REFUSED, '')], stdout=REFUSED_OUT)
         result, r = self.go(FakeA(), b, 'wrong-words', uac=lambda s: 0)
         self.assertEqual(r['restore-second-vm']['status'], core.FAIL)
+        self.assertIn('refused the wrong recovery words', r['restore-second-vm']['reason'])
         self.assertTrue(any('--wrong-words' in c for c in b.calls))
+
+    def test_wrong_words_control_that_times_out_is_incomplete_not_a_refusal(self):
+        b = FakeB([(core.REFUSED, ''), (core.ANSWERED, ''), (core.REFUSED, '')], restore_rc=1)
+        result, r = self.go(FakeA(), b, 'wrong-words', uac=lambda s: 0)
+        self.assertEqual(r['restore-second-vm']['status'], core.INCOMPLETE)
+
+    def test_control_without_the_damaged_step_is_incomplete(self):
+        b = FakeB([(core.REFUSED, ''), (core.ANSWERED, ''), (core.REFUSED, '')], stdout=core.CONTROL_REFUSED + '\n')
+        result, r = self.go(FakeA(), b, 'wrong-words', uac=lambda s: 0)
+        self.assertEqual(r['restore-second-vm']['status'], core.INCOMPLETE)
+        self.assertIn('damaged-archive step did not run', r['restore-second-vm']['reason'])
+
+    def test_positive_restore_without_the_damaged_step_fails(self):
+        b = FakeB([(core.REFUSED, ''), (core.ANSWERED, ''), (core.REFUSED, '')], stdout='ok\n')
+        result, r = self.go(FakeA(), b, uac=lambda s: 0)
+        self.assertEqual(r['restore-second-vm']['status'], core.FAIL)
+
+    def test_dead_link_makes_the_sharing_row_incomplete_not_failed(self):
+        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.REFUSED, 'x')], link=False)
+        result, r = self.go(FakeA(), b, 'sharing-off')
+        self.assertEqual(r['phone-sharing']['status'], core.INCOMPLETE)
+        self.assertIn('link', r['phone-sharing']['reason'])
+
+    def test_sharing_off_control_fails_only_with_the_link_alive(self):
+        b = FakeB([(core.REFUSED, 'x'), (core.REFUSED, 'x'), (core.ANSWERED, ''), (core.REFUSED, 'x')], link=True)
+        result, r = self.go(FakeA(), b, 'sharing-off')
+        self.assertEqual(r['phone-sharing']['status'], core.FAIL)
+        self.assertTrue(any(c.startswith('b-link --ip 169.254.1.1 --mac aa-bb-cc-dd-ee-ff') for c in b.calls))
+
+    def test_sharing_control_requires_the_same_sign_in_to_recover(self):
+        b = FakeB([(core.REFUSED, 'error')] * 4)
+        _, rows = self.go(FakeA(), b, 'sharing-off')
+        self.assertEqual(rows['phone-sharing']['status'], core.INCOMPLETE)
 
     def test_unanswered_prompt_fails_sharing_not_silently_passes(self):
         a = FakeA(prompt_answered=lambda: False)

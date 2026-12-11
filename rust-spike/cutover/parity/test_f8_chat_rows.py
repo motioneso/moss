@@ -128,5 +128,54 @@ class ShowMainSwitch(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
 
+class VoiceBreak(unittest.TestCase):
+    def test_break_adds_a_newer_drawer_chat_only_when_asked(self):
+        import job_rows_model as m
+        seen = []
+        ctx = {'sql': lambda q: seen.append(q) or []}
+        with mock.patch.dict('os.environ', {}, clear=False):
+            __import__('os').environ.pop('MOSS_PARITY_VOICE_BREAK', None)
+            self.assertFalse(m.break_voice_path(ctx, 'o'))
+        self.assertEqual(seen, [])
+        with mock.patch.dict('os.environ', {'MOSS_PARITY_VOICE_BREAK': '1'}):
+            self.assertTrue(m.break_voice_path(ctx, 'o'))
+        self.assertEqual(len(seen), 1)
+        self.assertIn("'drawer',false,", seen[0])
+        self.assertIn("max(last_active_at) + interval '1 second'", seen[0])
+
+    def test_control_requires_a_completed_job_and_its_request_specific_defer(self):
+        import job_rows_model as m
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for name in ('install_voice_agent', 'call', 'started', '_start_host_job', 'show_main'):
+                stack.enter_context(mock.patch.object(m, name))
+            for name, value in [('break_voice_path', True), ('setup', True), ('_owner_id', 'o')]:
+                stack.enter_context(mock.patch.object(m, name, return_value=value))
+            finished = stack.enter_context(mock.patch.object(m, '_finished'))
+            for state, deferred, expected in [('completed', '1', m.core.FAIL), ('completed', '0', m.core.INCOMPLETE),
+                                               ('failed', '1', m.core.INCOMPLETE)]:
+                finished.return_value = {'state': state}
+                calls = []
+                def sql(query):
+                    calls.append(query)
+                    return [deferred] if "j.payload->'params'" in query else []
+                self.assertEqual(m.job_voice_request(None, {'sql': sql})[0], expected)
+                if state == 'completed':
+                    self.assertIn("->>'resourceId'=v.id::text", calls[-1])
+                    self.assertIn("->>'waited'='1'", calls[-1])
+
+    def test_the_row_breaks_the_path_after_main_is_shown(self):
+        import job_rows_model as m
+        order = []
+        with mock.patch.object(m, 'show_main', lambda *a: order.append('show')), \
+                mock.patch.object(m, 'break_voice_path', lambda *a: order.append('break')), \
+                mock.patch.object(m, 'setup', return_value=True), mock.patch.object(m, 'install_voice_agent'), \
+                mock.patch.object(m, 'call'), mock.patch.object(m, 'started', return_value=set()), \
+                mock.patch.object(m, '_start_host_job'), mock.patch.object(m, '_finished', return_value=None), \
+                mock.patch.object(m, '_owner_id', return_value='o'):
+            m.job_voice_request(None, {'sql': lambda q: [], 'negative': None, 'fx': {}})
+        self.assertEqual(order, ['show', 'break'])
+
+
 if __name__ == '__main__':
     unittest.main()
