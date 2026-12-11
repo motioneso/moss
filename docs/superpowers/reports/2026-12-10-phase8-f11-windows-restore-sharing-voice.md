@@ -2,7 +2,7 @@
 
 ## Verdict
 
-Pass for restore and sharing, each with a control that fails when the effect is removed. The voice row passes on Windows, but its control did not fail, so the cause of the earlier failure is still unproven.
+Pass for restore and sharing. Each has a control that fails the right row while the other row still passes. The voice row passes on Windows, but its control did not fail, so the cause of the earlier failure is still unproven.
 
 ## Build and machines
 
@@ -11,22 +11,22 @@ Pass for restore and sharing, each with a control that fails when the effect is 
 | Build | The MSVC installer from the F7 report (Moss-7.0.0-setup.exe, sha256 5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3), not re-downloaded |
 | Machines | Two Windows 11 guests (4 GB each) on throwaway overlays of the F7 clean snapshot, joined by a private link-local network |
 | Account | Standard user. The permission prompt (UAC) asks for an admin password, answered from the host by typing the test password from a file |
-| Defender | One exclusion, for the agent folder only, on each overlay. Moss was never excluded and Defender flagged nothing in Moss |
+| Defender | One exclusion, for the agent folder only, on each overlay. Moss was never excluded and no Defender alert on Moss was seen. The detection history was not read and the exclusion could not be read back |
 
 ## Results
 
 | Row | Result | Evidence |
 | --- | --- | --- |
-| restore-second-vm | pass | Backup on machine A, archive copied to machine B, restored through the real restore screen, data checks pass, damaged archive and wrong words both refused |
-| phone-sharing | pass | Owner turns sharing on (UAC answered), machine B reaches and signs in over the private link, owner turns sharing off, machine B is refused |
-| restore control (wrong recovery words) | restore-second-vm fails, phone-sharing passes | restore screen times out waiting for the finished page |
+| restore-second-vm | pass | Backup on machine A, archive copied to machine B, restored through the real restore screen, data checks pass, damaged archive and wrong recovery words both refused on screen |
+| phone-sharing | pass | Owner turns sharing on (UAC answered), machine B opens the server over the private link and signs in with the owner account (a read of the signed-in session), the owner turns sharing off, and machine B is refused |
+| restore control (wrong recovery words) | restore-second-vm fails, phone-sharing passes | the restore screen times out waiting for the finished page. An earlier unrelated run ended with the same timeout, so the sharper evidence is the wrong-words step inside the positive pass, which the screen refuses |
 | sharing control (sharing never turned on) | phone-sharing fails, restore-second-vm passes | machine B cannot reach the server |
 | chat.voice-request | pass | Full 15-row model pass on machine A: 14 pass, 1 incomplete (commitments-extraction, a known stub) |
 | voice control (drawer reset removed) | did not fail | The row also passed with the reset removed |
 
 ## Findings
 
-- A fresh install holds files open for a while (probably the virus scan), so the first backups failed with Windows lock error 33. The driver now retries for up to three minutes. The first backup attempt on machine A failed four times over about 100 seconds and then worked.
+- Right after owner setup the first backups failed with Windows lock error 33 until the module host was up (four failures over about 100 seconds, then success). The holder of the lock is not identified. The driver now retries for up to three minutes, which hides it. A user who backs up straight after setup could hit the same error, so this is a product follow-up.
 - The restore screen on a guest without hardware acceleration needed more than 120 seconds for its final steps. The guest copy of the restore script now waits up to 600 seconds. The shipped script is unchanged.
 - The UAC dialog moves with its content, so the helper finds the Yes button from the dialog header. The guest screen also blanks after idle and has to be woken first.
 - The exec output went through a command line limited to about 128 KB, which silently dropped large archive chunks. Output is now read from a file.
@@ -41,9 +41,15 @@ Pass for restore and sharing, each with a control that fails when the effect is 
 
 ## Not done
 
-- Nothing in the app changed. The new code is test harness only.
 - Controls were run once each.
+- The lock error 33 follow-up is not filed or fixed.
+
+Nothing in the app changed. The new code is test harness only.
 
 ## Files
 
 Guest drivers and the host orchestrator are in the parity folder (`guest_windows_restore.py`, `phase8_restore_share_windows.py`) with host tests. The voice control is `--skip-show-main` on the Windows parity script.
+
+## Rerunning
+
+The guests run under libvirt (raw qemu is not permitted for the build user), with a UDP link on loopback between them, no TPM, 4 GB each and a flat copy of the F7 clean snapshot as the overlay base. The helper that answers the permission prompt from the host lives outside the repo, because it depends on screen positions and a local password file. It must wake the guest screen first, because the guest screen blanks after idle.

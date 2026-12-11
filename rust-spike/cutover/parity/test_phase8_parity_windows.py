@@ -193,6 +193,21 @@ class ModelJobs(unittest.TestCase):
         self.assertIn('--negative model-remove-effect', rows_cmd)
         self.assertTrue(any('fixtures 2>&1' in c for c in calls))
 
+    def test_skip_show_main_sets_the_switch_and_names_its_own_file(self):
+        import tempfile
+        calls = []
+
+        def fake(path, cmd, timeout=1800):
+            calls.append(cmd)
+            if 'ReadAllText' in cmd:
+                return json.dumps({'rows': []})
+            return 'ok'
+        with mock.patch.object(windows, 'guest', fake), tempfile.TemporaryDirectory() as d:
+            windows.model_jobs('x', Path(d), 'http://s', 'seal.exe', '10.0.2.2', skip_show_main=True)
+            self.assertTrue((Path(d) / 'model-jobs-no-show-main.json').is_file())
+        rows_cmd = next(c for c in calls if ' rows ' in c)
+        self.assertTrue(rows_cmd.startswith("$env:MOSS_PARITY_SKIP_SHOW_MAIN='1'; "))
+
 
 if __name__ == '__main__':
     unittest.main()

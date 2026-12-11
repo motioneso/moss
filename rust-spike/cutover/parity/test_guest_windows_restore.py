@@ -3,6 +3,7 @@ import base64
 import json
 import sys
 import tempfile
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,44 @@ BROWSER = (Path(__file__).resolve().parents[2] / 'backup/tools/restore-browser.m
 
 
 class Helpers(unittest.TestCase):
+    def test_browser_script_gets_the_long_wait(self):
+        fixed = gwr.with_channel(gwr.retarget_import(BROWSER))
+        self.assertIn('page.setDefaultTimeout(600_000)', fixed)
+        self.assertNotIn('120_000', fixed)
+
+    def test_long_wait_edit_fails_loudly_when_the_line_changes(self):
+        changed = BROWSER.replace('page.setDefaultTimeout(120_000)', 'page.setDefaultTimeout(5)')
+        with self.assertRaises(AssertionError):
+            gwr.with_channel(gwr.retarget_import(changed))
+
+    def test_backup_is_retried_until_it_passes(self):
+        results = iter([False, False, True])
+
+        def fake_backup(client, rows):
+            ok = next(results)
+            for r in rows:
+                r.set(gwr.core.PASS if ok else gwr.core.FAIL, '')
+            return 'bid1' if ok else None
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(gwr, 'HOME', Path(d)), mock.patch.object(gwr, 'BACKUP_PAUSE', 0), \
+                mock.patch.object(gwr, 'account', return_value={'email': 'e', 'password': 'p'}), \
+                mock.patch.object(gwr, 'client') as client, mock.patch.object(gwr.core, 'run_backup', fake_backup):
+            client.return_value.call.return_value = (200, {})
+            self.assertEqual(gwr.a_prepare(mock.Mock()), None)
+            self.assertEqual((Path(d) / 'backup-id').read_text(), 'bid1')
+
+    def test_backup_gives_up_after_the_attempts(self):
+        def never(client, rows):
+            rows[0].set(gwr.core.FAIL, 'x')
+            return None
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(gwr, 'HOME', Path(d)), mock.patch.object(gwr, 'BACKUP_PAUSE', 0), \
+                mock.patch.object(gwr, 'account', return_value={'email': 'e', 'password': 'p'}), \
+                mock.patch.object(gwr, 'client') as client, mock.patch.object(gwr.core, 'run_backup', never):
+            client.return_value.call.return_value = (200, {})
+            with self.assertRaises(AssertionError):
+                gwr.a_prepare(mock.Mock())
+
     def test_link_local_address_is_found_in_ipconfig_text(self):
         text = ('Ethernet adapter Ethernet:\n   IPv4 Address. . . : 10.0.2.15\n'
                 'Ethernet adapter Ethernet 2:\n   Autoconfiguration IPv4 Address. . : 169.254.12.7(Preferred)\n')

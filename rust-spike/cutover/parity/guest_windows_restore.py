@@ -48,6 +48,9 @@ def retarget_import(source):
     return source.replace('from "@playwright/test"', 'from "playwright-core"')
 
 
+BACKUP_ATTEMPTS, BACKUP_PAUSE = 6, 30
+
+
 def with_channel(source):
     """Lets the guest drive the Edge already on Windows through MOSS_BROWSER_CHANNEL."""
     old = 'chromium.launch({ args:'
@@ -87,13 +90,14 @@ def a_prepare(args):
         # the owner already exists from an earlier pass on this instance
         status, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     assert status == 200, f'owner sign-up or sign-in returned HTTP {status}'
-    # A fresh install can hold files open (virus scan) for a while; the backup is retried.
-    for attempt in range(6):
+    # Right after owner setup the backup fails with Windows lock error 33 until the module host is
+    # up. The holder is not identified, so the backup is retried.
+    for attempt in range(BACKUP_ATTEMPTS):
         rows = [core.Row('backup-create', 'backup', ''), core.Row('backup-verify', 'backup', '')]
         bid = core.run_backup(c, rows)
         if bid and all(r.status == core.PASS for r in rows):
             break
-        time.sleep(30)
+        time.sleep(BACKUP_PAUSE)
     assert bid and all(r.status == core.PASS for r in rows), [r.as_json() for r in rows]
     (HOME / 'backup-id').write_text(bid)
     print('backup', bid)
