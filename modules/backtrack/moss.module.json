@@ -165,5 +165,8 @@
       "description": "A linked Mac sends about once a minute. Text Moss cannot take yet waits on the Mac, encrypted, up to a day. Uploads hide secrets a second time on the server.",
       "errors": []
     }
-  ]
+  ],
+  "jobRetentions": {
+    "backtrack.index": 600
+  }
 }

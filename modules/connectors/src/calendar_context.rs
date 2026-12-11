@@ -258,10 +258,7 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
     items.sort_by(|a, b| a["startsAt"].as_str().cmp(&b["startsAt"].as_str()));
     let truncated = more || items.len() > limit;
     items.truncate(limit);
-    let zone = setup["timezone"]
-        .as_str()
-        .and_then(|name| name.parse::<chrono_tz::Tz>().ok())
-        .unwrap_or(chrono_tz::America::Los_Angeles);
+    let zone = setup_zone(&setup);
     let marks = flags(&items, zone);
     for (item, mark) in items.iter_mut().zip(marks) {
         item["flags"] = json!(mark);
@@ -306,4 +303,20 @@ fn outlook<H: Host>(
         gaps.push(gap(account, "service_unavailable"));
     }
     Ok(())
+}
+
+/// The saved calendar zone, read ignoring case, else the product default.
+fn setup_zone(setup: &Value) -> chrono_tz::Tz {
+    setup["timezone"].as_str().and_then(moss_zone::parse).unwrap_or(chrono_tz::America::Los_Angeles)
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_saved_zone_reads_as_the_proper_one() {
+        assert_eq!(setup_zone(&json!({"timezone": "europe/paris"})), chrono_tz::Europe::Paris);
+        assert_eq!(setup_zone(&json!({"timezone": "Not/AZone"})), chrono_tz::America::Los_Angeles);
+    }
 }
