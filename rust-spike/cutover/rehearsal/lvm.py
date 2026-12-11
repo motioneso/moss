@@ -1,8 +1,8 @@
 """The rehearsal VMs under the system libvirt, with the same no-way-out network part 7 proved.
 
-The box's user cannot open /dev/kvm directly, so each VM is a transient libvirt domain. Its only
-network is qemu's user network with `restrict=on`, passed through as qemu arguments: the guest
-reaches nothing but the forwards named here, all bound to 127.0.0.1 on the host.
+The box's user cannot open /dev/kvm directly, so each VM is a transient libvirt domain. By default
+the guest uses qemu's restricted user network. A two-guest rehearsal can add a loopback
+socket NIC for the peer. Test outbound isolation inside each guest after attaching the link.
 
 Failed guest commands raise with the step and exit code only. Guest stderr can carry row content,
 so it goes to a private log that is never printed.
@@ -71,7 +71,7 @@ class LibvirtVm(Vm):
                 "\n    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>")
 
     def link_args(self):
-        """Second NIC on a private UDP socket link shared by exactly two guests.
+        """Second NIC on a UDP socket directed at the peer guest’s loopback endpoint.
 
         `link` is (own_port, peer_port, mac). Both ports bind 127.0.0.1 on the host. The guest
         still has the restricted user NIC above, so the link is the only extra path.

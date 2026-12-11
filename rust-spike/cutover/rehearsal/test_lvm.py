@@ -4,21 +4,28 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lvm  # noqa: E402
 
 
 def domain(**kwargs):
-    folder = Path(tempfile.mkdtemp())
-    (folder / "ssh-port").write_text("5300")
-    vm = lvm.LibvirtVm(folder, "a.qcow2", "t", folder / "key", folder / "err", **kwargs)
-    return lvm.DOMAIN.format(name="t", mem=8, cpus=4, disk=vm.disk, netdev=vm.netdev(),
-                             mac=vm.mac, link=vm.link_args(), video=vm.video_xml())
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "ssh-port").write_text("5300")
+        vm = lvm.LibvirtVm(folder, "a.qcow2", "t", folder / "key", folder / "err", **kwargs)
+        with patch.object(lvm.subprocess, "run") as run, patch.object(vm, "wait_ssh"):
+            vm.start()
+        xml_path = folder / "t.xml"
+        run.assert_called_once_with([*lvm.VIRSH, "create", str(xml_path)], check=True, capture_output=True)
+        return xml_path.read_text()
 
 
 def netdevs(xml):
-    return re.findall(r"<qemu:arg value='((?:user|socket),[^']*)'/>", xml)
+    args = ElementTree.fromstring(xml).iter("{http://libvirt.org/schemas/domain/qemu/1.0}arg")
+    return [arg.attrib["value"] for arg in args if arg.attrib["value"].startswith(("user,", "socket,"))]
 
 
 class DomainTests(unittest.TestCase):
@@ -41,7 +48,7 @@ class DomainTests(unittest.TestCase):
         a = domain(link=(5701, 5702, "52:54:00:aa:00:01"), mac="52:54:00:aa:01:01")
         b = domain(link=(5702, 5701, "52:54:00:aa:00:02"), mac="52:54:00:aa:01:02")
         self.assertIn("udp=127.0.0.1:5701,localaddr=127.0.0.1:5702", b)
-        self.assertNotEqual(re.findall(r"mac=([0-9a-f:]+)", a), re.findall(r"mac=([0-9a-f:]+)", b))
+        self.assertEqual(len(set(re.findall(r"mac=([0-9a-f:]+)", a + b))), 4)
 
     def test_display_adds_a_loopback_only_viewer(self):
         xml = domain(display=True)

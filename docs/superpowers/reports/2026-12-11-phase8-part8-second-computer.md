@@ -2,7 +2,9 @@
 
 **Kill gate 3 remains open.** The two-guest run awaits VM slots.
 
-Ten host rehearsal tests passed, including four domain configuration tests. Those four check the default restricted NIC, the optional loopback socket link, distinct guest MAC addresses with mirrored endpoints, and the loopback display listener. The shared build produced a readable Debian desktop package before its separate RPM step failed.
+Ten host rehearsal tests passed, including four domain configuration tests. Those four check the default restricted NIC, the optional loopback socket link, distinct guest MAC addresses with mirrored endpoints, and the loopback display listener. The shared build produced a readable Debian desktop package. The synthetic export and import helpers built successfully.
+
+On an isolated host display, the packaged app opened **Another computer**, accepted a closed loopback address, and showed “Moss isn't answering at this address.” The host run checked the exact message in the app's accessibility tree and captured the screen. The client guest must repeat this control alongside a successful connection.
 
 | Required observation | Result |
 | --- | --- |

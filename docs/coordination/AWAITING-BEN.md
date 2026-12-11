@@ -128,7 +128,3 @@ configuration was removed and EMPTY confirmed. This is partial acceptance. -->
 The latest proof passed physical Verify and Start/hold enrollment, then expired
 waiting for fresh samples. Ben is recording during his meeting; no additional
 user step is requested during it. Delivery of those samples is unverified. -->
-
-### JS-569 rehearsal VM slots
-
-The coordinator's terminal reports an authentication block when receiving the request for two guest slots. The task branch contains all commits in the local origin/main reference (zero behind). Please restore coordinator access so it can schedule both guests, or allocate both slots directly. Restoring the coordinator keeps scheduling with the other rehearsal tasks.
