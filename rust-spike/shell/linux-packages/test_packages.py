@@ -582,6 +582,55 @@ class FirewallInstaller(unittest.TestCase):
                 self.assertFalse(any('firewall-rule' in map(str, c.args[0]) for c in calls.call_args_list))
                 self.assertEqual(record.read_bytes(), before)
 
+    def test_port_change_with_stopped_firewalld_does_not_ask_the_daemon(self):
+        receipt = self.provision()
+        self.calls.clear()
+        changed = self.firewall.write_receipt(self.folder, 5300, self.services, self.stopped_daemon,
+                                              uid=self.uid, offline=True)
+        self.assertEqual(changed['port'], 5300)
+        self.assertEqual(changed['token'], receipt['token'])
+        self.assertFalse(any(call[0] == 'firewall-cmd' for call in self.calls))
+
+    def test_removal_with_a_shared_rule_and_stopped_firewalld_edits_saved_config(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        receipt = self.provision()
+        record = self.registry_record(registry, 'a.json', removed=False, firewalld=receipt)
+        owner = SimpleNamespace(pw_uid=self.uid, pw_gid=os.getgid(), pw_dir=str(self.root / 'owner'))
+        rule = {'name': receipt['service'] + '-' + receipt['token'], 'token': receipt['token'],
+                'port': 5199, 'manager': 'firewalld', 'zone': 'public', 'service': receipt['service']}
+        self.calls.clear()
+
+        def run(args, **_):
+            self.calls.append(args)
+            if args[-1] == '--rule':
+                return json.dumps(rule)
+            if args[0] == 'firewall-cmd' and '--state' in args:
+                raise RuntimeError('Installer command failed: firewall-cmd (252)')
+            if args[0] == 'firewall-offline-cmd':
+                return self.fake_command(args)
+            if args[0] == 'firewall-cmd':
+                raise AssertionError(f'a stopped daemon must not be asked: {args}')
+            return ''
+        def command(args, **kwargs):
+            if 'firewall-rule' in map(str, args):
+                raise AssertionError('the server cannot remove a rule from a stopped daemon')
+            return run(args, **kwargs)
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=owner), \
+                mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[]), \
+                mock.patch.object(self.firewall.shutil, 'which', return_value='/usr/bin/firewall-cmd'), \
+                mock.patch.object(self.firewall, 'seed_server', return_value=Path('/seed/moss-server')), \
+                mock.patch.object(self.firewall, 'SERVICES', self.services), \
+                mock.patch.object(self.firewall, 'remove_definition',
+                                  functools.partial(self.firewall.remove_definition, services=self.services, run=run)), \
+                mock.patch.object(self.firewall, 'command', side_effect=command):
+            self.firewall.remove_all()
+        self.assertFalse((self.services / (receipt['service'] + '.xml')).exists())
+        self.assertIn(['firewall-offline-cmd', '--zone=public',
+                       '--remove-service-from-zone=' + receipt['service']], self.calls)
+        self.assertTrue(json.loads(record.read_text())['removed'])
+
     def test_receipt_that_is_not_a_regular_file_is_refused_without_blocking(self):
         os.mkfifo(self.folder / 'firewalld-service.json')
         with self.assertRaisesRegex(ValueError, 'redirected installer receipt'):

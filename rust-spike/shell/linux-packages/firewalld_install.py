@@ -119,7 +119,7 @@ def write_receipt(folder, port, services=SERVICES, run=command, identity=None, u
     if existing:
         receipt = validate_receipt(existing, identity, uid)
         if receipt['port'] != port:
-            remove_definition(receipt, services, run)
+            remove_definition(receipt, services, run, offline=offline)
             receipt['port'] = port
     else:
         receipt = {'service': service_name(identity, uid), 'token': uuid.uuid4().hex,
@@ -257,6 +257,7 @@ def remove_all():
         # Reuse the server's exact OS-rule ownership checks, from the root-owned
         # package seed. Do not run an executable from a user's version directory as root.
         public = command(args + ['--rule'], user=uid, group=gid).strip()
+        stopped = shutil.which('firewall-cmd') is not None and not firewalld_running(command)
         if public:
             rule = json.loads(public)
             # The owner's record is user-writable and public tokens are readable by anyone.
@@ -271,10 +272,12 @@ def remove_all():
             for key in ('name', 'port', 'token', 'manager', 'zone', 'service', 'entry_added'):
                 if rule.get(key) is not None:
                     remove += ['--' + key.replace('_', '-'), str(rule[key]).lower() if isinstance(rule[key], bool) else str(rule[key])]
-            command(remove)
+            # The server's own removal reads the live daemon. With the daemon stopped, the
+            # zone assignment is removed below from the saved configuration instead.
+            if not (stopped and rule.get('manager') == 'firewalld'):
+                command(remove)
         if record.get('firewalld'):
-            remove_definition(validate_receipt(record['firewalld'], folder, uid),
-                              offline=shutil.which('firewall-cmd') is not None and not firewalld_running())
+            remove_definition(validate_receipt(record['firewalld'], folder, uid), offline=stopped)
         # Only the owner's process unlinks files inside the instance/config directory.
         command(args + ['--finish'], user=uid, group=gid)
         record['removed'] = True

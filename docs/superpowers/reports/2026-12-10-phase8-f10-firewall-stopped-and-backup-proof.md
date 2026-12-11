@@ -23,8 +23,10 @@ Offline removal needs `--remove-service-from-zone`. A bare `--remove-service` is
 | Stopped install saves receipt and definition | fails | passes |
 | Stopped restore saves definition, asks the daemon nothing else | fails | passes |
 | Stopped removal edits saved config and deletes the definition | error | passes |
+| Port change while stopped never asks the daemon | error | passes |
+| Package removal of a shared instance while stopped skips the server's live-daemon removal and edits saved config | failure | passes |
 
-33 installer tests pass.
+35 installer tests pass.
 
 ## Backup
 
@@ -40,7 +42,8 @@ Whole run: 42 pass, 0 fail, 76 incomplete. The incomplete rows need a second mac
 ## Not proven
 
 - Sharing was switched on with the same `firewall-cmd` commands the server runs, not through the server itself, and not through the installed package. No Fedora package was built.
-- The removal run used the removal function directly on the VM, not a full package uninstall.
+- The removal run used the removal function directly on the VM, not a full package uninstall. The shared-instance removal path is covered by a host test with mocked commands only.
+- If `firewall-offline-cmd` is missing, a stopped-daemon install or removal fails with a plain file-not-found error. It ships with firewalld, so this was not handled.
 - The backup fix was never seen turning a failure into a pass. The F6 failure did not reproduce, so this shows the fixed package passes.
 - The vanished-file path itself was not exercised in the VM. Its unit test covers it.
 - The Postgres bundle and updater in the package came from an older package, not a fresh build. The app, server and launcher were built from the fix.
