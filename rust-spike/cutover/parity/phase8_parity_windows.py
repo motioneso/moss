@@ -147,7 +147,7 @@ def run_rows(exec_path, out, model_url, negative=None, job_negative=None, build_
 MODEL_ROWS = sorted([*job_rows_model.ROWS, *job_rows_model_features.ROWS])
 
 
-def model_jobs(exec_path, out, serve, seal, host_address, negative=None, owner=False):
+def model_jobs(exec_path, out, serve, seal, host_address, negative=None, owner=False, skip_show_main=False):
     """The fifteen F3 model rows on the guest. The host model fixture is relayed to a fixed guest loopback
     port, the server gets an AI key, then the rows run in one pass (or as a removal control)."""
     model = proof_fixtures.Model()
@@ -161,8 +161,10 @@ def model_jobs(exec_path, out, serve, seal, host_address, negative=None, owner=F
             print(guest(exec_path, f'{jobs} owner 2>&1 | select -Last 20'))
         print(guest(exec_path, f'{jobs} fixtures 2>&1 | select -Last 20'))
         flag = f' --negative {negative}' if negative else ''
-        name = 'model-jobs-control' if negative else 'model-jobs'
-        log = guest(exec_path, f'{jobs} rows --fixtures --only "{",".join(MODEL_ROWS)}" --out {GUEST_RUN}\\{name}.json{flag} 2>&1 | select -Last 60')
+        name = 'model-jobs-control' if negative else 'model-jobs-no-show-main' if skip_show_main else 'model-jobs'
+        # the control leaves the chat drawer on whatever an earlier row opened, which is the voice-row cause
+        env = "$env:MOSS_PARITY_SKIP_SHOW_MAIN='1'; " if skip_show_main else ''
+        log = guest(exec_path, f'{env}{jobs} rows --fixtures --only "{",".join(MODEL_ROWS)}" --out {GUEST_RUN}\\{name}.json{flag} 2>&1 | select -Last 60')
         (out / f'{name}-run.txt').write_text(log)
         raw = guest(exec_path, f'[IO.File]::ReadAllText("{GUEST_RUN}\\{name}.json")')
         (out / f'{name}.json').write_text(raw)
@@ -197,6 +199,7 @@ def main(argv=None):
     ap.add_argument('--skip-setup', action='store_true')
     ap.add_argument('--model-jobs', action='store_true', help='run only the fifteen F3 model rows (needs --seal)')
     ap.add_argument('--model-owner', action='store_true', help='sign up the owner first (when no earlier run did)')
+    ap.add_argument('--skip-show-main', action='store_true', help='model pass without the drawer reset (voice-row control)')
     ap.add_argument('--seal', default='seal-ai-credential.exe', help='seal helper in the served folder')
     o = ap.parse_args(argv)
     if o.skip_setup and o.overlay:
@@ -210,7 +213,7 @@ def main(argv=None):
     if not o.skip_setup:
         print(guest(o.exec, guest_step('setup', overlay=bool(o.overlay))))
     if o.model_jobs:
-        counts = model_jobs(o.exec, o.out, o.serve, o.seal, o.host_address, o.negative, o.model_owner)
+        counts = model_jobs(o.exec, o.out, o.serve, o.seal, o.host_address, o.negative, o.model_owner, o.skip_show_main)
         return 0 if counts.get(core.PASS) == len(MODEL_ROWS) or o.negative else 1
     model = proof_fixtures.Model()
     try:
