@@ -11,13 +11,15 @@ The two Windows 11 guests used disposable 4 GB overlays and the same MSVC instal
 | Sharing left off | Machine B was refused twice. Fresh link-layer resolution identified machine A. Enabling sharing then allowed the same signed-in read, and disabling it closed access again. Only the sharing row failed. Restore passed. |
 | Voice in Main, then another chat | The real host job and runner saved the reserved reply in Main. With another drawer chat selected, the job completed, the request remained queued without a reply, and a new offer for that request carried one 15-second wait unit. The control failed the voice row for that specific outcome. |
 
+The initial positive run read the cached ARP entry. The later sharing-off control actively resolved the neighbour and repeated the signed-in probe after enabling sharing. The install package was the same across runs.
+
 ## Scope
 
-The voice fixture starts with a stored transcript and a local model response. Its observable result is a saved reply in Main. Microphone capture and speech recognition are outside this row. The sharing client was a second Windows computer. A physical phone and mixed installer versions were outside these runs.
+The voice fixture starts with a stored transcript and a local model response. Its observable result is a saved reply in Main. The control checks for a deferred offer and an absent reply directly. The normal reply assertion ran only in the positive case. Microphone capture and speech recognition are outside this row. The sharing client was a second Windows computer. A physical phone and mixed installer versions were outside these runs.
 
 ## Windows backup failure after owner setup
 
-On the original installer, the backup endpoint returned HTTP 422, and the server logged `backup failed at capture: app_backup_failed os_error=33`. On a fresh instance the first two attempts failed. The third created and verified the archive. During those attempts the probe called Windows ReadFile and asked Restart Manager which process held each unreadable file. Tasklist matched both process IDs to the server executable.
+On the original installer, the backup endpoint returned HTTP 422, and the server logged `backup failed at capture: app_backup_failed os_error=33`. On a fresh instance the first two attempts failed. The third created and verified the archive. The saved server log contains three error-33 lines. The driver recorded two failed requests, and the log has no request identifiers to account for the additional line. During those attempts the probe called Windows ReadFile and asked Restart Manager which process held each unreadable file. Tasklist matched the PID for both files to the same server executable.
 
 | Guest clock | ReadFile | File relative to the instance | Restart Manager and tasklist |
 | --- | --- | --- | --- |
@@ -29,3 +31,5 @@ Both belong to Moss. The bundled-module bootstrap locks the first file in `modul
 ## Checks and limitations
 
 The five focused Python suites passed 70 tests, the app-map suite passed 23, and ESLint passed for the backup declaration. The Rust backup crate passed 58 tests with two ignored. With both exclusions removed in an isolated build, the regression failed: both runtime paths appeared alongside the two expected user files. With the exclusions present, only the user files appeared and the same test passed. A freshly packaged Windows installer containing the fix was outside this run. The Windows setup failures above were observed on the original installer.
+
+Two other locks merit separate Windows tests. An install with an operation ID holds `module-operations/<id>.lock`. A linked Notes folder uses `.moss-notes.lock` on Windows. A backup that enumerates either file while it is byte-locked could still fail. Neither path appeared in the recorded setup failures.
