@@ -29,8 +29,6 @@ class NotesRow(unittest.TestCase):
         self.assertLess(src.index('_clear_embedding_endpoint'), src.index("'PUT', '/api/m/notes/notes-source'"))
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class MailRows(unittest.TestCase):
@@ -67,3 +65,15 @@ class MailRows(unittest.TestCase):
         self.assertIn('0 messages counted', text)
         self.assertIn('S was read back', text)
         self.assertIn('is not among its 1 accounts', text)
+
+
+class ProactiveRow(unittest.TestCase):
+    def test_each_scenario_clears_tasks_planted_by_earlier_runs(self):
+        import job_rows_proactive as pr
+        seen = []
+        pr._clear(lambda stmt: seen.append(stmt))
+        self.assertTrue(any("DELETE FROM app.tasks WHERE title LIKE 'File the scanproof%'" in s for s in seen))
+
+
+if __name__ == '__main__':
+    unittest.main()
