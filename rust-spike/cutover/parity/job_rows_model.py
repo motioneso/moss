@@ -171,6 +171,20 @@ def install_voice_agent(ctx):
                f"WHERE owner_user_id={_q(_owner_id(ctx))} AND display_name='Proof model'")
 
 
+def show_main(ctx, owner, thread):
+    """The drawer shows the owner's most recently active drawer chat, and a voice request is only answered in Main
+    when that is what the drawer shows. Earlier rows leave newer chats behind, so make Main the newest."""
+    ctx['sql'](f"UPDATE app.chat_threads SET last_active_at = clock_timestamp() WHERE id={_q(thread)} RETURNING 1")
+
+
+def voice_state(ctx, owner, request, thread):
+    """What the request and the drawer look like, for a failure message that names the cause."""
+    shown = ctx['sql'](f"SELECT id FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer' AND NOT incognito "
+                       "ORDER BY last_active_at DESC, id LIMIT 1")
+    state = ctx['sql'](f"SELECT state FROM app.chat_voice_requests WHERE id={_q(request)}")
+    return f'request state {state}; the drawer shows {shown}, the request was planted in {[thread]}'
+
+
 def job_voice_request(client, ctx):
     if not setup(client, ctx):
         return core.INCOMPLETE, 'needs the local model fixture'
@@ -186,6 +200,7 @@ def job_voice_request(client, ctx):
     if not threads:
         ctx['sql']('INSERT INTO app.chat_threads(id,owner_user_id,title,incognito,surface,is_main,last_active_at) '
                    f"VALUES({_q(thread)},{_q(owner)},'Main',false,'drawer',true,now())")
+    show_main(ctx, owner, thread)
     user, assistant, turn = uid(), uid(), uid()
     ctx['sql']('INSERT INTO app.chat_voice_requests(id,owner_user_id,thread_id,source_device_id,recording_id,fingerprint,'
                'transcript_revision,transcript,captured_at,automatic,auto_send,turn_id,user_message_id,assistant_message_id,state) '
@@ -202,7 +217,10 @@ def job_voice_request(client, ctx):
         if ctx['sql'](f"SELECT state FROM app.chat_voice_requests WHERE id={_q(request)}") == ['interrupted']:
             break
         time.sleep(2)
-    return effect(ctx, run, query, ['1'], f"UPDATE app.chat_messages SET body='F3 removed reply' WHERE id={_q(assistant)}", 'voice reply and replied state')
+    verdict = effect(ctx, run, query, ['1'], f"UPDATE app.chat_messages SET body='F3 removed reply' WHERE id={_q(assistant)}", 'voice reply and replied state')
+    if verdict[0] == core.FAIL and ctx.get('negative') != CONTROL:
+        return verdict[0], f'{verdict[1]} ({voice_state(ctx, owner, request, thread)})'
+    return verdict
 
 
 def vault_note(ctx):

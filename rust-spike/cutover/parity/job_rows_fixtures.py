@@ -481,6 +481,27 @@ def _check_ins(ctx, owner, actor=None, guarded=True):
     return int(ctx['sql'](q, 'jarvis_app_runtime', actor or owner)[0]) if guarded else int(ctx['sql'](q)[0])
 
 
+def quiet_heartbeat(ctx, sleep=time.sleep, now=time.monotonic, patience=90):
+    """A fresh owner has no settings row and counts as due, so the server's own sweep queues a check-in for them. That
+    check-in would add to the counts this row measures. Drop the sweep schedule (later rows expect none armed) and wait
+    until no sweep or beat is queued or running, then return the owner's counts to measure against.
+    Returns (check-ins, notification jobs) the owner holds now."""
+    owner = _owner_id(ctx)
+    ctx['sql']("DELETE FROM moss_queue.schedules WHERE queue = 'chat.heartbeat-sweep' RETURNING 1")
+    busy = ("SELECT count(*) FROM moss_queue.jobs WHERE queue IN ('chat.heartbeat-sweep', 'chat.heartbeat-beat')"
+            " AND state IN ('pending', 'running')")
+    end = now() + patience
+    while int(ctx['sql'](busy)[0]) and now() < end:
+        sleep(2)
+    notes = int(ctx['sql'](f"SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = {_q(owner)} AND queue = 'chat.heartbeat-notify'")[0])
+    return _check_ins(ctx, owner), notes
+
+
+def heartbeat_counts_ok(mine, carries, leaked, notes, theirs, base):
+    """`base` is (check-ins, notification jobs) held before the beat. The beat must add one of each."""
+    return mine == base[0] + 1 and carries == '1' and leaked == '0' and notes == base[1] + 1 and theirs == 0
+
+
 def job_chat_heartbeat_beat(client, ctx):
     """One due task. The beat must publish one check-in in the owner's chat and queue one notification. A second
     account's due task must not appear in it, and the second account must not see the check-in. Then a used-up
@@ -490,6 +511,7 @@ def job_chat_heartbeat_beat(client, ctx):
         return INCOMPLETE, why
     _plant_model_route(ctx, fx)
     owner = _owner_id(ctx)
+    base = quiet_heartbeat(ctx)
     other, other_title = _second_account(ctx)
     title = 'Proof dentist ' + secrets.token_hex(3)
     due = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3 * 3600))
@@ -502,15 +524,15 @@ def job_chat_heartbeat_beat(client, ctx):
     carries = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND model_metadata->'origin'->>'kind' = 'heartbeat'"
                          f" AND body LIKE {_q('%' + title + '%')}")[0]
     leaked = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND body LIKE {_q('%' + other_title + '%')}")[0]
-    notes = ctx['sql'](f"SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = {_q(owner)} AND queue = 'chat.heartbeat-notify'")[0]
+    notes = int(ctx['sql'](f"SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = {_q(owner)} AND queue = 'chat.heartbeat-notify'")[0])
     # The control reads the second account's view without the row guard, so the owner's check-in shows through.
     theirs = _check_ins(ctx, owner, other, guarded=ctx.get('negative') != 'heartbeat-unguarded')
     if run is None:
         return FAIL, f'no beat run ended; the owner holds {mine} check-ins'
-    if not (mine == 1 and carries == '1' and leaked == '0' and notes == '1' and theirs == 0):
+    if not heartbeat_counts_ok(mine, carries, leaked, notes, theirs, base):
         occ = ctx['sql'](f"SELECT string_agg(outcome || ':' || item_count, ',') FROM app.heartbeat_occurrences WHERE owner_user_id = {_q(owner)}")
         return FAIL, (f'owner holds {mine} check-ins ({carries} naming the task), {notes} notification jobs, the other account\'s task '
-                      f'appeared {leaked} times and the other account sees {theirs}; wanted 1, 1, 1, 0 and 0. '
+                      f'appeared {leaked} times and the other account sees {theirs}; wanted {base[0] + 1}, 1, {base[1] + 1}, 0 and 0 (held {base[0]} check-ins and {base[1]} notification jobs before the beat). '
                       f'Beat run: {json.dumps(run)[:300]}. Occurrences: {occ}. '
                       f'Settings: {ctx["sql"](f"SELECT sources::text || enabled::text FROM app.heartbeat_settings WHERE owner_user_id = {_q(owner)}")}. '
                       f'Task: {ctx["sql"](f"SELECT status || due_at::text FROM app.tasks WHERE title = {_q(title)}")}. '
@@ -520,15 +542,15 @@ def job_chat_heartbeat_beat(client, ctx):
     s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'quietword errand ' + secrets.token_hex(3), 'dueAt': due})
     run = _beat(client, ctx, owner)
     held = ctx['sql'](f"SELECT count(*) FROM app.chat_messages WHERE owner_user_id = {_q(owner)} AND body LIKE '%quietword%'")[0]
-    if run is None or _check_ins(ctx, owner) != 1 or held != '0':
-        return FAIL, f'a muted topic still left {_check_ins(ctx, owner)} check-ins, {held} naming it (wanted 1 and 0)'
+    if run is None or _check_ins(ctx, owner) != base[0] + 1 or held != '0':
+        return FAIL, f'a muted topic still left {_check_ins(ctx, owner)} check-ins, {held} naming it (wanted {base[0] + 1} and 0)'
     # A used-up allowance: the owner has spent every send for the days around today.
     ctx['sql']("INSERT INTO app.heartbeat_allowance_charges(owner_user_id, local_date, occurrence_id, attempt)"
                f" SELECT {_q(owner)}, current_date + d, gen_random_uuid(), a FROM generate_series(-1, 1) d, generate_series(1, 12) a RETURNING 1")
     s, _ = client.call('POST', '/api/m/tasks/tasks', {'title': 'Allowance probe ' + secrets.token_hex(3), 'dueAt': due})
     run = _beat(client, ctx, owner)
-    if run is None or _check_ins(ctx, owner) != 1:
-        return FAIL, f'a used-up allowance still left {_check_ins(ctx, owner)} check-ins (wanted 1)'
+    if run is None or _check_ins(ctx, owner) != base[0] + 1:
+        return FAIL, f'a used-up allowance still left {_check_ins(ctx, owner)} check-ins (wanted {base[0] + 1})'
     ctx['sql'](f"DELETE FROM app.heartbeat_allowance_charges WHERE owner_user_id = {_q(owner)} RETURNING 1")
     return judge_run(run, True)
 
