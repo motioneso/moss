@@ -350,7 +350,10 @@ mod tests {
         std::fs::write(root.path().join("kept.txt"), b"kept").unwrap();
         let files = ["kept.txt", "gone.tmp"]
             .iter()
-            .map(|n| InstanceFile { name: n.to_string(), path: root.path().join(n) })
+            .map(|n| InstanceFile {
+                name: n.to_string(),
+                path: root.path().join(n),
+            })
             .collect();
         let bundle = json!({ "header": "{\"recoveryKeyId\":\"abc\"}", "payload": {} });
         let mut writer =
