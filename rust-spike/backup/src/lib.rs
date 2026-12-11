@@ -37,7 +37,7 @@ const NOT_COPIED: [&str; 19] = [
     "backup-settings.json",
     "backup-settings.tmp",
     "service.lock",
-    // Held byte-locked by the module bootstrap for the first minutes after owner setup.
+    // The server holds this byte lock while bootstrapping the bundled modules.
     "module-install.lock",
     "service.pid",
     "running.json",
@@ -103,6 +103,10 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
                 continue;
             };
             if prefix.is_empty() && NOT_COPIED.contains(&text) {
+                continue;
+            }
+            // The native module installer holds this host-wide lock while publishing packages.
+            if prefix == "modules/modules/" && text == "host.lock" {
                 continue;
             }
             // Model download locks are runtime state. Other module files may hold user data.
@@ -304,16 +308,27 @@ mod tests {
     }
 
     #[test]
-    fn module_install_lock_is_omitted_while_user_lock_files_are_preserved() {
+    fn module_install_lock_is_omitted_along_with_host_lock() {
         let root = tempfile::tempdir().unwrap();
         let module = root.path().join("modules/private-notes");
         std::fs::create_dir_all(&module).unwrap();
         std::fs::write(module.join("notes.lock"), b"mine").unwrap();
+        std::fs::write(module.join("host.lock"), b"mine too").unwrap();
+        let host = root.path().join("modules/modules");
+        std::fs::create_dir_all(&host).unwrap();
+        let host_lock = std::fs::File::create(host.join("host.lock")).unwrap();
+        host_lock.lock().unwrap();
         let install_lock = std::fs::File::create(root.path().join("module-install.lock")).unwrap();
         install_lock.lock().unwrap();
         let (files, _) = instance_files(root.path()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["modules/private-notes/notes.lock"]);
+        assert_eq!(
+            names,
+            [
+                "modules/private-notes/host.lock",
+                "modules/private-notes/notes.lock"
+            ]
+        );
     }
 
     #[test]

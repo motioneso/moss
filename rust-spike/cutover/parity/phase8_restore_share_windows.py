@@ -19,7 +19,7 @@ this host once per sharing change, with UAC_ACTION set to `on` or `off`, and ans
 
 --negative wrong-words  the final restore uses recovery words with two swapped; restore-second-vm must fail
                         because the screen shows the wrong-key refusal (the damaged-archive step runs too).
---negative sharing-off  sharing is never turned on; phone-sharing must fail, with the private link shown alive.
+--negative sharing-off  leave sharing off for the access probe, then enable it to verify the same sign-in succeeds.
 Exit 0 both pass, 1 any fail, 3 otherwise incomplete.
 """
 import argparse

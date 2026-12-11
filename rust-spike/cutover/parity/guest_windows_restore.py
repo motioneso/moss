@@ -15,8 +15,7 @@ b-prepare     machine B: put the restore screen's browser script and the restore
 b-restore     machine B: run the restore screen against the real restore flow and the copied backup.
 b-probe       machine B: reach machine A as a second machine would.
 a-mac         machine A: the hardware address of the adapter that holds the private-link address.
-b-link        machine B: whether the private link to machine A is alive, judged from the neighbour
-              table (an answer to a link-layer request, which no firewall rule can block).
+b-link        machine B: actively resolve machine A's private-link address and compare its MAC.
 """
 import argparse
 import base64
@@ -178,8 +177,8 @@ def a_prepare(args):
         # the owner already exists from an earlier pass on this instance
         status, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
     assert status == 200, f'owner sign-up or sign-in returned HTTP {status}'
-    # Right after owner setup the backup fails with Windows lock error 33 until the module host is
-    # up. The holder is not identified, so the backup is retried.
+    # Older installers copy live module locks and can fail with Windows error 33.
+    # Keep every attempt so a successful retry cannot hide the initial failure.
     for attempt in range(BACKUP_ATTEMPTS):
         rows = [core.Row('backup-create', 'backup', ''), core.Row('backup-verify', 'backup', '')]
         started = time.strftime('%H:%M:%S')
