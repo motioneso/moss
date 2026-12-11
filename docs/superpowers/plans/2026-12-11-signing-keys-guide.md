@@ -1,7 +1,7 @@
 # Signing keys guide (phase 7, D4)
 
 For Ben, on the MacBook. Makes two keys, stores them as GitHub secrets, keeps an offline backup.
-One sitting, about ten minutes. Everything below was checked against the code on 2026-12-11.
+One sitting, about ten minutes. The code facts were checked on 2026-12-11. The commands were run on Linux with OpenSSL 3 only, not on a Mac.
 
 ## What you are making
 
@@ -26,15 +26,17 @@ publisher. Do not reuse it.
 
 ## Before you start
 
-Only two tools are needed, and macOS already has both: `openssl` and `xxd`. Nothing to install.
-Check:
+The commands need `openssl` that can make Ed25519 keys (OpenSSL 3, or LibreSSL 3.7 or newer) and
+`xxd`. Macs ship an older LibreSSL that may not support Ed25519, so test first. This must print
+`ok`:
 
 ```
-openssl version
+openssl genpkey -algorithm ed25519 >/dev/null 2>&1 && echo ok || echo NOT-SUPPORTED
 ```
 
-If it says `OpenSSL 3` or `LibreSSL 3`, carry on. If `genpkey` complains it does not know
-`ed25519`, stop and tell the coordinator.
+If it prints `NOT-SUPPORTED`, stop. Do not install anything on your own. Tell the coordinator, who
+will either run Steps 1 and 2 on the Linux box (then you only do Steps 3 to 6 with the files it
+hands over) or ask you to approve Homebrew's `openssl@3`.
 
 Pick a private working folder that is not inside a synced or backed-up location (not iCloud
 Drive, Dropbox or the repo). This makes a locked-down temp folder:
@@ -159,7 +161,7 @@ password manager alone is a single point of loss.
 The public lines are safe to share. Paste both into chat, labelled:
 
 ```
-cat registry-public.b64 app-public.b64
+echo registry public: $(cat registry-public.b64); echo app public: $(cat app-public.b64)
 ```
 
 Do not paste or share any `-private.b64` content.
@@ -174,8 +176,12 @@ rm -P registry-private.b64 app-private.b64
 ```
 
 (`rm -P` overwrites before deleting. On an SSD the overwrite is not a guarantee, which is why
-the folder was never inside a synced location.) The public files can stay until the coordinator
-confirms receipt.
+the folder was never inside a synced location.) Once the coordinator confirms receipt of the public lines, remove the whole folder
+and close this terminal (it set a stricter file mask for the session):
+
+```
+cd ~ && rm -rf -- "$OLDPWD"
+```
 
 ## Does the private key ever leak? Followed through the code
 
