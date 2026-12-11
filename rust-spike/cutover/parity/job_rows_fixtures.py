@@ -772,6 +772,13 @@ def job_chat_scheduled_read_bookkeeping(client, ctx):
                      f'the occurrence holds {count} messages (body {body[:1]}) and ends as {state}; wanted 1 naming the task and terminal,2')
 
 
+def _clear_embedding_endpoint(client):
+    """Turns embeddings off through the settings route (an empty save), so a row that needs no model starts from none.
+    Earlier rows save the model fixture and the setting survives them."""
+    s, out = client.call('PUT', '/api/m/memory/embedding', {})
+    return None if s == 200 else f'turning embeddings off returned HTTP {s}: {json.dumps(out)[:160]}'
+
+
 def _last_sync(client):
     s, out = client.call('GET', '/api/m/notes/notes-last-sync')
     return (out.get('lastSync') or {}) if s == 200 and isinstance(out, dict) else {'httpStatus': s}
@@ -801,6 +808,9 @@ def job_notes_sync(client, ctx):
     chunks = (f"SELECT count(*) FROM app.memory_chunks WHERE source_kind = 'notes' AND embed_model_name = 'proof-embedding'"
               f" AND text LIKE {_q('%' + marker + '%')}")
     # Stage one: nothing is set up, so the tick's sync has no model to use.
+    err = _clear_embedding_endpoint(client)
+    if err:
+        return FAIL, err
     s, out = client.call('PUT', '/api/m/notes/notes-source', {'path': path})
     if s != 200:
         return FAIL, f'linking the notes folder returned HTTP {s}: {json.dumps(out)[:120]}'
