@@ -8,6 +8,11 @@
 //!
 //! macOS and Windows: no confinement yet. `status()` says so, and the shared-install notice
 //! must not claim more (Phase 3 kill gate).
+//!
+//! On Windows every account's agent runs as the person who installed Moss. Nothing stops it
+//! reading another account's folders, the runner's secret file or the server's data. The
+//! runner's hello secret and each gateway's lease only keep other Windows users and other
+//! programs from using those connections; the same-user agent can read both files.
 
 use std::path::PathBuf;
 
@@ -90,12 +95,12 @@ pub fn status() -> ConfinementStatus {
             detail: "not built yet; the planned route is the system sandbox profile".into(),
         }
     }
-    #[cfg(windows)]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         ConfinementStatus {
-            os: "windows",
+            os: std::env::consts::OS,
             enforced: false,
-            detail: "not built yet; the planned route is an AppContainer or a restricted token".into(),
+            detail: "not built yet; every account's agent can read this person's files, including other accounts' folders and the server's data. The planned route is an AppContainer, which also needs a named-pipe transport".into(),
         }
     }
 }

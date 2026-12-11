@@ -82,6 +82,7 @@ fn sign(keys: &common::Keys, folder: &Path, index: &mut Index) {
     )
     .unwrap();
 }
+#[allow(clippy::too_many_arguments)] // test helper; each argument is a distinct fixture value
 pub fn serve(
     root: &Path,
     registry_folder: &Path,
