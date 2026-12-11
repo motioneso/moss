@@ -553,14 +553,17 @@ def manual_release():
 def admin_psql(dest):
     """Test VM only. Lets the database admin in over the moved server's local socket without a password,
     the way the parity guest does, and returns a psql runner for chat_row."""
-    db, sock = dest / "database/db", dest / "database/run"
+    db = dest / "database/db"
+    # Long instance paths make bundled PostgreSQL choose a shorter socket directory.
+    pid_lines = (db / "postmaster.pid").read_text().splitlines()
+    port, socket_dir = pid_lines[3:5]
     hba = db / "pg_hba.conf"
     line = "local   all   moss_admin   trust\n"
     text = hba.read_text()
     if not text.startswith(line):
         hba.write_text(line + text)
         sh(INSTALL / "postgres/bin/pg_ctl", "reload", "-D", db)
-    env = {**os.environ, "PGHOST": str(sock), "PGUSER": "moss_admin"}
+    env = {**os.environ, "PGHOST": socket_dir, "PGPORT": port, "PGUSER": "moss_admin"}
 
     def psql(sql, role=None, actor=None):
         pre = f"SET ROLE {role}; SELECT set_config('app.actor_user_id','{actor or ''}',false);" if role else ""

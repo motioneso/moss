@@ -1,21 +1,23 @@
 # Phase 8 part 8 — second computer rehearsal
 
-**Kill gate 3 remains open.** The two-guest run awaits VM slots.
+**The second computer signed in and opened Today on the moved synthetic server. Kill gate 3 remains open.** The installed Linux desktop app ran in a separate guest and used its own **Another computer** screen. The run used generated fixtures throughout.
 
-Ten host rehearsal tests passed, including four domain configuration tests. Those four check the default restricted NIC, the optional loopback socket link, distinct guest MAC addresses with mirrored endpoints, and a display backed by a libvirt-managed Unix socket. The shared build produced a readable Debian desktop package. The synthetic export and import helpers built successfully.
+| Check | Observation |
+| --- | --- |
+| Wrong address | The client displayed “Moss isn't answering at this address.” |
+| Correct address | The app displayed the fingerprint reported by the moved server’s Sharing screen. The driver compared the full code and accepted it. |
+| Sign-in and Today | The generated owner signed in. The app exposed the “Your day & preparation” link on Today. |
+| Outbound seal | With normal networking during provisioning, three external TCP probes and a DNS lookup succeeded in each guest. After sealing, all four failed in each guest. All eight failed again after the private connection. |
 
-On an isolated host display, the packaged app opened **Another computer**, accepted a closed loopback address, and showed “Moss isn't answering at this address.” The host run checked the exact message in the app's accessibility tree and captured the screen. The client guest must repeat this control alongside a successful connection.
+The server guest ran the synthetic Docker export, fence and import. The desktop guest and server each had a restricted network interface and one end of a dedicated loopback socket pair. Neither guest needed an external network to complete sign-in.
 
-The screenshot and test output are in Herdr proof artifact `rust-phase-8-follow-up-f-b545`. Three additional host driver tests passed. They validate the provisioning and sealed guest definitions against the installed libvirt schema and check that a third foreign guest blocks launch.
+The guest chat fixture hit a PostgreSQL socket lookup error on the long destination path. The rehearsal helper now reads the running database’s port and socket directory from its PID file. The regression failed with the previous helper and passed with the fix. All eleven rehearsal host tests and three scratch driver checks passed.
+
+Herdr proof artifact `rust-phase-8-follow-up-f-b545` contains the guest screenshots, probes and host results. The session driver and saved synthetic guests are in task scratch.
 
 ## Not proven
 
-| Required observation | Result |
-| --- | --- |
-| Outbound probes fail from both running guests | Pending |
-| Desktop connect fails with a wrong server address | Pending |
-| Desktop connects to the moved synthetic server and the certificate code matches | Pending |
-| Sign in, open Today and Notes, and complete chat with a local tool receipt | Pending |
-| Repeat on a fresh copy with coordinator approval and remove it afterward | Pending |
-
-Part 8 places the second VM check on the moved copy. A synthetic pass establishes that the rehearsal works. Closing kill gate 3 also requires evidence from a fresh real-data copy. No real data was copied in this run.
+- The driver looked for a Notes navigation link. Notes exposes its folder read under Settings → Connections. This run captured no Notes read.
+- The local model fixture started. The client did not complete a chat tool approval or produce a verified receipt.
+- Memory repeatedly dropped below the 12 GiB floor. Both guests were saved and stopped. Resume the synthetic check at Notes, then verify the chat receipt.
+- Part 8 calls for the second computer to reach the moved copy. Closing kill gate 3 requires repeating the completed synthetic procedure on a coordinator-approved fresh copy of real data. No real data was copied in this run.
