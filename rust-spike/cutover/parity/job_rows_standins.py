@@ -80,15 +80,37 @@ def _stop_mail_if_asked(ctx):
         _control('/stop/mail')
 
 
+def _mail_sync_idle(client):
+    """True when no connectors:imap-sync run is waiting or running."""
+    return all(r['state'] in ('completed', 'failed') for r in job_runs(client, 'connectors:imap-sync'))
+
+
+def _settle_mail_sync(client, aid, prior, deadline=90, sleep=time.sleep, now=time.monotonic):
+    """Waits until the sync that connecting kicked off has finished, so a row's own mail is the next thing a sync sees.
+    One mail account exists per provider, so a second connect finds the account from an earlier run. Its saved finish
+    time is old news, and the sync the connect queued would otherwise fetch the planted mail first (a refresh then counts
+    0) or hold the queue slot a scheduled sync needs. Returns None when settled, else a plain reason."""
+    end = now() + deadline
+    while now() < end:
+        finished = _account(client, aid).get('lastSyncFinishedAt')
+        if finished and finished != prior and _mail_sync_idle(client):
+            return None
+        sleep(2)
+    return 'the sync queued by connecting never finished'
+
+
 def _mail_account(client, ctx):
     """One mail account per run, added with the run's login. A refused login fails the row."""
     if ctx.get('mail_acct'):
         return ctx['mail_acct']
+    s, listed = client.call('GET', '/api/m/connectors/accounts')
+    old = next((a for a in (listed.get('accounts') or []) if a.get('providerId') == core.MAIL_PROVIDER), {}) if s == 200 else {}
+    prior = old.get('lastSyncFinishedAt')
     s, out = client.call('POST', '/api/m/connectors/imap/connect', {'providerId': core.MAIL_PROVIDER, **ctx['mail']})
     assert s == 201, f'adding the mail account returned HTTP {s}'
     aid = out['account']['id']
-    done = _poll('first mail sync', lambda: _account(client, aid).get('lastSyncFinishedAt'), 90)
-    assert done, 'the first mail sync never finished'
+    why = _settle_mail_sync(client, aid, prior)
+    assert why is None, why
     ctx['mail_acct'] = aid
     return aid
 
@@ -132,8 +154,16 @@ def job_email_refresh_imap(client, ctx):
     _stop_mail_if_asked(ctx)
     state, runs = _refresh(client, ctx, [kind])
     n = _refresh_upserts(state, aid)
-    ok = n >= 1 and bool(_poll('message', lambda: subject in _saved_subjects(client), 30))
-    return judge_run(runs[kind], ok, f'{n} messages counted for the refresh and {subject} not read back through Email')
+    seen = bool(_poll('message', lambda: subject in _saved_subjects(client), 30))
+    return judge_run(runs[kind], n >= 1 and seen, refresh_why(n, seen, state, aid, subject))
+
+
+def refresh_why(n, seen, state, aid, subject):
+    """Says which half failed: the count, the planted mail in Email, or the account missing from the refresh."""
+    listed = [a.get('accountId', a.get('id')) for a in (state.get('accounts') or [])]
+    return (f'{n} messages counted for the refresh (wanted at least 1); {subject} '
+            f'{"was" if seen else "was not"} read back through Email; refresh status {state.get("status")}, '
+            f'this account {"is" if aid in listed else "is not"} among its {len(listed)} accounts')
 
 
 # ---- Google ----
@@ -702,7 +732,7 @@ def job_meetings_recording_notice(client, ctx):
         return FAIL, f'Meetings did not install: {missing}'
     from job_rows_fixtures import _plant_model_route
     _plant_model_route(ctx, ctx['fx'])
-    owner = _owner(ctx)
+    owner = _owner_id(ctx)
     # Control one runs first: no reading, so no job and no notice.
     jobs0 = _notice_jobs(ctx)
     quiet = _make_meeting(client, 'NOREADING')

@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 use uuid::Uuid;
 
+#[allow(clippy::too_many_arguments)] // test helper; each argument is a distinct fixture value
 pub fn check(
     client: &Client,
     origin: &str,
@@ -119,6 +120,7 @@ pub fn check(
 }
 
 /// Demo records, not intercepted responses: the installed GET resolves these stored references.
+#[allow(clippy::too_many_arguments)] // test helper; each argument is a distinct fixture value
 pub fn seed(
     client: &Client,
     origin: &str,

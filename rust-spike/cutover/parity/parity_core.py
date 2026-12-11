@@ -26,7 +26,7 @@ E8_RULINGS = HERE / 'phase8-e8-rulings.json'
 # Chat and job kinds need an outside service or a model this package does not ship.
 FIXTURE_REASON = {
     'planned-model-fixture': 'needs the model fixture (built in part 6h); no job row written for this kind yet',
-    'planned-test-peer': 'needs the push test peer, which only a debug build honours; no ruling on running push rows yet',
+    'planned-test-peer': 'needs the debug-package push peer harness (Ben ruling 2026-12-10)',
     'uncovered': 'needs an outside service and no fixture exists',
 }
 

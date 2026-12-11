@@ -387,6 +387,8 @@ impl Installer {
             progress,
         )
     }
+    // Each argument is a distinct install input; bundling them would only add a one-use struct.
+    #[allow(clippy::too_many_arguments)]
     fn install_selected(
         &self,
         access: &AccessContext,

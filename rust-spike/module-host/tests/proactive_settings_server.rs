@@ -41,7 +41,7 @@ fn private(path: &Path, value: &Value) {
 #[ignore = "Only through the proactive settings gate"]
 fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _rt = tokio::runtime::Runtime::new().unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path();

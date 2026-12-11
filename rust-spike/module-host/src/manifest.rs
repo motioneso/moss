@@ -766,8 +766,7 @@ impl Manifest {
                                 .then(|| {
                                     "Any public HTTPS website you add, never private or home-network addresses"
                                         .to_string()
-                                })
-                                .into_iter(),
+                                }),
                         )
                         .chain(
                             cap.resources

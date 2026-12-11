@@ -53,7 +53,7 @@ pub trait OnDeviceEmbedder: Send + Sync {
 }
 /// Model name and version written beside every vector, from the endpoint or the on-device model.
 async fn provenance_for<E: EmbeddingStore>(embeddings: &E, actor: Actor) -> Result<(String, String)> {
-    if embeddings.on_device(actor.clone()).await?.is_some() {
+    if embeddings.on_device(actor).await?.is_some() {
         return Ok((
             DEFAULT_EMBEDDING_MODEL.to_owned(),
             DEFAULT_EMBEDDING_VERSION.to_owned(),
@@ -427,7 +427,7 @@ async fn embed_text<E: EmbeddingStore>(
     ensure!(!text.is_empty(), "Embedding text required");
     tokio::time::timeout(wait, async {
         let input = format!("{}{text}", kind.prefix());
-        if let Some(device) = embeddings.on_device(actor.clone()).await? {
+        if let Some(device) = embeddings.on_device(actor).await? {
             let vector = tokio::task::spawn_blocking(move || {
                 device.embed(&input, wait).map_err(|e| anyhow::anyhow!(e))
             })
@@ -473,7 +473,7 @@ fn embed_via<E: EmbeddingStore>(
         tokio::time::timeout(scope.remaining(), async {
             let input = format!("{}{text}", kind.prefix());
             let (model, version, outcome) = if let Some(device) =
-                embeddings.on_device(actor.clone()).await?
+                embeddings.on_device(actor).await?
             {
                 let wait = scope.remaining();
                 let vector = tokio::task::spawn_blocking(move || {
