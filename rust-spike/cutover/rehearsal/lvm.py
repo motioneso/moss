@@ -31,13 +31,13 @@ DOMAIN = """<domain type='kvm' xmlns:qemu='http://libvirt.org/schemas/domain/qem
       <source file='{disk}'/>
       <target dev='vda' bus='virtio'/>
     </disk>
-    <serial type='pty'/>
+    <serial type='pty'/>{video}
   </devices>
   <qemu:commandline>
     <qemu:arg value='-netdev'/>
     <qemu:arg value='{netdev}'/>
     <qemu:arg value='-device'/>
-    <qemu:arg value='virtio-net-pci,netdev=n,mac=52:54:00:12:34:56,bus=pci.0,addr=0x9'/>
+    <qemu:arg value='virtio-net-pci,netdev=n,mac={mac},bus=pci.0,addr=0x9'/>{link}
   </qemu:commandline>
 </domain>
 """
@@ -46,7 +46,8 @@ DOMAIN = """<domain type='kvm' xmlns:qemu='http://libvirt.org/schemas/domain/qem
 class LibvirtVm(Vm):
     """A transient libvirt domain on `folder/disk`. `forwards` are extra hostfwd/guestfwd rules."""
 
-    def __init__(self, folder, disk, name, key, errlog, forwards=(), mem=8, cpus=4):
+    def __init__(self, folder, disk, name, key, errlog, forwards=(), mem=8, cpus=4,
+                 mac="52:54:00:12:34:56", link=None, display=False):
         self.folder = Path(folder)
         self.disk = self.folder / disk
         self.name = name
@@ -57,10 +58,30 @@ class LibvirtVm(Vm):
         self.forwards = list(forwards)
         self.mem, self.cpus = mem, cpus
         self.pidfile = self.folder / "unused.pid"
+        self.mac, self.link, self.display = mac, link, display
 
     def netdev(self):
         rules = [f"hostfwd=tcp:127.0.0.1:{self.port}-:22", *self.forwards]
         return "user,id=n," + ",".join(rules) + ",restrict=on"
+
+    def video_xml(self):
+        if not self.display:
+            return ""
+        return ("\n    <video><model type='vga'/></video>"
+                "\n    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>")
+
+    def link_args(self):
+        """Second NIC on a private UDP socket link shared by exactly two guests.
+
+        `link` is (own_port, peer_port, mac). Both ports bind 127.0.0.1 on the host. The guest
+        still has the restricted user NIC above, so the link is the only extra path.
+        """
+        if not self.link:
+            return ""
+        own, peer, mac = self.link
+        args = ["-netdev", f"socket,id=link,udp=127.0.0.1:{peer},localaddr=127.0.0.1:{own}",
+                "-device", f"virtio-net-pci,netdev=link,mac={mac},bus=pci.0,addr=0xa"]
+        return "".join(f"\n    <qemu:arg value='{a}'/>" for a in args)
 
     def running(self):
         r = subprocess.run([*VIRSH, "domstate", self.name], capture_output=True)
@@ -68,7 +89,8 @@ class LibvirtVm(Vm):
 
     def start(self):
         xml = self.folder / f"{self.name}.xml"
-        xml.write_text(DOMAIN.format(name=self.name, mem=self.mem, cpus=self.cpus, disk=self.disk, netdev=self.netdev()))
+        xml.write_text(DOMAIN.format(name=self.name, mem=self.mem, cpus=self.cpus, disk=self.disk, netdev=self.netdev(),
+                                      mac=self.mac, link=self.link_args(), video=self.video_xml()))
         subprocess.run([*VIRSH, "create", str(xml)], check=True, capture_output=True)
         self.wait_ssh()
 
