@@ -28,7 +28,7 @@ pub const ARCHIVE_SUFFIX: &str = ".mossbak";
 /// Top-level instance entries a backup never copies as files. The database travels as a
 /// dump, the key bundle travels in the archive header, the key-file choice names a path on
 /// this computer only, and the rest are this computer's runtime state.
-const NOT_COPIED: [&str; 18] = [
+const NOT_COPIED: [&str; 19] = [
     portability::update_fence::FILE,
     portability::update_fence::CONSUMERS,
     "service-stopped",
@@ -37,6 +37,8 @@ const NOT_COPIED: [&str; 18] = [
     "backup-settings.json",
     "backup-settings.tmp",
     "service.lock",
+    // Held byte-locked by the module bootstrap for the first minutes after owner setup.
+    "module-install.lock",
     "service.pid",
     "running.json",
     "stop-request",
@@ -103,9 +105,11 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             if prefix.is_empty() && NOT_COPIED.contains(&text) {
                 continue;
             }
-            // A model folder's download lock. The running server holds it, and Windows refuses
-            // to read a byte-locked file, so a backup taken mid-download would fail.
-            if text == ".lock" && prefix.starts_with("modules/models/") {
+            // Lock files under the module folders (a model's download lock, a module host's
+            // host, key-value and service locks). The running server holds them byte-locked and
+            // Windows refuses to read a locked file, so a backup taken meanwhile would fail.
+            // They hold no data and are recreated on demand.
+            if prefix.starts_with("modules/") && text.ends_with(".lock") {
                 continue;
             }
             let name = format!("{prefix}{text}");
@@ -300,6 +304,21 @@ mod tests {
         let (files, _) = instance_files(root.path()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, [".lock", "modules/models/m/weights.bin"]);
+    }
+
+    #[test]
+    fn locks_the_server_holds_are_not_copied() {
+        let root = tempfile::tempdir().unwrap();
+        let module = root.path().join("modules/private-notes");
+        std::fs::create_dir_all(&module).unwrap();
+        for name in ["host.lock", "kv.lock", "service.lock", "credential-a.lock", "data.json"] {
+            std::fs::write(module.join(name), b"x").unwrap();
+        }
+        std::fs::write(root.path().join("module-install.lock"), b"").unwrap();
+        std::fs::write(root.path().join("notes.lock"), b"mine").unwrap();
+        let (files, _) = instance_files(root.path()).unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["modules/private-notes/data.json", "notes.lock"]);
     }
 
     #[test]

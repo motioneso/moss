@@ -17,8 +17,9 @@ this host once per sharing change, with UAC_ACTION set to `on` or `off`, and ans
   phase8_restore_share_windows.py --exec-a PROG --exec-b PROG --serve-a URL --serve-b URL \\
       --serve-dir DIR --uac-command CMD --out DIR [--negative wrong-words|sharing-off]
 
---negative wrong-words  the final restore uses recovery words with two swapped; restore-second-vm must fail.
---negative sharing-off  sharing is never turned on; phone-sharing must fail.
+--negative wrong-words  the final restore uses recovery words with two swapped; restore-second-vm must fail
+                        because the screen shows the wrong-key refusal (the damaged-archive step runs too).
+--negative sharing-off  sharing is never turned on; phone-sharing must fail, with the private link shown alive.
 Exit 0 both pass, 1 any fail, 3 otherwise incomplete.
 """
 import argparse
@@ -155,6 +156,15 @@ def host_uac(command):
     return answer
 
 
+def link_state(a, b, ip_a):
+    """(alive, detail): whether machine B sees machine A on the private link at the link layer."""
+    mac = last_line(a.run(DRIVER, 'a-mac'))
+    if mac == 'none':
+        return False, 'machine A has no hardware address on the link'
+    got = json.loads(last_line(b.run(DRIVER, f'b-link --ip {ip_a} --mac {mac}')))
+    return bool(got['alive']), 'neighbour entry ' + ('matches machine A' if got['alive'] else f'is {got["mac"]}')
+
+
 def run_rows(a, b, ip_a, out, serve_dir, negative=None, rows_wanted=('sharing', 'restore'), uac=None,
              uac_delay=6, source_name='machine'):
     rows = {r: core.Row(r, 'backup' if r.startswith('restore') else 'access', r)
@@ -173,15 +183,17 @@ def run_rows(a, b, ip_a, out, serve_dir, negative=None, rows_wanted=('sharing', 
             turned_on, detail = change_sharing(a, 'on', uac, uac_delay)
             print('sharing on', turned_on, detail)
         on = probe()
+        link = link_state(a, b, ip_a)
+        print('link', *link)
         off_ok, detail = change_sharing(a, 'off', uac, uac_delay)
         print('sharing off', off_ok, detail)
         after = probe()
-        core.judge_sharing(rows['phone-sharing'], before, on, after)
+        core.judge_sharing_linked(rows['phone-sharing'], before, on, after, *link)
         if turned_on not in ('skipped', True):
             rows['phone-sharing'].set(core.FAIL, 'the owner could not turn sharing on')
     if 'restore' in rows_wanted:
         flag = ' --wrong-words' if negative == 'wrong-words' else ''
-        rc, detail, have_result = 1, 'no restore result was written', False
+        rc, detail, have_result, stdout = 1, 'no restore result was written', False, ''
         try:
             b.run(DRIVER, f'b-restore --out $env:USERPROFILE\\restore.json --source-name {source_name}{flag}', tail=5)
         except RuntimeError:
@@ -192,10 +204,11 @@ def run_rows(a, b, ip_a, out, serve_dir, negative=None, rows_wanted=('sharing', 
             have_result = True
             lines = [l.strip() for l in res['stderr'].splitlines() if l.strip() and not l.startswith('Node.js')]
             detail = ' / '.join(lines[-3:])
+            stdout = res.get('stdout', '')
         except (ValueError, RuntimeError, KeyError):
             pass
         if have_result:
-            core.judge_restore(rows['restore-second-vm'], rc, detail[:160])
+            core.judge_restore_windows(rows['restore-second-vm'], rc, stdout, detail[:160], control=negative == 'wrong-words')
         else:
             rows['restore-second-vm'].set(core.INCOMPLETE, detail)
     results = {'negative': negative, 'verdict': core.verdict(list(rows.values())),
@@ -219,6 +232,7 @@ def main(argv=None):
     ap.add_argument('--restore-dev', default='restore-dev.exe')
     ap.add_argument('--uac-command', help='host command that answers the permission prompt (gets UAC_ACTION)')
     ap.add_argument('--negative', choices=['wrong-words', 'sharing-off'])
+    ap.add_argument('--lock-probe', action='store_true', help='log which files give lock error 33 after owner setup and who holds them')
     ap.add_argument('--rows-only', action='store_true', help='machines already staged and backed up by an earlier run')
     ap.add_argument('--ip-a', help='with --rows-only, machine A private-link address')
     o = ap.parse_args(argv)
@@ -237,7 +251,10 @@ def main(argv=None):
             a.run('guest_windows.py', f'setup {inputs} --share-ip {ip_a}', timeout=3600)
             b.run('guest_windows.py', f'setup {inputs} --no-instance', timeout=3600)
             b.run(DRIVER, 'b-prepare')
-            a.run(DRIVER, 'a-prepare', timeout=1800)
+            a.run(DRIVER, 'a-prepare' + (' --lock-probe' if o.lock_probe else ''), timeout=1800)
+            if o.lock_probe:
+                Path(o.out).mkdir(parents=True, exist_ok=True)
+                (Path(o.out) / 'lock-probe.json').write_text(last_line(a.run(DRIVER, 'a-lock-log', tail=0)))
             name, path = pull_archive(a, o.serve_dir)
             try:
                 b.ps(f"$ProgressPreference='SilentlyContinue'; $d=\"$env:USERPROFILE\\restore-archive\"; "

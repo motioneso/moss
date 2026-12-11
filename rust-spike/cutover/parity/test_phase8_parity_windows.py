@@ -208,6 +208,23 @@ class ModelJobs(unittest.TestCase):
         rows_cmd = next(c for c in calls if ' rows ' in c)
         self.assertTrue(rows_cmd.startswith("$env:MOSS_PARITY_SKIP_SHOW_MAIN='1'; "))
 
+    def test_voice_break_runs_only_the_voice_row_with_its_switch(self):
+        import tempfile
+        calls = []
+
+        def fake(path, cmd, timeout=1800):
+            calls.append(cmd)
+            if 'ReadAllText' in cmd:
+                return json.dumps({'rows': [{'id': windows.VOICE_ROW, 'status': 'fail'}]})
+            return 'ok'
+        with mock.patch.object(windows, 'guest', fake), tempfile.TemporaryDirectory() as d:
+            counts = windows.model_jobs('x', Path(d), 'http://s', 'seal.exe', '10.0.2.2', voice_break=True)
+            self.assertTrue((Path(d) / 'model-jobs-voice-break.json').is_file())
+        rows_cmd = next(c for c in calls if ' rows ' in c)
+        self.assertTrue(rows_cmd.startswith("$env:MOSS_PARITY_VOICE_BREAK='1'; "))
+        self.assertIn(f'--only "{windows.VOICE_ROW}"', rows_cmd)
+        self.assertEqual(counts, {'fail': 1})
+
 
 if __name__ == '__main__':
     unittest.main()

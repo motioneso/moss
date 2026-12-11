@@ -713,3 +713,29 @@ def judge_restore(row, returncode, detail=''):
     if returncode == 0:
         return row.set(PASS)
     return row.set(FAIL, f'restore screen run exited {returncode}: {detail}'.rstrip(': '))
+
+
+DAMAGED_STEP = 'damaged archive target listing'
+CONTROL_REFUSED = 'control: wrong words refused on screen'
+
+
+def judge_restore_windows(row, returncode, stdout, detail='', control=False):
+    """Windows restore screen run. Both runs must show the damaged-archive step ran. The positive run
+    passes on exit 0. The wrong-words control passes its own check only when the screen printed its
+    refusal, and then the row itself fails (nothing was restored), for that stated reason. A control
+    that stops any other way is incomplete, never a refusal."""
+    if DAMAGED_STEP not in stdout:
+        return row.set(INCOMPLETE if control else FAIL, f'the damaged-archive step did not run (exit {returncode}) {detail}'.strip())
+    if control:
+        if returncode == 0 and CONTROL_REFUSED in stdout:
+            return row.set(FAIL, 'the restore screen refused the wrong recovery words (wrong-key alert shown), nothing restored')
+        return row.set(INCOMPLETE, f'the control stopped before the screen refused the words (exit {returncode}) {detail}'.strip())
+    return judge_restore(row, returncode, detail)
+
+
+def judge_sharing_linked(row, off_before, on, off_after, link_alive, link_detail=''):
+    """judge_sharing, but only once the private link to the owner's machine is shown alive on its own.
+    With a dead link every probe is refused, so the sharing result would say nothing."""
+    if not link_alive:
+        return row.set(INCOMPLETE, f'the private link to the owner machine is not alive ({link_detail}); sharing was not judged')
+    return judge_sharing(row, off_before, on, off_after)

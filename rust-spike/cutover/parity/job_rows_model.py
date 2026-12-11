@@ -184,6 +184,18 @@ def show_main(ctx, owner, thread):
     ctx['sql'](f"UPDATE app.chat_threads SET last_active_at = greatest(clock_timestamp(), (SELECT max(last_active_at) + interval '1 microsecond' FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer')) WHERE id={_q(thread)} RETURNING 1")
 
 
+def break_voice_path(ctx, owner):
+    """Voice control. MOSS_PARITY_VOICE_BREAK=1 makes another drawer chat the newest after Main was shown,
+    so the drawer no longer shows Main. The product then holds the request back, and the row must fail."""
+    if os.environ.get('MOSS_PARITY_VOICE_BREAK') != '1':
+        return False
+    ctx['sql']('INSERT INTO app.chat_threads(id,owner_user_id,title,incognito,surface,is_main,last_active_at) '
+               f"VALUES({_q(uid())},{_q(owner)},'Other chat',false,'drawer',false,"
+               f"(SELECT max(last_active_at) + interval '1 second' FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer')) RETURNING 1")
+    print('voice path broken (MOSS_PARITY_VOICE_BREAK=1): the drawer shows another chat')
+    return True
+
+
 def voice_state(ctx, owner, request, thread):
     """What the request and the drawer look like, for a failure message that names the cause."""
     shown = ctx['sql'](f"SELECT id FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer' AND NOT incognito "
@@ -208,6 +220,7 @@ def job_voice_request(client, ctx):
         ctx['sql']('INSERT INTO app.chat_threads(id,owner_user_id,title,incognito,surface,is_main,last_active_at) '
                    f"VALUES({_q(thread)},{_q(owner)},'Main',false,'drawer',true,now())")
     show_main(ctx, owner, thread)
+    break_voice_path(ctx, owner)
     user, assistant, turn = uid(), uid(), uid()
     ctx['sql']('INSERT INTO app.chat_voice_requests(id,owner_user_id,thread_id,source_device_id,recording_id,fingerprint,'
                'transcript_revision,transcript,captured_at,automatic,auto_send,turn_id,user_message_id,assistant_message_id,state) '

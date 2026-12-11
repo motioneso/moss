@@ -2,6 +2,9 @@
 
 address       print this machine's link-local IPv4 (the private link between the two test machines).
 a-prepare     machine A, after guest_windows setup: owner account, then a backup.
+              With --lock-probe a watcher (guest_windows_lock_probe.py) runs from before owner setup and logs
+              which files give Windows lock error 33 and who holds them. Every backup attempt is recorded.
+a-lock-log    machine A: print the watcher's log and the recorded backup attempts.
 a-archive     machine A: print the newest backup's name and size, or one base64 chunk of it.
 a-secrets     machine A: print the recovery words and the owner account as one JSON line.
 a-sharing     machine A: start the sharing change detached and return at once. The system permission
@@ -11,6 +14,9 @@ b-store       machine B: store the words and account, from a base64 JSON argumen
 b-prepare     machine B: put the restore screen's browser script and the restore helper in place.
 b-restore     machine B: run the restore screen against the real restore flow and the copied backup.
 b-probe       machine B: reach machine A as a second machine would.
+a-mac         machine A: the hardware address of the adapter that holds the private-link address.
+b-link        machine B: whether the private link to machine A is alive, judged from the neighbour
+              table (an answer to a link-layer request, which no firewall rule can block).
 """
 import argparse
 import base64
@@ -50,6 +56,48 @@ def retarget_import(source):
 
 BACKUP_ATTEMPTS, BACKUP_PAUSE = 6, 30
 
+CONTROL_REFUSED = 'control: wrong words refused on screen'
+FINAL_STEP = ('  await restore(config.archive, config.words);\n'
+              '  await page.getByRole("heading", { name: "Your Moss is ready", exact: true }).waitFor();\n')
+
+
+def wrong_words_control(source):
+    """The control run's copy of the restore script. Its final restore uses the swapped words, and the
+    run passes only when the screen refuses them with the wrong-key alert (the same check the script
+    makes for the first wrong-words step). It then stops, so no later step can hide a failure."""
+    assert FINAL_STEP in source, 'restore script final step changed'
+    refused = (
+        '  await restore(config.archive, config.words);\n'
+        '  await page.locator(\'[role="alert"][data-code="app_backup_wrong_key"]\').waitFor();\n'
+        '  await empty("control wrong words");\n'
+        f'  console.log("{CONTROL_REFUSED}");\n'
+        '  await browser.close();\n'
+        '  process.exit(0);\n')
+    return source.replace(FINAL_STEP, refused, 1)
+
+
+MAC = re.compile(r'\b[0-9A-Fa-f]{2}(?:[-:][0-9A-Fa-f]{2}){5}\b')
+
+
+def mac_for_address(ipconfig_all, ip):
+    """The hardware address in the `ipconfig /all` block (one adapter) that lists `ip`, lower case with
+    dashes, or None."""
+    for block in re.split(r'\r?\n(?=\S)', ipconfig_all):
+        if re.search(rf'(?<![\d.]){re.escape(ip)}(?![\d.])', block):
+            found = MAC.search(block)
+            if found:
+                return found.group(0).lower().replace(':', '-')
+    return None
+
+
+def neighbor_mac(arp_text, ip):
+    """The hardware address `arp -a` lists for `ip`, lower case with dashes, or None."""
+    for line in arp_text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == ip and MAC.fullmatch(parts[1]):
+            return parts[1].lower().replace(':', '-')
+    return None
+
 
 def with_channel(source):
     """Lets the guest drive the Edge already on Windows through MOSS_BROWSER_CHANNEL."""
@@ -83,7 +131,30 @@ def address(args):
     return 0 if ip else 1
 
 
+LOCK_LOG, ATTEMPTS = HOME / 'lock-probe.log', HOME / 'backup-attempts.json'
+
+
+def start_lock_probe(seconds=900):
+    """The watcher, detached. It reads the instance folder as a backup would."""
+    LOCK_LOG.unlink(missing_ok=True)
+    flags = 0x00000008 | 0x00000200 | 0x08000000
+    probe = Path(__file__).resolve().with_name('guest_windows_lock_probe.py')
+    subprocess.Popen([sys.executable, '-I', str(probe), 'watch', '--folder', str(FOLDER), '--log', str(LOCK_LOG),
+                      '--seconds', str(seconds)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+
+
+def a_lock_log(args):
+    print(json.dumps({'watch': LOCK_LOG.read_text().splitlines() if LOCK_LOG.is_file() else [],
+                      'attempts': json.loads(ATTEMPTS.read_text()) if ATTEMPTS.is_file() else []}))
+    return 0
+
+
 def a_prepare(args):
+    if args.lock_probe:
+        start_lock_probe()
+    ATTEMPTS.unlink(missing_ok=True)
+    attempts = []
     acct, c = account(), client()
     status, _ = c.call('POST', '/api/auth/sign-up/email', acct)
     if status != 200:
@@ -94,7 +165,10 @@ def a_prepare(args):
     # up. The holder is not identified, so the backup is retried.
     for attempt in range(BACKUP_ATTEMPTS):
         rows = [core.Row('backup-create', 'backup', ''), core.Row('backup-verify', 'backup', '')]
+        started = time.strftime('%H:%M:%S')
         bid = core.run_backup(c, rows)
+        attempts.append({'at': started, 'rows': [r.as_json() for r in rows]})
+        ATTEMPTS.write_text(json.dumps(attempts))
         if bid and all(r.status == core.PASS for r in rows):
             break
         if attempt < BACKUP_ATTEMPTS - 1:
@@ -175,7 +249,9 @@ def b_store(args):
 def b_prepare(args):
     WORK.mkdir(parents=True, exist_ok=True)
     source = (Path(__file__).resolve().parent.parent.parent / 'backup/tools/restore-browser.mjs').read_text()
-    (WORK / 'restore-browser.mjs').write_text(with_channel(retarget_import(source)))
+    prepared = with_channel(retarget_import(source))
+    (WORK / 'restore-browser.mjs').write_text(prepared)
+    (WORK / 'restore-browser-control.mjs').write_text(wrong_words_control(prepared))
     assert gw.use_staged_node(), 'no staged node on this machine'
     assert (RUN / 'node_modules/playwright-core').is_dir(), 'playwright-core is not staged'
     assert (HOME / 'p/restore-dev.exe').is_file(), 'restore helper is not staged'
@@ -198,6 +274,7 @@ def b_restore(args):
     raw[-1] ^= 1
     damaged.write_bytes(raw)
     words = (HOME / STORED[0]).read_text().split()
+    script = WORK / ('restore-browser-control.mjs' if args.wrong_words else 'restore-browser.mjs')
     if args.wrong_words:
         words[0], words[-1] = words[-1], words[0]
         assert words != (HOME / STORED[0]).read_text().split()
@@ -220,10 +297,9 @@ def b_restore(args):
         config = {'origin': f'https://127.0.0.1:{app_port}', 'data': str(data), 'trace': str(trace),
                   'archive': str(archive), 'words': words,
                   'sourceName': f'Moss on {args.source_name}', 'name': acct['name'],
-                  'email': acct['email'], 'password': acct['password'], 'proof': str(proof)}
-        if not args.wrong_words:
-            config['damaged'] = str(damaged)
-        result = subprocess.run(['node', str(WORK / 'restore-browser.mjs')], input=json.dumps(config),
+                  'email': acct['email'], 'password': acct['password'], 'proof': str(proof),
+                  'damaged': str(damaged)}
+        result = subprocess.run(['node', str(script)], input=json.dumps(config),
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500,
                                 env=os.environ)
     finally:
@@ -235,7 +311,7 @@ def b_restore(args):
         gw.sh('taskkill', '/F', '/IM', 'moss-server.exe', '/IM', 'moss-runner.exe',
               '/IM', 'moss-tool-gateway.exe', '/IM', 'postgres.exe', check=False)
     Path(args.out).write_text(json.dumps({'returncode': result.returncode,
-                                           'stdout': result.stdout[-2000:],
+                                           'stdout': result.stdout[-4000:],
                                            'stderr': result.stderr[-1500:]}))
     print(result.stdout[-600:])
     return result.returncode
@@ -248,11 +324,31 @@ def b_probe(args):
     return 0
 
 
+def a_mac(args):
+    ip = link_local_address(gw.sh('ipconfig', check=False).stdout)
+    mac = mac_for_address(gw.sh('ipconfig', '/all', check=False).stdout, ip) if ip else None
+    print(mac or 'none')
+    return 0 if mac else 1
+
+
+def b_link(args):
+    """Wakes the neighbour entry with one connection attempt, then reads it. A closed or filtered port
+    still makes the other machine answer the link-layer request, so this tells a live link from a dead
+    one whatever the firewall says."""
+    with socket.socket() as sock:
+        sock.settimeout(3)
+        sock.connect_ex((args.ip, 9))
+    found = neighbor_mac(gw.sh('arp', '-a', args.ip, check=False).stdout, args.ip)
+    print(json.dumps({'mac': found, 'alive': bool(found) and found == args.mac.lower()}))
+    return 0
+
+
 def parser():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('address', 'a-prepare', 'a-secrets', 'b-prepare'):
+    for name in ('address', 'a-secrets', 'b-prepare', 'a-lock-log'):
         sub.add_parser(name)
+    sub.add_parser('a-prepare').add_argument('--lock-probe', action='store_true')
     p = sub.add_parser('a-archive')
     p.add_argument('--offset', type=int)
     p.add_argument('--length', type=int, default=1_000_000)
@@ -265,6 +361,10 @@ def parser():
     p.add_argument('--out', required=True)
     p.add_argument('--source-name', required=True)
     p.add_argument('--wrong-words', action='store_true')
+    sub.add_parser('a-mac')
+    p = sub.add_parser('b-link')
+    p.add_argument('--ip', required=True)
+    p.add_argument('--mac', required=True)
     p = sub.add_parser('b-probe')
     p.add_argument('--origin', required=True)
     p.add_argument('--cert', required=True)
@@ -273,7 +373,8 @@ def parser():
 
 COMMANDS = {'address': address, 'a-prepare': a_prepare, 'a-archive': a_archive, 'a-secrets': a_secrets,
             'a-sharing': a_sharing, 'a-sharing-run': a_sharing_run, 'a-sharing-result': a_sharing_result,
-            'b-store': b_store, 'b-prepare': b_prepare, 'b-restore': b_restore, 'b-probe': b_probe}
+            'b-store': b_store, 'b-prepare': b_prepare, 'b-restore': b_restore, 'b-probe': b_probe,
+            'a-lock-log': a_lock_log, 'a-mac': a_mac, 'b-link': b_link}
 
 if __name__ == '__main__':
     a = parser().parse_args()
