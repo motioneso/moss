@@ -52,16 +52,16 @@ this repo. Read those files only to fill the private file.
 
 ## Rulings that shape this runbook
 
-| Ruling (Ben)                                                              | Effect                                                                                                    |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| E1 (a), 2026-12-04: the move is one way                                   | After Rust takes writes, the answer to a Rust failure is a rebuild. No return to the old app with writes. |
-| E2: prod moves to the same Linux computer, beside the kept Docker volumes | Activation checks live Docker state on the same host.                                                     |
-| E3: keep the address                                                      | The moved server takes over the old port and addresses. Phones keep their link.                           |
-| E4: unsigned Mac and Windows runs count                                   | Ben's MacBook runs the unsigned app. Signing is raised again before the move.                             |
-| E5: prod moves only once the update feed key exists                       | **Not met.** Hard stop at the readiness check.                                                            |
-| E6: no move notice in the old app                                         | Nothing to do in the old app before the move.                                                             |
-| Ship unsigned for now (2026-12-08)                                        | Gatekeeper and Windows warnings are expected. Not a failure.                                              |
-| Parity differences are not minors                                         | Each open parity row blocks, or Ben rules it row by row.                                                  |
+| Ruling (Ben)                                                              | Effect                                                                                                                              |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| E1 (a), 2026-12-04: the move is one way                                   | After Rust takes writes, the answer to a Rust failure is a rebuild. No return to the old app with writes; R3 keeps the Rust branch. |
+| E2: prod moves to the same Linux computer, beside the kept Docker volumes | Activation checks live Docker state on the same host.                                                                               |
+| E3: keep the address                                                      | The moved server takes over the old port and addresses. Phones keep their link.                                                     |
+| E4: unsigned Mac and Windows runs count                                   | Ben's MacBook runs the unsigned app. Signing is raised again before the move.                                                       |
+| E5: prod moves only once the update feed key exists                       | **Not met.** Hard stop at the readiness check.                                                                                      |
+| E6: no move notice in the old app                                         | Nothing to do in the old app before the move.                                                                                       |
+| Ship unsigned for now (2026-12-08)                                        | Gatekeeper and Windows warnings are expected. Not a failure.                                                                        |
+| Parity differences are not minors                                         | Each open parity row blocks, or Ben rules it row by row.                                                                            |
 
 ## Readiness checklist
 
@@ -143,6 +143,8 @@ moss-docker-export inventory --config <MOVE_PLAN>
   249 tables, 2,209,921 rows, 15 roles, 9 mounts, 2 databases; the live prod numbers come from the
   private reference, not these). Host units, cron entries and host writers are listed under
   `<SUPERVISORS>`.
+- Record every declared exclusion (run 3 excluded 1 other source database and 38,564 files across
+  2 roots by plan) and Ben confirms each. The export plan lists one database only.
 - Undo: none, it is read-only.
 - If it prints `inventory_unclassified` or exits 2: stop. Do not move.
 
@@ -151,13 +153,14 @@ moss-docker-export inventory --config <MOVE_PLAN>
 This task does not run it. It describes the step Part 10 must perform and record.
 
 - Who: Agent for the copy, Ben for the recovery words.
-- Do: take a fresh prod backup with the old install's own backup script while prod is quiet, then
-  copy the archive and its key file to `<BACKUP_REMOTE>` with the rclone remote on the box. Then
-  restore the copy from `<BACKUP_REMOTE>` into a throwaway stack in a scratch folder (never on
-  prod's volumes) and compare counts to the part 7 reference.
-- Check: row and file counts equal the reference; the restore ran from the off-box copy, not the
-  local one; the record names size and time, no content. Ben confirms the recovery words work on
-  that copy.
+- Do: take a prod backup with the old install's backup script (`scripts/backup-full.sh`, steps in
+  `docs/operations/backup.md`, the method the plan's rehearsal-copy seam names). Copy the archive
+  and the keys it needs to `<BACKUP_REMOTE>`, off this computer. Restore the off-box copy into a
+  throwaway stack in a scratch folder (never prod's volumes), following the same document, then
+  compare counts to the part 7 reference. Exact flags come from that script's own usage text; none
+  are guessed here.
+- Check: row and file counts equal the reference; the restore ran from the off-box copy; the
+  record names size and time, no content. Ben confirms the recovery words open the copy.
 - Undo: delete the throwaway stack and scratch restore. Keep the off-box copy.
 
 ### Step 0.5 Disable the old supervisors
@@ -185,6 +188,14 @@ section of the inventory output instead, and run `check-one-writer` again right 
 - Check: `df` on the destination disks shows the room; the archive path is on a disk with the room.
 - Undo: none.
 
+### Step 0.6b Baseline on the old app
+
+- Who: Agent, with Ben's yes, only if the old app may be started for a check.
+- Do: as the rehearsal did before export, sign in with a test account and load a page in a phone-sized
+  browser. If prod is stopped on purpose, skip this step and say so in the record.
+- Check: sign-in and one page load pass; no outside call is made by test actions.
+- Undo: stop the old app again, or go straight to Step 1.1.
+
 ### Step 0.7 Client list
 
 - Who: Ben.
@@ -211,12 +222,16 @@ are about to stop. It writes `<RECEIPT>`, sets restart policies to `no`, stops a
 every writer, dumps roles and the database, stops the database, and shows the recovery words
 once.
 
+- Terminal: the exporter shows the words only on the controlling terminal (or an inherited private
+  pipe with `--recovery-fd`), and refuses before it changes anything if neither exists. Ben
+  watches that terminal.
 - Who holds what: Ben writes the recovery words down privately, apart from the archive. The agent
   never sees them.
 - Check: exit 0; `<RECEIPT>` exists with the fenced state; every container in `<SOURCE_WRITERS>`
   is stopped with policy `no`; archive size is recorded (run 4: 3,116,868,358 bytes).
 - Timing: `T-export`.
-- Undo: R1 (the export never led to an import).
+- Undo: R1 (the export never led to an import). If the export stops part way, the receipt stays in
+  `fencing`, `start-old-app` refuses it, and the old containers are started by hand (see R1).
 
 ### Step 1.2 Check the fence
 
@@ -234,11 +249,12 @@ moss-docker-export check-fence <RECEIPT>
 ### Step 1.3 Source digest at the fence
 
 - Who: Agent.
-- Do: start the old database alone on the original volume, take row digests and vault file
-  digests (the rehearsal's "source digest at the fence", `phase8_rehearsal.py` stage `source`),
-  store them as the receipt's `originalDigest`, then stop it.
-- Check: the digest is stored; the old app remains stopped.
-- Timing: `T-source-digest` (not downtime-critical but the fence holds throughout).
+- Do: the exporter already records the original's row and file digest in the receipt
+  (`originalDigest`). Rollback R2 re-takes that digest by starting the old database alone, which
+  writes engine housekeeping files (not rows) to the original volume. The rehearsal also took a
+  separate digest at the fence (`phase8_rehearsal.py --stage source`); that is a rehearsal tool, not
+  a prod command. For prod, check the receipt holds `originalDigest` and record that it does.
+- Check: `<RECEIPT>` holds the digest; the old app remains stopped.
 - Undo: R1.
 
 ## Phase 2: import
@@ -258,9 +274,9 @@ moss-docker-export check-fence <RECEIPT>
 - Check: no file name needs a rename, no name collision, no "damaged" error. Run 4: 49 seconds.
 - Timing: `T-screen-check`.
 - If a name or size is refused, rename or set aside the named file in the old data under Ben's
-  approval, then export again from Step 1.1. The rehearsal needed this twice for 13
-  non-ASCII names and one 69 MiB JSON file. Both limits are lifted in current builds, so a refusal
-  on prod is new and is a finding.
+  approval, then export again from Step 1.1. Run 1 of the rehearsal needed this for 13 non-ASCII
+  names and a carried JSON file over 16 MiB (stand-in rename and set-aside steps). Runs 3 and 4 passed
+  those inputs unchanged, so a refusal on prod is new and is a finding.
 - Undo: R1.
 
 ### Step 2.3 Move
@@ -333,16 +349,19 @@ moss-docker-export check-fence <RECEIPT>
 
 ## Phase 5: address takeover
 
-### Step 5.1 Take over the old port and addresses
+### Step 5.1 Check the address takeover
 
-- Who: Agent, only after the live fence check passes (an unfenced source makes it refuse).
-- Do: the moved server takes the old port and serves https there. Plain http to that port gets a
+- Who: Agent. The takeover is part of Step 4.1: activation takes over the old port after the live
+  fence check (an unfenced source makes it refuse). This step verifies it; it has no separate
+  command.
+- What activation did: the moved server takes the old port and serves https there. Plain http to that port gets a
   308 redirect to https. The certificate is regenerated for the old addresses; on failure the
   earlier certificate is put back. Sharing stays off until Ben turns it on; if the old port was
   open to other devices the finished screen says so.
 - Check: `<PROD_ADDRESS>` answers over https; plain http redirects; the page worker path returns
   the replacement worker.
-- Undo: R2 before writes, R3 after.
+- Undo: R2 before writes, R3 after. Retiring the moved server stops it serving the old port; the old
+  app takes the port back when it starts, with its own certificate and settings.
 
 ### Step 5.2 Sharing
 
@@ -441,6 +460,8 @@ moss-docker-export start-old-app <RECEIPT> --nothing-imported
   to the receipt's `originalDigest`, restores policies and networks, then starts app and worker.
   It refuses with `start_data_taken` if activation had marked the data as taken.
 - Check: old app answers at the old address with the old data; Rust is not running.
+- If the export stopped part way (receipt in `fencing`), `start-old-app` refuses. Start those
+  containers by hand, restoring each one's recorded restart policy and networks from the receipt.
 - Timing: `T-r1`.
 
 ### R2: before any Rust write
@@ -485,7 +506,9 @@ moss-docker-export verify-branch --instance <RUST_INSTANCE> --install <INSTALL_F
   writes. It refuses with `rollback_no_writes` (use R2) or `rollback_list_mismatch`.
   `release-fence` then refuses with `release_rust_wrote`. Printed output holds counts only; record
   IDs stay in the branch record and the import report.
-- Ben's ruling E1 makes the move one way. The frozen branch restores on its own and is the
+- Ben's ruling E1 makes the move one way. The reconcile commands below are built (part 4b) but not
+  shown in run 4, whose after-writes case covers freeze, pin and verify only. Treat them as
+  unrehearsed on real data. The frozen branch restores on its own and is the
   recovery path for Rust writes. The old app resumes only on a reconciled recovery copy, never on
   the original, and only if Ben decides he wants it:
 
@@ -544,9 +567,10 @@ that hold the window open. Run 5 (JS-564) fills its column. Prod fills the last 
 | T-r3: verify pin                    |             620.2 (pass 2) |       |      | no       |
 | T-backup (7.1)                      |                            |       |      | no       |
 
-Rough downtime order from run 4: export 277.6 + import 1,002.1 + start 1.6 + modules ready 72.0,
-about 1,353 seconds (22 minutes). Run 4 qualified this as not a promise: its first pass was not
-continuously quiet, and the second pass ran with two other VMs. Replace this estimate with run 5.
+Rough downtime order from run 4's fixed build: export 277.6 (first pass) + import 1,392.6 + start
+2.8 + modules ready 72.0, about 1,745 seconds (29 minutes). The first pass import (1,002.1) ran on
+the unfixed build, which never reached modules ready, and the second pass ran with two other VMs,
+so the true figure is probably between 22 and 29 minutes. Run 4 itself says not to treat it as a promise. Replace this estimate with run 5.
 Prod's data is the rehearsal's data, so sizes should match; if the live data has grown, scale the
 export and import rows by size.
 
@@ -560,6 +584,10 @@ export and import rows by size.
 - An instance adopted earlier and then updated is not repaired by a non-privileged startup audit.
 - The after-writes reconcile path supports one database, one app and one worker on Docker volumes.
 - Held jobs after a reconcile have no screen.
+- Run 3's first-start failure (module reads 500 on Finance and Meals, Postgres 42501) was fixed in
+  run 4's build. Its root cause for older adopted instances is open (see above).
+- The second computer connecting through the app, one job per kind, and client crossing are not
+  shown by run 4.
 - Windows and Mac packages are unsigned; Gatekeeper first-open and a notarized launch never ran.
 - Every Linux and Windows proof ran in a VM on the build box, not on physical hardware.
 
