@@ -112,5 +112,21 @@ class VoiceRow(unittest.TestCase):
         self.assertLess(newest, sql.index('INSERT INTO app.chat_voice_requests'))
 
 
+
+class ShowMainSwitch(unittest.TestCase):
+    def test_skip_switch_leaves_the_drawer_alone(self):
+        import job_rows_model as m
+        seen = []
+        ctx = {'sql': lambda q: seen.append(q) or []}
+        with mock.patch.dict('os.environ', {'MOSS_PARITY_SKIP_SHOW_MAIN': '1'}):
+            m.show_main(ctx, 'o', 't')
+        self.assertEqual(seen, [])
+        with mock.patch.dict('os.environ', {}, clear=False):
+            os_env = __import__('os').environ
+            os_env.pop('MOSS_PARITY_SKIP_SHOW_MAIN', None)
+            m.show_main(ctx, 'o', 't')
+        self.assertEqual(len(seen), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

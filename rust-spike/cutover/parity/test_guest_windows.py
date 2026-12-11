@@ -112,7 +112,7 @@ class Setup(unittest.TestCase):
             with mock.patch.object(gw, 'sh', fake), mock.patch.object(gw, 'FOLDER', folder), \
                     mock.patch.object(gw, 'HOME', Path(d)), mock.patch.object(gw, 'reset'), \
                     mock.patch.object(gw, 'program_dir', return_value=prog):
-                gw.setup(mock.Mock(inputs=str(ins), overlay=str(overlay)))
+                gw.setup(mock.Mock(inputs=str(ins), overlay=str(overlay), share_ip=None, no_instance=False))
             names = [Path(c[0]).name + ' ' + (c[1] if len(c) > 1 else '') for c in rec.calls]
             self.assertTrue(names[0].startswith('Moss-7.0.0-setup.exe /VERYSILENT'))
             self.assertIn('/SP-', rec.calls[0])
@@ -120,6 +120,35 @@ class Setup(unittest.TestCase):
             self.assertEqual(names[2].strip(), 'moss-server.exe migrate-keys')
             self.assertEqual(names[3].strip(), 'moss-launcher.exe service-start')
             self.assertEqual((Path(d) / '.moss-parity-words').read_text(), 'words here\n')
+
+    def test_second_machine_setup_installs_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            ins = Path(d) / 'in'
+            ins.mkdir()
+            (ins / 'Moss-7.0.0-setup.exe').write_text('x')
+            (ins / 'instance-fixture.exe').write_text('x')
+            rec = Recorder()
+            with mock.patch.object(gw, 'sh', rec), mock.patch.object(gw, 'HOME', Path(d)), \
+                    mock.patch.object(gw, 'reset'), mock.patch.object(gw, 'program_dir', return_value=Path(d)):
+                gw.setup(mock.Mock(inputs=str(ins), overlay=None, share_ip=None, no_instance=True))
+            self.assertEqual(len(rec.calls), 1)
+            self.assertIn('/VERYSILENT', rec.calls[0])
+
+    def test_share_config_names_the_address_and_listens_everywhere(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / 'inst'
+            (folder / 'tls').mkdir(parents=True)
+            (folder / 'network.json').write_text(json.dumps(
+                {'listen': '127.0.0.1:5199', 'origins': ['https://127.0.0.1:5199'], 'sharing': True}))
+            seen = []
+            with mock.patch.object(gw, 'FOLDER', folder), mock.patch.object(gw.subprocess, 'run',
+                                                                              side_effect=lambda cmd, **k: seen.append(cmd)):
+                gw.share_config('192.0.2.7', 5199, program=Path(d) / 'prog')
+            config = json.loads((folder / 'network.json').read_text())
+            self.assertEqual(config['listen'], '0.0.0.0:5199')
+            self.assertIn('https://192.0.2.7:5199', config['origins'])
+            self.assertFalse(config['sharing'])
+            self.assertIn('subjectAltName=DNS:localhost,IP:127.0.0.1,IP:192.0.2.7', seen[0])
 
 
 class Shared(unittest.TestCase):
