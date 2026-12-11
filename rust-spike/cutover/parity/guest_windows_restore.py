@@ -79,7 +79,10 @@ def address(args):
 def a_prepare(args):
     acct, c = account(), client()
     status, _ = c.call('POST', '/api/auth/sign-up/email', acct)
-    assert status == 200, f'owner sign-up returned HTTP {status}'
+    if status != 200:
+        # the owner already exists from an earlier pass on this instance
+        status, _ = c.call('POST', '/api/auth/sign-in/email', {'email': acct['email'], 'password': acct['password']})
+    assert status == 200, f'owner sign-up or sign-in returned HTTP {status}'
     rows = [core.Row('backup-create', 'backup', ''), core.Row('backup-verify', 'backup', '')]
     bid = core.run_backup(c, rows)
     assert bid and all(r.status == core.PASS for r in rows), [r.as_json() for r in rows]

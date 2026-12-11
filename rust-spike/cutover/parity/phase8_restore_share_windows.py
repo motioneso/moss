@@ -27,6 +27,7 @@ import os
 import secrets
 import shlex
 import subprocess
+import traceback
 import sys
 import time
 from pathlib import Path
@@ -60,7 +61,14 @@ class Guest:
     def run(self, script, args='', timeout=None, tail=40):
         """A driver script in the guest's tree. `tail` limits the lines read back; 0 reads all."""
         cmd = f'cd {pw.GUEST_DIR}; & {pw.PY} {script} {args} 2>&1'
-        return self.ps(cmd + (f' | select -Last {tail}' if tail else ''), timeout)
+        out = self.ps(cmd + (f' | select -Last {tail}' if tail else '') + '; "::exit=$LASTEXITCODE"', timeout)
+        lines = out.rstrip().splitlines()
+        if not lines or not lines[-1].startswith('::exit='):
+            raise RuntimeError(f'{script} gave no exit status')
+        if lines[-1] != '::exit=0':
+            # driver output can carry secrets only on success paths; a failure shows its own tail
+            raise RuntimeError(f'{script} failed ({lines[-1][2:]}): ' + ' | '.join(l.strip() for l in lines[-6:-1])[:600])
+        return '\n'.join(lines[:-1])
 
 
 def last_line(text):
@@ -240,6 +248,7 @@ def main(argv=None):
         results = run_rows(a, b, ip_a, o.out, o.serve_dir, o.negative, uac=uac, source_name=source)
     except Exception as e:  # a broken VM is incomplete, never a verdict on either row
         print(f'incomplete: {type(e).__name__}: {e}')
+        traceback.print_exc()
         return core.EXIT[core.INCOMPLETE]
     print(json.dumps(results, indent=1))
     return core.EXIT[results['verdict']]

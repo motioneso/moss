@@ -159,3 +159,22 @@ class Main(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GuestExitStatus(unittest.TestCase):
+    def guest(self, output):
+        g = run.Guest('x', 'http://s')
+        g.ps = lambda command, timeout=None: output
+        return g
+
+    def test_zero_exit_returns_the_output(self):
+        self.assertEqual(self.guest('hello\n::exit=0\n').run('d.py', tail=0), 'hello')
+
+    def test_driver_failure_is_raised_with_its_tail(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            self.guest('boom line\n::exit=1\n').run('d.py', tail=0)
+        self.assertIn('boom line', str(ctx.exception))
+
+    def test_missing_exit_marker_is_a_failure(self):
+        with self.assertRaises(RuntimeError):
+            self.guest('hello\n').run('d.py', tail=0)
