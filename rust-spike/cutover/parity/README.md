@@ -195,6 +195,13 @@ The guest removes the test-peer environment setting and restarts before returnin
 check: all four rows must fail with missing endpoint receipts. Ben's 2026-12-10
 ruling permits this debug package proof; a release build ignores the redirect.
 
+F6 qualified three rows. The reminder fixture queues a 60-second relative reminder
+before it is due, so its delivery result and negative control remain unqualified.
+Wait until due and rerun on both debug guests before treating that row as product
+evidence. The [F6 report](../../../docs/superpowers/reports/2026-12-10-phase8-f6-linux-rerun.md)
+records this timing fault and the separately checked installed payload hashes;
+the push driver's commit/build fields are caller labels.
+
 ## Recording notice row (JS-515)
 
 `job:meetings:meetings.recording-notice` runs only in the stand-in harness on a debug package: `--rows job:meetings:meetings.recording-notice --seal <seal-ai-credential>`. The model fixture answers the meeting summary prompt with a recording reading (side work, confidence 0.5). The row creates a meeting with a transcript, asks for the summary, waits for the notice job, and reads the stored notice from the chat messages table as the owner, under the runtime role (the packaged server has no chat runner, so `/api/chat/thread` only returns sample text and is not covered). Controls: a transcript containing NOREADING gets no reading and queues no notice, and a second account sees no notice.

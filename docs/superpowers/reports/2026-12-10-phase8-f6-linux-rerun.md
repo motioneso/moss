@@ -40,17 +40,17 @@ Both targets passed their baseline and all three targeted repeats on each distro
 
 ## Harness changes and controls
 
-- Added four debug push rows using the existing push peer. Every positive row requires its own endpoint receipt and the subscription's exact saved delivery key. The no-subscription control uses the same judge. Three positive/negative pairs prove delivery, summary and heartbeat notification. Reminder delivery reaches a real handler failure, so its no-subscription run is **not** a valid negative-control proof.
-- The reminder fixture supplies owner context when changing Main chat, as the real trigger requires. This removes the setup rejection; it does not turn the handler failure into a pass.
+- Added four debug push rows using the existing push peer. Every positive row requires its own endpoint receipt and the subscription's exact saved delivery key. The no-subscription control uses the same judge. Three positive/negative pairs prove delivery, summary and heartbeat notification. Reminder delivery has a **harness timing fault**: `_plant_reminder` uses a 60-second relative delay, the database trigger resets `due_at` to now plus that delay, and this fixture immediately queues the job. The real handler refuses a reminder that is not due. Its observed row remains failed, but the product result and no-subscription control are **unproven**.
+- The reminder fixture supplies owner context when changing Main chat, as the real trigger requires. This removes the owner-context rejection; the separate timing fault above still prevents a valid delivery verdict. A due-aware fixture and fresh per-distro push reruns are not done in this session.
 - Recording notice used an undefined `_owner`. It now calls the existing `_owner_id`. The same model-enabled host repro failed with `NameError` before and passed after; the real Ubuntu fresh-debug rerun passed. That notice error is explicitly resolved by its successful replacement receipt; the separate restore resolution is documented below.
-- The queue isolation probe compares the administrator count with its pre-plant baseline, rather than assuming all existing jobs belong to the current owner. Its owner-route and other-actor checks remain. The host repro failed before and three regression checks passed after; removed-guard and exposed-actor controls still fail. Fedora's three live email-monitor isolation probes passed after the correction. Isolation is ancillary evidence, not another checklist row.
+- The queue isolation probe compares the administrator count with its pre-plant baseline, rather than assuming all existing jobs belong to the current owner. Its owner-route and other-actor checks remain. The host repro failed before and three regression checks passed after; removed-guard and exposed-actor controls still fail. Fedora's three live email-monitor isolation probes passed after the correction. Ubuntu's baseline and all three email-monitor receipts used the old probe and still record isolation failures; Ubuntu isolation is unproven after the correction. The new strict administrator-count delta can also fail conservatively if a scheduler adds a job between snapshots; it cannot establish a false pass. Isolation is ancillary evidence, not another checklist row.
 - Fedora package setup now reinstalls an existing RPM. The previous `dnf install` kept the same-version release payload during debug setup. Expected-stage hashes and a startup diagnostic identified the wrong mode; host regression failed before and passed after. That entire attempt, including downstream push HTTP 503 errors, is archived as unqualified setup evidence. Inventory checks now compare the requested stage and active user server, rather than only trusting the installed manifest.
 - The first Ubuntu-to-Fedora restore reached archive/data checks, key saving and activation, then the package helper failed with `firewall-cmd` exit 252. The same missing service preload caused the Fedora-owner setup failure. Original receipts and the filtered restore trace are retained. The separate corrected Ubuntu-to-Fedora pairing passed real Restore and sharing, so only that proven setup failure is explicitly resolved in the aggregate. Fedora-to-Ubuntu Restore and sharing also passed.
 - Fedora sharing setup now uses firewalld; Ubuntu keeps ufw. Fresh Fedora Cloud omits firewalld, so the guest prerequisites now include it, matching the project's existing `Fedora-ci.Dockerfile`. The service is started before the package helper, matching CI’s preload order. Dependency and startup-order regressions failed before and passed after; the initial restore setup failed before any row and is retained. The host reproduction failed before and passed after. The live restore/sharing results below determine qualification.
 
 ## Follow-ups for the coordinator
 
-These are observed row failures with code-location guesses, not confirmed root causes unless stated. No product fixes were made by JS-555.
+These are observed row failures and one possible package-setup gap, with code-location guesses rather than confirmed root causes unless stated. No product fixes were made by JS-555.
 
 | Row | Error / evidence | Candidate and qualification |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ These are observed row failures with code-location guesses, not confirmed root c
 | `job:host:chat.voice-request` (both) | Job completed, but reserved reply plus replied-state predicate was 0, expected 1 | `rust-spike/host-jobs/src/voice_request.rs` and the voice-agent fixture/runner. Request-state cause not established. |
 | `job:host:proactive-scan-source` (Ubuntu) | No completed `connectors:imap-sync` within 180 seconds | `job_rows_proactive.py` mail setup/wait and connectors IMAP worker. Fedora passed; this is distinct from the old email-monitor timeout. |
 | `job:connectors:email-refresh-imap` (both release runs) | Refresh counted 0 messages and its planted marker was absent through Email | `job_rows_standins.py:_refresh` and connectors refresh/IMAP flow. Fresh-debug passes do not erase these release failures. |
-| `job:host:chat.deliver-reminder` | Corrected fixture reaches real job; failed with `handler`, no endpoint receipt | `rust-spike/host-jobs/src/reminder_deliver.rs` / chat-store host-worker context. Parameters and queued-reminder shape match the native fixture; exact handler/database cause is unproven. |
+| Restore/setup with installed but stopped firewalld (Fedora) | Root package helper calls `firewall-cmd --get-default-zone`, which exits 252 while the daemon is stopped | `rust-spike/shell/linux-packages/firewalld_install.py:382`. Preloading the daemon matches CI and qualifies the test setup, but a real user can have the tool installed with the daemon stopped. Triage as a possible product setup/recovery gap; no product repair is claimed. |
 
 Fresh diagnostic backup calls returned HTTP 200 on Ubuntu debug (one archive) and Fedora release (two archives). Bounded, filtered server and PostgreSQL logs showed no matching permission-denied entries. These diagnostics do not explain the earlier failure or replace its checklist verdict.
 
@@ -79,7 +79,9 @@ All scripts, logs, package hashes and named receipts are under `$F6_SCRATCH`, th
 - The exact historical cause of the two 6q failures, or a proven flake classification.
 - A rerun of later-main Goals, adopted-table repair or other changes merged after the package baseline.
 - Real Google/Outlook/Plaid/push accounts, release peer redirects, native application windows or manual OS permission dialogs. Restore uses the existing real browser flow through `restore-dev`; sharing uses explicit guest test prompt approval.
-- Reminder push's negative control: its positive baseline fails in the handler first.
+- Reminder push's product result and negative control: the fixture queues a 60-second relative reminder before it is due. Waiting until due and rerunning on both debug guests is not done.
+- Ubuntu's isolation check after the baseline correction. The strict count delta can still give a conservative failure during concurrent scheduling.
+- Push driver self-verification of its caller-provided commit/build label. This run independently checked installed-stage hashes; the generic driver does not embed those hashes in each receipt.
 - GitHub CI, Windows/macOS parity, production rollout or a clean rebuild of every cached dependency.
 
 ## Every non-pass row
@@ -93,7 +95,7 @@ All scripts, logs, package hashes and named receipts are under `$F6_SCRATCH`, th
 | Ubuntu | `job:goals:goals-memory-sync` | fail | Failed-sync error class remained `[]`; later-main Goals fix not in this package. |
 | Ubuntu | `job:notes:notes.sync` | fail | Expected no-model error but status reports errors=0; likely model fixture ordering/precondition. See follow-up list. |
 | Ubuntu | `job:people:sync-person-memory` | incomplete | Accepted: neither handler writes a result and no source provider ships (Ben 2026-12-10). |
-| Ubuntu | `job:host:chat.deliver-reminder` | fail | Corrected fixture reaches handler failure (`handler`), with no push receipt. |
+| Ubuntu | `job:host:chat.deliver-reminder` | fail | Harness timing fault: job queued before the 60-second relative reminder is due; handler refusal is expected. Actual product delivery result is unknown. |
 | Ubuntu | `job:host:chat.heartbeat-beat` | fail | Two owner check-ins and notifications instead of one; other-account checks showed no leak. |
 | Ubuntu | `job:host:chat.voice-request` | fail | Completed job but reserved reply/replied-state predicate was 0 instead of 1. |
 | Ubuntu | `job:host:proactive-scan-source` | fail | No completed IMAP sync within 180 seconds in the Ubuntu full release run. |
@@ -102,7 +104,7 @@ All scripts, logs, package hashes and named receipts are under `$F6_SCRATCH`, th
 | Fedora | `job:goals:goals-memory-sync` | fail | Failed-sync error class remained `[]`; later-main Goals fix not in this package. |
 | Fedora | `job:notes:notes.sync` | fail | Expected no-model error but status reports errors=0; likely model fixture ordering/precondition. See follow-up list. |
 | Fedora | `job:people:sync-person-memory` | incomplete | Accepted: neither handler writes a result and no source provider ships (Ben 2026-12-10). |
-| Fedora | `job:host:chat.deliver-reminder` | fail | Corrected fixture reaches handler failure (`handler`), with no push receipt. |
+| Fedora | `job:host:chat.deliver-reminder` | fail | Harness timing fault: job queued before the 60-second relative reminder is due; handler refusal is expected. Actual product delivery result is unknown. |
 | Fedora | `job:host:chat.heartbeat-beat` | fail | Two owner check-ins and notifications instead of one; other-account checks showed no leak. |
 | Fedora | `job:host:chat.voice-request` | fail | Completed job but reserved reply/replied-state predicate was 0 instead of 1. |
 

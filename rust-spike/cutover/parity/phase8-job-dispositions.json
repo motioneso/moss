@@ -593,7 +593,7 @@
       "fixture": "push",
       "buildPart": null,
       "e8": null,
-      "note": "Host-jobs tests cover the push peer; phase8_push_linux.py now runs a packaged debug peer harness under Ben's 2026-12-10 ruling. See the F6 report for observed passes and failures. Release builds ignore the peer redirect."
+      "note": "Packaged debug peer harness exists under Ben's 2026-12-10 ruling, but F6 found its reminder queued before the relative due time. Delivery and its negative control remain unqualified until due-aware reruns. See the F6 report. Release builds ignore the peer redirect."
     },
     "chat.embed-turn": {
       "scope": "host",
