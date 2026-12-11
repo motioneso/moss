@@ -285,7 +285,11 @@ impl Lifecycle for PostgresLifecycle {
             if package.manifest.database.ledger == crate::manifest::Ledger::ModuleLegacy {
                 for table in &package.manifest.database.owned_tables {
                     let owner:String=tx.query_one("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=$1::text::regclass",&[table]).await?.get(0);
-                    if crate::legacy::owns(&package.manifest.id,table) {
+                    // The ordinary migration login has no membership in an old install role.
+                    // Only a login that can act as the table owner may reconcile here; the
+                    // elevated first-start install reconciles the same tables otherwise.
+                    let can_act:bool=tx.query_one("SELECT pg_has_role(current_user,$1::text::regrole,'SET')",&[&owner]).await?.get(0);
+                    if can_act && crate::legacy::owns(&package.manifest.id,table) {
                         reconcile_legacy_table(&tx,&package.manifest.id,table,&owner).await?;
                     }
                 }
