@@ -21,6 +21,7 @@ import uuid
 SERVICES = Path('/etc/firewalld/services')
 REGISTRY = Path('/var/lib/moss-launcher/instances')
 RECEIPT = 'firewalld-service.json'
+OFFLINE = 'firewall-offline-cmd'
 
 
 def command(args, allowed=(0,), *, user=None, group=None):
@@ -103,8 +104,11 @@ def owner_json(path, limit=65536):
     return json.loads(data)
 
 
-def write_receipt(folder, port, services=SERVICES, run=command, identity=None, uid=None):
+def write_receipt(folder, port, services=SERVICES, run=command, identity=None, uid=None, offline=False):
     """Save the receipt and definition without loading them. Returns the receipt.
+
+    With the daemon stopped, the default zone comes from firewall-offline-cmd; firewalld
+    loads the definition when it next starts.
 
     Called with the instance directory pinned by an open descriptor.
     """
@@ -119,7 +123,8 @@ def write_receipt(folder, port, services=SERVICES, run=command, identity=None, u
             receipt['port'] = port
     else:
         receipt = {'service': service_name(identity, uid), 'token': uuid.uuid4().hex,
-                   'port': port, 'zone': run(['firewall-cmd', '--get-default-zone'])}
+                   'port': port,
+                   'zone': run([OFFLINE if offline else 'firewall-cmd', '--get-default-zone'])}
         validate_receipt(receipt, identity, uid, port)
     definition = services / (receipt['service'] + '.xml')
     if definition.is_symlink():
@@ -161,15 +166,16 @@ def provision(folder, port, services=SERVICES, run=command, identity=None, uid=N
     return receipt
 
 
-def remove_definition(receipt, services=SERVICES, run=command):
+def remove_definition(receipt, services=SERVICES, run=command, offline=False):
     definition = services / (receipt['service'] + '.xml')
     if definition.is_symlink() or (definition.exists() and definition.read_text() != xml(receipt)):
         raise ValueError('Firewall definition changed; leave it for the owner')
     # A missing definition does not establish ownership of a live service with that name.
     if not definition.exists():
         return
-    for permanent in (False, True):
-        args = ['firewall-cmd'] + (['--permanent'] if permanent else [])
+    # A stopped daemon has no live state; the saved configuration is edited directly.
+    for permanent in ((True,) if offline else (False, True)):
+        args = [OFFLINE] if offline else ['firewall-cmd'] + (['--permanent'] if permanent else [])
         zone = '--zone=' + receipt['zone']
         assigned = run(args + [zone, '--list-services']).split()
         if receipt['service'] in assigned:
@@ -265,7 +271,8 @@ def remove_all():
                     remove += ['--' + key.replace('_', '-'), str(rule[key]).lower() if isinstance(rule[key], bool) else str(rule[key])]
             command(remove)
         if record.get('firewalld'):
-            remove_definition(validate_receipt(record['firewalld'], folder, uid))
+            remove_definition(validate_receipt(record['firewalld'], folder, uid),
+                              offline=shutil.which('firewall-cmd') is not None and not firewalld_running())
         # Only the owner's process unlinks files inside the instance/config directory.
         command(args + ['--finish'], user=uid, group=gid)
         record['removed'] = True
@@ -306,9 +313,9 @@ def restore_all(services=SERVICES, run=command):
     """
     restored = []
     firewalld = shutil.which('firewall-cmd') is not None
-    if firewalld and not firewalld_running(run):
-        warn('firewalld is installed but stopped; no firewall rule is written for restored instances until setup is repeated')
-        firewalld = False
+    offline = firewalld and not firewalld_running(run)
+    if offline:
+        warn('firewalld is installed but stopped; the firewall definition is saved and loads when it starts')
     for file in sorted(REGISTRY.glob('*.json')):
         try:
             record = json.loads(file.read_text())
@@ -333,7 +340,8 @@ def restore_all(services=SERVICES, run=command):
                 if not Path(RECEIPT).exists():
                     atomic(Path(RECEIPT), json.dumps(prior) + '\n', uid=record['uid'])
                 receipt = write_receipt(Path('.'), port, services, run,
-                                        identity=Path(record['instance']), uid=record['uid'])
+                                        identity=Path(record['instance']), uid=record['uid'],
+                                        offline=offline)
                 record['firewalld'] = receipt
             # The definition exists from here, so package removal must see this record again.
             record['removed'] = False
@@ -343,7 +351,7 @@ def restore_all(services=SERVICES, run=command):
             warn(f'skipped {file.name}: {error}')
             os.close(fd)
     try:
-        if firewalld and any(record.get('firewalld') for _, record in restored):
+        if firewalld and not offline and any(record.get('firewalld') for _, record in restored):
             try:
                 run(['firewall-cmd', '--reload'])
             except RuntimeError as error:
@@ -351,7 +359,7 @@ def restore_all(services=SERVICES, run=command):
                 return
         for fd, record in restored:
             try:
-                if firewalld and record.get('firewalld'):
+                if firewalld and not offline and record.get('firewalld'):
                     check_loaded(record['firewalld'], run)
                 atomic(Path('/proc/self/fd') / str(fd) / 'package-installed.json',
                        json.dumps({'port': record['port']}) + '\n', uid=record['uid'])
@@ -404,8 +412,9 @@ def main():
                 if firewalld_running():
                     record['firewalld'] = provision(Path('.'), a.port, identity=folder, uid=uid)
                 else:
-                    warn('firewalld is installed but stopped; no firewall rule is written until setup is repeated')
-                    record['firewalld'] = previous.get('firewalld') if previous else None
+                    warn('firewalld is installed but stopped; the firewall definition is saved and loads when it starts')
+                    record['firewalld'] = write_receipt(Path('.'), a.port, identity=folder, uid=uid,
+                                                        offline=True)
             finally:
                 written = owner_json(Path(RECEIPT))
                 if written:
