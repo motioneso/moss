@@ -112,9 +112,6 @@ class VoiceRow(unittest.TestCase):
         self.assertLess(newest, sql.index('INSERT INTO app.chat_voice_requests'))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class ShowMainSwitch(unittest.TestCase):
     def test_skip_switch_leaves_the_drawer_alone(self):
@@ -129,3 +126,7 @@ class ShowMainSwitch(unittest.TestCase):
             os_env.pop('MOSS_PARITY_SKIP_SHOW_MAIN', None)
             m.show_main(ctx, 'o', 't')
         self.assertEqual(len(seen), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

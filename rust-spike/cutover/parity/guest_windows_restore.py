@@ -97,7 +97,8 @@ def a_prepare(args):
         bid = core.run_backup(c, rows)
         if bid and all(r.status == core.PASS for r in rows):
             break
-        time.sleep(BACKUP_PAUSE)
+        if attempt < BACKUP_ATTEMPTS - 1:
+            time.sleep(BACKUP_PAUSE)
     assert bid and all(r.status == core.PASS for r in rows), [r.as_json() for r in rows]
     (HOME / 'backup-id').write_text(bid)
     print('backup', bid)

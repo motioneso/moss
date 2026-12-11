@@ -179,6 +179,7 @@ def show_main(ctx, owner, thread):
     when that is what the drawer shows. Earlier rows leave newer chats behind, so make Main the newest.
     MOSS_PARITY_SKIP_SHOW_MAIN=1 turns this off, to show the row fails without it."""
     if os.environ.get('MOSS_PARITY_SKIP_SHOW_MAIN') == '1':
+        print('show_main skipped (MOSS_PARITY_SKIP_SHOW_MAIN=1)')
         return
     ctx['sql'](f"UPDATE app.chat_threads SET last_active_at = greatest(clock_timestamp(), (SELECT max(last_active_at) + interval '1 microsecond' FROM app.chat_threads WHERE owner_user_id={_q(owner)} AND surface='drawer')) WHERE id={_q(thread)} RETURNING 1")
 

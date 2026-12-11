@@ -7,8 +7,9 @@ judged by the same functions the Linux run uses.
 
 Both machines are reached through `--exec`-style programs (one PowerShell command in, output out).
 They talk to each other over a private link between the VMs. The backup archive passes through this
-host's served folder for one step and is deleted afterwards. The recovery words and the account pass
-through this process only and are never written to the output folder or printed.
+host's served folder for one step and is deleted afterwards. The recovery words and the account are
+throwaway test values for one disposable instance. They are never written to the output folder or
+printed, but they do travel as a command argument through the local exec program to machine B.
 
 The system permission prompt for sharing cannot be seen by the guest agent. `--uac-command` is run on
 this host once per sharing change, with UAC_ACTION set to `on` or `off`, and answers the prompt.
@@ -180,7 +181,7 @@ def run_rows(a, b, ip_a, out, serve_dir, negative=None, rows_wanted=('sharing', 
             rows['phone-sharing'].set(core.FAIL, 'the owner could not turn sharing on')
     if 'restore' in rows_wanted:
         flag = ' --wrong-words' if negative == 'wrong-words' else ''
-        rc, detail = 1, 'no restore result was written'
+        rc, detail, have_result = 1, 'no restore result was written', False
         try:
             b.run(DRIVER, f'b-restore --out $env:USERPROFILE\\restore.json --source-name {source_name}{flag}', tail=5)
         except RuntimeError:
@@ -188,11 +189,15 @@ def run_rows(a, b, ip_a, out, serve_dir, negative=None, rows_wanted=('sharing', 
         try:
             res = json.loads(b.ps(r'[IO.File]::ReadAllText("$env:USERPROFILE\restore.json")'))
             rc = res['returncode']
+            have_result = True
             lines = [l.strip() for l in res['stderr'].splitlines() if l.strip() and not l.startswith('Node.js')]
             detail = ' / '.join(lines[-3:])
         except (ValueError, RuntimeError, KeyError):
             pass
-        core.judge_restore(rows['restore-second-vm'], rc, detail[:160])
+        if have_result:
+            core.judge_restore(rows['restore-second-vm'], rc, detail[:160])
+        else:
+            rows['restore-second-vm'].set(core.INCOMPLETE, detail)
     results = {'negative': negative, 'verdict': core.verdict(list(rows.values())),
                'rows': [r.as_json() for r in rows.values()]}
     Path(out).mkdir(parents=True, exist_ok=True)

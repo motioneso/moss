@@ -98,11 +98,11 @@ class Rows(unittest.TestCase):
             result, r = self.go(a, b, uac=lambda s: 1)
         self.assertEqual(r['phone-sharing']['status'], core.FAIL)
 
-    def test_missing_restore_result_is_a_failure(self):
+    def test_missing_restore_result_is_incomplete_never_a_verdict(self):
         b = FakeB([(core.REFUSED, ''), (core.ANSWERED, ''), (core.REFUSED, '')])
         b.ps = lambda command, timeout=None: (_ for _ in ()).throw(RuntimeError('gone'))
         result, r = self.go(FakeA(), b, uac=lambda s: 0)
-        self.assertEqual(r['restore-second-vm']['status'], core.FAIL)
+        self.assertEqual(r['restore-second-vm']['status'], core.INCOMPLETE)
 
     def test_output_folder_never_holds_the_words_or_password(self):
         with tempfile.TemporaryDirectory() as d:
@@ -157,9 +157,6 @@ class Main(unittest.TestCase):
         self.assertIn('rust-spike/cutover/parity/guest_windows_restore.py', names)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class GuestExitStatus(unittest.TestCase):
     def guest(self, output):
@@ -178,3 +175,7 @@ class GuestExitStatus(unittest.TestCase):
     def test_missing_exit_marker_is_a_failure(self):
         with self.assertRaises(RuntimeError):
             self.guest('hello\n').run('d.py', tail=0)
+
+
+if __name__ == '__main__':
+    unittest.main()
