@@ -1,6 +1,7 @@
 """Artifact boundaries and installer policy, not graphical installation proof."""
 import hashlib
 import importlib.util
+import functools
 import json
 import os
 from pathlib import Path
@@ -451,9 +452,11 @@ class FirewallInstaller(unittest.TestCase):
 
     def stopped_daemon(self, args):
         self.calls.append(args)
-        if '--state' in args:
+        if args[0] == 'firewall-offline-cmd':
+            return self.fake_command(args)
+        if args[0] == 'firewall-cmd':
             raise RuntimeError('Installer command failed: firewall-cmd (252)')
-        raise AssertionError(f'a stopped daemon must not be asked for more: {args}')
+        raise AssertionError(f'unexpected command: {args}')
 
     def test_installed_but_stopped_firewalld_is_not_an_error(self):
         self.assertFalse(self.firewall.firewalld_running(self.stopped_daemon))
@@ -464,21 +467,28 @@ class FirewallInstaller(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.firewall.firewalld_running(broken)
 
-    def test_restore_with_stopped_firewalld_finishes_setup_and_writes_no_rule(self):
+    def test_restore_with_stopped_firewalld_saves_the_definition_for_the_next_start(self):
         registry = self.root / 'registry'
         registry.mkdir()
         before = self.provision()
         self.firewall.remove_definition(before, self.services, self.fake_command)
         (self.folder / 'firewalld-service.json').unlink()
         record = self.registry_record(registry, 'a.json', firewalld=before)
+        self.calls.clear()
         self.restore(registry, self.stopped_daemon)
         self.assertFalse(json.loads(record.read_text())['removed'])
         self.assertEqual(json.loads((self.folder / 'package-installed.json').read_text()), {'port': 5199})
-        self.assertEqual(list(self.services.iterdir()), [])
+        self.assertTrue((self.services / (before['service'] + '.xml')).is_file())
+        self.assertFalse(any(call[0] == 'firewall-cmd' and call != ['firewall-cmd', '--state']
+                             for call in self.calls), 'a stopped daemon is never asked for more')
 
-    def test_install_with_stopped_firewalld_finishes_setup_and_writes_no_rule(self):
+    def test_install_with_stopped_firewalld_saves_the_definition_for_the_next_start(self):
         registry = self.root / 'registry'
-        stopped = subprocess.CompletedProcess([], 252, '', 'FirewallD is not running')
+
+        def stopped(args, **kwargs):
+            if args[0] == 'firewall-offline-cmd':
+                return subprocess.CompletedProcess(args, 0, 'public\n', '')
+            return subprocess.CompletedProcess(args, 252, '', 'FirewallD is not running')
         owner = SimpleNamespace(pw_uid=self.uid, pw_gid=os.getgid(), pw_dir=str(self.root / 'owner'))
         env = {'PKEXEC_UID': str(self.uid)}
         argv = ['x', '--instance', str(self.folder), '--port', '5199', '--config', str(self.root / 'cfg')]
@@ -486,13 +496,27 @@ class FirewallInstaller(unittest.TestCase):
                 mock.patch.object(self.firewall.os, 'geteuid', return_value=0), \
                 mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=owner), \
                 mock.patch.object(self.firewall.shutil, 'which', return_value='/usr/bin/firewall-cmd'), \
-                mock.patch.object(self.firewall.subprocess, 'run', return_value=stopped), \
+                mock.patch.object(self.firewall, 'SERVICES', self.services), \
+                mock.patch.object(self.firewall, 'write_receipt',
+                                  functools.partial(self.firewall.write_receipt, services=self.services)), \
+                mock.patch.object(self.firewall.subprocess, 'run', side_effect=stopped), \
                 mock.patch.dict(os.environ, env), mock.patch.object(sys, 'argv', argv):
             self.firewall.main()
         saved = json.loads(next(registry.glob('*.json')).read_text())
-        self.assertIsNone(saved['firewalld'])
+        receipt = json.loads((self.folder / 'firewalld-service.json').read_text())
+        self.assertEqual(saved['firewalld'], receipt)
+        self.assertEqual(receipt['zone'], 'public')
+        self.assertEqual((self.services / (receipt['service'] + '.xml')).read_text(), self.firewall.xml(receipt))
         self.assertEqual(json.loads((self.folder / 'package-installed.json').read_text()), {'port': 5199})
-        self.assertFalse((self.folder / 'firewalld-service.json').exists())
+
+    def test_removal_with_stopped_firewalld_edits_saved_config_and_deletes_the_definition(self):
+        receipt = self.provision()
+        self.calls.clear()
+        self.firewall.remove_definition(receipt, self.services, self.stopped_daemon, offline=True)
+        self.assertFalse((self.services / (receipt['service'] + '.xml')).exists())
+        self.assertIn(['firewall-offline-cmd', '--zone=public', '--remove-service-from-zone=' + receipt['service']],
+                      self.calls)
+        self.assertFalse(any(call[0] == 'firewall-cmd' for call in self.calls))
 
     def test_failed_reload_leaves_servers_pending_and_removable(self):
         before = self.provision()
@@ -557,6 +581,55 @@ class FirewallInstaller(unittest.TestCase):
                         self.firewall.remove_all()
                 self.assertFalse(any('firewall-rule' in map(str, c.args[0]) for c in calls.call_args_list))
                 self.assertEqual(record.read_bytes(), before)
+
+    def test_port_change_with_stopped_firewalld_does_not_ask_the_daemon(self):
+        receipt = self.provision()
+        self.calls.clear()
+        changed = self.firewall.write_receipt(self.folder, 5300, self.services, self.stopped_daemon,
+                                              uid=self.uid, offline=True)
+        self.assertEqual(changed['port'], 5300)
+        self.assertEqual(changed['token'], receipt['token'])
+        self.assertFalse(any(call[0] == 'firewall-cmd' for call in self.calls))
+
+    def test_removal_with_a_shared_rule_and_stopped_firewalld_edits_saved_config(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        receipt = self.provision()
+        record = self.registry_record(registry, 'a.json', removed=False, firewalld=receipt)
+        owner = SimpleNamespace(pw_uid=self.uid, pw_gid=os.getgid(), pw_dir=str(self.root / 'owner'))
+        rule = {'name': receipt['service'] + '-' + receipt['token'], 'token': receipt['token'],
+                'port': 5199, 'manager': 'firewalld', 'zone': 'public', 'service': receipt['service']}
+        self.calls.clear()
+
+        def run(args, **_):
+            self.calls.append(args)
+            if args[-1] == '--rule':
+                return json.dumps(rule)
+            if args[0] == 'firewall-cmd' and '--state' in args:
+                raise RuntimeError('Installer command failed: firewall-cmd (252)')
+            if args[0] == 'firewall-offline-cmd':
+                return self.fake_command(args)
+            if args[0] == 'firewall-cmd':
+                raise AssertionError(f'a stopped daemon must not be asked: {args}')
+            return ''
+        def command(args, **kwargs):
+            if 'firewall-rule' in map(str, args):
+                raise AssertionError('the server cannot remove a rule from a stopped daemon')
+            return run(args, **kwargs)
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=owner), \
+                mock.patch.object(self.firewall.pwd, 'getpwall', return_value=[]), \
+                mock.patch.object(self.firewall.shutil, 'which', return_value='/usr/bin/firewall-cmd'), \
+                mock.patch.object(self.firewall, 'seed_server', return_value=Path('/seed/moss-server')), \
+                mock.patch.object(self.firewall, 'SERVICES', self.services), \
+                mock.patch.object(self.firewall, 'remove_definition',
+                                  functools.partial(self.firewall.remove_definition, services=self.services, run=run)), \
+                mock.patch.object(self.firewall, 'command', side_effect=command):
+            self.firewall.remove_all()
+        self.assertFalse((self.services / (receipt['service'] + '.xml')).exists())
+        self.assertIn(['firewall-offline-cmd', '--zone=public',
+                       '--remove-service-from-zone=' + receipt['service']], self.calls)
+        self.assertTrue(json.loads(record.read_text())['removed'])
 
     def test_receipt_that_is_not_a_regular_file_is_refused_without_blocking(self):
         os.mkfifo(self.folder / 'firewalld-service.json')
