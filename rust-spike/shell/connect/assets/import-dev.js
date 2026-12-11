@@ -24,6 +24,12 @@ window.ipc = {
   }
 };
 window.mossImportChoose = () => {
+  if (window.mossDevPick) {
+    fetch("/choose", { method: "POST" })
+      .then((response) => response.json())
+      .then((state) => window.moss.show(state));
+    return;
+  }
   const input = document.createElement("input");
   input.type = "file";
   input.accept = ".mossbak";

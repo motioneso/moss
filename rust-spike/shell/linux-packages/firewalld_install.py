@@ -143,6 +143,17 @@ def check_loaded(receipt, run=command):
         raise RuntimeError('Installed firewall service was not loaded')
 
 
+def firewalld_running(run=command):
+    """False only when firewall-cmd is installed but the daemon is stopped (exit 252). Any other failure stays loud."""
+    try:
+        run(['firewall-cmd', '--state'])
+    except RuntimeError as error:
+        if '(252)' in str(error):
+            return False
+        raise
+    return True
+
+
 def provision(folder, port, services=SERVICES, run=command, identity=None, uid=None):
     receipt = write_receipt(folder, port, services, run, identity, uid)
     run(['firewall-cmd', '--reload'])
@@ -295,6 +306,9 @@ def restore_all(services=SERVICES, run=command):
     """
     restored = []
     firewalld = shutil.which('firewall-cmd') is not None
+    if firewalld and not firewalld_running(run):
+        warn('firewalld is installed but stopped; no firewall rule is written for restored instances until setup is repeated')
+        firewalld = False
     for file in sorted(REGISTRY.glob('*.json')):
         try:
             record = json.loads(file.read_text())
@@ -387,7 +401,11 @@ def main():
                 prior = validate_receipt(previous['firewalld'], folder, uid)
                 atomic(Path(RECEIPT), json.dumps(prior) + '\n', uid=uid)
             try:
-                record['firewalld'] = provision(Path('.'), a.port, identity=folder, uid=uid)
+                if firewalld_running():
+                    record['firewalld'] = provision(Path('.'), a.port, identity=folder, uid=uid)
+                else:
+                    warn('firewalld is installed but stopped; no firewall rule is written until setup is repeated')
+                    record['firewalld'] = previous.get('firewalld') if previous else None
             finally:
                 written = owner_json(Path(RECEIPT))
                 if written:

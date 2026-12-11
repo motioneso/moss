@@ -2,6 +2,7 @@
 //! drill that proves a backup opens and restores before it counts as verified.
 
 pub mod archive;
+pub mod branch;
 pub mod capture;
 pub mod docker;
 pub mod drill;
@@ -11,9 +12,12 @@ pub mod import;
 pub mod inventory;
 pub mod ledger;
 pub mod one_writer;
+pub mod reconcile;
 pub mod restore;
 pub mod retention;
+pub mod rollback;
 pub mod settings;
+pub mod takeover;
 
 use std::path::{Path, PathBuf};
 
@@ -80,7 +84,15 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
     let mut skipped = Vec::new();
     let mut stack = vec![(instance.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = stack.pop() {
-        let entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            // A folder the running app removed after it was listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir != instance => {
+                skipped.push(prefix.trim_end_matches('/').to_owned());
+                continue;
+            }
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        };
         for entry in entries {
             let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
             let file_name = entry.file_name();
@@ -91,8 +103,21 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
             if prefix.is_empty() && NOT_COPIED.contains(&text) {
                 continue;
             }
+            // A model folder's download lock. The running server holds it, and Windows refuses
+            // to read a byte-locked file, so a backup taken mid-download would fail.
+            if text == ".lock" && prefix.starts_with("modules/models/") {
+                continue;
+            }
             let name = format!("{prefix}{text}");
-            let kind = entry.file_type().map_err(|e| format!("{name}: {e}"))?;
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                // Removed between the directory read and this check.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    skipped.push(name);
+                    continue;
+                }
+                Err(e) => return Err(format!("{name}: {e}")),
+            };
             if entry.path() == backup_folder {
                 continue;
             }
@@ -262,6 +287,19 @@ mod tests {
         );
         assert_eq!(resolved.canonicalize().unwrap(), canonical);
         assert_eq!(resolve_instance(&resolved).unwrap(), resolved);
+    }
+
+    #[test]
+    fn runtime_lock_files_are_not_copied() {
+        let root = tempfile::tempdir().unwrap();
+        let models = root.path().join("modules/models/m");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join(".lock"), b"").unwrap();
+        std::fs::write(models.join("weights.bin"), b"w").unwrap();
+        std::fs::write(root.path().join(".lock"), b"mine").unwrap();
+        let (files, _) = instance_files(root.path()).unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, [".lock", "modules/models/m/weights.bin"]);
     }
 
     #[test]
