@@ -702,7 +702,7 @@ def job_meetings_recording_notice(client, ctx):
         return FAIL, f'Meetings did not install: {missing}'
     from job_rows_fixtures import _plant_model_route
     _plant_model_route(ctx, ctx['fx'])
-    owner = _owner(ctx)
+    owner = _owner_id(ctx)
     # Control one runs first: no reading, so no job and no notice.
     jobs0 = _notice_jobs(ctx)
     quiet = _make_meeting(client, 'NOREADING')

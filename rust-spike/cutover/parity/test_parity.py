@@ -565,6 +565,21 @@ class ClockRowTests(unittest.TestCase):
 
 
 class RecordingNoticeRow(unittest.TestCase):
+    def test_model_row_reaches_recording_control_for_owner(self):
+        from unittest.mock import patch
+        import job_rows_standins as row
+        with patch.object(row.core, 'install_optional', return_value=[]), \
+             patch('job_rows_fixtures._plant_model_route'), \
+             patch.object(row.time, 'sleep'), \
+             patch.object(row, '_notice_jobs', return_value=set()), \
+             patch.object(row, '_make_meeting', return_value='meeting'), \
+             patch.object(row, '_read_recording', return_value=(500, {})):
+            status, reason = row.job_meetings_recording_notice(object(), {
+                'fx': {'modelPort': 5394}, 'sql': lambda sql: ['owner-id']})
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('no-reading summary', reason)
+        self.assertIn('HTTP 500', reason)
+
     def test_plain_job_run_leaves_the_row_incomplete_and_says_why(self):
         status, why = core.JOB_ROWS['job:meetings:meetings.recording-notice'](FakeJobClient(), {})
         self.assertEqual(status, core.INCOMPLETE)

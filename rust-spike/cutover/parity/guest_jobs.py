@@ -124,6 +124,9 @@ def isolation(c, guard_removed=False):
     """Plants one run owned by another actor. The owner's route must not list it. The same table read without
     the row guard (admin) must show it, and the guard read as that other actor must show only it."""
     mine = core.job_runs(c)
+    # Schedulers and other actors may already own runs outside the owner's route.
+    # Compare the admin count with its own baseline, not the owner's visible rows.
+    all_before = int(psql('SELECT count(*) FROM moss_queue.jobs')[0])
     other = str(uuid.uuid4())
     planted = str(uuid.uuid4())
     source = "moss_queue.jobs"
@@ -141,9 +144,9 @@ def isolation(c, guard_removed=False):
         as_other = psql('SELECT id FROM moss_queue.jobs', 'jarvis_app_runtime', other)
         as_owner = psql('SELECT id FROM moss_queue.jobs', 'jarvis_app_runtime', '')
         ok = (planted not in {r['id'] for r in via_route} and len(via_route) == len(mine)
-              and all_rows == len(mine) + 1 and as_other == [planted] and as_owner == [])
+              and all_rows == all_before + 1 and as_other == [planted] and as_owner == [])
         return {'status': core.PASS if ok else core.FAIL, 'ownerRuns': len(mine), 'routeAfterPlant': len(via_route),
-                'rowsWithoutGuard': all_rows, 'otherActorSees': len(as_other),
+                'rowsWithoutGuard': all_rows, 'rowsBeforePlant': all_before, 'otherActorSees': len(as_other),
                 'reason': '' if ok else f'route {len(via_route)} vs owner {len(mine)}; admin sees {all_rows}; other actor sees {as_other}'}
     finally:
         psql(f"DELETE FROM moss_queue.jobs WHERE id='{planted}'")

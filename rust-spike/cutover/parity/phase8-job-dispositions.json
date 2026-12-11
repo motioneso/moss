@@ -593,7 +593,7 @@
       "fixture": "push",
       "buildPart": null,
       "e8": null,
-      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
+      "note": "Packaged debug peer harness exists under Ben's 2026-12-10 ruling, but F6 found its reminder queued before the relative due time. Delivery and its negative control remain unqualified until due-aware reruns. See the F6 report. Release builds ignore the peer redirect."
     },
     "chat.embed-turn": {
       "scope": "host",
@@ -643,7 +643,7 @@
       "fixture": "push",
       "buildPart": null,
       "e8": null,
-      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
+      "note": "Host-jobs tests cover the push peer; phase8_push_linux.py now runs a packaged debug peer harness under Ben's 2026-12-10 ruling. See the F6 report for observed passes and failures. Release builds ignore the peer redirect."
     },
     "chat.heartbeat-sweep": {
       "scope": "host",
@@ -669,7 +669,7 @@
       "fixture": "push",
       "buildPart": null,
       "e8": null,
-      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
+      "note": "The F5 row reads the saved reminder notification. The F6 debug push harness separately checks the downstream delivery chain; see its report for observed passes and failures."
     },
     "chat.purge-classifier-shadow-records": {
       "scope": "host",
@@ -847,7 +847,7 @@
       "fixture": "push",
       "buildPart": null,
       "e8": null,
-      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
+      "note": "Host-jobs tests cover the push peer; phase8_push_linux.py now runs a packaged debug peer harness under Ben's 2026-12-10 ruling. See the F6 report for observed passes and failures. Release builds ignore the peer redirect."
     },
     "notifications.push.summary": {
       "scope": "host",
@@ -860,7 +860,7 @@
       "fixture": "push",
       "buildPart": null,
       "e8": null,
-      "note": "Proven by the host-jobs database gate (tests/push.rs) against the push test peer. The packaged release server ignores the peer redirect, so no fresh-VM row exists."
+      "note": "Host-jobs tests cover the push peer; phase8_push_linux.py now runs a packaged debug peer harness under Ben's 2026-12-10 ruling. See the F6 report for observed passes and failures. Release builds ignore the peer redirect."
     },
     "platform.module-control": {
       "scope": "host",

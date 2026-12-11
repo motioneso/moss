@@ -67,7 +67,7 @@ A's address as an origin, regenerate its certificate for that address, turn the 
 Sharing probe from B: refused while off, answered (page plus a real sign-in) after the owner
 turns sharing on through the server, refused after it is turned off. Exit 0 both pass, 1 any
 fail. The negative flags must exit 1: `wrong-words` fails restore, `sharing-off` fails the probe.
-Not covered: the packaged app window itself (the screen runs from `restore-dev`), Fedora, Windows, Mac.
+Fedora and both Linux pairings are covered by the [F6 rerun report](../../../docs/superpowers/reports/2026-12-10-phase8-f6-linux-rerun.md). Not covered: the packaged app window itself (the screen runs from `restore-dev`), Windows, Mac.
 
 ## Install the bundled optional modules (part 6f)
 
@@ -171,6 +171,36 @@ Host purge rows open the app first, because the app saves each owner's purge sch
 Goals memory sync (`job:goals:goals-memory-sync`, no fixture): plants one goal through the route and renames it (creating queues nothing, as the old route did), then expects a memory entry found by the alias `jarvis_goal:<id>` whose summary is the briefing, and the goal stamped with the version it wrote. Archiving the goal must then forget the entry. A last check blocks goal entries in Memory, renames a second goal, and expects the goal to record an error class (`MemoryError`, or `HostError` when the fault never reaches the module) although the failed attempt rolled back. Controls: `skip-enqueue` makes the queue drop the new job (a save that queued nothing), `changed-briefing` expects a different text. Each must fail only this row, with isolation passing. Run it alone with `--only job:goals:goals-memory-sync`, so another row's failure cannot mark the run incomplete.
 
 Left incomplete, each with its reason in the report: sync-person-memory. meetings.recording-notice runs only in the stand-in harness (below). calendar-cache-evict-event passes as an equivalent (the Rust delete evicts in the same call) and wellness-medication-reminder passes as declared only, as in the old app; both pass while nothing is queued.
+
+## Packaged push rows (JS-555)
+
+After preparing a disposable Linux guest with the debug package, run:
+
+```sh
+python3 -I rust-spike/cutover/parity/phase8_push_linux.py --vm USER@HOST \
+  --build debug --commit SHA --out DIR
+```
+
+This separate stand-in batch covers `notifications.push.deliver`,
+`notifications.push.summary`, `chat.heartbeat-notify`, and `chat.deliver-reminder`.
+Each row needs one receipt at its own push-peer endpoint and the matching saved
+device delivery key. Internal queue handoffs and synthetic data use the existing
+host-job fixture shapes; this does not prove the upstream UI trigger. The guest
+needs Node (already needed for browser checks); only its built-in crypto is used
+to seal the public RFC vectors from the host-job tests. No new dependency is installed.
+The host claims and releases a dev port and shuts down the peer and tunnel.
+The guest removes the test-peer environment setting and restarts before returning.
+
+`--negative no-subscription` omits each device while retaining the same result
+check: all four rows must fail with missing endpoint receipts. Ben's 2026-12-10
+ruling permits this debug package proof; a release build ignores the redirect.
+
+F6 qualified three rows. The reminder fixture queues a 60-second relative reminder
+before it is due, so its delivery result and negative control remain unqualified.
+Wait until due and rerun on both debug guests before treating that row as product
+evidence. The [F6 report](../../../docs/superpowers/reports/2026-12-10-phase8-f6-linux-rerun.md)
+records this timing fault and the separately checked installed payload hashes;
+the push driver's commit/build fields are caller labels.
 
 ## Recording notice row (JS-515)
 

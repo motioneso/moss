@@ -37,7 +37,14 @@ def install_package(pkg):
         sh('sudo', 'apt-get', 'update')
         sh('sudo', 'apt-get', 'install', '-y', '--reinstall', 'xvfb', 'xdotool', 'imagemagick', 'gnome-keyring', 'libsecret-tools', pkg)
     else:
-        sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', pkg)
+        sh('sudo', 'dnf', 'install', '-y', 'xorg-x11-server-Xvfb', 'xdotool', 'ImageMagick', 'gnome-keyring', 'libsecret', 'firewalld')
+        # The package helper provisions firewalld before share_config is called.
+        sh('sudo', 'systemctl', 'enable', '--now', 'firewalld')
+        # Release and debug proof RPMs share a version. dnf install leaves an
+        # already installed version untouched, even when the local bytes differ.
+        name = sh('rpm', '-qp', '--qf', '%{NAME}', pkg).stdout.strip()
+        installed = sh('rpm', '-q', name, check=False).returncode == 0
+        sh('sudo', 'dnf', 'reinstall' if installed else 'install', '-y', pkg)
 
 
 def reset():
@@ -87,8 +94,13 @@ def share_config(ip, port=5199):
     path.write_text(json.dumps(config))
     path.chmod(0o600)
     # A firewall that is on makes the sharing switch matter. SSH stays open for the host.
-    sh('sudo', 'ufw', 'allow', '22/tcp')
-    sh('sudo', 'ufw', '--force', 'enable')
+    if re.search(r'^ID=("?)(ubuntu|debian)', Path('/etc/os-release').read_text(), re.M):
+        sh('sudo', 'ufw', 'allow', '22/tcp')
+        sh('sudo', 'ufw', '--force', 'enable')
+    else:
+        sh('sudo', 'systemctl', 'enable', '--now', 'firewalld')
+        sh('sudo', 'firewall-cmd', '--permanent', '--add-service=ssh')
+        sh('sudo', 'firewall-cmd', '--add-service=ssh')
 
 
 KEYRING_WORD = HOME / '.moss-parity-keyring'
