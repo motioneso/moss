@@ -25,7 +25,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 APP_ID = "A9C1F0D2-5B7E-4E1C-9F42-3D6B8A7E2C10"
-PROGRAMS = ("moss-app.exe", "moss-server.exe", "moss-db.exe", "moss-launcher.exe", "moss-update.exe")
+PROGRAMS = ("moss-app.exe", "moss-server.exe", "moss-db.exe", "moss-launcher.exe", "moss-update.exe",
+            "moss-runner.exe", "moss-tool-gateway.exe")
 DB_PROGRAMS = ("postgres.exe", "initdb.exe", "pg_ctl.exe", "pg_dump.exe", "pg_restore.exe")
 OPENSSL_FILES = ("openssl.exe", "openssl.cnf", "LICENSE.txt", "SOURCE.txt")
 # Windows rejects ordinary paths of 260 characters or more (the limit counts the closing NUL).

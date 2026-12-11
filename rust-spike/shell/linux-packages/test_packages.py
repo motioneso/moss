@@ -30,7 +30,8 @@ class PackageInputs(unittest.TestCase):
         self.staged = self.root / 'stage'
         self.staged.mkdir()
         self.builder = load('build')
-        self.names = ('moss-app', 'moss-server', 'moss-db', 'moss-launcher', 'moss-update', 'web/index.html')
+        self.names = ('moss-app', 'moss-server', 'moss-db', 'moss-launcher', 'moss-update',
+                      'moss-runner', 'moss-tool-gateway', 'moss-confine', 'web/index.html')
         for name in self.names:
             file = self.staged / name
             file.parent.mkdir(parents=True, exist_ok=True)
