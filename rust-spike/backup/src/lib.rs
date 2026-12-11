@@ -309,7 +309,8 @@ mod tests {
         let module = root.path().join("modules/private-notes");
         std::fs::create_dir_all(&module).unwrap();
         std::fs::write(module.join("notes.lock"), b"mine").unwrap();
-        std::fs::write(root.path().join("module-install.lock"), b"").unwrap();
+        let install_lock = std::fs::File::create(root.path().join("module-install.lock")).unwrap();
+        install_lock.lock().unwrap();
         let (files, _) = instance_files(root.path()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["modules/private-notes/notes.lock"]);
