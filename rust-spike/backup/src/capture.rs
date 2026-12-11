@@ -267,24 +267,8 @@ fn capture<W: Write>(
         crate::test_pause(marker, "backup-between-dump-and-files")?;
     }
 
-    let (files, skipped) = crate::instance_files(instance)?;
-    let mut listed = Vec::new();
-    for file in files {
-        writer
-            .begin_entry(archive::ENTRY_FILE, &file.name)
-            .map_err(|e| e.to_string())?;
-        let mut source =
-            std::fs::File::open(&file.path).map_err(|e| format!("{}: {e}", file.name))?;
-        let (size, sha256) = {
-            let mut content = writer.content();
-            let hashed = archive::copy_hashed(&mut source, &mut content)
-                .map_err(|e| format!("{}: {e}", file.name))?;
-            content.flush().map_err(|e| format!("{}: {e}", file.name))?;
-            hashed
-        };
-        writer.end_entry().map_err(|e| e.to_string())?;
-        listed.push(json!({ "path": file.name, "size": size, "sha256": sha256 }));
-    }
+    let (files, mut skipped) = crate::instance_files(instance)?;
+    let listed = copy_files(writer, files, &mut skipped)?;
     fenced.commit().map_err(|e| cluster::db_error(&e))?;
     Ok(json!({
         "database": {
@@ -298,6 +282,40 @@ fn capture<W: Write>(
         "files": listed,
         "skipped": skipped,
     }))
+}
+
+/// Copies each listed file into the archive. A file the running app removed after the listing
+/// (a temporary file it renamed or deleted) is recorded as skipped, since it no longer exists to restore.
+fn copy_files<W: Write>(
+    writer: &mut ArchiveWriter<W>,
+    files: Vec<crate::InstanceFile>,
+    skipped: &mut Vec<String>,
+) -> Result<Vec<Value>, String> {
+    let mut listed = Vec::new();
+    for file in files {
+        let mut source = match std::fs::File::open(&file.path) {
+            Ok(source) => source,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                skipped.push(file.name);
+                continue;
+            }
+            Err(e) => return Err(format!("{}: {e}", file.name)),
+        };
+        writer
+            .begin_entry(archive::ENTRY_FILE, &file.name)
+            .map_err(|e| e.to_string())?;
+        let (size, sha256) = {
+            let mut content = writer.content();
+            let hashed = archive::copy_hashed(&mut source, &mut content)
+                .map_err(|e| format!("{}: {e}", file.name))?;
+            content.flush().map_err(|e| format!("{}: {e}", file.name))?;
+            hashed
+        };
+        writer.end_entry().map_err(|e| e.to_string())?;
+        listed.push(json!({ "path": file.name, "size": size, "sha256": sha256 }));
+    }
+    skipped.sort();
+    Ok(listed)
 }
 
 fn finish<W: Write>(
@@ -318,4 +336,29 @@ fn finish<W: Write>(
         .write_all(&[archive::ENTRY_END])
         .map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| format!("archive: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::InstanceFile;
+    use keystore::custody::MasterKey;
+
+    #[test]
+    fn a_file_removed_after_the_listing_is_skipped_not_fatal() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("kept.txt"), b"kept").unwrap();
+        let files = ["kept.txt", "gone.tmp"]
+            .iter()
+            .map(|n| InstanceFile { name: n.to_string(), path: root.path().join(n) })
+            .collect();
+        let bundle = json!({ "header": "{\"recoveryKeyId\":\"abc\"}", "payload": {} });
+        let mut writer =
+            ArchiveWriter::new(Vec::new(), "b1", 1, &MasterKey::generate(), &bundle).unwrap();
+        let mut skipped = Vec::new();
+        let listed = copy_files(&mut writer, files, &mut skipped).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["path"], "kept.txt");
+        assert_eq!(skipped, ["gone.tmp"]);
+    }
 }

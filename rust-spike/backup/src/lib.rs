@@ -84,7 +84,12 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
     let mut skipped = Vec::new();
     let mut stack = vec![(instance.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = stack.pop() {
-        let entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            // A folder the running app removed after it was listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir != instance => continue,
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        };
         for entry in entries {
             let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
             let file_name = entry.file_name();
@@ -101,7 +106,12 @@ pub fn instance_files(instance: &Path) -> Result<(Vec<InstanceFile>, Vec<String>
                 continue;
             }
             let name = format!("{prefix}{text}");
-            let kind = entry.file_type().map_err(|e| format!("{name}: {e}"))?;
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                // Removed between the directory read and this check.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("{name}: {e}")),
+            };
             if entry.path() == backup_folder {
                 continue;
             }
