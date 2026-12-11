@@ -5,7 +5,7 @@
 
 use safety_core::db::DataContext;
 use safety_core::error::ApiError;
-use safety_core::payload::JobPayload;
+use async_trait::async_trait;
 use serde_json::{json, Value};
 use usefulness_rules::proactive as rules;
 use uuid::Uuid;
@@ -13,7 +13,6 @@ use uuid::Uuid;
 use crate::quiet_hours::{self, Resolved};
 
 const PREFERENCE_KEY: &str = "proactive.monitoring.v1";
-const SCAN_QUEUE: &str = "proactive-scan-source";
 
 /// A card as the routes return it. Times are written the way the old server wrote them.
 const CARD_COLUMNS: &str = "id, source, stable_key, title, summary, signal_type, priority_band,
@@ -71,7 +70,7 @@ pub async fn list(cx: &DataContext, limit: Option<&str>) -> Result<(u16, Value),
     ))
 }
 
-async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Saved, ApiError> {
+pub async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Saved, ApiError> {
     let stored = cx
         .db()
         .query_opt(
@@ -83,8 +82,26 @@ async fn saved_preference(cx: &DataContext, actor: Uuid) -> Result<rules::Saved,
     Ok(rules::saved_from(stored.as_ref()))
 }
 
+/// Whether this person has the source's scan switched on in their proactive settings.
+pub async fn source_on(cx: &DataContext, source: &str) -> Result<bool, ApiError> {
+    let saved = saved_preference(cx, cx.actor_user_id()).await?;
+    Ok(rules::source_enabled(&saved, source))
+}
+
+/// Where a refresh sends its scans: the real job queue, supplied by the app.
+#[async_trait]
+pub trait ScanSink: Send + Sync {
+    /// Queues one scan and returns whether it was queued. The same `key` always names the same scan, so a
+    /// repeat is dropped. Returns false when the queue is not running yet.
+    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String>;
+}
+
 /// `POST /api/me/proactive-cards/refresh`. `registered` names the sources whose scanners exist.
-pub async fn refresh(cx: &DataContext, registered: &[String]) -> Result<(u16, Value), ApiError> {
+pub async fn refresh(
+    cx: &DataContext,
+    registered: &[String],
+    sink: &dyn ScanSink,
+) -> Result<(u16, Value), ApiError> {
     let actor = cx.actor_user_id();
     let saved = saved_preference(cx, actor).await?;
     let ages = cx
@@ -107,17 +124,17 @@ pub async fn refresh(cx: &DataContext, registered: &[String]) -> Result<(u16, Va
         .await?
         .get::<_, i64>(0);
     let scans = rules::plan_refresh(&saved, registered, &age, now_ms, &actor.to_string());
+    let mut queued = 0;
     for scan in &scans {
-        let payload = JobPayload::builder()
-            .id("actorUserId", actor)
-            .choice("source", scan.source)
-            .choice("reason", "manual-refresh")
-            .key_hash("idempotencyKey", &scan.idempotency_key)
-            .build()
-            .map_err(|e| ApiError::Internal(format!("{e:?}")))?;
-        safety_core::queue::enqueue(cx, SCAN_QUEUE, &payload).await?;
+        if sink
+            .enqueue(actor, scan.source, "manual-refresh", &scan.idempotency_key)
+            .await
+            .map_err(ApiError::Internal)?
+        {
+            queued += 1;
+        }
     }
-    Ok((202, json!({ "enqueued": scans.len() })))
+    Ok((202, json!({ "enqueued": queued })))
 }
 
 /// A card a scanner wants on Today.
@@ -130,8 +147,10 @@ pub struct Candidate {
     pub signal_type: String,
     pub priority_band: String,
     pub priority_reasons: Value,
+    pub occurred_at: Option<String>,
     pub target_at: Option<String>,
     pub expires_at: Option<String>,
+    pub metadata: Value,
 }
 
 /// What happened to a candidate.
@@ -200,7 +219,7 @@ pub async fn place(cx: &DataContext, c: &Candidate, now: &str) -> Result<Placeme
                     count(*) FILTER (WHERE source=$2
                                        AND COALESCE(deferred_until, created_at) >= $3::text::timestamptz - interval '1 hour')
                FROM app.proactive_cards
-              WHERE owner_user_id=$1
+              WHERE owner_user_id=$1 AND status='active'
                 AND COALESCE(deferred_until, created_at) >=
                     date_trunc('day', $3::text::timestamptz AT TIME ZONE $4) AT TIME ZONE $4",
             &[&actor, &c.source, &now, &zone],
@@ -236,14 +255,16 @@ pub async fn place(cx: &DataContext, c: &Candidate, now: &str) -> Result<Placeme
              INSERT INTO app.proactive_cards (
                owner_user_id, source, stable_key, source_ref_hash, title, summary, signal_type,
                priority_band, priority_reasons, target_at, expires_at, deferred_until,
-               first_seen_at, last_seen_at)
+               occurred_at, metadata_json, first_seen_at, last_seen_at)
              VALUES ($2,$3,$4,$5,$6,$7,$8,$9,$10,$14::text::timestamptz,$15::text::timestamptz,
-                     (SELECT until FROM release), $1::text::timestamptz, $1::text::timestamptz)
+                     (SELECT until FROM release), $16::text::timestamptz, $17,
+                     $1::text::timestamptz, $1::text::timestamptz)
              ON CONFLICT (owner_user_id, source, stable_key)
                WHERE status NOT IN ('dismissed','expired','suppressed')
              DO UPDATE SET source_ref_hash=excluded.source_ref_hash, title=excluded.title,
                summary=excluded.summary, priority_band=excluded.priority_band,
-               priority_reasons=excluded.priority_reasons, target_at=excluded.target_at,
+               priority_reasons=excluded.priority_reasons, occurred_at=excluded.occurred_at,
+               target_at=excluded.target_at,
                expires_at=excluded.expires_at, last_seen_at=excluded.last_seen_at, updated_at=now()
              RETURNING id, deferred_until IS NOT NULL AS deferred",
             &[
@@ -262,6 +283,8 @@ pub async fn place(cx: &DataContext, c: &Candidate, now: &str) -> Result<Placeme
                 &we,
                 &c.target_at,
                 &c.expires_at,
+                &c.occurred_at,
+                &c.metadata,
             ],
         )
         .await?;

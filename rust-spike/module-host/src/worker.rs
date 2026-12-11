@@ -2,7 +2,8 @@
 use crate::store::Installer;
 use anyhow::Result;
 use safety_core::secret::Secret;
-use std::{sync::mpsc, sync::Arc, thread, time::Duration};
+use std::{
+    sync::mpsc, sync::Arc, thread, time::Duration};
 
 pub struct Worker {
     stop: mpsc::Sender<()>,
@@ -22,6 +23,18 @@ impl Worker {
             vec![],
         ))?;
         drop(runtime);
+        installer.hold_jobs_until_warm();
+        let compiler = installer.clone();
+        thread::Builder::new()
+            .name("moss-module-warmup".into())
+            .spawn(move || {
+                let began = std::time::Instant::now();
+                let failed = compiler.warm_up().is_err();
+                safety_core::http::log(serde_json::json!({
+                    "event":"module_warm_up_done","failed":failed,
+                    "elapsedMs":began.elapsed().as_millis() as u64,
+                }));
+            })?;
         Self::spawn(
             move || installer.run_job(&credential),
             || {

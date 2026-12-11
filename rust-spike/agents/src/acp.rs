@@ -122,6 +122,8 @@ impl AcpSession {
                         Ok(_) => Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
+                            usage: None,
+                            model: None,
                         }),
                         Err(e) => Err(AgentError::Rpc(e.to_string())),
                     };
