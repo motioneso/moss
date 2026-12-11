@@ -52,6 +52,10 @@ def with_channel(source):
     """Lets the guest drive the Edge already on Windows through MOSS_BROWSER_CHANNEL."""
     old = 'chromium.launch({ args:'
     assert old in source, 'restore script launch line changed'
+    slow = 'page.setDefaultTimeout(120_000)'
+    assert slow in source, 'restore script timeout line changed'
+    # a Windows guest without hardware acceleration needs longer for the final restore steps
+    source = source.replace(slow, 'page.setDefaultTimeout(600_000)')
     return source.replace(old, 'chromium.launch({ channel: process.env.MOSS_BROWSER_CHANNEL || undefined, args:')
 
 
