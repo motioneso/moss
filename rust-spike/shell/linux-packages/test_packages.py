@@ -449,6 +449,51 @@ class FirewallInstaller(unittest.TestCase):
         self.assertFalse(json.loads(other.read_text())['removed'])
         self.assertEqual(moved.read_bytes(), moved_before, 'an owner whose home moved is skipped')
 
+    def stopped_daemon(self, args):
+        self.calls.append(args)
+        if '--state' in args:
+            raise RuntimeError('Installer command failed: firewall-cmd (252)')
+        raise AssertionError(f'a stopped daemon must not be asked for more: {args}')
+
+    def test_installed_but_stopped_firewalld_is_not_an_error(self):
+        self.assertFalse(self.firewall.firewalld_running(self.stopped_daemon))
+        self.assertTrue(self.firewall.firewalld_running(self.fake_command))
+
+        def broken(args):
+            raise RuntimeError('Installer command failed: firewall-cmd (1)')
+        with self.assertRaises(RuntimeError):
+            self.firewall.firewalld_running(broken)
+
+    def test_restore_with_stopped_firewalld_finishes_setup_and_writes_no_rule(self):
+        registry = self.root / 'registry'
+        registry.mkdir()
+        before = self.provision()
+        self.firewall.remove_definition(before, self.services, self.fake_command)
+        (self.folder / 'firewalld-service.json').unlink()
+        record = self.registry_record(registry, 'a.json', firewalld=before)
+        self.restore(registry, self.stopped_daemon)
+        self.assertFalse(json.loads(record.read_text())['removed'])
+        self.assertEqual(json.loads((self.folder / 'package-installed.json').read_text()), {'port': 5199})
+        self.assertEqual(list(self.services.iterdir()), [])
+
+    def test_install_with_stopped_firewalld_finishes_setup_and_writes_no_rule(self):
+        registry = self.root / 'registry'
+        stopped = subprocess.CompletedProcess([], 252, '', 'FirewallD is not running')
+        owner = SimpleNamespace(pw_uid=self.uid, pw_gid=os.getgid(), pw_dir=str(self.root / 'owner'))
+        env = {'PKEXEC_UID': str(self.uid)}
+        argv = ['x', '--instance', str(self.folder), '--port', '5199', '--config', str(self.root / 'cfg')]
+        with mock.patch.object(self.firewall, 'REGISTRY', registry), \
+                mock.patch.object(self.firewall.os, 'geteuid', return_value=0), \
+                mock.patch.object(self.firewall.pwd, 'getpwuid', return_value=owner), \
+                mock.patch.object(self.firewall.shutil, 'which', return_value='/usr/bin/firewall-cmd'), \
+                mock.patch.object(self.firewall.subprocess, 'run', return_value=stopped), \
+                mock.patch.dict(os.environ, env), mock.patch.object(sys, 'argv', argv):
+            self.firewall.main()
+        saved = json.loads(next(registry.glob('*.json')).read_text())
+        self.assertIsNone(saved['firewalld'])
+        self.assertEqual(json.loads((self.folder / 'package-installed.json').read_text()), {'port': 5199})
+        self.assertFalse((self.folder / 'firewalld-service.json').exists())
+
     def test_failed_reload_leaves_servers_pending_and_removable(self):
         before = self.provision()
         self.firewall.remove_definition(before, self.services, self.fake_command)
