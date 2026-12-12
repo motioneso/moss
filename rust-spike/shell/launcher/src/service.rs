@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 #[cfg(windows)]
 mod windows;
+mod chat_runner;
 
 pub const STOPPED: &str = "service-stopped";
 const REMEDY: &str =
@@ -442,6 +443,10 @@ pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
+    let mut runner = chat_runner::Supervised::new(install, &folder);
+    if runner.enabled() {
+        command.arg("--runner").arg(folder.join("runner"));
+    }
     let mut child = command
         .arg("--instance")
         .arg(&folder)
@@ -461,9 +466,13 @@ pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Err(error) => break Err(error),
-            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) => {
+                runner.tick();
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
     };
+    runner.stop();
     crate::database::stop_database(install, &folder).map_err(|_| REMEDY)?;
     if result.is_ok_and(|s| s.success()) {
         Ok(())
