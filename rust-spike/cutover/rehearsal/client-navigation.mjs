@@ -23,9 +23,19 @@ export async function launchInstalledApp(context, cdp, origin) {
   return page;
 }
 
-// The old shell can replace/close its drawer while module initialization finishes.
-// Reopen once after a detached composer, and require the real input AND saved record.
+// The old shell removes an empty composer when its route recheck finds no model.
+// A fast fill can beat that answer, so check the real route before touching the box.
 export async function fillSavedDraft(page, origin, text) {
+  const route = await page.evaluate(async () => {
+    const response = await globalThis.fetch("/api/ai/capability-route/chat");
+    if (!response.ok) throw Error(`Chat route returned HTTP ${response.status}`);
+    return (await response.json()).route;
+  });
+  if (route?.available !== true) {
+    throw Error(
+      `Chat fixture has no available model (${route?.reason ?? "missing route"}); configure it before typing`
+    );
+  }
   const box = page.locator('textarea[aria-label^="Message "]').first();
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!(await box.isVisible())) {

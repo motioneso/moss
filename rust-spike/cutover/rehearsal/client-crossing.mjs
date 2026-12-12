@@ -12,6 +12,22 @@ const observations = { run_id: Date.now(), installed: {}, draft: {}, upload: {} 
 function save() {
   fs.writeFileSync(w + "/observations.json", JSON.stringify(observations, null, 2));
 }
+async function workerHash(page, scriptURL) {
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  await network.send("Network.setBypassServiceWorker", { bypass: true });
+  try {
+    const source = await page.evaluate(async (url) => {
+      const response = await globalThis.fetch(url, { cache: "no-store" });
+      if (!response.ok) throw Error(`Worker fetch returned HTTP ${response.status}`);
+      return response.text();
+    }, scriptURL);
+    return crypto.createHash("sha256").update(source).digest("hex");
+  } finally {
+    await network.send("Network.setBypassServiceWorker", { bypass: false });
+    await network.detach();
+  }
+}
 async function waitFile(name) {
   for (let i = 0; i < 1800; i++) {
     if (fs.existsSync(w + "/" + name)) return;
@@ -32,6 +48,14 @@ async function waitFile(name) {
     p.setDefaultTimeout(45000);
     await p.goto(origin);
     const cdp = await ctx.newCDPSession(p);
+    const versions = new Map();
+    cdp.on("ServiceWorker.workerVersionUpdated", (event) => {
+      for (const version of event.versions) versions.set(version.versionId, version);
+    });
+    await cdp.send("ServiceWorker.enable");
+    const activeVersion = (url) =>
+      [...versions.values()].findLast((v) => v.scriptURL === url && v.status === "activated")
+        ?.versionId;
     await cdp.send("PWA.getOsAppState", { manifestId: origin + "/" });
 
     await cdp.send("PWA.changeAppUserSettings", {
@@ -51,15 +75,9 @@ async function waitFile(name) {
     const oldWorker = await p.evaluate(
       async () => (await globalThis.navigator.serviceWorker.getRegistration())?.active?.scriptURL
     );
-    const oldHash = crypto
-      .createHash("sha256")
-      .update(
-        await p.evaluate(
-          async (url) => (await globalThis.fetch(url, { cache: "no-store" })).text(),
-          oldWorker
-        )
-      )
-      .digest("hex");
+    const oldVersion = activeVersion(oldWorker);
+    observations.installed.old_worker_version = oldVersion;
+    const oldHash = await workerHash(p, oldWorker);
     observations.installed.old_worker_hash = oldHash;
     const box = await fillSavedDraft(p, origin, draft);
     observations.draft.typed_before = (await box.inputValue()) === draft;
@@ -252,18 +270,15 @@ async function waitFile(name) {
     const newWorker = await p.evaluate(
       async () => (await globalThis.navigator.serviceWorker.getRegistration())?.active?.scriptURL
     );
-    const newHash = crypto
-      .createHash("sha256")
-      .update(
-        await p.evaluate(
-          async (url) => (await globalThis.fetch(url, { cache: "no-store" })).text(),
-          newWorker
-        )
-      )
-      .digest("hex");
+    const newVersion = activeVersion(newWorker);
+    observations.installed.new_worker_version = newVersion;
+    const newHash = await workerHash(p, newWorker);
     observations.installed.new_worker_hash = newHash;
     observations.installed.worker_replaced =
-      Boolean(newWorker) && observations.installed.new_worker_active && newHash !== oldHash;
+      Boolean(oldVersion && newVersion) &&
+      newVersion !== oldVersion &&
+      observations.installed.new_worker_active &&
+      newHash !== oldHash;
     await p.locator(".chat-unread-button").first().click();
     const movedBox = p.locator('textarea[aria-label^="Message "]').first();
     await movedBox.waitFor();
