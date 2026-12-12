@@ -1,7 +1,9 @@
 //! The release compiles these values into its bootstrap. Never deserialize an allowlist
-//! from a downloaded folder or accept this entry point from a guest/browser request.
+//! from a downloaded folder. A browser request may only name a module id; the digest, key
+//! and signature come from the compiled allowlist and the bytes from the package cache.
 use crate::{
     archive::Package,
+    install_progress::{InstallStage, Progress},
     store::{Activation, Installer},
     trust,
 };
@@ -24,6 +26,83 @@ impl Installer {
         first_party_key: &str,
         entry: &BundledPackage<'_>,
         bytes: &[u8],
+    ) -> Result<()> {
+        self.install_bundled_with(access, registry, first_party_key, entry, bytes, &|_| Ok(()))
+    }
+
+    /// The cached bytes of a compiled bundle entry. They must still match the compiled digest.
+    pub fn cached_bundled_bytes(&self, entry: &BundledPackage<'_>) -> Result<Vec<u8>> {
+        let blobs = self.root.subdir("blobs/sha256")?;
+        let bytes = blobs
+            .read(entry.digest)
+            .map_err(|_| anyhow::anyhow!("The cached package is missing"))?;
+        ensure!(
+            trust::digest(&bytes) == entry.digest,
+            "The cached package has changed"
+        );
+        Ok(bytes)
+    }
+
+    /// True while this install has never seen a registry. Removing a registry keeps its
+    /// history, so a removed registry still closes this door.
+    pub fn bundled_install_open(&self, access: &AccessContext) -> Result<bool> {
+        self.admin(access)?;
+        Ok(self.catalog.load()?.registries.is_empty())
+    }
+
+    /// Whether a cached optional module could be installed now. A module whose requirements cannot be met is skipped.
+    pub fn bundled_offer(&self, access: &AccessContext, entry: &BundledPackage<'_>) -> Result<bool> {
+        if !self.bundled_install_open(access)? {
+            return Ok(false);
+        }
+        let state = self.catalog.load()?;
+        Ok(!state.installed.contains_key(entry.id)
+            && !state.retained.contains_key(entry.id)
+            && self.cached_bundled_bytes(entry).is_ok())
+    }
+
+    /// Reads and checks a cached package for the review screen. Installs nothing.
+    pub fn review_cached_bundled(
+        &self,
+        access: &AccessContext,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+    ) -> Result<Package> {
+        self.admin(access)?;
+        let bytes = self.cached_bundled_bytes(entry)?;
+        let package = Package::read(&bytes, entry.digest, &self.moss)?;
+        ensure!(
+            package.manifest.id == entry.id && !entry.id.contains('.'),
+            "Wrong bundled module"
+        );
+        trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;
+        Ok(package)
+    }
+
+    /// Installs a cached optional module with the same checks bootstrap runs. The bytes come
+    /// from the package cache and are checked against the compiled digest first.
+    pub fn install_cached_bundled(
+        &self,
+        access: &AccessContext,
+        registry: &str,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+        progress: Progress<'_>,
+    ) -> Result<()> {
+        self.admin(access)?;
+        progress(InstallStage::Verifying)?;
+        let bytes = self.cached_bundled_bytes(entry)?;
+        self.install_bundled_with(access, registry, first_party_key, entry, &bytes, progress)
+    }
+
+    fn install_bundled_with(
+        &self,
+        access: &AccessContext,
+        registry: &str,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+        bytes: &[u8],
+        progress: Progress<'_>,
     ) -> Result<()> {
         self.admin(access)?;
         let package = Package::read(bytes, entry.digest, &self.moss)?;
@@ -66,7 +145,7 @@ impl Installer {
                 approved: true,
                 pin_override: None,
             },
-            &|_| Ok(()),
+            progress,
         )
     }
 }
@@ -109,6 +188,69 @@ impl Bundle<'_> {
         installer.catalog.commit(expected, &state)
     }
 
+    /// Whether `id` is a bundled module that is not installed by default.
+    pub fn is_optional(&self, id: &str) -> bool {
+        self.packages.iter().any(|item| !item.default && item.package.id == id)
+    }
+
+    /// Installs the cached optional modules named in `wanted` that are not installed yet, for a
+    /// moved install whose old modules were active. Names that are not bundled optional
+    /// modules are ignored. Nothing installs once a registry has been seen. Returns the ids
+    /// installed now.
+    pub fn install_optional(
+        &self,
+        installer: &Installer,
+        access: &AccessContext,
+        wanted: &[String],
+    ) -> Result<Vec<String>> {
+        installer.admin(access)?;
+        let mut pending: Vec<&BundleItem<'_>> = self
+            .packages
+            .iter()
+            .filter(|item| !item.default && wanted.iter().any(|id| id == item.package.id))
+            .collect();
+        let mut done = Vec::new();
+        while !pending.is_empty() {
+            let state = installer.catalog.load()?;
+            if !state.registries.is_empty() {
+                break;
+            }
+            pending.retain(|item| {
+                !state.installed.contains_key(item.package.id)
+                    && !state.retained.contains_key(item.package.id)
+            });
+            if pending.is_empty() {
+                break;
+            }
+            // A module goes in once everything it requires is installed.
+            let Some(at) = pending.iter().position(|item| {
+                Package::read(item.bytes, item.package.digest, &installer.moss)
+                    .map(|p| {
+                        p.manifest.requires.iter().all(|(id, range)| {
+                            state
+                                .installed
+                                .get(id)
+                                .is_some_and(|m| range.matches(&m.manifest.version))
+                        })
+                    })
+                    .unwrap_or(false)
+            }) else {
+                // The rest need something that is not installed and cannot be; the caller reports them.
+                break;
+            };
+            let item = pending.remove(at);
+            installer.install_cached_bundled(
+                access,
+                self.registry,
+                self.first_party_key,
+                &item.package,
+                &|_| Ok(()),
+            )?;
+            done.push(item.package.id.to_owned());
+        }
+        Ok(done)
+    }
+
     pub fn bootstrap(&self, installer: &Installer, access: &AccessContext) -> Result<()> {
         use std::collections::{BTreeMap, BTreeSet};
         installer.admin(access)?;
@@ -126,14 +268,19 @@ impl Bundle<'_> {
                 item.package.signature,
             )?;
             crate::sql::check(&package, &installer.inventory)?;
-            if let Some(wasm) = package.files.get("code/module.wasm") {
-                installer.host.validate(wasm, &package.manifest)?;
-            }
             ensure!(
                 packages.insert(item.package.id, (item, package)).is_none(),
                 "Repeated bundled module"
             );
         }
+        // Check every module's code at once. Compiling is the slow part of a first start.
+        let checks: Vec<_> = packages.values().map(|(_, package)| package).collect();
+        crate::warmup::run_parallel(checks.len(), crate::warmup::threads(), |at| {
+            match checks[at].files.get("code/module.wasm") {
+                Some(wasm) => installer.host.validate(wasm, &checks[at].manifest),
+                None => Ok(()),
+            }
+        })?;
         let mut ordered = Vec::new();
         let mut available = BTreeMap::new();
         let mut remaining: BTreeSet<_> = packages

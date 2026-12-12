@@ -13,6 +13,8 @@ pub struct StandIn {
     pub events: Mutex<std::collections::BTreeMap<String, Value>>,
     pub writes: Mutex<Vec<(&'static str, Value)>>,
     pub context_probes: std::sync::atomic::AtomicUsize,
+    /// Stored briefing runs as run id to owner, as Briefings' public lookup would answer.
+    pub briefing_runs: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
 /// One reserved addition's provider identity, matching the real Connectors
@@ -39,6 +41,19 @@ pub struct Guard {
 
 impl Ports for Guard {
     fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
+        if port == "api" && request.resource == "briefings" {
+            // The Briefings public lookup Calendar uses in a real install. The answer is scoped
+            // to the calling account, so another account's run is absent.
+            authorize(scope.module(), port, request)?;
+            anyhow::ensure!(request.parameters["name"] == "getBriefingRunReference", "unknown call");
+            let id = request.parameters["parameters"]["id"].as_str().unwrap_or_default();
+            let actor = scope.access().actor_user_id().to_string();
+            let owner = self.stand_in.briefing_runs.lock().unwrap().get(id).cloned();
+            return Ok(match owner {
+                Some(owner) if owner == actor => json!({"run": {"id": id, "ownerUserId": owner}}),
+                _ => json!({"run": null}),
+            });
+        }
         if port != "api" || request.resource != "connectors" {
             return self.next.invoke(scope, port, request);
         }
