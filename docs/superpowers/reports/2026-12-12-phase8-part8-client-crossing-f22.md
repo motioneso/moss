@@ -1,7 +1,7 @@
 # Phase 8 part 8: unfinished client work across the move (F22)
 
 Task JS-578, following [F20 priority 3](2026-12-12-phase8-part8-rehearsal-gaps-f20.md).
-**In progress: no completed client-crossing pass yet. Runbook row 7 remains Partly.**
+**Partial: no completed client-crossing pass. Runbook row 7 remains Partly.**
 
 ## Scope and setup
 
@@ -39,17 +39,45 @@ import UI, starts the guest keyring and permission fixture, and retains the fenc
 when import fails. Cleanup follows successful activation.
 
 The host memory guard stopped both guests at the required 12 GB available-memory floor.
-No completed crossing result came from that interrupted attempt. Further guest work waits
-for explicit coordinator clearance.
+No completed crossing result came from that interrupted attempt. Subsequent attempts were
+coordinator-authorized, with at most two task-owned guests and a 12 GB memory guard.
+
+## Final bounded attempts
+
+A later attempt failed before installation because a persisted front port collided with the
+old source after reboot. After host testing that correction, the coordinator allowed two
+more clean attempts, with instructions to stop if both failed. The first refused cleanup
+safely because Docker quiet mode returned container IDs instead of project labels. The
+second passed that corrected preparation: the old source and TLS front held different
+ports, old sign-in returned 200, Chrome reported no installability errors, its worker was
+activated, and PWA install and launch both completed.
+
+That last attempt then stopped with `page.evaluate: Execution context was destroyed, most
+likely because of a navigation`. The journey did not reach its saved-draft checkpoint or
+trigger the move. This is a driver failure, not a measured app-crossing failure. The two
+permitted attempts were exhausted; no further VM attempt was made. Earlier screenshots or
+observations are not counted as evidence of completion of this last run.
+
+The current Rust composer also declares its attachment action disabled with “Attachments
+arrive with the chat port” (`rust-spike/shell/ui/src/chat.rs`). This source inspection is a
+reason a successful attachment retry needs explicit investigation; it is not a measured
+post-move retry result. No product fix was made under this rehearsal task.
+
+Both guests were shut down and task-owned disk copies removed after evidence collection.
+No build was run. The report closes none of the three F20 priority-3 crossing gaps.
 
 ## Host validation
 
 - `pnpm test:rust-phase8-rehearsal-unit`: 18 tests pass.
-- Task-owned driver checks: six tests pass. They reject a fresh profile, a stale shell,
+- Task-owned driver checks: ten tests pass. They reject a fresh profile, a stale shell,
   an absent visible draft, an upload already complete at the move, a missing retry and
   mismatched stored bytes; they also exercise preparation and source retention.
 - Reintroducing certificate-directory reuse and unconditional source cleanup makes two
   preparation tests fail. The corrected implementation passes the same tests.
+- Two additional failing controls reintroduce a persisted port without reclaiming it and
+  Docker quiet mode overriding project-label output. Each fails its host test; the corrected
+  helper passes. Guest reboot clears temporary port reservations, so the front now claims
+  its port afresh before the old stack claims another.
 - The active browser drivers pass the repository's ESLint configuration.
 
 Scripts, raw results and screenshots stay in task scratch, as the brief requires. They are
