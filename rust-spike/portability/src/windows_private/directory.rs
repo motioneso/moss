@@ -3,7 +3,8 @@
 //! The OS, administrators, SYSTEM and processes running as this user are trusted. Ancestors
 //! may be shared, but every component is opened without following reparse points and kept
 //! open without delete sharing before the next component is resolved. The final directory
-//! must satisfy the exact private-object policy. Only local fixed drives are supported.
+//! must satisfy the exact private-object policy; an existing one owned by this user has its
+//! ACL reset to it. Only local fixed drives are supported.
 //!
 //! This does not provision Postgres or replace the canonical Phase 1 supervisor.
 
@@ -35,6 +36,68 @@ impl PrivateDirectory {
     /// Create one private root under existing ancestors. An existing root is refused.
     pub fn create(path: &Path) -> io::Result<Self> {
         Self::root(path, true)
+    }
+
+    /// Open the directory `names` below an existing `base`. The whole path is pinned without
+    /// following reparse points. A missing final directory is created with the private ACL
+    /// when `create` is set; an existing one must be owned by this user and has its ACL reset to
+    /// the private one. The directories
+    /// before it are created with default ACLs if missing (`create`), because the caller
+    /// owns them already.
+    pub fn open_below(base: &Path, names: &[&OsStr], create: bool) -> io::Result<Self> {
+        crate::windows_child::require_standard_user()?;
+        let (mut current, parts) = local_path(base)?;
+        let drive = wide(&current)?;
+        // SAFETY: drive is a live, NUL-terminated drive-root path. DRIVE_FIXED is 3.
+        if unsafe { GetDriveTypeW(drive.as_ptr()) } != 3 {
+            return Err(refused("private directories require a local fixed drive"));
+        }
+        let mut parent = Arc::new(Pin {
+            _directory: open_ancestor(&current)?,
+            _parent: None,
+        });
+        let steps = parts
+            .iter()
+            .map(|n| n.as_os_str())
+            .chain(names.iter().copied())
+            .collect::<Vec<_>>();
+        for (index, name) in steps.iter().enumerate() {
+            check_name(name)?;
+            current.push(name);
+            let last = index + 1 == steps.len() && !names.is_empty();
+            let directory = if last {
+                // A program such as the login tool may have made this folder with an ordinary
+                // ACL. An existing folder must be a real directory, never a link, and it must
+                // be this user's. Its ACL is reset to the private one if it differs; a new
+                // folder is created private.
+                match open_final(&current) {
+                    Ok(existing) => {
+                        make_directory_private(&existing)?;
+                        existing
+                    }
+                    Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
+                        create_directory(&current)?
+                    }
+                    Err(e) => return Err(e),
+                }
+            } else {
+                if create && index >= parts.len() {
+                    match std::fs::create_dir(&current) {
+                        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                        _ => (),
+                    }
+                }
+                open_ancestor(&current)?
+            };
+            parent = Arc::new(Pin {
+                _directory: directory,
+                _parent: Some(parent),
+            });
+        }
+        Ok(Self {
+            path: current,
+            _pin: parent,
+        })
     }
 
     fn root(path: &Path, create: bool) -> io::Result<Self> {
@@ -192,11 +255,26 @@ fn invalid_name() -> io::Error {
 }
 
 fn open_ancestor(path: &Path) -> io::Result<File> {
+    open_pinned(path, FILE_SHARE_READ, 0)
+}
+
+/// The final directory also takes new entries (state files are replaced inside it), so it
+/// shares write access like a directory this module created. It is opened with the rights
+/// to read and reset its DACL.
+fn open_final(path: &Path) -> io::Result<File> {
+    open_pinned(
+        path,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        READ_CONTROL | WRITE_DAC,
+    )
+}
+
+fn open_pinned(path: &Path, share: u32, extra_access: u32) -> io::Result<File> {
     // Keep a data-access right: metadata-only handles do not enforce the sharing policy.
     // Deny write sharing too, so another handle cannot turn an ancestor into a reparse point.
     let file = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY)
-        .share_mode(FILE_SHARE_READ)
+        .access_mode(FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | extra_access)
+        .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     let mut info: FileInformation = unsafe { std::mem::zeroed() };

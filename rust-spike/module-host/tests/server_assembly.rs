@@ -487,7 +487,7 @@ fn module_worker_and_https_feed_assemble_without_a_desktop() {
     assert_eq!(feed(Some(&token), uuid::Uuid::new_v4()).status(), 401, "a token works only for its own client");
     assert_eq!(feed(Some(&token), device).status(), 200);
     assert_eq!(
-        client.get(format!("{origin}/api/today")).header("authorization", format!("Bearer {token}")).send().unwrap().status(),
+        client.get(format!("{origin}/api/shell")).header("authorization", format!("Bearer {token}")).send().unwrap().status(),
         401,
         "a device token opens no other route"
     );

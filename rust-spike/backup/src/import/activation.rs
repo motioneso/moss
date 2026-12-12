@@ -42,7 +42,13 @@ pub fn reconciliation(destination: &Path) -> Result<Value, Error> {
     {
         return Err(Error::Reconciliation);
     }
-    Ok(json!({"reconciliation":report,"approvalDigest":digest(&report),"state":state["state"]}))
+    let mut out =
+        json!({"reconciliation":report,"approvalDigest":digest(&report),"state":state["state"]});
+    // Written only by freeze-instance, outside the approved report, so the digest is unchanged.
+    if let Some(branch) = crate::branch::record(destination) {
+        out["rollbackBranch"] = branch;
+    }
+    Ok(out)
 }
 
 fn check_files(destination: &Path, report: &Value) -> Result<(), Error> {
