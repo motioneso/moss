@@ -23,7 +23,7 @@ async function waitFile(name) {
   const ctx = await chromium.launchPersistentContext(w + "/trusted-profile", {
     headless: false,
     executablePath: w + "/chrome/chrome",
-    ignoreHTTPSErrors: true,
+    ignoreHTTPSErrors: false,
     args: cfg.browserArgs,
     viewport: { width: 1000, height: 800 }
   });
@@ -33,22 +33,32 @@ async function waitFile(name) {
     await p.goto(origin);
     const cdp = await ctx.newCDPSession(p);
     await cdp.send("PWA.getOsAppState", { manifestId: origin + "/" });
-    observations.installed.installed_before = true;
+
     await cdp.send("PWA.changeAppUserSettings", {
       manifestId: origin + "/",
       displayMode: "standalone"
     });
     p = await launchInstalledApp(ctx, cdp, origin);
-    observations.installed.launched_before = true;
+    observations.installed.launched_before = new URL(p.url()).origin === origin;
     observations.installed.standalone_before = await p.evaluate(
       () => globalThis.matchMedia("(display-mode: standalone)").matches
+    );
+    observations.installed.installed_before =
+      observations.installed.launched_before && observations.installed.standalone_before;
+    const profileBefore = await p.evaluate(() =>
+      globalThis.localStorage.getItem("rehearsal.profile")
     );
     const oldWorker = await p.evaluate(
       async () => (await globalThis.navigator.serviceWorker.getRegistration())?.active?.scriptURL
     );
     const oldHash = crypto
       .createHash("sha256")
-      .update(await p.evaluate(async (url) => (await globalThis.fetch(url)).text(), oldWorker))
+      .update(
+        await p.evaluate(
+          async (url) => (await globalThis.fetch(url, { cache: "no-store" })).text(),
+          oldWorker
+        )
+      )
       .digest("hex");
     observations.installed.old_worker_hash = oldHash;
     await p.getByRole("button", { name: "Chat with Moss", exact: true }).click();
@@ -63,8 +73,8 @@ async function waitFile(name) {
         ).includes(t),
       draft
     );
-    observations.draft.same_profile = true;
-    observations.installed.same_profile = true;
+    observations.draft.same_profile = profileBefore === cfg.profileNonce;
+    observations.installed.same_profile = profileBefore === cfg.profileNonce;
     await p.screenshot({ path: w + "/old-installed-draft.png" });
     console.log("old-installed-draft", JSON.stringify(observations));
     save();
@@ -72,7 +82,7 @@ async function waitFile(name) {
     const plain = await chromium.launchPersistentContext(w + "/plain-profile", {
       headless: true,
       executablePath: w + "/chrome/chrome",
-      ignoreHTTPSErrors: true,
+      ignoreHTTPSErrors: false,
       args: cfg.browserArgs,
       viewport: { width: 1000, height: 800 }
     });
@@ -184,6 +194,9 @@ async function waitFile(name) {
       .isVisible();
     await p.screenshot({ path: w + "/interrupted-upload.png" });
     save();
+    observations.upload.bytes_in_flight = JSON.parse(
+      fs.readFileSync(w + "/upload-bytes.json")
+    ).bytes_in_flight;
     // Launch the already-installed app again; update its existing worker before loading Rust.
     for (let n = 0; n < 30; n++) {
       try {
@@ -198,7 +211,8 @@ async function waitFile(name) {
       }
       await p.waitForTimeout(1000);
     }
-    observations.installed.launched_after = true;
+    await p.close();
+    p = await launchInstalledApp(ctx, cdp, origin);
     observations.installed.same_origin = new URL(p.url()).origin === origin;
     observations.draft.same_origin = observations.installed.same_origin;
     observations.installed.rust_dom = (await p.locator('script[src="/moss-start.js"]').count()) > 0;
@@ -227,12 +241,27 @@ async function waitFile(name) {
     observations.installed.standalone_after = await p.evaluate(
       () => globalThis.matchMedia("(display-mode: standalone)").matches
     );
+    observations.installed.launched_after =
+      observations.installed.standalone_after &&
+      observations.installed.same_origin &&
+      observations.installed.rust_dom;
+    const profileAfter = await p.evaluate(() =>
+      globalThis.localStorage.getItem("rehearsal.profile")
+    );
+    observations.installed.same_profile =
+      profileBefore === cfg.profileNonce && profileAfter === profileBefore;
+    observations.draft.same_profile = observations.installed.same_profile;
     const newWorker = await p.evaluate(
       async () => (await globalThis.navigator.serviceWorker.getRegistration())?.active?.scriptURL
     );
     const newHash = crypto
       .createHash("sha256")
-      .update(await p.evaluate(async (url) => (await globalThis.fetch(url)).text(), newWorker))
+      .update(
+        await p.evaluate(
+          async (url) => (await globalThis.fetch(url, { cache: "no-store" })).text(),
+          newWorker
+        )
+      )
       .digest("hex");
     observations.installed.new_worker_hash = newHash;
     observations.installed.worker_replaced =
@@ -244,49 +273,101 @@ async function waitFile(name) {
     observations.upload.retry_disabled = await p
       .getByRole("button", { name: "Attach files", exact: true })
       .isDisabled();
-    // Measure the real retry route too; this does not stand in for a UI retry.
-    observations.upload.retry_status = await p.evaluate(async () => {
-      const r = await globalThis.fetch("/api/chat/attachments", {
-        method: "POST",
-        headers: {
-          "content-type": "application/octet-stream",
-          "x-jarvis-mime-type": "text/plain",
-          "x-jarvis-file-name": "f24-synthetic.txt"
-        },
-        body: new Uint8Array(1024)
+    if (observations.upload.retry_disabled) {
+      // A route probe records the unavailable feature; it cannot satisfy UI retry.
+      observations.upload.retry_status = await p.evaluate(
+        async () =>
+          (
+            await globalThis.fetch("/api/chat/attachments", {
+              method: "POST",
+              headers: {
+                "content-type": "application/octet-stream",
+                "x-jarvis-mime-type": "text/plain",
+                "x-jarvis-file-name": "f24-probe.txt"
+              },
+              body: new Uint8Array(1024)
+            })
+          ).status
+      );
+      observations.upload.retry_success = false;
+      observations.upload.retry_ui = false;
+    } else {
+      const network = await ctx.newCDPSession(p);
+      await network.send("Network.enable");
+      await network.send("Network.emulateNetworkConditions", {
+        offline: true,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1
       });
-      return r.status;
-    });
-    observations.upload.retry_success = false;
+      await p
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles({ name: "f24-control.txt", mimeType: "text/plain", buffer: bytes });
+      await p.getByText("Upload failed. Please try again.", { exact: true }).first().waitFor();
+      observations.upload.control_failed = true;
+      await network.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1
+      });
+      const response = p.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/api/chat/attachments" && r.request().method() === "POST"
+      );
+      await p
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles({ name: "f24-synthetic.txt", mimeType: "text/plain", buffer: bytes });
+      const uploaded = await response;
+      observations.upload.retry_status = uploaded.status();
+      observations.upload.retry_ui = true;
+      observations.upload.retry_success = uploaded.ok();
+      if (uploaded.ok()) {
+        const meta = await uploaded.json();
+        await p.getByText("f24-synthetic.txt", { exact: true }).first().waitFor();
+        fs.writeFileSync(w + "/retry-uploaded.json", JSON.stringify({ id: meta.attachment.id }));
+        await waitFile("stored-upload.json");
+        observations.upload.stored_digest = JSON.parse(
+          fs.readFileSync(w + "/stored-upload.json")
+        ).digest;
+      }
+    }
     await p.screenshot({ path: w + "/moved-draft.png" });
     save();
     // Lost-storage control against the same real UI; then restore the original draft.
     const record = await p.evaluate(() => globalThis.localStorage.getItem("moss.chatDrafts"));
     await p.evaluate(() => globalThis.localStorage.removeItem("moss.chatDrafts"));
     await p.reload();
+    await settleAppPage(p, origin);
     await p.locator(".chat-unread-button").first().click();
     observations.draft.control_visible =
       (await p.locator('textarea[aria-label^="Message "]').first().inputValue()) === draft;
     await p.screenshot({ path: w + "/draft-loss-control.png" });
     await p.evaluate((r) => globalThis.localStorage.setItem("moss.chatDrafts", r), record);
     await p.reload();
+    await settleAppPage(p, origin);
     await p.locator(".chat-unread-button").first().click();
     observations.draft.restored_visible =
       (await p.locator('textarea[aria-label^="Message "]').first().inputValue()) === draft;
     const pp = await chromium.launchPersistentContext(w + "/plain-profile", {
       headless: true,
       executablePath: w + "/chrome/chrome",
-      ignoreHTTPSErrors: true,
+      ignoreHTTPSErrors: false,
       args: cfg.browserArgs
     });
-    const q = await pp.newPage();
-    await q.goto(origin.replace("https:", "http:"));
-    observations.plain.scheme_after = new URL(q.url()).protocol;
-    observations.plain.record_after = await q.evaluate(
-      () => globalThis.localStorage.getItem("moss.chatDrafts") !== null
-    );
-    await q.screenshot({ path: w + "/plain-after.png" });
-    await pp.close();
+    try {
+      const q = await pp.newPage();
+      await q.goto(origin.replace("https:", "http:"));
+      observations.plain.scheme_after = new URL(q.url()).protocol;
+      observations.plain.record_after = await q.evaluate(
+        () => globalThis.localStorage.getItem("moss.chatDrafts") !== null
+      );
+      await q.screenshot({ path: w + "/plain-after.png" });
+    } finally {
+      await pp.close();
+    }
     save();
     fs.writeFileSync(w + "/client-finished", "");
     console.log("crossing-complete", JSON.stringify(observations));

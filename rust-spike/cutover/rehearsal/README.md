@@ -134,3 +134,15 @@ failed retry route remains a gap, even when the interrupted upload displayed an 
 HTTP observations are recorded separately and do not establish draft continuity across schemes.
 
 Host checks: `pnpm test:rust-phase8-rehearsal-unit` and repository ESLint on `client-*.mjs`.
+
+The installation generates a profile nonce; the journey reads it back before and after the move.
+It launches the installed identity again after the update and measures standalone mode. Browser
+TLS exceptions come only from the fixture's pinned key argument, with `ignoreHTTPSErrors` disabled.
+For a supported upload retry, the journey selects the full original file through the real input,
+requires a visible attachment and writes `retry-uploaded.json`. The host verifies that attachment's
+stored blob and supplies `{digest}` as `stored-upload.json`. Without that read-back, retry cannot pass.
+The host also supplies `upload-bytes.json` before signalling `after-ready`.
+
+Judge the final observations with `python3 client_crossing.py --observations observations.json`.
+It exits 1 if any crossing or its live failing control is missing. Never use `client-finished`
+alone as a passing verdict: it means observations completed, including measured product gaps.

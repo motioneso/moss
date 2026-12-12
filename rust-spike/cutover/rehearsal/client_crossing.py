@@ -48,12 +48,49 @@ def fixture_projects(run):
     return projects
 
 
-"""Judge measured crossing evidence; never treats a fresh profile or title as continuity."""
-def installed(o):
- return all(o.get(k) is True for k in ('installed_before','launched_before','standalone_before','same_profile','same_origin','launched_after','rust_dom','authenticated_read','worker_replaced'))
-def draft(o):
- return all(o.get(k) is True for k in ('typed_before','saved_before','same_profile','same_origin','visible_after'))
-def upload(o):
- return (0 < o.get('bytes_in_flight',0) < o.get('total_bytes',0) and o.get('interrupted') is True
-         and o.get('failure_visible') is True and o.get('retry_success') is True
-         and bool(o.get('expected_digest')) and o['expected_digest']==o.get('stored_digest'))
+def installed(observed):
+    required = ('installed_before', 'launched_before', 'standalone_before',
+                'standalone_after', 'same_profile', 'same_origin', 'launched_after',
+                'rust_dom', 'authenticated_read', 'worker_replaced')
+    control = observed.get('control', {})
+    return (all(observed.get(key) is True for key in required)
+            and control.get('rust_dom') is False
+            and control.get('authenticated_read') is False)
+
+
+def draft(observed):
+    required = ('typed_before', 'saved_before', 'same_profile', 'same_origin',
+                'visible_after', 'restored_visible')
+    return (all(observed.get(key) is True for key in required)
+            and observed.get('control_visible') is False)
+
+
+def upload(observed):
+    count, total = observed.get('bytes_in_flight'), observed.get('total_bytes')
+    digest = observed.get('expected_digest')
+    return (type(count) is int and type(total) is int and 0 < count < total
+            and all(observed.get(key) is True for key in
+                    ('interrupted', 'failure_visible', 'retry_ui', 'retry_success', 'control_failed'))
+            and isinstance(digest, str) and len(digest) == 64
+            and all(char in '0123456789abcdef' for char in digest)
+            and digest == observed.get('stored_digest'))
+
+
+def judge(observed):
+    return {name: check(observed.get(name, {})) for name, check in
+            (('installed', installed), ('draft', draft), ('upload', upload))}
+
+
+def main():
+    import argparse
+    import json
+    parser = argparse.ArgumentParser(description='Judge synthetic client crossings and their controls')
+    parser.add_argument('--observations', type=Path, required=True)
+    args = parser.parse_args()
+    result = judge(json.loads(args.observations.read_text()))
+    print(json.dumps(result, sort_keys=True))
+    return 0 if all(result.values()) else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

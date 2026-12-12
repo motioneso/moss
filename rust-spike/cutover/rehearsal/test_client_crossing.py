@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock
 import client_crossing as prep
+import client_crossing as judge
 class Prep(unittest.TestCase):
  def test_retry_does_not_reuse_a_certificate_folder(self):
   with tempfile.TemporaryDirectory() as tmp:
@@ -42,23 +43,25 @@ class Prep(unittest.TestCase):
    prep.fixture_projects(lambda *a,**k:'other-project')
 
 
-
-import unittest
-import client_crossing as judge
 class Crossing(unittest.TestCase):
  def test_installed_rejects_fresh_profile_and_stale_shell(self):
-  row=dict.fromkeys(('installed_before','launched_before','standalone_before','same_profile','same_origin','launched_after','rust_dom','authenticated_read','worker_replaced'),True)
+  row=dict.fromkeys(('installed_before','launched_before','standalone_before','standalone_after','same_profile','same_origin','launched_after','rust_dom','authenticated_read','worker_replaced'),True)
+  row['control']={'rust_dom':False,'authenticated_read':False}
   self.assertTrue(judge.installed(row))
   for key in row:
-   with self.subTest(key=key):self.assertFalse(judge.installed({**row,key:False}))
+   with self.subTest(key=key):self.assertFalse(judge.installed({**row,key:False} if key!='control' else {**row,'control':{}}))
  def test_draft_requires_visible_text_at_identical_origin(self):
-  row=dict.fromkeys(('typed_before','saved_before','same_profile','same_origin','visible_after'),True)
+  row=dict.fromkeys(('typed_before','saved_before','same_profile','same_origin','visible_after','restored_visible'),True)
+  row['control_visible']=False
   self.assertTrue(judge.draft(row))
   for key in row:
-   with self.subTest(key=key):self.assertFalse(judge.draft({**row,key:False}))
+   with self.subTest(key=key):self.assertFalse(judge.draft({**row,key:key=='control_visible'}))
  def test_upload_requires_real_retry_and_matching_bytes(self):
-  row=dict(total_bytes=2097152,bytes_in_flight=65536,interrupted=True,failure_visible=True,retry_success=True,expected_digest='abc',stored_digest='abc')
+  row=dict(total_bytes=2097152,bytes_in_flight=65536,interrupted=True,failure_visible=True,retry_success=True,retry_ui=True,control_failed=True,expected_digest='a'*64,stored_digest='a'*64)
   self.assertTrue(judge.upload(row))
-  for key,value in [('bytes_in_flight',0),('bytes_in_flight',2097152),('interrupted',False),('failure_visible',False),('retry_success',False),('expected_digest',''),('stored_digest','wrong')]:
+  for key,value in [('bytes_in_flight',None),('bytes_in_flight',0),('retry_ui',False),('control_failed',False),('bytes_in_flight',2097152),('interrupted',False),('failure_visible',False),('retry_success',False),('expected_digest',''),('stored_digest','wrong')]:
    with self.subTest(key=key):self.assertFalse(judge.upload({**row,key:value}))
 
+
+ def test_controls_cannot_be_omitted(self):
+  self.assertEqual(judge.judge({}), {'installed':False,'draft':False,'upload':False})

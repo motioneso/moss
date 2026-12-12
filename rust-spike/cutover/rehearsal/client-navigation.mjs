@@ -14,9 +14,10 @@ export async function settleAppPage(page, origin) {
 }
 
 export async function launchInstalledApp(context, cdp, origin) {
-  const created = context.waitForEvent("page", { timeout: 45_000 });
-  await cdp.send("PWA.launch", { manifestId: `${origin}/` });
-  const page = await created;
+  const [page] = await Promise.all([
+    context.waitForEvent("page", { timeout: 45_000 }),
+    cdp.send("PWA.launch", { manifestId: `${origin}/` })
+  ]);
   await settleAppPage(page, origin);
   return page;
 }

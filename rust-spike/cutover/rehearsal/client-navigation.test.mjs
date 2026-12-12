@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import vm from "node:vm";
 import { launchInstalledApp, settleAppPage } from "./client-navigation.mjs";
 
 test("PWA launch waits for the app URL and loaded document before evaluation", async () => {
@@ -13,7 +14,21 @@ test("PWA launch waits for the app URL and loaded document before evaluation", a
       events.push("app loaded");
       loaded = true;
     },
-    async waitForFunction(_predicate, origin) {
+    async waitForFunction(predicate, origin) {
+      for (const [actualOrigin, readyState, expected] of [
+        [origin, "complete", true],
+        [origin, "loading", false],
+        ["null", "complete", false]
+      ]) {
+        assert.equal(
+          vm.runInNewContext(`(${predicate.toString()})(origin)`, {
+            origin,
+            location: { origin: actualOrigin },
+            document: { readyState }
+          }),
+          expected
+        );
+      }
       assert.equal(loaded, true);
       assert.equal(origin, "https://fixture.invalid");
       events.push("ready");

@@ -1,14 +1,15 @@
 // Install the published old app inside a synthetic guest; fixture account arrives on stdin.
 import fs from "node:fs";
+import crypto from "node:crypto";
 import { chromium } from "playwright-core";
 import { settleAppPage } from "./client-navigation.mjs";
 (async () => {
   let input = "";
   for await (const c of process.stdin) input += c;
-  const cfg = JSON.parse(input);
+  const cfg = { ...JSON.parse(input), profileNonce: crypto.randomUUID() };
   const w = process.env.CROSSING_WORK;
   if (!w) throw Error("CROSSING_WORK must name a private fixture directory");
-  fs.writeFileSync(w + "/config.json", input, { mode: 0o600 });
+  fs.writeFileSync(w + "/config.json", JSON.stringify(cfg), { mode: 0o600 });
   const origin = cfg.origin;
   const ctx = await chromium.launchPersistentContext(w + "/trusted-profile", {
     headless: false,
@@ -70,6 +71,10 @@ import { settleAppPage } from "./client-navigation.mjs";
           }))
         )
       )
+    );
+    await p.evaluate(
+      (nonce) => globalThis.localStorage.setItem("rehearsal.profile", nonce),
+      cfg.profileNonce
     );
     await p.screenshot({ path: w + "/old-page.png" });
 
