@@ -583,10 +583,10 @@ async fn complete(cx: &DataContext, due: &Due, reminder: Uuid, now: DateTime<Utc
 }
 
 /// What a committed run still owes when its own follow-up queueing failed, so a retry reaches the owner.
-async fn owed(cx: &DataContext, reminder: Uuid, version: i32) -> Result<After, Error> {
+async fn owed(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) -> Result<After, Error> {
     let Some(row) = cx
         .db()
-        .query_opt("SELECT state, version, due_at, repeat_kind, reserved_message_id FROM app.chat_reminders WHERE id=$1", &[&reminder])
+        .query_opt("SELECT state, version, due_at, repeat_kind, reserved_message_id FROM app.chat_reminders WHERE id=$1 AND owner_user_id=$2", &[&reminder, &actor])
         .await
         .map_err(db)?
     else {
@@ -793,8 +793,8 @@ impl HostJobs {
     pub async fn renew_attempt(&self, actor: Uuid, reminder: Uuid, attempt: &Attempt) -> Result<bool, Error> {
         let cx = self.open_cx(actor).await?;
         let renewed = match rd::lock(&cx, reminder).await? {
-            Some(due) => renew(&cx, &due, reminder, attempt).await?,
-            None => false,
+            Some(due) if due.owner == actor => renew(&cx, &due, reminder, attempt).await?,
+            _ => false,
         };
         cx.commit().await.map_err(db)?;
         Ok(renewed)
@@ -885,7 +885,7 @@ impl HostJobs {
         let cx = self.open_cx(actor).await?;
         let (outcome, mut after) = recover(&cx, queue, actor, reminder, expected, wake).await?;
         if outcome == Recovery::Inactive && wake.is_some() {
-            after = owed(&cx, reminder, version).await?;
+            after = owed(&cx, actor, reminder, version).await?;
         }
         cx.commit().await.map_err(db)?;
         self.post_commit(actor, reminder, &after).await?;

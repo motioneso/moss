@@ -647,7 +647,7 @@ async fn the_owner_checks_hold_without_row_security() {
 #[tokio::test]
 #[ignore = "needs the gate's database"]
 async fn a_late_first_run_cannot_post_after_the_recovery_run() {
-    let f = fixture().await;
+    let f = build(&env("JS48_BOOTSTRAP_URL"), RuntimeRole::Worker, true).await;
     let a = f.user().await;
     f.script(a, vec![Reply::Task("Renew the passport", "todo")]);
     let release = Arc::new(AtomicBool::new(false));

@@ -105,7 +105,8 @@ async fn expired_unscoped() -> (Fixture, Uuid, Uuid, Planted) {
     let p = plant(&f, a, Plan::default()).await;
     settle().await;
     let token = Uuid::new_v4();
-    f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_message_id=$2, attempt_count=1, attempt_state='running', attempt_token=$3, attempt_version=1, attempt_lease_until=now()-interval '1 second', watchdog_token=$3, watchdog_generation=1, watchdog_job_id=$3 WHERE reminder_id=$1", &[&p.reminder, &p.reserved, &token]).await.unwrap();
+    let watchdog = Uuid::new_v5(&p.reserved, format!("watchdog:{token}:1").as_bytes());
+    f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_message_id=$2, attempt_count=1, attempt_state='running', attempt_token=$3, attempt_version=1, attempt_lease_until=now()-interval '1 second', watchdog_token=$3, watchdog_generation=1, watchdog_job_id=$4 WHERE reminder_id=$1", &[&p.reminder, &p.reserved, &token, &watchdog]).await.unwrap();
     (f, a, b, p)
 }
 
@@ -150,10 +151,10 @@ async fn a_foreign_failed_queue_row_does_not_exhaust_the_owner_recovery() {
         Recovery::RecoveryDispatched
     );
     // Keep the exact recovery key and resource ids, but move the queue row to another actor.
-    f.root.execute("UPDATE moss_queue.jobs SET actor_user_id=$2, state='failed', payload=jsonb_set(payload, '{actorUserId}', to_jsonb($2::text)) WHERE actor_user_id=$1 AND queue=$3", &[&a, &b, &SCHEDULED_READ]).await.unwrap();
+    f.root.execute("UPDATE moss_queue.jobs SET actor_user_id=$2, state='failed', payload=jsonb_set(payload, '{actorUserId}', to_jsonb($2::uuid::text)) WHERE actor_user_id=$1 AND queue=$3", &[&a, &b, &SCHEDULED_READ]).await.unwrap();
     let foreign_failure = f.jobs.recover_occurrence(a, p.reminder, p.reserved).await;
     let reports = f.bodies(a).await.len();
-    f.root.execute("UPDATE moss_queue.jobs SET actor_user_id=$1, payload=jsonb_set(payload, '{actorUserId}', to_jsonb($1::text)) WHERE actor_user_id=$2 AND queue=$3", &[&a, &b, &SCHEDULED_READ]).await.unwrap();
+    f.root.execute("UPDATE moss_queue.jobs SET actor_user_id=$1, payload=jsonb_set(payload, '{actorUserId}', to_jsonb($1::uuid::text)) WHERE actor_user_id=$2 AND queue=$3", &[&a, &b, &SCHEDULED_READ]).await.unwrap();
     let own_failure = f.jobs.recover_occurrence(a, p.reminder, p.reserved).await;
     f.clear().await;
     assert_eq!(foreign_failure.unwrap(), Recovery::AwaitingRecovery);
