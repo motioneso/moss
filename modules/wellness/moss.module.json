@@ -32,7 +32,7 @@
     },
     {
       "port": "jobs",
-      "operations": ["enqueue-options", "schedule", "read-schedule", "unschedule"],
+      "operations": ["enqueue-options", "schedule", "unschedule"],
       "resources": ["wellness-export", "wellness-medication-reminder"]
     },
     {

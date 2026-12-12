@@ -211,3 +211,23 @@ fn export_jobs_still_build_the_requested_export() {
     assert_eq!(out["status"], "ready");
     assert!(f.notifications.borrow().is_empty());
 }
+
+#[test]
+fn a_stale_list_row_cannot_reenable_disabled_reminders() {
+    let f = Fake::new();
+    let id = medicine(&f, true);
+    let stale = f
+        .rows("app.medications")
+        .into_iter()
+        .find(|row| row["id"] == id)
+        .unwrap();
+    let (status, _) = f.route(
+        "PATCH",
+        "/wellness/medications/:id",
+        &[("id", &id)],
+        json!({"remindersEnabled":false}),
+    );
+    assert_eq!(status, 200);
+    moss_wellness_module::reminders::reconcile(&f, &stale).unwrap();
+    assert!(f.schedules.borrow().is_empty());
+}

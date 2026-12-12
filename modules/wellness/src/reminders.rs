@@ -39,10 +39,29 @@ fn load<H: Host + ?Sized>(host: &H, id: &str) -> Result<Value> {
         .unwrap_or(Value::Null))
 }
 
+fn lock_medication<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
+    // Take the medication lock before the reminder lock. A list or worker holding an old
+    // row must observe a completed disable/edit before it can arm or send another reminder.
+    Ok(Client(host)
+        .query(
+            medications::MEDICATIONS,
+            &Query::update(
+                Filter::eq("id", id),
+                [("id".into(), json!(id))].into_iter().collect(),
+            ),
+        )?
+        .into_iter()
+        .next())
+}
+
 pub fn clear<H: Host + ?Sized>(host: &H) -> Result<()> {
-    for mut row in medications::all(host)? {
-        row["reminders_enabled"] = json!(false);
-        reconcile(host, &row)?;
+    for row in medications::all(host)? {
+        let id = row["id"]
+            .as_str()
+            .ok_or_else(|| Error::new("Medication id missing"))?;
+        lock_medication(host, id)?;
+        let mut record = load(host, id)?;
+        stop(host, id, &mut record)?;
     }
     Client(host).query(TABLE, &Query::delete(Filter::Owned))?;
     Ok(())
@@ -101,10 +120,10 @@ fn stop<H: Host + ?Sized>(host: &H, id: &str, record: &mut Value) -> Result<()> 
     // A medication which never opted in has no schedule to remove.
     if !record.is_null() {
         record["pending"] = Value::Null;
-        let answer = host.call("jobs", "read-schedule", QUEUE, json!({"key":id}))?;
-        if let Some(schedule_id) = answer["schedule"]["id"].as_str() {
+        if let Some(schedule_id) = record["scheduleId"].as_str() {
             host.call("jobs", "unschedule", QUEUE, json!({"id":schedule_id}))?;
         }
+        record["scheduleId"] = Value::Null;
         save(host, id, record)?;
     }
     Ok(())
@@ -116,13 +135,17 @@ pub fn reconcile<H: Host + ?Sized>(host: &H, row: &Value) -> Result<()> {
     let id = row["id"]
         .as_str()
         .ok_or_else(|| Error::new("Medication id missing"))?;
+    let current = lock_medication(host, id)?;
     let mut record = load(host, id)?;
+    let Some(row) = current.as_ref() else {
+        return stop(host, id, &mut record);
+    };
     if !enabled(row) {
         return stop(host, id, &mut record);
     }
     let at = now(host)?;
     let med = schedule::med_from_row(row)?;
-    host.call(
+    let scheduled = host.call(
         "jobs",
         "schedule",
         QUEUE,
@@ -134,6 +157,9 @@ pub fn reconcile<H: Host + ?Sized>(host: &H, row: &Value) -> Result<()> {
     if record.is_null() {
         record = json!({"pending":null,"lastSentFor":null});
     }
+    record["scheduleId"] = json!(scheduled["id"]
+        .as_str()
+        .ok_or_else(|| Error::new("Reminder schedule id unavailable"))?);
     let last = instant(&record["lastSentFor"]);
     let pending = instant(&record["pending"]["scheduledFor"]);
     if !pending.is_some_and(|slot| last.is_none_or(|sent| slot > sent) && is_slot(&med, slot)) {
@@ -185,7 +211,7 @@ pub fn run<H: Host + ?Sized>(host: &H, payload: &Value) -> Result<String> {
     let id = payload["parameters"]["medication-id"]
         .as_str()
         .ok_or_else(|| Error::new("Medication id missing"))?;
-    let Some(row) = medications::find(host, id)? else {
+    let Some(row) = lock_medication(host, id)? else {
         let mut record = load(host, id)?;
         stop(host, id, &mut record)?;
         return Ok("{}".into());

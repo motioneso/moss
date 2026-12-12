@@ -131,7 +131,7 @@ pub fn all<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
     Client(host).query(MEDICATIONS, &query)
 }
 
-pub(crate) fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
+fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
     let mut query = Query::select(Filter::eq("id", id));
     query.limit = Some(1);
     Ok(Client(host).query(MEDICATIONS, &query)?.into_iter().next())

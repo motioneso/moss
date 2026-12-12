@@ -26,4 +26,5 @@ and the authoritative slot and key are stored in owner-scoped database state. Ea
 has a daily maintenance schedule on the same queue to arm sparse schedules beyond the nearby-day
 lookahead. Handling a due slot arms the next slot. Creating, editing or listing medications reconciles
 scheduling, including opted-in medicines on moved installations. Disabled medications remove their
-maintenance schedule. Existing export jobs keep their separate handler. No screens are added.
+maintenance schedule using the schedule ID saved when it was created. Medication rows are
+locked and reread before reminder state, so a stale list or worker cannot undo a completed disable. Existing export jobs keep their separate handler. No screens are added.

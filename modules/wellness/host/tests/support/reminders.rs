@@ -133,5 +133,49 @@ fn reminders_post_once_to_the_owner_and_roll_back_with_the_watermark() {
         assert_eq!(payload["params"], json!({"medication-id":id}));
         assert!(!payload.to_string().contains("PRIVATE-"));
     }
-    println!("PASS reminders: future and foreign-owner fires do not post; a fault after notification rolls back; retry posts once to the owner; repeated fire preserves read state; queued parameters hold only the medication id");
+    let schedules = || -> i64 {
+        w.f.rt.block_on(w.f.root.query_one(
+            "SELECT count(*) FROM moss_queue.schedules WHERE payload->>'actorUserId'=$1 AND payload->'params'->>'medication-id'=$2", &[&a.to_string(), &id]
+        )).unwrap().get(0)
+    };
+    assert_eq!(schedules(), 1);
+    assert_eq!(
+        w.call(
+            a,
+            "PATCH",
+            &format!("/wellness/medications/{id}"),
+            json!({"remindersEnabled":false})
+        )["status"],
+        200
+    );
+    assert_eq!(
+        schedules(),
+        0,
+        "disabling reminders must remove the real schedule"
+    );
+    assert_eq!(
+        w.call(
+            a,
+            "PATCH",
+            &format!("/wellness/medications/{id}"),
+            json!({"remindersEnabled":true})
+        )["status"],
+        200
+    );
+    assert_eq!(schedules(), 1);
+    w.app
+        .installer
+        .call(
+            "wellness",
+            w.f.access(a),
+            "api",
+            r#"{"name":"deleteWellnessAccountData","parameters":{}}"#,
+        )
+        .unwrap();
+    assert_eq!(
+        schedules(),
+        0,
+        "account deletion must remove the real schedule"
+    );
+    println!("PASS reminders: future and foreign-owner fires do not post; a fault after notification rolls back; retry posts once to the owner; repeated fire preserves read state; queued parameters hold only the medication id; disabling reminders and account deletion remove the real schedule");
 }

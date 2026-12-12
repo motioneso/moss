@@ -190,14 +190,11 @@ impl Host for Fake {
                 if self.queue_failure.get() {
                     return Err(Error::new("queue down"));
                 }
-                self.schedules.borrow_mut().insert(
-                    (
-                        actor.to_owned(),
-                        parameters["key"].as_str().unwrap().to_owned(),
-                    ),
-                    parameters,
-                );
-                return Ok(json!({"id": "00000000-0000-4000-8000-000000000099"}));
+                let key = parameters["key"].as_str().unwrap().to_owned();
+                self.schedules
+                    .borrow_mut()
+                    .insert((actor.to_owned(), key.clone()), parameters);
+                return Ok(json!({"id":key}));
             }
             ("jobs", "read-schedule") => {
                 let saved = self
@@ -209,13 +206,13 @@ impl Host for Fake {
                     ))
                     .cloned();
                 return Ok(
-                    json!({"schedule": saved.map(|_| json!({"id":"00000000-0000-4000-8000-000000000099"}))}),
+                    json!({"schedule": saved.map(|value| json!({"timezone":value["timezone"],"cron":value["cron"]}))}),
                 );
             }
             ("jobs", "unschedule") => {
-                self.schedules
-                    .borrow_mut()
-                    .retain(|(who, _), _| who != actor);
+                self.schedules.borrow_mut().retain(|(who, key), _| {
+                    who != actor || key != parameters["id"].as_str().unwrap()
+                });
                 return Ok(json!({"removed":true}));
             }
             ("notify", "post") => {
