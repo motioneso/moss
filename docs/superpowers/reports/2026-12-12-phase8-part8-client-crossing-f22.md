@@ -11,12 +11,14 @@ F14's second-computer and F20's VM drivers were copied into task-owned `js-f22/`
 the originals were not edited. Existing published Docker images, installed Moss binaries,
 Node, Playwright and Chromium were reused. No compile or new tool installation was needed.
 
-The browser installs the published old web app using Chrome's PWA installation command,
+The driver is designed to install the published old web app using Chrome's PWA installation command,
 sets its window mode to standalone and launches that installed identity. It types an unsent
 chat draft through the actual composer and checks the old app's saved browser record. A
 file selected through the old composer's real file input starts a throttled upload. A TLS
 front streams its bytes to the real old server; it does not replace API replies.
 
+Only old-app installation and launch completed in the final attempt after preparation fixes.
+The following describes the intended crossing setup, not a completed final-run observation.
 The corrected fixture keeps that front's HTTPS origin unchanged and changes its upstream
 from the old HTTP server to the moved HTTPS server. The importer retains its normal
 exported native port and checks the live Docker fence. The front and native listener use
@@ -25,10 +27,11 @@ are limited to this disposable fixture; certificate trust distribution is not be
 
 ## First attempt and preparation corrections
 
-The first attempt installed and launched the old app in standalone mode, typed and saved a
-draft, and started the move after 1,392,640 bytes of a 2,097,152-byte upload had been
-forwarded. The browser subsequently recorded `ERR_CONNECTION_RESET`. These observations
-alone do not prove reconnection, draft survival or a usable upload retry.
+Session observations from the first attempt recorded an installed standalone old app, a
+typed and saved draft, and `ERR_CONNECTION_RESET` after starting the move. Those earlier
+browser observations were not retained in the final-run JSON and are not counted as
+reproducible proof. The retained byte marker records 1,392,640 of 2,097,152 bytes forwarded
+at the move trigger. None of this proves reconnection, draft survival or a usable retry.
 
 The adapted driver had omitted F14's headless keyring preparation, reused a certificate
 folder that the real certificate helper refuses to reuse, and inherited unconditional
@@ -75,8 +78,9 @@ No build was run. The report closes none of the three F20 priority-3 crossing ga
 - Reintroducing certificate-directory reuse and unconditional source cleanup makes two
   preparation tests fail. The corrected implementation passes the same tests.
 - Two additional failing controls reintroduce a persisted port without reclaiming it and
-  Docker quiet mode overriding project-label output. Each fails its host test; the corrected
-  helper passes. Guest reboot clears temporary port reservations, so the front now claims
+  Docker quiet mode overriding project-label output. The meaningful reboot assertion fails with the saved-port shortcut; the Docker
+  project-label test refuses quiet-mode output. The older port-control suite also contains
+  an unrelated missing-file error, which is not counted as proof. The corrected helpers pass. Guest reboot clears temporary port reservations, so the front now claims
   its port afresh before the old stack claims another.
 - The active browser drivers pass the repository's ESLint configuration.
 
