@@ -5,6 +5,7 @@ No instance is created here. Export controls redirect one real download to a
 different real export; they never fabricate a response or a worker result.
 """
 from unittest.mock import patch
+import uuid
 
 
 class ExportReadControl:
@@ -72,3 +73,51 @@ def export_check(client, ctx, kind, negative=False):
             'resultJudges': observations, 'wrongReads': wrong.redirects,
             'controlDetected': negative and control_detected(status, wrong.redirects, observations),
             'reason': reason}
+
+
+def recording_check(client, ctx, receipts, negative=False):
+    """Read a different real meeting's transcript after a real audio import."""
+    import job_rows_fixtures as rows
+
+    replacement = None
+    if negative:
+        status, made = client.call('POST', '/api/m/meetings/records', {
+            'requestKey': str(uuid.uuid4()), 'title': 'Other synthetic recording'})
+        if status not in (200, 201) or not made.get('meeting', {}).get('id'):
+            raise RuntimeError('control meeting creation failed')
+        replacement = made['meeting']['id']
+
+    class WrongTranscript:
+        redirects = 0
+
+        def call(self, method, path, body=None, **kwargs):
+            if method == 'GET' and path.startswith('/api/m/meetings/records/') and '/transcript?' in path:
+                self.redirects += 1
+                path = '/api/m/meetings/records/' + replacement + '/transcript?' + path.split('?', 1)[1]
+            return client.call(method, path, body, **kwargs)
+
+        def call_raw(self, *args, **kwargs):
+            return client.call_raw(*args, **kwargs)
+
+    before = list(receipts())
+    observations = []
+    real_judge = rows.judge_run
+
+    def judge(run, ok, why=''):
+        observations.append({'completed': run.get('state') == 'completed', 'resultPresent': bool(ok)})
+        return real_judge(run, ok, why)
+
+    wrong = WrongTranscript()
+    context = {k: v for k, v in ctx.items() if k != 'import_result'}
+    with patch.object(rows, 'judge_run', judge):
+        status, reason = rows.job_recording_import(wrong if negative else client, context)
+    after = list(receipts())
+    if after[:len(before)] != before:
+        raise RuntimeError('speech receipt history changed')
+    fresh = [r for r in after[len(before):]
+             if r.get('kind') == 'speech' and r.get('path') == '/v1/audio/transcriptions']
+    detected = negative and bool(fresh) and control_detected(status, wrong.redirects, observations)
+    return {'kind': 'meetings:meetings.recording-import', 'status': status,
+            'control': negative, 'controlDetected': detected,
+            'resultJudges': observations, 'wrongReads': wrong.redirects,
+            'receipts': fresh, 'reason': reason}
