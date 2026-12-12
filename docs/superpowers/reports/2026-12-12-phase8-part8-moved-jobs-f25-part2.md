@@ -66,3 +66,13 @@ Reconciliation after actual completed or interrupted outbound work was not run. 
 Reusable adapters and host tests are under `rust-spike/cutover/rehearsal`. They require an authenticated moved-instance client and explicit guest adapters; they do not start servers or provision credentials. Count model coverage only when `pairMemberProven` is true, and count a negative only when `controlDetected` is true.
 
 The task proof artifact contains real result summaries, peer receipts, host-test output, and final seal output from this work. Earlier incomplete classifier-prepare attempts are excluded; its final pair is in `schedules.json`. Artifact and raw evidence files are intentionally outside commits.
+
+Task-specific live runners and guest/setup adapters are intentionally not committed;
+obtain `run_models.py`, `run_models_extra.py`, `run_schedules.py`, `run_exports.py`,
+`run_local.py`, `run_speech.py`, and their supporting adapters from the JS-582
+scratch folder named in the task brief. The committed result controls are not a
+self-contained runner, and exact reproduction also needs the synthetic base image.
+Speech receipt freshness is established by slicing the cumulative peer list around
+each run; the saved speech metadata has no sequence number for independent replay.
+The older F21 row 7 count is historical and intentionally preserved per the brief;
+combining both F25 parts’ counts remains a final integration step.

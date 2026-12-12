@@ -129,3 +129,10 @@ they must use the parity result judge and the same saved-effect control contract
 Host checks: `pnpm test:rust-phase8-rehearsal-unit`. See the
 [F25 part 2 report](../../../docs/superpowers/reports/2026-12-12-phase8-part8-moved-jobs-f25-part2.md)
 for the bounded live coverage and remaining gaps.
+
+The task-specific live runners are intentionally outside the repository: obtain
+them from JS-582’s scratch folder named in its brief (`run_models.py`,
+`run_models_extra.py`, `run_schedules.py`, `run_exports.py`, `run_local.py`,
+`run_speech.py`, and their guest/setup adapters). The committed helpers are
+reusable result controls, not a self-contained VM rehearsal runner; reproducing
+this exact live run requires those scratch adapters and the synthetic base image.
