@@ -71,6 +71,11 @@ pub fn instant(text: &str) -> Option<DateTime<Utc>> {
 }
 
 /// A time as the owner's wall clock, or the date text itself when it is not a full time.
+/// The owner's saved zone, read ignoring case, or UTC when it is missing or unknown.
+pub fn zone_of(saved: Option<&str>) -> chrono_tz::Tz {
+    saved.and_then(moss_zone::parse).unwrap_or(chrono_tz::UTC)
+}
+
 pub fn stamp(value: &Value, zone: chrono_tz::Tz) -> String {
     match value.as_str() {
         Some(text) => match instant(text) {
@@ -281,7 +286,7 @@ pub fn gather<H: Host + ?Sized, C: Contributors + ?Sized>(
 ) -> Result<Gathered> {
     let clock = call(host)?;
     let now = instant(&clock.now).ok_or_else(|| Error::new("Invalid host clock"))?;
-    let zone: chrono_tz::Tz = owner_zone(host, &clock.now).and_then(|z| z.parse().ok()).unwrap_or(chrono_tz::UTC);
+    let zone = zone_of(owner_zone(host, &clock.now).as_deref());
     let mut out = Gathered {
         sections: vec![],
         gaps: vec![],
@@ -347,4 +352,16 @@ pub fn gather<H: Host + ?Sized, C: Contributors + ?Sized>(
     out.contributions = external::collect(contributors, subject.selected_tools, part);
     subject.deadline.check(host)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_owner_zone_reads_as_the_proper_zone() {
+        assert_eq!(zone_of(Some("asia/tokyo")), chrono_tz::Asia::Tokyo);
+        assert_eq!(zone_of(Some("nowhere/land")), chrono_tz::UTC);
+        assert_eq!(zone_of(None), chrono_tz::UTC);
+    }
 }
