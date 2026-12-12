@@ -69,7 +69,7 @@ failed. Please try again.”; that selector misses the chip. This is retained as
 gap, not a successful retry.
 
 The installed client did not reach the post-move relaunch/draft-control checkpoints within
-the host's bound. Its retained screen still shows the old composer. A separate inspection
+the host's bound: `RuntimeError: stage marker timed out: client-finished`. Its retained screen still shows the old composer. A separate inspection
 profile at the identical front origin signs in with HTTP 200, loads `/moss-start.js`, and
 reads `/api/me` with HTTP 200. Herdr browser inspection confirms the Rust composer and its
 disabled attachment button. That fresh profile has no crossing claim: it does not prove
@@ -95,7 +95,9 @@ accounts and cached images under `PHASE7_DOCKER_OFFLINE=1`. The coordinator clea
 slot; each pair started with at most one other guest, at least 20 GB available, server
 memory 5 GB and client memory 3 GB. Clocks were reset at boot, outbound TCP/DNS probes
 failed, and a separate 12 GB memory guard ran throughout. No compilation, tool installation,
-production access or live dev database access was needed.
+production access or live dev database access was needed. Final sealed probes again failed
+outbound access; both task guests are confirmed off, and their disposable disks and port
+reservations are removed after shutdown.
 
 Local checks:
 
@@ -103,7 +105,9 @@ Local checks:
   with its new no-model regression (5 Node tests).
 - Existing host drawer route/empty-state suite: 8 tests pass.
 - Repository ESLint on all four changed JavaScript modules passes.
-- Scoped Prettier, file-size and whitespace checks pass.
+- Scoped Prettier on changed code/report/README, file-size and whitespace checks pass.
+  The runbook retains its existing table spacing to change only the assigned sentence;
+  the automatic whole-table formatter is bypassed for that scope-only documentation commit.
 - Real installed no-model control fails with the original helper; model-disabled preflight
   fails with the corrected helper; the model-enabled draft is visible, saved and stable.
 
