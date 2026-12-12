@@ -2,8 +2,10 @@
 
 Task JS-586, following [F26](2026-12-12-phase8-part8-client-crossing-f26.md).
 
-**Diagnostic checkpoint: no client crossing is claimed.** The return driver remains
-unchanged while the saved diagnostic pair is investigated. Row 7 remains **Partly**.
+**Partial: no client crossing is claimed.** The diagnostic cause below was committed
+before changing the return driver (`c027cc74c`, `fb90a740c`). The single clean crossing
+then stops at the new bounded replacement-worker activation wait, before relaunch.
+Row 7 remains **Partly**.
 
 ## Failed-chip cause established before driver changes
 
@@ -72,7 +74,77 @@ A fresh browser profile is not used for this countercheck. This supports removin
 pre-relaunch navigation loop, waiting for actual worker activation and measuring the
 Rust app only after sign-in. It does not establish visible draft continuity.
 
-## Not proven at this checkpoint
+## Driver correction and host checks
+
+The return driver now asks Chromium to update the existing registration, waits at most
+15 seconds for a different activated version of the same worker script, closes the old
+installed window and relaunches its installed identity. It no longer navigates that
+window during worker replacement or waits for the authenticated app before signing in.
+It requires HTTP 200 sign-in and measures the Rust app afterward. Stage observations
+are saved before each return step so an early failure identifies the exact gap.
+
+The failed-chip locator requires the observed pending-attachment container, error
+class, exact file name and visible `failed` state. The host Chromium regression fails
+with the original tooltip-text detector and passes with the replacement; unrelated
+names, non-failed metadata, a missing error class and a hidden row are rejected.
+
+Checks from this work:
+
+- `pnpm test:rust-phase8-rehearsal-unit`: 58 tests pass, including the navigation
+  sub-suite's eight Node tests. Activation controls reject unchanged, unactivated and
+  unrelated workers; an unresponsive update is bounded; relaunch precedes authentication.
+- `node --test rust-spike/cutover/rehearsal/client-attachments.test.mjs`: one real host
+  Chromium test passes using an already cached executable. The identical test with the
+  original selector fails (`false !== true`). No browser was installed.
+- `pnpm exec eslint rust-spike/cutover/rehearsal/client-*.mjs`: passes.
+- `pnpm check:file-size` and `git diff --check`: pass.
+
+These are rehearsal driver changes, with no product behavior or app-map change.
+
+## Single clean crossing: stopped at a new gap
+
+After the diagnostic pair was shut down, F28 created independent clean copies of the
+sealed synthetic base. The published source used preloaded Docker images with
+`PHASE7_DOCKER_OFFLINE=1`; no compiler or tool installation ran. Both guest clocks
+were reset, and external TCP and DNS probes failed before and after the crossing.
+The 12 GB memory guard stayed active. This was one clean attempt, with no rerun.
+
+The old app installed and launched in standalone mode. It saved the synthetic draft,
+and the plain-HTTP profile also saved its separate draft before the move. The real
+upload route returned HTTP 201 in its baseline check. The retained-old-app offline
+control rejected Rust DOM and authenticated reads, both false.
+
+The move began with **163,840 of 2,097,152 bytes** forwarded. Export, import and real
+activation completed, and the front switched to the Rust HTTPS upstream. The upload
+failed with `net::ERR_CONNECTION_RESET`; the corrected selector found the real failed
+chip (`failure_visible: true`) and saved its screenshot. That closes the selector gap,
+not upload continuity.
+
+The update request returned, but the driver did not observe a different activated
+version at the original worker script within its 15-second deadline. It stopped with
+`Replacement worker activation timed out`, with `return_stage: worker-activation`.
+It never entered `installed-relaunch`. The retained observations do not distinguish a
+late activation from a stalled update or a missing worker event; no stronger cause is
+claimed. This differs from the diagnostic pair, where activation was observed and the
+subsequent old-window navigation stalled. Increasing the deadline or changing the
+activation strategy was not tried after this new failure.
+
+The unchanged host verdict returns:
+
+```json
+{ "draft": false, "installed": false, "upload": false }
+```
+
+Those are incomplete-proof verdicts. They do not establish that the draft was lost or
+that the moved app cannot launch. No post-move sign-in, visible draft observation,
+draft remove/restore control, upload retry or upload failing control ran in this clean
+attempt. The next work is to inspect worker lifecycle events on this saved pair and
+establish the activation/return gap before another clean crossing.
+
+Both guests were shut down after collecting the current observations and final seal
+probes. Evidence is in the task's F28 scratch folder and its named proof artifact.
+
+## Not proven
 
 - An uninterrupted clean crossing with app, draft and upload controls.
 - Draft survival or measured loss, with its remove/restore control.
