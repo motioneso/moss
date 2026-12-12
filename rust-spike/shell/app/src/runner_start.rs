@@ -77,6 +77,8 @@ impl RunnerShellData {
         // This runs before the question is saved, so the question is never part of the replay.
         // The unsaved store has one conversation (nil id) and never resets.
         let question = message.text.clone();
+        // Only user text is defused. A generated manifest from saved history must survive.
+        message.text = moss_chat_attachments::neutralize_framing(&message.text);
         let (unseen, session_due) = {
             let st = self.inner.state.lock().expect("chat lock");
             let unseen = !thread.is_nil() && st.agent_thread != Some(thread);
@@ -181,7 +183,11 @@ impl RunnerShellData {
                 st.agent_turns += 1;
             }
         }
-        message.text = moss_chat_attachments::append_manifest(&message.text, &attachments);
+        let manifest = moss_chat_attachments::manifest(&attachments);
+        if !manifest.is_empty() {
+            message.text.push_str("\n\n");
+            message.text.push_str(&manifest);
+        }
         let inner = self.inner.clone();
         let quote = question.clone();
         std::thread::spawn(move || {

@@ -49,6 +49,9 @@ fn duplicate_wire_names_prevent_a_turn_from_opening() {
     assert!(ToolTurn::new(vec![read(), read()], "t".into()).is_err());
 }
 mod socket {
+    mod replay {
+        include!("runner_replay_tests.rs");
+    }
     use super::*;
     use moss_agents::ipc::StdStream;
     use moss_shell_contract::ShellData;

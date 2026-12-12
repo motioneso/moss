@@ -120,3 +120,72 @@ live database, browser or VM proof was added by these corrections.
 Recommended next: complete document parsing and history replay, run a real
 server/browser gate, then reuse copied F36/F35 runners for the clean crossing.
 Do not mark row 7 complete from this host result.
+
+## F42 addendum — documents and saved-turn replay (JS-599)
+
+F42 supersedes the PDF/DOCX and historical-manifest gaps above. The composer
+and attachment routes accept PDF and DOCX with the old MIME types and 10 MiB
+document limit; existing image limits stay at 5 MiB. PDF signature and DOCX
+ZIP/`word/document.xml` checks precede storage. Extraction is lazy, through the
+same owner-scoped attachment reader. Malformed documents return the old explicit
+PDF/DOCX extraction-failure note. Paging/search retain UTF-16 offsets and the
+existing response limits. Chat can page beyond 15,000 characters: the old
+15,000-character cap belongs to module reads, not chat's full-content reader.
+
+The new free parser dependencies are `pdf-extract` 0.12.1, `zip` 7.4.0 and
+`quick-xml` 0.42.0. Parsing runs in a short-lived copy of the server, before
+configuration, logging or the async runtime starts. Bytes travel only through
+private pipes; argv and environment contain no document bytes or account
+credentials. Stderr is discarded and Unix core dumps are disabled. The parent
+kills and reaps a worker after five seconds. Admission rejects over 4,096 ZIP
+entries and Word XML declaring more than 32 MiB; reads also enforce that inflated
+limit. PDFs over 200 pages are refused. Extracted text stops at 4 MiB with an
+explicit truncation note. Linux workers also cap address space at 512 MiB.
+These are additional hostile-input bounds, not a claim of byte-identical text
+layout between parser libraries.
+
+Saved user turns now restore attachment manifests when a fresh model session
+replays the seed, summary and uncovered turns. Assistant metadata and withheld
+meeting bodies do not produce manifests. Replay validates IDs, MIME types, size
+and count, defuses untrusted framing, and counts generated manifests in replay
+and condensation budgets. Current user text is sanitized before trusted replay
+blocks are appended. History itself contains no raw attachment bytes.
+
+The reviewed byte path is upload → actor-scoped `VaultContext` blob → the same
+owner reader → bounded document worker → bounded tool result. The worker does
+not write a plaintext extraction cache. Saved message metadata and replay prompts
+carry IDs, names, MIME types and sizes. Existing summary, embedding and fact-job
+enqueues continue to carry identifiers, rather than document bytes. Reading
+attachment content is still an explicit tool action; a replay manifest is not
+authority to read another owner's vault. Write-tool approval still applies to
+conversations containing saved attachments. No new byte-logging path was added.
+
+Proof from this work:
+
+- Before implementation, PDF/DOCX store tests and the composer acceptance test
+  failed; renderer and real runner-socket replay tests also failed without
+  restored manifests.
+- With page, ZIP-expansion and deadline guards removed temporarily, all three
+  corresponding safety regressions failed. Guards were restored; the final
+  attachment suite passes 23 tests, with only its private subprocess entry
+  ignored. Tests cover real PDF/DOCX text, malformed data, a compressed 64 MiB
+  Word entry, a 201-page PDF, worker termination, output truncation, and Unicode
+  paging/search beyond 15,000 characters.
+- The runner-socket regression starts a fresh session over saved metadata,
+  observes metadata-only replay, reads owner content on demand, refuses a foreign
+  owner's ID and checks that write tools still require approval.
+- The built server executable extracts both real synthetic document fixtures via
+  its private parser entry, and rejects the huge and disguised Word fixtures
+  with empty output and no diagnostics. It opens no server or database.
+- Touched Rust packages pass 162 tests: attachments 23, server 121, chat-store
+  nine, UI eight and card parity one. Three existing database-dependent server
+  tests and the private parser entry remain ignored.
+- Rehearsal unit tests pass 59; app-map integrity tests pass 23. Scoped ESLint,
+  shared/root TypeScript checks, Prettier, file-size checks and scoped attachment
+  Clippy with warnings denied pass.
+
+Not proven by F42: live PostgreSQL persistence/reload, an external model, browser
+visual behavior, cross-platform packaged workers or installed-client crossing.
+The saved-history socket test uses the in-memory store with production replay
+formatting, and the PostgreSQL query change is covered by compilation and source
+review. F41 owns crossing proof; its runners were not changed.

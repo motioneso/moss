@@ -400,6 +400,8 @@ pub struct CoverageTurn {
     pub id: Uuid,
     pub user: bool,
     pub body: String,
+    /// Display metadata only, for fresh-session attachment replay. Meeting turns withhold it.
+    pub attachments: Option<Value>,
 }
 
 /// Stands in for the text of a meeting-chat turn wherever saved history is handed on.
@@ -413,6 +415,7 @@ impl CoverageTurn {
             id,
             user,
             body: if meeting { WITHHELD.to_owned() } else { body },
+            attachments: None,
         }
     }
 
@@ -512,7 +515,7 @@ pub async fn summary_state(db: &Client, thread: Uuid) -> Result<Option<SummarySt
     };
     let rows = db
         .query(
-            "SELECT id, role::text, body, tool_metadata ? 'meetingChatV1' FROM app.chat_messages
+            "SELECT id, role::text, body, tool_metadata ? 'meetingChatV1', tool_metadata->'attachments' FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id() AND role IN ('user','assistant')
                 AND (status = 'stored'
                      OR (role = 'assistant' AND status = 'error' AND tool_metadata->'interruptedTurn' = 'true'::jsonb))
@@ -530,12 +533,17 @@ pub async fn summary_state(db: &Client, thread: Uuid) -> Result<Option<SummarySt
         turns: rows
             .iter()
             .map(|r| {
-                CoverageTurn::stored(
+                let meeting = r.get(3);
+                let mut turn = CoverageTurn::stored(
                     r.get(0),
                     r.get::<_, String>(1) == "user",
                     r.get(2),
-                    r.get(3),
-                )
+                    meeting,
+                );
+                if turn.user && !meeting {
+                    turn.attachments = r.get(4);
+                }
+                turn
             })
             .collect(),
     }))
@@ -667,6 +675,7 @@ mod summary_tests {
                 id: Uuid::from_u128(i as u128 + 1),
                 user: i % 2 == 0,
                 body: format!("t{i}"),
+                attachments: None,
             })
             .collect();
         SummaryState {
@@ -753,6 +762,7 @@ mod summary_tests {
             id: Uuid::nil(),
             user: true,
             body: "abcdefgh".into(),
+            attachments: None,
         };
         assert_eq!(t.tokens(), ("user: ".len() + 8).div_ceil(4));
     }
