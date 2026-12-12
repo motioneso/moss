@@ -92,7 +92,7 @@ test("first-start module bootstrap leaves shell and chat usable and preserves th
       .getByRole("button", { name: "Chat with Moss", exact: true })
       .waitFor({ timeout: 5000 });
     assert.ok(navigationReads > 0, "module readiness was requested");
-    assert.equal(ready, false, "chat appears while modules are still bootstrapping");
+    assert.equal(await page.getByRole("link", { name: "F36 module", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Chat with Moss", exact: true }).click();
     const composer = page.locator('textarea[aria-label^="Message "]');
     await composer.fill("F36 draft while modules start");
