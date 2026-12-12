@@ -1,4 +1,6 @@
 //! Icon paths copied from the lucide set the current app ships (lucide-react), and the Moss brand mark.
+pub const BELL: &str = r#"<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .738-1.674C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>"#;
+pub const CHECK: &str = r#"<path d="m20 6-11 11-5-5"/>"#;
 
 /// Brand mark. Attributes: viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true"
 pub const BRAND_MARK: &str = r##"<rect x="4" y="5.5" width="13" height="3" rx="1.5" fill="currentColor"></rect><rect x="4" y="10.5" width="16" height="3" rx="1.5" fill="var(--gold)"></rect><rect x="4" y="15.5" width="9" height="3" rx="1.5" fill="currentColor"></rect>"##;
@@ -47,6 +49,7 @@ pub const CHEVRONS_RIGHT: &str =
 /// Lucide icon by the name the server uses in navigation entries.
 pub fn by_name(name: &str) -> &'static str {
     match name {
+        "bell" => BELL,
         "house" => HOUSE,
         "wrench" => WRENCH,
         "square-check-big" | "check-square" => SQUARE_CHECK_BIG,
@@ -79,3 +82,5 @@ pub const WIND: &str = r##"<path d="M12.8 19.6A2 2 0 1 0 14 16H2"></path><path d
 
 pub const PENCIL: &str =
     r#"<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>"#;
+
+pub const PLUS: &str = r##"<path d="M5 12h14"></path><path d="M12 5v14"></path>"##;

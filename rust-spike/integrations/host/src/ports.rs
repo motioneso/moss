@@ -44,9 +44,8 @@ pub trait Discoverer: Send + Sync {
     async fn discover(&self, request: &DiscoverRequest<'_>) -> Result<Discovery, String>;
 }
 
-/// Reads a model reply as the sort answer. The reply may arrive inside a code fence. It must be
-/// an object with a `tools` array, as the reply schema says.
-pub fn parse_model_reply(text: &str) -> Option<Value> {
+/// Reads a model reply as JSON. The reply may arrive inside a code fence.
+pub fn parse_json_reply(text: &str) -> Option<Value> {
     let trimmed = text.trim();
     let body = match trimmed.strip_prefix("```") {
         Some(rest) => {
@@ -55,6 +54,12 @@ pub fn parse_model_reply(text: &str) -> Option<Value> {
         }
         None => trimmed,
     };
-    let value: Value = serde_json::from_str(body).ok()?;
+    serde_json::from_str(body).ok()
+}
+
+/// Reads a model reply as the sort answer. It must be an object with a `tools` array, as the
+/// reply schema says.
+pub fn parse_model_reply(text: &str) -> Option<Value> {
+    let value = parse_json_reply(text)?;
     value.get("tools").is_some_and(Value::is_array).then_some(value)
 }

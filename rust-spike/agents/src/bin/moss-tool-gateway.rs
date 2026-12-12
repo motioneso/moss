@@ -65,7 +65,7 @@ fn main() {
                     "arguments": msg["params"].get("arguments").cloned().unwrap_or(json!({})),
                 }));
                 json!({
-                    "content": [{"type": "text", "text": moss_agents::gateway::model_text(&reply)}],
+                    "content": moss_agents::gateway::model_content(&reply, msg["params"]["name"].as_str().unwrap_or_default()),
                     "isError": reply["isError"] != false,
                 })
             }
@@ -137,16 +137,14 @@ fn read_replies(
 }
 
 struct Host {
-    #[cfg(unix)]
-    writer: std::os::unix::net::UnixStream,
+    writer: moss_agents::ipc::StdStream,
     pending: Pending,
     next: AtomicU64,
 }
 
 impl Host {
-    #[cfg(unix)]
     fn connect(socket: &str, lease: &str, output: Output, initialized: Arc<AtomicBool>) -> Self {
-        let mut stream = std::os::unix::net::UnixStream::connect(socket)
+        let mut stream = moss_agents::ipc::StdStream::connect(socket)
             .unwrap_or_else(|e| die(&format!("cannot reach Moss: {e}")));
         write_line(&mut stream, &json!({"op":"hello", "lease":lease}))
             .unwrap_or_else(|_| die("Moss disconnected"));
@@ -168,28 +166,20 @@ impl Host {
         }
     }
 
-    #[cfg(not(unix))]
-    fn connect(_: &str, _: &str, _: Output, _: Arc<AtomicBool>) -> Self {
-        die("the tool gateway is not built for this system yet")
-    }
-
-    #[cfg(unix)]
     fn ask(&mut self, mut value: Value) -> Value {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         value["id"] = json!(id);
         let (tx, rx) = mpsc::channel();
-        self.pending.lock().unwrap().register(id, tx)
+        self.pending
+            .lock()
+            .unwrap()
+            .register(id, tx)
             .unwrap_or_else(|_| die("lost the connection to Moss"));
         if write_line(&mut self.writer, &value).is_err() {
             die("lost the connection to Moss");
         }
         rx.recv()
             .unwrap_or_else(|_| die("lost the connection to Moss"))
-    }
-
-    #[cfg(not(unix))]
-    fn ask(&mut self, _: Value) -> Value {
-        Value::Null
     }
 }
 
