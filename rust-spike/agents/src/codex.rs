@@ -99,6 +99,8 @@ impl CodexSession {
             .await?;
         let mut tools_used = Vec::new();
         let mut text_out = String::new();
+        // Each update reports the latest model call; the turn's count is their sum.
+        let (mut input, mut output): (Option<u64>, Option<u64>) = (None, None);
         loop {
             match self.rpc.next(TURN_QUIET).await? {
                 Inbound::Response { id, result: Err(e) } if id == turn_req => {
@@ -129,6 +131,15 @@ impl CodexSession {
                             });
                         }
                     }
+                    "thread/tokenUsage/updated" => {
+                        let last = &params["tokenUsage"]["last"];
+                        if let Some(n) = last["inputTokens"].as_u64() {
+                            input = Some(input.unwrap_or(0) + n);
+                        }
+                        if let Some(n) = last["outputTokens"].as_u64() {
+                            output = Some(output.unwrap_or(0) + n);
+                        }
+                    }
                     "turn/completed" => {
                         let turn = &params["turn"];
                         if turn["status"] == "failed" {
@@ -137,6 +148,9 @@ impl CodexSession {
                         return Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
+                            usage: (input.is_some() || output.is_some())
+                                .then_some(crate::driver::TurnUsage { input_tokens: input, output_tokens: output }),
+                            model: None,
                         });
                     }
                     "error" => {
