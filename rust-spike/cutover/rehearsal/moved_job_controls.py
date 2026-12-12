@@ -8,6 +8,7 @@ they never fabricate a response or worker result.
 """
 from pathlib import Path
 from unittest.mock import patch
+import hashlib
 import sys
 import uuid
 
@@ -83,14 +84,23 @@ def receipt_attribution(receipts, endpoint_id, run):
     the caller before judging.
     """
     seen = set()
+    kind = run.get('kind', '')
+    # Match module-host's job_status::queue_name; API kinds use module:local.
+    module, separator, local = kind.partition(':')
+    queue = f'm-{hashlib.sha256(module.encode()).hexdigest()[:32]}.{local}' if separator and module else kind
     valid = bool(receipts) and bool(endpoint_id) and bool(run.get('id'))
-    valid = valid and run.get('state') == 'completed'
+    valid = valid and run.get('state') == 'completed' and bool(run.get('kind'))
     for receipt in receipts:
         key = receipt.get('seq')
         active = receipt.get('activeRunIds')
+        rows = receipt.get('activeRows') or []
         valid = (valid and receipt.get('endpointId') == endpoint_id
                  and isinstance(key, int) and key > 0 and key not in seen
                  and active == [run.get('id')]
+                 and len(rows) == 1 and rows[0].get('id') == run.get('id')
+                 and rows[0].get('state') == 'running'
+                 and rows[0].get('queue') == queue
+                 and bool(receipt.get('activeQuery'))
                  and receipt.get('path') in ('/v1/chat/completions', '/v1/embeddings')
                  and bool(receipt.get('body_sha256')))
         seen.add(key)

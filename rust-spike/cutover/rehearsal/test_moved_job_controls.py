@@ -63,15 +63,21 @@ class MovedJobControlsTest(unittest.TestCase):
 
 class ReceiptAttributionTest(unittest.TestCase):
     def test_each_request_needs_one_exact_running_job_observation(self):
-        run = {'id': 'worker', 'state': 'completed'}
+        run = {'id': 'worker', 'state': 'completed', 'kind': 'chat.extract-facts'}
         receipt = {'seq': 1, 'endpointId': 'dedicated-peer', 'activeRunIds': ['worker'],
+                   'activeRows': [{'id': 'worker', 'state': 'running', 'queue': run['kind']}],
+                   'activeQuery': 'read exact owner, queue and resource',
                    'path': '/v1/chat/completions', 'body_sha256': 'request-digest'}
         check = lambda rows, endpoint='dedicated-peer', job=run: receipt_attribution(rows, endpoint, job)['proven']
         self.assertTrue(check([receipt]))
         self.assertTrue(check([receipt, {**receipt, 'seq': 2}]))
         for change in ({'activeRunIds': []}, {'activeRunIds': ['other']},
                        {'activeRunIds': ['worker', 'other']}, {'endpointId': 'stale-peer'},
-                       {'path': '/v1/models'}, {'body_sha256': ''}, {'seq': 0}):
+                       {'path': '/v1/models'}, {'body_sha256': ''}, {'seq': 0},
+                       {'activeRows': []}, {'activeQuery': ''},
+                       {'activeRows': [{'id': 'other', 'state': 'running', 'queue': run['kind']}]},
+                       {'activeRows': [{'id': 'worker', 'state': 'completed', 'queue': run['kind']}]},
+                       {'activeRows': [{'id': 'worker', 'state': 'running', 'queue': 'other'}]}):
             with self.subTest(change=change):
                 self.assertFalse(check([{**receipt, **change}]))
         self.assertFalse(check([]))
@@ -80,6 +86,18 @@ class ReceiptAttributionTest(unittest.TestCase):
         self.assertFalse(check([receipt], endpoint=''))
         self.assertFalse(check([receipt], job={'id': 'worker', 'state': 'failed'}))
         self.assertFalse(check([receipt], job={'state': 'completed'}))
+        self.assertFalse(check([receipt], job={'id': 'worker', 'state': 'completed'}))
+        self.assertFalse(check([receipt], job={**run, 'id': 'other'}))
+
+    def test_module_api_kind_matches_its_physical_queue(self):
+        run = {'id': 'worker', 'state': 'completed', 'kind': 'news:news-revalidate'}
+        receipt = {'seq': 1, 'endpointId': 'peer', 'activeRunIds': ['worker'],
+                   'activeRows': [{'id': 'worker', 'state': 'running',
+                                   'queue': 'm-19fba0e995b9794fc2c26217bf3b725c.news-revalidate'}],
+                   'activeQuery': 'read exact module worker',
+                   'path': '/v1/chat/completions', 'body_sha256': 'request-digest'}
+        self.assertTrue(receipt_attribution([receipt], 'peer', run)['proven'])
+        self.assertFalse(receipt_attribution([receipt], 'peer', {**run, 'kind': 'other:news-revalidate'})['proven'])
 
 
 class IndependentEffectControls(unittest.TestCase):
