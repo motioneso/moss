@@ -43,7 +43,7 @@ function view() {
   const tiers = `<ul class="fnm-feed">${row("Sort purchases from merchants you've seen", "", badge(tierLabel(t.sorting)))}${row("Sort purchases from new merchants", "", badge(tierLabel(t.sortingNew)))}</ul>`;
   const bank = state.setup.keysConfigured
     ? "Bank keys are saved. Each person connects their own bank from Accounts."
-    : "No bank keys are saved yet. An admin adds them in the admin module settings.";
+    : "No bank keys are saved yet. An admin adds them in Settings, Modules, Finance, Keys.";
   const names = new Map(state.categories.map((c) => [c.id, c.name]));
   const rules = (state.rules ?? []).length
     ? `<ul class="fnm-feed">${state.rules.map((r) => row(r.payeeKey, `Goes to ${names.get(r.categoryId) ?? "an archived category"}`, badge(r.enabled ? "On" : "Off", r.enabled ? "success" : "neutral"))).join("")}</ul>`

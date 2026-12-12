@@ -72,7 +72,9 @@ pub struct GatewayHost {
 impl Drop for GatewayHost {
     fn drop(&mut self) {
         self.task.abort();
-        let _ = std::fs::remove_file(&self.socket);
+        if !self.socket.to_string_lossy().starts_with(crate::ipc::TCP_PREFIX) {
+            let _ = std::fs::remove_file(&self.socket);
+        }
         let _ = std::fs::remove_file(&self.lease_file);
     }
 }
@@ -83,9 +85,9 @@ impl GatewayHost {
             .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
 
-    /// Listens on a new owner-only socket in `dir` and writes the lease beside it. `dir` must be
-    /// the account's own folder, which confinement keeps other accounts out of.
-    #[cfg(unix)]
+    /// Listens on a new owner-only socket in `dir` (or on loopback, see `ipc`) and writes the
+    /// lease beside it. `dir` must be the account's own folder, which confinement keeps other
+    /// accounts out of. Must run inside the async runtime.
     pub fn start(
         account: &str,
         dir: &Path,
@@ -93,28 +95,41 @@ impl GatewayHost {
         confirm: Confirm,
         facts: CallFactsFn,
     ) -> std::io::Result<Self> {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        Self::start_on(account, dir, host, confirm, facts, crate::ipc::loopback())
+    }
+
+    pub fn start_on(
+        account: &str,
+        dir: &Path,
+        host: Arc<dyn ToolHost>,
+        confirm: Confirm,
+        facts: CallFactsFn,
+        use_loopback: bool,
+    ) -> std::io::Result<Self> {
         let lease = crate::hello::random_secret();
-        let name = &crate::hello::random_secret()[..12];
-        let socket = dir.join(format!("gw-{name}.sock"));
+        let name = crate::hello::random_secret()[..12].to_string();
         let lease_file = dir.join(format!("gw-{name}.lease"));
-        let _ = std::fs::remove_file(&lease_file);
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&lease_file)?
-            .write_all(lease.as_bytes())?;
-        let _ = std::fs::remove_file(&socket);
-        let listener = tokio::net::UnixListener::bind(&socket)?;
-        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        crate::ipc::write_private(&lease_file, &lease)?;
+        let bound = crate::ipc::Listener::bind(dir, &format!("gw-{name}"), use_loopback);
+        let (listener, address) = match bound {
+            Ok(bound) => bound,
+            Err(e) => {
+                let _ = std::fs::remove_file(&lease_file);
+                return Err(e);
+            }
+        };
+        let socket = PathBuf::from(address);
         let expected = lease.clone();
         let account = account.to_string();
         let (changed, _) = tokio::sync::watch::channel(0);
         let notifications = changed.clone();
         let task = tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
+            loop {
+                // A refused peer or a transient accept error must not end the listener.
+                let Ok(stream) = listener.accept().await else {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    continue;
+                };
                 let (host, confirm, facts, expected, account) = (
                     host.clone(),
                     confirm.clone(),
@@ -136,26 +151,10 @@ impl GatewayHost {
             changed,
         })
     }
-
-    /// Keep the library available to the Windows shell without claiming socket support there.
-    #[cfg(not(unix))]
-    pub fn start(
-        _account: &str,
-        _dir: &Path,
-        _host: Arc<dyn ToolHost>,
-        _confirm: Confirm,
-        _facts: CallFactsFn,
-    ) -> std::io::Result<Self> {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "The agent tool gateway requires Unix sockets",
-        ))
-    }
 }
 
-#[cfg(unix)]
-async fn serve_one(
-    stream: tokio::net::UnixStream,
+async fn serve_one<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: S,
     expected: &str,
     account: &str,
     host: Arc<dyn ToolHost>,
@@ -163,7 +162,7 @@ async fn serve_one(
     facts: CallFactsFn,
     mut changes: tokio::sync::watch::Receiver<u64>,
 ) -> std::io::Result<()> {
-    let (read, mut write) = stream.into_split();
+    let (read, mut write) = tokio::io::split(stream);
     let mut lines = BufReader::new(read).lines();
 
     // The first line must be the right lease, or the connection closes with nothing said.

@@ -589,7 +589,7 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
     });
     println!("PASS Google sync second run: the event removed in Google is pruned under the runtime role");
     connectors_calendar::routes(&client, &origin, &cookie, &runtime, &bootstrap_url,
-        &mut google_commands, &log, &saved_events);
+        &mut google_commands, log, saved_events);
     connectors_calendar::review_browser(&origin, &public);
 
     // The marker must be in no response, no log line, and no stored job; the stored secret is sealed.
