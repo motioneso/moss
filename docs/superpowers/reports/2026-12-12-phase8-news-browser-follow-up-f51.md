@@ -32,11 +32,16 @@ unreadable catalog, a missing News offer, or an already-installed copy that
 cannot prove a fresh catalog installation. The rehearsal instructions now put
 News installation before any test registry. Four tests were written first,
 failed with the missing helper, then passed. The real missing-offer control and
-the fresh-copy pass use that same preflight.
+the fresh-copy pass use that same preflight. It is opt-in: this run’s scratch
+adapters call it; no general committed rehearsal runner invokes it automatically.
 
 Proof recipe: **rust-phase-8-follow-up-f-7454** in Herdr Artifacts.
 
 ## Browser evidence and saved-result controls
+
+An initial debug-server sign-in probe timed out, and an early browser-state read
+raced service restart; neither is counted as proof. The fresh catalog offer was
+then verified on the release server.
 
 The task browser drove the real moved Linux instance. Catalog review and
 **Install News** ran on the retained F13 release server, ending at **News is
@@ -55,7 +60,9 @@ The source commit for the retained release/debug servers is F34's
 The task's Herdr browser supplied catalog actions and screenshots. The nested
 News frame's form actions and text assertions used the repository's existing
 Playwright over that same task browser's CDP connection; the browser CLI's nested
-frame snapshots did not expose the inner controls. No UI or response was mocked.
+frame snapshots did not expose the inner controls. No UI or response was mocked. The short-lived action scripts did not capture
+all completed News HTTP requests; their logs are not a complete traffic trace.
+The evidence is the real browser state, saved-result predicates and feed receipts.
 
 | Browser action       | Real result                                                                                                          | Its failing control                                                                                                                                      |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
