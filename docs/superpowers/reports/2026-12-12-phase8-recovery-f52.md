@@ -30,7 +30,7 @@ this disposable copy. Inherited pending jobs and schedules were cleared before
 each independent proof to isolate the observations. The model is a local
 synthetic OpenAI-compatible peer; no real provider or personal data is involved.
 
-## Wellness: stopped service, two-week outage, maintenance recovery
+## Wellness: stopped service, two-week outage, saved-dose recovery
 
 1. The real medication API created one active, opted-in daily medication with a
    dose ten minutes ahead. PostgreSQL held its pending instant, delayed job and
@@ -41,9 +41,10 @@ synthetic OpenAI-compatible peer; no real provider or personal data is involved.
    simulated outage was **1,210,490.03 seconds** from the setup timestamp.
 3. The installed launcher restarted the same instance and database. The original
    delayed job had expired: pending jobs expire fourteen days after `run_at`.
-   The daily schedule's new maintenance job completed and recovered the original
-   saved pending dose. No pending instant or reminder result was rewritten to
-   create this recovery.
+   A new job for the medication completed and recovered the original saved
+   pending dose. The daily maintenance schedule was present, but the receipt
+   does not directly link this job to that schedule. No pending instant or
+   reminder result was rewritten to create this recovery.
 4. The result judge required the completed recovery job, exactly one owner notice
    with the original slot's event key and generic medication text/link, an exact
    `lastSentFor` match, and the next pending dose strictly in the future.
