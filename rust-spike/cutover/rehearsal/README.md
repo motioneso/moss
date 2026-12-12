@@ -158,6 +158,21 @@ activated version identifier from Chromium, so a new origin script alone cannot 
 These reusable drivers are partial rehearsal tooling; a passing host gate proves no client
 crossing. See the F26 report beside F24 for the live outcome and remaining gaps.
 
+F28 records the failed attachment by its exact file name and visible failed chip state;
+the tooltip sentence is not visible text. Its host browser regression is
+`node --test rust-spike/cutover/rehearsal/client-attachments.test.mjs`, using the existing
+project Playwright dependency and cached Chromium. Set `CLIENT_TEST_CHROMIUM` to an
+existing executable when the default Playwright cache is unavailable; do not install
+a browser for this check. The named Python unit gate remains browser-independent.
+
+Return now requests an update through Chromium, waits at most 15 seconds for a changed
+activated worker version, closes the old installed window and relaunches its installed
+identity. It avoids navigating the window while the replacement worker navigates its
+clients. The sign-in screen is a valid relaunch destination; authenticated Rust DOM is
+measured after real sign-in. The host unit suite covers activation identity and status,
+an unresponsive update request, and closing/relaunching before requiring authentication.
+The F28 report separates the kept diagnostic pair from the one clean crossing.
+
 ## Moved job result controls (F25 part 2)
 
 `moved_job_controls.py` exposes `export_check` and `recording_check`;

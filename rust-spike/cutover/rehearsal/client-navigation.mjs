@@ -23,6 +23,60 @@ export async function launchInstalledApp(context, cdp, origin) {
   return page;
 }
 
+export function failedAttachment(page, fileName) {
+  return page
+    .locator('[aria-label="Pending attachments"] .chatd-attach__chip.is-error')
+    .filter({ has: page.getByText(fileName, { exact: true }) })
+    .filter({ has: page.getByText("failed", { exact: true }) })
+    .first();
+}
+
+async function bounded(promise, timeoutMs, stage) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error(`${stage} timed out`)), timeoutMs);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The replacement worker navigates its clients itself. Do not race that with
+// goto() in the old window, or require the authenticated app before sign-in.
+export async function waitForReplacementWorker(
+  cdp,
+  versions,
+  scriptURL,
+  oldVersion,
+  timeoutMs = 15_000
+) {
+  if (!oldVersion || !scriptURL) throw Error("Missing original activated worker identity");
+  const deadline = Date.now() + timeoutMs;
+  await bounded(
+    cdp.send("ServiceWorker.updateRegistration", { scopeURL: new URL("/", scriptURL).href }),
+    timeoutMs,
+    "Service worker update request"
+  );
+  for (;;) {
+    const active = [...versions.values()].findLast(
+      (v) => v.scriptURL === scriptURL && v.status === "activated" && v.versionId !== oldVersion
+    );
+    if (active) return active.versionId;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw Error("Replacement worker activation timed out");
+    await new Promise((resolve) => setTimeout(resolve, Math.min(100, remaining)));
+  }
+}
+
+export async function relaunchUpdatedApp(context, cdp, oldPage, origin) {
+  await bounded(oldPage.close(), 15_000, "Close old installed window");
+  return launchInstalledApp(context, cdp, origin);
+}
+
 // The old shell removes an empty composer when its route recheck finds no model.
 // A fast fill can beat that answer, so check the real route before touching the box.
 export async function fillSavedDraft(page, origin, text) {

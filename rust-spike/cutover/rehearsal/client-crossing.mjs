@@ -2,7 +2,14 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { chromium } from "playwright-core";
-import { launchInstalledApp, settleAppPage, fillSavedDraft } from "./client-navigation.mjs";
+import {
+  launchInstalledApp,
+  settleAppPage,
+  fillSavedDraft,
+  failedAttachment,
+  waitForReplacementWorker,
+  relaunchUpdatedApp
+} from "./client-navigation.mjs";
 const w = process.env.CROSSING_WORK;
 if (!w) throw Error("CROSSING_WORK must name a private fixture directory");
 const cfg = JSON.parse(fs.readFileSync(w + "/config.json"));
@@ -204,34 +211,22 @@ async function waitFile(name) {
       uploadThroughput: -1
     });
     await p.waitForTimeout(3000);
-    observations.upload.failure_visible = await p
-      .getByText("Upload failed. Please try again.", { exact: true })
-      .first()
-      .isVisible();
+    const failed = failedAttachment(p, "f24-synthetic.txt");
+    await failed.waitFor({ state: "visible", timeout: 10_000 });
+    observations.upload.failure_visible = await failed.isVisible();
     await p.screenshot({ path: w + "/interrupted-upload.png" });
     save();
     observations.upload.bytes_in_flight = JSON.parse(
       fs.readFileSync(w + "/upload-bytes.json")
     ).bytes_in_flight;
-    // Launch the already-installed app again; update its existing worker before loading Rust.
-    for (let n = 0; n < 30; n++) {
-      try {
-        await p.evaluate(() =>
-          globalThis.navigator.serviceWorker.getRegistration().then((r) => r?.update())
-        );
-        await p.goto(origin);
-        await settleAppPage(p, origin);
-        if (await p.locator('script[src="/moss-start.js"]').count()) break;
-      } catch (error) {
-        observations.installed.last_update_error = error.name;
-      }
-      await p.waitForTimeout(1000);
-    }
-    await p.close();
-    p = await launchInstalledApp(ctx, cdp, origin);
+    observations.installed.return_stage = "worker-activation";
+    save();
+    await waitForReplacementWorker(cdp, versions, oldWorker, oldVersion);
+    observations.installed.return_stage = "installed-relaunch";
+    save();
+    p = await relaunchUpdatedApp(ctx, cdp, p, origin);
     observations.installed.same_origin = new URL(p.url()).origin === origin;
     observations.draft.same_origin = observations.installed.same_origin;
-    observations.installed.rust_dom = (await p.locator('script[src="/moss-start.js"]').count()) > 0;
     const sign = await p.evaluate(
       async (a) =>
         (
@@ -244,9 +239,12 @@ async function waitFile(name) {
       cfg.account
     );
     observations.installed.sign_in_after = sign;
+    save();
+    if (sign !== 200) throw Error(`Moved account sign-in returned HTTP ${sign}`);
     await p.reload();
     await settleAppPage(p, origin);
     await p.waitForTimeout(2000);
+    observations.installed.rust_dom = (await p.locator('script[src="/moss-start.js"]').count()) > 0;
     observations.installed.authenticated_read = await p.evaluate(
       async () => (await globalThis.fetch("/api/me")).status === 200
     );
@@ -279,7 +277,9 @@ async function waitFile(name) {
       newVersion !== oldVersion &&
       observations.installed.new_worker_active &&
       newHash !== oldHash;
-    await p.locator(".chat-unread-button").first().click();
+    observations.installed.return_stage = "authenticated-rust";
+    save();
+    await p.getByRole("button", { name: "Chat with Moss", exact: true }).click();
     const movedBox = p.locator('textarea[aria-label^="Message "]').first();
     await movedBox.waitFor();
     observations.draft.visible_after = (await movedBox.inputValue()) === draft;
@@ -317,7 +317,7 @@ async function waitFile(name) {
         .locator("input[type=file]")
         .first()
         .setInputFiles({ name: "f24-control.txt", mimeType: "text/plain", buffer: bytes });
-      await p.getByText("Upload failed. Please try again.", { exact: true }).first().waitFor();
+      await failedAttachment(p, "f24-control.txt").waitFor({ state: "visible", timeout: 10_000 });
       observations.upload.control_failed = true;
       await network.send("Network.emulateNetworkConditions", {
         offline: false,
@@ -354,14 +354,14 @@ async function waitFile(name) {
     await p.evaluate(() => globalThis.localStorage.removeItem("moss.chatDrafts"));
     await p.reload();
     await settleAppPage(p, origin);
-    await p.locator(".chat-unread-button").first().click();
+    await p.getByRole("button", { name: "Chat with Moss", exact: true }).click();
     observations.draft.control_visible =
       (await p.locator('textarea[aria-label^="Message "]').first().inputValue()) === draft;
     await p.screenshot({ path: w + "/draft-loss-control.png" });
     await p.evaluate((r) => globalThis.localStorage.setItem("moss.chatDrafts", r), record);
     await p.reload();
     await settleAppPage(p, origin);
-    await p.locator(".chat-unread-button").first().click();
+    await p.getByRole("button", { name: "Chat with Moss", exact: true }).click();
     observations.draft.restored_visible =
       (await p.locator('textarea[aria-label^="Message "]').first().inputValue()) === draft;
     const pp = await chromium.launchPersistentContext(w + "/plain-profile", {
