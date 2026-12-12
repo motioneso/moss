@@ -18,7 +18,8 @@ TOKEN = '55555555-5555-4555-8555-555555555555'
 class AdapterOrchestrationTest(unittest.TestCase):
     def check_adapter(self, adapter, variant='good'):
         """Keep the real adapter and effect judge; replace only boundary I/O."""
-        peer = [{'path': '/v1/chat/completions'}, {'path': '/v1/embeddings'}]
+        peer = [] if variant == 'no-receipt' else [
+            {'path': '/v1/chat/completions'}, {'path': '/v1/embeddings'}]
         reads, writes, starts = [], [], []
         removed = False
         completed = None if variant == 'no-run' else {
