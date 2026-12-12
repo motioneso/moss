@@ -1,8 +1,9 @@
 # Phase 8 part 8: moved first-start readiness and client crossing (F36)
 
 Task JS-594, following [F35](2026-12-12-phase8-part8-client-crossing-f35.md).
-The blank first start is a product loading bug. A clean crossing is being checked;
-no completed installed-client crossing is claimed yet.
+The blank first start is a product loading bug, fixed here. One clean installed
+client journey now proves a visible app and the saved draft with its controls.
+Interrupted upload retry remains blocked by missing Rust attachment support.
 
 ## Host diagnosis before guest work
 
@@ -61,10 +62,52 @@ The app map records this behavior. The browser regression checks shell/chat
 availability during bootstrap, late navigation, the same composer node and its
 unsent draft.
 
+## Single clean installed-client journey (partial)
+
+The task copied F35/F30 runners and used an independent F14 clean server/client
+disk pair. The diagnostic server disk was reset from the base before this one
+journey. Only copies were booted. The native package and importer are the
+preloaded fixture versions; only the destination UI JS/Wasm were rebuilt from
+`1073d2413`. Their digests were checked against the destination files. This is
+not proof of a newly built complete installer package. Docker images and browser
+tools were preloaded; outbound probes failed before and after the run, clocks
+were reset, and the 12 GB memory guard stayed active. Both guests are off.
+
+The old app was installed and launched standalone, with the draft typed and
+saved. Its baseline attachment upload returned 201. The move started with
+147,456 of 2,097,152 bytes forwarded; the interrupted request failed with
+`net::ERR_CONNECTION_RESET`, and its failure chip was visible. Real export and
+fencing, import check, import move and activation passed. On this fresh
+destination, shell 200 was captured at 3.36 seconds; module navigation remained
+bootstrapping through 75.53 seconds and became ready at 77.61 seconds.
+
+The same origin and profile then replaced the worker (both version and script
+digest changed), relaunched the installed standalone window, signed in with
+200, read authenticated Rust data and served Rust files. The visible-app guard
+passed under the unchanged 45-second chat-button bound. The task browser
+attached to that actual installed Chromium window, captured its interactive
+snapshot and screenshot, and saw the saved draft in the composer. This proves
+the shell and chat are visible; it does not claim every Today widget loaded.
+
+The draft was visible after the move. Removing its saved storage made that
+check false; restoring the original storage made it true again. Thus the saved
+draft has its requested remove/restore controls, not merely a storage-key probe.
+
+Upload retry could not run: the visible Rust `Attach files` control is disabled
+by the current `chat.rs` implementation, and the driver's explicit POST probe
+returned 405. `retry_ui` and `retry_success` are false. No stored-byte digest or
+offline retry control was obtained. The expected digest of the interrupted
+2 MiB synthetic payload was
+`5256ec18f11624025905d057d6befb03d77b243511ac5f77ed5e0221ce6d84b5`;
+it is not evidence of stored bytes after a retry. This separate attachment-port
+gap is left explicit rather than bypassed through a synthetic upload endpoint.
+
 ## Evidence and checks
 
-Private scripts, response bodies, screenshots and command output are retained
-in the task's F36 scratch. The baseline named rehearsal unit gate passes:
+Private scripts, full response bodies, screenshots and command output are retained
+in the task's F36 scratch. The proof artifact is `rust-phase-8-follow-up-f-83f6`.
+Key evidence is `f36-fresh-responses.json`, `f36-crossing-responses.json`,
+`observations.json`, `crossing-ui-digests.json` and `herdr-moved-app.png`. The baseline named rehearsal unit gate passes:
 59 Python tests, including the navigation wrapper's 12 Node tests. The Rust UI
 crate passes six unit tests and its card-parity test. App-map integrity passes
 23 tests; scoped ESLint, formatting, shared-package typecheck and file-size
@@ -74,7 +117,9 @@ wrapper failed to stop at the shared cargo guard; it is not counted as passing.
 ## Not proven
 
 - The time spent in each individual server installation or compilation step.
-- A complete installed-client crossing, saved-draft controls and upload retry.
+- Interrupted upload retry, matching stored bytes and the offline failing control:
+  Rust needs its attachment UI and upload route, followed by the same interrupted
+  payload journey and stored-byte/control checks.
 - Other platforms, plain-HTTP drafts, companion, push or real data.
 
 ## Reproducing the host regression
