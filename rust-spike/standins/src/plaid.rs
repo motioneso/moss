@@ -44,6 +44,7 @@ struct Inner {
     /// Opt-in behaviour a test switches on.
     paginate: bool,
     mutate_once: bool,
+    new_tx: bool,
     changes: Option<(Vec<Value>, Vec<String>)>,
 }
 
@@ -99,6 +100,11 @@ impl PlaidStandIn {
     /// The next read of the second page fails once with the mid-read change error.
     pub fn mutate_once(&self) {
         self.inner.lock().unwrap().mutate_once = true;
+    }
+
+    /// The next sync after the first one delivers one new transaction.
+    pub fn new_tx(&self) {
+        self.inner.lock().unwrap().new_tx = true;
     }
 
     /// Delivered once, on the sync that follows the second page: changed and removed transactions.
@@ -262,6 +268,10 @@ impl PlaidStandIn {
                 match cursor.as_deref() {
                     None if inner.paginate => page(vec![tx(1, 42.5)], vec![], vec![], "c1", true),
                     None => page(vec![tx(1, 42.5)], vec![], vec![], "cursor-1", false),
+                    Some("cursor-1") if inner.new_tx => {
+                        inner.new_tx = false;
+                        page(vec![tx(3, 9.5)], vec![], vec![], "cursor-2", false)
+                    }
                     Some("c1") if inner.mutate_once => {
                         inner.mutate_once = false;
                         error(400, "TRANSACTIONS_ERROR", "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION")

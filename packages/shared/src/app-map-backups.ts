@@ -10,7 +10,7 @@ export const BACKUP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Backups",
     description:
-      "Administrators open Backups to make an encrypted backup, verify it with a restore drill, pin or unpin it, and restore a selected backup with recovery words. The list shows newest first, sizes and Not verified, Verified, Verify failed and Pinned states. Settings select the server's backups folder and a daily schedule at 03:00, 23:00 or Off on the server computer's clock, keeping seven daily and four weekly copies. A failed scheduled backup remains visible after reopening this page, with the locked-store or folder remedy. Restore checks a new copy, stops the old server and switches copies; the previous data is retained. Retry dismisses a failed restore result; Open Moss dismisses a completed one. A new manual backup also clears the previous restore result. This page shows backup metadata only. Recovery words are entered for restore and are never displayed here; the Recovery key row says Desktop app only.",
+      "Administrators open Backups to make an encrypted backup, verify it with a restore drill, pin or unpin it, and restore a selected backup with recovery words. Backups omit two setup locks, module-install.lock and modules/modules/host.lock. The list shows newest first, sizes and Not verified, Verified, Verify failed and Pinned states. Settings select the server's backups folder and a daily schedule at 03:00, 23:00 or Off on the server computer's clock, keeping seven daily and four weekly copies. A failed scheduled backup remains visible after reopening this page, with the locked-store, full-drive, permission or folder remedy. Restore checks a new copy, stops the old server and switches copies; the previous data is retained. Retry dismisses a failed restore result; Open Moss dismisses a completed one. A new manual backup also clears the previous restore result. This page shows backup metadata only. Recovery words are entered for restore and are never displayed here; the Recovery key row says Desktop app only.",
     path: "/settings/backups",
     scope: "admin"
   }
@@ -32,6 +32,38 @@ export const BACKUP_ERRORS: readonly CoreAppErrorDeclaration[] = [
     remediationRef: "rust-backups-retry",
     description:
       "The backups folder is not reachable. Retry or choose a new folder. An unavailable selected folder is never recreated as an empty backup store; an explicit replacement leaves the old archives untouched and starts an empty store in the chosen folder."
+  },
+  {
+    code: "app_backup_disk_full",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-backups-retry",
+    description:
+      "The drive holding the backups folder is full. Free some space or choose a new folder, then retry. The server log records the cause without file names."
+  },
+  {
+    code: "app_backup_permission",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-backups-retry",
+    description:
+      "Moss is not allowed to write to the backups folder. Fix the folder's permissions or choose a new folder, then retry."
+  },
+  {
+    code: "app_backup_database",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-backups-retry",
+    description:
+      "Moss could not read its own data to make the backup. Retry; if it keeps failing, restart Moss."
+  },
+  {
+    code: "app_backup_failed",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "rust-backups-retry",
+    description:
+      "A backup could not be made for a reason Moss cannot name. Retry; the server log records the stage and error number, never file names or contents."
   },
   {
     code: "app_backup_busy",
