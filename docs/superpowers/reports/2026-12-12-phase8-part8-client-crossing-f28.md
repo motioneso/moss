@@ -35,15 +35,46 @@ including the recovery-words file and destination marker, are empty after the fo
 shutdown. A saved-archive resume refuses `app_import_wrong_key` because no words remain.
 That refusal is a diagnostic interruption, not evidence about client continuity.
 
-Recovery therefore uses the existing active destination and original client profile;
-it does not create another source fixture or repeat the move. The restored destination
-also has a port collision with the fixture front, so its backend port is restored to
-the saved source port before measuring the original profile's relaunch.
+Recovery uses the actual task destination under the import UI's private data folder,
+and the original client profile. An initial recovery probe incorrectly selected an
+inherited base instance; its port collision and authentication failures are excluded
+from the task's evidence. The actual task destination is also marked active. Its TLS
+certificate and private key were empty after the forced shutdown; the fixture-only
+certificates were regenerated using the project's existing OpenSSL command. The moved
+account then signed in successfully and enabled Sharing through the authenticated API.
+No new source fixture or repeat move was needed.
+
+## Return cause established before driver changes
+
+On the kept profile, the unchanged installed-launch helper completes in 470 ms and
+lands on Rust's sign-in screen in standalone mode. The original worker update completes
+in 818 ms. The immediate `goto(origin)` that follows does not complete within the
+separate 15-second diagnostic bound. Herdr browser reports the tab unresponsive;
+DevTools page enable, frame-tree and runtime requests also exceed separate five-second
+bounds. Chromium reports the old worker redundant and the replacement version activated.
+The server front remains responsive. This is an in-window return/navigation stall, not
+a slow PWA launch or absence of the replacement worker.
+
+The source driver repeatedly updates and navigates that same window before reaching
+its close/relaunch checkpoint. Its update evaluation has no deadline; each navigation
+can spend 45 seconds, up to 30 times, while the host's post-move window is much shorter.
+It also requires the authenticated Rust app's `/moss-start.js` before reauthentication:
+the real signed-out Rust screen has no such script. The driver therefore waits in the
+wrong stage and can exhaust the host bound before attempting relaunch. Its `rust_dom`
+observation is likewise taken before sign-in. The exact Chromium internals behind the
+unresponsive renderer are not established by these measurements.
+
+A same-profile countercheck closes the stalled window and restarts that browser using
+the original persistent profile. Direct installed launch completes in 331 ms, sign-in
+returns HTTP 200, and the resulting standalone window has the Rust app script and an
+HTTP 200 `/api/me` read. The original profile nonce and saved old draft record remain.
+A fresh browser profile is not used for this countercheck. This supports removing the
+pre-relaunch navigation loop, waiting for actual worker activation and measuring the
+Rust app only after sign-in. It does not establish visible draft continuity.
 
 ## Not proven at this checkpoint
 
-- The cause of F26's return timeout, or the original profile's post-activation relaunch.
-- Adoption of the replacement worker, an authenticated Rust read, or app continuity.
+- An uninterrupted clean crossing with app, draft and upload controls.
 - Draft survival or measured loss, with its remove/restore control.
 - A successful full-file upload retry and matching stored bytes, with a failing control.
 - Plain-HTTP draft crossing, companion, push, other platforms or real-data migration.
