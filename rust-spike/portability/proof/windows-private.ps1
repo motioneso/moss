@@ -16,19 +16,37 @@ $users = @()
 $credentials = @()
 $fixture = Join-Path $state 'private-cross-account'
 New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+$requiredTests = @(
+    'private_tree_round_trip_and_child_keeps_ancestors_pinned',
+    'refuses_existing_or_nonprivate_roots_without_repair',
+    'refuses_aliases_and_child_path_escapes',
+    'refuses_junction_at_each_depth_without_touching_target',
+    'stale_temporary_is_never_adopted_as_state',
+    'open_below_resets_an_existing_folder_with_a_wider_acl'
+)
 function Invoke-Proof([int]$Account, [string]$Test, [bool]$Ignored = $false) {
     $out = Join-Path $state "private-$Account.out"
     $err = Join-Path $state "private-$Account.err"
     $arguments = @($Test, '--nocapture', '--test-threads=1')
-    $expected = 'test result: ok\. 14 passed; 0 failed; 3 ignored'
-    if ($Ignored) { $arguments += @('--ignored', '--exact'); $expected = 'test result: ok\. 1 passed; 0 failed' }
+    # Normal run: zero failures, at least 14 passed, and the named private-file tests present as ok.
+    # Ignored run: exactly one test, passed.
+    $minPassed = 14
+    if ($Ignored) { $arguments += @('--ignored', '--exact'); $minPassed = 1 }
     $process = Start-Process -FilePath $binary -ArgumentList $arguments -Credential $credentials[$Account] `
         -LoadUserProfile -WorkingDirectory $root -Environment @{ TEMP = $fixture; TMP = $fixture; MOSS_PRIVATE_PROOF = $fixture } `
         -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
     if (-not $process.WaitForExit(180000)) { $process.Kill($true); throw 'Private-file proof timed out' }
     Get-Content $out
     Get-Content $err
-    if ($process.ExitCode -ne 0 -or -not (Select-String -Path $out -Pattern $expected)) {
+    $result = Select-String -Path $out -Pattern 'test result: ok\. (\d+) passed; 0 failed' | Select-Object -Last 1
+    $passed = if ($result) { [int]$result.Matches[0].Groups[1].Value } else { 0 }
+    $missing = @()
+    if (-not $Ignored) {
+        foreach ($name in $requiredTests) {
+            if (-not (Select-String -Path $out -SimpleMatch -Pattern "$name ... ok" -Quiet)) { $missing += $name }
+        }
+    }
+    if ($process.ExitCode -ne 0 -or $passed -lt $minPassed -or $missing.Count -gt 0) {
         throw "Private-file proof failed or incomplete: $Test ($($process.ExitCode))"
     }
 }
