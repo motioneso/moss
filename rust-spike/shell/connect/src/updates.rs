@@ -41,6 +41,10 @@ pub fn message(code: &str) -> &'static str {
 
 /// Maps the updater's stderr to one of its fixed public codes.
 pub fn code_from(stderr: &str) -> &'static str {
+    // A rate-limited or erroring feed is only a failed check for the person at the desktop.
+    if stderr.contains("app_update_feed_skip") {
+        return "app_update_check_failed";
+    }
     for code in [
         "app_update_failed_rolled_back",
         "app_update_verify_failed",
@@ -432,6 +436,7 @@ mod tests {
         );
         assert_eq!(code_from("anything else"), "app_update_recovery_needed");
         assert_eq!(code_from("app_update_busy"), "app_update_check_failed");
+        assert_eq!(code_from("app_update_feed_skip:503: Keep"), "app_update_check_failed");
     }
 
     #[test]

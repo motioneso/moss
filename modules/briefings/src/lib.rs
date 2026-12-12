@@ -15,6 +15,7 @@ pub mod definitions;
 pub mod email_evidence;
 pub mod external;
 pub mod feedback;
+pub mod follow_through;
 pub mod gather;
 pub mod gather_types;
 pub mod jobs;
@@ -107,6 +108,13 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
         Chat(Value),
         #[serde(rename = "verifyBriefingFeedbackTarget")]
         Verify(feedback::Verify),
+        #[serde(rename = "getBriefingRunReference")]
+        Reference(Reference),
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Reference {
+        id: String,
     }
     // A JSON string keeps the field order the card shows.
     #[derive(serde::Deserialize)]
@@ -120,6 +128,15 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
         Api::Export(_) => json!({"ok":lifecycle::collect(host)?}),
         Api::Prepare(p) => chat_card::prepare(host, &p.tool, &p.input_json),
         Api::Verify(v) => feedback::verify(host, &v),
+        // Calendar checks that a plan's source run exists and belongs to the caller. The read is
+        // under the caller's account, so another account's run is absent.
+        Api::Reference(r) => {
+            let actor = util::call(host)?.actor;
+            match feedback::owned_run(host, &actor, &r.id)? {
+                Some(run) => json!({"run": {"id": run["id"], "ownerUserId": run["owner_user_id"]}}),
+                None => json!({"run": null}),
+            }
+        }
     }
     .to_string())
 }
