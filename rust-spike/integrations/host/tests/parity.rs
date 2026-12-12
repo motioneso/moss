@@ -28,6 +28,7 @@ fn row_from(v: &Value) -> Row {
         discovered_tools: serde_json::from_value(v["discoveredTools"].clone()).unwrap(),
         last_discovery_at: v["lastDiscoveryAt"].as_str().map(str::to_owned),
         last_error: v["lastError"].as_str().map(str::to_owned),
+        classifier_preparation: v["classifierPreparation"].clone(),
     }
 }
 

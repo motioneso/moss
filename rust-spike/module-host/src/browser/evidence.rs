@@ -82,7 +82,7 @@ pub fn parse(raw: &str, allowed_hosts: &[String]) -> Option<Evidence> {
             && parsed.scheme() == "https"
             && parsed.username().is_empty()
             && parsed.password().is_none()
-            && host.is_some_and(|h| allowed_hosts.iter().any(|a| *a == h))
+            && host.is_some_and(|h| allowed_hosts.contains(&h))
         {
             candidates.push((parsed.to_string(), clip(label, 200)));
         }
