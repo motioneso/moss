@@ -34,7 +34,8 @@ def running_from(process: Path, root: Path) -> bool:
         program = Path(os.fsdecode(bytes(first)))
         if program.is_absolute():
             return program.resolve().is_relative_to(root)
-        if program.name not in {"moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "postgres", "initdb", "pg_ctl"}:
+        if program.name not in {"moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "moss-runner",
+                            "moss-tool-gateway", "moss-confine", "postgres", "initdb", "pg_ctl"}:
             return False
         status = (process / "status").read_text()
         uid = next(line.split()[1] for line in status.splitlines() if line.startswith("Uid:"))
@@ -72,7 +73,8 @@ def uninstall(root: Path, validate_only: bool = False) -> list[str]:
         relative = PurePosixPath(name)
         # Fixed install namespaces; a manifest can never inventory servers/ or app/ data.
         allowed = relative.parts and relative.parts[0] in {
-            "moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "moss-run", "uninstall.py",
+            "moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "moss-runner",
+            "moss-tool-gateway", "moss-confine", "moss-run", "uninstall.py",
             "postgres", "schema", "web", "runtime",
         }
         # The updater requires this target metadata; rollback retains its candidate too.

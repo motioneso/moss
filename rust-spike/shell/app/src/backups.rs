@@ -58,6 +58,10 @@ fn failure(code: &str) -> Response {
         "app_backup_wrong_key" => "These words do not open this backup.",
         "app_backup_damaged" => "This backup is damaged.",
         "app_backup_busy" => "Reading backups…",
+        "app_backup_disk_full" => "The backups drive is full. Free some space and try again.",
+        "app_backup_permission" => "Moss is not allowed to write to the backups folder.",
+        "app_backup_database" => "Moss could not read its data to back it up.",
+        "app_backup_failed" => "The backup failed. The server log says why.",
         _ => "The backups folder is not reachable.",
     };
     (
@@ -65,6 +69,65 @@ fn failure(code: &str) -> Response {
         Json(json!({"code":code,"message":message})),
     )
         .into_response()
+}
+/// Sorts a failed backup into a plain cause. The raw error text can carry file names, so only
+/// the stage, the category and the operating system's error number are ever logged.
+pub(crate) fn backup_cause(error: &str) -> &'static str {
+    let text = error.to_ascii_lowercase();
+    // The same number means different things on Windows and Linux.
+    let (full, denied): (&[i32], &[i32]) = if cfg!(windows) {
+        (&[39, 112], &[5])
+    } else {
+        (&[28], &[1, 13])
+    };
+    let os = os_error(&text);
+    if os.is_some_and(|n| full.contains(&n))
+        || text.contains("no space left")
+        || text.contains("not enough space")
+        || text.contains("disk full")
+    {
+        "app_backup_disk_full"
+    } else if os.is_some_and(|n| denied.contains(&n))
+        || text.contains("permission denied")
+        || text.contains("access is denied")
+    {
+        "app_backup_permission"
+    } else if [
+        "database",
+        "postgres",
+        "connection",
+        "error connecting",
+        "fatal:",
+        "error:",
+        "lock timeout",
+        "app tables",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
+    {
+        "app_backup_database"
+    } else {
+        "app_backup_failed"
+    }
+}
+fn os_error(text: &str) -> Option<i32> {
+    let rest = text.split("os error ").nth(1)?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+/// One log line for a failed backup, with no paths, names or contents.
+pub(crate) fn failure_line(stage: &str, error: &str) -> String {
+    let os = os_error(&error.to_ascii_lowercase())
+        .map(|n| format!(" os_error={n}"))
+        .unwrap_or_default();
+    format!(
+        "moss-server: backup failed at {stage}: {}{os}",
+        backup_cause(error)
+    )
+}
+fn log_failure(stage: &str, error: &str) -> &'static str {
+    eprintln!("{}", failure_line(stage, error));
+    backup_cause(error)
 }
 fn key_status(instance: &Path) -> Result<(), &'static str> {
     use keystore::custody::CustodyError;
@@ -148,9 +211,9 @@ async fn action(
             "backup" => {
                 crate::backup_restore::dismiss(&instance).map_err(failure)?;
                 moss_backup::capture::backup(&instance, &bundle()?, None)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|e| failure(log_failure("capture", &e)))?;
                 moss_backup::ledger::prune(&instance)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|e| failure(log_failure("prune", &e)))?;
                 let mut saved = moss_backup::settings::read(&instance)
                     .map_err(|_| failure("app_backup_unavailable"))?;
                 saved.problem = None;
@@ -314,9 +377,10 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
                     let install = installation().map_err(|_| "app_backup_unavailable")?;
                     let bundle = bundled_db::cluster::Bundle::new(&install.join("postgres"))
                         .map_err(|_| "app_backup_unavailable")?;
-                    moss_backup::capture::backup(&instance, &bundle, None)
-                        .map_err(|_| "app_backup_unavailable")?;
-                    moss_backup::ledger::prune(&instance).map_err(|_| "app_backup_unavailable")
+                    scheduled_capture(
+                        || moss_backup::capture::backup(&instance, &bundle, None).map(|_| ()),
+                        || moss_backup::ledger::prune(&instance).map(|_| ()),
+                    )
                 });
                 settings.problem = captured.err();
                 if settings.problem.is_none() {
@@ -330,4 +394,56 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         }
     });
+}
+/// Runs the scheduled capture and prune, logging and returning the cause of a failure.
+fn scheduled_capture(
+    capture: impl FnOnce() -> Result<(), String>,
+    prune: impl FnOnce() -> Result<(), String>,
+) -> Result<(), &'static str> {
+    capture().map_err(|e| log_failure("capture", &e))?;
+    prune().map_err(|e| log_failure("prune", &e))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forced_capture_failure_records_its_cause_without_the_path() {
+        let error = "C:\\Users\\someone\\backups\\x.partial: There is not enough space (os error 112)";
+        let result = scheduled_capture(|| Err(error.into()), || Ok(()));
+        assert_eq!(result, Err("app_backup_disk_full"));
+        let line = failure_line("capture", error);
+        assert!(line.contains("app_backup_disk_full") && line.contains("os_error=112"));
+        assert!(!line.contains("someone") && !line.contains("partial"));
+    }
+    #[test]
+    fn failure_causes_are_sorted_plainly() {
+        assert_eq!(backup_cause("x: Permission denied"), "app_backup_permission");
+        assert_eq!(backup_cause("database connection refused"), "app_backup_database");
+        assert_eq!(backup_cause("FATAL: terminating connection"), "app_backup_database");
+        assert_eq!(
+            backup_cause("hold the app tables for the backup: ERROR: lock timeout"),
+            "app_backup_database"
+        );
+        assert_eq!(backup_cause("archive: broken pipe"), "app_backup_failed");
+        assert_eq!(backup_cause("write fence: busy"), "app_backup_failed");
+    }
+    #[test]
+    fn a_recorded_cause_survives_saving_and_reading_the_settings() {
+        let instance = std::env::temp_dir().join(format!("moss-backup-cause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&instance).unwrap();
+        for code in [
+            "app_backup_disk_full",
+            "app_backup_permission",
+            "app_backup_database",
+            "app_backup_failed",
+        ] {
+            let mut settings = moss_backup::settings::Settings::default();
+            settings.problem = Some(code);
+            settings.save(&instance).unwrap();
+            let read = moss_backup::settings::read(&instance).unwrap();
+            assert_eq!(read.problem, Some(code));
+            assert_eq!(read.json(&instance)["problem"], code);
+        }
+        std::fs::remove_dir_all(instance).unwrap();
+    }
 }

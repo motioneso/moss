@@ -89,7 +89,7 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
         f.access(f.a),
         Configuration {
             migrations: Secret::new(std::env::var("JS48_BOOTSTRAP_URL").unwrap()),
-            producer: Secret::new(std::env::var("JS48_BOOTSTRAP_URL").unwrap()),
+            producer: Secret::new(std::env::var("JS48_APP_URL").unwrap()),
             cipher: Arc::new(SecretCipher::connectors(&Default::default()).unwrap()),
             intelligence: Arc::new(NoAi),
             version: "0.1.0".parse().unwrap(),
@@ -98,8 +98,14 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
             browser_dir: None,
         },
         move |next| {
+            // Calendar's own wrapper sits on the host's ports, so a call it forwards to Briefings
+            // is answered below it, as the installed Briefings package would answer it.
+            let below: Arc<dyn Ports> = Arc::new(Guard {
+                stand_in: observing.clone(),
+                next: next.clone(),
+            });
             let guarded: Arc<dyn Ports> = Arc::new(
-                moss_calendar_host::CalendarPorts::new(database.clone(), next.clone())?,
+                moss_calendar_host::CalendarPorts::new(database.clone(), below)?,
             );
             Ok(Arc::new(Guard {
                 stand_in: observing.clone(),
@@ -581,4 +587,119 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
     );
     assert_eq!(settled["status"], 200, "{settled}");
     assert_eq!(settled["body"]["status"], "completed");
+
+    // The queued apply job, through the real queue and installed guest. One
+    // reserved addition per run; the stand-in provider counts every write.
+    let worker = Secret::new(std::env::var("JS48_WORKER_URL").unwrap());
+    let api = |actor: Uuid, name: &str, parameters: Value| -> Result<Value, String> {
+        app.installer
+            .call(
+                "calendar",
+                f.access(actor),
+                "api",
+                &json!({"name":name,"parameters":parameters}).to_string(),
+            )
+            .map(|text| serde_json::from_str(&text).unwrap())
+            .map_err(|e| e.to_string())
+    };
+    let drain = || {
+        for _ in 0..8 {
+            if !matches!(app.installer.run_job(&worker), Ok(true)) {
+                break;
+            }
+        }
+    };
+    // The same label always names the same run, so a later check can rebuild its batch key.
+    fn run_uuid(label: &str) -> String {
+        use sha2::{Digest, Sha256};
+        Uuid::from_slice(&Sha256::digest(label.as_bytes())[..16]).unwrap().to_string()
+    }
+    let reserve = |label: &str, day: &str| -> (String, String) {
+        // A stored briefing run has a UUID id, which the plan records as its source.
+        let run_id = run_uuid(label);
+        let run_id = run_id.as_str();
+        let signals = json!([{"type":"prep_needed","summary":"Prep for review","suggestedActions":[],
+            "followThrough":{"targetRef":format!("ref-{run_id}"),"intents":[{"kind":"block_time","targetRef":format!("ref-{run_id}"),"title":"t",
+            "window":{"start":format!("{day}T09:00:00.000Z"),"end":format!("{day}T09:30:00.000Z"),"durationMinutes":30}}]}}]);
+        // Calendar is built as in a real install, with no injected reference adapter. The run is
+        // not seeded for the Briefings lookup, because a real run is still uncommitted when the
+        // reservation asks, so the lookup could not see it.
+        let out = api(f.a, "reserveAutoPlan", json!({"runId":run_id,"definitionId":"job-definition","localDay":day,"timeZone":"UTC","signals":signals})).unwrap();
+        let r = &out["reservation"];
+        (r["planId"].as_str().unwrap().to_owned(), r["operationId"].as_str().expect("a reserved operation").to_owned())
+    };
+    let writes = || stand_in.writes.lock().unwrap().len();
+    let item_status = |plan: &str, operation: &str| -> Value {
+        call(f.a, "GET", &format!("/day-plans/{plan}/operations/{operation}"), Value::Null)["body"].clone()
+    };
+    let baseline = writes();
+
+    // A plan request that names a run Briefings does not know, or one another account owns, is
+    // refused through the real lookup. The reservation itself needs no lookup, because its run is
+    // still inside the briefing's own open transaction.
+    let foreign = Uuid::new_v4().to_string();
+    stand_in.briefing_runs.lock().unwrap().insert(foreign.clone(), f.b.to_string());
+    for run in [Uuid::new_v4().to_string(), foreign] {
+        let refused = api(f.a, "createPlan", json!({"localDay":"2031-03-09","timeZone":"UTC","sourceRunId":run}));
+        assert!(refused.is_err(), "a run the caller does not own was accepted: {refused:?}");
+    }
+    let owned = run_uuid("job-owned-request");
+    stand_in.briefing_runs.lock().unwrap().insert(owned.clone(), f.a.to_string());
+    api(f.a, "createPlan", json!({"localDay":"2031-03-09","timeZone":"UTC","sourceRunId":owned})).expect("an owned run was refused");
+
+    // Without the trusted_auto tier the queued job writes nothing.
+    let (plan_c, op_c) = reserve("job-control", "2031-03-05");
+    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_c,"operationId":op_c,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    drain();
+    assert_eq!(writes(), baseline, "an automatic job wrote without trusted_auto");
+    let denied = item_status(&plan_c, &op_c);
+    assert_eq!(denied["denial"]["remediationRef"], json!("calendar.automatic_planning_policy"), "{denied}");
+    assert_eq!(denied["items"][0]["result"]["reason"], json!("access-denied"), "{denied}");
+    println!("GREEN apply job without trusted_auto: job ran, zero provider writes, item recorded as denied");
+
+    // Both accounts hold trusted_auto from here, so only row security can
+    // stop the foreign account.
+    for actor in [f.a, f.b] {
+        let saved = call(actor, "PATCH", "/briefing-settings", json!({"timeBlockMode":"auto"}));
+        assert_eq!(saved["status"], 200, "{saved}");
+    }
+    // RED: with day-plan row security removed, the same foreign job must write,
+    // which shows the zero-write assertion below can detect the leak.
+    let (plan_r, op_r) = reserve("job-red", "2031-03-08");
+    let toggle = |sql: &[&str]| f.rt.block_on(async {
+        for table in DAY_PLAN_TABLES {
+            for verb in sql {
+                f.root.execute(&format!("ALTER TABLE {table} {verb}"), &[]).await.unwrap();
+            }
+        }
+    });
+    toggle(&["DISABLE ROW LEVEL SECURITY"]);
+    api(f.b, "dispatchDayPlanApply", json!({"planId":plan_r,"operationId":op_r,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    drain();
+    toggle(&["ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY"]);
+    let leaked = writes();
+    assert_eq!(leaked, baseline + 1, "the foreign job must write when row security is removed");
+    let baseline = leaked;
+    println!("RED apply job queued by a second account: without row security it wrote to the owner's calendar");
+    let (plan_f, op_f) = reserve("job-foreign", "2031-03-07");
+    api(f.b, "dispatchDayPlanApply", json!({"planId":plan_f,"operationId":op_f,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    drain();
+    assert_eq!(writes(), baseline, "another account's job wrote to the owner's calendar");
+    let still = api(f.a, "findUnfinishedBatch", json!({"planId":plan_f,"batchKey":format!("day-plan-auto:{}", run_uuid("job-foreign"))})).unwrap();
+    assert_eq!(still["operationId"], json!(op_f));
+    println!("GREEN apply job queued by a second account: zero provider writes, the owner's operation untouched");
+
+    // The owner's job with trusted_auto writes the event once.
+    let (plan_p, op_p) = reserve("job-pass", "2031-03-06");
+    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    api(f.a, "dispatchDayPlanApply", json!({"planId":plan_p,"operationId":op_p,"briefingRunId":Uuid::new_v4().to_string()})).unwrap();
+    drain();
+    assert_eq!(writes(), baseline + 1, "two jobs queued, still one event");
+    let done = item_status(&plan_p, &op_p);
+    assert_eq!(done["status"], json!("completed"), "{done}");
+    let created = stand_in.events.lock().unwrap().values().filter(|e| e["provenance"]["jarvisOperationId"] == json!(op_p)).count();
+    assert_eq!(created, 1);
+    let unfinished = api(f.a, "findUnfinishedBatch", json!({"planId":plan_p,"batchKey":format!("day-plan-auto:{}", run_uuid("job-pass"))})).unwrap();
+    assert!(unfinished["operationId"].is_null(), "{unfinished}");
+    println!("GREEN apply job with trusted_auto: one provider event for the reserved block, operation completed, repeat dispatch queued a second job that wrote nothing more");
 }

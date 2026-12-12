@@ -372,13 +372,14 @@ fn apply(plan: Apply) -> Result<()> {
         }
     }
 }
-/// Prints `{"version":"..."}` for the signed release the feed offers. Nothing is stopped,
+/// Prints `{"version":"...","notes":"..."}` for the signed release the feed offers. Nothing is stopped,
 /// downloaded or switched. Failures print one fixed code.
 fn check(plan: Apply) -> Result<()> {
     check_inner(plan).map_err(|error| match error.to_string().as_str() {
         known @ ("app_update_verify_failed" | "app_update_busy") => {
             anyhow::anyhow!(known.to_owned())
         }
+        skip if skip.starts_with("app_update_feed_skip:") => anyhow::anyhow!(skip.to_owned()),
         _ => anyhow::anyhow!("app_update_check_failed"),
     })
 }
@@ -407,6 +408,10 @@ fn check_inner(plan: Apply) -> Result<()> {
     )
     .map_err(|error| {
         let text = format!("{error:#}");
+        if let Some(status) = text.split("feed_soft_skip:").nth(1) {
+            let digits: String = status.chars().take_while(char::is_ascii_digit).collect();
+            return anyhow::anyhow!("app_update_feed_skip:{digits}");
+        }
         // Signature, key and serial refusals are verification failures; the rest is the network.
         if text.contains("signing key")
             || text.contains("signature")
@@ -419,7 +424,7 @@ fn check_inner(plan: Apply) -> Result<()> {
             anyhow::anyhow!("app_update_check_failed")
         }
     })?;
-    println!("{}", json!({"version":artifact.version}));
+    println!("{}", json!({"version":artifact.version,"notes":artifact.notes}));
     Ok(())
 }
 #[cfg(windows)]
@@ -456,6 +461,7 @@ fn main() {
             "app_update_verify_failed" => "app_update_verify_failed",
             "app_update_check_failed" => "app_update_check_failed",
             "app_update_busy" => "app_update_busy",
+            skip if skip.starts_with("app_update_feed_skip:") => skip,
             _ => "app_update_recovery_needed",
         };
         eprintln!("{code}: Keep the update journal and both copies.");
