@@ -153,9 +153,39 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
                 tables.join(",")
             )))
             .unwrap();
-            lifecycle.audit(&package).unwrap();
-            // The ordinary migration login has no membership in the old install role, as on a
-            // real moved copy. Its startup audit must still pass instead of failing every start.
+            if adopted {
+                // An elevated legacy owner cannot become a capability of the migration login.
+                rt.block_on(async {
+                    let tx = db.transaction().await.unwrap();
+                    tx.batch_execute(&format!("ALTER ROLE {install_role} BYPASSRLS")).await.unwrap();
+                    assert!(tx.batch_execute(include_str!(
+                        "../../../../infra/postgres/bootstrap/0002_legacy_module_migration_roles.sql"
+                    )).await.is_err(), "bootstrap must reject an elevated legacy owner");
+                    tx.rollback().await.unwrap();
+                });
+            }
+            // Normal update bootstrap delegates only the fixed legacy install roles to the
+            // migration login. It does not repair table grants or run an elevated audit.
+            rt.block_on(db.batch_execute(include_str!(
+                "../../../../infra/postgres/bootstrap/0002_legacy_module_migration_roles.sql"
+            )))
+            .unwrap();
+            if adopted {
+                rt.block_on(async {
+                    let row = db.query_one(
+                        "SELECT admin_option,inherit_option,set_option FROM pg_auth_members WHERE roleid=$1::text::regrole AND member='jarvis_migration_owner'::regrole",
+                        &[&install_role],
+                    ).await.unwrap();
+                    assert!(!row.get::<_,bool>(0) && !row.get::<_,bool>(1) && row.get::<_,bool>(2));
+                    for runtime in ["jarvis_app_runtime", "jarvis_worker_runtime", "jarvis_auth_runtime"] {
+                        assert!(!db.query_one("SELECT pg_has_role($1::text::regrole,$2::text::regrole,'SET')", &[&runtime,&install_role]).await.unwrap().get::<_,bool>(0));
+                    }
+                    // Bootstrap grants role access, leaving the actual repair to the audit.
+                    for table in &tables {
+                        assert!(!db.query_one("SELECT has_table_privilege('jarvis_app_runtime',$1::text,'SELECT')", &[table]).await.unwrap().get::<_,bool>(0));
+                    }
+                });
+            }
             // A real install hands the module schemas and tables to the migration owner.
             rt.block_on(db.batch_execute(
                 "ALTER SCHEMA moss_modules OWNER TO jarvis_migration_owner; \
@@ -166,7 +196,11 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
             ))
             .unwrap();
             let limited_app = rt
-                .block_on(Database::connect(&std::env::var("JS43_APP_URL").unwrap(), 2, RuntimeRole::App))
+                .block_on(Database::connect(
+                    &std::env::var("JS43_APP_URL").unwrap(),
+                    2,
+                    RuntimeRole::App,
+                ))
                 .unwrap();
             let limited = PostgresLifecycle::new(
                 Secret::new(std::env::var("JS43_MIGRATION_URL").unwrap()),
@@ -177,6 +211,14 @@ fn old_broker_policies_allow_real_host_reads_without_cross_account_rows() {
             limited.audit(&package).unwrap_or_else(|e| {
                 panic!("{module} adopted={adopted}: audit with the ordinary migration login: {e:#}")
             });
+            // A later broken grant must be repaired by that same limited login alone.
+            rt.block_on(db.batch_execute(&format!(
+                "REVOKE SELECT ON {} FROM jarvis_app_runtime,jarvis_worker_runtime",
+                tables.join(",")
+            )))
+            .unwrap();
+            limited.audit(&package).unwrap();
+            limited.audit(&package).unwrap();
             for (env, role) in [
                 ("JS43_APP_URL", RuntimeRole::App),
                 ("JS43_WORKER_URL", RuntimeRole::Worker),
