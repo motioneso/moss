@@ -1,10 +1,81 @@
 """Fixture rows must repeat on the same disposable owner without colliding."""
+import json
 import re
+import urllib.request
 import unittest
 from unittest import mock
 
 import job_rows_fixtures as rows
 import parity_core as core
+import proof_fixtures
+
+
+class FactRepeats(unittest.TestCase):
+    def setUp(self):
+        self.model = proof_fixtures.Model()
+        self.addCleanup(setattr, self.model, 'up', False)
+        self.filed, self.turns = {}, {}
+        self.current = None
+        self.drop_result = False
+
+    def plant(self, ctx, turns):
+        self.current = str(len(self.turns))
+        self.turns[self.current] = turns
+        return self.current, ['user', 'assistant']
+
+    def enqueue(self, ctx, kind, params):
+        # Exercise the actual model fixture, then the owner's candidate uniqueness
+        # contract: an already promoted signature keeps its original source episode.
+        turn = self.turns[params['threadId']]
+        prompt = ('Extract durable memory candidates from one chat turn.\n\nUSER:\n'
+                  + turn[0][1] + '\n\nASSISTANT:\n' + turn[1][1])
+        req = urllib.request.Request(f'http://127.0.0.1:{self.model.port}/v1/chat/completions',
+            data=json.dumps({'model': 'proof-model', 'messages': [{'role': 'user', 'content': prompt}]}).encode(),
+            headers={'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            candidates = json.loads(json.load(response)['choices'][0]['message']['content'])
+        for candidate in candidates:
+            fact = candidate['fact']
+            signature = tuple(' '.join(v.lower().split()) for v in
+                              (candidate['kind'], candidate['action'], fact['subject'], fact['predicate'], fact['objectText']))
+            if not self.drop_result:
+                self.filed.setdefault(signature, (params['threadId'], fact['predicate'] + '/' + fact['objectText'] + '/active'))
+
+    def sql(self, query, role=None, actor=None):
+        if query.startswith('SELECT f.predicate'):
+            self.assertIn("e.source_ref = '" + self.current + "'", query)
+            return [value for thread, value in self.filed.values() if thread == self.current and (not role or actor == 'owner')]
+        return ['1']
+
+    def run_row(self, negative=None):
+        with mock.patch.object(rows, '_plant_model_route'), \
+                mock.patch.object(rows, '_owner_id', return_value='owner'), \
+                mock.patch.object(rows, '_plant_chat', side_effect=self.plant), \
+                mock.patch.object(rows, '_start_host_job', side_effect=self.enqueue), \
+                mock.patch.object(rows, 'job_runs', return_value=[]), \
+                mock.patch.object(rows, '_finished', return_value={'state': 'completed'}):
+            return rows.job_chat_extract_facts(mock.Mock(), {'sql': self.sql, 'fx': {'modelPort': self.model.port}, 'negative': negative})
+
+    def test_two_source_linked_runs_survive_owner_candidate_deduplication(self):
+        for _ in range(2):
+            status, reason = self.run_row()
+            self.assertEqual(status, core.PASS, reason)
+        self.assertEqual(len(self.filed), 2)
+
+    def test_unguarded_control_and_recovery_repeat_on_the_same_owner(self):
+        self.assertEqual(self.run_row()[0], core.PASS)
+        status, reason = self.run_row('facts-unguarded')
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('prefers/', reason)
+        self.assertNotIn('account holds []', reason, 'the control must expose a saved fact')
+        self.assertEqual(self.run_row()[0], core.PASS)
+
+    def test_a_prior_fact_cannot_hide_a_missing_new_result(self):
+        self.assertEqual(self.run_row()[0], core.PASS)
+        self.drop_result = True
+        status, reason = self.run_row()
+        self.assertEqual(status, core.FAIL)
+        self.assertIn('account holds []', reason)
 
 
 class ClassifierRepeats(unittest.TestCase):

@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import struct
 import json
+import re
 import sys
 import threading
 import time
@@ -43,6 +44,22 @@ REPLY = 'fixture reply'
 FACT_CANDIDATE = {'kind': 'fact', 'action': 'create', 'fact': {'subject': 'self', 'predicate': 'prefers', 'objectText': 'oat milk in coffee'},
                   'provenance': 'volunteered', 'confidence': 0.95, 'importance': 0.6,
                   'sourceExcerpt': 'I prefer oat milk in my coffee', 'rationale': 'The user said so directly.'}
+
+
+def fact_candidates(prompt):
+    """Keep each parity plant distinct under the product's owner-wide dedupe.
+
+    Read only this turn's USER statement, never a prior fact in ACTIVE MEMORY.
+    Unmarked prompts retain the original fixture answer.
+    """
+    marker = re.search(r'(?:^|\n)USER:\nPlease remember that I prefer oat milk in coffee for proof ([0-9a-f-]{36})\.(?:\n|$)', prompt)
+    if not marker:
+        return [FACT_CANDIDATE]
+    preference = 'oat milk in coffee for proof ' + marker.group(1)
+    return [{**FACT_CANDIDATE, 'fact': {**FACT_CANDIDATE['fact'], 'objectText': preference},
+             'sourceExcerpt': 'I prefer ' + preference}]
+
+
 # What the model answers when asked to write setup notes for one connected tool.
 TOOL_NOTES = {'description': 'Turn one light on.', 'replyTemplate': 'Turned the light on.'}
 
@@ -189,7 +206,7 @@ def make_handler(state):
                 elif 'Write one cumulative summary' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': json.dumps({'summary': 'fixture summary'})}, 'stop'
                 elif 'Extract durable memory candidates from one chat turn.' in prompt_text(body):
-                    msg, finish = {'role': 'assistant', 'content': json.dumps([FACT_CANDIDATE])}, 'stop'
+                    msg, finish = {'role': 'assistant', 'content': json.dumps(fact_candidates(prompt_text(body)))}, 'stop'
                 elif 'Report the observed status of this one task' in prompt_text(body):
                     msg, finish = {'role': 'assistant', 'content': scheduled_read_answer(prompt_text(body))}, 'stop'
                 elif 'Pick which of these items the owner should hear about now' in prompt_text(body):
