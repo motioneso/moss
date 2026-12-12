@@ -55,6 +55,7 @@ enum Mode {
     Plan,
     Skip,
     Pin,
+    Bundled,
 }
 
 fn parse(raw: Vec<String>) -> Result<Args> {
@@ -64,9 +65,13 @@ fn parse(raw: Vec<String>) -> Result<Args> {
     let mut version = None;
     let mut actor = None;
     let mut operation = None;
+    let mut bundled = false;
     let mut raw = raw.into_iter();
     while let Some(flag) = raw.next() {
-        if flag == "--approve" {
+        if flag == "--bundled" {
+            bundled = true;
+            mode = Mode::Bundled;
+        } else if flag == "--approve" {
             approve = true;
         } else if flag == "--unpin" {
             mode = Mode::Pin;
@@ -118,6 +123,27 @@ fn parse(raw: Vec<String>) -> Result<Args> {
         }
     }
     let need = |what: &str| anyhow::anyhow!("missing {what}\n{USAGE}");
+    if bundled {
+        // A cached install names no registry. The release-compiled bundle supplies trust.
+        anyhow::ensure!(
+            operation.is_some() && actor.is_some() && modules.len() == 1,
+            "Cached modules install only through a reviewed operation"
+        );
+        return Ok(Args {
+            instance: instance.ok_or_else(|| need("--instance"))?,
+            registry_id: String::new(),
+            source: Source::Folder(PathBuf::new()),
+            root_key: String::new(),
+            first_party_key: String::new(),
+            approve,
+            version: None,
+            skipped_digest: None,
+            actor,
+            operation,
+            mode,
+            modules,
+        });
+    }
     if modules.is_empty()
         && !matches!(
             mode,
@@ -224,6 +250,18 @@ pub(crate) async fn prepare_host_schema(migrations_url: &str) -> Result<tokio_po
             db.batch_execute(sql).await?;
         }
     }
+    let retention_ready: bool = db.query_one("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='moss_queue' AND table_name='jobs' AND column_name='retention_seconds')", &[]).await?.get(0);
+    if !retention_ready {
+        db.batch_execute(moss_module_host::jobs::QUEUE_RETENTION_MIGRATION).await?;
+    }
+    let cancelled_ready: bool = db.query_one("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='moss_queue.jobs'::regclass AND conname='jobs_state_check' AND pg_get_constraintdef(oid) LIKE '%cancelled%')", &[]).await?.get(0);
+    if !cancelled_ready {
+        db.batch_execute(moss_module_host::jobs::QUEUE_CANCELLED_MIGRATION).await?;
+    }
+    let expiry_ready: bool = db.query_one("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='moss_queue' AND table_name='jobs' AND column_name='expires_at')", &[]).await?.get(0);
+    if !expiry_ready {
+        db.batch_execute(moss_module_host::jobs::QUEUE_EXPIRY_MIGRATION).await?;
+    }
     let local_upgrade: bool = db.query_one(
         "SELECT has_column_privilege('jarvis_app_runtime','moss_modules.local_packages','digest','UPDATE')", &[]
     ).await?.get(0);
@@ -290,13 +328,21 @@ pub fn run(raw: Vec<String>) -> Result<()> {
         record.lifecycle.is_none(),
         "Use the lifecycle service for this operation"
     );
-    let source = crate::module_sources::select(&args.instance, Some(&reviewed.source))?;
-    anyhow::ensure!(
-        source.binding()? == record.source_binding
-            && source.id == args.registry_id
-            && args.modules == [reviewed.module.clone()],
-        "The source changed; review again"
-    );
+    if args.mode == Mode::Bundled {
+        anyhow::ensure!(
+            record.source_binding == crate::module_bundled::binding(&reviewed.digest)
+                && args.modules == [reviewed.module.clone()],
+            "The source changed; review again"
+        );
+    } else {
+        let source = crate::module_sources::select(&args.instance, Some(&reviewed.source))?;
+        anyhow::ensure!(
+            source.binding()? == record.source_binding
+                && source.id == args.registry_id
+                && args.modules == [reviewed.module.clone()],
+            "The source changed; review again"
+        );
+    }
     if record.pin_after_install {
         args.version = Some(reviewed.version.clone());
     }
@@ -325,7 +371,7 @@ pub fn run(raw: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn public_install_failure(
+pub(crate) fn public_install_failure(
     error: Option<&anyhow::Error>,
     stage: moss_shell_contract::module_management::ModuleOperationStage,
 ) -> &'static str {
@@ -387,6 +433,21 @@ fn run_selected(
     settings.admin_user_id = Some(args.actor.unwrap_or(owner));
     let application = modules::application(settings, database.clone())?;
     let access = AccessContext::new(args.actor.unwrap_or(owner), "module-install");
+    if args.mode == Mode::Bundled {
+        let record = operation
+            .context("Cached modules install only through a reviewed operation")?;
+        let result = crate::module_bundled::install_reviewed(
+            &application.installer,
+            &access,
+            &args.instance,
+            record,
+            &args.modules[0],
+        );
+        drop(application);
+        result?;
+        runtime.block_on(ensure_device_sql(&migrations_url))?;
+        return Ok(());
+    }
     if args.mode == Mode::RemoveRegistry {
         if application
             .installer

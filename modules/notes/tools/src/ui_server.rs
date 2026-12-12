@@ -278,10 +278,8 @@ async fn private(
             }
             let app = server.installed(access.clone())?;
             let app = app.as_ref().unwrap();
-            if method == Method::GET && matches!(uri.path(), "/" | "/settings/connections") {
-                let screen = app
-                    .installer
-                    .screen(&access, "notes", "/settings/connections")?;
+            if method == Method::GET && matches!(uri.path(), "/" | "/settings/notes") {
+                let screen = app.installer.screen(&access, "notes", "/settings/notes")?;
                 let base = format!("{}/base.css", screen.src.rsplit_once('/').unwrap().0);
                 let html = include_str!("../../ui/host.html")
                     .replace("__SCREEN__", &screen.src)
