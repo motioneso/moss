@@ -18,9 +18,9 @@ are unchanged; JS-603 owns the separate recovery follow-up.
 
 ## Fixture and evidence boundary
 
-All scripts, logs, screenshots and results live under
-`/mnt/unity-nvme2/work/moss/js-f47/`. The public checkout contains only this
-report and the scoped ledger/runbook updates. Screenshots were captured with
+All scripts, logs, screenshots and results live in the task-owned F47 scratch
+folder named in the brief. The public checkout contains only this report and the
+scoped ledger/runbook updates. Screenshots were captured with
 `herdr-browser`; the recipe proof carries the pictures and selected real output.
 No production instance, container, volume or live development database was used.
 
@@ -49,7 +49,9 @@ row appeared in the dialog. Authenticated readback returned HTTP 200 and
 does not establish smaller-screen usability.
 
 The existing `job_wellness_medication_reminder` fixture then ran twice against
-this disposable moved instance. The positive case passed. Its own
+this disposable moved instance. That fixture created separate due medications;
+the notification was not attributed to the medication saved through the form.
+The positive case passed. Its own
 `wellness-reminder-result` control deleted the saved notification and returned
 `fail` because the completed run's result was missing. This confirms the API/job
 assertion, not a browser notification reader.
