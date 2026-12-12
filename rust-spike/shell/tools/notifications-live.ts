@@ -75,7 +75,7 @@ if (!existsSync(join(web, "index.html")))
   writeFileSync(join(web, "index.html"), "<!doctype html><title>Moss fixture</title>");
 const log = openSync(join(out, "server.log"), "a", 0o600);
 const serverBinary = process.env.NOTIFICATIONS_SERVER ?? join(target, "debug/moss-server");
-let server = spawn(serverBinary, ["serve", "--network", join(out, "network.json"), "--web", web], {
+let server = spawn(serverBinary, ["serve", "--instance", out, "--web", web], {
   stdio: ["ignore", log, log],
   env: { PATH: process.env.PATH }
 });
@@ -133,6 +133,10 @@ try {
     );
   await insert(ids[0]!, a, "Owner notice");
   await insert(ids[1]!, a, "Already read");
+  await root.query("UPDATE app.notifications SET metadata=$2 WHERE id=$1", [
+    ids[1],
+    { kind: "upgrade_available" }
+  ]);
   await insert(ids[2]!, a, "Deferred notice", true);
   await insert(ids[3]!, b, "Other private notice");
   await root.query("INSERT INTO app.notification_reads(notification_id,user_id) VALUES($1,$2)", [
@@ -161,6 +165,15 @@ try {
   );
   assert(
     list.notifications.find((n: { id: string; readAt: string | null }) => n.id === ids[1]).readAt
+  );
+  assert.equal(
+    list.notifications.find((n: { id: string }) => n.id === ids[1]).metadata.kind,
+    "upgrade_available"
+  );
+  assert.equal(
+    (await owner.get("/settings/updates")).status(),
+    200,
+    "upgrade notice destination exists"
   );
   assert.equal(list.locale.timezone, "Europe/Paris");
   assert.equal(
@@ -246,7 +259,7 @@ try {
       const fd = openSync(join(out, "server.log"), "a", 0o600);
       server = spawn(
         serverBinary,
-        ["serve", "--network", join(out, "network.json"), "--web", web, "--modules", settings],
+        ["serve", "--instance", out, "--web", web, "--modules", settings],
         { stdio: ["ignore", fd, fd], env: { PATH: process.env.PATH } }
       );
       closeSync(fd);

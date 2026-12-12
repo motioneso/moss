@@ -516,6 +516,13 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                 <button
                                     type="button"
                                     role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/notifications"); }
+                                >
+                                    "Notifications"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
                                     on:click=move |_| { let _ = window().location().set_href("/settings/sharing"); }
                                 >
                                     "Sharing settings"

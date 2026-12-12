@@ -4,7 +4,9 @@ use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
     Button, ButtonVariant, EmptyState, IconButton, RowIndex, RowIndexItem, Segmented,
 };
-use moss_shell_contract::notifications::{Notification, NotificationLocale, Notifications};
+use moss_shell_contract::notifications::{
+    personalize, Notification, NotificationLocale, Notifications,
+};
 use wasm_bindgen::{JsCast, JsValue};
 
 fn date_text(instant: Option<&str>, locale: &NotificationLocale) -> String {
@@ -118,7 +120,7 @@ pub fn NotificationsPage(assistant_name: String) -> impl IntoView {
                             return view!{<EmptyState title=if filter.get()=="unread" {"No unread notifications"} else {"No notifications"}/>}.into_any();
                         }
                         view!{<RowIndex compact=true>
-                            {items.into_iter().map(|notice|view!{<NotificationRow notice=notice locale=v.locale.clone() name=name.get_value() pending=pending mutation_error=mutation_error mark=mark/>}).collect_view()}
+                            {items.into_iter().map(|notice|view!{<NotificationRow notice=notice locale=v.locale.clone() name=name.get_value() pending=pending loading=loading mutation_error=mutation_error mark=mark/>}).collect_view()}
                         </RowIndex>}.into_any()
                     }
                 }}
@@ -132,13 +134,14 @@ fn NotificationRow(
     notice: Notification,
     locale: NotificationLocale,
     name: String,
+    loading: RwSignal<bool>,
     pending: RwSignal<Option<String>>,
     mutation_error: RwSignal<Option<String>>,
     mark: Callback<String>,
 ) -> impl IntoView {
     let id = StoredValue::new(notice.id.clone());
-    let title = notice.title.replace("Moss", &name);
-    let body = notice.body.clone().map(|v| v.replace("Moss", &name));
+    let title = personalize(&notice.title, &name);
+    let body = notice.body.clone().map(|v| personalize(&v, &name));
     let link = notice
         .source_link()
         .map(|(href, label)| (href.to_string(), label.to_string()));
@@ -156,7 +159,7 @@ fn NotificationRow(
                 </div>})
                 meta=ViewFn::from(move ||view!{<span class="notifications-meta">
                     <span>{if unread {"Unread"} else {"Read"}}</span><span>{date.clone()}</span>
-                    <IconButton aria_label=label.clone() disabled=Signal::derive(move ||!unread ||pending.get().is_some()) on_click=Callback::new(move |_|mark.run(id.get_value()))><Icon svg=icons::CHECK name="check" size=18/></IconButton>
+                    <IconButton aria_label=label.clone() disabled=Signal::derive(move ||!unread ||loading.get() ||pending.get().is_some()) on_click=Callback::new(move |_|mark.run(id.get_value()))><Icon svg=icons::CHECK name="check" size=18/></IconButton>
                 </span>})
             />
         </article>

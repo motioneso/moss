@@ -17,7 +17,7 @@ pub struct Notification {
 impl Notification {
     pub fn source_link(&self) -> Option<(&str, &str)> {
         if self.metadata.get("kind").and_then(|v| v.as_str()) == Some("upgrade_available") {
-            return Some(("/settings?section=host", "View changes"));
+            return Some(("/settings/updates", "View changes"));
         }
         self.href
             .as_deref()
@@ -25,6 +25,7 @@ impl Notification {
                 href.starts_with('/')
                     && !href.starts_with("//")
                     && !href.contains('\\')
+                    && !href.contains(':')
                     && !href.chars().any(char::is_control)
             })
             .map(|href| (href, "View"))
@@ -66,4 +67,24 @@ impl Notifications {
             .cloned()
             .collect()
     }
+}
+
+/// Matches the old page's JavaScript \bMoss\b replacement (ASCII word boundaries).
+pub fn personalize(text: &str, name: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut copied = 0;
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    for (start, _) in text.match_indices("Moss") {
+        let end = start + 4;
+        if text[..start].chars().next_back().is_some_and(word)
+            || text[end..].chars().next().is_some_and(word)
+        {
+            continue;
+        }
+        result.push_str(&text[copied..start]);
+        result.push_str(name);
+        copied = end;
+    }
+    result.push_str(&text[copied..]);
+    result
 }

@@ -31,7 +31,7 @@ was held in the task's prescribed scratch folder. No VM was started.
   not exist; the app-map test failed because the Rust screen was absent. The same
   real-server list assertion failed with 404 against the retained pre-port server,
   then passed against this task's server with 200 and the correct owner-only list.
-- Contract tests: **3 passed**. App-map integrity: **23 passed**.
+- Contract tests: **4 passed**. App-map integrity: **23 passed**.
 - `pnpm test:rust-phase8-rehearsal-unit`: **65 passed**.
 - `pnpm test:rust-notifications-server`, through `scripts/run-gate.sh`: passed
   real HTTPS authentication, owner-only list/read, two administrator accounts,
@@ -87,3 +87,15 @@ is not claimed here.
 - News, installed document crossing, recovery or any other F43 row.
 - A single newly packaged final installer, production cutover or real personal data.
 - Pixel-by-pixel comparison with a running old web application.
+
+## Review follow-up
+
+Claude review found one major: upgrade notices used the old settings destination.
+They now open the Rust `/settings/updates` route, checked in the real-server gate.
+Smaller fixes retain the old colon rejection and assistant-name word boundaries,
+disable per-item reads during a refresh, and expose Notifications in the account
+menu as well as navigation. The claim that the old URL helper rejects `%5C` paths
+was checked by executing that helper: it accepts them as same-origin paths, so
+that suggested behavior change was not adopted. Contract tests cover the existing
+encoded-path behavior. The shared tables retain their original padding; only the
+assigned row and counts change.
