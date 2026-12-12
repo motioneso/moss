@@ -33,8 +33,8 @@ only synthetic owner IDs and generated file bytes were used. No production or
 live development database, VM, installed client, or external model was used.
 
 - **Fail first:** the six original attachment tests failed against stubbed
-  storage/routes (404/405); after implementation all six passed. The final
-  expanded suite passes eleven tests.
+  storage/routes (404/405); after implementation all six passed. The initial
+  expanded suite passed eleven tests; the review follow-up adds search coverage.
 - **Owner control:** another actor cannot fetch metadata, attach the ID, or read
   the content. Replacing the vault actor with the owner's ID makes the same test
   fail with `(true, true, true)` versus `(false, false, false)`. The check was
@@ -53,7 +53,41 @@ live development database, VM, installed client, or external model was used.
   manifest framing, escaped text budgets, Unicode paging, search, and composer
   send eligibility all pass.
 
-## Checks
+## Review follow-up
+
+A subsequent review found quadratic search work: every match counted UTF-16
+units from the start of the file. The 10 MiB repeated-text case, searching for
+`a` at offset 9,000,000, now has a deterministic scan-work regression. It was
+observed failing against the old loop before the fix. The work budget counts
+source bytes passed to UTF-16 search counting, with the cursor conversion
+charged as a whole-file upper bound; it does not use a wall-clock threshold.
+The corrected reader converts the cursor once, searches the remaining suffix,
+and advances its UTF-16 count over disjoint spans for at most seven matches.
+Unicode cursor alignment, case-insensitive matching, end-of-file and pagination
+have additional coverage.
+
+Optional attachment setup now follows the other optional capabilities: missing
+or malformed module settings and a vault that cannot open disable attachments
+without aborting server startup. A synthetic setup test covers both failures
+and successful setup. Attachments can still be unavailable in this mode; no
+new availability flag or disabled-button behavior is claimed.
+
+The sent timestamp is now written only after the message save succeeds. The
+injected-save-failure regression was observed failing with the old ordering;
+it checks that the upload remains unsent and the turn claim is released. The
+existing successful runner test also checks that saved uploads become sent.
+This is host fault coverage, not a real database transaction or crash-atomicity
+proof across the database and vault. Updated rerun evidence is in the task's
+proof artifact.
+
+Follow-up rerun: shell/contract/UI suites pass 173 tests (13 attachment,
+118 server, 33 contract, eight UI and one card-parity), with the same three
+existing server database tests ignored. Vault passes 19 tests (one existing
+ignored database test), agents 59, chat-store nine, rehearsal 59 and app-map 23.
+Scoped lint, shared typecheck, file-size and formatting checks also pass. No
+live database, browser or VM proof was added by these corrections.
+
+## Initial submission checks
 
 - `pnpm test:rust-phase8-rehearsal-unit`: 59 passed.
 - `pnpm exec vitest run tests/unit/app-map-integrity.test.ts`: 23 passed.

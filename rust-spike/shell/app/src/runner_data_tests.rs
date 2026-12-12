@@ -835,7 +835,7 @@ mod socket {
             ))),
             Limits::default(),
         )
-        .with_attachments(Some(files), access);
+        .with_attachments(Some(files.clone()), access.clone());
         let listener = rig.listener.try_clone().unwrap();
         let id = meta.id.clone();
         let task = std::thread::spawn(move || {
@@ -861,6 +861,7 @@ mod socket {
         let thread = wait_for(&data, "attachment answer", |t| !t.running);
         assert!(thread.messages[0].text.is_empty());
         assert_eq!(thread.messages[0].attachments, vec![meta.display()]);
+        assert!(files.meta(&access, &meta.id).unwrap().sent_at.is_some());
         task.join().unwrap();
     }
 }

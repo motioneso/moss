@@ -31,6 +31,7 @@ mod ai_settings;
 mod backup_restore;
 mod backups;
 mod chat_approvals;
+mod chat_attachment_setup;
 mod chat_completed;
 mod chat_mute;
 mod chat_replay;
@@ -643,10 +644,7 @@ fn main() {
             .instance
             .clone()
             .map(|folder| Arc::new(module_admin::Admin::new(platform.clone(), folder)));
-        let attachments = if let Some(path) = modules_path.as_deref() {
-            let settings = modules::read_settings(path).map_err(|e| e.to_string())?;
-            Some(Arc::new(moss_chat_attachments::Store::new(vault::Vaults::create(&settings.data.join("vault/private")).map_err(|e| e.to_string())?)))
-        } else { None };
+        let attachments = chat_attachment_setup::open(modules_path.as_deref());
         let data = Arc::new(Accounts {
             attachments,
             platform: platform.clone(),

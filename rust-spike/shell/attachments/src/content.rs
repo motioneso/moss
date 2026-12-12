@@ -32,13 +32,21 @@ pub fn read(meta: &Meta, bytes: &[u8], args: &Value) -> Result<Value, u16> {
             .case_insensitive(true)
             .build()
             .map_err(|_| 400u16)?;
+        // Convert the UTF-16 cursor once, then search only the suffix. Counting each
+        // match from the beginning makes late cursors quadratic on repetitive files.
+        let byte = search_byte_offset(&text, offset);
+        let tail = &text[byte..];
+        let (mut previous_byte, mut position) = (0, offset);
         let hits: Vec<_> = pattern
-            .find_iter(&text)
-            .filter_map(|m| {
-                let at = text[..m.start()].encode_utf16().count();
-                (at >= offset).then_some((at, text[..m.end()].encode_utf16().count()))
-            })
+            .find_iter(tail)
             .take(7)
+            .map(|m| {
+                position += count_search_units(&tail[previous_byte..m.start()]);
+                let start = position;
+                position += count_search_units(m.as_str());
+                previous_byte = m.end();
+                (start, position)
+            })
             .collect();
         let matches: Vec<_> = hits
             .iter()
@@ -81,4 +89,95 @@ pub fn read(meta: &Meta, bytes: &[u8], args: &Value) -> Result<Value, u16> {
         }
     }
     Ok(result)
+}
+
+fn search_byte_offset(text: &str, offset: usize) -> usize {
+    // Charge an upper bound: this pass visits at most the whole text once.
+    charge_search_work(text.len());
+    let mut units = 0;
+    for (byte, ch) in text.char_indices() {
+        if units >= offset {
+            return byte;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
+}
+
+// Account for the input visited by UTF-16 conversion, without wall-clock assertions.
+fn count_search_units(text: &str) -> usize {
+    charge_search_work(text.len());
+    text.encode_utf16().count()
+}
+fn charge_search_work(bytes: usize) {
+    #[cfg(test)]
+    SEARCH_WORK_LEFT.with(|left| {
+        if let Some(remaining) = left.get() {
+            assert!(
+                bytes <= remaining,
+                "attachment search exceeded its linear scan budget"
+            );
+            left.set(Some(remaining - bytes));
+        }
+    });
+    #[cfg(not(test))]
+    let _ = bytes;
+}
+#[cfg(test)]
+thread_local! {
+    static SEARCH_WORK_LEFT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Budget;
+    impl Drop for Budget {
+        fn drop(&mut self) {
+            SEARCH_WORK_LEFT.with(|left| left.set(None));
+        }
+    }
+    #[test]
+    fn search_cursor_and_pagination_keep_utf16_offsets_for_unicode() {
+        let text = "😀éAa".repeat(10);
+        let meta = Meta {
+            id: "synthetic".into(),
+            file_name: "unicode.txt".into(),
+            mime_type: "text/plain".into(),
+            size_bytes: text.len(),
+            created_at: String::new(),
+            sent_at: None,
+        };
+        let result = read(&meta, text.as_bytes(), &json!({"search":"a","offset":6})).unwrap();
+        assert_eq!(result["offset"], 5);
+        let offsets: Vec<_> = result["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["offset"].as_u64().unwrap())
+            .collect();
+        assert_eq!(offsets, [8, 9, 13, 14, 18, 19]);
+        assert_eq!(result["nextOffset"], 23);
+        let end = read(&meta, text.as_bytes(), &json!({"search":"a","offset":50})).unwrap();
+        assert!(end["matches"].as_array().unwrap().is_empty());
+        assert!(end.get("nextOffset").is_none());
+    }
+
+    #[test]
+    fn late_search_in_ten_mib_is_bounded_by_linear_scan_work() {
+        let bytes = vec![b'a'; super::super::MAX_DOCUMENT];
+        SEARCH_WORK_LEFT.with(|left| left.set(Some(2 * bytes.len())));
+        let _reset = Budget;
+        let meta = Meta {
+            id: "synthetic".into(),
+            file_name: "large.txt".into(),
+            mime_type: "text/plain".into(),
+            size_bytes: bytes.len(),
+            created_at: String::new(),
+            sent_at: None,
+        };
+        let result = read(&meta, &bytes, &json!({"search":"a","offset":9_000_000})).unwrap();
+        assert_eq!(result["matches"].as_array().unwrap().len(), 6);
+        assert_eq!(result["matches"][0]["offset"], 9_000_000);
+        assert_eq!(result["nextOffset"], 9_000_006);
+    }
 }

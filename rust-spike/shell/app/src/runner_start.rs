@@ -133,12 +133,6 @@ impl RunnerShellData {
             release(false);
             return Err(ChatError::Unavailable);
         }
-        if let Some((store, access)) = &self.inner.attachments {
-            if !attachments.is_empty() && store.mark_sent(access, &attachments).is_err() {
-                release(false);
-                return Err(ChatError::Unavailable);
-            }
-        }
         let begun = match begin {
             Begin::Drawer => self.inner.store.begin_attached(
                 &question,
@@ -166,6 +160,13 @@ impl RunnerShellData {
                 return Err(ChatError::Unavailable);
             }
         };
+        // A refused save must leave the upload unsent so lazy cleanup can reclaim it.
+        if let Some((store, access)) = &self.inner.attachments {
+            if !attachments.is_empty() && store.mark_sent(access, &attachments).is_err() {
+                release(false);
+                return Err(ChatError::Unavailable);
+            }
+        }
         {
             let mut st = self.inner.state.lock().expect("chat lock");
             if let Some(open) = st.turn.as_mut() {
@@ -194,3 +195,7 @@ impl RunnerShellData {
         Ok(Start::Started)
     }
 }
+
+#[cfg(test)]
+#[path = "runner_start_tests.rs"]
+mod tests;
