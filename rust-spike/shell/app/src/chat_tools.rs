@@ -40,10 +40,26 @@ pub type Source = Arc<dyn ChatTools>;
 struct InstalledTools {
     modules: crate::modules::Slot,
     access: AccessContext,
+    database: safety_core::db::Database,
+    runtime: tokio::runtime::Handle,
+    attachments: Option<moss_chat_attachments::Reader>,
 }
 
-pub fn source(modules: crate::modules::Slot, access: AccessContext) -> Source {
-    Arc::new(InstalledTools { modules, access })
+/// Call from inside the server's runtime.
+pub fn source(
+    modules: crate::modules::Slot,
+    access: AccessContext,
+    database: safety_core::db::Database,
+    attachments: Option<Arc<moss_chat_attachments::Store>>,
+) -> Source {
+    let attachments = attachments.map(|store| moss_chat_attachments::source(store, access.clone()));
+    Arc::new(InstalledTools {
+        modules,
+        access,
+        database,
+        attachments,
+        runtime: tokio::runtime::Handle::current(),
+    })
 }
 impl ChatTools for InstalledTools {
     fn list(&self) -> Result<Vec<ToolDef>, String> {
@@ -53,7 +69,13 @@ impl ChatTools for InstalledTools {
             return serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string());
         }
-        let mut tools = vec![moss_agents::builtins::current_time()];
+        let mut tools = vec![
+            moss_agents::builtins::current_time(),
+            crate::chat_mute::def(),
+        ];
+        if self.attachments.is_some() {
+            tools.push(moss_chat_attachments::tool());
+        }
         let application = self
             .modules
             .lock()
@@ -66,6 +88,13 @@ impl ChatTools for InstalledTools {
                 .chat_tools(&self.access)
                 .map_err(|_| "Cannot list chat tools")?
             {
+                // The app's own tool owns this name. A module tool with the same wire name would
+                // make the turn's tool list invalid, so it is left out.
+                if def.wire_name == crate::chat_mute::WIRE_NAME
+                    || def.wire_name == moss_chat_attachments::WIRE_NAME
+                {
+                    continue;
+                }
                 let risk = match def.risk.as_str() {
                     "read" => Risk::Read,
                     "write" => Risk::Write,
@@ -150,6 +179,24 @@ impl ChatTools for InstalledTools {
         tool: &str,
         arguments: serde_json::Value,
     ) -> Result<String, String> {
+        if module == crate::chat_mute::HOST
+            && tool.replace('.', "_") == moss_chat_attachments::WIRE_NAME
+        {
+            return self
+                .attachments
+                .as_ref()
+                .ok_or("Attachments are unavailable")?
+                .run(&arguments);
+        }
+        if module == crate::chat_mute::HOST && tool.replace('.', "_") == crate::chat_mute::WIRE_NAME
+        {
+            let work = crate::chat_mute::run(&self.database, &self.access, &arguments);
+            return if tokio::runtime::Handle::try_current().is_ok() {
+                tokio::task::block_in_place(|| self.runtime.block_on(work))
+            } else {
+                self.runtime.block_on(work)
+            };
+        }
         let application = self
             .modules
             .lock()
