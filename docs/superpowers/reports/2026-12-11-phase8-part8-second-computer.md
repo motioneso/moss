@@ -15,9 +15,9 @@ Two Linux guests each had a restricted network interface and one end of a privat
 | Notes             | A nonempty Notes search sent through the app’s chat returned a tool error before the embedding endpoint was configured. The same search succeeded after pointing embeddings at the local fixture. The stand-in agent reported the gateway result back to the chat. |
 | Outbound seal     | Three external TCP checks and one DNS lookup succeeded on each guest during provisioning. All eight failed after sealing, after sign-in, and again after Notes and chat.                                                                                           |
 
-## Separate finding — Notes settings opens Connectors
+## Separate finding — Notes settings opened Connectors
 
-From **Modules → Notes → Notes settings**, the desktop app showed **Connectors settings**, with mail and calendar connections. The Notes folder picker was absent. Both modules declare the same settings path, and the shell selects the first module matching that path. The Notes search observation above exercises the Notes module independently of this navigation issue.
+From **Modules → Notes → Notes settings**, the desktop app showed **Connectors settings**, with mail and calendar connections. The Notes folder picker was absent. Both modules declared the same settings path, and the shell selected the first match. JS-573 fixed the button by giving Notes its own settings route. The fix merged on local main in `960666e17`. [PR 4663](https://github.com/motioneso/moss/pull/4663).
 
 ## Host checks
 
@@ -43,5 +43,5 @@ The approved run used an independent copy of the hash-checked reference disk. Th
 
 ## Not proven
 
-- The Notes folder picker through its settings button remains unverified because the button opened Connectors.
+- This rehearsal exercised Notes through chat search. It predates the JS-573 fix to the settings button.
 - The rehearsal covered Today, Notes search and tool-backed chat. Other modules and other production cutover gates require their own evidence.
