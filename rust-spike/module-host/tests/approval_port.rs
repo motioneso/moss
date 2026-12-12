@@ -25,9 +25,10 @@ impl Intelligence for NoAi {
     }
 }
 
+type Call = (uuid::Uuid, String, String, String, Value);
 #[derive(Default)]
 struct Store {
-    calls: Mutex<Vec<(uuid::Uuid, String, String, String, Value)>>,
+    calls: Mutex<Vec<Call>>,
 }
 impl Store {
     fn note(&self, access: &AccessContext, module: &str, resource: &str, op: &str, extra: Value) {

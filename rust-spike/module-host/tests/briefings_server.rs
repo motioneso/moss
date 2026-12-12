@@ -540,7 +540,7 @@ fn installed_briefings_package_serves_routes_from_the_real_server() {
         assert_eq!(signals, json!({"email": false, "calendar": false}));
         assert_eq!(email["enabled"], false);
         assert_eq!(calendar["briefings"], false);
-        assert_eq!(calendar["planning"].as_bool().unwrap_or(true), true, "the planning switch moved");
+        assert!(calendar["planning"].as_bool().unwrap_or(true), "the planning switch moved");
         let (signals, email, calendar) = switches(&other);
         assert_eq!(signals, json!({"email": true, "calendar": true}), "the other person's switches moved");
         assert_eq!(email["enabled"], true);
