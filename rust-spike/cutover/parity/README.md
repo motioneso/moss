@@ -317,6 +317,7 @@ python3 -I phase8_parity_windows.py --exec <runs one PowerShell command on the g
 `guest_windows_followup.py setup --out <receipt>` selects Notes and the read-only Web row;
 its controls are `--negative no-notes-folder` and `--negative private-address`. The `jobs`
 command requires `--only <comma-separated row IDs>` and accepts the existing fixture controls.
+The watchdog removal control is `--negative live-read-lease`, which keeps the lease live.
 Before jobs, create the test owner, run `guest_windows_jobs.py fixtures`, and stage the existing
 `seal-ai-credential.exe` helper in the test user's `p` directory. Model and speech fixtures run
 on guest loopback and close after each invocation. These drivers are only for disposable test
