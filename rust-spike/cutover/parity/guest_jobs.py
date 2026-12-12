@@ -69,13 +69,14 @@ def rows(args):
                 client_.call = real_call
         core.JOB_ROWS['job:tasks:tasks-deferred-status'] = wrong
     open_admin()
+    public_news = getattr(args, 'public_news', False)
     missing = core.install_optional(c, sorted(job_rows.OPTIONAL_MODULES | ((job_rows_fixtures.FIXTURE_MODULES | job_rows_model.MODULES) if args.fixtures else set())
-                                             | ({'news'} if args.public_news else set())))
+                                             | ({'news'} if public_news else set())))
     out['installErrors'] = missing
     fx_file = Path.home() / 'fixtures.json'
     ctx = {'sql': psql, 'mail': {'username': 'probe@greenmail.test', 'password': 'probe-pw'} if args.mail else None,
            'fx': json.loads(fx_file.read_text()) if fx_file.is_file() and args.fixtures else None, 'negative': args.negative, 'only': args.only}
-    if args.public_news:
+    if public_news:
         ctx['fx'] = json.loads((Path.home() / 'public-news.json').read_text())
     core.run_jobs(checklist, c, ctx)
     out['rows'] = [r.as_json() for r in checklist if r.id.startswith('job:')]

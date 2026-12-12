@@ -2,9 +2,9 @@
 
 recording-import   a speech server on the host. The row uploads a phone ring recording through the real
                    upload route, and the meeting transcript must hold the speech server's own answer.
-news-refresh       an https feed on the host. The server reaches it through the proof-only `fixture-web`
-news-revalidate    build seam. The overview must list the feed's stories, and a source marked unavailable
-                   must read healthy again after the daily check.
+news-refresh       HTTPS RSS, either a local debug fixture or a public synthetic release fixture.
+news-revalidate    The overview must list the feed's stories, and a source marked unavailable must
+                   read healthy again after the daily check.
 capture-maintenance a capture grant past its end time, planted in the database. No product route starts a
                    capture on the packaged server, so the plant stands in for the Mac that would.
 
@@ -40,7 +40,7 @@ FEED_URL = 'https://feeds.proof.test/rss.xml'
 
 def _fx(ctx):
     fx = ctx.get('fx')
-    return fx, (None if fx else 'no local fixtures were set up for this run (pass --fixtures)')
+    return fx, (None if fx else 'no fixtures were set up for this run (pass --fixtures or --public-news for News)')
 
 
 def _stop(ctx, name):
