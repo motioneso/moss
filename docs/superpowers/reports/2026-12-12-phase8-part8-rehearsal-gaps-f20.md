@@ -16,7 +16,7 @@ Task JS-576. **Partial result: runbook row 7 remains Partly.** This extends
 | 5        | Finance and Meals writes                                    | Reads cannot show that module runtime roles can create and retrieve new records.                                                                                               | Both pass on the moved synthetic instance, with withheld-write controls. Real-data writes remain unproven.      |
 | 6        | Companion sign-in and a pre-move push subscription          | These exercise device sessions and delivery state that a fresh browser sign-in omits, including retired-key envelopes.                                                         | Not yet driven through a move.                                                                                  |
 | 7        | External agent sign-in                                      | Local model/tool proof establishes the runner path, but not a public provider's interactive authentication.                                                                    | Not proven.                                                                                                     |
-| 8        | Plain-http drafts                                           | The documented move changes the origin to HTTPS, leaving HTTP storage behind; this is a known continuity limitation rather than an assumed draft transfer.                     | Behavior documented in the importer guide, not observed here.                                                   |
+| 8        | Plain-http drafts                                           | The documented move changes the origin to HTTPS, leaving HTTP storage behind; this is a known continuity limitation rather than an assumed draft transfer.                     | Behavior recorded in [run 1](2026-12-10-phase8-part8-rehearsal-run1.md), not observed here.                     |
 
 The ordering puts rollback safety and unattended effects before client continuity, then the
 remaining adoption and daily-use checks. It does not waive any part 8 requirement.
@@ -71,7 +71,9 @@ compilation was needed; the existing second-computer binaries were reused.
 The existing `phase8_reconcile_guest.py` backend made synthetic SQL writes on the Rust
 branch and used its lock-holding server stub. It then prepared a recovery copy from the
 fenced Docker source, through the real exporter binary. This does **not** establish
-installed-app writes or a fresh real-data reconciliation.
+installed-app writes or a fresh real-data reconciliation. The host orchestration and
+mutation controls were task-local scratch scripts, retained outside the repository as the
+brief requires; they are evidence from this run, not a new committed rerun command.
 
 - Preparation reported one job completed in Rust, one uncertain job held for its owner,
   one connector needing reconnection and two jobs open in the recovery copy.
