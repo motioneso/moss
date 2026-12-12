@@ -79,7 +79,7 @@ try {
   function status(headers: Record<string, string>) {
     return new Promise<number>((done, fail) => {
       const request = https.get(
-        `${base}/settings/connections`,
+        `${base}/settings/notes`,
         { ca, servername: "localhost", headers },
         (response) => {
           response.resume();
