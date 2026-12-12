@@ -124,7 +124,7 @@ F21 drivers, logs, raw receipts and `execution-ledger.json` remain in
 
 | Check                                                             | Observed result                                                | Limit                                           |
 | ----------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------- |
-| `pnpm test:rust-phase8-rehearsal-unit`                            | 35 tests pass                                              | Simulated host cases, not guest executions      |
+| `pnpm test:rust-phase8-rehearsal-unit`                            | 35 tests pass                                                  | Simulated host cases, not guest executions      |
 | `python3 -I rust-spike/cutover/parity/phase8_job_dispositions.py` | Zero source problems; planted source controls detected         | Inventory/disposition coverage only             |
 | Moved guest job checks                                            | 13 correct-result passes and 13 detected wrong-result controls | Only the 13 rows above                          |
 | Local peer                                                        | Nine outbound job receipt windows                              | No push, mail, bank or calendar receipt claimed |
