@@ -58,6 +58,39 @@ fn a_succeeded_run_reserves_blocks_through_calendars_public_api_only() {
     let stored = fake.runs.borrow()[0]["source_metadata"].clone();
     assert_eq!(stored["dayPlanAuto"]["operationId"], "op-1");
     assert_eq!(stored["dayPlanAuto"].as_object().unwrap().len(), 3);
+    let dispatched: Vec<_> = calls.iter().filter(|(_, m, n, _)| m == "calendar" && n == "dispatchDayPlanApply").collect();
+    assert_eq!(dispatched.len(), 1);
+    assert_eq!(dispatched[0].0, A);
+    assert_eq!(dispatched[0].3["operationId"], "op-1");
+    assert_eq!(dispatched[0].3["planId"], "plan-1");
+}
+
+#[test]
+fn a_suggestion_only_reservation_queues_no_apply_job_and_keeps_the_briefing() {
+    // Calendar returns a plan id and no operation when nothing was reserved for automatic writing
+    // (suggestions only, or a lost revision race). There is nothing to apply.
+    let (fake, id) = setup();
+    fake.answer(A, "calendar", "getSourceSwitches", Some(json!({"briefings": true, "planning": true})));
+    fake.answer(
+        A,
+        "calendar",
+        "reserveAutoPlan",
+        Some(json!({"reservation": {"planId":"plan-1","autoBlockIds":[],"suggestBlockIds":["s1"],"operationId":null,"batchKey":null,"revisionRace":false}})),
+    );
+    let out = fire(&fake, &id);
+    assert_eq!(out["status"], "created");
+    assert!(out.get("dayPlanAuto").is_none());
+    assert_eq!(fake.runs.borrow().len(), 1);
+    assert!(fake.api_calls.borrow().iter().all(|(_, _, n, _)| n != "dispatchDayPlanApply"));
+}
+
+#[test]
+fn a_failed_dispatch_fails_the_job_so_it_retries() {
+    let (fake, id) = setup();
+    fake.answer(A, "calendar", "reserveAutoPlan", Some(reservation()));
+    fake.answer(A, "calendar", "dispatchDayPlanApply", None);
+    let params = json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"});
+    assert!(fake.deliver(&Signals("succeeded"), SCHEDULED, params).is_err());
 }
 
 #[test]
@@ -80,13 +113,26 @@ fn a_blocked_or_failed_run_never_reaches_calendar() {
 }
 
 #[test]
-fn a_calendar_failure_does_not_lose_the_briefing() {
+fn a_refused_plan_request_fails_the_job_so_the_run_rolls_back() {
+    // The TypeScript briefing planned inside the run's transaction, so a refusal failed the run.
     let (fake, id) = setup();
     fake.answer(A, "calendar", "reserveAutoPlan", None);
+    let params = json!({"definition-id":id,"run-kind":"scheduled","briefing-type":"morning"});
+    assert!(fake.deliver(&Signals("succeeded"), SCHEDULED, params).is_err());
+    // The host rolls a failed attempt back, so no briefing, notification or last-run stamp stays.
+    assert!(fake.runs.borrow().is_empty());
+    assert!(fake.notifications.borrow().is_empty());
+    assert!(fake.definitions.borrow()[0]["last_run_at"].is_null());
+}
+
+#[test]
+fn the_plan_record_is_stored_with_the_run_and_the_run_is_never_updated() {
+    // The real database role cannot update a run, so the record must go in with the insert.
+    let (fake, id) = setup();
+    fake.answer(A, "calendar", "reserveAutoPlan", Some(reservation()));
     let out = fire(&fake, &id);
-    assert_eq!(out["status"], "created");
-    assert_eq!(fake.runs.borrow().len(), 1);
-    assert!(out.get("dayPlanAuto").is_none());
+    assert_eq!(out["dayPlanAuto"]["planId"], "plan-1");
+    assert_eq!(fake.runs.borrow()[0]["source_metadata"]["dayPlanAuto"]["operationId"], "op-1");
 }
 
 #[test]
@@ -103,6 +149,8 @@ fn a_repeated_fire_resumes_the_unfinished_batch_and_adds_nothing() {
     assert_eq!(fake.runs.borrow().len(), 1);
     let reserves = fake.api_calls.borrow().iter().filter(|(_, _, n, _)| n == "reserveAutoPlan").count();
     assert_eq!(reserves, 1);
+    let dispatches = fake.api_calls.borrow().iter().filter(|(_, _, n, _)| n == "dispatchDayPlanApply").count();
+    assert_eq!(dispatches, 2, "the resumed batch is queued again; each dispatch queues a job and the batch still applies once");
 }
 
 #[test]

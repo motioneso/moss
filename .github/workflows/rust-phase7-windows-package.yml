@@ -76,7 +76,7 @@ jobs:
   windows_build:
     if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == ''
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 240
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -122,8 +122,6 @@ jobs:
       - name: Build the programs, bundles and installers
         shell: pwsh
         run: ./rust-spike/shell/windows-packages/ci-build.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0
-      - name: Windows offline module activation, updates and restart regression
-        run: cargo test --locked --release --manifest-path rust-spike/module-host/Cargo.toml --test phase6_offline_bundle -j 1 -- --test-threads=1
       - name: Keep the unsigned installers for the gate
         uses: actions/upload-artifact@v4
         with:
@@ -133,6 +131,8 @@ jobs:
             ${{ runner.temp }}/win-package/out/Moss-admin-control.exe
           retention-days: 3
           if-no-files-found: error
+      - name: Windows offline module activation, updates and restart regression
+        run: cargo test --locked --release --manifest-path rust-spike/module-host/Cargo.toml --test phase6_offline_bundle -j 1 -- --test-threads=1
   windows_package:
     needs: [package_contracts, repository_contracts, windows_build]
     if: always() && !cancelled() && needs.package_contracts.result == 'success' && needs.repository_contracts.result == 'success' && (needs.windows_build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.native_run_id != ''))

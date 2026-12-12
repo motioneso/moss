@@ -1,48 +1,92 @@
-//! Today: hero, section links, quick actions and the day timeline.
-//! Markup and class names follow `apps/web/src/today/` (today-hero, today-timeline,
-//! today-quick-actions, today-quiet-line) as the current app renders them.
+//! Today: hero from real tasks, events and briefings, then the kept sections.
+//! Markup and class names follow `apps/web/src/today/` as the current app renders them.
+//! The page frame and the kept sections render at once. Only the hero waits for data.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{QuickActionControl, QuickActionGroup, TodayHero, TodayView};
 
-use crate::api;
 use crate::email_refresh::EmailRefresh;
+use crate::today_data::{self, TodayData};
 
 #[component]
 pub fn TodayPage() -> impl IntoView {
-    let today = RwSignal::new(None::<Result<TodayView, String>>);
-    spawn_local(async move { today.set(Some(api::today().await)) });
+    let data = RwSignal::new(None::<Result<TodayData, String>>);
+    let load = move || {
+        data.set(None);
+        spawn_local(async move { data.set(Some(today_data::load().await)) });
+    };
+    load();
 
-    move || match today.get() {
-        None => view! { <section class="today-hero" aria-busy="true"></section> }.into_any(),
-        Some(Err(error)) => view! {
-            <p class="cmd-empty" role="status">{format!("Today couldn't load. {error}")}</p>
+    // Every 30 seconds the hero reads again without blanking. A failed read keeps what is
+    // on screen. This also moves the hero into and out of the evening wind-down.
+    let busy = StoredValue::new(false);
+    let refresh = move || {
+        let hidden = web_sys::window()
+            .and_then(|w| w.document())
+            .is_some_and(|d| d.hidden());
+        // Only refresh a loaded page, one request at a time, and never in a hidden tab.
+        if hidden || busy.get_value() || !data.with_untracked(|d| matches!(d, Some(Ok(_)))) {
+            return;
         }
-        .into_any(),
-        Some(Ok(view)) => view! { <Today view=view /> }.into_any(),
+        busy.set_value(true);
+        spawn_local(async move {
+            if let Ok(fresh) = today_data::load().await {
+                // An unchanged answer must not rebuild the hero.
+                if data.with_untracked(|d| d.as_ref().and_then(|r| r.as_ref().ok()) != Some(&fresh)) {
+                    data.set(Some(Ok(fresh)));
+                }
+            }
+            busy.set_value(false);
+        });
+    };
+    if let Ok(handle) = leptos::leptos_dom::helpers::set_interval_with_handle(
+        refresh,
+        std::time::Duration::from_secs(30),
+    ) {
+        on_cleanup(move || handle.clear());
     }
-}
 
-#[component]
-fn Today(view: TodayView) -> impl IntoView {
-    let has_actions = view.quick_actions.is_some();
+    // Memos keep the module slots mounted across refreshes, so an open dialog survives.
+    let evening = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.evening));
+    let wellness = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.wellness));
+    let quiet = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.quiet_line));
+
     view! {
-        <Hero hero=view.hero />
+        {move || match data.get() {
+            None => view! {
+                <section class="today-hero today-hero--pending" data-mode="day" aria-busy="true" aria-label="Loading Today">
+                    <p class="cmd-empty" role="status">"Loading Today"</p>
+                </section>
+            }.into_any(),
+            Some(Err(_)) => view! {
+                <section class="today-hero today-hero--pending" data-mode="day">
+                    <p class="cmd-empty" role="alert">"Today couldn't load."</p>
+                    <button type="button" class="jds-btn jds-btn--sm" on:click=move |_| load()>"Retry"</button>
+                </section>
+            }.into_any(),
+            Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
+        }}
         <nav class="cmd-sections today-hero__sections" aria-label="Sections">
             <span class="today-hero__sections-label">"In this briefing"</span>
-            <a href="#start-here">"Your day & preparation"</a>
-            {has_actions.then(|| view! { <a href="#needs-you">"Quick actions"</a> })}
+            <a href="#your-day">"Your day & preparation"</a>
+            {move || wellness.get().then(|| view! { <a href="#quick-actions">"Quick actions"</a> })}
         </nav>
         <div class="cmd-wrap">
-            <div class="cmd-grid" data-mode="day">
-                {view.quick_actions.map(|group| view! { <QuickActions group=group /> })}
-                <div class="cmd-main">
+            <div class="cmd-grid" class:cmd-grid--solo=move || !wellness.get()
+                data-mode=move || if evening.get() { "evening" } else { "day" }>
+                {move || wellness.get().then(|| view! {
+                    <section class="cmd-dock" id="quick-actions" aria-label="Quick actions">
+                        <div data-module-section="wellness" data-screen-path="/today"></div>
+                    </section>
+                })}
+                <div class="cmd-main" id="your-day">
                     <EmailRefresh />
                     <div data-module-section="calendar" data-screen-path="/today"></div>
-                    {view.quiet_line.map(|line| view! {
-                        <section class="today-quiet-line" id="start-here" aria-label="Your day so far">
-                            <p class="cmd-empty today-quiet-line__text" role="status">{line}</p>
+                    {move || quiet.get().then(|| view! {
+                        <section class="today-quiet-line" aria-label="Your day so far">
+                            <p class="cmd-empty today-quiet-line__text" role="status">
+                                {moss_shell_contract::today_rules::QUIET_LINE}
+                            </p>
                         </section>
                     })}
                     <div data-module-section="commitments" data-screen-path="/today"></div>
@@ -58,80 +102,40 @@ fn Today(view: TodayView) -> impl IntoView {
 }
 
 #[component]
-fn Hero(hero: TodayHero) -> impl IntoView {
+fn Hero(data: TodayData) -> impl IntoView {
+    let mode = if data.evening { "evening" } else { "day" };
+    let available = data.briefing.available && data.briefing.note.is_none();
+    let note = data.briefing.note.map(|n| format!("Not ready yet. {n}"));
+    let prepared = data.briefing.prepared;
     view! {
-        <section class="today-hero" data-mode="day">
-            <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">{hero.greeting}</p>
+        <section class="today-hero" data-mode=mode>
+            <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">{data.eyebrow}</p>
             <h1 class="today-hero__title">
-                <span>{hero.headline}</span>
+                <span>{data.headline}</span>
                 " "
-                <span class="today-hero__accent">{hero.headline_accent}</span>
+                <span class="today-hero__accent">{data.accent}</span>
             </h1>
-            <div class="today-hero__summary" id="assessment"><span>{hero.summary}</span></div>
+            <div class="today-hero__summary" id="assessment">
+                <span>
+                    {data.lede.into_iter().map(|seg| if seg.bold {
+                        view! { <strong>{seg.text}</strong> }.into_any()
+                    } else {
+                        view! { {seg.text} }.into_any()
+                    }).collect_view()}
+                </span>
+            </div>
             <hr class="today-hero__hairline" />
             <crate::weather::HeroWeather />
             <div class="today-hero__prepared">
-                <HeroNote />
-                <HeroBriefing />
-            </div>
-        </section>
-    }
-}
-
-/// Why there is no morning briefing yet, from the caller's saved Briefings records.
-/// Hidden while loading, when Briefings is not installed, or when a readable run exists.
-#[component]
-fn HeroNote() -> impl IntoView {
-    let note = RwSignal::new(None::<String>);
-    spawn_local(async move { note.set(crate::hero_briefing::load_note().await) });
-    move || {
-        note.get().map(|text| {
-            view! { <span class="today-hero__not-ready" role="status">{text}</span> }
-        })
-    }
-}
-
-/// Link to the Briefings reader, shown only when the Briefings package answers.
-#[component]
-fn HeroBriefing() -> impl IntoView {
-    let available = RwSignal::new(false);
-    spawn_local(async move { available.set(api::briefings_available().await) });
-    move || {
-        available.get().then(|| {
-            view! {
-                <a class="today-hero__briefing-link" href="/module-frame?module=briefings&path=%2Fbriefing">
-                    "Read your briefing"
-                </a>
-            }
-        })
-    }
-}
-
-#[component]
-fn QuickActions(group: QuickActionGroup) -> impl IntoView {
-    view! {
-        <section class="cmd-dock" aria-label="Quick actions">
-            <div class="well">
-                <div class="well__head">
-                    <span class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--accent well__eyebrow">"Quick actions"</span>
-                    <span class="well__title">{group.title}</span>
-                </div>
-                {group.actions.into_iter().map(|action| view! {
-                    <div class="well__row">
-                        <div class="well__rowtext">
-                            <div class="well__label">{action.label}</div>
-                            {action.sub.map(|sub| view! { <div class="well__sub">{sub}</div> })}
-                        </div>
-                        {match action.control {
-                            QuickActionControl::Add { label } => view! {
-                                <button type="button" class="jds-iconbtn jds-iconbtn--sm" aria-label=label>"+"</button>
-                            }.into_any(),
-                            QuickActionControl::Button { text } => view! {
-                                <button type="button" class="jds-btn jds-btn--primary jds-btn--sm">{text}</button>
-                            }.into_any(),
-                        }}
+                {note.map(|text| view! { <span class="today-hero__not-ready" role="status">{text}</span> })}
+                {available.then(|| view! {
+                    <div class="today-hero__links">
+                        <a class="jds-btn jds-btn--link" href="/module-frame?module=briefings&path=%2Fbriefing">
+                            "Read your briefing"
+                        </a>
                     </div>
-                }).collect_view()}
+                })}
+                {prepared.map(|text| view! { <span class="today-hero__prepared-time">{text}</span> })}
             </div>
         </section>
     }
