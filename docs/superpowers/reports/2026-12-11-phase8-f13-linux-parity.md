@@ -1,15 +1,15 @@
 # Rust phase 8 F13 Linux parity rerun
 
-## Interim release results
+## Results
 
-Both distributions passed backup creation and verification, Goals sync, Notes sync, heartbeat beat, voice request, proactive scan and IMAP refresh. Ubuntu-to-Fedora restore and sharing passed. The reverse pairing and debug fixture checks are still pending.
+Both distributions passed backup creation and verification, Goals sync, Notes sync, heartbeat beat, voice request, proactive scan and IMAP refresh. Restore and phone sharing passed in both directions. Each release package supplied 99 passing rows. Four push-related rows and recording notice passed on the same-commit debug server on each OS, bringing both totals to 104. Linux parity remains open.
 
 | OS | F6 pass / fail / incomplete | F13 pass / fail / incomplete | Total |
 | --- | --- | --- | ---: |
-| Ubuntu 24.04.5 | 107 / 8 / 3 | 99 / 2 / 17 | 118 |
-| Fedora 45 Cloud | 110 / 6 / 2 | 97 / 2 / 19 | 118 |
+| Ubuntu 24.04.5 | 107 / 8 / 3 | 104 / 2 / 12 | 118 |
+| Fedora 45 Cloud | 110 / 6 / 2 | 104 / 2 / 12 | 118 |
 
-The two failing release rows on each OS are `job:news:news-refresh` and `job:news:news-revalidate`. Both rejected the local feed as unreachable during preview. The fixture redirects a test site to a local HTTPS server. The release build omits the `fixture-web` feature that enables this redirect in `rust-spike/module-host/src/public_web.rs`. Separate debug probes are pending. This does not establish whether real feeds work on either OS.
+The two failing release rows on each OS are `job:news:news-refresh` and `job:news:news-revalidate`. Both rejected the local feed as unreachable during preview. The fixture redirects a test site to a local HTTPS server. The release build omits the `fixture-web` feature that enables this redirect in `rust-spike/module-host/src/public_web.rs`. On Fedora the same preview rejection persisted in both debug probes. On Ubuntu the debug refresh job completed, but the overview contained no story from the fixture. Debug revalidation passed there. The missing release feature explains why the local redirect is unavailable in release. The cause of the additional debug failures remains open. Follow up by tracing feed preview, fetch and indexing separately on the same input, then verify a public feed on a release package.
 
 The release mail fixture exercised the mail half of `job:host:connectors.email-refresh-account`. Its Google half requires the debug fixture, so the combined row remains incomplete. Commitments extraction and person-memory sync retain their F6 incomplete dispositions.
 
@@ -28,7 +28,7 @@ The original DEB and RPM matched across all 2,071 regular files under `/usr`. Th
 
 The corrected RPM uses PostgreSQL 17.11 and pgvector 0.8.7 built on Fedora with the repository's pinned source and build recipe. All 370 files outside PostgreSQL and the regenerated install manifest matched the original stage. The source release server's SHA-256 is `c4d5eb3f517fe2d9945b31e4db9f6ea379be837b9cd40ee93d7afd97a2b2dc64`. The rerun started from a fresh Fedora 45 Cloud guest. Its installed `initdb` and `postgres` both loaded ICU 78 from the package and reported version 17.11.
 
-The Fedora fixture runs with SELinux Enforcing and a guest-only policy allowing the SSH session to bind the parity fixture ports. Ubuntu used 24.04.5 LTS. The debug distribution differs from the release distribution only in `moss-server`. It enables debug assertions and the test feed feature.
+The Fedora fixture runs with SELinux Enforcing and a guest-only policy allowing the SSH session to bind the parity fixture ports. Ubuntu used 24.04.5 LTS. The debug distribution differs from the release distribution only in `moss-server`. The running debug executable on each guest matched SHA-256 `4e57a1651e7cb4c0209c99c5ed292c06e2e79a22976ad1f73fa17e454a310e22`. It enables debug assertions and the test feed feature.
 
 ## Checks
 
@@ -45,8 +45,8 @@ A single status means the row kept its F6 result. Arrows show changes.
 | `today-real` | pass | pass |
 | `backup-create` | fail → pass | pass |
 | `backup-verify` | incomplete → pass | pass |
-| `restore-second-vm` | pass | pass → incomplete |
-| `phone-sharing` | pass | pass → incomplete |
+| `restore-second-vm` | pass | pass |
+| `phone-sharing` | pass | pass |
 | `module:backtrack:read` | pass | pass |
 | `module:backtrack:write` | pass | pass |
 | `module:briefings:read` | pass | pass |
@@ -113,7 +113,7 @@ A single status means the row kept its F6 result. Arrows show changes.
 | `job:meetings:meetings.capture-maintenance` | pass | pass |
 | `job:meetings:meetings.recording-import` | pass | pass |
 | `job:meetings:meetings.recording-memory` | pass | pass |
-| `job:meetings:meetings.recording-notice` | pass → incomplete | pass → incomplete |
+| `job:meetings:meetings.recording-notice` | pass | pass |
 | `job:meetings:meetings.stop-summary` | pass | pass |
 | `job:memory:memory.reembed-step` | pass | pass |
 | `job:memory:memory.vault-ingest-nudge` | pass | pass |
@@ -132,11 +132,11 @@ A single status means the row kept its F6 result. Arrows show changes.
 | `job:host:ai-purge-activity-detail` | pass | pass |
 | `job:host:ai-purge-audit-log` | pass | pass |
 | `job:host:chat.archive-day` | pass | pass |
-| `job:host:chat.deliver-reminder` | fail → incomplete | fail → incomplete |
+| `job:host:chat.deliver-reminder` | fail → pass | fail → pass |
 | `job:host:chat.embed-turn` | pass | pass |
 | `job:host:chat.extract-facts` | pass | pass |
 | `job:host:chat.heartbeat-beat` | fail → pass | fail → pass |
-| `job:host:chat.heartbeat-notify` | pass → incomplete | pass → incomplete |
+| `job:host:chat.heartbeat-notify` | pass | pass |
 | `job:host:chat.heartbeat-sweep` | pass | pass |
 | `job:host:chat.notify-reminder` | pass | pass |
 | `job:host:chat.scheduled-read` | pass | pass |
@@ -152,9 +152,48 @@ A single status means the row kept its F6 result. Arrows show changes.
 | `job:host:integrations.classifier-prepare` | pass | pass |
 | `job:host:integrations.classifier-sort` | pass | pass |
 | `job:host:notifications.digest.compose` | pass | pass |
-| `job:host:notifications.push.deliver` | pass → incomplete | pass → incomplete |
-| `job:host:notifications.push.summary` | pass → incomplete | pass → incomplete |
+| `job:host:notifications.push.deliver` | pass | pass |
+| `job:host:notifications.push.summary` | pass | pass |
 | `job:host:proactive-scan-source` | fail → pass | pass |
 | `job:host:system.focus-judgment-purge` | pass | pass |
 | `job:host:system.upgrade-check` | pass | pass |
 | `job:host:system.upgrade-notify` | pass | pass |
+
+## Debug observations
+
+Removing the push subscription made all four push checks fail on each guest. Ten debug fixture rows per OS still require release evidence. Together with commitments extraction and person-memory sync, these account for all twelve incomplete rows. Ubuntu's Google sync continuation saved only part of the 25 planted messages after three runs. Fedora passed the same check. Follow up by comparing the saved message IDs and pagination state after each run.
+
+| OS | Row | Debug observation | Counted outcome |
+| --- | --- | --- | --- |
+| Ubuntu | `job:calendar:calendar-day-plan-apply` | pass | incomplete |
+| Ubuntu | `job:connectors:calendar-monitor` | pass | incomplete |
+| Ubuntu | `job:connectors:email-refresh-google` | pass | incomplete |
+| Ubuntu | `job:connectors:google-sync` | pass | incomplete |
+| Ubuntu | `job:connectors:google-sync-sweep` | pass | incomplete |
+| Ubuntu | `job:connectors:outlook-calendar` | pass | incomplete |
+| Ubuntu | `job:finance:finance.connect-poll` | pass | incomplete |
+| Ubuntu | `job:finance:finance.sync-run` | pass | incomplete |
+| Ubuntu | `job:meetings:meetings.recording-notice` | pass | pass |
+| Ubuntu | `job:host:chat.deliver-reminder` | pass | pass |
+| Ubuntu | `job:host:chat.heartbeat-notify` | pass | pass |
+| Ubuntu | `job:host:connectors.email-refresh-account` | pass | incomplete |
+| Ubuntu | `job:host:connectors.google-sync-continuation` | fail | incomplete |
+| Ubuntu | `job:host:notifications.push.deliver` | pass | pass |
+| Ubuntu | `job:host:notifications.push.summary` | pass | pass |
+| Fedora | `job:calendar:calendar-day-plan-apply` | pass | incomplete |
+| Fedora | `job:connectors:calendar-monitor` | pass | incomplete |
+| Fedora | `job:connectors:email-refresh-google` | pass | incomplete |
+| Fedora | `job:connectors:google-sync` | pass | incomplete |
+| Fedora | `job:connectors:google-sync-sweep` | pass | incomplete |
+| Fedora | `job:connectors:outlook-calendar` | pass | incomplete |
+| Fedora | `job:finance:finance.connect-poll` | pass | incomplete |
+| Fedora | `job:finance:finance.sync-run` | pass | incomplete |
+| Fedora | `job:meetings:meetings.recording-notice` | pass | pass |
+| Fedora | `job:host:chat.deliver-reminder` | pass | pass |
+| Fedora | `job:host:chat.heartbeat-notify` | pass | pass |
+| Fedora | `job:host:connectors.email-refresh-account` | pass | incomplete |
+| Fedora | `job:host:connectors.google-sync-continuation` | pass | incomplete |
+| Fedora | `job:host:notifications.push.deliver` | pass | pass |
+| Fedora | `job:host:notifications.push.summary` | pass | pass |
+
+The two additional debug News probes are described under Results. The positive and control receipts are in the task scratch folder under each distribution’s `runs/` directory. The per-OS `comparison.json` records the source receipt hashes and the verdicts used for each counted row.
