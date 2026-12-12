@@ -19,6 +19,8 @@ struct Provider {
     events: RefCell<BTreeMap<String, Value>>,
     /// Busy intervals the facts reads answer.
     busy: Vec<Value>,
+    /// A cached account cannot certify that the requested window is clear.
+    cached_facts: std::cell::Cell<bool>,
     /// Refuse the next N creates with a filled window.
     refuse_next_create: std::cell::Cell<u32>,
     /// Fail the lookup call at this ordinal (1-based), for the unknown path.
@@ -75,7 +77,11 @@ fn matches(row: &Value, filter: &Value) -> bool {
             .any(|want| row[filter["column"].as_str().unwrap_or("")] == *want),
         Some("null") => {
             let null = row[filter["column"].as_str().unwrap_or("")].is_null();
-            if filter["not"] == true { !null } else { null }
+            if filter["not"] == true {
+                !null
+            } else {
+                null
+            }
         }
         _ => true,
     }
@@ -129,16 +135,18 @@ impl Host for Script {
                 };
             }
             ("approvals", operation, "calendar.day-plan-changes") => {
-                let status = if operation == "find-pending" { "pending" } else { "confirmed" };
+                let status = if operation == "find-pending" {
+                    "pending"
+                } else {
+                    "confirmed"
+                };
                 let operation_id = body["operationId"].as_str().unwrap_or_default();
                 let found = self
                     .approvals
                     .borrow()
                     .iter()
                     .filter(|record| record["status"] == status)
-                    .find(|record| {
-                        record["inputSummary"]["operationId"].as_str() == Some(operation_id)
-                    })
+                    .find(|record| record["inputSummary"]["operationId"].as_str() == Some(operation_id))
                     .cloned();
                 return Ok(json!({"approval": found.unwrap_or(Value::Null)}));
             }
@@ -188,7 +196,8 @@ impl Host for Script {
                 ));
                 return Ok(match name.as_str() {
                     "listCalendarContext" => json!({
-                        "items": self.provider.busy, "accounts": [{"source": "live"}],
+                        "items": self.provider.busy,
+                        "accounts": [{"source": if self.provider.cached_facts.get() { "cache" } else { "live" }}],
                         "gaps": [], "truncated": false, "asOf": "2026-11-10T08:00:00.000Z",
                     }),
                     "lookupCalendarEvent" => {
@@ -206,7 +215,9 @@ impl Host for Script {
                     }
                     "createCalendarEvent" => {
                         if self.provider.refuse_next_create.get() > 0 {
-                            self.provider.refuse_next_create.set(self.provider.refuse_next_create.get() - 1);
+                            self.provider
+                                .refuse_next_create
+                                .set(self.provider.refuse_next_create.get() - 1);
                             return Ok(json!({"created": false, "resolvedStart": params["windowStart"],
                                 "resolvedEnd": params["windowEnd"], "shifted": false,
                                 "conflict": "no-clear-slot", "calendarMirror": "skipped-error"}));
@@ -216,7 +227,11 @@ impl Host for Script {
                             "actor-1",
                             provenance["jarvisPlanId"].as_str().unwrap_or_default(),
                             provenance["jarvisBlockId"].as_str().unwrap_or_default(),
-                            provenance["jarvisPlanRevision"].as_str().unwrap_or_default().parse().unwrap_or(0),
+                            provenance["jarvisPlanRevision"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .parse()
+                                .unwrap_or(0),
                             provenance["jarvisOperationId"].as_str().unwrap_or_default(),
                         );
                         self.provider.events.borrow_mut().insert(
@@ -312,9 +327,7 @@ fn script(blocks: Vec<Value>) -> Script {
         "app.day_plans".into(),
         vec![json!({"id":PLAN,"revision":3,"local_day":"2026-11-10","time_zone":"UTC"})],
     );
-    s.tables
-        .borrow_mut()
-        .insert("app.day_plan_blocks".into(), blocks);
+    s.tables.borrow_mut().insert("app.day_plan_blocks".into(), blocks);
     s
 }
 
@@ -570,10 +583,7 @@ fn confirm_refuses_a_foreign_or_drifted_approval_and_writes_nothing() {
     {
         let approval_id = gated["approvalId"].clone();
         let mut approvals = s.approvals.borrow_mut();
-        let record = approvals
-            .iter_mut()
-            .find(|record| record["id"] == approval_id)
-            .unwrap();
+        let record = approvals.iter_mut().find(|record| record["id"] == approval_id).unwrap();
         record["inputSummary"]["changes"][0]["startsAt"] = json!("2026-11-10T16:00:00Z");
     }
     let (status, tampered) = route(
@@ -603,7 +613,10 @@ fn confirm_refuses_a_foreign_or_drifted_approval_and_writes_nothing() {
         json!({"approvalId": gated["approvalId"]}),
     );
     assert_eq!(status, 409, "{mismatch}");
-    assert_eq!(mismatch["error"], "day plan apply approval does not match the operation");
+    assert_eq!(
+        mismatch["error"],
+        "day plan apply approval does not match the operation"
+    );
     assert_eq!(provider_writes(&s), 0);
     assert_eq!(
         s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
@@ -675,10 +688,7 @@ fn retry_reruns_a_failed_addition_after_the_window_clears() {
         json!({"itemIds": [item]}),
     );
     assert_eq!(status, 409);
-    assert_eq!(
-        again["error"],
-        "day plan apply retry selection is not eligible"
-    );
+    assert_eq!(again["error"], "day plan apply retry selection is not eligible");
     assert_eq!(provider_writes(&s), writes);
 }
 
@@ -725,10 +735,7 @@ fn time_block_mode_off_denies_the_batch_and_records_access_denied() {
     let (status, denied) = apply_call(&s, "k1");
     assert_eq!(status, 200, "{denied}");
     assert_eq!(denied["status"], "denied");
-    assert_eq!(
-        denied["denialReason"],
-        "access-denied: time blocking is off"
-    );
+    assert_eq!(denied["denialReason"], "access-denied: time blocking is off");
     assert_eq!(denied["items"][0]["outcome"], "failed");
     assert_eq!(denied["items"][0]["result"]["reason"], "access-denied");
     // The denial settled durably with zero provider calls.
@@ -767,7 +774,10 @@ fn a_planned_removal_deletes_the_provider_event_and_clears_the_block() {
     assert_eq!(result["removed"], true);
     assert_eq!(result["providerEventId"], "jap-existing");
     assert_eq!(result["calendarMirror"], "evicted");
-    assert!(s.provider.events.borrow().get("jap-existing").is_none(), "the event was deleted");
+    assert!(
+        s.provider.events.borrow().get("jap-existing").is_none(),
+        "the event was deleted"
+    );
     let mirrored = block(&s, A);
     assert_eq!(mirrored["pending_change"], Value::Null);
     // A removal clears the placement: the recorded reference and timing are
@@ -820,7 +830,10 @@ fn the_apply_job_writes_a_reserved_batch_once_under_trusted_auto() {
     let operation = reserve_auto(&s);
     assert_eq!(provider_writes(&s), 0);
     let done = run_job(&s, PLAN, &operation).unwrap();
-    assert_eq!(done, json!({"planId":PLAN,"operationId":operation,"status":"completed"}));
+    assert_eq!(
+        done,
+        json!({"planId":PLAN,"operationId":operation,"status":"completed"})
+    );
     assert_eq!(provider_writes(&s), 1);
     let events = s.provider.events.borrow();
     assert_eq!(events.len(), 1);
@@ -833,6 +846,36 @@ fn the_apply_job_writes_a_reserved_batch_once_under_trusted_auto() {
     // A retried or duplicated job reads the settled result and writes nothing more.
     let again = run_job(&s, PLAN, &operation).unwrap();
     assert_eq!(again["status"], "completed");
+    assert_eq!(provider_writes(&s), 1);
+}
+
+#[test]
+fn the_apply_job_keeps_incomplete_facts_pending_then_writes_on_a_live_retry() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    s.provider.cached_facts.set(true);
+
+    // An Ok job return is not proof of a write: cached facts deny the batch.
+    let denied = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(denied["status"], "denied");
+    assert_eq!(provider_writes(&s), 0);
+    assert!(s.provider.events.borrow().is_empty());
+    assert_eq!(
+        s.tables.borrow()["app.day_plan_operation_items"][0]["outcome"],
+        "pending"
+    );
+
+    // Reuse the same reservation after the provider answers live.
+    s.provider.cached_facts.set(false);
+    let retried = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(retried["status"], "completed");
+    assert_eq!(provider_writes(&s), 1);
+    assert_eq!(
+        s.tables.borrow()["app.day_plan_operation_items"][0]["outcome"],
+        "applied"
+    );
+    run_job(&s, PLAN, &operation).unwrap();
     assert_eq!(provider_writes(&s), 1);
 }
 
