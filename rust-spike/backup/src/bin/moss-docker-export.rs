@@ -51,6 +51,104 @@ fn run() -> Result<Value, String> {
         }
         return Ok(report);
     }
+    // `retire-instance --instance F --install I` stops Rust for good (writes the retired mark).
+    // `release-fence RECEIPT --instance F` restarts the old app once Rust is retired.
+    if args.first().map(String::as_str) == Some("retire-instance") && args.len() == 5 {
+        let (mut instance, mut install) = (None, None);
+        for pair in args[1..].chunks(2) {
+            match pair[0].as_str() {
+                "--instance" => instance = Some(pair[1].as_str()),
+                "--install" => install = Some(pair[1].as_str()),
+                _ => {
+                    return Err(
+                        "usage: moss-docker-export retire-instance --instance F --install I".into(),
+                    )
+                }
+            }
+        }
+        return moss_backup::rollback::retire(
+            Path::new(instance.ok_or("--instance is required")?),
+            Path::new(install.ok_or("--install is required")?),
+        );
+    }
+    // `freeze-instance` and `verify-branch` take the same options as `retire-instance`.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("freeze-instance" | "verify-branch")
+    ) && args.len() == 5
+    {
+        let (mut instance, mut install) = (None, None);
+        for pair in args[1..].chunks(2) {
+            match pair[0].as_str() {
+                "--instance" => instance = Some(pair[1].as_str()),
+                "--install" => install = Some(pair[1].as_str()),
+                _ => {
+                    return Err(format!(
+                        "usage: moss-docker-export {} --instance F --install I",
+                        args[0]
+                    ))
+                }
+            }
+        }
+        let instance = Path::new(instance.ok_or("--instance is required")?);
+        let install = Path::new(install.ok_or("--install is required")?);
+        return if args[0] == "freeze-instance" {
+            moss_backup::branch::freeze(instance, install)
+        } else {
+            moss_backup::branch::verify_branch(instance, install)
+        };
+    }
+    // `reconcile-prepare RECEIPT --instance F --install I` builds the recovery copy.
+    // `reconcile-accept RECEIPT --instance F --install I --digest D` marks it and starts the app.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("reconcile-prepare" | "reconcile-accept")
+    ) {
+        let usage = format!(
+            "usage: moss-docker-export {} RECEIPT --instance F --install I{}",
+            args[0],
+            if args[0] == "reconcile-accept" {
+                " --digest D"
+            } else {
+                ""
+            }
+        );
+        let (mut instance, mut install, mut digest) = (None, None, None);
+        for pair in args.get(2..).unwrap_or(&[]).chunks(2) {
+            let value = pair.get(1).map(String::as_str);
+            match pair[0].as_str() {
+                "--instance" => instance = value,
+                "--install" => install = value,
+                "--digest" => digest = value,
+                _ => return Err(usage),
+            }
+        }
+        let receipt = Path::new(args.get(1).ok_or(usage.clone())?);
+        let instance = Path::new(instance.ok_or(usage.clone())?);
+        let install = Path::new(install.ok_or(usage.clone())?);
+        return if args[0] == "reconcile-prepare" {
+            moss_backup::reconcile::prepare(receipt, instance, install)
+        } else {
+            moss_backup::reconcile::accept(receipt, instance, install, digest.ok_or(usage)?)
+        };
+    }
+    // `start-old-app RECEIPT --nothing-imported` starts the old app again after an export that
+    // was refused or abandoned before any import.
+    if args.first().map(String::as_str) == Some("start-old-app") {
+        if args.len() != 3 || args[2] != "--nothing-imported" {
+            return Err(
+                "usage: moss-docker-export start-old-app receipt.fence.json --nothing-imported"
+                    .into(),
+            );
+        }
+        return moss_backup::rollback::start_again(Path::new(&args[1]), true);
+    }
+    if args.first().map(String::as_str) == Some("release-fence") {
+        if args.len() != 4 || args[2] != "--instance" {
+            return Err("usage: moss-docker-export release-fence receipt.json --instance F".into());
+        }
+        return moss_backup::rollback::release(Path::new(&args[1]), Path::new(&args[3]));
+    }
     if args.first().map(String::as_str) == Some("inventory") {
         return inventory(&args[1..]);
     }
