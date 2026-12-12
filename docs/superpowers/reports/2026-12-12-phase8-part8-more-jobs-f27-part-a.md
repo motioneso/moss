@@ -28,9 +28,10 @@ Every pass below requires a completed installed-worker run plus its persisted
 result. The same judge then re-reads the same predicate after a real mutation on
 the disposable copy and fails. Every outbound pass has receipts from the local
 peer within its observation window; setup/discovery traffic is excluded.
-The two sweeps prove dispatch plus the descendant sync’s saved result, not a
-network request made directly by the sweep itself. Automatic sync schedules
-were quieted and markers were unique to each check.
+Both sweeps are observed through the descendant sync’s saved result; the email
+refresh sweep also judges its exact dispatch. Their receipts come from descendant
+work, not a request made directly by a sweep. Automatic sync schedules were
+quieted and markers were unique to each check.
 
 The initial app startup collided with a peer after reboot cleared guest port
 reservations. Stopping the peers and reserving the app port first recovered
@@ -47,7 +48,7 @@ proxies kept method, path, status and body digest, not authorization headers.
 | `connectors:email-refresh-google` | Imported the peer’s unique message subject. | Delete that message; count changes from 1 to 0. | 2 | `78cc3780-464b-45cb-b9db-cef3feed06ca` |
 | `connectors:email-refresh-sweep` | Dispatched the exact refresh/account job and imported the peer’s unique message. | Delete that dispatch; the same combined predicate changes from 1 to 0. | 4 | `12240c09-50b8-494e-8bbe-9a14567caef4` |
 | `connectors:google-sync` | Imported the peer’s unique calendar event. | Delete that event; count changes from 1 to 0. | 4 | `164c0786-4255-4e07-9e28-21856c73605a` |
-| `connectors:google-sync-sweep` | Recovered the failed account through a dispatched sync and imported its unique event. | Delete that event; count changes from 1 to 0. | 5 | `f03eca78-cb18-498b-b9a7-62061d6828ed` |
+| `connectors:google-sync-sweep` | Imported the peer’s unique event after the sweep ran for the failed account. | Delete that event; count changes from 1 to 0. | 5 | `f03eca78-cb18-498b-b9a7-62061d6828ed` |
 | `connectors:outlook-calendar` | Imported the peer’s unique Outlook event. | Delete that event; count changes from 1 to 0. | 37 | `ed3bfa0c-e8c6-4776-aaf7-d1e16ccce6dc` |
 | `host:chat.heartbeat-beat` | Saved the model-assisted check-in naming the planted due task. | Replace that body; marker count changes from 1 to 0. | 1 | `8cbd1e93-40a2-48e3-8617-5da2c07483cb` |
 
