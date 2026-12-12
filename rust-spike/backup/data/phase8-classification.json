@@ -73,7 +73,7 @@
       "fixture": "none-needed"
     },
     "calendar.day-plan-apply": {
-      "rust": [],
+      "rust": ["calendar:calendar-day-plan-apply"],
       "outside": "Google calendar API",
       "fixture": "standin"
     },
@@ -235,7 +235,7 @@
       "fixture": "standin"
     },
     "goals-memory-sync": {
-      "rust": [],
+      "rust": ["goals:goals-memory-sync"],
       "outside": "none",
       "fixture": "none-needed"
     },
@@ -332,8 +332,8 @@
     },
     "notifications.digest.compose": {
       "rust": [],
-      "outside": "model provider",
-      "fixture": "planned-model-fixture"
+      "outside": "IMAP mail server",
+      "fixture": "standin"
     },
     "notifications.push.deliver": {
       "rust": [],
@@ -439,6 +439,10 @@
     "calendar:calendar-cache-evict-event": {
       "outside": "none",
       "fixture": "none-needed"
+    },
+    "calendar:calendar-day-plan-apply": {
+      "outside": "Google calendar API",
+      "fixture": "standin"
     },
     "commitments:commitments-email-judgement": {
       "outside": "model provider",
@@ -557,6 +561,10 @@
       "fixture": "none-needed"
     },
     "people:person-index": {
+      "outside": "none",
+      "fixture": "none-needed"
+    },
+    "goals:goals-memory-sync": {
       "outside": "none",
       "fixture": "none-needed"
     },
