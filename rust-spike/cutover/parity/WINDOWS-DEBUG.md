@@ -53,7 +53,16 @@ Verify the downloaded installer against `paired-build.json` before installing it
 Create a fresh synthetic instance with the supplied fixture and the existing
 `guest_windows.py` setup path. Put the parity Python files and
 `seal-ai-credential.exe` under the owner's `p` folder, as the shared model checker
-expects. Keep the generated account, AI key and peer credentials out of results.
+expects. When invoking the separate MSVC fixture helpers, include the selected
+programs directory in that process's `PATH` so they find the package's Visual C++
+runtime DLLs. Copy the selected package's `vcruntime*.dll` files beside the
+sealing helper as well, checking their hashes: its existing caller passes an
+explicit environment containing only the fixture key, so it does not inherit
+`PATH`. Keep these tooling copies outside the Defender exclusion.
+When a file-backed PowerShell wrapper starts a setup script that
+leaves the service running, wait on the returned process with `WaitForExit()`;
+`Start-Process -Wait` also waits for the service descendants. Keep the generated
+account, AI key and peer credentials out of results.
 
 Copy F27A's Google/Outlook peers and F31's corrected-date mail/Plaid peers into the
 task scratch folder. Start them on the host, with the existing stand-in control
@@ -78,9 +87,15 @@ certificate must be copied as a certificate, never as a private key.
 
 ## Run one row
 
-From the copied parity folder in the guest:
+From the copied parity folder in the guest, start the synthetic instance before
+each invocation. Configuration authenticates before its fixture restart, and the
+previous invocation stops the service:
 
 ```powershell
+$programs = "$env:LOCALAPPDATA\Programs\Moss"
+$selected = (Get-Content "$programs\current" -Raw).Trim()
+$env:PATH = "$programs\versions\$selected;$programs;$env:PATH"
+& "$env:LOCALAPPDATA\Programs\Moss\moss-launcher.exe" service-start "$env:LOCALAPPDATA\Moss\servers\default"
 python guest_windows_debug.py --config C:\mossagent\peers.json --only job:connectors:google-sync --out C:\mossagent\google-result.json
 ```
 
@@ -92,8 +107,9 @@ explicit service start, not a later Task Scheduler logon.
 
 Push planting reuses `guest_push.py`'s Node crypto helper and public RFC vectors.
 It requires an already available Node executable on the guest; this adapter never
-installs one. Node availability and active worker key/key-ID compatibility were
-not verified on Windows in F39. The helper's sealed envelope key ID is set to the
+installs one. F39 verified native Node v22.22.2 and the signed-feed TLS/Ed25519
+controls on Windows; actual worker key compatibility still requires a successful
+sealed-credential delivery. The helper's sealed envelope key ID is set to the
 persisted `modules.json` `ai_key_id` (or the worker's default `v1`); the worker
 must still successfully decrypt and deliver it.
 

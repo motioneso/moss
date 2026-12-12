@@ -2,8 +2,8 @@
 
 The same-commit release/debug MSVC package pair is built and its downloaded
 hashes verified. The eight adapters and 14 real peer protocol checks pass on
-Windows. The 15 worker rows and two update rows are still awaiting the CI payload
-archive; no Windows row is promoted yet.
+Windows. The verified fixture archive is staged on the guest; the synthetic
+instance is starting. No worker row is promoted yet.
 
 ## Native pair and unchanged release output
 
@@ -40,8 +40,10 @@ archive job; this is not a claim that the entire intervening diff is packaging-f
 F37 had finished with its VM. This task copied the clean pre-Moss snapshot and
 used file-based PowerShell staging, a real admin credential prompt, and only the
 agent-folder Defender exclusion. The clock was resynced after each restore/boot.
-The retained boot check had zero other VMs and more than 35 GiB available; the
-12 GiB guard remained active. Original setup files and snapshots were not edited.
+Boot checks recorded zero other VMs and more than 35 GiB available. The 12 GiB
+guard shut down an idle guest when host memory fell below its threshold; the
+next boot repeated the clearance checks. Original setup files and snapshots
+were not edited.
 
 The first setup attempt triggered Defender on curl, Python and the installer.
 A fresh copy with PowerShell-only downloads and separate file invocation started
@@ -61,7 +63,11 @@ are excluded. It cannot qualify installation, registration, shortcuts or uninsta
 on the test VM, and the Defender installer finding remains open.
 
 [Archive run 49026889693](https://github.com/motioneso/moss/actions/runs/49026889693)
-uses archive code **16beaf152b7831301998ef533dff5a8b2fb1664e** and native pair 49002739684. Its extraction job is queued; no archive hash is invented here.
+uses archive code **16beaf152b7831301998ef533dff5a8b2fb1664e** and native pair 49002739684. Its extraction job passed. The ZIP SHA-256 is
+`f9f1903b311a3a676749b58e00e5b98b591f0fceb5082cac8da905fdf8c44970`.
+Host verification and a separate native Windows read both validate all 2,340
+payload files plus the stable launcher/runtime DLLs. The guest server hash
+matches the debug pair. No installed payload digest was changed.
 
 ## Adapters and real peer checks
 
@@ -96,8 +102,9 @@ No Windows worker row has run yet. The inherited F37 baseline remains **99 pass 
 0 fail / 19 incomplete of 118**, or **101 / 0 / 19 of 120** with inherited diagnostics.
 These are cumulative results across builds, not a fresh one-build suite.
 
-All 15 assigned rows remain unproven for the same plain reason: the debug payload
-has not yet reached a running test-VM instance. They are Google sync, sync sweep,
+All 15 assigned rows remain unproven because a usable owner account is not yet
+available for worker execution. The payload itself has been staged and verified
+on Windows. They are Google sync, sync sweep,
 Google email refresh, calendar monitor, Outlook calendar, Google continuation,
 account email refresh, bank connect/poll, bank sync, push delivery, push summary,
 heartbeat notification, reminder delivery, meeting recording notice and day-plan
@@ -118,9 +125,13 @@ parity: **308 passed**; fixture tests: **11 passed**; workflow checks: **48 pass
 Host peer smoke checks: **24 passed**, recording proxy checks: **10 passed**, signed
 TLS feed checks: **4 passed**. Scoped formatting and whitespace checks pass.
 The real Windows checks above are additional transport proof, not worker passes.
+Native Windows Node v22.22.2 also passes the four signed-feed transport controls:
+trusted TLS, exact-byte Ed25519 verification, changed-byte rejection and wrong-CA
+rejection. The archive workflow's Windows job independently passes all 48 package
+contracts and the package guard-removal controls.
 No local Cargo build, production access or live development database was used.
 
 Scratch scripts, logs, copied peers and receipts remain in the task's assigned
 scratch folder, outside commits. VM/process/port cleanup will follow the native
-worker run. Windows rows, Node/key compatibility, physical hardware, installer
+worker run. Windows rows, worker key compatibility, physical hardware, installer
 qualification and a fresh complete Windows suite remain unproven.
