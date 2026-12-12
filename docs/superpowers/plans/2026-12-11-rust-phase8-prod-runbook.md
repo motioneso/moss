@@ -1,15 +1,19 @@
 # Rust phase 8 part 9: prod move runbook and readiness check
 
 Task JS-567. Draft for coordinator review, then Ben. This document changes no product code and
-runs nothing against prod. It is built from what rehearsal runs 3 and 4 actually did
+runs nothing against prod. Updated for JS-574 on 2026-12-12 from the merged follow-up reports.
+It is built from what rehearsal runs 3, 4 and 5 actually did
 ([run 3](../reports/2026-12-10-phase8-part8-rehearsal-run3.md),
-[run 4](../reports/2026-12-10-phase8-part8-rehearsal-run4.md)), the exporter and importer guides
+[run 4](../reports/2026-12-10-phase8-part8-rehearsal-run4.md),
+[run 5](../reports/2026-12-11-phase8-part8-rehearsal-run5.md)), the exporter and importer guides
 (`rust-spike/backup/DOCKER-EXPORT.md`, `DOCKER-IMPORT.md`) and the rehearsal runner
 (`rust-spike/cutover/rehearsal/`). Plan context: [Phase 8 plan](2026-12-03-rust-phase8-plan.md),
 parts 9 and 10, its decision log and its kill gate.
 
 **Verdict: the runbook is ready to review. Readiness is NOT met** (see the checklist). Part 10,
-the prod move, is NO-GO until every "not met" row is closed or ruled by Ben.
+the prod move, is NO-GO until every Partly or Not met row is closed or ruled by Ben.
+The timed rehearsal and second-computer gates pass; Linux parity is met with accepted
+incomplete rows. Windows, Mac and the remaining readiness gaps below still need closure.
 
 ## How to use this document
 
@@ -20,7 +24,7 @@ the prod move, is NO-GO until every "not met" row is closed or ruled by Ben.
   it. "Agent" means the part 10 builder running the command. "Ben" means Ben at the screen.
 - Output of every step is counts, digests and pass or fail only. No file name, account name or
   message from prod is copied into a report.
-- Timing slots read `T-<step>`. Rehearsal run 5 (JS-564) fills the "run 5" column. The first
+- Timing slots read `T-<step>`. Rehearsal run 5 (JS-564) supplies the "run 5" column. The first
   prod move fills the "prod" column.
 - Rollback cases are numbered R1 to R4 and are referred to from each step.
 
@@ -61,29 +65,34 @@ this repo. Read those files only to fill the private file.
 | E5: prod moves only once the update feed key exists                       | **Not met.** Hard stop at the readiness check.                                                                                      |
 | E6: no move notice in the old app                                         | Nothing to do in the old app before the move.                                                                                       |
 | Ship unsigned for now (2026-12-08)                                        | Gatekeeper and Windows warnings are expected. Not a failure.                                                                        |
+| Same-commit debug connector rows count (2026-12-12)                       | F16 recounts F13 under this ruling; failed debug rows still fail.                                                                   |
+| Person-memory and commitments-extraction accepted incomplete              | These two rows stay incomplete, not proven passes; no further proof is required by this ruling.                                     |
+| Push and recording-notice rows may count from a debug build               | Debug evidence qualifies these rows; it does not qualify unrelated rows.                                                            |
 | Parity differences are not minors                                         | Each open parity row blocks, or Ben rules it row by row.                                                                            |
 
 ## Readiness checklist
 
-Evidence for "met" is a merged report or a recorded result. "Not met" means no evidence exists,
-or the evidence shows a gap. Status as of 2026-12-11, base `59d77dcd1`.
+Evidence for Met is a merged report or a recorded result, including an explicit Ben ruling.
+Partly means some evidence exists but named gaps remain; Not met means the requirement is
+still open. Status as of 2026-12-12, based on the linked reports and rulings; their build
+revisions differ, so this does not claim a single newly qualified prod package.
 
-| #   | Item                                    | Status      | Evidence or gap                                                                                                                                                                                                                                                                                                                                                                                            |
-| --- | --------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Kill gate 1: rehearsal, both rollbacks  | **Partly**  | Run 4 passed every stage and both rollback cases, after two fixes the run found. Run 3 failed (Finance and Meals reads 500, chat missed the fixture) though both of its rollbacks passed. The timed run on a quiet box has not finished: run 5 (JS-564) is running. Run 4 timings are not clean.                                                                                                           |
-| 2   | Kill gate 2: parity, every OS           | **Not met** | Linux rerun F6: Ubuntu 107 pass, 8 fail, 3 incomplete; Fedora 110 pass, 6 fail, 2 incomplete of 118 rows. Windows F7 partial (13 of 15 model rows; restore, sharing, voice not proven), F11 partial. Mac 6c: 41 pass, 0 fail, 83 incomplete of 124 rows.                                                                                                                                                   |
-| 3   | Kill gate 3: second computer connects   | **Met**     | The second guest matched the certificate, signed in and opened Today on the moved fresh copy on December 12. [Second-computer rehearsal](../reports/2026-12-11-phase8-part8-second-computer.md).                                                                                                                                                                                                           |
-| 4   | Parity 6a (Linux)                       | **Not met** | See row 2. Eight Ubuntu and six Fedora rows still fail ([F6 report](../reports/2026-12-10-phase8-f6-linux-rerun.md)). Each needs a fix or a ruling.                                                                                                                                                                                                                                                        |
-| 5   | Parity 6b (Windows)                     | **Not met** | Partial. Needs the restore, sharing and voice rows proven with failing controls (F11 is partial, F12 follows).                                                                                                                                                                                                                                                                                             |
-| 6   | Parity 6c (Mac)                         | **Not met** | 83 of 124 rows incomplete. If Ben's MacBook must connect to prod, Ben accepts the own-account run as the Mac evidence, or the click-only run passes. Otherwise the Mac connects through another computer.                                                                                                                                                                                                  |
-| 7   | Rehearsal part 8                        | **Partly**  | Run 4 passed the stages it lists. Not shown by run 4: one job per kind against a test peer, the second computer through the app, client crossing (old installed app, draft, interrupted upload, companion, push). Also open: the repair of an instance adopted earlier and later updated; an external agent sign-in; Finance and Meals writes; drafts from plain-http origins. Run 5 clean timing pending. |
-| 8   | Decisions E1 to E9                      | **Met**     | Ruled by Ben: E1 (a), E2 (a), E3 (a), E4 (a), E5 (a), E6 (a), E7 (c), E8-1 to E8-9, E9. Ben ruled E8-7 and E8-8 on 2026-12-11: drop the ten Finance write queues and the Job Search queues. E5 is ruled but its key is not met (row 9).                                                                                                                                                                    |
-| 9   | Decision E5: app update feed key        | **Not met** | The key does not exist. Ben generates and stores it (Phase 7 D4). The only other route is a new Ben ruling choosing E5 option (b), update prod by hand. This runbook does not assume that.                                                                                                                                                                                                                 |
-| 10  | Phase 7 exit                            | **Partly**  | [Exit report](../reports/2026-12-11-rust-phase7-exit.md): GO to start the runbook, NO-GO to move. Gaps: Linux fresh-owner Today shows sample data; no backup seen from the final native package on Linux; macOS gate unrun; AppImage unqualified.                                                                                                                                                          |
-| 11  | Verified independent backup off the box | **Not met** | No evidence recorded. The step is described in "Step 0.4". This task did not run a backup of prod. The restore of that backup into a scratch stack and a counts-only comparison to the part 7 reference must be recorded.                                                                                                                                                                                  |
-| 12  | Prod facts match the rehearsal shape    | **Not met** | Reconcile-after-writes supports one database, one app and one worker container, all on Docker volumes. Prod's real shape is in the private part 7 inventory and must be checked against it before the window. Unclassified inventory items must be zero.                                                                                                                                                   |
-| 13  | Signing raised again with Ben           | **Not met** | Ruled "ship unsigned for now". The exit report says to raise it again before the prod move.                                                                                                                                                                                                                                                                                                                |
-| 14  | Window approved                         | **Not met** | Ben picks `<WINDOW>`. Rough downtime from run 4 numbers is about 29 minutes (see Timings); plan for at least 90 minutes with a margin and a rollback allowance.                                                                                                                                                                                                                                            |
+| #   | Item                                    | Status      | Evidence or gap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --- | --------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Kill gate 1: rehearsal, both rollbacks  | **Met**     | [Run 5](../reports/2026-12-11-phase8-part8-rehearsal-run5.md), build `e253232ab`: 17/17 checks pass on a fresh copy in one uninterrupted run, including before-writes rollback and after-writes freeze, pin and verify. Clean downtime measurements; the last two after-writes verify samples fell below 12 GiB, outside downtime, explicitly accepted without rerun. Reconcile-after-writes remains unproven (row 7).                                                                                                                                                                                                                                                                                              |
+| 2   | Kill gate 2: parity, every OS           | **Partly**  | Linux is met with accepted incomplete rows (row 4). Windows has the F12/F15 closures but other F7 gaps remain (row 5). Mac remains 41 pass, 0 fail, 83 incomplete of 124 (row 6). Agent must prove the remaining Windows rows or obtain row-by-row rulings; Ben must close the Mac evidence decision.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 3   | Kill gate 3: second computer connects   | **Met**     | [Second-computer rehearsal](../reports/2026-12-11-phase8-part8-second-computer.md), December 12: installed Linux desktop app matched the certificate, signed in and opened Today on both synthetic data and a fresh moved copy. Notes search and tool-backed chat also passed; reference unchanged and guests removed.                                                                                                                                                                                                                                                                                                                                                                                              |
+| 4   | Parity 6a (Linux)                       | **Met**     | [F13](../reports/2026-12-11-phase8-f13-linux-parity.md) plus [F16](../reports/2026-12-12-phase8-f16-linux-follow-up.md): Ubuntu and Fedora each 116 pass, 0 fail, 2 incomplete of 118. F16 proves Ubuntu continuation and all four release News rows. Ben's 2026-12-12 ruling accepts same-product-commit debug connector evidence; debug push and recording-notice evidence also counts. Person-memory and commitments-extraction remain incomplete by accepted rulings, not proven passes.                                                                                                                                                                                                                        |
+| 5   | Parity 6b (Windows)                     | **Partly**  | [F12](../reports/2026-12-11-phase8-f12-windows-restore-sharing-voice.md) proves restore, sharing and voice with specific failing controls. [F15](../reports/2026-12-11-phase8-f15-windows-backup-fresh-install.md) proves first-attempt backup creation and verification on a fresh fixed installer; the older-installer control fails. Agent must still prove or seek Ben's rulings on the other [F7](../reports/2026-12-10-phase8-f7-windows-msvc.md) gaps: fixture-dependent and push rows, three module writes with no safe write, and rows with no job row yet. Accepted incomplete rows are not passes. F15 does not prove other lock paths or a live hold of `modules/modules/host.lock` on the fixed build. |
+| 6   | Parity 6c (Mac)                         | **Not met** | 83 of 124 rows incomplete. Ben must accept the incomplete own-account run as the Mac evidence or complete the click-only run if his MacBook must connect to prod; otherwise Ben must choose to connect the Mac through another computer. No listed follow-up closes this.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 7   | Rehearsal part 8                        | **Partly**  | [Run 5](../reports/2026-12-11-phase8-part8-rehearsal-run5.md) closes clean timing and the stage checks; [second-computer rehearsal](../reports/2026-12-11-phase8-part8-second-computer.md) closes app connection, Notes search and tool-backed chat on a fresh moved copy. Agent must still prove or seek Ben's ruling on one job per kind against a test peer; client crossing (old installed app, draft, interrupted upload, companion, push); repair of an earlier-adopted then updated instance; external agent sign-in; Finance and Meals writes; and plain-http drafts. Reconcile-after-writes is still unrehearsed on real data.                                                                             |
+| 8   | Decisions E1 to E9                      | **Met**     | Ruled by Ben: E1 (a), E2 (a), E3 (a), E4 (a), E5 (a), E6 (a), E7 (c), E8-1 to E8-9, E9. Ben ruled E8-7 and E8-8 on 2026-12-11: drop the ten Finance write queues and the Job Search queues. E5 is ruled but its key is not met (row 9).                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 9   | Decision E5: app update feed key        | **Not met** | The key does not exist. Ben must generate and store it (Phase 7 D4). The only other route is a new Ben ruling choosing E5 option (b), update prod by hand. This runbook does not assume that.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 10  | Phase 7 exit                            | **Partly**  | [Exit report](../reports/2026-12-11-rust-phase7-exit.md): GO to start the runbook, NO-GO to move. Later Linux parity proves Today, backup creation and verification on the tested packages ([F13](../reports/2026-12-11-phase8-f13-linux-parity.md), [F16](../reports/2026-12-12-phase8-f16-linux-follow-up.md)); these are Phase 8 evidence, not a rerun of the Phase 7 native-package gate. Agent must confirm the package selected for prod has that evidence; AppImage remains unqualified. Ben must close Mac evidence, supply the feed key and revisit signing (rows 6, 9, 13).                                                                                                                               |
+| 11  | Verified independent backup off the box | **Not met** | No evidence recorded. Ben must name the off-box destination and confirm the recovery words; the part 10 agent must copy the independent backup there, restore that off-box copy into scratch, and record a counts-only comparison to the part 7 reference (Step 0.4). This task did not back up prod.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 12  | Prod facts match the rehearsal shape    | **Not met** | Ben must provide or confirm the private part 7 inventory; the part 10 agent must check it before the window. Reconcile-after-writes supports one database, one app and one worker container, all on Docker volumes. Unclassified inventory items must be zero; Ben must rule on any unsupported shape.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 13  | Signing raised again with Ben           | **Not met** | Ben ruled "ship unsigned for now"; unsigned packages count and signing is deferred, not failing. The exit report still requires raising signing again before the prod move. Ben must reaffirm unsigned shipping for this move or provide signing credentials and require signed-package proof.                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 14  | Window approved                         | **Not met** | Ben must approve `<WINDOW>`. Run 5 measures about 20 minutes of essential downtime and a 27-minute rehearsal span; plan 25–30 minutes for the move, with at least a 90-minute window for margin and rollback (see Timings). No window approval is recorded.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Gate rule: if any check fails, prod does not move. The report says what failed, what fixes it
 and what it costs, and Ben decides.
@@ -122,7 +131,7 @@ is running, the old app is still serving users until Step 1.1; never start it fo
 ### Step 0.2 Fresh build and tools
 
 - Who: Agent.
-- Do: install the Rust package built from the commit run 5 passed on (run 4's passing build was `4b5b013ef`), on
+- Do: install the Rust package built from the commit run 5 passed on (run 5 tested `e253232ab`), on
   `<PROD_HOST>`. Confirm the commit matches run 5's build record. Place `moss-docker-export` and
   the staged first-party packages beside it.
 - Check: the build commit equals the rehearsal commit; the package count equals the rehearsal's
@@ -422,9 +431,8 @@ moss-docker-export check-fence <RECEIPT>
 - Who: Ben at the Backup screen; Agent verifies.
 - Do: make a backup from the app, copy it to `<BACKUP_REMOTE>`, and run the restore check on a
   second machine or a scratch instance with Ben's recovery words.
-- Check: the restore shows the planted item or the counts match. No backup from the final native
-  package has been seen on Linux yet (exit report gap), so a failure here is a finding, not a
-  surprise.
+- Check: the restore shows the planted item or the counts match. F13 later proved backup creation and verification on its Linux packages.
+  This step still must prove the moved prod instance on the selected final package.
 - Timing: `T-backup`.
 - Undo: delete the scratch restore. Keep the backup.
 
@@ -507,7 +515,7 @@ moss-docker-export verify-branch --instance <RUST_INSTANCE> --install <INSTALL_F
   `release-fence` then refuses with `release_rust_wrote`. Printed output holds counts only; record
   IDs stay in the branch record and the import report.
 - Ben's ruling E1 makes the move one way. The reconcile commands below are built (part 4b) but not
-  shown in run 4, whose after-writes case covers freeze, pin and verify only. Treat them as
+  shown in runs 4 or 5, whose after-writes cases cover freeze, pin and verify only. Treat them as
   unrehearsed on real data. The frozen branch restores on its own and is the
   recovery path for Rust writes. The old app resumes only on a reconciled recovery copy, never on
   the original, and only if Ben decides he wants it:
@@ -544,33 +552,37 @@ volumes. Held jobs have no screen yet; their IDs are in the private reconcile fi
 ## Timings
 
 Seconds, host wall time. "Run 4" is run 4's clean first pass unless marked. Downtime marks steps
-that hold the window open. Run 5 (JS-564) fills its column. Prod fills the last one.
+that hold the window open. Run 5 values come from its merged report; prod fills the last one.
 
-| Step                                |         Run 4 (first pass) | Run 5 | Prod | Downtime |
-| ----------------------------------- | -------------------------: | ----- | ---- | -------- |
-| T-export (1.1)                      |                      277.6 |       |      | yes      |
-| T-source-digest (1.3)               |                      276.8 |       |      | no       |
-| T-screen-check (2.2)                |                       49.3 |       |      | included |
-| T-screen-move (2.3)                 |                      929.8 |       |      | included |
-| T-activate (4.1)                    |                       17.9 |       |      | included |
-| Import total                        |                     1002.1 |       |      | yes      |
-| Moved server start                  |                        1.6 |       |      | yes      |
-| T-modules-ready (4.2)               | 72.0 (fixed build, pass 2) |       |      | yes      |
-| T-moved-digest (4.3)                |                      176.8 |       |      | no       |
-| T-verify: one read per module       |               8.1 (pass 2) |       |      | no       |
-| T-verify: reboot                    |               8.5 (pass 2) |       |      | no       |
-| T-verify: chat with a tool          |               2.1 (pass 2) |       |      | no       |
-| T-r2: retire                        |                      100.9 |       |      | yes      |
-| T-r2: old data against fence digest |                      241.9 |       |      | no       |
-| T-r2: release                       |                      133.1 |       |      | yes      |
-| T-r3: freeze and pin                |            1281.1 (pass 2) |       |      | yes      |
-| T-r3: verify pin                    |             620.2 (pass 2) |       |      | no       |
-| T-backup (7.1)                      |                            |       |      | no       |
+| Step                                |         Run 4 (first pass) | Run 5  | Prod | Downtime |
+| ----------------------------------- | -------------------------: | ------ | ---- | -------- |
+| T-export (1.1)                      |                      277.6 | 304.7  |      | yes      |
+| T-source-digest (1.3)               |                      276.8 | 218.8  |      | no       |
+| T-screen-check (2.2)                |                       49.3 | 44.6   |      | included |
+| T-screen-move (2.3)                 |                      929.8 | 791.7  |      | included |
+| T-activate (4.1)                    |                       17.9 | 15.9   |      | included |
+| Import total                        |                     1002.1 | 856.4  |      | yes      |
+| Moved server start                  |                        1.6 | 1.5    |      | yes      |
+| T-modules-ready (4.2)               | 72.0 (fixed build, pass 2) | 45.7   |      | yes      |
+| T-moved-digest (4.3)                |                      176.8 | 133.8  |      | no       |
+| T-verify: one read per module       |               8.1 (pass 2) | 6.5    |      | no       |
+| T-verify: reboot                    |               8.5 (pass 2) | 8.3    |      | no       |
+| T-verify: chat with a tool          |               2.1 (pass 2) | 1.8    |      | no       |
+| T-r2: retire                        |                      100.9 | 93.0   |      | yes      |
+| T-r2: old data against fence digest |                      241.9 | 200.0  |      | no       |
+| T-r2: release                       |                      133.1 | 110.9  |      | yes      |
+| T-r3: freeze and pin                |            1281.1 (pass 2) | 1103.8 |      | yes      |
+| T-r3: verify pin                    |             620.2 (pass 2) | 569.7  |      | no       |
+| T-backup (7.1)                      |                            |        |      | no       |
 
-Rough downtime order from run 4's fixed build: export 277.6 (first pass) + import 1,392.6 + start
-2.8 + modules ready 72.0, about 1,745 seconds (29 minutes). The first pass import (1,002.1) ran on
-the unfixed build, which never reached modules ready, and the second pass ran with two other VMs,
-so the true figure is probably between 22 and 29 minutes. Run 4 itself says not to treat it as a promise. Replace this estimate with run 5.
+[Run 5](../reports/2026-12-11-phase8-part8-rehearsal-run5.md) measured essential downtime:
+export 304.7 + import 856.4 + start 1.5 + modules ready 45.7 = about 1,208 seconds
+(20 minutes). The export-to-ready span was 1,617 seconds (27 minutes), including
+rehearsal-only checks and VM boots. Plan 25–30 minutes for the move, within a window of at
+least 90 minutes including margin and rollback. Before-writes rollback adds about 204 seconds
+of downtime; after-writes freeze and pin takes about 18 minutes. This does not prove the
+optional reconcile-after-writes path. The final two verify samples fell below 12 GiB available;
+they were outside downtime and the report accepts them without a rerun.
 Prod's data is the rehearsal's data, so sizes should match; if the live data has grown, scale the
 export and import rows by size.
 
@@ -586,8 +598,8 @@ export and import rows by size.
 - Held jobs after a reconcile have no screen.
 - Run 3's first-start failure (module reads 500 on Finance and Meals, Postgres 42501) was fixed in
   run 4's build. Its root cause for older adopted instances is open (see above).
-- The second computer connecting through the app, one job per kind, and client crossing are not
-  shown by run 4.
+- The second-computer app connection is proven on a fresh moved copy (row 3). One job per kind
+  and client crossing remain unproven by the listed rehearsal reports.
 - Windows and Mac packages are unsigned; Gatekeeper first-open and a notarized launch never ran.
 - Every Linux and Windows proof ran in a VM on the build box, not on physical hardware.
 
