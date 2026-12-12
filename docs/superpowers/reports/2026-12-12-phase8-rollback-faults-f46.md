@@ -76,8 +76,9 @@ process is killed. Freeze and prepare must identify the former for completion an
 the latter for holding. These are actual executed jobs, not planted terminal
 queue states. Real provider delivery and every outbound handler are not claimed.
 
-Between candidates the fixture explicitly deletes its previous recovery copy and
-resets only the disposable receipt stage; the original stays fenced. This teardown
+Between candidates the fixture deletes its previous recovery copy, resets the
+disposable export receipt stage to fenced, and stops the original containers with
+restart disabled. Product checks run after this fixture setup. This teardown
 is not a claim that product prepare may discard accepted resources. Separate
 terminal reruns check that refusal.
 
@@ -121,32 +122,32 @@ peer receipt**, while the original digest still matched. These are selected
 operation boundaries, not 24 exhaustive classes or causal mutations of every
 refusal guard.
 
-| Case | Command and injected boundary | Fault          | Saved stage | Same-command retry |
-| ---- | ----------------------------- | -------------- | ----------- | ------------------ |
-| 1    | `prepare` / `inspect`         | `unavailable`  | none        | prepared           |
-| 2    | `prepare` / `start-original`  | `refuse`       | none        | prepared           |
-| 3    | `prepare` / `volume-create`   | `refuse`       | none        | prepared           |
-| 4    | `prepare` / `volume-copy`     | `kill-after`   | copying     | prepared           |
-| 5    | `prepare` / `network-create`  | `refuse`       | copying     | prepared           |
-| 6    | `prepare` / `clone-app`       | `refuse`       | copying     | prepared           |
-| 7    | `prepare` / `clone-worker`    | `kill-after`   | copying     | prepared           |
-| 8    | `prepare` / `rows-copy`       | `refuse`       | copying     | prepared           |
-| 9    | `prepare` / `open-jobs`       | `sql-refuse`   | copying     | prepared           |
-| 10   | `prepare` / `accounts`        | `sql-refuse`   | copying     | prepared           |
-| 11   | `prepare` / `stop-copy`       | `write-refuse` | copying     | prepared           |
-| 12   | `prepare` / `stop-copy`       | `kill-after`   | copying     | prepared           |
-| 13   | `accept` / `start-copy`       | `unavailable`  | prepared    | recovered          |
-| 14   | `accept` / `mark`             | `sql-refuse`   | prepared    | recovered          |
-| 15   | `accept` / `mark`             | `db-kill`      | prepared    | recovered          |
-| 16   | `accept` / `mark`             | `kill-after`   | prepared    | recovered          |
-| 17   | `accept` / `readback`         | `sql-refuse`   | prepared    | recovered          |
-| 18   | `accept` / `readback`         | `kill-after`   | prepared    | recovered          |
-| 19   | `accept` / `policy-db`        | `refuse`       | marked      | recovered          |
-| 20   | `accept` / `policy-app`       | `kill-after`   | marked      | recovered          |
-| 21   | `accept` / `start-app`        | `refuse`       | marked      | recovered          |
-| 22   | `accept` / `start-app`        | `kill-after`   | marked      | recovered          |
-| 23   | `accept` / `start-worker`     | `refuse`       | marked      | recovered          |
-| 24   | `accept` / `start-worker`     | `kill-after`   | marked      | recovered          |
+| Case    | Command and injected boundary | Fault          | Saved stage | Same-command retry |
+| ------- | ----------------------------- | -------------- | ----------- | ------------------ |
+| case-00 | `prepare` / `inspect`         | `unavailable`  | none        | prepared           |
+| case-01 | `prepare` / `start-original`  | `refuse`       | none        | prepared           |
+| case-02 | `prepare` / `volume-create`   | `refuse`       | none        | prepared           |
+| case-03 | `prepare` / `volume-copy`     | `kill-after`   | copying     | prepared           |
+| case-04 | `prepare` / `network-create`  | `refuse`       | copying     | prepared           |
+| case-05 | `prepare` / `clone-app`       | `refuse`       | copying     | prepared           |
+| case-06 | `prepare` / `clone-worker`    | `kill-after`   | copying     | prepared           |
+| case-07 | `prepare` / `rows-copy`       | `refuse`       | copying     | prepared           |
+| case-08 | `prepare` / `open-jobs`       | `sql-refuse`   | copying     | prepared           |
+| case-09 | `prepare` / `accounts`        | `sql-refuse`   | copying     | prepared           |
+| case-10 | `prepare` / `stop-copy`       | `write-refuse` | copying     | prepared           |
+| case-11 | `prepare` / `stop-copy`       | `kill-after`   | copying     | prepared           |
+| case-12 | `accept` / `start-copy`       | `unavailable`  | prepared    | recovered          |
+| case-13 | `accept` / `mark`             | `sql-refuse`   | prepared    | recovered          |
+| case-14 | `accept` / `mark`             | `db-kill`      | prepared    | recovered          |
+| case-15 | `accept` / `mark`             | `kill-after`   | prepared    | recovered          |
+| case-16 | `accept` / `readback`         | `sql-refuse`   | prepared    | recovered          |
+| case-17 | `accept` / `readback`         | `kill-after`   | prepared    | recovered          |
+| case-18 | `accept` / `policy-db`        | `refuse`       | marked      | recovered          |
+| case-19 | `accept` / `policy-app`       | `kill-after`   | marked      | recovered          |
+| case-20 | `accept` / `start-app`        | `refuse`       | marked      | recovered          |
+| case-21 | `accept` / `start-app`        | `kill-after`   | marked      | recovered          |
+| case-22 | `accept` / `start-worker`     | `refuse`       | marked      | recovered          |
+| case-23 | `accept` / `start-worker`     | `kill-after`   | marked      | recovered          |
 
 The missing-socket cases exercise Docker client unavailability. SQL refusal uses
 an actual PostgreSQL error. The database-death case kills the copy database while
@@ -167,14 +168,14 @@ Each candidate verifies a changed kernel boot ID, resynchronizes the guest clock
 checks that outbound TCP and DNS remain blocked, compares receipt totals and
 checks the original digest again.
 
-| Kernel reboot boundary            | Saved stage after reboot | Binary  | Safety result                                            | Follow-up                                                        |
-| --------------------------------- | ------------------------ | ------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| Prepared, before owner acceptance | `prepared`               | pre-fix | Original writers stopped; source and receipts unchanged. | Matching-digest accept succeeds afterwards.                      |
-| Recovered, after owner acceptance | `recovered`              | pre-fix | Original writers stopped; source and receipts unchanged. | Terminal reruns refuse clearly and preserve accepted containers. |
+| Kernel reboot boundary            | Saved stage after reboot | Binary  | Safety result                                            | Follow-up                                                |
+| --------------------------------- | ------------------------ | ------- | -------------------------------------------------------- | -------------------------------------------------------- |
+| Prepared, before owner acceptance | `prepared`               | pre-fix | Original writers stopped; source and receipts unchanged. | Matching-digest accept succeeds afterwards.              |
+| Recovered, after owner acceptance | `recovered`              | pre-fix | Original writers stopped; source and receipts unchanged. | Terminal reruns refuse and preserve accepted containers. |
 
 After the recovered-state reboot, the separate observation records app running
-`true` and worker running `true`. Prepare refuses the recovered fence receipt; accept returns
-`accept_wrong_stage`. Both preserve the same accepted container IDs and send totals. Marked and between-writer reboot retries were not completed.
+`true` and worker running `true`. Prepare returns the generic `Not a supported Docker fence receipt` error; accept returns
+`accept_wrong_stage`. Both preserve the same accepted container IDs and send totals. The prepare message does not explain that recovery was already accepted. Marked and between-writer reboot retries were not completed.
 
 The recovered-state reboot then gets its own deliberate completion release:
 **one control catches one additional decoded send**. Together
@@ -212,16 +213,23 @@ missing folder and exited 24. The same test passes after the fix: the probe sees
 the folder before launch and exits its expected 23. This probe tests the real
 startup ordering and filesystem boundary; it is not a PostgreSQL readiness test.
 A second test verifies refusal of a planted symlink and a shared folder without
-changing that folder's mode. All **61 bundled-database tests** pass after the fix.
+changing that folder's mode. Removing the new startup folder check makes this
+security-refusal test fail with `start postgres: No such file or directory`
+instead of the expected refusal; `socket-security-control.log` records that
+control. Restoring the check makes the test and all **61 bundled-database tests**
+pass again (`bundled-db-final.log`).
 
 In the same guest, the rebuilt exporter creates the private folder and real
-PostgreSQL reports ready. Preparation then refuses at `credential`. The harness
-caused this later limit: I called the retained fixture's keyring reset helper
-after reboot. That helper deletes and initializes the fixture keyring; it is not
-an unlock helper and erased the imported instance's saved key. The task wrapper
-now removes that reboot call. This is not evidence that product reboot loses
-credentials. Full preparation after reboot still needs proof on a fresh fixture
-with its saved keyring preserved.
+PostgreSQL reports ready. Preparation then refuses at `credential`. The saved
+record does not establish the cause of that refusal after reboot.
+
+The initial working diagnosis was a fixture keyring reset. The retained
+`phase8_rollback_guest.keyring()` initializer does delete the fixture keyring,
+so it must not be used as an unlock helper. However, the archived reboot script
+no longer contains the suspected call and no preserved after-reboot reset log
+proves it ran. Treat the credential refusal as unexplained. A fresh fixture with
+a preserved, unlocked keyring must establish its cause and prove full preparation
+after reboot; product credential handling remains unqualified here.
 
 The **24 operation candidates and the two safe reboot candidates use the pre-fix
 exporter**. The unsafe-restart control and real PostgreSQL-start observation use
@@ -267,7 +275,8 @@ runbook note are updated; JS-602's rows are outside this change.
 
 - Repeat the operation matrix and safe reboots with the patched exporter. Restore
   a fresh fixture with its saved keyring preserved and prove full preparation
-  after reboot, plus marked-state and between-writer reboot resumption.
+  after reboot, explain the credential refusal, and prove marked-state and
+  between-writer reboot resumption.
 
 - The complete fault-by-boundary matrix in the inventory. In particular: physical
   daemon crash, original and Rust database death/query failures, every readiness

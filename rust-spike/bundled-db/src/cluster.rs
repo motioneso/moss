@@ -327,7 +327,9 @@ enum StartError {
 /// connections.
 pub fn start(layout: &Layout, bundle: &Bundle, listen: &Listen, timeout: Duration) -> Result<Running, String> {
     #[cfg(unix)]
-    layout.prepare_run().map_err(|e| format!("database socket folder: {e}"))?;
+    layout
+        .prepare_run()
+        .map_err(|e| format!("database socket folder: {e}"))?;
     let recovered = clear_leftovers(layout)?;
     let candidates: Vec<u16> = match listen {
         // The port only names the socket file inside the private run folder.
