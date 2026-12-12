@@ -595,6 +595,12 @@ export const settingsModuleManifest: MossModuleManifest = {
       permissionId: "settings.view"
     },
     {
+      method: "GET",
+      path: "/api/onboarding/status",
+      chat: { access: "blocked", blockedBecause: "identity_auth_registration" },
+      permissionId: "settings.view"
+    },
+    {
       method: "POST",
       path: "/api/onboarding/provider-check",
       chat: { access: "blocked", blockedBecause: "identity_auth_registration" },

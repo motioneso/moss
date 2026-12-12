@@ -1,5 +1,7 @@
 //! Real local dev instance of the desktop Docker import screen. No mocked replies.
-//! Usage: import-dev DATA INSTALL PORT TRACE. Loopback-only; never shipped in the install.
+//! Usage: import-dev DATA INSTALL PORT TRACE [PICK]. Loopback-only; never shipped in the install.
+//! PICK stands in for the native file chooser: Choose selects that path instead of an upload,
+//! so an export larger than the upload limit still goes through the real screen.
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
@@ -22,6 +24,7 @@ struct App {
     data: PathBuf,
     trace: PathBuf,
     origin: String,
+    pick: Option<PathBuf>,
 }
 type Shared = Arc<App>;
 
@@ -40,9 +43,20 @@ fn mark(app: &App, event: &str) {
     }
 }
 
+/// The export the owner chose: the picked path when one was given, otherwise the upload.
+fn chosen(app: &App, flow: &Flow) -> std::path::PathBuf {
+    app.pick.clone().unwrap_or_else(|| {
+        app.data
+            .join(flow.state()["file"].as_str().unwrap_or("selected.mossbak"))
+    })
+}
+
 async fn choose(State(app): State<Shared>, headers: HeaderMap, bytes: Bytes) -> Response {
     if !allowed(&headers, &app) {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Some(path) = app.pick.clone() {
+        return Json(app.flow.lock().unwrap().select(path)).into_response();
     }
     let name = headers
         .get("x-moss-filename")
@@ -84,11 +98,7 @@ async fn action(
             let rejected = value
                 .get("destinations")
                 .and_then(|chosen| app.flow.lock().unwrap().set_destinations(chosen).err());
-            let path = app.data.join(
-                app.flow.lock().unwrap().state()["file"]
-                    .as_str()
-                    .unwrap_or("selected.mossbak"),
-            );
+            let path = chosen(&app, &app.flow.lock().unwrap());
             let app2 = app.clone();
             let result =
                 tokio::task::spawn_blocking(move || app2.flow.lock().unwrap().check(path, &words))
@@ -105,9 +115,7 @@ async fn action(
             let app2 = app.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let flow = app2.flow.lock().unwrap();
-                let path = app2
-                    .data
-                    .join(flow.state()["file"].as_str().unwrap_or("selected.mossbak"));
+                let path = chosen(&app2, &flow);
                 flow.run(&path, &words, |event| mark(&app2, event))
             })
             .await
@@ -123,9 +131,11 @@ async fn action(
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
+                // Same start step as the desktop's activation.
                 flow.activate(&digest, |_| {
                     mark(&app2, "import-started");
-                    Ok(())
+                    moss_launcher::database::ensure_database(&app2.install, &flow.destination, false)
+                        .map_err(|_| "database start failed".to_string())
                 })
             })
             .await
@@ -180,7 +190,10 @@ async fn asset(State(app): State<Shared>, Path(path): Path<String>) -> Response 
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    assert_eq!(args.len(), 5, "import-dev DATA INSTALL PORT TRACE");
+    assert!(
+        matches!(args.len(), 5 | 6),
+        "import-dev DATA INSTALL PORT TRACE [PICK]"
+    );
     let data = std::path::absolute(&args[1]).unwrap();
     let install = std::path::absolute(&args[2]).unwrap();
     let port: u16 = args[3].parse().unwrap();
@@ -202,10 +215,19 @@ async fn main() {
         data,
         trace: args[4].clone().into(),
         origin,
+        pick: args.get(5).map(|p| std::path::absolute(p).unwrap()),
     });
     let html = include_str!("../assets/index.html").replace(
         "<script src=\"/restore.js\"",
         "<script src=\"/dev.js\"></script><script src=\"/restore.js\"",
+    )
+    .replace(
+        "<script src=\"/dev.js\"",
+        if args.len() == 6 {
+            "<script>window.mossDevPick = true;</script><script src=\"/dev.js\""
+        } else {
+            "<script src=\"/dev.js\""
+        },
     );
     let router = Router::new()
         .route("/", get(move || async { Html(html) }))
