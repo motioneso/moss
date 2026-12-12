@@ -23,7 +23,7 @@ Rust's typed queue parameters accept IDs, flags, counts and fixed choices, not a
 strings. Consequently each reminder payload contains only the medication ID; the authenticated
 actor and idempotency key are supplied by the host, the due instant is the queue's `availableAt`,
 and the authoritative slot and key are stored in owner-scoped database state. Each medication also
-has a daily maintenance schedule on the same queue to arm sparse schedules beyond the two-day
-lookahead. Dose completion arms the next slot. Creating, editing or listing medications reconciles
+has a daily maintenance schedule on the same queue to arm sparse schedules beyond the nearby-day
+lookahead. Handling a due slot arms the next slot. Creating, editing or listing medications reconciles
 scheduling, including opted-in medicines on moved installations. Disabled medications remove their
 maintenance schedule. Existing export jobs keep their separate handler. No screens are added.

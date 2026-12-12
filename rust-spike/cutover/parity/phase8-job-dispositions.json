@@ -485,15 +485,15 @@
     },
     "wellness:wellness-medication-reminder": {
       "scope": "manifest",
-      "disposition": "declared-only",
+      "disposition": "ported",
       "rust": ["wellness:wellness-medication-reminder"],
-      "trigger": "none: declared only, as in the old app",
-      "plant": "none: nothing queues this kind",
-      "result": "no job, schedule or run of this kind exists; the old app never sent reminders",
+      "trigger": "opt in a scheduled medication; due slot or daily maintenance fire",
+      "plant": "an active opted-in medication with a due pending dose",
+      "result": "one generic owner notification and a saved handled-slot watermark",
       "fixture": "none",
       "buildPart": null,
       "e8": null,
-      "note": "Declared only, matching the old app (the old app never queued it): the queue is listed (packages/wellness/src/manifest.ts:281, marked as a designed seam with no worker) and the feature text says nothing sends reminders yet (modules/wellness/moss.module.json). Nothing in packages or apps queues it, and the Rust module declares it with no handler. test_parity.py scans the source to keep it that way."
+      "note": "JS-591 activates the approved reminder seam, authorized by Ben on 2026-12-12. The old app declared this queue but never activated it. Rust now schedules doses and dispatches generic owner notifications, using metadata-only queued parameters and transactional deduplication."
     },
     "connectors.email-refresh-account": {
       "scope": "host",
