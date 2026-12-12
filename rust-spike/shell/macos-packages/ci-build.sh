@@ -35,6 +35,9 @@ for module in vector moss_nodump; do
   test -f "$pg_bundle/lib/postgresql/$module.dylib"
 done
 rust-spike/shell/build.sh "$work/dist"
+# The Mac parity run (phase 8 part 6c) needs the fixture that creates a test instance.
+cargo build --locked --release --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --example instance-fixture
+cp "$CARGO_TARGET_DIR/release/examples/instance-fixture" "$work/out/instance-fixture"
 python3 rust-spike/shell/tools/stage-install.py --dist "$work/dist" --postgres "$pg_bundle" --out "$work/staged"
 python3 rust-spike/shell/macos-packages/build.py --staged "$work/staged" --version 7.0.0 --out "$work/out"
 test -d "$work/out/Moss.app"

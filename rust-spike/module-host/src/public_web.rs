@@ -130,7 +130,45 @@ pub struct PublicWeb {
 }
 impl Default for PublicWeb {
     fn default() -> Self {
+        #[cfg(feature = "fixture-web")]
+        if let Some(web) = fixture::from_env() {
+            return web;
+        }
         Self::new(Arc::new(System), None, Duration::from_secs(1))
+    }
+}
+
+/// Proof only, compiled with the `fixture-web` feature and never in a release package. Sends one
+/// named site to a local address and trusts one extra certificate for it. The address guard still
+/// runs on a public stand-in address, and every other name resolves as in production.
+#[cfg(feature = "fixture-web")]
+mod fixture {
+    use super::*;
+
+    /// A public address the guard accepts, shown to it in place of the local one.
+    const STAND_IN: &str = "93.184.216.34";
+
+    struct One {
+        name: String,
+        dial: SocketAddr,
+    }
+    impl Resolve for One {
+        fn resolve(&self, host: &str, remaining: Duration) -> Result<Resolved> {
+            if host == self.name {
+                return Ok(Resolved { checked: vec![STAND_IN.parse()?], dial: vec![self.dial] });
+            }
+            System.resolve(host, remaining)
+        }
+    }
+
+    /// Reads `MOSS_PROOF_WEB_SITE=name=ip:port` and `MOSS_PROOF_WEB_CERT=<pem file>`.
+    /// Returns None unless both are set and valid.
+    pub(super) fn from_env() -> Option<PublicWeb> {
+        let site = std::env::var("MOSS_PROOF_WEB_SITE").ok()?;
+        let (name, dial) = site.split_once('=')?;
+        let pem = std::fs::read_to_string(std::env::var("MOSS_PROOF_WEB_CERT").ok()?).ok()?;
+        let resolver = One { name: name.to_owned(), dial: dial.parse().ok()? };
+        Some(PublicWeb::new(Arc::new(resolver), Some(pem), Duration::from_secs(1)))
     }
 }
 impl PublicWeb {
@@ -642,6 +680,33 @@ fn options(parameters: &Value, remaining: Duration) -> Fail<Options> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A read that names `feed.test`, a name no resolver knows, with the proof variables set.
+    /// A release build must ignore them and refuse the name. With the `fixture-web` feature forced
+    /// on, the name resolves to the local address and the read fails differently, so this test
+    /// fails. That failure is the control that shows the check can see the seam.
+    #[test]
+    fn a_release_build_ignores_the_proof_site_variables() {
+        let cert = std::env::temp_dir().join("moss-fixture-web-unused.pem");
+        std::fs::write(&cert, "not a certificate").unwrap();
+        std::env::set_var("MOSS_PROOF_WEB_SITE", "feed.test=127.0.0.1:9");
+        std::env::set_var("MOSS_PROOF_WEB_CERT", &cert);
+        let web = PublicWeb::default();
+        let answer = web.fetch("get", &json!({"url": "https://feed.test/rss"}), Duration::from_secs(5));
+        assert_eq!(answer["ok"], false, "{answer}");
+        assert_eq!(answer["reason"], "blocked", "{answer}");
+    }
+
+    /// Private addresses stay refused whatever the build, because the seam only moves one name.
+    #[test]
+    fn a_private_address_is_refused_with_the_proof_variables_set() {
+        std::env::set_var("MOSS_PROOF_WEB_SITE", "feed.test=127.0.0.1:9");
+        let web = PublicWeb::default();
+        for url in ["https://127.0.0.1/rss", "https://10.0.0.9/rss"] {
+            let answer = web.fetch("get", &json!({"url": url}), Duration::from_secs(5));
+            assert_eq!(answer["reason"], "blocked", "{url}: {answer}");
+        }
+    }
     #[test]
     fn addresses_in_private_ranges_are_never_public() {
         for text in [
