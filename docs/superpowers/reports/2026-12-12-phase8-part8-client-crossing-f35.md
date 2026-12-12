@@ -33,8 +33,9 @@ This rules out the proposed cookie/profile-context, cached sign-in-shell and
 missing app-script explanations for the reproduced stop. In current source,
 `rust-spike/network/src/web.rs` serves `/sign-in` as a public static document;
 `assets/access.js` navigates successful form sign-in to `/today`. Calling its
-API directly omits that form navigation. No product defect was demonstrated
-by this symptom, so there is no product or app-map change.
+API directly omits that form navigation. No product sign-in defect was demonstrated
+by this F30 symptom. The separate fresh-start blank screen below remains an
+unresolved possible product startup bug; no product or app-map change is made.
 
 Evidence from this work is in F35 scratch: `f35-kept-auth.json`,
 `f35-kept-sign-in.png`, `f35-kept-root.png`, and `f35-kept-pair.log`.
@@ -82,8 +83,9 @@ was attempted.
 
 The installed old app saved the visible draft in its original profile. Its
 baseline attachment route returned 201. The retained-old-app offline control
-returned both Rust DOM and authenticated read false. Herdr's browser verified
-the old installed window's typed draft and upload chip during this run.
+returned both Rust DOM and authenticated read false. A separate manual inspection through Herdr's browser verified
+the old installed window's typed draft and upload chip during this run; these
+screenshots are outside the automatic verdict.
 The move started with **147,456 of 2,097,152 bytes** forwarded. Real export,
 import and activation completed, interrupted the upload with
 `net::ERR_CONNECTION_RESET`, and the driver found the real failed chip.
@@ -95,8 +97,8 @@ identity relaunched in standalone mode, keeping the profile and origin.
 Same-window sign-in returned 200, root navigation loaded the Rust script tag,
 and the browser-side authenticated read succeeded.
 
-**This still did not prove an opened authenticated app.** Herdr's browser
-showed an empty page at `/`, `document.readyState` complete, the Rust script
+**Unresolved possible product startup bug: no opened authenticated app was
+proven.** A separate manual Herdr browser inspection showed an empty page at `/`, `document.readyState` complete, the Rust script
 tag present and no interactive elements. Network observations showed 200 for
 `/moss-start.js`, `/app.js`, `/app_bg.wasm`, `/api/shell`, `/api/me` and repeated
 `/api/modules/navigation` reads. The real driver stopped on its 45-second
@@ -156,3 +158,18 @@ clean disks remain for the next diagnosis; F30's originals were not changed.
 - The exact first-start bootstrap state or eventual rendering time on the
   fresh moved copy; the response bodies were not collected.
 - Plain-HTTP draft crossing, companion, push, other platforms or real data.
+
+## Review dispositions
+
+The first Claude review reported two major and two minor findings. The
+startup ambiguity is explicitly labeled unresolved above; the runbook keeps
+base table padding and changes only the authorized sentence; task-browser
+screenshots are identified as manual observations outside the verdict.
+
+One major finding was rejected with an executable control: the claim that
+the named gate stays green if root navigation returns to reload is false.
+`client-navigation.test.mjs` rejects reload and requires root navigation.
+Running that unit suite with the helper mutated to reload fails its first
+test (`reload retains /sign-in`, exit 1). The separate Chromium regression
+is intentionally an explicitly invoked host check needing a claimed port,
+as reported; no automated Chromium-in-unit-gate claim is made.
