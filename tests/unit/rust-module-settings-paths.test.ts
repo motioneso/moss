@@ -43,12 +43,11 @@ describe("Rust module settings ownership", () => {
   ])("resolves the %s button to its own screen", (id, screen) => {
     const module = manifests.find((manifest) => manifest.id === id)!;
     const path = module.settings![0]!.path;
-    // The shell resolves the first catalog module with this settings path.
-    const catalog = [...manifests].sort((a, b) => a.id.localeCompare(b.id));
-    const resolved = catalog.find((manifest) =>
-      manifest.settings?.some((setting) => setting.path === path)
-    );
-    expect(resolved?.id).toBe(id);
+    // A unique owner makes resolution independent of catalog ordering.
+    const owners = manifests
+      .filter((manifest) => manifest.settings?.some((setting) => setting.path === path))
+      .map((manifest) => manifest.id);
+    expect(owners).toEqual([id]);
     expect(module.screens?.[path]).toBe(screen);
   });
 
