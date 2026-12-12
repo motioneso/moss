@@ -202,3 +202,22 @@ them from JS-582’s scratch folder named in its brief (`run_models.py`,
 `run_speech.py`, and their guest/setup adapters). The committed helpers are
 reusable result controls, not a self-contained VM rehearsal runner; reproducing
 this exact live run requires those scratch adapters and the synthetic base image.
+
+## News browser fixture (F51)
+
+Use a fresh disposable moved copy for the News catalog-install proof. Before adding
+any test registry, pass the real `GET /api/modules/catalog-view` response to
+`news_browser_fixture.require_news_offer`, then install News through the catalog.
+Only then configure another module's synthetic registry. The F47 screen fixture
+added the Wellness registry first: observing a registry permanently closes the
+cached bundled-offer window, even after that registry is removed. Do not erase
+installer history or change publisher trust to reopen it; start with a fresh copy.
+News already ships `/news` and `/settings/news` as package screens. An uninstalled
+module's placeholder route does not establish an unported screen.
+
+Use the F34 local feed peer and its recorded same-commit debug-server allowance
+for source/overview browser proof. Remembered synthetic publisher approval is a
+stand-in; this does not prove the model's approval path or release-mode local TLS.
+Remove the exact saved source, snapshot or story preference to check that each
+browser result judge fails, and exercise a refused browser action too. Keep all
+scripts, private fixture state and screenshots in the task's scratch folder.

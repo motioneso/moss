@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 108 closed in the stated scope, 3 not needed and 65 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 97 closed, 3 not needed, 33 open**
+There are **176 distinct tracked items: 109 closed in the stated scope, 3 not needed and 64 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 98 closed, 3 not needed, 32 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -18,13 +18,14 @@ At F47 all three remained open; partial form/upload proof changed no counts.
 [F48][f48] closes the Wellness browser row with a real worker-produced notice,
 read/badge screenshots and a missing-notice failure control. Row 7 reached
 **133 tracked, 95 closed, 38 open** at F48; F50 dispositions below reduce open work
-without adding proof. News remains open.
+without adding proof. [F51](2026-12-12-phase8-news-browser-follow-up-f51.md) closes
+the News browser row.
 [F49][f49] closes the installed PDF/DOCX crossing: both reads and fresh-runner
 replay complete, both offline controls fail, and removing saved manifests fails
 the replay reads; restoring them passes. At F49, row 7 reached **133 tracked, 96 closed,
 3 not needed, 34 open**. [F52][f52] closes Wellness long-outage recovery; its bounded
-installed scheduled-read controls keep that exhaustive row open. Row 7 is now
-**133 tracked, 97 closed, 3 not needed, 33 open**.
+installed scheduled-read controls keep that exhaustive row open. With F51 and F52, row 7 is
+now **133 tracked, 98 closed, 3 not needed, 32 open**.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
@@ -61,7 +62,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Jobs                        |      68 |     65 |          0 |          3 |
 | Recovery and coverage       |      23 |     14 |          3 |          6 |
 | Clients and attachments     |      25 |     14 |          0 |         11 |
-| Additional proof limits     |      17 |      4 |          0 |         13 |
+| Additional proof limits     |      17 |      5 |          0 |         12 |
 | Windows (outside JS-600)    |      37 |     11 |          0 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          0 |          6 |
 
@@ -250,7 +251,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | F27 historical push inner handler error                            | [F31](2026-12-12-phase8-part8-mail-bank-push-f31.md)     | **Still open** — Historical diagnostic                     | Recover retained inner-error evidence or reproduce it; F31 trust/key-ID sensitivities and successful jobs do not identify that old inner error.                                                      |
 | Release-mode local mail, bank, push and News stand-ins             | [F31](2026-12-12-phase8-part8-mail-bank-push-f31.md)     | **Still open** — Agent only if release-mode proof required | Recorded same-commit debug ruling qualifies the job evidence; any release-mode claim needs a supported fixture configuration and the same receipts/controls. Not an extra blocker under that ruling. |
 | Model-based News publisher-policy approval                         | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | **Still open** — Agent                                     | Run the real approval model path with accepted/rejected controls; current synthetic job proof planted remembered approval.                                                                           |
-| News source/overview browser interaction                           | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | **Still open** — [F47][f47]                                                                | F47 copied catalog offers no News package and browser routes show placeholders; actual source/overview screens and saved-result controls were not reached.                                                                                                                                 |
+| News source/overview browser interaction                           | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | Closed in stated scope — [F51](2026-12-12-phase8-news-browser-follow-up-f51.md)            | Fresh-copy catalog install, local-feed source/overview, More/Less, reason edit and undo in the real browser, with deleted/restored saved-result controls and visible invalid-input/missing-feedback failures. Retained Linux release/debug fixture; real approval model and final-package qualification remain outside this row.           |
 | Wellness notification and medication-form browser rendering        | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | Closed in stated scope — [F48][f48]                                                        | F47 form save/readback and empty-name control; F48 real Wellness worker notice on the Rust page, read clears badge, deleted-notice mark fails visibly. Disposable Linux instance; push and final installer qualification remain outside this row.                                          |
 | Wellness mobile/browser push                                       | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben if extending feature scope            | Handler posts locally and does not invoke push; close by explicit scope disposition or a separately approved push feature and real device control.                                                   |
 | Wellness reminder long-outage recovery                             | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | Closed in stated scope — [F52][f52]        | Stopped installed Linux service advances beyond fourteen days; expired delayed job is replaced by daily maintenance recovery of the saved dose. Exactly one owner notice and handled watermark; repeat is quiet; wrong notice and watermark each fail then restore passes. No every-missed-dose, real-data or other-platform claim.                                                                   |
