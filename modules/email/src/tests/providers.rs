@@ -100,3 +100,52 @@ fn snippets_lose_credential_links_bearer_values_and_secret_lines() {
     assert!(!clean.contains("abcdef123") && !clean.contains("hunter2") && !clean.contains("token=abc"));
     assert!(clean.contains("plain line"));
 }
+
+#[test]
+fn urgent_words_match_where_the_old_patterns_did() {
+    let rows = json!([
+        recent("Re: a time to talk", Some("it is time sensitive"), "h1"),
+        recent("Notes", Some("send it by monday 9 please"), "h2"),
+        recent("Notes", Some("ruby abc 5"), "h3"),
+        recent("Notes", Some("by 9"), "h4"),
+    ]);
+    let out = api(&host(rows), "collectMonitorSignals", json!({"accountIds":["a1"],"maxSignals":10})).unwrap();
+    let kinds: Vec<_> = out["signals"].as_array().unwrap().iter().map(|s| s["stableKey"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["email:h1", "email:h2", "email:h3"]);
+}
+
+#[test]
+fn secret_names_match_by_prefix_and_on_every_occurrence() {
+    assert_eq!(sanitize("see https://x/cb?authorization=ZZ now"), "see [link removed] now");
+    assert_eq!(sanitize("go https://x/a?b=1&sessionid=ZZ"), "go [link removed]");
+    for line in ["apikey=abc", "secret_key=abc", "auth_token: abc", "session_token=abc", "private_key = abc", "API Key: abc"] {
+        assert_eq!(sanitize(line), "[redacted]", "{line}");
+    }
+    assert_eq!(sanitize("your password reset link, password: hunter2"), "[redacted]");
+    assert_eq!(sanitize("password reset instructions"), "password reset instructions");
+}
+
+#[test]
+fn scrubbing_matches_the_old_patterns_on_links_bearers_and_line_ends() {
+    assert_eq!(sanitize("see (https://x/a?token=ZZ) ok"), "see ([link removed] ok");
+    assert_eq!(sanitize("HTTPS://x/a?token=ZZ"), "[link removed]");
+    assert_eq!(sanitize("<https://x?token=1>"), "<[link removed]");
+    assert_eq!(sanitize("bearer  abcdefgh"), "[redacted]");
+    assert_eq!(sanitize("Bearer\nabcdefgh"), "[redacted]");
+    assert_eq!(sanitize("Password:\nhunter2"), "[redacted]");
+    assert_eq!(sanitize("a\r\nb\r\n"), "a\r\nb\r\n");
+    assert_eq!(sanitize("a\rpassword: x"), "a\r[redacted]");
+    assert_eq!(sanitize("go https://x/a?api_key=ZZ"), "go [link removed]");
+}
+
+#[test]
+fn titles_are_cut_by_utf16_units_like_the_old_slice() {
+    let emoji = format!("urgent {}", "😀".repeat(150));
+    let accents = format!("urgent {}", "é".repeat(300));
+    let rows = json!([recent(&emoji, None, "h1"), recent(&accents, None, "h2")]);
+    let out = api(&host(rows), "collectMonitorSignals", json!({"accountIds":["a1"],"maxSignals":10})).unwrap();
+    let titles: Vec<&str> = out["signals"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+    // 7 units, then 96 whole pairs (192 units), then half a pair that cannot be kept.
+    assert_eq!(titles[0], format!("urgent {}\u{FFFD}", "😀".repeat(96)));
+    assert_eq!(titles[1], format!("urgent {}", "é".repeat(193)));
+}
