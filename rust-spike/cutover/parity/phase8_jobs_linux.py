@@ -24,6 +24,7 @@ import job_rows_f5  # noqa: E402
 import job_rows_proactive  # noqa: E402
 import job_rows_model  # noqa: E402
 import job_rows_model_features  # noqa: E402
+import public_news_fixture  # noqa: E402
 
 SSH = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
 GUEST = 'python3 ~/p/rust-spike/cutover/parity/'
@@ -110,9 +111,13 @@ def main():
     ap.add_argument('--only', help='run only this row id, so other rows cannot mark the run incomplete')
     ap.add_argument('--seal', help='the seal-ai-credential binary; turns on the local stand-ins')
     ap.add_argument('--skip-setup', action='store_true')
+    ap.add_argument('--public-news', action='store_true', help='synthetic public HTTPS RSS; release guard, no local web fixture')
     ap.add_argument('--mail-imap-port')
     ap.add_argument('--mail-smtp-port')
     o = ap.parse_args()
+    if o.public_news:
+        assert o.only in ('job:news:news-refresh', 'job:news:news-revalidate'), '--public-news needs one News row'
+        assert not o.seal and not o.negative, '--public-news runs without local fixtures or their controls'
     out = Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
     vm = Vm(o.vm, o.port)
@@ -150,7 +155,14 @@ def main():
             assert tunnel.poll() is None and time.monotonic() < end, 'the mail tunnel did not come up'
             time.sleep(1)
     fixtures = None
+    public_feed = None
     try:
+        if o.public_news:
+            public_feed = public_news_fixture.make()
+            config = out / 'public-news.json'
+            config.write_text(json.dumps(public_feed))
+            vm.scp(config, '~/public-news.json')
+            flag += ' --public-news'
         if o.seal:
             fixtures = start_fixtures(vm, out, o.seal)
             flag += ' --fixtures'
@@ -196,7 +208,8 @@ def main():
         right = row['status'] == core.FAIL and 'result is missing' in row['reason'] and iso == core.PASS
         verdict = core.FAIL if right else core.INCOMPLETE
         note = 'control failed its own row for its own reason' if right else 'control did not fail as expected'
-    (out / 'results.json').write_text(json.dumps({'negative': o.negative, 'verdict': verdict, 'note': note, 'rows': res.get('rows', []), 'isolation': res.get('isolation')}, indent=1))
+    (out / 'results.json').write_text(json.dumps({'negative': o.negative, 'verdict': verdict, 'note': note, 'rows': res.get('rows', []), 'isolation': res.get('isolation'),
+                                               'publicFeed': {k: public_feed[k] for k in ('feedHost', 'feedSha256')} if public_feed else None}, indent=1))
     print(r.stdout.strip())
     print(verdict, note)
     return core.EXIT[verdict]
