@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 112 closed in the stated scope, 4 not needed and 60 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 101 closed, 4 not needed, 28 open**
+There are **176 distinct tracked items: 113 closed in the stated scope, 4 not needed and 59 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 102 closed, 4 not needed, 27 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 [F56](2026-12-12-phase8-outbound-fresh-move-f56.md) adds an outbound inventory and partial fresh-attempt diagnostic; it closes no item and changes none of these counts.
@@ -29,7 +29,7 @@ installed scheduled-read controls kept that exhaustive row open; [F53][f53] comp
 removal controls. [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) closes morning briefing creation,
 reservation and automatic dispatch with a provider write and its own failing control. [F55](2026-12-12-phase8-heartbeat-branches-f55.md) closes the heartbeat source,
 mute and allowance row with 31 host removal controls and 18 installed cases.
-With F51-F55 and [F57](2026-12-12-phase8-scenario-audit-f57.md), row 7 is now **133 tracked, 101 closed, 4 not needed, 28 open**; F57 records the health-only monitor model-write requirement as not applicable and leaves scenario coverage open. [F59](2026-12-12-phase8-connector-scenario-gaps-f59.md) closes its eleven assigned connector gaps: 59 Proven, 2 Accepted incomplete, 10 Gaps; ledger counts are unchanged.
+With F51-F55, F58 and [F57](2026-12-12-phase8-scenario-audit-f57.md), row 7 is now **133 tracked, 102 closed, 4 not needed, 27 open**; F57 records the health-only monitor model-write requirement as not applicable and leaves scenario coverage open. [F59](2026-12-12-phase8-connector-scenario-gaps-f59.md) closes its eleven assigned connector gaps: 59 Proven, 2 Accepted incomplete, 10 Gaps; ledger counts are unchanged. [F58](2026-12-12-phase8-adopted-update-repair-f58.md) closes the historical adopted-then-updated repair on an approved reconstructed history.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
@@ -65,7 +65,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Area                        | Tracked | Closed | Not needed | Still open |
 | --------------------------- | ------: | -----: | ---------: | ---------: |
 | Jobs                        |      68 |     65 |          0 |          3 |
-| Recovery and coverage       |      23 |     14 |          3 |          6 |
+| Recovery and coverage       |      23 |     15 |          3 |          5 |
 | Clients and attachments     |      25 |     14 |          0 |         11 |
 | Additional proof limits     |      17 |      8 |          1 |          8 |
 | Windows (outside JS-600)    |      37 |     11 |          0 |         26 |
@@ -210,7 +210,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Owner completes held work after recovery | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md) | **Not needed** — not needed: owner ruling 2026-12-12, no rollback; start over from the untouched original instead | No supported held-job resolution workflow needs proof for the unused rollback copy. Uncertain sends must still be held or refused before a fresh move is accepted; see outbound-handler safety. [F50][f50]. |
 | Automatic release of imported digest jobs                           | [F27b](2026-12-12-phase8-part8-moved-jobs-f27b.md)                            | **Still open** — Agent; Ben if changing disposition                                                                                                                         | Prove the chosen import disposition and automatic scheduling end to end, or explicitly retain visible-history disposition; F29 enqueued pending work explicitly.                                       |
 | Each required legacy scenario beyond runtime aliases                | [F21](2026-12-12-phase8-part8-reconcile-jobs-f21.md)                          | **Still open** — [F57](2026-12-12-phase8-scenario-audit-f57.md#all-71-scenarios), [F59](2026-12-12-phase8-connector-scenario-gaps-f59.md) | All 71 predicates/dispositions audited: 59 Proven, 2 Accepted incomplete, 10 Gaps after F59 closes G01–G09, G13 and G14 in its stated release/debug scope. Each missing predicate/control is a separate [F57 follow-up](2026-12-12-phase8-scenario-audit-f57.md#gaps-for-the-next-follow-up); runtime aliases alone do not prove combined refresh or pagination. |
-| Historical adopted-then-updated repair                              | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — Agent fixture search; Ben history if absent                                                                                                                | Find a representative preserved earlier-adopted/updated installation, prove non-privileged audit repairs its grants and use a broken-grant control; Ben chooses supported history if none is retained. |
+| Historical adopted-then-updated repair | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md) | Closed — [F58](2026-12-12-phase8-adopted-update-repair-f58.md#installed-update-and-controls), approved reconstructed history | Earlier run-3 host adopts Finance/Meals, then current host repairs with the limited migration login after normal database bootstrap; broken-grant and no elevated module-audit controls pass. No preserved real history or final installer qualification claimed. |
 
 ## Clients and attachments
 
