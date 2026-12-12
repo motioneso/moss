@@ -444,7 +444,7 @@ def job_integrations_classifier_prepare(client, ctx):
     tool = {'name': 'turn_on', 'description': 'Turn a light on', 'group': 'lights', 'readOnly': False,
             'inputSchema': {'type': 'object', 'properties': {'light': {'type': 'string'}}, 'required': ['light']}}
     ctx['sql'](f"INSERT INTO app.integration_connections(id,owner_user_id,name,kind,url,discovered_tools,enabled_tools)"
-               f" VALUES({_q(conn)},{_q(owner)},'Proof lights','mcp','http://127.0.0.1:9/',{_q(json.dumps([tool]))}::jsonb,ARRAY['turn_on']) RETURNING 1")
+               f" VALUES({_q(conn)},{_q(owner)},{_q('Proof lights ' + conn)},'mcp','http://127.0.0.1:9/',{_q(json.dumps([tool]))}::jsonb,ARRAY['turn_on']) RETURNING 1")
     _stop_model_if_asked(ctx)
     before = {r['id'] for r in job_runs(client, kind)}
     s, out = client.call('PATCH', f'/api/integrations/{conn}', {'classifierEnabled': True})
@@ -765,8 +765,9 @@ def job_chat_scheduled_read_bookkeeping(client, ctx):
     reminder, reserved, _task = planted
     token = core_uuid()
     key = str(uuid.uuid5(uuid.UUID(reserved), f'watchdog:{token}:1'))
+    lease = "now() + interval '1 hour'" if ctx.get('negative') == 'live-read-lease' else "now() - interval '5 seconds'"
     ctx['sql'](f"UPDATE app.chat_scheduled_reads SET attempt_message_id = {_q(reserved)}, attempt_count = 1, attempt_state = 'running',"
-               f" attempt_token = {_q(token)}, attempt_version = 1, attempt_lease_until = now() - interval '5 seconds',"
+               f" attempt_token = {_q(token)}, attempt_version = 1, attempt_lease_until = {lease},"
                f" watchdog_token = {_q(token)}, watchdog_generation = 1, watchdog_job_id = {_q(key)} WHERE reminder_id = {_q(reminder)} RETURNING 1")
     ran = None
     for _ in range(2):

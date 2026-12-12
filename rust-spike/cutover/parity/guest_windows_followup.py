@@ -46,7 +46,7 @@ def fixtures():
     speech = proof_fixtures.Speech()
     control = proof_fixtures.Control(speech, SimpleNamespace(up=True, hits=0), model)
     try:
-        yield {'modelPort': model.port, 'speechPort': speech.port, 'controlPort': control.port}
+        yield {'modelPort': model.port, 'speechPort': speech.port, 'speechMarker': speech.marker, 'controlPort': control.port}
     finally:
         model.up = False
         for server in (speech.server, control.server):

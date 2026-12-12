@@ -24,11 +24,18 @@ class LocalFixtures(unittest.TestCase):
         with followup.fixtures() as fx:
             urllib.request.urlopen(f'http://127.0.0.1:{fx["controlPort"]}/state', timeout=3).close()
 
+    def test_speech_marker_matches_the_real_fixture_response(self):
+        with followup.fixtures() as fx:
+            request = urllib.request.Request(f'http://127.0.0.1:{fx["speechPort"]}/v1/audio/transcriptions',
+                                             b'fixture audio', method='POST')
+            with urllib.request.urlopen(request, timeout=3) as reply:
+                self.assertIn(fx['speechMarker'], json.load(reply)['text'])
+
     def test_fixture_servers_close_on_driver_error(self):
         servers = []
         with self.assertRaisesRegex(RuntimeError, 'driver failed'):
             with followup.fixtures() as fx:
-                servers.extend(fx.values())
+                servers.extend(value for key, value in fx.items() if key.endswith('Port'))
                 raise RuntimeError('driver failed')
         import socket
         for port in servers:
