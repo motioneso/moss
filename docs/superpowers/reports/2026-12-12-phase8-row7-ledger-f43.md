@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 105 closed in the stated scope and 71 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 94 closed, 39 open**
+There are **176 distinct tracked items: 106 closed in the stated scope and 70 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 95 closed, 38 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -13,10 +13,13 @@ refusal and outage tests add bounded evidence; the counts above are unchanged.
 [f44]: 2026-12-12-phase8-recovery-f44.md
 
 [F47][f47] rechecked the Wellness/News browser and installed PDF/DOCX rows.
-All three remain open; partial form/upload proof changes no counts: row 7 is
-still **133 tracked, 94 closed, 39 open**.
+At F47 all three remained open; partial form/upload proof changed no counts.
+[F48][f48] closes the Wellness browser row with a real worker-produced notice,
+read/badge screenshots and a missing-notice failure control. Row 7 is now
+**133 tracked, 95 closed, 38 open**; News and installed document crossing remain open.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
+[f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
 
 The runtime job subtotal is **65 of 68 kinds proven; 3 remain incomplete**.
 The 71 F21 checklist rows include three aliases; aliases do not create extra runtime kinds.
@@ -38,7 +41,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Jobs                        |      68 |     65 |          3 |
 | Recovery and coverage       |      23 |     14 |          9 |
 | Clients and attachments     |      25 |     13 |         12 |
-| Additional proof limits     |      17 |      2 |         15 |
+| Additional proof limits     |      17 |      3 |         14 |
 | Windows (outside JS-600)    |      37 |     11 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          6 |
 
@@ -228,7 +231,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Release-mode local mail, bank, push and News stand-ins             | [F31](2026-12-12-phase8-part8-mail-bank-push-f31.md)     | **Still open** — Agent only if release-mode proof required | Recorded same-commit debug ruling qualifies the job evidence; any release-mode claim needs a supported fixture configuration and the same receipts/controls. Not an extra blocker under that ruling. |
 | Model-based News publisher-policy approval                         | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | **Still open** — Agent                                     | Run the real approval model path with accepted/rejected controls; current synthetic job proof planted remembered approval.                                                                           |
 | News source/overview browser interaction                           | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | **Still open** — [F47][f47]                                                                | F47 copied catalog offers no News package and browser routes show placeholders; actual source/overview screens and saved-result controls were not reached.                                                                                                                                 |
-| Wellness notification and medication-form browser rendering        | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — [F47][f47]                                                                | F47 form saves with enabled-reminder readback and empty-name control; generic notice route is a placeholder. Job missing-result control fails, but browser notice/control remain unproven.                                                                                                 |
+| Wellness notification and medication-form browser rendering        | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | Closed in stated scope — [F48][f48]                                                        | F47 form save/readback and empty-name control; F48 real Wellness worker notice on the Rust page, read clears badge, deleted-notice mark fails visibly. Disposable Linux instance; push and final installer qualification remain outside this row.                                          |
 | Wellness mobile/browser push                                       | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben if extending feature scope            | Handler posts locally and does not invoke push; close by explicit scope disposition or a separately approved push feature and real device control.                                                   |
 | Wellness reminder long-outage recovery                             | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — [F44][f44]: host-only outage tests        | Advance a disposable instance through an outage beyond the lookahead, then check due/handled behavior with a wrong-result control.                                                                   |
 | Wellness real-user-data changes                                    | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben approval, then agent                  | Only on an approved independent real-data copy; verify reminder updates and saved notifications with controls.                                                                                       |

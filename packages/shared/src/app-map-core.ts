@@ -1,3 +1,4 @@
+import * as RustNotifications from "./app-map-rust-notifications.js";
 import { RUST_AI_SCREENS, RUST_AI_SETTINGS } from "./app-map-rust-ai.js";
 import { BACKUP_ERRORS, BACKUP_REMEDIATIONS, BACKUP_SETTINGS } from "./app-map-backups.js";
 import { RUST_SERVER_ERRORS, RUST_SERVER_REMEDIATIONS } from "./app-map-rust-server.js";
@@ -91,6 +92,7 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     path: "/",
     scope: "user"
   },
+  ...RustNotifications.RUST_NOTIFICATION_SCREENS,
   {
     id: "rust-data-export",
     runtime: "rust",
@@ -625,6 +627,7 @@ export const CORE_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
 ];
 
 export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
+  ...RustNotifications.RUST_NOTIFICATION_ERRORS,
   ...BACKUP_ERRORS,
   ...DOCKER_EXPORT_ERRORS,
   ...RustModules.RUST_MODULE_ERRORS,
@@ -818,6 +821,7 @@ export const CORE_APP_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const CORE_APP_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  ...RustNotifications.RUST_NOTIFICATION_REMEDIATIONS,
   ...BACKUP_REMEDIATIONS,
   ...DOCKER_EXPORT_REMEDIATIONS,
   {

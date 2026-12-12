@@ -358,10 +358,12 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let assistant_name = shell.assistant_name.clone();
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
-    let account_label = if account.unread_notifications > 0 {
+    let notice_unread = RwSignal::new(account.unread_notifications);
+    provide_context(crate::notifications::NotificationUnread(notice_unread));
+    let account_label = move || if notice_unread.get() > 0 {
         format!(
             "Account menu, {} unread notifications",
-            account.unread_notifications
+            notice_unread.get()
         )
     } else {
         "Account menu".to_string()
@@ -504,13 +506,20 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             <span class="jds-usermenu__id">
                                 <span class="jds-usermenu__nm">{account.display_name.clone()}</span>
                             </span>
-                            {(account.unread_notifications > 0).then(|| view! {
-                                <span class="jds-badge-count" aria-hidden="true">{account.unread_notifications}</span>
+                            {move || (notice_unread.get() > 0).then(|| view! {
+                                <span class="jds-badge-count" aria-hidden="true">{move || notice_unread.get()}</span>
                             })}
                             <Icon svg=icons::CHEVRON_UP name="chevron-up" size=16 />
                         </button>
                         <Show when=move || in_app && account_menu_open.get()>
                             <div class="jds-menu__list jds-menu__list--top" role="menu">
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/notifications"); }
+                                >
+                                    "Notifications"
+                                </button>
                                 <button
                                     type="button"
                                     role="menuitem"
@@ -615,6 +624,8 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     <main class="content-surface" hidden=move || expanded.get()>
                         {move || if path.get() == "/today" {
                             view! { <TodayPage /> }.into_any()
+                        } else if path.get() == "/notifications" {
+                            view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
                         } else if path.get() == "/scratchpad-settings" {
                             view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
                         } else if path.get() == "/modules" || path.get() == "/settings/modules" {

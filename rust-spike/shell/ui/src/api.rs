@@ -453,3 +453,10 @@ pub async fn upload_attachment(
         .map(|r| r.attachment)
         .map_err(|_| "Upload failed. Please try again.".into())
 }
+
+/// Mark-read writes are never retried automatically.
+pub async fn patch_notifications(path: &str) -> Result<(), String> {
+    let response = Request::patch(path).send().await.map_err(|e|e.to_string())?;
+    if !response.ok() { return Err(format!("{path} answered {}",response.status())); }
+    Ok(())
+}

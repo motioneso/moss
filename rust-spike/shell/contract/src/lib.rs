@@ -342,3 +342,5 @@ mod mute_result_tests {
         .is_some());
     }
 }
+
+pub mod notifications;

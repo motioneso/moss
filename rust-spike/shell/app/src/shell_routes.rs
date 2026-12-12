@@ -5,11 +5,16 @@ use super::*;
 pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let attachments = data.attachments.clone();
     let index = web.join("index.html");
+    let notifications_page = index.clone();
     let module_page = index.clone();
     let registry_page = index.clone();
     let local_page = index.clone();
     let ai_page = index.clone();
     let router = Router::new()
+        .route("/notifications", get(move |uri: Uri| app_page(uri, notifications_page.clone())))
+        .route("/api/notifications", get(notifications::list))
+        .route("/api/notifications/{id}/read", axum::routing::patch(notifications::mark_read))
+        .route("/api/notifications/read-all", axum::routing::patch(notifications::mark_all))
         .route("/settings/ai", get(move |uri: Uri| app_page(uri, ai_page.clone())))
         .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
         .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
@@ -26,7 +31,11 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 // The account, name and admin flag are real here. The sample label and the
                 // made-up unread count belong to the stub only.
                 shell.sample_data = false;
+                shell.account.unread_notifications = notifications::unread(&cx).await?;
                 shell.chat_unread = 0;
+                shell.nav[0].links.push(moss_shell_contract::NavLink {
+                    path: "/notifications".into(), label: "Notifications".into(), icon: "bell".into(), unread: 0,
+                });
                 let mut settings_links = vec![moss_shell_contract::NavLink {
                     path: "/settings/ai".into(),
                     label: "AI".into(),
