@@ -164,7 +164,7 @@ Host validation collected in this task:
 | Command                                                           | Result                                              | Limit                                             |
 | ----------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------- |
 | `python3 <F21_SCRATCH>/test_drivers.py`                           | 24 tests pass                                       | Unit simulations; no guest execution              |
-| `pnpm test:rust-phase8-rehearsal-unit`                            | 124 tests pass                                      | Existing host rehearsal suite                     |
+| `pnpm test:rust-phase8-rehearsal-unit`                            | 18 tests pass                                       | Existing host rehearsal suite                     |
 | `python3 -I rust-spike/cutover/parity/phase8_job_dispositions.py` | Zero source problems; all planted controls detected | Classification/source coverage, not job execution |
 
 ## Installed-write reconciliation
