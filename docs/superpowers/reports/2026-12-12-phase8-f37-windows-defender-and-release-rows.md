@@ -2,7 +2,7 @@
 
 Windows setup succeeded within the approved exclusion scope. The fixed fact driver
 now passes repeatedly on Windows, exposes the saved owner fact in its unguarded
-control, and recovers. Five of F23's twelve remaining release rows also have their
+control, and recovers. Ten of F23's twelve remaining release rows also have their
 own failing controls and recovery. The historical installer detection remains a
 ship finding; a clean installation here does not dismiss it.
 
@@ -73,19 +73,31 @@ contains the committed F23 driver fix; no installed product code was changed.
 
 ## Qualified rows
 
-| Row                            | Positive, own control, recovery                                                                                                                                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `job:host:chat.extract-facts`  | **pass, pass, fail, pass, fail, pass**: distinct source-linked facts on the same owner; the unguarded second-account read exposes the exact saved owner fact; recovery; stopped model leaves no new fact; recovery. Earlier facts remain present. |
-| `job:news:news-refresh`        | **pass / fail / pass**: a public synthetic RSS story appears in the saved owner snapshot and overview; delete that owner's snapshot and the same saved-result query/judge on the same completed run fails; rerun recovers.                        |
-| `job:news:news-revalidate`     | **pass / fail / pass**: a saved unavailable source becomes healthy; change that exact source back to unavailable and the same query/judge fails; rerun recovers.                                                                                  |
-| `module:connectors:write`      | **pass / fail / pass**: connect and read back the active mail account; wrong password returns HTTP 400 and fails its row; correct login recovers.                                                                                                 |
-| `job:connectors:email-monitor` | **pass / fail / pass**: saved monitor status and run time; delete that outcome and the same predicate/judge fails; rerun restores it.                                                                                                             |
-| `job:connectors:imap-sync`     | **pass / fail / pass**: a distinct delivered mail is read through Email; delete that owner's matching message and the same read/judge fails; a new sync recovers.                                                                                 |
+| Row                                          | Positive, own control, recovery                                                                                                                                                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `job:host:chat.extract-facts`                | **pass, pass, fail, pass, fail, pass**: distinct source-linked facts on the same owner; the unguarded second-account read exposes the exact saved owner fact; recovery; stopped model leaves no new fact; recovery. Earlier facts remain present.                   |
+| `job:news:news-refresh`                      | **pass / fail / pass**: a public synthetic RSS story appears in the saved owner snapshot and overview; delete that owner's snapshot and the same saved-result query/judge on the same completed run fails; rerun recovers.                                          |
+| `job:news:news-revalidate`                   | **pass / fail / pass**: a saved unavailable source becomes healthy; change that exact source back to unavailable and the same query/judge fails; rerun recovers.                                                                                                    |
+| `module:connectors:write`                    | **pass / fail / pass**: connect and read back the active mail account; wrong password returns HTTP 400 and fails its row; correct login recovers.                                                                                                                   |
+| `job:connectors:email-monitor`               | **pass / fail / pass**: saved monitor status and run time; delete that outcome and the same predicate/judge fails; rerun restores it.                                                                                                                               |
+| `job:connectors:imap-sync`                   | **pass / fail / pass**: a distinct delivered mail is read through Email; delete that owner's matching message and the same read/judge fails; a new sync recovers.                                                                                                   |
+| `job:connectors:email-refresh-imap`          | **pass / fail / pass**: the refresh counts and reads back its own delivered mail; delete that owner’s matching message and the same count/read predicate fails; rerun recovers.                                                                                     |
+| `job:connectors:email-refresh-sweep`         | **pass / fail / pass**: the scheduled sweep completes and its refresh reads succeeded; change that saved refresh to failed and the same API read/judge fails; rerun recovers.                                                                                       |
+| `job:host:connectors.email-refresh-dispatch` | **pass / fail / pass**: the sweep dispatches a new IMAP refresh and its account row succeeds; change that exact account result to failed and the shared dispatch judge fails; rerun recovers.                                                                       |
+| `job:host:notifications.digest.compose`      | **pass / fail / pass**: the mail send advances the digest watermark past its planted notice; remove that watermark and the same saved-watermark predicate/judge fails; rerun recovers.                                                                              |
+| `job:host:proactive-scan-source`             | **pass / fail / pass**: tasks and calendar each make a scheduled card and refresh card; notes and email each record a signal and healthy scan state without a card; delete email scan state and the same four-source judge fails; a fresh four-source run recovers. |
 
 The News fixture uses the existing public synthetic RSS adapter, with a remembered
 publisher-policy approval planted as the existing checker requires. No model-based
 publisher approval is claimed. Mail uses a task-owned GreenMail container reached
 through guest loopback TCP relays; all row effects come from the installed release.
+The proactive checker’s generic success message says every source made cards; its
+actual source-specific predicates correctly expect cards only for tasks/calendar
+and healthy signal/state without cards for notes/email. Relay connection-reset
+messages did not prevent the full sequence or its zero exit status. The final
+17:05 UTC Defender query still contained only the remediated tooling detection,
+with real-time and behavior protection enabled.
+
 Saved-result controls alter the disposable saved output after successful work;
 they are checker-sensitivity controls, not modified-worker tests.
 
@@ -96,9 +108,9 @@ clearing its saved facts. Ben's password was entered only with the approved type
 
 ## Windows numbers
 
-**94 pass / 0 fail / 24 incomplete of 118**, or **96 / 0 / 24 of 120** including
+**99 pass / 0 fail / 19 incomplete of 118**, or **101 / 0 / 19 of 120** including
 the two inherited Windows diagnostics. This closes F19's failed repeat and promotes
-five incomplete rows. Targeted control failures are expected proof, not unresolved
+ten incomplete rows. Targeted control failures are expected proof, not unresolved
 checklist failures. Evidence remains cumulative across builds, not a fresh full
 Windows suite on one product commit.
 
@@ -109,17 +121,22 @@ Windows suite on one product commit.
 - Scratch adapters passed Python syntax compilation before guest execution.
 - Retained task-owned scratch evidence: `baseline.json`, `excluded.json`,
   `python-setup.log`, `setup-state.log`, `threat-catalog.log`, `critical.log`,
-  `owner-fixtures.log`, `facts-complete.log`, `news.log`, and `mail.log`.
+  `owner-fixtures.log`, `facts-complete.log`, `news.log`, `mail.log`,
+  `mail-more.log`, `proactive.log`, and `final-standard.log`.
   `python-setup.log` contains the post-setup Defender query, not the original
   setup RPC stdout; independent installer/process evidence is in `setup-state.log`.
 - The proof recipe presents redacted real output. Raw local harness addresses
   stay in scratch, outside this public repository.
 
+The guest was shut down and undefined after collection (a graceful shutdown
+request did not complete, so the disposable VM was stopped). Its disks, task mail
+container, host agents and reserved ports were removed. `cleanup.json` and
+`validate-results.log` record the cleanup and receipt checks.
+
 ## Not done / not proven
 
-Seven release rows remain unqualified in this checkpoint: email-refresh-imap,
-email-refresh-sweep, email-refresh-dispatch, digest.compose, proactive-scan-source,
-upgrade-check and upgrade-notify. The 15 debug-MSVC rows were not attempted;
+Two release rows remain unqualified in this checkpoint: upgrade-check and
+upgrade-notify. The 15 debug-MSVC rows were not attempted;
 commitments extraction and person-memory remain the two accepted incomplete rows.
 
 The original F23 event history, why its installer detection differs from this run,
