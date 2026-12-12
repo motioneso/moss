@@ -304,12 +304,30 @@ python3 -I phase8_parity_windows.py --exec <runs one PowerShell command on the g
 - Use `--overlay <zip>` to replace programs before instance creation, and `--build-flavor gnu`
   for GNU results. GNU results still need the Microsoft build rerun. Overlay requires setup.
 - The model fixture runs on the host; a guest-loopback relay forwards chat requests to it.
-  The Windows server proof environment and model-backed job fixtures remain deferred.
+  F7 proved thirteen model rows; F12 later proved the saved voice reply with a targeted control.
+  Further release fixtures use `guest_windows_followup.py` on an already running test instance.
 - The stand-in agent is installed as `opencode.cmd` next to `standin_agent.py`, so the chat row
   exercises the real agent lookup.
 - `guest_windows.py uninstall` stops the service, runs the uninstaller and reports what is left.
 - Not ported: the extra `phase8_*_linux.py` scripts, Codex sign-in, and the today-real row (no
-  browser on the guest). Sharing and restore on a second machine stay incomplete.
+  browser on the guest). F12 proved sharing and restore on a second Windows machine; see the
+  [F19 row inventory](../../../docs/superpowers/reports/2026-12-12-phase8-f19-windows-parity-gaps.md)
+  for the current cumulative Windows counts and each remaining gap.
+
+`guest_windows_followup.py setup --out <receipt>` selects Notes and the read-only Web row;
+its controls are `--negative no-notes-folder` and `--negative private-address`. The `jobs`
+command requires `--only <comma-separated row IDs>` and accepts the existing fixture controls.
+Before jobs, create the test owner, run `guest_windows_jobs.py fixtures`, and stage the existing
+`seal-ai-credential.exe` helper in the test user's `p` directory. Model and speech fixtures run
+on guest loopback and close after each invocation. These drivers are only for disposable test
+instances, since the shared checkers plant synthetic data through database admin access.
+
+`guest_windows_backup_hold.py --out <receipt>` holds the real module host-lock path throughout
+backup creation and verification. Its negative control locks an ordinary user file, then removes
+that lock and repeats the positive while retaining the runtime lock. It requires native error 33
+before and after each request. The holder is the test process; this does not prove an installer-owned
+lock or the installer's timing. Only receipts satisfying both positives and the targeted failure
+qualify. See the F19 report for actual guest results, rather than treating driver availability as proof.
 
 ## Model job effects (F3, JS-552)
 

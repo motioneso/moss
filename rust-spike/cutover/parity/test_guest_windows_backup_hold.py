@@ -53,6 +53,26 @@ class HoldProof(unittest.TestCase):
             broken[2]['readAfter'] = None
             self.assertFalse(hold.qualifies(broken))
 
+    def test_missing_or_mislabelled_rows_cannot_qualify(self):
+        phases = ['runtime-lock-held', 'user-file-lock-held', 'user-lock-removed-runtime-still-held']
+        receipts = [{'phase': phase, 'readBefore': 33, 'readAfter': 33,
+                     'rows': [{'id': 'backup-create', 'status': 'pass', 'reason': ''},
+                              {'id': 'backup-verify', 'status': 'pass', 'reason': ''}]}
+                    for phase in phases]
+        receipts[1]['rows'][0].update(status='fail', reason='HTTP 422: app_backup_failed')
+        receipts[1]['rows'][1]['status'] = 'incomplete'
+        self.assertTrue(hold.qualifies(receipts))
+        for index in (0, 2):
+            broken = copy.deepcopy(receipts)
+            broken[index]['rows'] = []
+            self.assertFalse(hold.qualifies(broken), 'missing success rows must not qualify')
+        broken = copy.deepcopy(receipts)
+        broken[2]['phase'] = 'runtime-lock-held'
+        self.assertFalse(hold.qualifies(broken))
+        broken = copy.deepcopy(receipts)
+        broken[0]['rows'][0]['id'] = 'unrelated'
+        self.assertFalse(hold.qualifies(broken))
+
     def test_readable_file_cannot_be_called_a_live_hold(self):
         with mock.patch.object(hold, 'read_first_byte'):
             with self.assertRaisesRegex(AssertionError, 'did not observe'):

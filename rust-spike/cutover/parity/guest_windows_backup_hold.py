@@ -75,11 +75,19 @@ def run(client, folder):
 
 
 def qualifies(receipts):
-    if len(receipts) != 3 or any(r.get('readBefore') != 33 or r.get('readAfter') != 33 for r in receipts):
+    phases = ['runtime-lock-held', 'user-file-lock-held', 'user-lock-removed-runtime-still-held']
+    expected = ['backup-create', 'backup-verify']
+    if len(receipts) != 3:
         return False
+    for receipt, phase in zip(receipts, phases):
+        if (receipt.get('phase') != phase or receipt.get('readBefore') != 33
+                or receipt.get('readAfter') != 33
+                or [r.get('id') for r in receipt.get('rows', [])] != expected):
+            return False
     first, control, recovered = receipts
     return (all(r['status'] == core.PASS for r in first['rows'] + recovered['rows'])
             and control['rows'][0]['status'] == core.FAIL
+            and control['rows'][1]['status'] == core.INCOMPLETE
             and 'HTTP 422' in control['rows'][0]['reason']
             and 'app_backup_failed' in control['rows'][0]['reason'])
 
