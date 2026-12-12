@@ -43,6 +43,7 @@ const password = "disposable-attachment-fixture-password-1";
 let server: ChildProcess | undefined;
 let runner: ChildProcess | undefined;
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let passed = false;
 const db = new pg.Client({ connectionString: urls.bootstrap });
 const api = await request.newContext({ ignoreHTTPSErrors: true });
 function run(program: string, args: string[]) {
@@ -56,6 +57,10 @@ async function stop() {
   const exited = new Promise((resolve) => proc.once("exit", resolve));
   proc.kill("SIGTERM");
   await Promise.race([exited, delay(15_000)]);
+  if (proc.exitCode === null && proc.signalCode === null) {
+    proc.kill("SIGKILL");
+    await Promise.race([exited, delay(5_000)]);
+  }
   assert(proc.exitCode !== null || proc.signalCode !== null, "server stopped");
 }
 async function start() {
@@ -263,6 +268,7 @@ try {
     "PASS upload, image paste, attachment-only send, reload, server restart, saved chips and exact stored bytes"
   );
   console.log(JSON.stringify(results));
+  passed = true;
 } finally {
   await browser?.close();
   await stop();
@@ -275,5 +281,6 @@ try {
   await db.end();
   await api.dispose();
   rmSync(runnerDir, { recursive: true, force: true });
+  if (passed) rmSync(root, { recursive: true, force: true });
   for (const reserved of ports) spawnSync("devports", ["release", reserved]);
 }
