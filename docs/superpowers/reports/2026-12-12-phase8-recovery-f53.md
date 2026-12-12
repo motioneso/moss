@@ -79,11 +79,13 @@ exhaustion proof uses an actual admitted second attempt and expired lease.
 
 The six new host tests intentionally use an unscoped connection so row security
 cannot hide a missing application guard. Each foreign call has a positive owner
-contrast and its own named removal control. Where both reminder and operation
+contrast and a named removal control. Direct recovery and bookkeeping share the
+same source fences; that mutation was run separately through each entry. Where
+both reminder and operation
 owner fences protect the same entry, its control removes both together; this is
 entry-path coverage, not a claim that each redundant line was mutated alone.
 
-| Protection             | Passing observation                                                                                                                                    | Independent removal control                                                                                     |
+| Protection             | Passing observation                                                                                                                                    | Removal control for this entry                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | Initial read           | Foreign read leaves ready/count-zero, no source call/report; owner succeeds.                                                                           | `foreign-read`: remove reminder and operation owner fences.                                                     |
 | Direct recovery        | Foreign call leaves the expired owner attempt untouched, no foreign recovery; owner dispatches recovery.                                               | `foreign-recovery`: remove reminder and operation owner fences.                                                 |
