@@ -100,3 +100,9 @@ the job reads a different real task, and module checks withhold the write while 
 the real read-back. Positive runs exit 0; these controls must exit 1. Output contains only
 the check name, status and control flag. This does not establish every job kind or any
 real-data write. Host checks: `pnpm test:rust-phase8-rehearsal-unit`.
+
+The Docker fixture helper normally pulls its two published images. For a sealed rehearsal,
+load the images into the disposable guest before sealing it, then set
+`PHASE7_DOCKER_OFFLINE=1` when invoking the rollback/reconcile guest driver. It verifies that
+both images are cached and refuses a missing image without trying the network. This option
+does not provision images or weaken the guest's outbound isolation.

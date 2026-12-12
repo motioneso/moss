@@ -128,7 +128,11 @@ class Stack:
         self.file.write_text(json.dumps(config))
         self.file.chmod(0o600)
         for name in ("pgvector/pgvector:pg17", image):
-            command(["docker", "pull", name])
+            # Sealed rehearsals preload these images before disconnecting the guest.
+            # Inspection still fails if either cached image is missing; never fall
+            # back to a network pull in explicit offline mode.
+            if os.environ.get("PHASE7_DOCKER_OFFLINE") != "1":
+                command(["docker", "pull", name])
             self.image_ids.add(command(["docker", "image", "inspect", "--format", "{{.Id}}", name]).stdout.strip())
             print("ok: published fixture image is available", flush=True)
         self.compose("up", "-d", "postgres")
