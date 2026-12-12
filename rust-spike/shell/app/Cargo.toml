@@ -7,14 +7,22 @@ description = "The Moss server: serves the UI shell to browsers, phones and the 
 
 [features]
 live-proof = ["moss-agents/live-proof"]
+# Proof only. Never in a release package; see module-host `fixture-web`.
+fixture-web = ["moss-module-host/fixture-web"]
 
 [dependencies]
+moss-chat-attachments = { path = "../attachments" }
 moss-backup = { path = "../../backup" }
 bundled-db = { path = "../../bundled-db" }
 moss-launcher = { path = "../launcher" }
 portability = { path = "../../portability" }
+moss-push = { path = "../../push" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 base64 = "0.22"
+ring = "0.17"
+libc = "0.2"
 chrono = "0.4"
+regex = "1"
 vault = { path = "../../vault" }
 moss-agents = { path = "../../agents" }
 moss-shell-contract = { path = "../contract", features = ["stub"] }
@@ -31,6 +39,8 @@ moss-meetings-host = { path = "../../../modules/meetings/host" }
 moss-memory-host = { path = "../../../modules/memory/host" }
 moss-integrations = { path = "../../integrations" }
 moss-integrations-host = { path = "../../integrations/host" }
+moss-chat-store = { path = "../../chat-store" }
+moss-host-jobs = { path = "../../host-jobs" }
 moss-platform-jobs = { path = "../../module-host/bridges/jobs" }
 moss-sports-host = { path = "../../../modules/sports/host" }
 anyhow = "1"
@@ -43,6 +53,7 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 tokio-postgres = "0.7"
 async-trait = "0.1"
+sha2 = "0.10"
 moss-platform-contracts = { path = "../../module-host/bridges/contracts" }
 moss-platform-routing = { path = "../../module-host/bridges/routing" }
 moss-platform-adapters = { path = "../../module-host/bridges/adapters" }

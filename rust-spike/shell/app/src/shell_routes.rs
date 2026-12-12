@@ -1,0 +1,185 @@
+use super::*;
+
+/// The UI shell's routes. `ShellData` is the seam: Phase 2/3 pass a database-backed
+/// implementation here instead of the stub.
+pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
+    let attachments = data.attachments.clone();
+    let index = web.join("index.html");
+    let module_page = index.clone();
+    let registry_page = index.clone();
+    let local_page = index.clone();
+    let ai_page = index.clone();
+    let router = Router::new()
+        .route("/settings/ai", get(move |uri: Uri| app_page(uri, ai_page.clone())))
+        .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
+        .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
+        .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
+        .route(
+            "/api/shell",
+            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                let cx = safety_core::db::DataContext::open(&d.platform.app, &access).await?;
+                let row = cx.db().query_one("SELECT name, is_instance_admin FROM app.get_user_by_id($1::uuid)", &[&access.actor_user_id()]).await?;
+                let mut shell = d.for_actor(&access).shell();
+                shell.account.display_name = row.get(0);
+                shell.account.is_admin = row.get(1);
+                shell.account.owner_id = access.actor_user_id().to_string();
+                // The account, name and admin flag are real here. The sample label and the
+                // made-up unread count belong to the stub only.
+                shell.sample_data = false;
+                shell.chat_unread = 0;
+                let mut settings_links = vec![moss_shell_contract::NavLink {
+                    path: "/settings/ai".into(),
+                    label: "AI".into(),
+                    icon: "settings".into(),
+                    unread: 0,
+                }];
+                if d.can_install_modules {
+                    settings_links.push(moss_shell_contract::NavLink {
+                        path: "/settings/modules".into(),
+                        label: "Modules".into(),
+                        icon: "package".into(),
+                        unread: 0,
+                    });
+                }
+                shell.nav.push(moss_shell_contract::NavSection {
+                    label: Some("Settings".into()),
+                    links: settings_links,
+                });
+                let is_owner = cx
+                    .db()
+                    .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|r| r.get::<_, bool>(0));
+                cx.commit().await?;
+                if let Some(queue) = HOST_JOBS.get() {
+                    let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
+                    proactive_scan::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
+                    digest_mail::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
+                    if is_owner {
+                        let _ = moss_host_jobs::upgrade_jobs::ensure_upgrade_schedule(queue, access.actor_user_id()).await;
+                        let _ = moss_host_jobs::ensure_heartbeat_sweep_schedule(queue, access.actor_user_id()).await;
+                    }
+                }
+                if let Some(admin) = &d.module_admin {
+                    module_refresh::app_open(admin.clone(), d.modules.clone());
+                }
+                Ok::<_, safety_core::error::ApiError>(Json::<ShellView>(shell))
+            }),
+        )
+        .route("/api/companion/protocol", post(companion::protocol))
+        .route("/api/companion/pair", post(companion::pair))
+        .route("/api/companion/pair/attempt", post(companion::attempt))
+        .route("/api/companion/pair/decide", post(companion::decide))
+        .route("/api/companion/pair/redeem", post(companion::redeem))
+        .route("/api/companion/pair/cancel", post(companion::cancel))
+        // The Meetings Devices screen reaches these through its own module path.
+        .route("/api/m/meetings/devices", get(companion_owner::list))
+        .route(
+            "/api/m/meetings/devices/{id}",
+            axum::routing::patch(companion_owner::rename).delete(companion_owner::unlink),
+        )
+        .route("/api/m/meetings/link/attempt", post(companion::attempt))
+        .route("/api/m/meetings/link/decide", post(companion::decide))
+        .route("/service-worker.js", get(service_worker))
+        .route("/api/notifications/push/test", post(push::send_test))
+        .route("/api/companion/heartbeat", post(companion::heartbeat))
+        .route("/api/companion/device", axum::routing::patch(companion::rename))
+        .route("/api/companion/logout", post(companion::logout))
+        .route("/api/companion/ring-session", get(companion::ring_session))
+        .route("/api/companion/ring-logout", post(companion::ring_logout))
+        .route("/api/desktop/notices", get(desktop_notices::list).post(desktop_notices::accept))
+        // The notifier program signs in with a device token instead of a session.
+        .route("/api/notifier/notices", get(desktop_notices::list).post(desktop_notices::accept))
+        .route(
+            "/api/desktop/notifier",
+            post(desktop_notices::register_notifier).delete(desktop_notices::remove_notifier),
+        )
+        .route(
+            "/api/chat/thread",
+            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<ChatThread>(d.for_actor(&access).chat_thread()) }),
+        )
+        .route(
+            "/api/chat/threads",
+            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                match d.for_actor(&access).chat_threads() {
+                    Ok(threads) => Json(threads).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            })
+            .post(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                match d.for_actor(&access).new_side_chat() {
+                    Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            }),
+        )
+        .route(
+            "/api/chat/threads/{id}/select",
+            post(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>| async move {
+                match d.for_actor(&access).select_chat_thread(&id) {
+                    Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                    Err(error) => chat_error(error),
+                }
+            }),
+        )
+        .route(
+            "/api/chat/messages",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<SendMessage>| async move {
+                    // The turn runs in the background. The drawer polls the thread for its progress.
+                    if !body.attachment_ids.is_empty() && d.runner.is_none() {
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Connect an AI before sending attachments."}))).into_response();
+                    }
+                    let data = d.for_actor(&access);
+                    // The saved AI choice reaches the runner before each message, so a change
+                    // takes effect without a restart.
+                    if let Some(runner) = &d.runner {
+                        if !runner_config::sync(&d.platform.app, runner, &access).await {
+                            let message = runner_config::failure_message(&d.platform.app, runner, &access).await;
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":message}))).into_response();
+                        }
+                    }
+                    match data.send_message(&body) {
+                        Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/chat/approvals/{id}",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>, Json(body): Json<DecideApproval>| async move {
+                    let actor = access.actor_user_id().to_string();
+                    match d.for_actor(&access).decide_approval(&actor, &id, body.decision) {
+                        Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        // Client-side routes (/today, /tasks, ...) load the app page. Unknown API routes and
+        // missing files answer 404 instead.
+        .fallback_service(
+            ServeDir::new(&web)
+                .fallback((move |uri: Uri| app_page(uri, index.clone())).into_service()),
+        )
+        .with_state(data);
+    match attachments {
+        Some(store) => router.merge(moss_chat_attachments::routes(store)),
+        None => router,
+    }
+}
+
+async fn service_worker() -> Response {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/javascript"),
+            (axum::http::header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../assets/service-worker.js"),
+    )
+        .into_response()
+}

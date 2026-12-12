@@ -48,27 +48,75 @@ fn forged_names_old_turns_and_repeated_ids_do_not_dispatch() {
 fn duplicate_wire_names_prevent_a_turn_from_opening() {
     assert!(ToolTurn::new(vec![read(), read()], "t".into()).is_err());
 }
-#[cfg(unix)]
 mod socket {
     use super::*;
+    use moss_agents::ipc::StdStream;
     use moss_shell_contract::ShellData;
     use std::io::{BufRead, BufReader, Write};
-    use std::os::unix::net::{UnixListener, UnixStream};
     use std::time::Duration;
 
     const ME: &str = "signed-in-user";
 
+    /// A listener of either kind, standing in for the runner.
+    enum Bound {
+        #[cfg(unix)]
+        Unix(std::os::unix::net::UnixListener),
+        Tcp(std::net::TcpListener),
+    }
+    impl Bound {
+        fn accept(&self) -> StdStream {
+            match self {
+                #[cfg(unix)]
+                Self::Unix(l) => StdStream::Unix(l.accept().unwrap().0),
+                Self::Tcp(l) => StdStream::Tcp(l.accept().unwrap().0),
+            }
+        }
+        fn try_clone(&self) -> std::io::Result<Self> {
+            Ok(match self {
+                #[cfg(unix)]
+                Self::Unix(l) => Self::Unix(l.try_clone()?),
+                Self::Tcp(l) => Self::Tcp(l.try_clone()?),
+            })
+        }
+    }
+
     struct Rig {
         root: std::path::PathBuf,
-        listener: UnixListener,
+        listener: Bound,
     }
     impl Rig {
+        #[cfg(not(unix))]
+        fn new() -> Self {
+            Self::loopback()
+        }
+        #[cfg(unix)]
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!("js370-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&root).unwrap();
             std::fs::write(root.join("runner.secret"), "test-only-hello").unwrap();
-            let listener = UnixListener::bind(root.join("runner.sock")).unwrap();
-            Self { root, listener }
+            let listener =
+                std::os::unix::net::UnixListener::bind(root.join("runner.sock")).unwrap();
+            Self {
+                root,
+                listener: Bound::Unix(listener),
+            }
+        }
+        /// The Windows transport: a loopback port named in `runner.addr`.
+        fn loopback() -> Self {
+            let root = std::env::temp_dir().join(format!("js532-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("runner.secret"), "test-only-hello").unwrap();
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::fs::write(
+                root.join("runner.addr"),
+                format!("tcp://127.0.0.1:{port}\n"),
+            )
+            .unwrap();
+            Self {
+                root,
+                listener: Bound::Tcp(listener),
+            }
         }
         fn data(&self, limits: Limits) -> RunnerShellData {
             RunnerShellData::with_limits(
@@ -87,13 +135,13 @@ mod socket {
 
     /// One accepted turn: the hello and chat lines are read, then `script` plays the runner.
     struct Runner {
-        lines: std::io::Lines<BufReader<UnixStream>>,
-        socket: UnixStream,
+        lines: std::io::Lines<BufReader<StdStream>>,
+        socket: StdStream,
         chat: Value,
     }
     impl Runner {
-        fn accept(listener: &UnixListener) -> Self {
-            let (socket, _) = listener.accept().unwrap();
+        fn accept(listener: &Bound) -> Self {
+            let socket = listener.accept();
             socket
                 .set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();
@@ -137,9 +185,18 @@ mod socket {
                "card":{"source":"agent","tool":"Bash","title":"agent supplied title","input":{"command":"ls /tmp"}}})
     }
 
+    #[cfg(unix)]
     #[test]
     fn socket_bridge_forwards_results_and_explicit_conversation_boundary() {
-        let rig = Rig::new();
+        bridge_round_trip(Rig::new());
+    }
+
+    #[test]
+    fn loopback_bridge_forwards_results_and_explicit_conversation_boundary() {
+        bridge_round_trip(Rig::loopback());
+    }
+
+    fn bridge_round_trip(rig: Rig) {
         let listener = rig.listener.try_clone().unwrap();
         let task = std::thread::spawn(move || {
             for fresh in [false, true] {
@@ -176,9 +233,10 @@ mod socket {
                 .unwrap();
         data.send_message(&fresh).unwrap();
         let t = wait_for(&data, "second reply", |t| !t.running);
-        assert_eq!(t.messages.len(), 2);
-        assert_eq!(t.messages[0].text, "read it again");
-        assert_eq!(t.messages[1].text, "read complete");
+        // The flag resets the agent's context only. Saved messages stay.
+        assert_eq!(t.messages.len(), 4);
+        assert_eq!(t.messages[2].text, "read it again");
+        assert_eq!(t.messages[3].text, "read complete");
         task.join().unwrap();
     }
 
@@ -425,6 +483,71 @@ mod socket {
         task.join().unwrap();
     }
 
+    struct MuteTools(&'static str);
+    impl ChatTools for MuteTools {
+        fn list(&self) -> Result<Vec<ToolDef>, String> {
+            Ok(vec![crate::chat_mute::def()])
+        }
+        fn run(&self, module: &str, tool: &str, _: Value) -> Result<String, String> {
+            assert_eq!((module, tool), ("_moss", "chat.heartbeatMute"));
+            Ok(self.0.to_owned())
+        }
+    }
+    fn mute_turn(reply: &'static str) -> Vec<moss_shell_contract::ChatMessage> {
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            runner.send(json!({"event":"tool_call","call_id":format!("{}:1",runner.chat["turn_id"].as_str().unwrap()),"name":"chat_heartbeatMute","arguments":{"phrase":"dentist"}}));
+            assert_eq!(runner.next().unwrap()["ok"], true);
+            runner.send(json!({"event":"done","text":"Done."}));
+        });
+        let data = RunnerShellData::with_limits(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(MuteTools(reply)),
+            Limits::default(),
+        );
+        data.send_message(&SendMessage {
+            text: "stop the dentist".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let t = wait_for(&data, "turn end", |t| !t.running);
+        task.join().unwrap();
+        t.messages
+    }
+    #[test]
+    fn a_mute_result_is_saved_as_its_own_message_and_a_bad_one_is_not() {
+        let whole = r#"{"status":"muted","mute":{"id":"1","label":"Dentist","scope":"topic","createdAt":"2026-12-09T10:00:00.000Z"}}"#;
+        let messages = mute_turn(whole);
+        let saved = messages
+            .iter()
+            .find(|m| m.mute.is_some())
+            .expect("the mute result is saved");
+        assert_eq!(saved.text, "Muted: Dentist");
+        let bad = r#"{"status":"muted","mute":{"id":"1","label":"Dentist","scope":"nonsense","createdAt":"x"}}"#;
+        assert!(
+            mute_turn(bad).iter().all(|m| m.mute.is_none()),
+            "a malformed result is never kept"
+        );
+    }
+    #[test]
+    fn a_waiting_voice_request_is_woken_once_when_the_running_turn_ends() {
+        let rig = Rig::new();
+        let data = rig.data(Limits::default());
+        let woken = Arc::new(Mutex::new(Vec::<uuid::Uuid>::new()));
+        let seen = woken.clone();
+        data.set_wake(Arc::new(move |id| seen.lock().unwrap().push(id)));
+        let id = uuid::Uuid::new_v4();
+        data.inner.state.lock().unwrap().waiting.insert(id);
+        data.inner
+            .finish_turn("t1", Ok("done".into()), "q", Default::default());
+        data.inner
+            .finish_turn("t2", Ok("done".into()), "q", Default::default());
+        assert_eq!(*woken.lock().unwrap(), vec![id]);
+    }
+
     #[test]
     fn a_second_message_while_a_turn_runs_is_refused() {
         let rig = Rig::new();
@@ -556,11 +679,12 @@ mod socket {
         task.join().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_expired_card_cannot_be_approved_even_before_the_sweep_runs() {
         let rig = Rig::new();
         let data = rig.data(Limits::default());
-        let (mine, runner_end) = UnixStream::pair().unwrap();
+        let (mine, runner_end) = std::os::unix::net::UnixStream::pair().unwrap();
         runner_end
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
@@ -568,6 +692,7 @@ mod socket {
         {
             let mut st = data.inner.state.lock().unwrap();
             st.turn = Some(OpenTurn {
+                thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(mine))),
             });
             st.book.add(crate::chat_approvals::Record {
@@ -660,6 +785,82 @@ mod socket {
         let t = wait_for(&data, "turn end", |t| !t.running);
         assert!(t.approvals.is_empty());
         assert!(t.messages[1].text.contains("declined"));
+        task.join().unwrap();
+    }
+    #[test]
+    fn attachments_are_owner_resolved_saved_as_chips_and_read_only_on_demand() {
+        struct AttachmentTools(moss_chat_attachments::Reader);
+        impl ChatTools for AttachmentTools {
+            fn list(&self) -> Result<Vec<ToolDef>, String> {
+                Ok(vec![moss_chat_attachments::tool()])
+            }
+            fn run(&self, module: &str, tool: &str, args: Value) -> Result<String, String> {
+                assert_eq!((module, tool), ("_moss", "chat.readAttachment"));
+                self.0.run(&args)
+            }
+        }
+        let rig = Rig::new();
+        let access =
+            safety_core::access::AccessContext::new(uuid::Uuid::new_v4(), "attachment-owner");
+        let other = safety_core::access::AccessContext::new(uuid::Uuid::new_v4(), "other-account");
+        let files = Arc::new(moss_chat_attachments::Store::new(
+            vault::Vaults::create(&rig.root.join("vault")).unwrap(),
+        ));
+        let meta = files
+            .save(
+                &access,
+                "private.txt",
+                "text/plain",
+                b"private-file-byte-marker",
+            )
+            .unwrap();
+        let impostor = rig
+            .data(Limits::default())
+            .with_attachments(Some(files.clone()), other);
+        assert!(matches!(
+            impostor.send_message(&SendMessage {
+                text: "read".into(),
+                attachment_ids: vec![meta.id.clone()],
+                ..Default::default()
+            }),
+            Err(ChatError::Refused(_))
+        ));
+        assert!(impostor.chat_thread().messages.is_empty());
+        let data = RunnerShellData::with_limits(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(AttachmentTools(moss_chat_attachments::source(
+                files.clone(),
+                access.clone(),
+            ))),
+            Limits::default(),
+        )
+        .with_attachments(Some(files), access);
+        let listener = rig.listener.try_clone().unwrap();
+        let id = meta.id.clone();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            let prompt = runner.chat["text"].as_str().unwrap();
+            assert!(prompt.contains(&id));
+            assert!(prompt.contains("<attachments>"));
+            assert!(!prompt.contains("private-file-byte-marker"));
+            let call = format!("{}:1", runner.chat["turn_id"].as_str().unwrap());
+            runner.send(json!({"event":"tool_call","call_id":call,"name":"chat_readAttachment","arguments":{"attachmentId":id}}));
+            let result = runner.next().unwrap();
+            assert_eq!(result["ok"], true);
+            let page: Value = serde_json::from_str(result["text"].as_str().unwrap()).unwrap();
+            assert_eq!(page["text"], "private-file-byte-marker");
+            runner.send(json!({"event":"done","text":"Read the attachment."}));
+        });
+        data.send_message(&SendMessage {
+            text: String::new(),
+            attachment_ids: vec![meta.id.clone()],
+            ..Default::default()
+        })
+        .unwrap();
+        let thread = wait_for(&data, "attachment answer", |t| !t.running);
+        assert!(thread.messages[0].text.is_empty());
+        assert_eq!(thread.messages[0].attachments, vec![meta.display()]);
         task.join().unwrap();
     }
 }
