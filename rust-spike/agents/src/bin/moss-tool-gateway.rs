@@ -137,16 +137,14 @@ fn read_replies(
 }
 
 struct Host {
-    #[cfg(unix)]
-    writer: std::os::unix::net::UnixStream,
+    writer: moss_agents::ipc::StdStream,
     pending: Pending,
     next: AtomicU64,
 }
 
 impl Host {
-    #[cfg(unix)]
     fn connect(socket: &str, lease: &str, output: Output, initialized: Arc<AtomicBool>) -> Self {
-        let mut stream = std::os::unix::net::UnixStream::connect(socket)
+        let mut stream = moss_agents::ipc::StdStream::connect(socket)
             .unwrap_or_else(|e| die(&format!("cannot reach Moss: {e}")));
         write_line(&mut stream, &json!({"op":"hello", "lease":lease}))
             .unwrap_or_else(|_| die("Moss disconnected"));
@@ -168,12 +166,6 @@ impl Host {
         }
     }
 
-    #[cfg(not(unix))]
-    fn connect(_: &str, _: &str, _: Output, _: Arc<AtomicBool>) -> Self {
-        die("the tool gateway is not built for this system yet")
-    }
-
-    #[cfg(unix)]
     fn ask(&mut self, mut value: Value) -> Value {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         value["id"] = json!(id);
@@ -185,11 +177,6 @@ impl Host {
         }
         rx.recv()
             .unwrap_or_else(|_| die("lost the connection to Moss"))
-    }
-
-    #[cfg(not(unix))]
-    fn ask(&mut self, _: Value) -> Value {
-        Value::Null
     }
 }
 
