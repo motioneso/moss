@@ -67,7 +67,7 @@ for (const id of ["sign-in", "setup"]) {
         Object.fromEntries(new FormData(form))
       );
       form.reset();
-      location.assign(id === "setup" ? "/settings/sharing" : "/today");
+      location.assign(id === "setup" ? "/settings/ai?setup=1" : "/today");
     } catch (error) {
       say(error.message);
       button.disabled = false;

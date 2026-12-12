@@ -36,7 +36,7 @@ impl Outcome {
             } => ensure!(
                 [ingested, skipped, errors]
                     .into_iter()
-                    .all(|n| *n <= (1u64 << 53) - 1),
+                    .all(|n| *n < (1u64 << 53)),
                 "Invalid sync counts"
             ),
             Self::Failed { last_error } => ensure!(

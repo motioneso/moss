@@ -53,7 +53,7 @@ fn the_package_builds_and_the_manifest_validates() {
     for entry in manifest.screens.values() {
         assert!(files.contains_key(entry.as_str()), "{entry} missing");
     }
-    for name in ["settings.html", "settings.mjs", "dom.mjs", "insights.mjs", "notes.mjs", "export.mjs", "guest-bridge.mjs"] {
+    for name in ["settings.html", "settings.mjs", "dom.mjs", "insights.mjs", "notes.mjs", "export.mjs", "guest-bridge.mjs", "today-rail.html", "today-rail.mjs", "today-rail.css"] {
         assert!(files.contains_key(&format!("ui/{name}")), "ui/{name} missing");
     }
     assert!(moss_wellness_host::package::pack(&root(), &component()).is_ok());
