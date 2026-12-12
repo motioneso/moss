@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 106 closed in the stated scope and 70 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 95 closed, 38 open**
+There are **176 distinct tracked items: 107 closed in the stated scope and 69 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 96 closed, 37 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -16,10 +16,14 @@ refusal and outage tests add bounded evidence; the counts above are unchanged.
 At F47 all three remained open; partial form/upload proof changed no counts.
 [F48][f48] closes the Wellness browser row with a real worker-produced notice,
 read/badge screenshots and a missing-notice failure control. Row 7 is now
-**133 tracked, 95 closed, 38 open**; News and installed document crossing remain open.
+**133 tracked, 96 closed, 37 open**; News remains open.
+[F49][f49] closes the installed PDF/DOCX crossing: both reads and fresh-runner
+replay complete, both offline controls fail, and removing saved manifests fails
+the replay reads; restoring them passes.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
+[f49]: 2026-12-12-phase8-installed-documents-follow-up-f49.md
 
 The runtime job subtotal is **65 of 68 kinds proven; 3 remain incomplete**.
 The 71 F21 checklist rows include three aliases; aliases do not create extra runtime kinds.
@@ -40,7 +44,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | --------------------------- | ------: | -----: | ---------: |
 | Jobs                        |      68 |     65 |          3 |
 | Recovery and coverage       |      23 |     14 |          9 |
-| Clients and attachments     |      25 |     13 |         12 |
+| Clients and attachments     |      25 |     14 |         11 |
 | Additional proof limits     |      17 |      3 |         14 |
 | Windows (outside JS-600)    |      37 |     11 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          6 |
@@ -209,7 +213,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | External model and attachment-tool integration                                            | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Ben provider/account, then agent                                                                   | Authorized external model reads owner attachment through real gateway; saved metadata and synthetic runner proof alone do not establish this.                                                                         |
 | PDF/DOCX PostgreSQL persistence and reload                                                | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#real-database-and-compiled-browser)                   | Both real documents persist/reload/restart in disposable PostgreSQL, retain exact vault bytes and replay into a fresh runner with on-demand reads; removing saved manifests fails the same assertion.                 |
 | PDF/DOCX compiled browser behavior                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#real-database-and-compiled-browser)                   | Compiled chooser uploads and sends both types; real gateway reads them initially and from saved replay. Herdr browser screenshots show chips, replies and the 415 disguised-document error control.                   |
-| PDF/DOCX installed-client crossing                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — [F47][f47]                                                                                         | F47 repeats exact stored bytes, both retry controls and the clean move; installed initial reads and replay still end in interrupted replies.                                                                          |
+| PDF/DOCX installed-client crossing                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | Closed — [F49][f49] | Fresh clean move retains the installed profile/origin and replaces its worker; PDF/DOCX retry bytes match, both initial reads and fresh-runner replay complete, both offline controls fail, and removing saved manifests fails both reads before restore passes. |
 | Cross-platform packaged attachment/parser workers                                         | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent other platform tasks; Ben Mac                                                                | Build real packages and exercise subprocess admission, deadline, parsing and replay on each OS. Mac and Windows are outside JS-600.                                                                                   |
 | New complete installer with rebuilt bundled modules                                       | [F25b](2026-12-12-phase8-part8-moved-jobs-f25-part2.md) | **Still open** — Agent                                                                                              | Fresh selected package built from final source, install and repeat required checks; reused F14 package plus replaced server/UI/modules is not package equivalence.                                                    |
 | Full static suite and all live database gates                                             | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent                                                                                              | Run the named project static/live gates on the selected final build; scoped F38/F41 checks and ignored database tests do not imply a full-suite pass.                                                                 |
