@@ -4,7 +4,7 @@
   "name": "Notes",
   "description": "Choose your notes folder, search your indexed notes, and create, edit or delete notes with your approval.",
   "publisher": "Moss",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -85,7 +85,7 @@
       "id": "notes.source",
       "label": "Notes folder",
       "description": "Browse, link, change or unlink your allowed notes folder, view saved sync status and sync now. A linked folder also syncs on its own every fifteen minutes.",
-      "path": "/settings/connections",
+      "path": "/settings/notes",
       "scope": "user",
       "entry": "ui/index.html"
     }
@@ -124,7 +124,7 @@
     },
     {
       "id": "notes.folder-settings",
-      "description": "Settings \u2192 Connections shows the linked folder and its saved last-sync status. Browse allowed folders, enter a path, change the link, or confirm unlinking without deleting files. Folder requests preserve legacy schema validation and coercion; extra fields are ignored and cannot choose another account. Invalid bodies or repeated directory paths receive the legacy validation response. Relative and symlink path behavior still differs. Sync now requests an indexing run on the server and the line shows the saved last-sync status. Linking a folder also creates one fifteen-minute sync schedule for the account; each tick requests a fresh sync and does nothing while no folder is linked. Sync now and each tick reuse a recent unfinished request for the same folder instead of stacking another. Each tick also removes saved sync requests older than a day and asks the server to retry any unfinished request. This package is not yet a replacement for legacy Notes. The host must connect the folder settings adapter with account-specific allowed roots. Symlink selections are refused by the current vault adapter.",
+      "description": "Notes settings shows the linked folder and its saved last-sync status. Browse allowed folders, enter a path, change the link, or confirm unlinking without deleting files. Folder requests preserve legacy schema validation and coercion; extra fields are ignored and cannot choose another account. Invalid bodies or repeated directory paths receive the legacy validation response. Relative and symlink path behavior still differs. Sync now requests an indexing run on the server and the line shows the saved last-sync status. Linking a folder also creates one fifteen-minute sync schedule for the account; each tick requests a fresh sync and does nothing while no folder is linked. Sync now and each tick reuse a recent unfinished request for the same folder instead of stacking another. Each tick also removes saved sync requests older than a day and asks the server to retry any unfinished request. This package is not yet a replacement for legacy Notes. The host must connect the folder settings adapter with account-specific allowed roots. Symlink selections are refused by the current vault adapter.",
       "errors": [
         {
           "code": "notes-folder-invalid-input",
@@ -155,17 +155,17 @@
         {
           "id": "notes.correct-folder-path",
           "description": "Correct a missing path or browse an allowed folder, then link it again.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         },
         {
           "id": "notes.configure-roots",
           "description": "Ask the host administrator to configure allowed folders for your account.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         },
         {
           "id": "notes.retry-folder",
           "description": "Check the connection and use Try again before changing the folder.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -196,12 +196,12 @@
         {
           "id": "notes.link-action-source",
           "description": "Link an available notes folder within the allowed roots. Ask the administrator to configure roots if none are available.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         },
         {
           "id": "notes.retry-action-details",
           "description": "Check the connection and prepare the action again before approving it.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -212,7 +212,7 @@
         {
           "id": "notes.configure-ingest",
           "description": "Ask the host administrator to connect core memory ingestion and the configured document embedding service, and link an allowed notes folder.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -231,7 +231,7 @@
         {
           "id": "notes.configure-search",
           "description": "Ask the host administrator to connect core memory search and the configured query embedding service.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -253,7 +253,7 @@
     }
   ],
   "screens": {
-    "/settings/connections": "ui/index.html"
+    "/settings/notes": "ui/index.html"
   },
   "icons": ["icons/notes.svg"],
   "accounts": {
