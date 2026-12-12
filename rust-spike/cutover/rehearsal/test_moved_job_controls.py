@@ -7,7 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'parity'))
 import job_rows
 from moved_job_controls import (effect_pair, effect_controls, first_unproven, export_check,
-                                control_detected, recording_check)
+                                control_detected, recording_check, receipt_attribution)
 
 
 class MovedJobControlsTest(unittest.TestCase):
@@ -59,6 +59,27 @@ class MovedJobControlsTest(unittest.TestCase):
         rows = [{'runtimeKinds': ['one']}, {'runtimeKinds': ['two']},
                 {'runtimeKinds': ['two', 'three']}, {'runtimeKinds': ['four']}]
         self.assertEqual(first_unproven(rows, {'one'}, 2), ['two', 'three'])
+
+
+class ReceiptAttributionTest(unittest.TestCase):
+    def test_each_request_needs_one_exact_running_job_observation(self):
+        run = {'id': 'worker', 'state': 'completed'}
+        receipt = {'seq': 1, 'endpointId': 'dedicated-peer', 'activeRunIds': ['worker'],
+                   'path': '/v1/chat/completions', 'body_sha256': 'request-digest'}
+        check = lambda rows, endpoint='dedicated-peer', job=run: receipt_attribution(rows, endpoint, job)['proven']
+        self.assertTrue(check([receipt]))
+        self.assertTrue(check([receipt, {**receipt, 'seq': 2}]))
+        for change in ({'activeRunIds': []}, {'activeRunIds': ['other']},
+                       {'activeRunIds': ['worker', 'other']}, {'endpointId': 'stale-peer'},
+                       {'path': '/v1/models'}, {'body_sha256': ''}, {'seq': 0}):
+            with self.subTest(change=change):
+                self.assertFalse(check([{**receipt, **change}]))
+        self.assertFalse(check([]))
+        self.assertFalse(check([receipt, receipt]))
+        self.assertFalse(check([receipt, {**receipt, 'seq': 2, 'activeRunIds': ['other']}]))
+        self.assertFalse(check([receipt], endpoint=''))
+        self.assertFalse(check([receipt], job={'id': 'worker', 'state': 'failed'}))
+        self.assertFalse(check([receipt], job={'state': 'completed'}))
 
 
 class IndependentEffectControls(unittest.TestCase):

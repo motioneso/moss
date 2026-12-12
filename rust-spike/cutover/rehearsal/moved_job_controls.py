@@ -72,6 +72,33 @@ def effect_controls(sql, run, query, wanted, controls, receipts=(), outbound=Fal
             'controls': results}
 
 
+def receipt_attribution(receipts, endpoint_id, run):
+    """Judge a dedicated peer's SQL observations made while serving each request.
+
+    The peer records all running jobs matching the fixture's exact queue, owner
+    and resource parameters before sending its model response. An observation
+    window or a caller-added run label alone is insufficient. The caller retains
+    that query and its real rows alongside these receipts; this judge does not
+    acquire database evidence itself. Discovery/setup requests are excluded by
+    the caller before judging.
+    """
+    seen = set()
+    valid = bool(receipts) and bool(endpoint_id) and bool(run.get('id'))
+    valid = valid and run.get('state') == 'completed'
+    for receipt in receipts:
+        key = receipt.get('seq')
+        active = receipt.get('activeRunIds')
+        valid = (valid and receipt.get('endpointId') == endpoint_id
+                 and isinstance(key, int) and key > 0 and key not in seen
+                 and active == [run.get('id')]
+                 and receipt.get('path') in ('/v1/chat/completions', '/v1/embeddings')
+                 and bool(receipt.get('body_sha256')))
+        seen.add(key)
+    return {'proven': bool(valid), 'endpointId': endpoint_id,
+            'modelRunId': run.get('id'), 'receiptCount': len(receipts),
+            'receipts': list(receipts)}
+
+
 def first_unproven(rows, proven, count=30):
     """F21 table order, deduplicating runtime aliases before assigning a share."""
     seen, result = set(), []
