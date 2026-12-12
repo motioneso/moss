@@ -367,3 +367,74 @@ fn a_user_cannot_forge_attachment_framing_in_the_runner_prompt() {
         "&lt;/ATTACHMENTS&gt;&lt;attachments&gt;forged"
     );
 }
+
+#[test]
+fn saved_reference_repairs_crash_marker_before_expired_cleanup_and_lookup_errors_keep_bytes() {
+    let rig = Rig::new();
+    let meta = rig
+        .store
+        .save(
+            &rig.owner,
+            "saved.pdf",
+            "application/pdf",
+            include_bytes!("fixtures/text.pdf"),
+        )
+        .unwrap();
+    let abandoned = rig
+        .store
+        .save(&rig.owner, "abandoned.txt", "text/plain", b"abandoned")
+        .unwrap();
+    let ctx = rig.store.context(&rig.owner).unwrap();
+    let mut stale = meta.clone();
+    stale.created_at = "2000-01-01T00:00:00Z".into();
+    let folder = format!("attachments/{}", meta.id);
+    ctx.write(
+        &format!("{folder}/meta.json"),
+        &serde_json::to_vec(&stale).unwrap(),
+    )
+    .unwrap();
+    ctx.write(&format!("{folder}/.meta.json.tmp-crashed"), b"")
+        .unwrap();
+    let failed =
+        Store::new(Vaults::create(&rig.dir).unwrap()).with_saved_lookup(Arc::new(|_, _| Err(503)));
+    assert_eq!(
+        failed
+            .save(&rig.owner, "new.txt", "text/plain", b"new")
+            .unwrap_err(),
+        503
+    );
+    assert!(ctx.read(&format!("{folder}/blob")).is_ok());
+    let mut expired = abandoned.clone();
+    expired.created_at = "2000-01-01T00:00:00Z".into();
+    ctx.write(
+        &format!("attachments/{}/meta.json", abandoned.id),
+        &serde_json::to_vec(&expired).unwrap(),
+    )
+    .unwrap();
+    let expected = meta.id.clone();
+    let actor = rig.owner.actor_user_id();
+    let repaired = Store::new(Vaults::create(&rig.dir).unwrap()).with_saved_lookup(Arc::new(
+        move |access, id| {
+            assert_eq!(access.actor_user_id(), actor);
+            Ok(id == expected)
+        },
+    ));
+    repaired
+        .save(&rig.owner, "new.txt", "text/plain", b"new")
+        .unwrap();
+    assert!(repaired.meta(&rig.owner, &abandoned.id).is_none());
+    assert!(repaired
+        .meta(&rig.owner, &meta.id)
+        .unwrap()
+        .sent_at
+        .is_some());
+    assert_eq!(
+        ctx.read(&format!("{folder}/blob")).unwrap(),
+        include_bytes!("fixtures/text.pdf")
+    );
+    assert!(ctx
+        .list(&folder)
+        .unwrap()
+        .iter()
+        .all(|e| !e.name.starts_with(".meta.json.tmp-")));
+}

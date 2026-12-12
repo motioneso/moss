@@ -63,6 +63,18 @@ async function stop() {
   }
   assert(proc.exitCode !== null || proc.signalCode !== null, "server stopped");
 }
+async function stopRunner() {
+  if (!runner || runner.exitCode !== null || runner.signalCode !== null) return;
+  const proc = runner;
+  const exited = new Promise((resolve) => proc.once("exit", resolve));
+  proc.kill("SIGTERM");
+  await Promise.race([exited, delay(10_000)]);
+  if (proc.exitCode === null && proc.signalCode === null) {
+    proc.kill("SIGKILL");
+    await Promise.race([exited, delay(5_000)]);
+  }
+  assert(proc.exitCode !== null || proc.signalCode !== null, "runner stopped");
+}
 async function start() {
   server = spawn(
     join(dist, "moss-server"),
@@ -143,7 +155,7 @@ try {
       accounts: {
         [owner]: {
           kind: "claude",
-          program: join(process.cwd(), "rust-spike/shell/tools/chat_saved_stand_in_agent.py"),
+          program: join(process.cwd(), "rust-spike/shell/tools/chat_documents_stand_in_agent.py"),
           sign_in_home: join(root, "signin"),
           person_home: false,
           model: null
@@ -191,6 +203,52 @@ try {
     } else await page.screenshot({ path: join(out, `${name}.png`) });
   };
   await shot("composer-enabled");
+  const documents = [
+    {
+      name: "f45-proof.pdf",
+      mimeType: "application/pdf",
+      buffer: readFileSync("rust-spike/shell/attachments/src/fixtures/text.pdf")
+    },
+    {
+      name: "f45-proof.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      buffer: readFileSync("tests/fixtures/chat-attachments/resume.docx")
+    }
+  ];
+  const documentMetas: Array<{ id: string; fileName: string }> = [];
+  // A renamed payload must produce the real error UI and no successful chip.
+  const refused = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/chat/attachments" && r.request().method() === "POST"
+  );
+  const badChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files", exact: true }).click();
+  await (
+    await badChooser
+  ).setFiles({
+    name: "disguised.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("not a PDF")
+  });
+  assert.equal((await refused).status(), 415);
+  await expect(page.locator(".chatd-attach__chip.is-error")).toContainText("disguised.pdf");
+  await shot("invalid-document-control");
+  await page.getByRole("button", { name: "Remove disguised.pdf", exact: true }).click();
+  for (const document of documents) {
+    const response = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/chat/attachments" && r.request().method() === "POST"
+    );
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Attach files", exact: true }).click();
+    await (await chooser).setFiles(document);
+    const upload = await response;
+    assert.equal(upload.status(), 201);
+    documentMetas.push((await upload.json()).attachment);
+    await expect(
+      page.locator(".chatd-attach__chip:not(.is-uploading)").filter({ hasText: document.name })
+    ).toBeVisible();
+  }
+  await shot("document-chips");
   const text = Buffer.from("Synthetic attachment persistence proof.\n");
   const response = page.waitForResponse(
     (r) => new URL(r.url()).pathname === "/api/chat/attachments" && r.request().method() === "POST"
@@ -230,54 +288,91 @@ try {
   ).toBeVisible();
   await shot("pasted-image-chip");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText(/Stand-in reply 1/)).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(2);
+  await expect(
+    page.getByText("Document replay: no. PDF read: yes. Word read: yes.", { exact: true })
+  ).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(4);
   await page.reload();
   await openChat();
-  await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(2);
+  await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(4);
   await expect(page.locator(".chatd-attach__sent")).toContainText("f41-proof.txt");
   await expect(page.locator(".chatd-attach__sent")).toContainText("f41-paste.png");
   await expect(page.getByText("Attached files", { exact: true })).toBeVisible();
   await shot("chips-after-reload");
   await stop();
+  // Force a new agent process as well as a new server; no in-memory prompt can pass replay.
+  await stopRunner();
+  rmSync(runnerDir, { recursive: true, force: true });
+  mkdirSync(runnerDir);
+  runner = spawn(join(target, "debug/moss-runner"), [join(root, "runner.json")], {
+    stdio: ["ignore", "ignore", openSync(join(root, "runner.log"), "a")]
+  });
+  for (let i = 0; i < 100 && !existsSync(join(runnerDir, "runner.sock")); i++) await delay(200);
+  assert(existsSync(join(runnerDir, "runner.sock")));
   await start();
   await page.reload();
   await openChat();
-  await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(2);
+  await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(4);
   for (const [attachment, bytes] of [
     [meta, text],
-    [imageMeta, Buffer.from(png, "base64")]
+    [imageMeta, Buffer.from(png, "base64")],
+    ...documentMetas.map((meta, i) => [meta, documents[i].buffer] as const)
   ] as const) {
     const folder = join(root, "vault/private", owner, "attachments", attachment.id);
     assert.deepEqual(readFileSync(join(folder, "blob")), bytes);
     assert(JSON.parse(readFileSync(join(folder, "meta.json"), "utf8")).sentAt);
   }
   await shot("chips-after-server-restart");
+  if (process.env.CHAT_ATTACHMENTS_REPLAY_CONTROL === "1") {
+    await db.query(
+      "UPDATE app.chat_messages SET tool_metadata = tool_metadata - 'attachments' WHERE role='user'"
+    );
+  }
+  await page.locator("textarea").fill("Read the documents from my saved turn again.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    page.getByText("Document replay: yes. PDF read: yes. Word read: yes.", { exact: true })
+  ).toBeVisible({ timeout: 45_000 });
+  await shot("saved-document-replay-and-reads");
+  const saved = (
+    await db.query(
+      "SELECT tool_metadata FROM app.chat_messages WHERE role='user' AND tool_metadata ? 'attachments'"
+    )
+  ).rows;
+  for (const meta of documentMetas) {
+    assert(
+      saved.some((row) =>
+        row.tool_metadata.attachments.some((a: { id: string }) => a.id === meta.id)
+      ),
+      "document metadata persisted in PostgreSQL"
+    );
+  }
   const digest = createHash("sha256").update(text).digest("hex");
   const results = {
     upload_status: uploaded.status(),
     paste_status: image.status(),
     attachment_only_send: true,
-    chips_after_reload: 2,
-    chips_after_server_restart: 2,
+    chips_after_reload: 4,
+    chips_after_server_restart: 4,
     stored_bytes_match: true,
+    invalid_document_status: 415,
+    document_replay_and_reads: true,
+    documents: documents.map((document) => ({
+      name: document.name,
+      sha256: createHash("sha256").update(document.buffer).digest("hex")
+    })),
     text_sha256: digest
   };
   writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 2));
   console.log(
-    "PASS upload, image paste, attachment-only send, reload, server restart, saved chips and exact stored bytes"
+    "PASS PDF/DOCX upload, on-demand reads, invalid-document control, attachment-only send, PostgreSQL reload, fresh-runner replay, exact bytes; image/text retained"
   );
   console.log(JSON.stringify(results));
   passed = true;
 } finally {
   await browser?.close();
   await stop();
-  if (runner && runner.exitCode === null && runner.signalCode === null) {
-    const exited = new Promise((resolve) => runner!.once("exit", resolve));
-    runner.kill("SIGTERM");
-    await Promise.race([exited, delay(10_000)]);
-    if (runner.exitCode === null && runner.signalCode === null) runner.kill("SIGKILL");
-  }
+  await stopRunner();
   await db.end();
   await api.dispose();
   rmSync(runnerDir, { recursive: true, force: true });

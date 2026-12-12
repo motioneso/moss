@@ -199,6 +199,17 @@ impl Pg {
         }
     }
 
+    pub fn attachment_is_saved(&self, id: &str) -> Result<bool, String> {
+        let id = id.to_owned();
+        self.run(move |db| Box::pin(async move {
+            let row = db.query_one(
+                "SELECT EXISTS(SELECT 1 FROM app.chat_messages WHERE role='user' AND tool_metadata->'attachments' @> jsonb_build_array(jsonb_build_object('id', $1::text)))",
+                &[&id],
+            ).await?;
+            Ok(row.get(0))
+        }))
+    }
+
     /// Lets this store queue summary runs once the server's job queue and model exist.
     pub fn with_summaries(mut self, summaries: Summaries) -> Self {
         self.summaries = Some(summaries);
