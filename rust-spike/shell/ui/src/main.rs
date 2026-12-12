@@ -23,6 +23,7 @@ mod module_requests;
 mod module_trust;
 mod module_update;
 mod modules_page;
+mod notifications;
 mod scratchpad;
 mod today;
 mod today_data;

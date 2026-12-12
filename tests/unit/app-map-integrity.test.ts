@@ -179,6 +179,22 @@ describe("app-map integrity and truthfulness", () => {
       if (entry.code === "core.modules.catalog_unavailable") continue;
       // A failed first-start install is a banner and a log line, checked in its own test below.
       if (entry.code === "core.modules.default_install_failed") continue;
+      if (entry.code === "core.notifications.unavailable") {
+        const reader = readFileSync(
+          new URL("../../rust-spike/shell/ui/src/notifications.rs", import.meta.url),
+          "utf8"
+        );
+        for (const message of [
+          "Could not load notifications.",
+          "Could not refresh notifications. Showing the last loaded list.",
+          "Could not mark this notification read. Try again.",
+          "Could not mark notifications read. Try again.",
+          "Try again"
+        ])
+          expect(reader).toContain(message);
+        expect(entry.remediationRef).toBe("rust-notifications-retry");
+        continue;
+      }
       if (entry.code && entry.code in installErrorStates) continue;
       if (entry.code && entry.code in lifecycleErrorStates) continue;
       if (entry.code && entry.code in trustErrorStates) continue;
