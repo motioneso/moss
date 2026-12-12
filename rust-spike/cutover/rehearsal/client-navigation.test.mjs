@@ -7,8 +7,63 @@ import {
   fillSavedDraft,
   waitForReplacementWorker,
   closeAppWindows,
-  relaunchUpdatedApp
+  relaunchUpdatedApp,
+  signInAndEnterApp
 } from "./client-navigation.mjs";
+
+test("successful API sign-in enters the root in the same window before measuring it", async () => {
+  const events = [];
+  const account = { email: "owner@fixture.invalid", password: "synthetic" };
+  const page = {
+    async evaluate(fn, value) {
+      const result = await vm.runInNewContext(`(${fn.toString()})(account)`, {
+        account: value,
+        fetch: async (path, options) => {
+          assert.equal(path, "/api/auth/sign-in/email");
+          assert.equal(options.method, "POST");
+          assert.equal(options.headers["content-type"], "application/json");
+          assert.deepEqual(JSON.parse(options.body), account);
+          events.push("sign-in");
+          return { status: 200 };
+        }
+      });
+      return result;
+    },
+    async goto(url) {
+      events.push(url);
+    },
+    async reload() {
+      throw Error("reload retains /sign-in");
+    },
+    async waitForURL(predicate, options) {
+      assert.equal(predicate(new URL("https://fixture.invalid/today")), true);
+      assert.equal(options.waitUntil, "load");
+      events.push("loaded");
+    },
+    async waitForFunction() {
+      events.push("settled");
+    }
+  };
+  assert.equal(await signInAndEnterApp(page, "https://fixture.invalid", account), 200);
+  assert.deepEqual(events, ["sign-in", "https://fixture.invalid/", "loaded", "settled"]);
+});
+
+test("a refused API sign-in cannot navigate or pass the authenticated return", async () => {
+  for (const status of [401, 403, 500]) {
+    const page = {
+      async evaluate() {
+        return status;
+      },
+      async goto() {
+        assert.fail("must not enter the app after refused sign-in");
+      }
+    };
+    await assert.rejects(
+      signInAndEnterApp(page, "https://fixture.invalid", {}),
+      new RegExp(`HTTP ${status}`)
+    );
+  }
+});
 
 test("activating releases all old app windows but still requires activated", async () => {
   const scriptURL = "https://fixture.invalid/service-worker.js";
