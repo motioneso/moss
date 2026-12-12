@@ -34,82 +34,108 @@ needs the recording push peer. These are setup classes, not assertions that othe
 classes never make an outbound request. Every outbound execution still needs a receipt
 from a private-network peer while external TCP and DNS probes keep failing.
 
-**F21 execution status for every row below: not run.** No earlier F20 or parity
-result is counted as a new F21 pass. No receipt has been collected in this task.
+**F21 live result: eight kinds passed with eight detected wrong-result controls.**
+After installing the bundled optional modules, the moved synthetic instance reported
+all 68 runtime declarations, exactly matching the source inventory. Declaration
+coverage does not count as execution coverage. No earlier result is counted as a
+new F21 pass; outbound job receipts remain uncollected.
 
-| Checklist kind | Runtime counterpart when different | Fixture |
-| --- | --- | --- |
-| `backtrack:backtrack.index` | same | model |
-| `backtrack:backtrack.upkeep` | same | none |
-| `briefings:briefings-run` | same | model |
-| `briefings:briefings-run-now` | same | model |
-| `calendar:calendar-cache-evict-event` | same | none |
-| `calendar:calendar-day-plan-apply` | same | standin |
-| `commitments:commitments-email-judgement` | same | model |
-| `commitments:commitments-extraction` | same | model |
-| `connectors:calendar-monitor` | same | standin |
-| `connectors:email-monitor` | same | none |
-| `connectors:email-refresh-google` | same | standin |
-| `connectors:email-refresh-imap` | same | standin |
-| `connectors:email-refresh-sweep` | same | none |
-| `connectors:google-sync` | same | standin |
-| `connectors:google-sync-sweep` | same | standin |
-| `connectors:imap-sync` | same | standin |
-| `connectors:outlook-calendar` | same | standin |
-| `finance:finance.connect-poll` | same | standin |
-| `finance:finance.sync-run` | same | standin |
-| `goals:goals-memory-sync` | same | none |
-| `host:ai-purge-activity-detail` | `host:ai.purge-activity-detail` | none |
-| `host:ai-purge-audit-log` | `host:ai.purge-audit-log` | none |
-| `host:chat.archive-day` | same | none |
-| `host:chat.deliver-reminder` | same | push |
-| `host:chat.embed-turn` | same | model |
-| `host:chat.extract-facts` | same | model |
-| `host:chat.heartbeat-beat` | same | model |
-| `host:chat.heartbeat-notify` | same | push |
-| `host:chat.heartbeat-sweep` | same | none |
-| `host:chat.notify-reminder` | same | push |
-| `host:chat.scheduled-read` | same | model |
-| `host:chat.scheduled-read-bookkeeping` | same | model |
-| `host:chat.summarize-conversation` | same | model |
-| `host:chat.voice-request` | same | model |
-| `host:connectors.email-refresh-account` | `connectors:email-refresh-google`, `connectors:email-refresh-imap` | standin |
-| `host:connectors.email-refresh-dispatch` | `connectors:email-refresh-sweep` | none |
-| `host:connectors.google-sync-continuation` | `connectors:google-sync` | standin |
-| `host:diagnostics.log_purge` | same | none |
-| `host:export.build` | same | none |
-| `host:export.cleanup` | same | none |
-| `host:integrations.classifier-prepare` | same | model |
-| `host:integrations.classifier-sort` | same | model |
-| `host:notifications.digest.compose` | same | standin |
-| `host:notifications.push.deliver` | same | push |
-| `host:notifications.push.summary` | same | push |
-| `host:proactive-scan-source` | `host:proactive.scan-source` | none |
-| `host:system.focus-judgment-purge` | same | none |
-| `host:system.upgrade-check` | same | standin |
-| `host:system.upgrade-notify` | same | none |
-| `meals:meals-log-estimate` | same | model |
-| `meals:meals-meal-job` | same | model |
-| `meals:meals-plan-day` | same | model |
-| `meetings:meetings.capture-maintenance` | same | standin |
-| `meetings:meetings.recording-import` | same | standin |
-| `meetings:meetings.recording-memory` | same | model |
-| `meetings:meetings.recording-notice` | same | model |
-| `meetings:meetings.stop-summary` | same | model |
-| `memory:memory.reembed-step` | same | model |
-| `memory:memory.vault-ingest-nudge` | same | model |
-| `memory:memory.vault-ingest-sweep` | same | model |
-| `memory:memory.vault-ingest-tick` | same | none |
-| `news:news-refresh` | same | standin |
-| `news:news-revalidate` | same | standin |
-| `notes:notes.sync` | same | model |
-| `notes:notes.sync-tick` | same | none |
-| `people:person-index` | same | none |
-| `people:sync-person-memory` | same | none |
-| `tasks:tasks-deferred-status` | same | none |
-| `tasks:tasks-recurrence` | same | none |
-| `wellness:wellness-export` | same | none |
-| `wellness:wellness-medication-reminder` | same | none |
+| Checklist kind                             | Runtime counterpart when different                                 | Fixture |
+| ------------------------------------------ | ------------------------------------------------------------------ | ------- |
+| `backtrack:backtrack.index`                | same                                                               | model   |
+| `backtrack:backtrack.upkeep`               | same                                                               | none    |
+| `briefings:briefings-run`                  | same                                                               | model   |
+| `briefings:briefings-run-now`              | same                                                               | model   |
+| `calendar:calendar-cache-evict-event`      | same                                                               | none    |
+| `calendar:calendar-day-plan-apply`         | same                                                               | standin |
+| `commitments:commitments-email-judgement`  | same                                                               | model   |
+| `commitments:commitments-extraction`       | same                                                               | model   |
+| `connectors:calendar-monitor`              | same                                                               | standin |
+| `connectors:email-monitor`                 | same                                                               | none    |
+| `connectors:email-refresh-google`          | same                                                               | standin |
+| `connectors:email-refresh-imap`            | same                                                               | standin |
+| `connectors:email-refresh-sweep`           | same                                                               | none    |
+| `connectors:google-sync`                   | same                                                               | standin |
+| `connectors:google-sync-sweep`             | same                                                               | standin |
+| `connectors:imap-sync`                     | same                                                               | standin |
+| `connectors:outlook-calendar`              | same                                                               | standin |
+| `finance:finance.connect-poll`             | same                                                               | standin |
+| `finance:finance.sync-run`                 | same                                                               | standin |
+| `goals:goals-memory-sync`                  | same                                                               | none    |
+| `host:ai-purge-activity-detail`            | `host:ai.purge-activity-detail`                                    | none    |
+| `host:ai-purge-audit-log`                  | `host:ai.purge-audit-log`                                          | none    |
+| `host:chat.archive-day`                    | same                                                               | none    |
+| `host:chat.deliver-reminder`               | same                                                               | push    |
+| `host:chat.embed-turn`                     | same                                                               | model   |
+| `host:chat.extract-facts`                  | same                                                               | model   |
+| `host:chat.heartbeat-beat`                 | same                                                               | model   |
+| `host:chat.heartbeat-notify`               | same                                                               | push    |
+| `host:chat.heartbeat-sweep`                | same                                                               | none    |
+| `host:chat.notify-reminder`                | same                                                               | push    |
+| `host:chat.scheduled-read`                 | same                                                               | model   |
+| `host:chat.scheduled-read-bookkeeping`     | same                                                               | model   |
+| `host:chat.summarize-conversation`         | same                                                               | model   |
+| `host:chat.voice-request`                  | same                                                               | model   |
+| `host:connectors.email-refresh-account`    | `connectors:email-refresh-google`, `connectors:email-refresh-imap` | standin |
+| `host:connectors.email-refresh-dispatch`   | `connectors:email-refresh-sweep`                                   | none    |
+| `host:connectors.google-sync-continuation` | `connectors:google-sync`                                           | standin |
+| `host:diagnostics.log_purge`               | same                                                               | none    |
+| `host:export.build`                        | same                                                               | none    |
+| `host:export.cleanup`                      | same                                                               | none    |
+| `host:integrations.classifier-prepare`     | same                                                               | model   |
+| `host:integrations.classifier-sort`        | same                                                               | model   |
+| `host:notifications.digest.compose`        | same                                                               | standin |
+| `host:notifications.push.deliver`          | same                                                               | push    |
+| `host:notifications.push.summary`          | same                                                               | push    |
+| `host:proactive-scan-source`               | `host:proactive.scan-source`                                       | none    |
+| `host:system.focus-judgment-purge`         | same                                                               | none    |
+| `host:system.upgrade-check`                | same                                                               | standin |
+| `host:system.upgrade-notify`               | same                                                               | none    |
+| `meals:meals-log-estimate`                 | same                                                               | model   |
+| `meals:meals-meal-job`                     | same                                                               | model   |
+| `meals:meals-plan-day`                     | same                                                               | model   |
+| `meetings:meetings.capture-maintenance`    | same                                                               | standin |
+| `meetings:meetings.recording-import`       | same                                                               | standin |
+| `meetings:meetings.recording-memory`       | same                                                               | model   |
+| `meetings:meetings.recording-notice`       | same                                                               | model   |
+| `meetings:meetings.stop-summary`           | same                                                               | model   |
+| `memory:memory.reembed-step`               | same                                                               | model   |
+| `memory:memory.vault-ingest-nudge`         | same                                                               | model   |
+| `memory:memory.vault-ingest-sweep`         | same                                                               | model   |
+| `memory:memory.vault-ingest-tick`          | same                                                               | none    |
+| `news:news-refresh`                        | same                                                               | standin |
+| `news:news-revalidate`                     | same                                                               | standin |
+| `notes:notes.sync`                         | same                                                               | model   |
+| `notes:notes.sync-tick`                    | same                                                               | none    |
+| `people:person-index`                      | same                                                               | none    |
+| `people:sync-person-memory`                | same                                                               | none    |
+| `tasks:tasks-deferred-status`              | same                                                               | none    |
+| `tasks:tasks-recurrence`                   | same                                                               | none    |
+| `wellness:wellness-export`                 | same                                                               | none    |
+| `wellness:wellness-medication-reminder`    | same                                                               | none    |
+
+## Moved-instance execution
+
+A copied synthetic F14 disk was booted as one sealed guest. The external TCP and
+DNS probes failed after boot and again after the eight job/control pairs. No
+production or real-data source was used. These are real worker executions on the
+moved installed instance, not host unit simulations.
+
+| Kind (canonical checklist spelling) | Positive                                                   | Wrong-result control                                       |
+| ----------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |
+| `tasks:tasks-deferred-status`       | Completed; requested task status present                   | Completed; different real task has wrong status            |
+| `tasks:tasks-recurrence`            | Completed; past occurrence advanced                        | Completed; different real series still has a future date   |
+| `wellness:wellness-export`          | Completed; downloaded page contains new check-in marker    | Completed; real export of another date window lacks marker |
+| `backtrack:backtrack.upkeep`        | Completed; expired segment removed, fresh segment retained | Completed; reading retained segment as expired fails judge |
+| `host:ai-purge-audit-log`           | Completed; expired marker removed, fresh marker retained   | Completed; retained marker fails expiry judge              |
+| `host:ai-purge-activity-detail`     | Completed; expired marker removed, fresh marker retained   | Completed; retained marker fails expiry judge              |
+| `host:diagnostics.log_purge`        | Completed; expired marker removed, fresh marker retained   | Completed; retained marker fails expiry judge              |
+| `host:system.focus-judgment-purge`  | Completed; expired marker removed, fresh marker retained   | Completed; retained marker fails expiry judge              |
+
+Each negative reports exactly one redirected real read, a completed job and a
+missing expected result. No failed setup or failed job is credited as a control.
+The other 60 runtime kinds have no F21 execution/control pair. In particular,
+these eight kinds do not establish outbound-effect coverage.
 
 ## Drivers and host checks
 
@@ -122,7 +148,7 @@ scratch folders; their originals were not edited.
   dispositions into a ledger. Its initial execution reports 68 runtime kinds,
   71 checklist rows, zero executed jobs and zero controls.
 - `moved_jobs.py` targets an already moved synthetic instance. It adapts the
-  deferred-status check and four host retention checks to the destination's
+  Tasks, Wellness, Backtrack and four host retention checks to the destination's
   database socket, rather than assuming a fresh default instance.
 - The Tasks control reads a newly created different real task. Each retention
   control reads the fresh marker that the worker correctly kept, in place of the
@@ -134,10 +160,10 @@ scratch folders; their originals were not edited.
 
 Host validation collected in this task:
 
-| Command | Result | Limit |
-| --- | --- | --- |
-| `python3 <F21_SCRATCH>/test_drivers.py` | 8 tests pass | Unit simulations; no guest execution |
-| `pnpm test:rust-phase8-rehearsal-unit` | 18 tests pass | Existing host rehearsal suite |
+| Command                                                           | Result                                              | Limit                                             |
+| ----------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------- |
+| `python3 <F21_SCRATCH>/test_drivers.py`                           | 24 tests pass                                       | Unit simulations; no guest execution              |
+| `pnpm test:rust-phase8-rehearsal-unit`                            | 124 tests pass                                      | Existing host rehearsal suite                     |
 | `python3 -I rust-spike/cutover/parity/phase8_job_dispositions.py` | Zero source problems; all planted controls detected | Classification/source coverage, not job execution |
 
 ## Installed-write reconciliation
@@ -158,6 +184,13 @@ and unheld-work controls against the recording peer before claiming this gap clo
 - Any fresh real-data run; none was requested or created. Synthetic results must
   establish a need before coordinator approval for a new real-data copy is sought.
 
-The coordinator assigned host work while VM slots were occupied. Synthetic overlay
-disks were prepared without booting guests. This report will record any later
-execution separately; host tests are not substituted for those observations.
+Driver corrections were checked locally: wait for the installed server's address
+file; reuse the authenticated session; use the signed-in moved owner instead of
+the first imported user; distinguish a Wellness export ID from its queue run ID.
+The startup and export-ID regressions were observed failing with the old driver
+behavior and passing after correction. No product code was changed.
+
+The coordinator later cleared one sealed guest with a 12 GB available-memory guard.
+The guest clock was synchronized after boot. The inherited service was stopped
+before unlocking the headless key store and restarting it. Installed-write recovery
+preparation is separate from the completed job batch; its results are pending.
