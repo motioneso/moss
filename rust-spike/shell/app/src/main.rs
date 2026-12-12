@@ -454,6 +454,9 @@ fn installed_consumer(folder: &Path) -> std::io::Result<std::fs::File> {
 }
 
 fn main() {
+    if moss_chat_attachments::worker_main() {
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("update-fence-protocol") {
         println!("{}", portability::update_fence::PROTOCOL);
         return;

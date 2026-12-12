@@ -8,10 +8,17 @@ pub fn read(meta: &Meta, bytes: &[u8], args: &Value) -> Result<Value, u16> {
             json!({"fileName":meta.file_name,"mossAttachmentImageV1":{"mimeType":meta.mime_type,"data":base64::engine::general_purpose::STANDARD.encode(bytes)}}),
         );
     }
-    if !meta.mime_type.starts_with("text/") && meta.mime_type != "application/json" {
+    if !meta.mime_type.starts_with("text/")
+        && meta.mime_type != "application/json"
+        && !super::documents::supported(&meta.mime_type)
+    {
         return Err(415);
     }
-    let text = String::from_utf8_lossy(bytes);
+    let text = if super::documents::supported(&meta.mime_type) {
+        std::borrow::Cow::Owned(super::documents::extract(&meta.mime_type, bytes))
+    } else {
+        String::from_utf8_lossy(bytes)
+    };
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut offset = (args["offset"].as_u64().unwrap_or(0) as usize).min(units.len());
     if offset > 0

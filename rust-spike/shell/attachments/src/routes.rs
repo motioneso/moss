@@ -22,8 +22,8 @@ pub fn error(status: u16) -> Response {
         400 => "Attachment headers or body are invalid.",
         401 => "Session is missing or expired.",
         404 => "Attachment not found. Please re-attach the file.",
-        413 => "Attachment is too large (5 MB for images, 10 MB for text).",
-        415 => "Attach PNG, JPEG, WebP, GIF, text or JSON files. PDF and Word attachments are not available yet.",
+        413 => "Attachment is too large (5 MB for images, 10 MB for documents).",
+        415 => "Attach PNG, JPEG, WebP, GIF, PDF, Word DOCX, text or JSON files. Documents must be valid and within extraction safety limits.",
         429 => "Too many unsent attachments. Send or wait before uploading more.",
         _ => "Attachment upload failed. Please try again.",
     };

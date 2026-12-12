@@ -160,7 +160,15 @@ pub struct Pg {
 /// The summary run due for a thread's counted turns, if their uncovered part outgrew the replay.
 fn due_of(thread: Uuid, state: &store::SummaryState) -> Option<SummaryDue> {
     let (_, uncovered) = state.split();
-    let sizes: Vec<(Uuid, usize)> = uncovered.iter().map(|t| (t.id, t.tokens())).collect();
+    let sizes: Vec<(Uuid, usize)> = uncovered
+        .iter()
+        .map(|t| {
+            (
+                t.id,
+                chat_replay::saved_turn_tokens(t.user, &t.body, t.attachments.as_ref()),
+            )
+        })
+        .collect();
     let through = model_jobs::due_through(&sizes)?;
     Some(SummaryDue {
         thread,
@@ -569,7 +577,12 @@ impl ChatStore for Pg {
                 let (summary, uncovered) = state.split();
                 let accepted = summary.is_some();
                 let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
-                let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+                let replay_tokens: usize = uncovered
+                    .iter()
+                    .map(|t| {
+                        chat_replay::saved_turn_tokens(t.user, &t.body, t.attachments.as_ref())
+                    })
+                    .sum();
                 // A fresh launch's memory seed may use its whole budget, so check the worst case.
                 let fits = accepted
                     && chat_replay::fits(
@@ -621,14 +634,21 @@ impl ChatStore for Pg {
                 };
                 let (summary, uncovered) = state.split();
                 let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
-                let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+                let replay_tokens: usize = uncovered
+                    .iter()
+                    .map(|t| {
+                        chat_replay::saved_turn_tokens(t.user, &t.body, t.attachments.as_ref())
+                    })
+                    .sum();
                 if !chat_replay::fits(seed_tokens, summary_tokens, replay_tokens) {
                     return Ok(Read::TooLong(due_of(thread, &state)));
                 }
-                Ok(Read::Block(chat_replay::handover(
+                Ok(Read::Block(chat_replay::handover_saved(
                     &seed,
                     summary,
-                    uncovered.iter().map(|t| (t.user, t.body.clone())),
+                    uncovered
+                        .iter()
+                        .map(|t| (t.user, t.body.clone(), t.attachments.clone())),
                 )))
             })
         })?;
@@ -818,5 +838,43 @@ mod follow_up_tests {
             key,
             extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(11)).1
         );
+    }
+
+    #[test]
+    fn attachment_manifests_can_make_condensation_due_even_when_bodies_are_short() {
+        let metadata = serde_json::json!((1..=5)
+            .map(|n| serde_json::json!({
+                "id":Uuid::from_u128(n).to_string(), "fileName":"a".repeat(120),
+                "mimeType":"application/pdf", "sizeBytes":100
+            }))
+            .collect::<Vec<_>>());
+        let state = store::SummaryState {
+            summary: None,
+            frontier: None,
+            revision: 0,
+            turns: (10..50)
+                .map(|n| store::CoverageTurn {
+                    id: Uuid::from_u128(n),
+                    user: true,
+                    body: String::new(),
+                    attachments: Some(metadata.clone()),
+                })
+                .collect(),
+        };
+        assert!(moss_host_jobs::model_jobs::due_through(
+            &state
+                .turns
+                .iter()
+                .map(|t| (t.id, t.tokens()))
+                .collect::<Vec<_>>()
+        )
+        .is_none());
+        assert!(due_of(Uuid::from_u128(42), &state).is_some());
+        let tokens = state
+            .turns
+            .iter()
+            .map(|t| chat_replay::saved_turn_tokens(t.user, &t.body, t.attachments.as_ref()))
+            .sum();
+        assert!(!chat_replay::fits(0, 0, tokens));
     }
 }

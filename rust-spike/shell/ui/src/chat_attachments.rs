@@ -3,7 +3,7 @@ use crate::{api, frame::Icon, icons};
 use leptos::{prelude::*, task::spawn_local};
 use moss_shell_contract::ChatAttachment;
 
-pub const ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,text/*,application/json";
+pub const ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*,application/json";
 #[derive(Clone)]
 pub struct Pending {
     pub key: String,
@@ -19,8 +19,13 @@ pub fn validation(mime: &str, size: usize, name: &str) -> Option<String> {
         mime,
         "image/png" | "image/jpeg" | "image/webp" | "image/gif"
     );
-    if !image && !mime.starts_with("text/") && mime != "application/json" {
-        return Some(format!("\"{name}\" is not a supported type. Attach images, text or JSON files. PDF and Word attachments are not available yet."));
+    if !image
+        && !mime.starts_with("text/")
+        && mime != "application/json"
+        && mime != "application/pdf"
+        && mime != "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    {
+        return Some(format!("\"{name}\" is not a supported type. Attach images, PDF, Word DOCX, text or JSON files."));
     }
     let cap = if image { 5 } else { 10 };
     if size > cap * 1024 * 1024 {
@@ -169,7 +174,14 @@ mod tests {
         assert!(validation("image/png", 5 * 1024 * 1024 + 1, "x").is_some());
         assert!(validation("text/plain", 10 * 1024 * 1024, "x").is_none());
         assert!(validation("application/json", 10 * 1024 * 1024 + 1, "x").is_some());
-        assert!(validation("application/pdf", 1, "x").is_some());
+        for mime in [
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ] {
+            assert!(validation(mime, 10 * 1024 * 1024, "x").is_none());
+            assert!(validation(mime, 10 * 1024 * 1024 + 1, "x").is_some());
+            assert!(ACCEPT.contains(mime));
+        }
         assert_eq!(size_label(2 * 1024 * 1024), "2.0 MB");
     }
 }
