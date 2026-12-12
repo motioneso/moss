@@ -28,7 +28,7 @@ included.
 
 ## Host live proof
 
-The same gate passes with the fixed server (`9f36c2d9b`). The enabled Attach
+The same gate first passed with the fixed server (`9f36c2d9b`). The enabled Attach
 files button opens the file chooser; a generated text file uploads with 201.
 A ClipboardEvent containing a generated PNG exercises the compiled image-paste
 handler and uploads with 201. Both pending chips are visible in screenshots
@@ -50,7 +50,7 @@ in this focused fixture.
 
 ## Clean installed-client crossing
 
-One uninterrupted clean source/export/import/activate/client journey passes the
+Before integration, one uninterrupted clean source/export/import/activate/client journey passed the
 copied F36 judge: `{"draft": true, "installed": true, "upload": true}`.
 The published old app is installed and launched standalone before the move.
 Its generated 2 MiB text upload is interrupted with 98,304 of 2,097,152 bytes
@@ -99,13 +99,47 @@ not counted as the final clean run. The verifier now finds the exact returned
 attachment UUID beneath the task-owned destination and requires exactly one
 blob. Original F36/F35 runners and original disks were not edited or booted.
 
+## Integration with F42
+
+After the first clean proof and review, local main advanced to `85144625c`
+([PR 4688](https://github.com/motioneso/moss/pull/4688)). This branch rebases
+onto that merge, preserving its document parsers, replay handling and app-map
+details alongside the attachment-only save fix. The combined server and UI
+are rebuilt for a fresh host gate and clean guest crossing. The integrated
+host gate passes upload, PNG paste, attachment-only send, page reload, server
+restart, saved chips and exact stored bytes.
+
+A fresh copy of each clean guest disk runs the full journey on this integrated
+code. It interrupts 131,072 of 2,097,152 bytes, returns through the same
+installed profile/origin and replaced worker, preserves the draft with its
+remove/restore controls, fails the offline upload control, and succeeds at
+the real UI retry with 201. The stored 2 MiB blob again matches
+`5256ec18f11624025905d057d6befb03d77b243511ac5f77ed5e0221ce6d84b5`.
+The copied judge again returns installed, draft and upload all true. The
+integrated server/JavaScript/Wasm digest receipts match; the task's
+`herdr-browser` captures the actual moved composer. Both guests shut down.
+This is the final crossing proof; the earlier success is retained separately.
+
+The first fresh Claude review found no blocker or major issues. Its minor
+cleanup findings are addressed: a hung server receives a force-kill fallback,
+and a passing gate removes its private instance folder. Failed fixtures keep
+their diagnostic files in task scratch. Two minor design/testing suggestions
+remain below the task's must-fix bar: the saved `Attached files` placeholder
+also names a new conversation and enters replay, while the in-memory store
+keeps an empty body; the real-database regression gate is explicitly invoked,
+without new CI wiring. Changing the chat storage/replay representation or CI
+policy is outside this focused persistence/crossing fix.
+
 ## Checks and scope
 
 - Rehearsal unit suite: 59 passed.
-- Attachment and UI Rust suites: 13 attachment tests, eight UI tests and one
-  approval-card parity test passed.
-- Server Rust suite after the fix: 118 passed; three existing database-dependent
-  tests ignored. The separate live gate supplies the database proof.
+- Initial attachment and UI Rust suites: 13 attachment tests, eight UI tests
+  and one approval-card parity test passed.
+- Initial server Rust suite after the fix: 118 passed; three existing
+  database-dependent tests ignored. The integrated suites pass 121 server
+  tests (three ignored), 23 attachment tests (one ignored), eight UI tests and
+  one approval-card parity test. The separate live gate supplies the database
+  proof.
 - App-map integrity: 23 passed.
 - Scoped ESLint, direct gate TypeScript check, root TypeScript check, formatting
   and file-size checks are recorded in task scratch.
@@ -135,8 +169,8 @@ run the TypeScript entry directly against a development database.
 
 ## Not proven
 
-- PDF/DOCX and restoring attachment manifests to model sessions from historical
-  turns remain assigned to F42.
+- PDF/DOCX and historical attachment replay are implemented by F42 in the
+  integrated base; F41 does not independently qualify those paths.
 - External models, real personal data, other platforms, companion and push.
 - A newly built complete installer or rebuilt bundled module packages.
 - Remaining runbook row 7 work; this report does not close the whole row.
