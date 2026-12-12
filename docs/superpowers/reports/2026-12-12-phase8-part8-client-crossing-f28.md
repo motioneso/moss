@@ -51,9 +51,11 @@ No new source fixture or repeat move was needed.
 On the kept profile, the unchanged installed-launch helper completes in 470 ms and
 lands on Rust's sign-in screen in standalone mode. The original worker update completes
 in 818 ms. The immediate `goto(origin)` that follows does not complete within the
-separate 15-second diagnostic bound. Herdr browser reports the tab unresponsive;
-DevTools page enable, frame-tree and runtime requests also exceed separate five-second
-bounds. Chromium reports the old worker redundant and the replacement version activated.
+separate 15-second diagnostic bound (`diagnostic-relaunch-diagnosis.json`). DevTools page
+enable, frame-tree and runtime requests also exceed separate five-second bounds;
+`raw-cdp.json` retains those timeout responses and the worker lifecycle events, while
+`raw-cdp.mjs` defines each five-second probe deadline. Chromium reports the old worker
+redundant and the replacement version activated.
 The server front remains responsive. This is an in-window return/navigation stall, not
 a slow PWA launch or absence of the replacement worker.
 
