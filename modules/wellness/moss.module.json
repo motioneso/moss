@@ -16,7 +16,8 @@
         "app.wellness_checkins",
         "app.wellness_therapy_notes",
         "app.medications",
-        "app.medication_logs"
+        "app.medication_logs",
+        "app.wellness_medication_reminders"
       ]
     },
     {
@@ -31,8 +32,13 @@
     },
     {
       "port": "jobs",
-      "operations": ["enqueue-options"],
-      "resources": ["wellness-export"]
+      "operations": ["enqueue-options", "schedule", "unschedule"],
+      "resources": ["wellness-export", "wellness-medication-reminder"]
+    },
+    {
+      "port": "notify",
+      "operations": ["post"],
+      "resources": ["wellness"]
     },
     {
       "port": "tools",
@@ -57,16 +63,21 @@
       "sql/0139_wellness_worker_read_policies.sql",
       "sql/0143_wellness_checkins_local_date_backfill.sql",
       "sql/0194_wellness_medication_schedule_v2.sql",
-      "sql/0197_wellness_medication_start_date_reminders.sql"
+      "sql/0197_wellness_medication_start_date_reminders.sql",
+      "sql/0373_wellness_medication_reminders.sql"
     ],
     "ownedTables": [
       "app.wellness_checkins",
       "app.medications",
       "app.medication_logs",
+      "app.wellness_medication_reminders",
       "app.wellness_therapy_notes"
     ],
     "ledger": "core-legacy",
     "access": {
+      "app.wellness_medication_reminders": {
+        "access": "owner-only"
+      },
       "app.wellness_checkins": {
         "access": "owner-only"
       },
@@ -247,7 +258,7 @@
     },
     {
       "id": "wellness.medications",
-      "description": "A person can keep a list of their medicines with dose, form and notes, and set a schedule of one of eight kinds (daily times, chosen weekdays, every few hours, repeating cycles, every few days, weeks or months, and monthly by date or by weekday). They see each day's doses with taken, skipped or pending, log a dose taken or skipped or an as-needed dose, and read thirty-day adherence counts. Each person sees only their own medicines. A reminder queue is declared but nothing sends reminders yet. The Wellness screen lists each day's doses, logs and corrects them, and adds, edits and removes medicines. Today shows a Wellness quick-actions rail with the day's medication count, a button that opens the day's doses to log, and a Check in button that opens the mood check-in.",
+      "description": "A person can keep a list of their medicines with dose, form and notes, and set a schedule of one of eight kinds (daily times, chosen weekdays, every few hours, repeating cycles, every few days, weeks or months, and monthly by date or by weekday). They see each day's doses with taken, skipped or pending, log a dose taken or skipped or an as-needed dose, and read thirty-day adherence counts. Each person sees only their own medicines. Opted-in medicines create one generic owner notification per due pending dose, with a link back to Wellness; taken, skipped, disabled and changed doses do not alert, and retries do not repeat the notice. Notification preferences and quiet hours apply. The Wellness screen lists each day's doses, logs and corrects them, and adds, edits and removes medicines. Today shows a Wellness quick-actions rail with the day's medication count, a button that opens the day's doses to log, and a Check in button that opens the mood check-in.",
       "errors": [
         {
           "code": "wellness_medication_invalid",
@@ -386,7 +397,11 @@
     }
   },
   "jobs": {
-    "wellness-medication-reminder": {},
+    "wellness-medication-reminder": {
+      "medication-id": {
+        "kind": "id"
+      }
+    },
     "wellness-export": {
       "export-id": {
         "kind": "id"

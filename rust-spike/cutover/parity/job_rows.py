@@ -279,12 +279,38 @@ def _nothing_queued(ctx, kind):
 
 
 def job_wellness_medication_reminder(client, ctx):
-    """Declared only, as in the old app: its manifest listed the queue but nothing ever queued it or ran a handler.
-    The row passes when, after the run's other rows used the app, no job, schedule or run of this kind exists."""
+    """Activate the approved seam: a due dose must save an owner notification, not merely finish."""
+    if 'sql' not in ctx:
+        return INCOMPLETE, 'medication reminders require a disposable SQL clock fixture for a real due slot'
     kind = 'wellness:wellness-medication-reminder'
-    jobs, scheds = _nothing_queued(ctx, kind)
-    runs = job_runs(client, kind)
-    return judge_none(jobs == 0 and scheds == 0 and not runs, f'{jobs} jobs, {scheds} schedules and {len(runs)} runs of the declared-only queue')
+    before = {r['id'] for r in job_runs(client, kind)}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    s, made = client.call('POST', '/api/m/wellness/wellness/medications', {
+        'name': 'Synthetic reminder dose', 'frequencyType': 'once_daily',
+        'scheduleTimes': [now.strftime('%H:%M')], 'remindersEnabled': True})
+    if s != 201:
+        return FAIL, f'creating the opted-in medication returned HTTP {s}'
+    mid = made['medication']['id']
+    import uuid
+    uuid.UUID(mid)
+    # This minute already began, so creation arms tomorrow. Move only the synthetic pending
+    # instant back to today's actual scheduled slot, and release its delayed job.
+    due = now.replace(second=0, microsecond=0).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    ctx['sql'](f"UPDATE app.wellness_medication_reminders SET state=jsonb_set(state,'{{pending,scheduledFor}}',to_jsonb('{due}'::text)) WHERE id='{mid}' RETURNING id")
+    released = ctx['sql'](f"UPDATE moss_queue.jobs SET run_at=now() WHERE queue LIKE {queue_like(kind)} AND payload->'params'->>'medication-id'='{mid}' AND run_at>now() RETURNING id")
+    if not released:
+        return FAIL, 'the opted-in medication did not queue its reminder'
+    run = wait_job(client, kind, before, job_id=released[0])
+    notice = ("SELECT count(*) FROM app.notifications n JOIN app.medications m ON m.id='" + mid + "' "
+              "WHERE n.module_id='wellness' AND n.recipient_user_id=m.owner_user_id "
+              "AND n.event_key LIKE 'medication:" + mid + ":%' AND n.title='Medication reminder' "
+              "AND n.body='It''s time for your scheduled medication.' AND n.href='/wellness'")
+    if ctx.get('negative') == 'wellness-reminder-result':
+        ctx['sql'](f"DELETE FROM app.notifications WHERE module_id='wellness' AND event_key LIKE 'medication:{mid}:%' RETURNING id")
+    count = ctx['sql'](notice)
+    handled = ctx['sql'](f"SELECT state->>'lastSentFor' FROM app.wellness_medication_reminders WHERE id='{mid}'")
+    ok = count == ['1'] and handled == [due]
+    return judge_run(run, ok, 'due reminder must save exactly one generic owner notification and its handled-slot watermark')
 
 
 def job_calendar_cache_evict(client, ctx):

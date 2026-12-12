@@ -208,7 +208,7 @@ def controls():
         edit_json(tmp / DISP, lambda d: d['rows']['chat.extract-facts'].update(disposition='dropped'))
 
     def declared_only_without_evidence(tmp):
-        edit_json(tmp / DISP, lambda d: d['rows']['wellness:wellness-medication-reminder'].update(note='declared'))
+        edit_json(tmp / DISP, lambda d: d['rows']['wellness:wellness-medication-reminder'].update(disposition='declared-only', note='declared'))
 
     def missing_without_part(tmp):
         edit_json(tmp / DISP, lambda d: d['rows']['module-build'].update(buildPart=None))

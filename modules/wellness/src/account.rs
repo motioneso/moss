@@ -18,8 +18,14 @@ pub struct Api {
 fn export_rows<H: Host + ?Sized>(host: &H, table: &str, column: &str) -> Result<Vec<Value>> {
     let mut query = Query::select(Filter::Owned);
     query.order = vec![
-        Order { column: column.into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: column.into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     Client(host).query(table, &query)
 }
@@ -32,6 +38,7 @@ fn collect<H: Host + ?Sized>(host: &H) -> Result<Value> {
 }
 
 fn delete_all<H: Host + ?Sized>(host: &H) -> Result<Value> {
+    crate::reminders::clear(host)?;
     let client = Client(host);
     let mut removed = 0;
     for table in [NOTES, CHECKINS, "app.medication_logs", "app.medications"] {

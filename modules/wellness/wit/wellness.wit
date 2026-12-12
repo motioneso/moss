@@ -5,6 +5,7 @@ interface context { call: func(request: string) -> result<string, string>; }
 interface kv { call: func(request: string) -> result<string, string>; }
 interface jobs { call: func(request: string) -> result<string, string>; }
 interface tools { call: func(request: string) -> result<string, string>; }
+interface notify { call: func(request: string) -> result<string, string>; }
 
 world wellness {
   import db;
@@ -12,5 +13,6 @@ world wellness {
   import kv;
   import jobs;
   import tools;
+  import notify;
   export handle: func(kind: string, payload: string) -> result<string, string>;
 }

@@ -48,3 +48,7 @@ path = "../tests/therapy_export.rs"
 [[test]]
 name = "insights_tools"
 path = "../tests/insights_tools.rs"
+
+[[test]]
+name = "reminders"
+path = "../tests/reminders.rs"
