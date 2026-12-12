@@ -37,6 +37,41 @@ def effect_pair(sql, run, query, wanted, remove, receipts=(), outbound=False):
     return result
 
 
+def effect_controls(sql, run, query, wanted, controls, receipts=(), outbound=False):
+    """Test each conjunct independently, restoring the baseline between controls.
+
+    Each named control supplies real mutation and restoration SQL. A failed
+    baseline, missing receipt, ineffective mutation or unsuccessful restoration
+    cannot qualify the combined result. SQL errors remain errors, not passes.
+    The caller owns the disposable database and attribution of its receipts.
+    """
+    if not controls or len({name for name, _, _ in controls}) != len(controls):
+        raise ValueError('controls need distinct names and at least one mutation')
+    results = []
+    for name, remove, restore in controls:
+        attempted = False
+
+        def execute(statement):
+            nonlocal attempted
+            if statement == remove:
+                attempted = True
+            return sql(statement)
+
+        try:
+            pair = effect_pair(execute, run, query, wanted, remove, receipts, outbound)
+        finally:
+            if attempted:
+                sql(restore)
+        restored = sql(query) == wanted
+        pair.update(control=name, restored=restored,
+                    proven=pair['proven'] and restored)
+        results.append(pair)
+        if not pair['proven']:
+            break
+    return {'proven': len(results) == len(controls) and all(r['proven'] for r in results),
+            'controls': results}
+
+
 def first_unproven(rows, proven, count=30):
     """F21 table order, deduplicating runtime aliases before assigning a share."""
     seen, result = set(), []

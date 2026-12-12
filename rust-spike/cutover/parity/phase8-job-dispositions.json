@@ -117,23 +117,23 @@
       "rust": ["connectors:email-monitor"],
       "trigger": "schedule: every 15 minutes per mail account",
       "plant": "one synced mail account with a new message",
-      "result": "the monitor records the message as seen",
+      "result": "the account has a saved monitor health outcome with status and lastRunAt",
       "fixture": "none",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "F59 resolves seen-message versus health explicitly: packages/connectors/src/monitor-jobs.ts runEmailMonitor reads saved context and persists MONITOR_STATUS_PREF_KEY; it writes no seen-message marker. Actionable-mail task projection is separate from this health predicate."
     },
     "connectors:email-refresh-google": {
       "scope": "manifest",
       "disposition": "ported",
       "rust": ["connectors:email-refresh-google"],
-      "trigger": "event: the refresh sweep finds a due Google account",
-      "plant": "one Google account with an expiring token",
-      "result": "the account holds a new token",
+      "trigger": "event: an owner email-refresh request or the refresh sweep dispatches its Google account",
+      "plant": "one Google account with a new current-day message at the provider",
+      "result": "the account refresh succeeds with a positive emailUpserted count and the message saved",
       "fixture": "standin",
       "buildPart": null,
       "e8": null,
-      "note": null
+      "note": "F59 resolves token versus mail refresh explicitly: packages/connectors/src/email-refresh-jobs.ts runGoogleEmailRefresh starts email-current-day and finishAccount saves its outcome/counts. getFreshAccessToken may reuse a still-valid token; token replacement is not this job's required result. F59 exercises the explicit owner-request path; the sweep-dispatched path is not exercised there."
     },
     "connectors:email-refresh-imap": {
       "scope": "manifest",
