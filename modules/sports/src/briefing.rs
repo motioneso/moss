@@ -13,7 +13,7 @@ pub const GAMES_MAX: usize = 8;
 
 /// The briefing's time zone, or UTC when the name is not a known zone.
 pub fn zone_of(name: &str) -> Tz {
-    name.trim().parse().unwrap_or(chrono_tz::UTC)
+    moss_zone::parse(name.trim()).unwrap_or(chrono_tz::UTC)
 }
 
 fn local_day(ms: i64, zone: Tz) -> Option<chrono::NaiveDate> {
@@ -239,4 +239,15 @@ pub fn today<H: Host + ?Sized>(host: &H, zone_name: &str) -> Value {
         Ok(compose(&Input { follows: &follows, boards: &boards, now_ms, zone: zone_of(zone_name), degraded, captured_at: &captured_at }))
     };
     run().unwrap_or_else(|_| unavailable(&captured_at))
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_reads_as_the_proper_zone() {
+        assert_eq!(zone_of(" europe/paris "), chrono_tz::Europe::Paris);
+        assert_eq!(zone_of("nowhere/land"), chrono_tz::UTC);
+    }
 }
