@@ -417,6 +417,13 @@ impl ChatStore for Pg {
         attachments: &[moss_shell_contract::ChatAttachment],
     ) -> Result<Uuid, String> {
         let attachments = attachments.to_vec();
+        // The shared chat table requires a nonempty body. Keep attachment-only turns
+        // readable without changing that constraint or putting file content in the row.
+        let text = if text.trim().is_empty() && !attachments.is_empty() {
+            "Attached files"
+        } else {
+            text
+        };
         let (text, turn) = (text.to_owned(), turn.to_owned());
         self.run(move |db| Box::pin(async move {
             let thread = store::ensure_current(db).await?;
