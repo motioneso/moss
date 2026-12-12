@@ -1,6 +1,8 @@
 //! Owner-vault chat uploads. The HTTP, chip and model contracts follow the old app.
 mod content;
 mod routes;
+#[cfg(test)]
+mod document_tests;
 pub use routes::routes;
 
 use chrono::{DateTime, Utc};

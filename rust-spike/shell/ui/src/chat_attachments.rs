@@ -169,7 +169,11 @@ mod tests {
         assert!(validation("image/png", 5 * 1024 * 1024 + 1, "x").is_some());
         assert!(validation("text/plain", 10 * 1024 * 1024, "x").is_none());
         assert!(validation("application/json", 10 * 1024 * 1024 + 1, "x").is_some());
-        assert!(validation("application/pdf", 1, "x").is_some());
+        for mime in ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"] {
+            assert!(validation(mime, 10 * 1024 * 1024, "x").is_none());
+            assert!(validation(mime, 10 * 1024 * 1024 + 1, "x").is_some());
+            assert!(ACCEPT.contains(mime));
+        }
         assert_eq!(size_label(2 * 1024 * 1024), "2.0 MB");
     }
 }
