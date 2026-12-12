@@ -48,7 +48,7 @@ def email_monitor_pair(client, ctx):
 
 def archive_pair(client, ctx):
     """Keep the completed job, but read the person's real file as its result."""
-    evidence, paths, completed = [], [], []
+    evidence, paths, completed, runs = [], [], [], []
     judge, read, judge_run = archive.judge_archive, archive._read, archive.judge_run
 
     def observe_read(path):
@@ -57,11 +57,12 @@ def archive_pair(client, ctx):
 
     def observe_run(run, ok, why=''):
         completed.append(run.get('state') == 'completed')
+        runs.append(run.get('id'))
         return judge_run(run, ok, why)
 
     def compare(day, mine, person, before, question, answer):
         positive = judge(day, mine, person, before, question, answer)
-        result = {'positive': positive[0], 'completed': completed == [True],
+        result = {'positive': positive[0], 'completed': completed == [True], 'runId': runs[0] if runs else None,
                   'outbound': False, 'receiptCount': 0, 'wrongResult': 'not-run',
                   'controlDetected': False, 'proven': False}
         if positive[0] == core.PASS and result['completed']:

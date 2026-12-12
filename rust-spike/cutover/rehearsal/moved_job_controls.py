@@ -20,8 +20,9 @@ def effect_pair(sql, run, query, wanted, remove, receipts=(), outbound=False):
     """
     positive = core.judge_run(run, sql(query) == wanted)[0]
     receipt_ok = not outbound or bool(receipts)
-    result = {'positive': positive, 'completed': run.get('state') == 'completed',
+    result = {'positive': positive, 'completed': run.get('state') == 'completed', 'runId': run.get('id'),
               'outbound': outbound, 'receiptCount': len(receipts),
+              'receipts': list(receipts),
               'wrongResult': 'not-run', 'controlDetected': False, 'proven': False}
     if positive != core.PASS or not receipt_ok:
         return result

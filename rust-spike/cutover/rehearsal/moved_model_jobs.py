@@ -5,6 +5,7 @@ No installed package, credential file or production source is changed here.
 """
 from unittest.mock import patch
 import time
+import uuid
 
 from moved_job_controls import effect_pair
 import parity_core as core
@@ -121,7 +122,7 @@ def scheduled_pair(client, ctx, kind, receipts):
     queue = kind.removeprefix('host:')
     token = fixtures.core_uuid()
     if kind.endswith('bookkeeping'):
-        key = str(__import__('uuid').uuid5(__import__('uuid').UUID(reserved), f'watchdog:{token}:1'))
+        key = str(uuid.uuid5(uuid.UUID(reserved), f'watchdog:{token}:1'))
         ctx['sql'](f"UPDATE app.chat_scheduled_reads SET attempt_message_id={fixtures._q(reserved)}, attempt_count=1, "
                    f"attempt_state='running', attempt_token={fixtures._q(token)}, attempt_version=1, "
                    f"attempt_lease_until=now()-interval '5 seconds', watchdog_token={fixtures._q(token)}, "

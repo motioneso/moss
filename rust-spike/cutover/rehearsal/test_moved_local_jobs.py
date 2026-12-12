@@ -44,5 +44,45 @@ class ArchiveControlTest(unittest.TestCase):
         self.assertEqual(reads, [])
 
 
+class StoredEffectsTest(unittest.TestCase):
+    def test_multiline_goal_summary_stays_one_sql_row(self):
+        changed = []
+        wanted = 'Desired Outcome: Synthetic moved goal tag\nStatus: active\nPriority: 4'
+
+        def sql(query):
+            if query.startswith('UPDATE app.memory_entities'):
+                changed.append(True)
+                return []
+            self.assertIn("encode(convert_to(e.summary,'UTF8'),'hex')", query)
+            return ['wrong'.encode().hex() if changed else wanted.encode().hex()]
+
+        client = type('Client', (), {'call': lambda *a: (200, {})})()
+        with patch.object(jobs.fixtures, 'core_uuid', return_value='tag'), \
+                patch.object(jobs.rows, '_plant_goal', return_value=('goal', '')), \
+                patch.object(jobs.core, 'job_runs', return_value=[]), \
+                patch.object(jobs.core, 'wait_job', return_value={'state': 'completed'}):
+            self.assertTrue(jobs.goals_pair(client, {'sql': sql})['proven'])
+
+    def test_sweep_cannot_claim_an_earlier_beat(self):
+        queries = []
+
+        def sql(query):
+            queries.append(query)
+            if query.startswith('SELECT id FROM moss_queue.jobs'):
+                return ['earlier-beat']
+            if query.startswith('SELECT count(*)'):
+                return ['0']
+            return []
+
+        with patch.object(jobs.fixtures, '_owner_id', return_value='owner'), \
+                patch.object(jobs.fixtures, '_start_host_job'), \
+                patch.object(jobs.core, 'job_runs', return_value=[]), \
+                patch.object(jobs.core, 'wait_job', return_value={'state': 'completed'}):
+            result = jobs.heartbeat_sweep_pair(None, {'sql': sql})
+        self.assertFalse(result['proven'])
+        self.assertTrue(any("id NOT IN ('earlier-beat')" in q for q in queries))
+        self.assertFalse(any(q.startswith('DELETE FROM moss_queue.jobs') for q in queries))
+
+
 if __name__ == '__main__':
     unittest.main()
