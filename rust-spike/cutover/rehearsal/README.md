@@ -82,3 +82,21 @@ Stand-ins, each logged and timed, until the build makes them unnecessary:
 - `--no-rename` off: refused file names are renamed on the copy before export.
 - `--no-aside` off: carried JSON files over 16 MiB are set aside before export.
 - The https front origin the moved server refuses at start is dropped from its network settings.
+
+## Targeted synthetic moved-instance checks (F20)
+
+`guest_rehearsal_gaps.py` reuses the parity result judges on a moved synthetic instance. Ship
+the sibling `parity/` directory with it. Run inside an isolated disposable guest, never on
+production or a real-data copy:
+
+```sh
+python3 guest_rehearsal_gaps.py --instance INSTANCE --account GENERATED_ACCOUNT_JSON \
+  --check tasks-deferred-status --out RESULT_JSON
+```
+
+Checks are `tasks-deferred-status`, `finance` and `meals`. Finance and Meals install from the
+bundled catalog through the normal review/execute routes. Repeat each with `--negative`:
+the job reads a different real task, and module checks withhold the write while retaining
+the real read-back. Positive runs exit 0; these controls must exit 1. Output contains only
+the check name, status and control flag. This does not establish every job kind or any
+real-data write. Host checks: `pnpm test:rust-phase8-rehearsal-unit`.
