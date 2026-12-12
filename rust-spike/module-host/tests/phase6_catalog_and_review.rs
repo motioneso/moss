@@ -350,8 +350,8 @@ fn phase6_catalog_and_review() {
         )
     };
     std::thread::scope(|scope| {
-        let one = scope.spawn(&execute);
-        let two = scope.spawn(&execute);
+        let one = scope.spawn(execute);
+        let two = scope.spawn(execute);
         for result in [one.join().unwrap(), two.join().unwrap()] {
             assert_eq!(result.0, 202, "{result:?}");
             assert_eq!(result.1["id"], operation);
