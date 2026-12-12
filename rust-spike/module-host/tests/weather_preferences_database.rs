@@ -10,7 +10,6 @@ use moss_module_host::{
 use safety_core::db::{Database, RuntimeRole};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::Arc,
 };
