@@ -25,7 +25,7 @@ import job_rows_model  # noqa: E402
 import job_rows_model_features  # noqa: E402
 import parity_core as core  # noqa: E402
 
-TREE = ('rust-spike/cutover/parity', 'rust-spike/backup/data')
+TREE = ('rust-spike/cutover/parity', 'rust-spike/cutover/fixtures', 'rust-spike/backup/data')
 EXTRA_FILES = ('rust-spike/backup/tools/restore-browser.mjs',)
 GUEST_RUN = r'$env:USERPROFILE\run'
 GUEST_DIR = GUEST_RUN + r'\tree\rust-spike\cutover\parity'
