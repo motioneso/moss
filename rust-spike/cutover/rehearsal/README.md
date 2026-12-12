@@ -106,3 +106,31 @@ load the images into the disposable guest before sealing it, then set
 `PHASE7_DOCKER_OFFLINE=1` when invoking the rollback/reconcile guest driver. It verifies that
 both images are cached and refuses a missing image without trying the network. This option
 does not provision images or weaken the guest's outbound isolation.
+
+## Installed-client crossing (F24)
+
+`client-install.mjs` installs the published old PWA. `client-crossing.mjs` launches that
+installed identity, types a real draft and selects a real file, then waits for the move.
+Run only in disposable synthetic guests with the existing Playwright/Chromium fixture.
+Set `CROSSING_WORK` to a private directory containing `chrome/chrome`; installation reads
+`{origin, account, browserArgs}` on stdin and saves it as private `config.json` for the journey.
+Browser arguments supply the fixture's resolver and certificate settings. No trust-distribution
+claim follows from a fixture certificate exception.
+
+The server-side transport records a byte count strictly between zero and the file size before
+the host triggers the real export/import. Signal `after-ready` only after activation and sharing.
+The journey writes incremental `observations.json`, viewport screenshots and `client-finished`.
+A missing final marker is a failed run; retained early observations are partial evidence only.
+The transport and VM orchestration stay in the task's private scratch folder.
+
+`client-navigation.mjs` waits for the installed window's expected origin and fully loaded
+app document before evaluating it. The initial window can still be on `about:blank` when a
+bare `DOMContentLoaded` wait resolves. Its dependency-free tests run in the named Python gate.
+
+`client_crossing.py` preserves the preparation safeguards and judges actual results: a stale
+shell or fresh profile fails app continuity, missing visible text fails the draft check, and an
+upload needs a successful retry with matching stored bytes. A disabled attachment button or a
+failed retry route remains a gap, even when the interrupted upload displayed an error. Plain
+HTTP observations are recorded separately and do not establish draft continuity across schemes.
+
+Host checks: `pnpm test:rust-phase8-rehearsal-unit` and repository ESLint on `client-*.mjs`.
