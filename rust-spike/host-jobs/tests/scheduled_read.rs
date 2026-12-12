@@ -664,11 +664,15 @@ async fn a_late_first_run_cannot_post_after_the_recovery_run() {
     let dispatched = f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await;
     let recovery = f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await;
     let after_recovery = f.bodies(a).await.len();
+    let recovered_body = f.bodies(a).await;
 
     // The stalled run wakes up and tries to save its own result.
     release.store(true, Ordering::SeqCst);
     let late = first.await.unwrap();
     let bodies = f.bodies(a).await.len();
+    let final_body = f.bodies(a).await;
+    let model_calls = *f.model.calls.lock().unwrap();
+    let notices = f.queued(a, "chat.notify-reminder").await;
     let row = attempt_row(&f, &p).await;
     f.clear().await;
 
@@ -677,6 +681,9 @@ async fn a_late_first_run_cannot_post_after_the_recovery_run() {
     assert_eq!(after_recovery, 1);
     assert_ne!(late.as_deref().ok(), Some("success"), "the late run must not report success: {late:?}");
     assert_eq!(bodies, 1, "the late run must not post a second message");
+    assert_eq!(final_body, recovered_body, "the late run must not replace the recovery's report");
+    assert_eq!(model_calls, 1, "the late run must stop before generating another report");
+    assert_eq!(notices, 1);
     assert_eq!((row.0.as_str(), row.1, row.2.as_deref()), ("terminal", 2, Some("success")));
 }
 
@@ -720,3 +727,6 @@ async fn renewing_the_lease_keeps_the_read_alive_and_a_stale_token_cannot() {
     assert_eq!(waiting.as_ref().ok(), Some(&Recovery::Waiting), "a live lease keeps the watchdog waiting: {waiting:?}");
     assert_eq!(expired.as_ref().ok(), Some(&false), "{expired:?}");
 }
+
+#[path = "scheduled_read/recovery_accounts.rs"]
+mod recovery_accounts;
