@@ -18,6 +18,34 @@ export async function launchInstalledApp(context, cdp, origin) {
     context.waitForEvent("page", { timeout: 45_000 }),
     cdp.send("PWA.launch", { manifestId: `${origin}/` })
   ]);
+  page.setDefaultTimeout(45_000);
   await settleAppPage(page, origin);
   return page;
+}
+
+// The old shell can replace/close its drawer while module initialization finishes.
+// Reopen once after a detached composer, and require the real input AND saved record.
+export async function fillSavedDraft(page, origin, text) {
+  const box = page.locator('textarea[aria-label^="Message "]').first();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!(await box.isVisible())) {
+      await page.getByRole("button", { name: "Chat with Moss", exact: true }).click();
+    }
+    try {
+      await box.fill(text, { timeout: 5_000 });
+      await page.waitForFunction(
+        (expected) => {
+          const input = globalThis.document.querySelector('textarea[aria-label^="Message "]');
+          const saved = JSON.parse(globalThis.localStorage.getItem("moss.chatDrafts") ?? "{}");
+          return input?.value === expected && Object.values(saved.drafts ?? {}).includes(expected);
+        },
+        text,
+        { timeout: 5_000 }
+      );
+      return box;
+    } catch (error) {
+      if (attempt === 1) throw error;
+      await settleAppPage(page, origin);
+    }
+  }
 }

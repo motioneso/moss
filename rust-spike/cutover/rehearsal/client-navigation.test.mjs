@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
-import { launchInstalledApp, settleAppPage } from "./client-navigation.mjs";
+import { launchInstalledApp, settleAppPage, fillSavedDraft } from "./client-navigation.mjs";
 
 test("PWA launch waits for the app URL and loaded document before evaluation", async () => {
   const events = [];
   let loaded = false;
   const page = {
+    setDefaultTimeout() {},
     async waitForURL(predicate, options) {
       assert.equal(predicate(new URL("about:blank")), false);
       assert.equal(predicate(new URL("https://fixture.invalid/")), true);
@@ -61,4 +62,73 @@ test("a failed navigation cannot count as an app launch", async () => {
     ),
     /navigation failed/
   );
+});
+
+test("an old shell drawer replaced during startup is reopened and saved", async () => {
+  let fills = 0,
+    opens = 0,
+    visible = true,
+    saved = false;
+  const box = {
+    first() {
+      return this;
+    },
+    async isVisible() {
+      return visible;
+    },
+    async fill() {
+      if (++fills === 1) {
+        visible = false;
+        throw Error("element detached");
+      }
+      saved = true;
+    }
+  };
+  const page = {
+    locator() {
+      return box;
+    },
+    getByRole() {
+      return {
+        async click() {
+          opens++;
+          visible = true;
+        }
+      };
+    },
+    async waitForURL() {},
+    async waitForFunction(_predicate, expected) {
+      if (expected === "draft") assert.equal(saved, true);
+    }
+  };
+  assert.equal(await fillSavedDraft(page, "https://fixture.invalid", "draft"), box);
+  assert.equal(fills, 2);
+  assert.equal(opens, 1);
+  assert.equal(saved, true);
+});
+
+test("a composer that never saves fails instead of declaring a draft", async () => {
+  let fills = 0;
+  const box = {
+    first() {
+      return this;
+    },
+    async isVisible() {
+      return true;
+    },
+    async fill() {
+      fills++;
+    }
+  };
+  const page = {
+    locator() {
+      return box;
+    },
+    async waitForURL() {},
+    async waitForFunction(_predicate, expected) {
+      if (expected === "draft") throw Error("draft not saved");
+    }
+  };
+  await assert.rejects(fillSavedDraft(page, "https://fixture.invalid", "draft"), /draft not saved/);
+  assert.equal(fills, 2);
 });

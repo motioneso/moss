@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { chromium } from "playwright-core";
-import { launchInstalledApp, settleAppPage } from "./client-navigation.mjs";
+import { launchInstalledApp, settleAppPage, fillSavedDraft } from "./client-navigation.mjs";
 const w = process.env.CROSSING_WORK;
 if (!w) throw Error("CROSSING_WORK must name a private fixture directory");
 const cfg = JSON.parse(fs.readFileSync(w + "/config.json"));
@@ -61,10 +61,7 @@ async function waitFile(name) {
       )
       .digest("hex");
     observations.installed.old_worker_hash = oldHash;
-    await p.getByRole("button", { name: "Chat with Moss", exact: true }).click();
-    const box = p.locator('textarea[aria-label^="Message "]').first();
-    await box.fill(draft);
-    await p.waitForTimeout(600);
+    const box = await fillSavedDraft(p, origin, draft);
     observations.draft.typed_before = (await box.inputValue()) === draft;
     observations.draft.saved_before = await p.evaluate(
       (t) =>
@@ -75,6 +72,7 @@ async function waitFile(name) {
     );
     observations.draft.same_profile = profileBefore === cfg.profileNonce;
     observations.installed.same_profile = profileBefore === cfg.profileNonce;
+    await p.waitForTimeout(600);
     await p.screenshot({ path: w + "/old-installed-draft.png" });
     console.log("old-installed-draft", JSON.stringify(observations));
     save();
