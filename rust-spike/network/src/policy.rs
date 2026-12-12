@@ -5,7 +5,8 @@ use url::Url;
 
 /// Exact HTTPS authorities only. Neither proxy headers nor DNS lookups confer trust.
 pub struct Policy {
-    origins: Vec<(String, String, bool)>,
+    /// Canonical origin, authority, loopback host, front (an owner-configured proxy origin).
+    origins: Vec<(String, String, bool, bool)>,
     sharing: AtomicBool,
 }
 
@@ -15,7 +16,19 @@ pub fn loopback(ip: IpAddr) -> bool {
 }
 
 impl Policy {
+    /// No origin is a front, so only loopback origins work with Sharing off.
     pub fn new(origins: &[&str], sharing: bool) -> Result<Self, &'static str> {
+        Self::with_listener_port(origins, sharing, None)
+    }
+
+    /// With a listener port, a non-loopback origin on another port is a front: a proxy on
+    /// this computer that forwards to the listener. With Sharing off, a front's Host is
+    /// accepted only from a loopback peer.
+    pub fn with_listener_port(
+        origins: &[&str],
+        sharing: bool,
+        listener_port: Option<u16>,
+    ) -> Result<Self, &'static str> {
         if origins.is_empty() || origins.len() > 32 {
             return Err("Configure between one and thirty-two HTTPS origins");
         }
@@ -41,7 +54,9 @@ impl Policy {
             let authority = canonical.trim_start_matches("https://").to_owned();
             let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
             let local = host == "localhost" || host.parse::<IpAddr>().is_ok_and(loopback);
-            parsed.push((canonical, authority, local));
+            let front = !local
+                && listener_port.is_some_and(|p| url.port_or_known_default() != Some(p));
+            parsed.push((canonical, authority, local, front));
         }
         Ok(Self {
             origins: parsed,
@@ -60,18 +75,18 @@ impl Policy {
         single(headers, "host").is_some_and(|h| {
             self.origins
                 .iter()
-                .any(|(_, a, local)| *local && a == &h.to_ascii_lowercase())
+                .any(|(_, a, local, _)| *local && a == &h.to_ascii_lowercase())
         })
     }
 
     pub fn check(&self, headers: &HeaderMap, method: &Method, peer: IpAddr) -> Result<(), u16> {
         let authority = single(headers, "host").ok_or(421u16)?.to_ascii_lowercase();
-        let (origin, _, local) = self
+        let (origin, _, local, front) = self
             .origins
             .iter()
-            .find(|(_, a, _)| a == &authority)
+            .find(|(_, a, _, _)| a == &authority)
             .ok_or(421u16)?;
-        if !self.sharing() && (!loopback(peer) || !local) {
+        if !self.sharing() && (!loopback(peer) || !(*local || *front)) {
             return Err(403);
         }
         if headers.contains_key("origin") {

@@ -3,7 +3,7 @@
 #[path = "support/registry.rs"]
 mod registry;
 mod support;
-use moss_meetings_host::{authority::MeetingsAuthority, chat::MainChat};
+use moss_meetings_host::{authority::MeetingsAuthority, chat::{MainChat, PgMainChat}};
 use moss_memory_host::recording::RecordingAuthority;
 use moss_module_host::{
     ai::Intelligence,
@@ -36,7 +36,7 @@ impl Intelligence for Script {
 #[derive(Default)]
 struct Chat(Mutex<Vec<(Uuid, String, String)>>);
 impl MainChat for Chat {
-    fn post(&self, owner: Uuid, text: &str, key: &str) -> anyhow::Result<()> {
+    fn post(&self, owner: Uuid, _: Uuid, text: &str, key: &str) -> anyhow::Result<()> {
         self.0.lock().unwrap().push((owner, text.to_owned(), key.to_owned()));
         Ok(())
     }
@@ -51,8 +51,13 @@ struct World {
 impl World {
     fn new() -> Self {
         let f = support::Fixture::new();
-        let (model, chat) = (Arc::new(Script::default()), Arc::new(Chat::default()));
-        let app = install_full(&f, model.clone(), Some(chat.clone()));
+        let chat = Arc::new(Chat::default());
+        Self::with(f, Some(chat.clone()), chat)
+    }
+    /// A world whose Meetings server posts notices to `poster` (none leaves the default refusing poster).
+    fn with(f: support::Fixture, poster: Option<Arc<dyn MainChat>>, chat: Arc<Chat>) -> Self {
+        let model = Arc::new(Script::default());
+        let app = install_full(&f, model.clone(), poster);
         Self { f, app, model, chat }
     }
     fn call(&self, actor: Uuid, method: &str, target: &str, body: Value) -> Value {
@@ -184,4 +189,78 @@ fn another_person_cannot_make_meetings_vouch_for_a_recording_and_the_check_fails
     println!("RED: person B sees {open:?} with row security removed");
     assert_eq!(open.as_deref(), Some("personal"), "RED expected with the protection removed");
     assert_eq!(source(b), None, "protection restored");
+}
+
+/// The poster the packaged server wires, over the real database.
+fn real_world() -> (World, Arc<PgMainChat>) {
+    let f = support::Fixture::new();
+    let poster = Arc::new(PgMainChat::new(f.db.clone()).unwrap());
+    (World::with(f, Some(poster.clone()), Arc::new(Chat::default())), poster)
+}
+
+impl World {
+    fn rows(&self, owner: Uuid, sql: &str) -> i64 {
+        self.f.rt.block_on(self.f.root.query_one(sql, &[&owner])).unwrap().get(0)
+    }
+    /// Bodies of the owner's messages in their Main thread.
+    fn main_bodies(&self, owner: Uuid) -> Vec<String> {
+        self.f
+            .rt
+            .block_on(self.f.root.query(
+                "SELECT m.body FROM app.chat_messages m JOIN app.chat_threads t ON t.id = m.thread_id \
+                 WHERE t.owner_user_id = $1 AND t.is_main AND t.surface = 'drawer' AND NOT t.incognito ORDER BY m.created_at",
+                &[&owner],
+            ))
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
+    }
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_doubtful_reading_lands_in_its_owners_main_thread_and_no_one_elses() {
+    let (w, poster) = real_world();
+    let (a, b) = (w.f.a, w.f.b);
+    let first = w.read(a, reading("work", 0.5, json!([])));
+    let second = w.read(b, reading("personal", 0.4, json!([])));
+    w.run_jobs();
+
+    let (mine, theirs) = (w.main_bodies(a), w.main_bodies(b));
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(theirs.len(), 1, "{theirs:?}");
+    assert!(mine[0].contains(&first) && !mine[0].contains(&second), "{}", mine[0]);
+    assert!(theirs[0].contains(&second) && !theirs[0].contains(&first), "{}", theirs[0]);
+    // The message is the assistant's, stored, and carries the notice origin the chat screen reads.
+    let origin: i64 = w.rows(a, "SELECT count(*) FROM app.chat_messages m JOIN app.chat_module_notices n ON n.message_id = m.id \
+        WHERE m.owner_user_id = $1 AND m.role = 'assistant' AND m.status = 'stored' AND m.model_metadata->'origin'->>'kind' = 'module_notice' \
+        AND n.module_id = 'meetings' AND n.notice_kind = 'side_uncertainty'");
+    assert_eq!(origin, 1);
+
+    // A repeat post of the same reading adds nothing.
+    let key: String = w.f.rt.block_on(w.f.root.query_one("SELECT source_version FROM app.chat_module_notices WHERE owner_user_id = $1", &[&a])).unwrap().get(0);
+    poster.post(a, first.parse().unwrap(), "again", &key).unwrap();
+    assert_eq!(w.main_bodies(a).len(), 1);
+
+    // Control: user B naming user A's recording cannot make a notice. The owner-scoped read finds no
+    // recording, so nothing is posted into B's thread.
+    poster.post(b, first.parse().unwrap(), "Review my notes about A's meeting", "k").unwrap();
+    assert_eq!(w.main_bodies(b).len(), 1, "{:?}", w.main_bodies(b));
+    assert_eq!(w.rows(b, "SELECT count(*) FROM app.chat_module_notices WHERE owner_user_id = $1 AND source_id = '%s'::uuid".replace("%s", &first).as_str()), 0);
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn with_no_poster_connected_the_notice_job_fails_and_nothing_reaches_chat() {
+    let f = support::Fixture::new();
+    let w = World::with(f, None, Arc::new(Chat::default()));
+    let a = w.f.a;
+    w.read(a, reading("work", 0.5, json!([])));
+    for _ in 0..5 {
+        w.app.app.installer.run_job(&Secret::new(std::env::var("JS48_WORKER_URL").unwrap())).ok();
+    }
+    assert_eq!(w.main_bodies(a).len(), 0);
+    let retried = w.rows(a, "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = $1 AND queue LIKE '%recording-notice%' AND attempts > 0 AND state <> 'completed'");
+    assert_eq!(retried, 1, "the notice job should be failing and waiting to retry");
 }

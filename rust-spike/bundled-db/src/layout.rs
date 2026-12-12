@@ -64,6 +64,18 @@ impl Layout {
         check_private_dir(&self.run, unsafe { libc::geteuid() })
     }
 
+    /// Recreate a runtime folder lost on reboot, without trusting a planted replacement.
+    #[cfg(unix)]
+    pub(crate) fn prepare_run(&self) -> io::Result<()> {
+        use std::os::unix::fs::DirBuilderExt;
+        match std::fs::DirBuilder::new().mode(0o700).create(&self.run) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        self.check_run()
+    }
+
     /// The layout of an install that already exists. Creates and changes nothing.
     #[cfg(unix)]
     pub fn open(root: &Path) -> io::Result<Layout> {
