@@ -7,8 +7,10 @@ prove signing, launching or a database start. Those need a Mac and are proven
 by the phase7_mac_package gate on macos-latest.
 """
 import hashlib
+import os
 import importlib.util
 import json
+from unittest import mock
 from pathlib import Path
 import plistlib
 import tempfile
@@ -67,6 +69,9 @@ class MacPackageTests(unittest.TestCase):
         self.assertEqual((macos / "Moss").read_bytes(), MACHO)
         programs = contents / "Resources/programs"
         self.assertEqual((programs / "current").read_text().strip(), "7.0.0")
+        # The service looks for its launcher beside the versions folder.
+        self.assertEqual((programs / "moss-launcher").read_bytes(), MACHO)
+        self.assertTrue(os.access(programs / "moss-launcher", os.X_OK))
         version = programs / "versions/7.0.0"
         for name in BUILD.PROGRAMS:
             self.assertTrue((version / name).is_file(), name)
@@ -80,11 +85,46 @@ class MacPackageTests(unittest.TestCase):
         self.assertTrue(record["library_validation_disabled_for_database_programs"])
         self.assertEqual(record["database_programs"], sorted(BUILD.DB_PROGRAMS))
 
+    def test_sign_gives_each_program_its_entitlements(self):
+        _, app = self.build()
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(BUILD.sys, "platform", "darwin"), \
+                mock.patch.object(BUILD, "macho_files", lambda root: [
+                    app / "Contents/MacOS/Moss",
+                    app / "Contents/Resources/programs/versions/7.0.0/moss-server",
+                    app / "Contents/Resources/programs/versions/7.0.0/moss-app",
+                    app / "Contents/Resources/programs/versions/7.0.0/postgres/bin/initdb"]), \
+                mock.patch.object(BUILD.subprocess, "run", fake_run):
+            BUILD.sign(app)
+        server = next(c for c in calls if c[-1].endswith("moss-server"))
+        initdb = next(c for c in calls if c[-1].endswith("initdb"))
+        plain = next(c for c in calls if c[-1].endswith("moss-app"))
+        self.assertIn("--entitlements", server)
+        self.assertIn("--entitlements", initdb)
+        self.assertNotIn("--entitlements", plain)
+        self.assertNotEqual(server[server.index("--entitlements") + 1], initdb[initdb.index("--entitlements") + 1])
+
+    def test_jit_entitlements_name_both_permissions(self):
+        self.assertIn("com.apple.security.cs.allow-jit", BUILD.JIT_ENTITLEMENTS)
+        self.assertIn("com.apple.security.cs.allow-unsigned-executable-memory", BUILD.JIT_ENTITLEMENTS)
+
     def test_database_program_detection_is_scoped_to_postgres_bin(self):
         _, app = self.build()
         macos = app / "Contents/Resources/programs/versions/7.0.0"
         self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/postgres"))
+        # initdb loads the bundled libpq and is refused under library validation on macOS 26.5.
+        self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/initdb"))
+        self.assertTrue(BUILD.is_database_program(app, macos / "postgres/bin/pg_ctl"))
         self.assertFalse(BUILD.is_database_program(app, macos / "moss-server"))
+        # wasmtime generates code at run time, so only the server program gets allow-jit.
+        self.assertTrue(BUILD.is_jit_program(app, macos / "moss-server"))
+        self.assertFalse(BUILD.is_jit_program(app, macos / "moss-app"))
+        self.assertFalse(BUILD.is_jit_program(app, macos / "postgres/bin/postgres"))
         self.assertFalse(BUILD.is_database_program(app, macos / "postgres/lib/postgresql/vector.dylib"))
 
     def test_macho_listing_finds_programs_and_skips_web_files(self):
