@@ -127,13 +127,13 @@
       "scope": "manifest",
       "disposition": "ported",
       "rust": ["connectors:email-refresh-google"],
-      "trigger": "event: an owner email-refresh request dispatches its Google account",
+      "trigger": "event: an owner email-refresh request or the refresh sweep dispatches its Google account",
       "plant": "one Google account with a new current-day message at the provider",
       "result": "the account refresh succeeds with a positive emailUpserted count and the message saved",
       "fixture": "standin",
       "buildPart": null,
       "e8": null,
-      "note": "F59 resolves token versus mail refresh explicitly: packages/connectors/src/email-refresh-jobs.ts runGoogleEmailRefresh starts email-current-day and finishAccount saves its outcome/counts. getFreshAccessToken may reuse a still-valid token; token replacement is not this job's required result."
+      "note": "F59 resolves token versus mail refresh explicitly: packages/connectors/src/email-refresh-jobs.ts runGoogleEmailRefresh starts email-current-day and finishAccount saves its outcome/counts. getFreshAccessToken may reuse a still-valid token; token replacement is not this job's required result. F59 exercises the explicit owner-request path; the sweep-dispatched path is not exercised there."
     },
     "connectors:email-refresh-imap": {
       "scope": "manifest",

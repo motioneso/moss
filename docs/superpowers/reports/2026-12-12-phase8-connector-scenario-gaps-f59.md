@@ -80,7 +80,7 @@ events were unchanged. A separate control planted an applied item under the
 actual foreign operation: the combined denial/no-item/no-write judge failed;
 removal restored pass. That control uses the completed denial run plus the
 separately asserted failed foreign run; it does not relabel the latter completed.
-It controls the saved refusal result, not an installed authorization guard.
+It controls the saved no-item result, not an installed authorization guard.
 
 ## G03 — monitor under each owner, with unchanged events
 
@@ -121,13 +121,13 @@ message flag changes and model writes are outside this narrow scenario proof.
 **Proven for refreshed mail, not unconditional token replacement.** Legacy
 [`runGoogleEmailRefresh`](../../../packages/connectors/src/email-refresh-jobs.ts#L254)
 starts `email-current-day`, runs chunks and returns upsert/error counts; its
-[worker](../../../packages/connectors/src/email-refresh-jobs.ts#L145) records the
+[worker](../../../packages/connectors/src/email-refresh-jobs.ts#L204) records the
 per-account refresh outcome. It delegates token acquisition to
 [`getFreshAccessToken`](../../../packages/connectors/src/google-connection.ts#L113),
 which returns the existing token when it has more than 60 seconds remaining and
 refresh is not forced. Replacing the token is therefore not the invariant of this
 scenario. The disposition now requires a successful refresh, positive count and
-new saved message. No secret or token value was inspected or retained.
+new saved message. No secret or token value was inspected or retained. The explicit owner-request path was exercised; the sweep-dispatched path was not exercised here.
 
 Real refresh `78a7beb8-174f-47e7-a3a6-e201d7b11892`, run
 `f5f37e64-a517-4e63-9d71-ae471a592e8c`, completed with request/account status
