@@ -45,14 +45,16 @@ async function bounded(promise, timeoutMs, stage) {
   }
 }
 
-// The replacement worker navigates its clients itself. Do not race that with
-// goto() in the old window, or require the authenticated app before sign-in.
+// Activation waits for client.navigate(). A stalled old window can therefore
+// hold the worker at activating until it closes. Keep the CDP observer on a
+// separate about:blank page so closing every app window does not lose events.
 export async function waitForReplacementWorker(
   cdp,
   versions,
   scriptURL,
   oldVersion,
-  timeoutMs = 15_000
+  timeoutMs = 60_000,
+  releaseClients
 ) {
   if (!oldVersion || !scriptURL) throw Error("Missing original activated worker identity");
   const deadline = Date.now() + timeoutMs;
@@ -61,7 +63,18 @@ export async function waitForReplacementWorker(
     timeoutMs,
     "Service worker update request"
   );
+  let released = false;
   for (;;) {
+    const replacement = [...versions.values()].findLast(
+      (v) =>
+        v.scriptURL === scriptURL &&
+        v.versionId !== oldVersion &&
+        ["activating", "activated"].includes(v.status)
+    );
+    if (replacement && releaseClients && !released) {
+      await bounded(releaseClients(), Math.max(1, deadline - Date.now()), "Close old app windows");
+      released = true;
+    }
     const active = [...versions.values()].findLast(
       (v) => v.scriptURL === scriptURL && v.status === "activated" && v.versionId !== oldVersion
     );
@@ -70,6 +83,20 @@ export async function waitForReplacementWorker(
     if (remaining <= 0) throw Error("Replacement worker activation timed out");
     await new Promise((resolve) => setTimeout(resolve, Math.min(100, remaining)));
   }
+}
+
+export async function closeAppWindows(context, origin) {
+  const expected = new URL(origin).origin;
+  await bounded(
+    Promise.all(
+      context
+        .pages()
+        .filter((page) => new URL(page.url()).origin === expected)
+        .map((page) => page.close())
+    ),
+    15_000,
+    "Close old app windows"
+  );
 }
 
 export async function relaunchUpdatedApp(context, cdp, oldPage, origin) {

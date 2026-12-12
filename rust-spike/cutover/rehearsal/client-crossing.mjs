@@ -8,6 +8,7 @@ import {
   fillSavedDraft,
   failedAttachment,
   waitForReplacementWorker,
+  closeAppWindows,
   relaunchUpdatedApp
 } from "./client-navigation.mjs";
 const w = process.env.CROSSING_WORK;
@@ -54,11 +55,24 @@ async function waitFile(name) {
     let p = await ctx.newPage();
     p.setDefaultTimeout(45000);
     await p.goto(origin);
-    const cdp = await ctx.newCDPSession(p);
+    const observer = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(observer);
     const versions = new Map();
+    const workerEvents = [];
+    const started = performance.now();
     cdp.on("ServiceWorker.workerVersionUpdated", (event) => {
       for (const version of event.versions) versions.set(version.versionId, version);
     });
+    for (const name of [
+      "workerVersionUpdated",
+      "workerRegistrationUpdated",
+      "workerErrorReported"
+    ]) {
+      cdp.on(`ServiceWorker.${name}`, (event) => {
+        workerEvents.push({ at_ms: Math.round(performance.now() - started), name, event });
+        fs.writeFileSync(w + "/worker-events.json", JSON.stringify(workerEvents, null, 2));
+      });
+    }
     await cdp.send("ServiceWorker.enable");
     const activeVersion = (url) =>
       [...versions.values()].findLast((v) => v.scriptURL === url && v.status === "activated")
@@ -221,7 +235,13 @@ async function waitFile(name) {
     ).bytes_in_flight;
     observations.installed.return_stage = "worker-activation";
     save();
-    await waitForReplacementWorker(cdp, versions, oldWorker, oldVersion);
+    await waitForReplacementWorker(cdp, versions, oldWorker, oldVersion, 60_000, async () => {
+      observations.installed.return_stage = "close-old-windows";
+      save();
+      await closeAppWindows(ctx, origin);
+      observations.installed.return_stage = "finish-worker-activation";
+      save();
+    });
     observations.installed.return_stage = "installed-relaunch";
     save();
     p = await relaunchUpdatedApp(ctx, cdp, p, origin);
