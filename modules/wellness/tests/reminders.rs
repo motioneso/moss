@@ -231,3 +231,38 @@ fn a_stale_list_row_cannot_reenable_disabled_reminders() {
     moss_wellness_module::reminders::reconcile(&f, &stale).unwrap();
     assert!(f.schedules.borrow().is_empty());
 }
+
+#[test]
+fn adding_an_earlier_dose_rearms_it_and_preserves_the_later_dose() {
+    let f = Fake::new();
+    f.set_clock("2026-11-11T07:00:00.000Z");
+    let (status, made) = f.route("POST", "/wellness/medications", &[], json!({
+        "name":"Scheduled medicine","frequencyType":"once_daily","scheduleTimes":["18:00"],"remindersEnabled":true
+    }));
+    assert_eq!(status, 201);
+    let id = made["medication"]["id"].as_str().unwrap();
+    let (status, _) = f.route(
+        "PATCH",
+        "/wellness/medications/:id",
+        &[("id", id)],
+        json!({
+            "frequencyType":"times_per_day","timesPerDay":2,"scheduleTimes":["08:00","18:00"]
+        }),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        f.queued.borrow().last().unwrap().1["availableAt"],
+        "2026-11-11T08:00:00.000Z"
+    );
+    f.set_clock("2026-11-11T08:05:00.000Z");
+    run(&f, id).unwrap();
+    assert_eq!(f.notifications.borrow().len(), 1);
+    assert_eq!(
+        f.queued.borrow().last().unwrap().1["availableAt"],
+        "2026-11-11T18:00:00.000Z"
+    );
+    f.set_clock("2026-11-11T18:00:00.000Z");
+    run(&f, id).unwrap();
+    run(&f, id).unwrap();
+    assert_eq!(f.notifications.borrow().len(), 2);
+}

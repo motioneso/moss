@@ -162,9 +162,14 @@ pub fn reconcile<H: Host + ?Sized>(host: &H, row: &Value) -> Result<()> {
         .ok_or_else(|| Error::new("Reminder schedule id unavailable"))?);
     let last = instant(&record["lastSentFor"]);
     let pending = instant(&record["pending"]["scheduledFor"]);
-    if !pending.is_some_and(|slot| last.is_none_or(|sent| slot > sent) && is_slot(&med, slot)) {
+    let next = next_slot(&med, at, last);
+    if !pending.is_some_and(|slot| {
+        last.is_none_or(|sent| slot > sent)
+            && is_slot(&med, slot)
+            && next.is_none_or(|earliest| slot <= earliest)
+    }) {
         record["pending"] = Value::Null;
-        if let Some(slot) = next_slot(&med, at, last) {
+        if let Some(slot) = next {
             let key = host.call("context", "uuid", "new", json!({}))?["id"]
                 .as_str()
                 .ok_or_else(|| Error::new("Reminder key unavailable"))?

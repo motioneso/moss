@@ -24,7 +24,8 @@ strings. Consequently each reminder payload contains only the medication ID; the
 actor and idempotency key are supplied by the host, the due instant is the queue's `availableAt`,
 and the authoritative slot and key are stored in owner-scoped database state. Each medication also
 has a daily maintenance schedule on the same queue to arm sparse schedules beyond the nearby-day
-lookahead. Handling a due slot arms the next slot. Creating, editing or listing medications reconciles
+lookahead. Handling a due slot arms the next slot. Editing a schedule to add an earlier upcoming dose
+replaces a later pending slot; an already-due valid pending slot stays retryable. Creating, editing or listing medications reconciles
 scheduling, including opted-in medicines on moved installations. Disabled medications remove their
 maintenance schedule using the schedule ID saved when it was created. Medication rows are
 locked and reread before reminder state, so a stale list or worker cannot undo a completed disable. Existing export jobs keep their separate handler. No screens are added.
