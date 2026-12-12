@@ -16,12 +16,12 @@ pub type Metadata = Map<String, Value>;
 
 /// Zones the old app accepted. A name is valid when the time zone database knows it.
 pub fn valid_zone(name: &str) -> bool {
-    !name.trim().is_empty() && name.len() <= 64 && name.parse::<Tz>().is_ok()
+    !name.trim().is_empty() && name.len() <= 64 && moss_zone::parse(name).is_some()
 }
 
 pub fn timezone_for(metadata: &Metadata) -> String {
     match metadata.get("timezone").and_then(Value::as_str) {
-        Some(zone) if valid_zone(zone) => zone.to_owned(),
+        Some(zone) if valid_zone(zone) => moss_zone::canonical(zone).unwrap_or(DEFAULT_ZONE).to_owned(),
         _ => DEFAULT_ZONE.to_owned(),
     }
 }
@@ -163,7 +163,7 @@ pub fn fires_within_grace(definition: &Scheduled<'_>, zone: &str, now: DateTime<
     let (Ok(minute), Ok(hour)) = (fields[0].parse::<i64>(), fields[1].parse::<i64>()) else {
         return false;
     };
-    let Ok(tz) = zone.parse::<Tz>() else { return false };
+    let Some(tz) = moss_zone::parse(zone) else { return false };
     let local = now.with_timezone(&tz);
     if fields[4] != "*" {
         let weekday = i64::from(local.weekday().num_days_from_sunday());
@@ -173,4 +173,18 @@ pub fn fires_within_grace(definition: &Scheduled<'_>, zone: &str, now: DateTime<
     }
     let late = i64::from(local.hour()) * 60 + i64::from(local.minute()) - (hour * 60 + minute);
     (0..=LATE_FIRE_GRACE_MINUTES).contains(&late)
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_is_valid_and_saved_in_its_proper_spelling() {
+        assert!(valid_zone("america/chicago"));
+        let mut metadata = Metadata::new();
+        metadata.insert("timezone".into(), Value::String("america/chicago".into()));
+        assert_eq!(timezone_for(&metadata), "America/Chicago");
+        assert!(!valid_zone("nowhere/land"));
+    }
 }

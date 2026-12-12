@@ -60,7 +60,7 @@ pub fn ModulesPage() -> impl IntoView {
         <div class="catalog-page">
             {move || match catalog.get() {
                 None => view!{<p role="status" aria-busy="true">{if selected.get_value().is_some(){"Reading module details…"}else if browse.get(){"Checking registries…"}else{"Reading installed modules…"}}</p>}.into_any(),
-                Some(Err(_)) => view!{<EmptyState title="Modules could not be read."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button></EmptyState>}.into_any(),
+                Some(Err(message)) => view!{<EmptyState title="Modules could not be read." description=message><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button></EmptyState>}.into_any(),
                 Some(Ok(view)) => {
                     if let Some(id)=selected.get_value() {
                         return match view.modules.into_iter().find(|m|m.id==id && source.with_value(|s|s.as_deref()==Some(&m.source))) {
