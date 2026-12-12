@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Your data · Moss</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/export-screen.css" />
+    <script src="/boot-theme.js"></script>
+    <script src="/export-screen.js" defer></script>
+  </head>
+  <body>
+    <main class="export-page">
+      <header>
+        <p class="jds-eyebrow">Moss · Settings / Your data</p>
+        <h1>Your data</h1>
+        <p class="export-meta">Your records from Moss, packaged as a portable archive.</p>
+      </header>
+      <ul class="export-included" id="included"></ul>
+      <p id="status" role="status" aria-live="polite" hidden></p>
+      <div class="export-bar" id="idle">
+        <span class="export-meta">A single archive — structured JSON.</span>
+        <button class="jds-btn jds-btn--primary" id="prepare" type="button">Prepare export</button>
+      </div>
+      <div class="export-bar" id="working" hidden>
+        <div>
+          <strong id="working-title">Queued…</strong>
+          <p class="export-meta">
+            Gathering your data into a portable archive. You can leave this page.
+          </p>
+        </div>
+      </div>
+      <div class="export-bar" id="ready" hidden>
+        <span>Your archive is ready.</span>
+        <span class="export-actions">
+          <a class="jds-btn jds-btn--primary" id="download" href="#" download>Download</a>
+          <button class="jds-btn jds-btn--secondary" id="again" type="button">
+            Prepare a new export
+          </button>
+        </span>
+      </div>
+      <div class="export-bar" id="failed" hidden>
+        <span>Export failed. Please try again.</span>
+        <button class="jds-btn jds-btn--primary" id="retry" type="button">Try again</button>
+      </div>
+    </main>
+  </body>
+</html>
