@@ -10,6 +10,7 @@ pub mod sql;
 pub mod staged;
 pub mod store;
 pub mod trust;
+pub mod warmup;
 
 pub mod database;
 pub mod lifecycle;
@@ -23,6 +24,7 @@ pub mod recovery;
 pub mod revocation;
 
 pub mod jobs;
+pub mod job_status;
 /// The companion device lookup, view and narrow write functions. Needs the Meetings tables.
 pub mod companion_devices {
     pub const MIGRATION: &str = include_str!("../sql/0004_companion_devices.sql");
@@ -36,6 +38,8 @@ pub mod credentials;
 pub mod feedback_port;
 pub mod network;
 pub mod proactive_cards;
+pub mod heartbeat_settings;
+pub mod proactive_settings;
 pub mod public_web;
 pub mod robots;
 pub mod route_image;
@@ -89,6 +93,7 @@ pub mod memory_vault;
 mod notifications;
 mod producer_queue;
 pub mod quiet_hours;
+pub mod quiet_hours_write;
 pub mod worker;
 
 mod chat_schema;
@@ -102,5 +107,6 @@ pub mod local_lifecycle;
 mod catalog_storage;
 
 pub mod module_policy;
+pub mod instance_keys;
 
 pub mod catalog_presentation;

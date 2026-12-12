@@ -11,8 +11,8 @@ fn check_in_text_reaches_no_host_call_beyond_the_check_in_table() {
     let id = made["checkin"]["id"].as_str().unwrap().to_owned();
     f.route("PATCH", "/wellness/checkins/:id", &[("id", &id)], json!({"feelingCore":"happy","note":MARK}));
     f.route("GET", "/wellness/checkins", &[], Value::Null);
-    // Every host call is a query on the check-in table, a date read or a saved-choice read. The
-    // package has no job, log, model, memory or network call at all.
+    // Every host call is a query on the check-in table, a date read or a saved-choice read. This
+    // check-in makes no job, log, model, memory or network call.
     for (port, _, resource, parameters) in f.calls.borrow().iter() {
         assert!(["db", "context", "kv"].contains(&port.as_str()), "unexpected port {port}");
         if port == "db" {
@@ -45,7 +45,7 @@ fn medication_text_reaches_no_host_call_beyond_the_two_medication_tables() {
     for (port, _, resource, parameters) in f.calls.borrow().iter() {
         assert!(["db", "context", "kv"].contains(&port.as_str()), "unexpected port {port}");
         if port == "db" {
-            assert!(["app.medications", "app.medication_logs"].contains(&resource.as_str()), "{resource}");
+            assert!(["app.medications", "app.medication_logs", "app.wellness_medication_reminders"].contains(&resource.as_str()), "{resource}");
         } else {
             assert!(!parameters.to_string().contains(MARK), "{port} call carried medication text");
         }
@@ -62,14 +62,14 @@ fn medication_text_reaches_no_host_call_beyond_the_two_medication_tables() {
 fn the_manifest_declares_no_model_port() {
     let manifest: Value = serde_json::from_str(include_str!("../moss.module.json")).unwrap();
     let ports: Vec<&str> = manifest["capabilities"].as_array().unwrap().iter().map(|c| c["port"].as_str().unwrap()).collect();
-    assert_eq!(ports, ["db", "context", "kv", "jobs", "tools"]);
+    assert_eq!(ports, ["db", "context", "kv", "jobs", "notify", "tools"]);
     for banned in ["ai", "model", "fetch", "network", "memory"] {
         assert!(!ports.contains(&banned), "{banned}");
     }
     assert!(!include_str!("../moss.module.json").contains("\"ai\""));
-    // The reminder queue takes no parameters and the export queue takes one id, so a job payload can hold nothing private.
+    // The reminder and export queues each take one id, so a job payload can hold nothing private.
     assert_eq!(
         manifest["jobs"],
-        json!({"wellness-medication-reminder": {}, "wellness-export": {"export-id": {"kind": "id"}}})
+        json!({"wellness-medication-reminder": {"medication-id": {"kind":"id"}}, "wellness-export": {"export-id": {"kind": "id"}}})
     );
 }

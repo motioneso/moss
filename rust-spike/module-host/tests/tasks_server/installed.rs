@@ -9,7 +9,7 @@ use moss_module_host::{
     registry::{Artifact, Channel, Index, Source},
     runtime::{Host, Limits, Ports},
     sql::LegacyInventory,
-    store::{CatalogStore, Installer, State},
+    store::Installer,
     trust::{self, Publisher, RegistryIdentity},
 };
 use safety_core::{db::Database, secret::Secret};

@@ -137,14 +137,21 @@ async fn notify_admins(
             &[&actor],
         )
         .await?;
-    if admins.is_empty() || db.query_one("SELECT app.current_actor_is_admin()", &[]).await?.get(0) {
+    if admins.is_empty()
+        || db
+            .query_one("SELECT app.current_actor_is_admin()", &[])
+            .await?
+            .get(0)
+    {
         return Ok(0);
     }
     let name: Option<String> = db
         .query_opt("SELECT name FROM app.get_user_by_id($1)", &[&actor])
         .await?
         .and_then(|row| row.get(0));
-    let who = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "A member".into());
+    let who = name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "A member".into());
     let who: String = who.chars().take(100).collect();
     let body = format!("{who} asked to install {}", request.module);
     let mut held = 0;

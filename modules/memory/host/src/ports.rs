@@ -254,6 +254,10 @@ impl MemoryPorts {
                 let value = public::delete_chunks(&cx, p).await?;
                 Ok((cx, value))
             }),
+            "listRecentFiles" => self.within(scope, |cx| async {
+                let value = public::list_recent_files(&cx, p).await?;
+                Ok((cx, value))
+            }),
             "listRecentChunks" => self.within(scope, |cx| async {
                 let value = public::list_recent_chunks(&cx, p).await?;
                 Ok((cx, value))

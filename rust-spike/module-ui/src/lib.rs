@@ -6,6 +6,8 @@ mod controls;
 mod report;
 pub use controls::{DisclosureToggle, IconButton, Segmented};
 pub use report::{Dialog, PlanNote, ReportDialog, SectionHead};
+mod rows;
+pub use rows::{RowIndex, RowIndexItem};
 #[derive(Clone, Copy, Default)]
 pub enum ButtonVariant {
     #[default]

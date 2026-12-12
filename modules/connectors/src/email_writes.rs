@@ -135,7 +135,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn subject_header(subject: &str) -> String {
+pub(crate) fn subject_header(subject: &str) -> String {
     if subject.is_ascii() {
         subject.to_string()
     } else {
