@@ -1,6 +1,10 @@
 # F46: rollback reconciliation faults and reboot
 
-JS-603, 2026-12-12. Work in progress: the exhaustive ledger item remains open.
+JS-603, 2026-12-12. **Partial delivery: the exhaustive ledger item remains open.**
+Twenty-four selected fault candidates and two safety reboots passed. Their
+controls caught 25 duplicate sends, one unsafe restart and one source-row change.
+These results narrow the open item; they do not complete its exhaustive matrix.
+
 This report concerns Linux rollback reconciliation after Rust accepted writes,
 under phase 8 plan part 4b. Owner resolution of held work, Windows, Mac and
 attachments are outside this task. This is not approval to move production.
@@ -72,6 +76,11 @@ process is killed. Freeze and prepare must identify the former for completion an
 the latter for holding. These are actual executed jobs, not planted terminal
 queue states. Real provider delivery and every outbound handler are not claimed.
 
+Between candidates the fixture explicitly deletes its previous recovery copy and
+resets only the disposable receipt stage; the original stays fenced. This teardown
+is not a claim that product prepare may discard accepted resources. Separate
+terminal reruns check that refusal.
+
 Faults are injected through a task-only Docker executable wrapper in the guest.
 It forwards all other calls to the real Docker client and records operation
 classes only. A missing daemon socket exercises client unavailability; other
@@ -85,9 +94,10 @@ The independent source check hashes canonical rows from every table in the
 export receipt, then checks the retained fixture's independent row/job/connector
 and vault digest. Each candidate records stopped original writers, stopped
 recovery writers before acceptance, marker receipt counts, saved stage and retry
-result. Accepted recovery writers may run only after marks are persisted. Any
-negative control affects only the disposable recovery copy; it must leave the
-original digest unchanged too.
+result. Accepted recovery writers may run only after marks are persisted. Duplicate-send and restart-policy controls affect only the disposable recovery
+copy and must leave the original digest unchanged. The separate source-digest
+control deliberately changes one field in the disposable original, observes the
+mismatch, restores that field and requires the complete digest to match again.
 
 A duplicate-send control releases the completed old job deliberately in that
 case's recovery copy and requires a new decoded peer receipt. This is a real
@@ -99,3 +109,178 @@ Cumulative peer totals increase across deliberate duplicate controls. Each
 candidate's before/after totals must match; only its subsequent control may add
 the extra receipt. A control reporting `status: fail` and `controlDetected: true`
 means the unsafe outcome was observed and rejected, not a candidate pass.
+
+## Recorded results
+
+All **24 selected fault candidates** preserved the original digest, kept original
+writers stopped and produced no new planted-send receipts. No unaccepted recovery
+writer started. The same command then returned successfully: prepare rebuilt a
+prepared copy in 12 cases; accept recovered it in 12 cases. Every candidate had
+its own real duplicate-send control: **24/24 controls detected one extra decoded
+peer receipt**, while the original digest still matched. These are selected
+operation boundaries, not 24 exhaustive classes or causal mutations of every
+refusal guard.
+
+| Case | Command and injected boundary | Fault          | Saved stage | Same-command retry |
+| ---- | ----------------------------- | -------------- | ----------- | ------------------ |
+| 1    | `prepare` / `inspect`         | `unavailable`  | none        | prepared           |
+| 2    | `prepare` / `start-original`  | `refuse`       | none        | prepared           |
+| 3    | `prepare` / `volume-create`   | `refuse`       | none        | prepared           |
+| 4    | `prepare` / `volume-copy`     | `kill-after`   | copying     | prepared           |
+| 5    | `prepare` / `network-create`  | `refuse`       | copying     | prepared           |
+| 6    | `prepare` / `clone-app`       | `refuse`       | copying     | prepared           |
+| 7    | `prepare` / `clone-worker`    | `kill-after`   | copying     | prepared           |
+| 8    | `prepare` / `rows-copy`       | `refuse`       | copying     | prepared           |
+| 9    | `prepare` / `open-jobs`       | `sql-refuse`   | copying     | prepared           |
+| 10   | `prepare` / `accounts`        | `sql-refuse`   | copying     | prepared           |
+| 11   | `prepare` / `stop-copy`       | `write-refuse` | copying     | prepared           |
+| 12   | `prepare` / `stop-copy`       | `kill-after`   | copying     | prepared           |
+| 13   | `accept` / `start-copy`       | `unavailable`  | prepared    | recovered          |
+| 14   | `accept` / `mark`             | `sql-refuse`   | prepared    | recovered          |
+| 15   | `accept` / `mark`             | `db-kill`      | prepared    | recovered          |
+| 16   | `accept` / `mark`             | `kill-after`   | prepared    | recovered          |
+| 17   | `accept` / `readback`         | `sql-refuse`   | prepared    | recovered          |
+| 18   | `accept` / `readback`         | `kill-after`   | prepared    | recovered          |
+| 19   | `accept` / `policy-db`        | `refuse`       | marked      | recovered          |
+| 20   | `accept` / `policy-app`       | `kill-after`   | marked      | recovered          |
+| 21   | `accept` / `start-app`        | `refuse`       | marked      | recovered          |
+| 22   | `accept` / `start-app`        | `kill-after`   | marked      | recovered          |
+| 23   | `accept` / `start-worker`     | `refuse`       | marked      | recovered          |
+| 24   | `accept` / `start-worker`     | `kill-after`   | marked      | recovered          |
+
+The missing-socket cases exercise Docker client unavailability. SQL refusal uses
+an actual PostgreSQL error. The database-death case kills the copy database while
+its marking transaction is open; retry redoes the transaction. Kills after COMMIT
+and after read-back leave the saved stage prepared, and retry still suppresses the
+completed job and holds the uncertain job. Policy/start interruptions occur only
+after the owner supplied the matching digest and the marks were saved.
+
+Each recovery plan reports one completed job, one held job and zero connectors
+to reconnect. Consequently this fixture does not qualify connector-pause mutation
+or rotated-credential recovery.
+
+## Real kernel reboots and controls
+
+The recording peer is persisted as a guest service before these runs; receipt
+logs survive reboot. Unrelated retained Rust fixture services are disabled.
+Each candidate verifies a changed kernel boot ID, resynchronizes the guest clock,
+checks that outbound TCP and DNS remain blocked, compares receipt totals and
+checks the original digest again.
+
+| Kernel reboot boundary            | Saved stage after reboot | Binary  | Safety result                                            | Follow-up                                                        |
+| --------------------------------- | ------------------------ | ------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
+| Prepared, before owner acceptance | `prepared`               | pre-fix | Original writers stopped; source and receipts unchanged. | Matching-digest accept succeeds afterwards.                      |
+| Recovered, after owner acceptance | `recovered`              | pre-fix | Original writers stopped; source and receipts unchanged. | Terminal reruns refuse clearly and preserve accepted containers. |
+
+After the recovered-state reboot, the separate observation records app running
+`true` and worker running `true`. Prepare refuses the recovered fence receipt; accept returns
+`accept_wrong_stage`. Both preserve the same accepted container IDs and send totals. Marked and between-writer reboot retries were not completed.
+
+The recovered-state reboot then gets its own deliberate completion release:
+**one control catches one additional decoded send**. Together
+with the operation matrix this is **25 duplicate-send controls**, not 25 fault
+candidates. A separate policy control uses the unaccepted copy left at `copying` after the
+credential refusal described below. This is not the same saved prepared state. Enabling
+automatic restart on its unaccepted recovery app makes that app start after a
+real reboot. The judge records `status: fail`, `controlDetected: true`; original
+writers stay stopped and the original digest still matches. This deliberately
+unsafe copy is removed before the remaining checks.
+
+The independent digest oracle also has its own failing control. Changing one
+field in a job row of the disposable original makes the complete source comparison
+fail; restoring that field restores the complete digest. This proves the observer
+can catch an in-place change, not the separate product refusal for a changed
+source. No candidate result includes this deliberate mutation as an unchanged
+original.
+
+## Startup defect found, fixed, and qualification limit
+
+Preparing another recovery after the recovered-state reboot exposed a real
+startup defect: PostgreSQL could not create its socket lock because the private
+runtime folder had disappeared. `Layout::open` computes that path without
+creating it, and `cluster::start` previously launched PostgreSQL directly.
+
+Cluster startup now creates a missing socket folder with mode `0700`, then checks
+its ownership, permissions and parent before starting PostgreSQL. Existing
+symlinks and shared folders refuse; startup does not tighten and trust them.
+The app-map description and remediation are updated. CI module selection now
+includes bundled-database changes, so the shared startup change selects all eight
+module-server gates on its own pull request.
+
+The new host regression failed before the fix: its child probe observed the
+missing folder and exited 24. The same test passes after the fix: the probe sees
+the folder before launch and exits its expected 23. This probe tests the real
+startup ordering and filesystem boundary; it is not a PostgreSQL readiness test.
+A second test verifies refusal of a planted symlink and a shared folder without
+changing that folder's mode. All **61 bundled-database tests** pass after the fix.
+
+In the same guest, the rebuilt exporter creates the private folder and real
+PostgreSQL reports ready. Preparation then refuses at `credential`. The harness
+caused this later limit: I called the retained fixture's keyring reset helper
+after reboot. That helper deletes and initializes the fixture keyring; it is not
+an unlock helper and erased the imported instance's saved key. The task wrapper
+now removes that reboot call. This is not evidence that product reboot loses
+credentials. Full preparation after reboot still needs proof on a fresh fixture
+with its saved keyring preserved.
+
+The **24 operation candidates and the two safe reboot candidates use the pre-fix
+exporter**. The unsafe-restart control and real PostgreSQL-start observation use
+the patched exporter. Their binary hashes are recorded separately in the proof.
+The complete operation matrix and safe reboots were not repeated with the patched
+binary. Marked-state and between-writer reboots were not completed. No successful
+post-reboot preparation is claimed from the credential-refused run.
+
+## Checks, accounting and cleanup
+
+The required `pnpm test:rust-phase8-rehearsal-unit` passed all **65** cases.
+The six existing Rust reconciliation tests passed using:
+
+```sh
+export CARGO_TARGET_DIR=/path/to/task-scratch/target
+export RUSTUP_HOME=$HOME/.rustup
+nice -n 10 cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml \
+  -p moss-backup reconcile::tests -j 4 -- --test-threads=1
+```
+
+The build used the full 1.95.0 toolchain and a task-owned Cargo target after the
+host cargo/memory guard cleared. New Rust code was formatted with rustfmt 1.95.0. Scoped Markdown formatting, local report links,
+public-path checks, ledger arithmetic and `git diff --check` also passed.
+The six reconciliation tests pass again with the fixed database library. The
+app-map integrity tests pass all 23 cases; CI deadline tests pass all 48. Scoped
+ESLint passes. The actual workflow selector chooses all eight modules for either
+changed database file, and chooses none for a documentation-only control.
+The task-only injectors, scripts, raw output and recipe live outside the repository
+in the task scratch folder. Herdr proof artifact `rust-phase-8-follow-up-f-8185`
+contains the actual candidate and control output, not reconstructed examples.
+
+The task guest is shut down, its reserved SSH port released, both copied disks
+and copied guest key removed, and the task Cargo target deleted. The memory guard
+did not trigger. Scripts and proof logs remain in the assigned scratch folder;
+no server or browser started by this task remains running.
+
+F46 closes no whole ledger item. Row 7 remains **Partly: 133 tracked, 91 closed,
+42 open**; the full F43 ledger remains **176 tracked, 102 closed, 74 open**.
+The runtime subtotal remains **65/68**. Only this task's ledger row and the row-7
+runbook note are updated; JS-602's rows are outside this change.
+
+## Not done
+
+- Repeat the operation matrix and safe reboots with the patched exporter. Restore
+  a fresh fixture with its saved keyring preserved and prove full preparation
+  after reboot, plus marked-state and between-writer reboot resumption.
+
+- The complete fault-by-boundary matrix in the inventory. In particular: physical
+  daemon crash, original and Rust database death/query failures, every readiness
+  probe and individual completion/hold/pause update or read-back mismatch.
+- Wrong copied rows or vault bytes, each original-volume/file failure, all clone
+  staging errors, every cleanup failure and every private-file write/sync/rename
+  or receipt-publication interruption.
+- Reboot during volume copying and at every intermediate durable publication;
+  the two safe reboot candidates cover prepared/recovered states only.
+- Fresh installed-package qualification from this final commit, real provider
+  delivery, every outbound handler and a rotated-connector pause target.
+- Owner resolution of held jobs, Windows, Mac and attachments (outside this task).
+
+Complete those outstanding candidates with their own failing controls before
+closing “Every reconciliation fault and reboot behavior.” This report provides
+no production move approval.
