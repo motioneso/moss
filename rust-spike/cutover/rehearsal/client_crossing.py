@@ -53,7 +53,8 @@ def installed(observed):
                 'standalone_after', 'same_profile', 'same_origin', 'launched_after',
                 'rust_dom', 'authenticated_read', 'worker_replaced')
     control = observed.get('control', {})
-    return (all(observed.get(key) is True for key in required)
+    return (isinstance(control, dict)
+            and all(observed.get(key) is True for key in required)
             and control.get('rust_dom') is False
             and control.get('authenticated_read') is False)
 

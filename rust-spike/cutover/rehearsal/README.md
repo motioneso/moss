@@ -146,3 +146,8 @@ The host also supplies `upload-bytes.json` before signalling `after-ready`.
 Judge the final observations with `python3 client_crossing.py --observations observations.json`.
 It exits 1 if any crossing or its live failing control is missing. Never use `client-finished`
 alone as a passing verdict: it means observations completed, including measured product gaps.
+
+F24's two clean attempts both stopped at the old composer before the move. The bounded
+reopen passes the host replacement fixture but did not fix the live old-app disappearance.
+These reusable drivers are partial rehearsal tooling; a passing host gate proves no client
+crossing. See the F24 report beside F22 for the exact remaining gap before another VM run.
