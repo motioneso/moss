@@ -7,6 +7,24 @@ import client_crossing as crossing
 
 class Prep(unittest.TestCase):
 
+    def test_document_agent_signin_stays_in_its_account_even_under_a_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Path(tmp) / 'person-home' / 'moved-instance' / 'runner'
+            account = crossing.document_agent_account(runner, 'owner', '/fixture/agent.py')
+            signin = Path(account['sign_in_home'])
+            self.assertTrue(signin.is_relative_to(runner / 'accounts' / 'owner'))
+            self.assertTrue(signin.is_dir())
+            self.assertFalse(account['person_home'])
+            other = crossing.document_agent_account(runner, 'other', '/fixture/agent.py')
+            self.assertNotEqual(signin, Path(other['sign_in_home']))
+            self.assertEqual(account, crossing.document_agent_account(runner, 'owner', '/fixture/agent.py'))
+
+    def test_document_agent_rejects_a_path_as_an_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for owner in ('../other', '/outside', '', 'A'):
+                with self.subTest(owner=owner), self.assertRaises(ValueError):
+                    crossing.document_agent_account(Path(tmp), owner, '/fixture/agent.py')
+
     def test_retry_does_not_reuse_a_certificate_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             first = crossing.fresh_import_data(tmp)

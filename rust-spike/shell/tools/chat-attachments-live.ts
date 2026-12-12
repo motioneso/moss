@@ -145,7 +145,8 @@ try {
   const owner = (await db.query("SELECT id FROM app.users WHERE email=$1", [email])).rows[0]
     .id as string;
   await stop();
-  mkdirSync(join(root, "signin"), { mode: 0o700 });
+  const signin = join(runnerDir, "accounts", owner, "signin");
+  mkdirSync(signin, { recursive: true, mode: 0o700 });
   writeFileSync(
     join(root, "runner.json"),
     JSON.stringify({
@@ -156,7 +157,7 @@ try {
         [owner]: {
           kind: "claude",
           program: join(process.cwd(), "rust-spike/shell/tools/chat_documents_stand_in_agent.py"),
-          sign_in_home: join(root, "signin"),
+          sign_in_home: signin,
           person_home: false,
           model: null
         }
@@ -303,7 +304,7 @@ try {
   // Force a new agent process as well as a new server; no in-memory prompt can pass replay.
   await stopRunner();
   rmSync(runnerDir, { recursive: true, force: true });
-  mkdirSync(runnerDir);
+  mkdirSync(signin, { recursive: true, mode: 0o700 });
   runner = spawn(join(target, "debug/moss-runner"), [join(root, "runner.json")], {
     stdio: ["ignore", "ignore", openSync(join(root, "runner.log"), "a")]
   });
