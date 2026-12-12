@@ -1,7 +1,93 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
-import { launchInstalledApp, settleAppPage, fillSavedDraft } from "./client-navigation.mjs";
+import {
+  launchInstalledApp,
+  settleAppPage,
+  fillSavedDraft,
+  waitForReplacementWorker,
+  relaunchUpdatedApp
+} from "./client-navigation.mjs";
+
+test("worker return requires a changed activated version at the original script", async () => {
+  const scriptURL = "https://fixture.invalid/service-worker.js";
+  for (const version of [
+    { versionId: "old", scriptURL, status: "activated" },
+    { versionId: "new", scriptURL, status: "installing" },
+    { versionId: "new", scriptURL: "https://other.invalid/service-worker.js", status: "activated" }
+  ]) {
+    await assert.rejects(
+      waitForReplacementWorker(
+        { async send() {} },
+        new Map([[version.versionId, version]]),
+        scriptURL,
+        "old",
+        10
+      ),
+      /activation timed out/
+    );
+  }
+  const cdp = {
+    async send(method, params) {
+      assert.equal(method, "ServiceWorker.updateRegistration");
+      assert.deepEqual(params, { scopeURL: "https://fixture.invalid/" });
+    }
+  };
+  assert.equal(
+    await waitForReplacementWorker(
+      cdp,
+      new Map([["new", { versionId: "new", scriptURL, status: "activated" }]]),
+      scriptURL,
+      "old"
+    ),
+    "new"
+  );
+});
+
+test("an unresponsive worker update cannot consume the host crossing deadline", async () => {
+  await assert.rejects(
+    waitForReplacementWorker(
+      { send: () => new Promise(() => {}) },
+      new Map(),
+      "https://fixture.invalid/service-worker.js",
+      "old",
+      10
+    ),
+    /update request timed out/
+  );
+});
+
+test("return closes the old window and launches before requiring authenticated Rust", async () => {
+  const events = [];
+  const page = {
+    setDefaultTimeout() {},
+    async waitForURL(predicate) {
+      assert.equal(predicate(new URL("https://fixture.invalid/sign-in")), true);
+    },
+    async waitForFunction() {}
+  };
+  const old = {
+    async close() {
+      events.push("closed");
+    },
+    async goto() {
+      throw Error("must not navigate the updating window");
+    }
+  };
+  const context = {
+    async waitForEvent() {
+      events.push("listening");
+      return page;
+    }
+  };
+  const cdp = {
+    async send(method) {
+      events.push(method);
+    }
+  };
+  assert.equal(await relaunchUpdatedApp(context, cdp, old, "https://fixture.invalid"), page);
+  assert.deepEqual(events, ["closed", "listening", "PWA.launch"]);
+});
 
 test("PWA launch waits for the app URL and loaded document before evaluation", async () => {
   const events = [];
