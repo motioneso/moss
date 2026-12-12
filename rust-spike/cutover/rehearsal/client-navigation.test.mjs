@@ -6,8 +6,67 @@ import {
   settleAppPage,
   fillSavedDraft,
   waitForReplacementWorker,
+  closeAppWindows,
   relaunchUpdatedApp
 } from "./client-navigation.mjs";
+
+test("activating releases all old app windows but still requires activated", async () => {
+  const scriptURL = "https://fixture.invalid/service-worker.js";
+  const versions = new Map([["new", { versionId: "new", scriptURL, status: "activating" }]]);
+  let releases = 0;
+  await assert.rejects(
+    waitForReplacementWorker({ async send() {} }, versions, scriptURL, "old", 10),
+    /activation timed out/
+  );
+  assert.equal(
+    await waitForReplacementWorker(
+      { async send() {} },
+      versions,
+      scriptURL,
+      "old",
+      100,
+      async () => {
+        releases++;
+        versions.set("new", { ...versions.get("new"), status: "activated" });
+      }
+    ),
+    "new"
+  );
+  assert.equal(releases, 1);
+  const closed = [];
+  await closeAppWindows(
+    {
+      pages: () =>
+        [
+          "about:blank",
+          "https://fixture.invalid/",
+          "https://fixture.invalid/chat",
+          "https://other.invalid/"
+        ].map((url) => ({ url: () => url, close: async () => closed.push(url) }))
+    },
+    "https://fixture.invalid"
+  );
+  assert.deepEqual(closed, ["https://fixture.invalid/", "https://fixture.invalid/chat"]);
+});
+
+test("closing clients does not turn an activating worker into a passing result", async () => {
+  const scriptURL = "https://fixture.invalid/service-worker.js";
+  let releases = 0;
+  await assert.rejects(
+    waitForReplacementWorker(
+      { async send() {} },
+      new Map([["new", { versionId: "new", scriptURL, status: "activating" }]]),
+      scriptURL,
+      "old",
+      15,
+      async () => {
+        releases++;
+      }
+    ),
+    /activation timed out/
+  );
+  assert.equal(releases, 1);
+});
 
 test("worker return requires a changed activated version at the original script", async () => {
   const scriptURL = "https://fixture.invalid/service-worker.js";
