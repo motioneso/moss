@@ -41,16 +41,26 @@ impl Meta {
     }
 }
 
+type SavedLookup = dyn Fn(&AccessContext, &str) -> Result<bool, u16> + Send + Sync;
+
 pub struct Store {
+    saved: Option<Arc<SavedLookup>>,
     vaults: Vaults,
     serial: Mutex<()>,
 }
 impl Store {
     pub fn new(vaults: Vaults) -> Self {
         Self {
+            saved: None,
             vaults,
             serial: Mutex::new(()),
         }
+    }
+
+    /// Consult durable owner-scoped chat references before reclaiming an expired upload.
+    pub fn with_saved_lookup(mut self, lookup: Arc<SavedLookup>) -> Self {
+        self.saved = Some(lookup);
+        self
     }
 
     fn context(&self, access: &AccessContext) -> Result<VaultContext, u16> {
@@ -105,10 +115,31 @@ impl Store {
                     })
             });
             if expired {
+                // A process may die after the database commit but before mark_sent. Repair
+                // that marker instead of deleting bytes still referenced by a saved turn.
+                if let Some(saved) = &self.saved {
+                    if saved(access, &entry.name)? {
+                        let mut retained = meta.ok_or(503u16)?;
+                        let folder = format!("attachments/{}", entry.name);
+                        let bytes = ctx.read(&format!("{folder}/blob")).map_err(|_| 503u16)?;
+                        if bytes.len() != retained.size_bytes {
+                            return Err(503);
+                        }
+                        retained.sent_at = Some(Utc::now().to_rfc3339());
+                        ctx.write(
+                            &format!("{folder}/meta.json"),
+                            &serde_json::to_vec(&retained).map_err(|_| 500u16)?,
+                        )
+                        .map_err(|_| 500u16)?;
+                        remove_temporary_meta(&ctx, &folder)?;
+                        continue;
+                    }
+                }
                 let folder = format!("attachments/{}", entry.name);
                 for file in ["blob", "meta.json"] {
                     let _ = ctx.remove(&format!("{folder}/{file}"));
                 }
+                remove_temporary_meta(&ctx, &folder)?;
                 let _ = ctx.remove_dir(&folder);
             } else if meta.is_some_and(|m| m.sent_at.is_none()) {
                 pending += 1;
@@ -195,6 +226,16 @@ impl Store {
         }
         content::read(&meta, &bytes, arguments)
     }
+}
+
+fn remove_temporary_meta(ctx: &VaultContext, folder: &str) -> Result<(), u16> {
+    for entry in ctx.list(folder).map_err(|_| 500u16)? {
+        if entry.name.starts_with(".meta.json.tmp-") {
+            ctx.remove(&format!("{folder}/{}", entry.name))
+                .map_err(|_| 500u16)?;
+        }
+    }
+    Ok(())
 }
 
 fn read_meta(ctx: &VaultContext, id: &str) -> Option<Meta> {

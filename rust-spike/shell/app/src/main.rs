@@ -647,7 +647,8 @@ fn main() {
             .instance
             .clone()
             .map(|folder| Arc::new(module_admin::Admin::new(platform.clone(), folder)));
-        let attachments = chat_attachment_setup::open(modules_path.as_deref());
+        let attachments =
+            chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
         let data = Arc::new(Accounts {
             attachments,
             platform: platform.clone(),

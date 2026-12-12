@@ -1,10 +1,23 @@
 //! Attachments are an optional capability; bad settings or vault I/O cannot stop the server.
 use std::{path::Path, sync::Arc};
 
-pub(super) fn open(path: Option<&Path>) -> Option<Arc<moss_chat_attachments::Store>> {
+pub(super) fn open(
+    path: Option<&Path>,
+    platform: Arc<safety_core::http::Platform>,
+) -> Option<Arc<moss_chat_attachments::Store>> {
+    open_vault(path).map(|store| {
+        Arc::new(store.with_saved_lookup(Arc::new(move |access, id| {
+            crate::chat_saved::Pg::new(platform.clone(), access.clone())
+                .attachment_is_saved(id)
+                .map_err(|_| 503u16)
+        })))
+    })
+}
+
+fn open_vault(path: Option<&Path>) -> Option<moss_chat_attachments::Store> {
     path.and_then(|p| crate::modules::read_settings(p).ok())
         .and_then(|settings| vault::Vaults::create(&settings.data.join("vault/private")).ok())
-        .map(|vaults| Arc::new(moss_chat_attachments::Store::new(vaults)))
+        .map(moss_chat_attachments::Store::new)
 }
 
 #[cfg(test)]
@@ -22,10 +35,10 @@ mod tests {
         }
         let _cleanup = Cleanup(root.clone());
         let config = root.join("modules.json");
-        assert!(open(None).is_none());
-        assert!(open(Some(&config)).is_none());
+        assert!(open_vault(None).is_none());
+        assert!(open_vault(Some(&config)).is_none());
         moss_network::config::private_write(&config, b"{").unwrap();
-        assert!(open(Some(&config)).is_none());
+        assert!(open_vault(Some(&config)).is_none());
         let data = root.join("data");
         moss_network::config::private_write(
             &config,
@@ -37,8 +50,8 @@ mod tests {
         .unwrap();
         assert!(crate::modules::read_settings(&config).is_ok());
         std::fs::write(&data, b"not a directory").unwrap();
-        assert!(open(Some(&config)).is_none());
+        assert!(open_vault(Some(&config)).is_none());
         std::fs::remove_file(&data).unwrap();
-        assert!(open(Some(&config)).is_some());
+        assert!(open_vault(Some(&config)).is_some());
     }
 }

@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 102 closed in the stated scope and 74 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 91 closed, 42 open**
+There are **176 distinct tracked items: 105 closed in the stated scope and 71 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 94 closed, 39 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -31,8 +31,8 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | --------------------------- | ------: | -----: | ---------: |
 | Jobs                        |      68 |     65 |          3 |
 | Recovery and coverage       |      23 |     14 |          9 |
-| Clients and attachments     |      25 |     11 |         14 |
-| Additional proof limits     |      17 |      1 |         16 |
+| Clients and attachments     |      25 |     13 |         12 |
+| Additional proof limits     |      17 |      2 |         15 |
 | Windows (outside JS-600)    |      37 |     11 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          6 |
 
@@ -66,6 +66,7 @@ limitation; it does not supply a newly completed F22–F41 HTTP draft control.
 - [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md)
 - [F38](2026-12-12-phase8-part8-client-crossing-f38.md)
 - [F41](2026-12-12-phase8-part8-client-crossing-f41.md)
+- [F45](2026-12-12-phase8-part8-client-crossing-f45.md)
 - [F42](2026-12-12-phase8-part8-client-crossing-f38.md#f42-addendum--documents-and-saved-turn-replay-js-599)
 
 F42 is the addendum in F38 and [PR 4688](https://github.com/motioneso/moss/pull/4688),
@@ -197,9 +198,9 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | External agent interactive sign-in                                                        | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)    | **Still open** — Ben                                                                                                | Ben chooses provider/account and authorizes interactive sign-in on a separate synthetic install; sealed guests cannot reach a public provider.                                                                        |
 | Real provider accounts and real public push/mail/feed services                            | [F25b](2026-12-12-phase8-part8-moved-jobs-f25-part2.md) | **Still open** — Ben accounts, then agent                                                                           | Ben-approved test accounts/services and per-effect receipts; local stand-ins do not qualify real mailbox delivery or public push/publishers.                                                                          |
 | External model and attachment-tool integration                                            | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Ben provider/account, then agent                                                                   | Authorized external model reads owner attachment through real gateway; saved metadata and synthetic runner proof alone do not establish this.                                                                         |
-| PDF/DOCX PostgreSQL persistence and reload                                                | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent                                                                                              | Extend disposable real-server gate to both document types and saved historical replay; verify reload/restart, on-demand reads and a failing control.                                                                  |
-| PDF/DOCX compiled browser behavior                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent                                                                                              | Use compiled composer to upload/send/read both document types and show visual/error behavior with controls. F41 exercised image/text.                                                                                 |
-| PDF/DOCX installed-client crossing                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent                                                                                              | Repeat document-specific clean move/retry/replay with exact stored bytes and failing controls. The final F41 crossing payload was text.                                                                               |
+| PDF/DOCX PostgreSQL persistence and reload                                                | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#real-database-and-compiled-browser)                   | Both real documents persist/reload/restart in disposable PostgreSQL, retain exact vault bytes and replay into a fresh runner with on-demand reads; removing saved manifests fails the same assertion.                 |
+| PDF/DOCX compiled browser behavior                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#real-database-and-compiled-browser)                   | Compiled chooser uploads and sends both types; real gateway reads them initially and from saved replay. Herdr browser screenshots show chips, replies and the 415 disguised-document error control.                   |
+| PDF/DOCX installed-client crossing                                                        | [F42](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent                                                                                              | F45 clean move proves both document retries, exact stored bytes and offline failure controls; installed initial read/replay times out, so this row stays open.                                                        |
 | Cross-platform packaged attachment/parser workers                                         | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent other platform tasks; Ben Mac                                                                | Build real packages and exercise subprocess admission, deadline, parsing and replay on each OS. Mac and Windows are outside JS-600.                                                                                   |
 | New complete installer with rebuilt bundled modules                                       | [F25b](2026-12-12-phase8-part8-moved-jobs-f25-part2.md) | **Still open** — Agent                                                                                              | Fresh selected package built from final source, install and repeat required checks; reused F14 package plus replaced server/UI/modules is not package equivalence.                                                    |
 | Full static suite and all live database gates                                             | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)   | **Still open** — Agent                                                                                              | Run the named project static/live gates on the selected final build; scoped F38/F41 checks and ignored database tests do not imply a full-suite pass.                                                                 |
@@ -225,7 +226,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Wellness mobile/browser push                                       | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben if extending feature scope            | Handler posts locally and does not invoke push; close by explicit scope disposition or a separately approved push feature and real device control.                                                   |
 | Wellness reminder long-outage recovery                             | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — [F44][f44]: host-only outage tests        | Advance a disposable instance through an outage beyond the lookahead, then check due/handled behavior with a wrong-result control.                                                                   |
 | Wellness real-user-data changes                                    | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben approval, then agent                  | Only on an approved independent real-data copy; verify reminder updates and saved notifications with controls.                                                                                       |
-| Attachment vault/database crash atomicity                          | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)    | **Still open** — Agent                                     | Inject process termination between save and sent metadata, restart real storage and prove consistent recoverability; injected save failure and unit ordering are narrower.                           |
+| Attachment vault/database crash atomicity                          | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)    | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#crash-regression-and-repair) | Real SIGKILL after database commit and before first sent marker; restart and synthetic expiry previously lost both saved blobs. Repaired cleanup now retains exact bytes, repairs markers, removes temporary metadata and permits saved replay/reads. Other crash points are not inferred. |
 | Other platforms and real-data migration generally                  | [F22](2026-12-12-phase8-part8-client-crossing-f22.md)    | **Still open** — Other platform tasks; Ben approval        | Separate approved platform and real-data rehearsals; synthetic Linux client success cannot qualify these. See Windows and Ben tables below.                                                          |
 
 ## Windows (outside JS-600)
@@ -322,3 +323,11 @@ repair, companion/pre-move push continuity, PDF/DOCX live paths, broader recover
 selected-package qualification. Windows and Mac remain outside this task. Ben-only
 prerequisites remain unapproved. This session stops after the bounded host closure and
 ledger audit; it does not start another expensive guest/build cycle or infer a move GO.
+
+## F45 document update
+
+[F45](2026-12-12-phase8-part8-client-crossing-f45.md) closes the document real-database,
+compiled-browser and database-commit-to-sent-marker crash rows in their stated scopes.
+The counts above include these three closures; F43 historical check counts remain the
+original audit receipts. The installed-document row remains open: clean-move retries/hashes and offline controls pass, but its initial agent reply times out before saved replay.
+No recovery, Windows, Mac or Ben-only row changes here.
