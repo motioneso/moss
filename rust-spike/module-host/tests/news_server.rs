@@ -442,7 +442,7 @@ fn installed_news_package_serves_routes_from_the_real_server() {
         let page = json_of(&text);
         let (_, p) = call(Method::GET, "/personalization", Some(&cookie), None);
         let state = json_of(&p)["refresh"]["state"].clone();
-        if state == json!("idle") && !page["rankedStories"].as_array().map_or(true, |s| s.is_empty()) {
+        if state == json!("idle") && !page["rankedStories"].as_array().is_none_or(|s| s.is_empty()) {
             break page;
         }
         assert!(waited.elapsed() < Duration::from_secs(180), "the refresh never finished (state {state})\n{}", log());

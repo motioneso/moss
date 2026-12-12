@@ -1,0 +1,602 @@
+# Rust phase 8 part 9: prod move runbook and readiness check
+
+Task JS-567. Draft for coordinator review, then Ben. This document changes no product code and
+runs nothing against prod. It is built from what rehearsal runs 3 and 4 actually did
+([run 3](../reports/2026-12-10-phase8-part8-rehearsal-run3.md),
+[run 4](../reports/2026-12-10-phase8-part8-rehearsal-run4.md)), the exporter and importer guides
+(`rust-spike/backup/DOCKER-EXPORT.md`, `DOCKER-IMPORT.md`) and the rehearsal runner
+(`rust-spike/cutover/rehearsal/`). Plan context: [Phase 8 plan](2026-12-03-rust-phase8-plan.md),
+parts 9 and 10, its decision log and its kill gate.
+
+**Verdict: the runbook is ready to review. Readiness is NOT met** (see the checklist). Part 10,
+the prod move, is NO-GO until every "not met" row is closed or ruled by Ben.
+
+## How to use this document
+
+- Prod-specific values never enter this repository, a PR, chat or a log. Every such value is a
+  `<PLACEHOLDER>` below. The real values live in one private file, mode 600, in the task scratch
+  folder (`<PRIVATE_VALUES_FILE>`). Section "Placeholders" lists what that file holds.
+- Each step names the command or screen, who does it, how to check it worked, and how to undo
+  it. "Agent" means the part 10 builder running the command. "Ben" means Ben at the screen.
+- Output of every step is counts, digests and pass or fail only. No file name, account name or
+  message from prod is copied into a report.
+- Timing slots read `T-<step>`. Rehearsal run 5 (JS-564) fills the "run 5" column. The first
+  prod move fills the "prod" column.
+- Rollback cases are numbered R1 to R4 and are referred to from each step.
+
+## Placeholders
+
+| Placeholder         | What it stands for                                                              | Where the real value comes from          |
+| ------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- |
+| `<PROD_HOST>`       | The computer prod runs on                                                       | Ben                                      |
+| `<PROD_ADDRESS>`    | The address and port phones and companions use today                            | The part 7 reference inventory (private) |
+| `<SOURCE_PROJECT>`  | The old Compose project name                                                    | Part 7 inventory                         |
+| `<SOURCE_POSTGRES>` | The old database container                                                      | Part 7 inventory                         |
+| `<SOURCE_WRITERS>`  | Every old container that writes (app, worker, sidecars)                         | Part 7 inventory                         |
+| `<MOVE_PLAN>`       | The export plan JSON (project, database, writers, mounts, supervisors)          | Built from the inventory, private        |
+| `<ARCHIVE>`         | Path of the move archive (`.mossbak`), in a private folder on a disk with space | Agent picks, private                     |
+| `<RECEIPT>`         | Path of the fence receipt written beside the archive                            | Created by the exporter                  |
+| `<RUST_INSTANCE>`   | The moved server's instance folder                                              | Created by the importer                  |
+| `<INSTALL_FOLDER>`  | The Rust install folder                                                         | The package install                      |
+| `<RECOVERY_WORDS>`  | The export's recovery key, shown once                                           | Ben only, never recorded                 |
+| `<OWNER_ACCOUNT>`   | Ben's own account on prod                                                       | Ben                                      |
+| `<BACKUP_REMOTE>`   | The off-box storage for the independent backup (the remote Ben names)           | Ben                                      |
+| `<MACBOOK>`         | Ben's MacBook                                                                   | Ben                                      |
+| `<PHONE>`           | Ben's phone and installed web app                                               | Ben                                      |
+| `<SUPERVISORS>`     | Host units or cron entries that start the old project                           | Part 7 inventory                         |
+| `<WINDOW>`          | The approved downtime window                                                    | Ben                                      |
+
+The private values file also holds the old container list, the volume list and the image IDs,
+copied from the part 7 inventory. Never copy a value from prod's compose or config files into
+this repo. Read those files only to fill the private file.
+
+## Rulings that shape this runbook
+
+| Ruling (Ben)                                                              | Effect                                                                                                                              |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| E1 (a), 2026-12-04: the move is one way                                   | After Rust takes writes, the answer to a Rust failure is a rebuild. No return to the old app with writes; R3 keeps the Rust branch. |
+| E2: prod moves to the same Linux computer, beside the kept Docker volumes | Activation checks live Docker state on the same host.                                                                               |
+| E3: keep the address                                                      | The moved server takes over the old port and addresses. Phones keep their link.                                                     |
+| E4: unsigned Mac and Windows runs count                                   | Ben's MacBook runs the unsigned app. Signing is raised again before the move.                                                       |
+| E5: prod moves only once the update feed key exists                       | **Not met.** Hard stop at the readiness check.                                                                                      |
+| E6: no move notice in the old app                                         | Nothing to do in the old app before the move.                                                                                       |
+| Ship unsigned for now (2026-12-08)                                        | Gatekeeper and Windows warnings are expected. Not a failure.                                                                        |
+| Parity differences are not minors                                         | Each open parity row blocks, or Ben rules it row by row.                                                                            |
+
+## Readiness checklist
+
+Evidence for "met" is a merged report or a recorded result. "Not met" means no evidence exists,
+or the evidence shows a gap. Status as of 2026-12-11, base `59d77dcd1`.
+
+| #   | Item                                    | Status      | Evidence or gap                                                                                                                                                                                                                                                                                                                                                                                            |
+| --- | --------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Kill gate 1: rehearsal, both rollbacks  | **Partly**  | Run 4 passed every stage and both rollback cases, after two fixes the run found. Run 3 failed (Finance and Meals reads 500, chat missed the fixture) though both of its rollbacks passed. The timed run on a quiet box has not finished: run 5 (JS-564) is running. Run 4 timings are not clean.                                                                                                           |
+| 2   | Kill gate 2: parity, every OS           | **Not met** | Linux rerun F6: Ubuntu 107 pass, 8 fail, 3 incomplete; Fedora 110 pass, 6 fail, 2 incomplete of 118 rows. Windows F7 partial (13 of 15 model rows; restore, sharing, voice not proven), F11 partial. Mac 6c: 41 pass, 0 fail, 83 incomplete of 124 rows.                                                                                                                                                   |
+| 3   | Kill gate 3: second computer connects   | **Not met** | Plan part 8 requires it. Runs 3 and 4 report no second-computer step (run 1 says it was not run; run 2 lists it unproved). Needs run 5 or a later run to show it, with the certificate code compared and Today opened.                                                                                                                                                                                     |
+| 4   | Parity 6a (Linux)                       | **Not met** | See row 2. Eight Ubuntu and six Fedora rows still fail ([F6 report](../reports/2026-12-10-phase8-f6-linux-rerun.md)). Each needs a fix or a ruling.                                                                                                                                                                                                                                                        |
+| 5   | Parity 6b (Windows)                     | **Not met** | Partial. Needs the restore, sharing and voice rows proven with failing controls (F11 is partial, F12 follows).                                                                                                                                                                                                                                                                                             |
+| 6   | Parity 6c (Mac)                         | **Not met** | 83 of 124 rows incomplete. If Ben's MacBook must connect to prod, Ben accepts the own-account run as the Mac evidence, or the click-only run passes. Otherwise the Mac connects through another computer.                                                                                                                                                                                                  |
+| 7   | Rehearsal part 8                        | **Partly**  | Run 4 passed the stages it lists. Not shown by run 4: one job per kind against a test peer, the second computer through the app, client crossing (old installed app, draft, interrupted upload, companion, push). Also open: the repair of an instance adopted earlier and later updated; an external agent sign-in; Finance and Meals writes; drafts from plain-http origins. Run 5 clean timing pending. |
+| 8   | Decisions E1 to E9                      | **Met**     | Ruled by Ben: E1 (a), E2 (a), E3 (a), E4 (a), E5 (a), E6 (a), E7 (c), E8-1 to E8-9, E9. Ben ruled E8-7 and E8-8 on 2026-12-11: drop the ten Finance write queues and the Job Search queues. E5 is ruled but its key is not met (row 9).                                                                                                                                                                    |
+| 9   | Decision E5: app update feed key        | **Not met** | The key does not exist. Ben generates and stores it (Phase 7 D4). The only other route is a new Ben ruling choosing E5 option (b), update prod by hand. This runbook does not assume that.                                                                                                                                                                                                                 |
+| 10  | Phase 7 exit                            | **Partly**  | [Exit report](../reports/2026-12-11-rust-phase7-exit.md): GO to start the runbook, NO-GO to move. Gaps: Linux fresh-owner Today shows sample data; no backup seen from the final native package on Linux; macOS gate unrun; AppImage unqualified.                                                                                                                                                          |
+| 11  | Verified independent backup off the box | **Not met** | No evidence recorded. The step is described in "Step 0.4". This task did not run a backup of prod. The restore of that backup into a scratch stack and a counts-only comparison to the part 7 reference must be recorded.                                                                                                                                                                                  |
+| 12  | Prod facts match the rehearsal shape    | **Not met** | Reconcile-after-writes supports one database, one app and one worker container, all on Docker volumes. Prod's real shape is in the private part 7 inventory and must be checked against it before the window. Unclassified inventory items must be zero.                                                                                                                                                   |
+| 13  | Signing raised again with Ben           | **Not met** | Ruled "ship unsigned for now". The exit report says to raise it again before the prod move.                                                                                                                                                                                                                                                                                                                |
+| 14  | Window approved                         | **Not met** | Ben picks `<WINDOW>`. Rough downtime from run 4 numbers is about 29 minutes (see Timings); plan for at least 90 minutes with a margin and a rollback allowance.                                                                                                                                                                                                                                            |
+
+Gate rule: if any check fails, prod does not move. The report says what failed, what fixes it
+and what it costs, and Ben decides.
+
+## Roles
+
+| Role        | Does                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| Ben         | Present for the whole window. Approves each go point. Holds the recovery words. Signs in at each client.    |
+| Agent       | Runs commands, reads results, writes the counts-only record. Never prints a secret. Stops at each go point. |
+| Coordinator | Receives status. Does not run commands on prod.                                                             |
+
+## Go points
+
+Four places where the agent stops and Ben answers yes or no in plain words.
+
+| Go point | Before                       | Ben decides                                                                                |
+| -------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
+| G1       | Step 1.1 (fence)             | Readiness is met and the window starts.                                                    |
+| G2       | Step 3.3 (reconciliation)    | The import report is acceptable. Workshop and Food moved preserved and inactive, as ruled. |
+| G3       | Step 4.1 (activate)          | Activate. After this, rollback R2 and R3 are the only returns.                             |
+| G4       | Step 7.1 (keep or roll back) | Keep the moved server, or roll back.                                                       |
+
+## Phase 0: before the window (no downtime)
+
+Per the task brief, prod is stopped on purpose today. Confirm that with Ben at Step 0.1. If it
+is running, the old app is still serving users until Step 1.1; never start it for a check.
+
+### Step 0.1 Readiness check
+
+- Who: Agent, then Ben.
+- Do: walk the readiness checklist. Every row must read met, or carry a written ruling from Ben.
+- Check: the filled checklist is attached to the window approval.
+- Undo: none.
+
+### Step 0.2 Fresh build and tools
+
+- Who: Agent.
+- Do: install the Rust package built from the commit run 5 passed on (run 4's passing build was `4b5b013ef`), on
+  `<PROD_HOST>`. Confirm the commit matches run 5's build record. Place `moss-docker-export` and
+  the staged first-party packages beside it.
+- Check: the build commit equals the rehearsal commit; the package count equals the rehearsal's
+  (20 in run 3).
+- Undo: uninstall the package. Nothing else has changed.
+
+### Step 0.3 Inventory and plan
+
+- Who: Agent.
+- Do: run the read-only inventory against prod's stopped data (it reads Docker `inspect`, `ps` and
+  one read-only database snapshot).
+
+```bash
+moss-docker-export inventory --config <MOVE_PLAN>
+```
+
+- Check: exit 0, no `inventory_unclassified`. Counts match the part 7 reference (run 4 reference:
+  249 tables, 2,209,921 rows, 15 roles, 9 mounts, 2 databases; the live prod numbers come from the
+  private reference, not these). Host units, cron entries and host writers are listed under
+  `<SUPERVISORS>`.
+- Record every declared exclusion (run 3 excluded 1 other source database and 38,564 files across
+  2 roots by plan) and Ben confirms each. The export plan lists one database only.
+- Undo: none, it is read-only.
+- If it prints `inventory_unclassified` or exits 2: stop. Do not move.
+
+### Step 0.4 Independent backup off the box
+
+This task does not run it. It describes the step Part 10 must perform and record.
+
+- Who: Agent for the copy, Ben for the recovery words.
+- Do: take a prod backup with the old install's backup script (`scripts/backup-full.sh`, steps in
+  `docs/operations/backup.md`, the method the plan's rehearsal-copy seam names). Copy the archive
+  and the keys it needs to `<BACKUP_REMOTE>`, off this computer. Restore the off-box copy into a
+  throwaway stack in a scratch folder (never prod's volumes), following the same document, then
+  compare counts to the part 7 reference. Exact flags come from that script's own usage text; none
+  are guessed here.
+- Check: row and file counts equal the reference; the restore ran from the off-box copy; the
+  record names size and time, no content. Ben confirms the recovery words open the copy.
+- Undo: delete the throwaway stack and scratch restore. Keep the off-box copy.
+
+### Step 0.5 Disable the old supervisors
+
+- Who: Agent, with Ben's approval for any host unit.
+- Do: disable every host unit and cron entry listed under `<SUPERVISORS>` that starts the old
+  project, and stop any host process that writes into a bind-mounted root.
+- Check: the inventory's host section lists no enabled unit or cron entry and no open file.
+
+```bash
+moss-docker-export check-one-writer <RECEIPT>
+```
+
+This needs a receipt, which exists only after Step 1.1. Before the export, read the host
+section of the inventory output instead, and run `check-one-writer` again right after the fence.
+
+- Undo: re-enable the units. The old install is untouched.
+
+### Step 0.6 Free space
+
+- Who: Agent.
+- Do: confirm free space for the archive, the moved data, the pinned after-writes backup and a
+  recovery copy. Run 4 used a 3.1 GB export, a 4.4 GB pinned backup and a full second copy of the
+  old data for the recovery path. Size the disk from the live data sizes in the inventory.
+- Check: `df` on the destination disks shows the room; the archive path is on a disk with the room.
+- Undo: none.
+
+### Step 0.6b Baseline on the old app
+
+- Who: Agent, with Ben's yes, only if the old app may be started for a check.
+- Do: as the rehearsal did before export, sign in with a test account and load a page in a phone-sized
+  browser. If prod is stopped on purpose, skip this step and say so in the record.
+- Check: sign-in and one page load pass; no outside call is made by test actions.
+- Undo: stop the old app again, or go straight to Step 1.1.
+
+### Step 0.7 Client list
+
+- Who: Ben.
+- Do: list every client in use: phone browser, installed web app, push subscriptions, Trail
+  Marker, the Android delivery app, Meetings companions, `<MACBOOK>`. Choose the order to
+  reconnect them.
+- Check: each client has a line in the private file.
+- Undo: none.
+
+## Phase 1: fence and export (downtime starts)
+
+### Step 1.1 Go point G1, then fence and export
+
+- Who: Ben says go. Agent runs.
+- Do: take the archive path and run, from a terminal Ben can watch:
+
+```bash
+moss-docker-export --config <MOVE_PLAN> --output <ARCHIVE>
+```
+
+The exporter checks every file name first (the old app keeps running during this check). A
+refused name is listed and nothing has changed. Then it prints that the old app and database
+are about to stop. It writes `<RECEIPT>`, sets restart policies to `no`, stops and verifies
+every writer, dumps roles and the database, stops the database, and shows the recovery words
+once.
+
+- Terminal: the exporter shows the words only on the controlling terminal (or an inherited private
+  pipe with `--recovery-fd`), and refuses before it changes anything if neither exists. Ben
+  watches that terminal.
+- Who holds what: Ben writes the recovery words down privately, apart from the archive. The agent
+  never sees them.
+- Check: exit 0; `<RECEIPT>` exists with the fenced state; every container in `<SOURCE_WRITERS>`
+  is stopped with policy `no`; archive size is recorded (run 4: 3,116,868,358 bytes).
+- Timing: `T-export`.
+- Undo: R1 (the export never led to an import). If the export stops part way, the receipt stays in
+  `fencing`, `start-old-app` refuses it, and the old containers are started by hand (see R1).
+
+### Step 1.2 Check the fence
+
+- Who: Agent.
+- Do:
+
+```bash
+moss-docker-export check-fence <RECEIPT>
+```
+
+- Check: the report shows no new container in the project, none mounting a source volume, no
+  host process holding a root open, no enabled supervisor.
+- Undo: R1.
+
+### Step 1.3 Source digest at the fence
+
+- Who: Agent.
+- Do: the exporter already records the original's row and file digest in the receipt
+  (`originalDigest`). Rollback R2 re-takes that digest by starting the old database alone, which
+  writes engine housekeeping files (not rows) to the original volume. The rehearsal also took a
+  separate digest at the fence (`phase8_rehearsal.py --stage source`); that is a rehearsal tool, not
+  a prod command. For prod, check the receipt holds `originalDigest` and record that it does.
+- Check: `<RECEIPT>` holds the digest; the old app remains stopped.
+- Undo: R1.
+
+## Phase 2: import
+
+### Step 2.1 Open the import screen
+
+- Who: Ben, at `<PROD_ADDRESS>` on the new Rust server's private port (the first start is private,
+  not on the old address).
+- Do: open the app's import screen. Choose `<ARCHIVE>`, enter `<RECOVERY_WORDS>`. Name a
+  destination for every captured folder, or take the defaults (`vault/private` for the vault).
+- Check: the screen shows source versions, account count, sizes, and the shared-computer notice.
+- Undo: leave the screen. Nothing has been written.
+
+### Step 2.2 Check export
+
+- Who: Ben clicks "check export"; Agent reads the result.
+- Check: no file name needs a rename, no name collision, no "damaged" error. Run 4: 49 seconds.
+- Timing: `T-screen-check`.
+- If a name or size is refused, rename or set aside the named file in the old data under Ben's
+  approval, then export again from Step 1.1. Run 1 of the rehearsal needed this for 13 non-ASCII
+  names and a carried JSON file over 16 MiB (stand-in rename and set-aside steps). Runs 3 and 4 passed
+  those inputs unchanged, so a refusal on prod is new and is a finding.
+- Undo: R1.
+
+### Step 2.3 Move
+
+- Who: Ben clicks "move".
+- Do: the importer restores an isolated database, compares row and file digests with the export,
+  checks credential records, validates migrations, remaps path columns and stages the data. Run 4:
+  930 seconds on a quiet start, 1,310 seconds while two other VMs ran.
+- Check: the screen reports every table matched, 0 only moved, 0 missing, and the declared
+  changes (run 4: 246 match, 2 declared changes).
+- Timing: `T-screen-move`.
+- Undo: leave the screen. Cleanup of the staged destination is best effort and can leave a fenced folder to remove by hand. The old data is untouched.
+  R1 if Ben abandons the move.
+
+## Phase 3: reconcile
+
+### Step 3.1 Reconciliation report
+
+- Who: Ben reads; Agent records counts.
+- Check: row counts, folder counts (run 4: 100 module files, 5,161 note files, 1,812 vault files
+  matched on the copy), accounts needing sign-in, credentials that need re-entry, inactive
+  modules (Workshop and Food preserved and inactive, as ruled), imported jobs and their
+  dispositions.
+- Undo: R1.
+
+### Step 3.2 Account and sign-in check
+
+- Who: Agent.
+- Check: every account is either carried (password record present) or listed as needing recovery.
+  Run 4: 2 password records, 0 stranded, 0 live old sessions. **Expect everyone to sign in
+  again.** Rust has no password reset, change-password or social sign-in; Ben must hold working
+  credentials for every account first.
+- Undo: R1.
+
+### Step 3.3 Go point G2
+
+- Who: Ben.
+- Decide: accept the report. If the reconciliation lists anything unexplained, stop here.
+- Undo: R1.
+
+## Phase 4: activate
+
+### Step 4.1 Go point G3, then activate
+
+- Who: Ben says go and clicks "activate" with the report digest. Agent watches.
+- Do: the activation calls the live fence check again (a saved receipt is not enough), starts
+  the moved server once, and waits for readiness. A start that is uncertain stays recorded and is
+  handled by reconciliation, never retried blindly.
+- Check: screen reports active; the old app and database remain stopped; one server answers.
+  Run 4: 18 seconds.
+- Timing: `T-activate`.
+- Undo before any write: R2. After a write: R3.
+
+### Step 4.2 First start and module readiness
+
+- Who: Agent.
+- Check: the server logs "modules ready" with Finance listed. Run 4 fixed build: 72 seconds,
+  15 checks. **A log that repeats "waiting for owner setup or module installation" for more than
+  five minutes is the run 4 failure (permission denied to set a role); stop and roll back.**
+- Timing: `T-modules-ready`.
+- Undo: R2.
+
+### Step 4.3 Moved digests
+
+- Who: Agent.
+- Do: compare row and file digests on the moved server to the export. Run 4: 177 seconds.
+- Check: 246 or the prod equivalent match, 2 declared changes, 0 only moved, 0 missing.
+- Timing: `T-moved-digest`.
+- Undo: R2.
+
+## Phase 5: address takeover
+
+### Step 5.1 Check the address takeover
+
+- Who: Agent. The takeover is part of Step 4.1: activation takes over the old port after the live
+  fence check (an unfenced source makes it refuse). This step verifies it; it has no separate
+  command.
+- What activation did: the moved server takes the old port and serves https there. Plain http to that port gets a
+  308 redirect to https. The certificate is regenerated for the old addresses; on failure the
+  earlier certificate is put back. Sharing stays off until Ben turns it on; if the old port was
+  open to other devices the finished screen says so.
+- Check: `<PROD_ADDRESS>` answers over https; plain http redirects; the page worker path returns
+  the replacement worker.
+- Undo: R2 before writes, R3 after. Retiring the moved server stops it serving the old port; the old
+  app takes the port back when it starts, with its own certificate and settings.
+
+### Step 5.2 Sharing
+
+- Who: Ben.
+- Do: on the Sharing screen, turn sharing on if the old install was reachable beyond this
+  computer.
+- Check: a second device reaches the address; the firewall rule is present.
+- Undo: turn sharing off.
+
+## Phase 6: verify
+
+### Step 6.1 Reads, reboot, chat
+
+- Who: Agent.
+- Check: one read per module returns 200 (run 4: 16 of 16, 8 seconds); reboot the computer and
+  confirm the moved server returns by itself and the old containers stay stopped (run 4: 8.5
+  seconds); run chat with a tool and check the recorded tool call and its row (the rehearsal used
+  a local model fixture; on prod this uses Ben's configured model, so Ben signs in to it first).
+- Timing: `T-verify`.
+- Undo: R2 or R3.
+
+### Step 6.2 Ben signs in
+
+- Who: Ben, at `<PROD_ADDRESS>` in a browser.
+- Check: sign-in as `<OWNER_ACCOUNT>` works; Today, one real item per module he uses, and the
+  vault open. Ben states what looks wrong, if anything.
+- Undo: R2 or R3.
+
+### Step 6.3 Phone
+
+- Who: Ben, on `<PHONE>`.
+- Do: open the same address. The old page worker is replaced on the next visit. Sign in again.
+- Check: Rust pages load; no stale page; push arrives on a subscription made before the move.
+  Drafts typed in an http-origin page stay behind (known gap).
+- Undo: none for the phone. See rollback.
+
+### Step 6.4 Ben's MacBook
+
+- Who: Ben, on `<MACBOOK>`.
+- Do: install the unsigned app, open it past the Gatekeeper warning, choose "connect to a
+  server" and add `<PROD_ADDRESS>`. Compare the certificate code shown on both screens.
+- Check: Today opens through the app. Gatekeeper first-open has never been run on a Mac, so
+  expect to find a gap here and record it.
+- Undo: remove the server from the app.
+
+### Step 6.5 Other clients
+
+- Who: Ben.
+- Do: Trail Marker, the Android delivery app and Meetings companions each sign in or re-pair
+  (read from code; never driven in rehearsal).
+- Check: each client works or is on the "sign in again" list.
+- Undo: none.
+
+## Phase 7: backup verify and decision
+
+### Step 7.1 First backup on the moved server
+
+- Who: Ben at the Backup screen; Agent verifies.
+- Do: make a backup from the app, copy it to `<BACKUP_REMOTE>`, and run the restore check on a
+  second machine or a scratch instance with Ben's recovery words.
+- Check: the restore shows the planted item or the counts match. No backup from the final native
+  package has been seen on Linux yet (exit report gap), so a failure here is a finding, not a
+  surprise.
+- Timing: `T-backup`.
+- Undo: delete the scratch restore. Keep the backup.
+
+### Step 7.2 Go point G4
+
+- Who: Ben.
+- Decide: keep, or roll back. After this point the old install, its snapshot, images and volumes
+  stay untouched until the support window ends (two supported Rust releases and 90 days after the
+  Rust release, whichever is later) and an independent recovery copy is restored and verified.
+
+## Rollback cases
+
+All cases keep the original Docker data untouched and never run old and new at once. Images need
+a tag in the keep list or the label `keep-from-prune=true` so cleanup does not remove them.
+
+| Case | When                                                            | Result                                                                                       |
+| ---- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| R1   | Export or import abandoned, never activated                     | Old app restarts on the original. Nothing imported.                                          |
+| R2   | Activated, Rust accepted no writes                              | Rust retired, old app restarts on the original, digests match the fence.                     |
+| R3   | Rust took writes                                                | Rust frozen and pinned as a branch with a list of records the old app lacks. See note below. |
+| R4   | The moved server fails at start or does not return after reboot | Stop. Diagnose first. Then R2 if no writes, R3 if writes.                                    |
+
+### R1: nothing imported
+
+- Who: Agent, with Ben's yes.
+- Do:
+
+```bash
+moss-docker-export start-old-app <RECEIPT> --nothing-imported
+```
+
+- The command needs that flag as the owner's confirmation. It starts the database alone, compares
+  to the receipt's `originalDigest`, restores policies and networks, then starts app and worker.
+  It refuses with `start_data_taken` if activation had marked the data as taken.
+- Check: old app answers at the old address with the old data; Rust is not running.
+- If the export stopped part way (receipt in `fencing`), `start-old-app` refuses. Start those
+  containers by hand, restoring each one's recorded restart policy and networks from the receipt.
+- Timing: `T-r1`.
+
+### R2: before any Rust write
+
+- Who: Agent, with Ben's yes.
+- Do:
+
+```bash
+moss-docker-export retire-instance --instance <RUST_INSTANCE> --install <INSTALL_FOLDER>
+```
+
+```bash
+moss-docker-export release-fence <RECEIPT> --instance <RUST_INSTANCE>
+```
+
+- `retire-instance` compares every imported table with the digests taken at the end of the
+  import. Any difference refuses with `rollback_rust_wrote` and names up to six tables; go to R3.
+  Otherwise the instance is marked retired and will not start again. `release-fence` starts the old
+  database alone, compares row and vault digests to the fence digest (`release_data_changed`
+  refuses, leaving the old side stopped), then restores policies and networks and starts app and
+  worker.
+- Check: old app on the original data, matches the fence digest; reboot; old containers return,
+  the Rust server does not.
+- Timing: `T-r2` (run 4: retire 101 to 151 s, digest compare 242 to 335 s, release 133 to 192 s).
+
+### R3: after Rust took writes
+
+- Who: Agent, with Ben's yes. Ben decides what happens next.
+- Do:
+
+```bash
+moss-docker-export freeze-instance --instance <RUST_INSTANCE> --install <INSTALL_FOLDER>
+```
+
+```bash
+moss-docker-export verify-branch --instance <RUST_INSTANCE> --install <INSTALL_FOLDER>
+```
+
+- `freeze-instance` lists every record added, changed or removed since the import by module,
+  table and record ID, takes a backup, restores it into a scratch cluster to check it shows the
+  same list, pins the backup, sets the database read-only and marks the instance retired with
+  writes. It refuses with `rollback_no_writes` (use R2) or `rollback_list_mismatch`.
+  `release-fence` then refuses with `release_rust_wrote`. Printed output holds counts only; record
+  IDs stay in the branch record and the import report.
+- Ben's ruling E1 makes the move one way. The reconcile commands below are built (part 4b) but not
+  shown in run 4, whose after-writes case covers freeze, pin and verify only. Treat them as
+  unrehearsed on real data. The frozen branch restores on its own and is the
+  recovery path for Rust writes. The old app resumes only on a reconciled recovery copy, never on
+  the original, and only if Ben decides he wants it:
+
+```bash
+moss-docker-export reconcile-prepare <RECEIPT> --instance <RUST_INSTANCE> --install <INSTALL_FOLDER>
+```
+
+```bash
+moss-docker-export reconcile-accept <RECEIPT> --instance <RUST_INSTANCE> --install <INSTALL_FOLDER> --digest <PLAN_DIGEST>
+```
+
+`reconcile-prepare` clones the old
+database and vault into a recovery copy with every old container stopped and prints counts only.
+`reconcile-accept` marks jobs Rust completed, holds uncertain jobs and sets rotated connectors to
+`error` for reconnect, then starts the app and worker clones. A reboot before acceptance starts
+no old container. Supported shape: one database, one app and one worker container on Docker
+volumes. Held jobs have no screen yet; their IDs are in the private reconcile file.
+
+- Check: the branch restores with matching records and backup ID (run 4: 4,437,505,500-byte
+  backup, verified in 620 seconds); a write after the freeze is refused; the original digest is
+  unchanged.
+- Timing: `T-r3` (run 4: freeze and pin 1,281 s, verify 620 s).
+
+### R4: server fails at start or after reboot
+
+- Do: capture the fixed failure word and the Postgres error code from the logs (never content),
+  stop, and ask Ben. Do not edit the moved data. Choose R2 or R3 by whether any write has been
+  accepted.
+- Known failure in this shape: module startup logs "waiting for owner setup or module
+  installation" forever (run 4, fixed in `migrations.rs`); chat fails with a generic agent error
+  when the data folder is deep (run 4, fixed with a short socket folder).
+
+## Timings
+
+Seconds, host wall time. "Run 4" is run 4's clean first pass unless marked. Downtime marks steps
+that hold the window open. Run 5 (JS-564) fills its column. Prod fills the last one.
+
+| Step                                |         Run 4 (first pass) | Run 5 | Prod | Downtime |
+| ----------------------------------- | -------------------------: | ----- | ---- | -------- |
+| T-export (1.1)                      |                      277.6 |       |      | yes      |
+| T-source-digest (1.3)               |                      276.8 |       |      | no       |
+| T-screen-check (2.2)                |                       49.3 |       |      | included |
+| T-screen-move (2.3)                 |                      929.8 |       |      | included |
+| T-activate (4.1)                    |                       17.9 |       |      | included |
+| Import total                        |                     1002.1 |       |      | yes      |
+| Moved server start                  |                        1.6 |       |      | yes      |
+| T-modules-ready (4.2)               | 72.0 (fixed build, pass 2) |       |      | yes      |
+| T-moved-digest (4.3)                |                      176.8 |       |      | no       |
+| T-verify: one read per module       |               8.1 (pass 2) |       |      | no       |
+| T-verify: reboot                    |               8.5 (pass 2) |       |      | no       |
+| T-verify: chat with a tool          |               2.1 (pass 2) |       |      | no       |
+| T-r2: retire                        |                      100.9 |       |      | yes      |
+| T-r2: old data against fence digest |                      241.9 |       |      | no       |
+| T-r2: release                       |                      133.1 |       |      | yes      |
+| T-r3: freeze and pin                |            1281.1 (pass 2) |       |      | yes      |
+| T-r3: verify pin                    |             620.2 (pass 2) |       |      | no       |
+| T-backup (7.1)                      |                            |       |      | no       |
+
+Rough downtime order from run 4's fixed build: export 277.6 (first pass) + import 1,392.6 + start
+2.8 + modules ready 72.0, about 1,745 seconds (29 minutes). The first pass import (1,002.1) ran on
+the unfixed build, which never reached modules ready, and the second pass ran with two other VMs,
+so the true figure is probably between 22 and 29 minutes. Run 4 itself says not to treat it as a promise. Replace this estimate with run 5.
+Prod's data is the rehearsal's data, so sizes should match; if the live data has grown, scale the
+export and import rows by size.
+
+## Known gaps carried into the window
+
+- Everyone signs in again after the move. Rust has no password reset or social sign-in.
+- Plain-http drafts and an installed app tied to the http origin do not carry. Https starts fresh.
+- Trail Marker, the Android delivery app and Meetings companions were read from code, not driven.
+- The rehearsal chat used a local model fixture. No external agent sign-in was proven.
+- Finance and Meals were proven by reads only, not writes.
+- An instance adopted earlier and then updated is not repaired by a non-privileged startup audit.
+- The after-writes reconcile path supports one database, one app and one worker on Docker volumes.
+- Held jobs after a reconcile have no screen.
+- Run 3's first-start failure (module reads 500 on Finance and Meals, Postgres 42501) was fixed in
+  run 4's build. Its root cause for older adopted instances is open (see above).
+- The second computer connecting through the app, one job per kind, and client crossing are not
+  shown by run 4.
+- Windows and Mac packages are unsigned; Gatekeeper first-open and a notarized launch never ran.
+- Every Linux and Windows proof ran in a VM on the build box, not on physical hardware.
+
+## After the window
+
+- Part 11 observes the first real run of each job kind, connector refreshes, phone and companion
+  use and scheduled backups. The original install, the frozen snapshot, old images and volumes
+  stay until Ben approves deleting them and the support window has ended, after an independent
+  recovery copy is restored and verified.
+- Record in the move report: every step's counts, digests and timings; each finding; each
+  rollback case not used and why. No real-data file goes into the repo or under the shared link
+  folder.

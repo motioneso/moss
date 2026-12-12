@@ -12,7 +12,7 @@ use moss_module_host::runtime::Request;
 use portability::secrets::JsonSecretCipher;
 use safety_core::db::DataContext;
 use serde_json::{json, Value};
-use std::fmt::Debug;
+use std::{fmt::Debug, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
@@ -29,6 +29,30 @@ const LIST_CAP: usize = 5000;
 /// A message is read only up to this many bytes. The preview needs far less.
 const FETCH_BYTES: usize = 128 * 1024;
 const PREVIEW_CHARS: usize = 500;
+
+/// Signing in (connect, TLS and greeting) gives up after this long. The old server relied on
+/// imapflow's defaults (90 s to connect, 300 s idle), but a module call here ends at its 30 s
+/// call limit. A call signs in and then lists or fetches, so these two add up to under it.
+pub(crate) const OPEN_LIMIT: Duration = Duration::from_secs(10);
+/// One listing or fetch gives up after this long, retry included. Without a limit a silent
+/// server held a refresh until the operating system dropped the connection, about 15 minutes later.
+pub(crate) const OPERATION_LIMIT: Duration = Duration::from_secs(15);
+
+/// Runs a mail call and treats a call that outlasts `limit` as an unreachable server.
+async fn bounded<T>(
+    limit: Duration,
+    call: impl std::future::Future<Output = std::result::Result<T, Fail>>,
+) -> std::result::Result<T, Fail> {
+    tokio::time::timeout(limit, call).await.unwrap_or(Err(Fail::Unreachable))
+}
+
+async fn list_bounded(login: &Login) -> std::result::Result<Value, Fail> {
+    bounded(OPERATION_LIMIT, list(login)).await
+}
+
+async fn fetch_bounded(login: &Login, uids: &[u32], validity: u64) -> std::result::Result<Value, Fail> {
+    bounded(OPERATION_LIMIT, fetch(login, uids, validity)).await
+}
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + Debug> Io for T {}
@@ -66,7 +90,7 @@ pub async fn run(
             let Some(login) = login(cx, cipher, config, id).await? else {
                 return Ok(json!({"result":"inactive"}));
             };
-            Ok(list(&login).await.unwrap_or_else(|e| e.answer()))
+            Ok(list_bounded(&login).await.unwrap_or_else(|e| e.answer()))
         }
         "connectors.imap-fetch" => {
             let Some(login) = login(cx, cipher, config, id).await? else {
@@ -79,7 +103,7 @@ pub async fn run(
                 .filter_map(|u| u.as_u64().and_then(|u| u32::try_from(u).ok()))
                 .collect();
             let validity = p["uidValidity"].as_u64().unwrap_or(0);
-            Ok(fetch(&login, &uids, validity).await.unwrap_or_else(|e| e.answer()))
+            Ok(fetch_bounded(&login, &uids, validity).await.unwrap_or_else(|e| e.answer()))
         }
         _ => bail!("Unknown connectors resource"),
     }
@@ -131,12 +155,16 @@ async fn finish(cx: &DataContext, id: Uuid, p: &Value) -> Result<Value> {
         "emailFailures":p["counts"]["emailFailures"].as_i64().unwrap_or(0),
         "truncated":p["counts"]["truncated"].as_bool().unwrap_or(false),
     });
+    // A turn that faulted passes the time it began, so it cannot free a claim another sync took earlier.
+    let since = p["claimedSince"].as_i64();
     cx.db()
         .execute(
             "UPDATE app.connector_accounts SET last_sync_finished_at = now(), last_sync_status = $2,
                last_sync_error = $3, last_sync_counts = $4
-             WHERE id = $1 AND status <> 'revoked'",
-            &[&id, &status, &error, &counts],
+             WHERE id = $1 AND status <> 'revoked'
+               AND ($5::bigint IS NULL
+                    OR (extract(epoch from last_sync_started_at) * 1000000)::bigint >= $5)",
+            &[&id, &status, &error, &counts, &since],
         )
         .await?;
     Ok(json!({"saved":true}))
@@ -183,6 +211,10 @@ pub(crate) async fn login(
 }
 
 pub(crate) async fn open(login: &Login) -> std::result::Result<Session<Stream>, Fail> {
+    bounded(OPEN_LIMIT, open_unbounded(login)).await
+}
+
+async fn open_unbounded(login: &Login) -> std::result::Result<Session<Stream>, Fail> {
     let servers = &login.servers;
     let tcp = TcpStream::connect((servers.imap_host.as_str(), servers.imap_port))
         .await
@@ -400,6 +432,39 @@ pub fn parse(uid: u32, size: u32, internal_date: Option<&str>, raw: &[u8]) -> Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that accepts the connection and never speaks.
+    async fn silent_login() -> (Login, tokio::net::TcpListener) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let login = Login {
+            servers: Servers {
+                imap_host: "127.0.0.1".into(),
+                imap_port: listener.local_addr().unwrap().port(),
+                imap_tls: false,
+                smtp_host: "127.0.0.1".into(),
+                smtp_port: 0,
+                smtp_security: crate::mail_probe::Smtp::None,
+            },
+            trust: Trust::default(),
+            username: "u".into(),
+            password: "p".into(),
+        };
+        (login, listener)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_server_ends_a_listing_as_unreachable() {
+        let (login, _listener) = silent_login().await;
+        let outer = tokio::time::timeout(Duration::from_secs(3600), list_bounded(&login)).await;
+        assert!(matches!(outer, Ok(Err(Fail::Unreachable))), "the listing never gave up");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_server_ends_a_fetch_as_unreachable() {
+        let (login, _listener) = silent_login().await;
+        let outer = tokio::time::timeout(Duration::from_secs(3600), fetch_bounded(&login, &[1], 1)).await;
+        assert!(matches!(outer, Ok(Err(Fail::Unreachable))), "the fetch never gave up");
+    }
 
     #[test]
     fn set_is_compact() {
