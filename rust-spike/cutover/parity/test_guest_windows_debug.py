@@ -79,6 +79,45 @@ class WindowsDebugAdapters(unittest.TestCase):
             debug.run_row({}, {}, 'job:host:system.upgrade-check')
         client.assert_not_called()
 
+    def run_checker(self, config, row, checker):
+        client = mock.Mock()
+        with mock.patch.object(debug.guest_setup_writes, 'client', return_value=client), \
+                mock.patch.object(debug.guest_setup_writes, 'ACCOUNT', mock.Mock(read_text=lambda: '{}')), \
+                mock.patch.object(debug.guest_jobs, 'sign_in'), \
+                mock.patch.object(debug.guest_windows, 'open_admin'), \
+                mock.patch.object(debug.core, 'install_optional', return_value=[]), \
+                mock.patch.dict(debug.standins.STANDIN_ROWS, {row: checker}):
+            result = debug.run_row(config, {'push': 'http://127.0.0.1:5399'}, row)
+        self.assertEqual(result['status'], debug.core.PASS)
+        return client
+
+    def test_mail_connect_posts_only_credentials_and_provider(self):
+        def checker(client, ctx):
+            client.call.side_effect = [(200, {'accounts': []}), (201, {'account': {'id': 'mail'}})]
+            with mock.patch.object(debug.standins, '_settle_mail_sync', return_value=None):
+                debug.standins._mail_account(client, ctx)
+            return debug.core.PASS, 'checked'
+
+        client = self.run_checker({'mail': {'username': 'test@example.invalid', 'password': 'fixture',
+                                          'tls': True, 'certificate': 'fixture.crt'}, 'secrets': {}},
+                                  'job:connectors:google-sync', checker)
+        body = client.call.call_args_list[-1].args[2]
+        self.assertEqual(body, {'providerId': debug.core.MAIL_PROVIDER,
+                                'username': 'test@example.invalid', 'password': 'fixture'})
+
+    def test_push_uses_persisted_key_id_or_worker_default(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            for key_id in (None, 'rotated-fixture'):
+                with self.subTest(key_id=key_id):
+                    (folder / 'modules.json').write_text(json.dumps({'ai_key': 'fixture', 'ai_key_id': key_id}))
+                    with mock.patch.object(debug.guest_windows, 'FOLDER', folder), \
+                            mock.patch.object(debug, 'push_context', return_value={}) as push_context, \
+                            mock.patch.object(debug.push, 'run_push', return_value=(debug.core.PASS, 'checked')):
+                        self.run_checker({'mail': {'username': 'fixture', 'password': 'fixture'}, 'secrets': {}},
+                                         'job:host:notifications.push.deliver', None)
+                    push_context.assert_called_once_with('http://127.0.0.1:5399', 'fixture', key_id or 'v1')
+
     def test_push_sealing_requires_existing_node_without_installing_it(self):
         with mock.patch.object(debug.shutil, 'which', return_value=None), self.assertRaisesRegex(RuntimeError, 'existing Node'):
             debug.push_context('http://127.0.0.1:5399', 'synthetic-key', 'v1')

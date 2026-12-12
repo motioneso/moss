@@ -33,6 +33,11 @@ Actual run requested here:
 | Debug installer SHA-256       | Unavailable: its Windows build has not started                                                                       |
 | Paired manifest               | Not produced; no synthetic hashes are substituted                                                                    |
 
+The queued run targets the packaging commit above, not the final PR head. Later
+changes add adapters, tests, documentation and test discovery; before guest proof,
+re-dispatch on the final head or verify the full intervening diff contains no
+packaged product or packaging-build changes.
+
 F37's previously tested release is from run **48843873612**, commit
 `fceb6b6e4c980d9340b113ba7fb867fac3ad37e2`, SHA-256
 `8932e672c59aca489f39b12f411133242a73d4ffc2f2028ddddbbbe697d84127`.
@@ -83,12 +88,14 @@ probe also exposed the SMTP/intake distinction above, which the adapter now foll
 
 A separate real regression reproduces an adapter failure: after serving traffic,
 the original relay cannot reopen its fixed port (`Address already in use`). The
-same test passes after enabling address reuse on the fixture listener. This was
+same test passes after enabling address reuse on Linux and exclusive port ownership on Windows.
+A second live listener is refused in the host test. This was
 observed on the Linux host; Windows reuse behavior remains unproven.
 
 The [adapter run sheet](../../../rust-spike/cutover/parity/WINDOWS-DEBUG.md) records
 the config, commands and prerequisites. Push planting needs an already available
-Node executable and the worker's actual active AI key ID. Neither was verified on
+Node executable; its envelope key ID comes from the instance settings, defaulting
+to the worker's `v1` when absent. Neither was verified on
 Windows. Per-row saved-effect controls and attributed outbound receipt windows
 still need Windows adapters; a positive checker result alone must not qualify a row.
 
@@ -126,7 +133,7 @@ The unsigned-installer Defender finding from F23 remains open as F37 describes.
 
 - Windows package tests: **46 passed**, including stage-copy and installer-mutation controls.
 - Existing Windows package guard-removal controls: **24 passed**.
-- Parity tests: **305 passed**; this includes the six adapter tests and the real relay-reopen regression.
+- Parity tests: **308 passed**; this includes eight adapter tests and real relay-reopen/exclusive-listener checks.
 - Fixture tests: **11 passed**.
 - Workflow concurrency/deadline tests: **48 passed**.
 - Scoped Prettier and `git diff --check` passed.

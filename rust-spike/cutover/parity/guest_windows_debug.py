@@ -143,11 +143,13 @@ def run_row(config, urls, row_id):
     errors = core.install_optional(c, ['connectors', 'email', 'calendar', 'finance', 'meetings', 'briefings', 'tasks'])
     if errors:
         return {'id': row_id, 'status': core.FAIL, 'reason': 'optional modules did not install', 'installErrors': errors}
-    ctx = {'sql': guest_windows.psql, 'mail': config['mail'], 'si': config['secrets'],
+    ctx = {'sql': guest_windows.psql,
+           'mail': {name: config['mail'][name] for name in ('username', 'password')},
+           'si': config['secrets'],
            'fx': {'modelPort': PORTS['model']}, 'negative': None}
     if row_id in push.ROWS:
-        key = json.loads((guest_windows.FOLDER / 'modules.json').read_text())['ai_key']
-        ctx['push'] = push_context(urls['push'], key, config['aiKeyId'])
+        settings = json.loads((guest_windows.FOLDER / 'modules.json').read_text())
+        ctx['push'] = push_context(urls['push'], settings['ai_key'], settings.get('ai_key_id') or 'v1')
     # guest_jobs imports restore an earlier row registry. Select explicit checkers,
     # so import order cannot silently select a declaration-only row instead.
     if row_id in push.ROWS:

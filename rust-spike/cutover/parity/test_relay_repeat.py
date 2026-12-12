@@ -8,6 +8,11 @@ from guest_tcp_relay import Relay
 
 
 class RepeatedRelay(unittest.TestCase):
+    def test_live_listener_cannot_be_shared(self):
+        with Relay('http://127.0.0.1:1') as first:
+            with self.assertRaises(OSError):
+                Relay('http://127.0.0.1:1', first.server.server_address[1])
+
     def test_served_port_can_be_reopened_after_cleanup(self):
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):

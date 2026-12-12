@@ -54,7 +54,6 @@ Write a private guest JSON config with these fields:
 | `upstreams` | Eight plain HTTP origin strings, indexed by `control`, `google`, `outlook`, `plaid`, `push`, `model`, `imap`, `smtp`; each has an explicit forwarded host port and no URL path. The mail streams inside the relay remain TLS. |
 | `mail`      | `username`, `password`, `tls: true`, and `certificate`: the guest path to the one mail peer certificate. `tls: false` selects the existing plain GreenMail fixture instead.                                                   |
 | `secrets`   | The stand-in runner's `googleId`, `googleSecret`, `plaidId`, `plaidSecret`, `plaidPrivate`.                                                                                                                                   |
-| `aiKeyId`   | The running disposable worker's actual active AI key ID, required for push envelopes. Do not guess it from an older fixture.                                                                                                  |
 
 The upstream control service must implement `/cmd/google`, `/cmd/outlook`,
 `/cmd/plaid` and `/read/google` as `standins_host.py` does. The push service must
@@ -79,7 +78,8 @@ Push planting reuses `guest_push.py`'s Node crypto helper and public RFC vectors
 It requires an already available Node executable on the guest; this adapter never
 installs one. Node availability and active worker key/key-ID compatibility were
 not verified on Windows in F39. The helper's sealed envelope key ID is set to the
-explicit configured ID; the worker must still successfully decrypt and deliver it.
+persisted `modules.json` `ai_key_id` (or the worker's default `v1`); the worker
+must still successfully decrypt and deliver it.
 
 Finance sync needs the connect-poll row to establish its synthetic bank first.
 Calendar day-plan and meeting-notice rows need the copied model fixture and the
