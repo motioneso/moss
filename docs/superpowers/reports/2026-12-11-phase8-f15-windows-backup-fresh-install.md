@@ -4,20 +4,20 @@ F12 (JS-565) made backups skip two lock files held by `moss-server.exe` (`module
 
 ## Result
 
-| Run | Installer SHA-256 | Backup attempts right after owner setup |
-| --- | --- | --- |
-| Fixed build (MSVC, GitHub run 48843873612, branch of this task) | `8932e672c59aca489f39b12f411133242a73d4ffc2f2028ddddbbbe697d84127` | First attempt passed: backup-create and backup-verify both pass. |
-| Control, older installer (no skip) | `5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3` | Attempt 1 failed (`app_backup_failed os_error=33`). Attempt 2 failed (`app_backup_database`). Attempt 3 passed. |
+| Run                                                             | Installer SHA-256                                                  | Backup attempts right after owner setup                                                                         |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Fixed build (MSVC, GitHub run 48843873612, branch of this task) | `8932e672c59aca489f39b12f411133242a73d4ffc2f2028ddddbbbe697d84127` | First attempt passed: backup-create and backup-verify both pass.                                                |
+| Control, older installer (no skip)                              | `5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3` | Attempt 1 failed (`app_backup_failed os_error=33`). Attempt 2 failed (`app_backup_database`). Attempt 3 passed. |
 
 ## Evidence that the window was real
 
 In both runs a watcher read the lock files while the backup ran.
 
-| Run | Guest clock | File | Result | Holder |
-| --- | --- | --- | --- | --- |
-| Fixed | 20:38:27 | `module-install.lock` | error 33 | `moss-server.exe` |
-| Control | 21:02:39 | `module-install.lock` | error 33 | `moss-server.exe` |
-| Control | 21:03:05 | `modules/modules/host.lock` | error 33 | `moss-server.exe` |
+| Run     | Guest clock | File                        | Result   | Holder            |
+| ------- | ----------- | --------------------------- | -------- | ----------------- |
+| Fixed   | 20:38:27    | `module-install.lock`       | error 33 | `moss-server.exe` |
+| Control | 21:02:39    | `module-install.lock`       | error 33 | `moss-server.exe` |
+| Control | 21:03:05    | `modules/modules/host.lock` | error 33 | `moss-server.exe` |
 
 In the fixed run the backup began in the same second the first lock was seen held, and it passed. The control failed on the same files, matching the F12 failure.
 
