@@ -286,10 +286,13 @@ async function waitFile(name) {
       observations.installed.new_worker_active &&
       newHash !== oldHash;
     observations.installed.return_stage = "authenticated-rust";
+    observations.installed.app_visible = false;
     save();
     await p.getByRole("button", { name: "Chat with Moss", exact: true }).click();
     const movedBox = p.locator('textarea[aria-label^="Message "]').first();
     await movedBox.waitFor();
+    observations.installed.app_visible = true;
+    save();
     observations.draft.visible_after = (await movedBox.inputValue()) === draft;
     observations.upload.retry_disabled = await p
       .getByRole("button", { name: "Attach files", exact: true })

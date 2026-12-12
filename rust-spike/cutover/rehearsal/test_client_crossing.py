@@ -60,8 +60,15 @@ class Prep(unittest.TestCase):
 
 class Crossing(unittest.TestCase):
 
-    def test_installed_rejects_fresh_profile_and_stale_shell(self):
+    def test_script_and_read_do_not_prove_a_visible_application(self):
+        # F35 reached an authenticated document with the script tag but no chat UI.
         row = dict.fromkeys(('installed_before', 'launched_before', 'standalone_before', 'standalone_after', 'same_profile', 'same_origin', 'launched_after', 'rust_dom', 'authenticated_read', 'worker_replaced'), True)
+        row['control'] = {'rust_dom': False, 'authenticated_read': False}
+        self.assertFalse(crossing.installed(row))
+        self.assertFalse(crossing.installed({**row, 'app_visible': False}))
+
+    def test_installed_rejects_fresh_profile_and_stale_shell(self):
+        row = dict.fromkeys(('installed_before', 'launched_before', 'standalone_before', 'standalone_after', 'same_profile', 'same_origin', 'launched_after', 'rust_dom', 'authenticated_read', 'worker_replaced', 'app_visible'), True)
         row['control'] = {'rust_dom': False, 'authenticated_read': False}
         self.assertFalse(crossing.installed({**row, 'control': None}))
         self.assertTrue(crossing.installed(row))

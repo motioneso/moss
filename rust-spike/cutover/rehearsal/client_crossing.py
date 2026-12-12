@@ -51,7 +51,7 @@ def fixture_projects(run):
 def installed(observed):
     required = ('installed_before', 'launched_before', 'standalone_before',
                 'standalone_after', 'same_profile', 'same_origin', 'launched_after',
-                'rust_dom', 'authenticated_read', 'worker_replaced')
+                'rust_dom', 'authenticated_read', 'worker_replaced', 'app_visible')
     control = observed.get('control', {})
     return (isinstance(control, dict)
             and all(observed.get(key) is True for key in required)
