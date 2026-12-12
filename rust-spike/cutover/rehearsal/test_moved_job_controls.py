@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'parity'))
 import job_rows
-from moved_job_controls import (effect_pair, first_unproven, export_check,
+from moved_job_controls import (effect_pair, effect_controls, first_unproven, export_check,
                                 control_detected, recording_check)
 
 
@@ -59,6 +59,61 @@ class MovedJobControlsTest(unittest.TestCase):
         rows = [{'runtimeKinds': ['one']}, {'runtimeKinds': ['two']},
                 {'runtimeKinds': ['two', 'three']}, {'runtimeKinds': ['four']}]
         self.assertEqual(first_unproven(rows, {'one'}, 2), ['two', 'three'])
+
+
+class IndependentEffectControls(unittest.TestCase):
+    def exercise(self, ineffective=False, bad_restore=False, broken_read=False, **kwargs):
+        state = {'mail': True, 'calendar': True}
+        history = []
+
+        def sql(query):
+            history.append(query)
+            if query == 'read':
+                if broken_read and not state['mail']:
+                    raise RuntimeError('read failed')
+                return ['1'] if all(state.values()) else ['0']
+            operation, key = query.split()
+            if operation == 'remove' and not ineffective:
+                state[key] = False
+            if operation == 'restore' and not bad_restore:
+                state[key] = True
+            return []
+
+        controls = [(k, 'remove ' + k, 'restore ' + k) for k in state]
+        try:
+            result = effect_controls(sql, {'state': 'completed'}, 'read', ['1'], controls, **kwargs)
+        except RuntimeError:
+            self.assertTrue(all(state.values()), 'restore must run even after a read error')
+            raise
+        return result, history
+
+    def test_each_required_stream_fails_alone_and_is_restored(self):
+        result, history = self.exercise()
+        self.assertTrue(result['proven'])
+        self.assertEqual([c['control'] for c in result['controls']], ['mail', 'calendar'])
+        self.assertTrue(all(c['wrongResult'] == 'fail' and c['restored'] for c in result['controls']))
+        self.assertLess(history.index('restore mail'), history.index('remove calendar'))
+
+    def test_no_mutation_without_receipts_and_no_false_control(self):
+        result, history = self.exercise(outbound=True)
+        self.assertFalse(result['proven'])
+        self.assertNotIn('remove mail', history)
+        self.assertFalse(self.exercise(ineffective=True)[0]['proven'])
+
+    def test_failed_restoration_stops_before_next_control(self):
+        result, history = self.exercise(bad_restore=True)
+        self.assertFalse(result['proven'])
+        self.assertFalse(result['controls'][0]['restored'])
+        self.assertNotIn('remove calendar', history)
+
+    def test_read_error_restores_and_propagates(self):
+        with self.assertRaisesRegex(RuntimeError, 'read failed'):
+            self.exercise(broken_read=True)
+
+    def test_empty_or_duplicate_controls_are_rejected(self):
+        for controls in ([], [('mail', 'remove', 'restore')] * 2):
+            with self.assertRaises(ValueError):
+                effect_controls(lambda _: ['1'], {'state': 'completed'}, 'read', ['1'], controls)
 
 
 class Client:
