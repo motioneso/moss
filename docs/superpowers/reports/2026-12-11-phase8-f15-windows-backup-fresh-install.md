@@ -19,7 +19,7 @@ In both runs a watcher read the lock files while the backup ran.
 | Control | 21:02:39    | `module-install.lock`       | error 33 | `moss-server.exe` |
 | Control | 21:03:05    | `modules/modules/host.lock` | error 33 | `moss-server.exe` |
 
-In the fixed run the backup began in the same second the first lock was seen held, and it passed. The control failed on the same files, matching the F12 failure.
+In the fixed run the backup started in the same one-second clock tick in which the watcher saw `module-install.lock` held, and it passed. The watcher saw only that lock in this run. The control's first failure was `os_error=33` (the F12 signature) and the second was `app_backup_database`. The server log names no file for either, and its lines carry no timestamps, so each error is matched to an attempt by order. The control's first backup started 2 s before the watcher first saw a held lock, and its second started 4 s after the watcher saw the host lock held.
 
 ## Method
 
@@ -34,3 +34,7 @@ In the fixed run the backup began in the same second the first lock was seen hel
 - One fixed run and one control run. The fixed pass is a single first-attempt success, not a statistical result. The control timing varies run to run (F12 saw two failures then a pass, this run the same).
 - Other locks named in the F12 report (`module-operations/<id>.lock`, `.moss-notes.lock`) were not exercised.
 - The control installer hash is the hash of the host file the harness staged. The guest copy was not re-hashed before shutdown.
+
+- `modules/modules/host.lock` was never seen held in the fixed run, so the fix for that file was not tested against a live hold.
+- The watcher clock has one-second resolution, so "same tick" shows the events were close, not that the backup read the file while it was locked.
+- The build details (MSVC, run number) and the control label come from the build workflow and the harness, not from the evidence files.
