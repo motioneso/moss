@@ -2,6 +2,19 @@
 from contextlib import contextmanager
 from pathlib import Path
 import tempfile
+import re
+
+
+def document_agent_account(runner, owner, program):
+    """Synthetic agent setup that also works when the installed instance is in HOME."""
+    if not re.fullmatch(r'[a-z0-9_-]{1,64}', owner):
+        raise ValueError('invalid document fixture account')
+    # The real runner refuses a sibling under the person's home, even without
+    # confinement. Never bypass that guard with person_home for a proof fixture.
+    signin = Path(runner) / 'accounts' / owner / 'signin'
+    signin.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return dict(kind='claude', program=str(program), sign_in_home=str(signin),
+                person_home=False, model=None)
 
 
 def fresh_import_data(work):
