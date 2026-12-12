@@ -3,6 +3,7 @@ pub mod firewall;
 pub mod instance;
 pub mod limit;
 pub mod policy;
+pub mod redirect;
 pub mod sharing;
 pub mod tls;
 pub mod web;

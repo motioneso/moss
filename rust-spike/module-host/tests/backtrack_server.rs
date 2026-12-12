@@ -325,9 +325,6 @@ fn installed_backtrack_package_serves_routes_from_the_real_server() {
     let json_of = |text: &str| serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
     use reqwest::Method;
     const MARK: &str = "PLANTED-LIVE-MARKER-7d2e";
-    const K1: &str = "11111111-1111-4111-8111-111111111111";
-    const K2: &str = "22222222-2222-4222-8222-222222222222";
-    const K3: &str = "33333333-3333-4333-8333-333333333333";
     assert_eq!(call(Method::GET, "/status", None, None).0, 401);
     // Both people start empty and see the storage switch as off.
     // The server answers 503 until its module host has finished starting.
