@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 107 closed in the stated scope, 3 not needed and 66 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 96 closed, 3 not needed, 34 open**
+There are **176 distinct tracked items: 108 closed in the stated scope, 3 not needed and 65 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 97 closed, 3 not needed, 33 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -21,14 +21,17 @@ read/badge screenshots and a missing-notice failure control. Row 7 reached
 without adding proof. News remains open.
 [F49][f49] closes the installed PDF/DOCX crossing: both reads and fresh-runner
 replay complete, both offline controls fail, and removing saved manifests fails
-the replay reads; restoring them passes. Row 7 is now **133 tracked, 96 closed,
-3 not needed, 34 open**.
+the replay reads; restoring them passes. At F49, row 7 reached **133 tracked, 96 closed,
+3 not needed, 34 open**. [F52][f52] closes Wellness long-outage recovery; its bounded
+installed scheduled-read controls keep that exhaustive row open. Row 7 is now
+**133 tracked, 97 closed, 3 not needed, 33 open**.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
 [f49]: 2026-12-12-phase8-installed-documents-follow-up-f49.md
 [f50]: 2026-12-12-phase8-no-rollback-f50.md
 [f46]: 2026-12-12-phase8-rollback-faults-f46.md
+[f52]: 2026-12-12-phase8-recovery-f52.md
 
 Owner ruling, 2026-12-12: **no rollback after an accepted move; start over from the
 untouched original instead**. Three rollback-only rows are **Not needed**, separately
@@ -58,7 +61,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Jobs                        |      68 |     65 |          0 |          3 |
 | Recovery and coverage       |      23 |     14 |          3 |          6 |
 | Clients and attachments     |      25 |     14 |          0 |         11 |
-| Additional proof limits     |      17 |      3 |          0 |         14 |
+| Additional proof limits     |      17 |      4 |          0 |         13 |
 | Windows (outside JS-600)    |      37 |     11 |          0 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          0 |          6 |
 
@@ -239,7 +242,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | ------------------------------------------------------------------ | -------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Full fake-database orchestration tests for six F25 adapters        | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | Closed — [F43, Host closures](#host-closures-in-f43)       | Six real-adapter tests: embedding, summary, facts, scheduled read/bookkeeping and email monitor; each own wrong-scope mutation fails then restored adapter passes.                                   |
 | F25 chat receipt-to-worker-run attribution                         | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | **Still open** — Agent                                     | Repeat the five chat model rows with fresh dedicated peers/endpoints and persisted run IDs linked to each receipt; original windows/order/count are weaker attribution.                              |
-| Scheduled-read recovery, every lease/retry and cross-account case  | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | **Still open** — [F44][f44]: DB controls not run           | Prove retry caused recovery, exactly one report and required isolation/lease branches, each with own control; terminal output in expired-lease fixture alone is insufficient.                        |
+| Scheduled-read recovery, every lease/retry and cross-account case  | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | **Still open** — [F52][f52]: bounded installed controls           | F52 proves causal attempt-two recovery, one report, renewal/live/stale wakes and bounded account controls. Still require source-failure retry, lost follow-up, exhaustion, deadlines/destinations, repeats, explicit renewal-token and late-first-attempt branches, plus each account guard removal control.                        |
 | Heartbeat all sources, mutes and allowance branches                | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md)  | **Still open** — Agent                                     | Exercise each additional source/mute/allowance predicate with controls; due-task model check-in and F31 push rows are narrower.                                                                      |
 | Calendar monitor model-created changes                             | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md)  | **Still open** — Agent                                     | Observe an eligible model-created calendar change and provider receipt with a wrong-result control; successful empty action plan is narrower.                                                        |
 | Morning briefing plan creation, reservation and automatic dispatch | [F32](2026-12-12-phase8-part8-news-calendar-f32.md)      | **Still open** — Agent                                     | Drive the actual morning briefing into reservation/apply with a provider write/control; F32 planted reserved inputs.                                                                                 |
@@ -250,7 +253,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | News source/overview browser interaction                           | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | **Still open** — [F47][f47]                                                                | F47 copied catalog offers no News package and browser routes show placeholders; actual source/overview screens and saved-result controls were not reached.                                                                                                                                 |
 | Wellness notification and medication-form browser rendering        | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | Closed in stated scope — [F48][f48]                                                        | F47 form save/readback and empty-name control; F48 real Wellness worker notice on the Rust page, read clears badge, deleted-notice mark fails visibly. Disposable Linux instance; push and final installer qualification remain outside this row.                                          |
 | Wellness mobile/browser push                                       | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben if extending feature scope            | Handler posts locally and does not invoke push; close by explicit scope disposition or a separately approved push feature and real device control.                                                   |
-| Wellness reminder long-outage recovery                             | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — [F44][f44]: host-only outage tests        | Advance a disposable instance through an outage beyond the lookahead, then check due/handled behavior with a wrong-result control.                                                                   |
+| Wellness reminder long-outage recovery                             | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | Closed in stated scope — [F52][f52]        | Stopped installed Linux service advances beyond fourteen days; expired delayed job is replaced by daily maintenance recovery of the saved dose. Exactly one owner notice and handled watermark; repeat is quiet; wrong notice and watermark each fail then restore passes. No every-missed-dose, real-data or other-platform claim.                                                                   |
 | Wellness real-user-data changes                                    | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben approval, then agent                  | Only on an approved independent real-data copy; verify reminder updates and saved notifications with controls.                                                                                       |
 | Attachment vault/database crash atomicity                          | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)    | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#crash-regression-and-repair) | Real SIGKILL after database commit and before first sent marker; restart and synthetic expiry previously lost both saved blobs. Repaired cleanup now retains exact bytes, repairs markers, removes temporary metadata and permits saved replay/reads. Other crash points are not inferred. |
 | Other platforms and real-data migration generally | [F22](2026-12-12-phase8-part8-client-crossing-f22.md) | **Still open** — safe start-over and separate platform/real-data proof; [F50][f50] | On approved disposable copies, prove original digest unchanged, one writer, refusal before fresh-move acceptance and no repeated sends when starting over. F46 rollback controls do not qualify this path. General startup/keyring safety after reboot remains uncertain, so keep it open; Windows/Mac and real-data approval still apply. |
