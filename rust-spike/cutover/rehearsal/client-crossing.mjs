@@ -9,7 +9,8 @@ import {
   failedAttachment,
   waitForReplacementWorker,
   closeAppWindows,
-  relaunchUpdatedApp
+  relaunchUpdatedApp,
+  signInAndEnterApp
 } from "./client-navigation.mjs";
 const w = process.env.CROSSING_WORK;
 if (!w) throw Error("CROSSING_WORK must name a private fixture directory");
@@ -247,22 +248,9 @@ async function waitFile(name) {
     p = await relaunchUpdatedApp(ctx, cdp, p, origin);
     observations.installed.same_origin = new URL(p.url()).origin === origin;
     observations.draft.same_origin = observations.installed.same_origin;
-    const sign = await p.evaluate(
-      async (a) =>
-        (
-          await globalThis.fetch("/api/auth/sign-in/email", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(a)
-          })
-        ).status,
-      cfg.account
-    );
+    const sign = await signInAndEnterApp(p, origin, cfg.account);
     observations.installed.sign_in_after = sign;
     save();
-    if (sign !== 200) throw Error(`Moved account sign-in returned HTTP ${sign}`);
-    await p.reload();
-    await settleAppPage(p, origin);
     await p.waitForTimeout(2000);
     observations.installed.rust_dom = (await p.locator('script[src="/moss-start.js"]').count()) > 0;
     observations.installed.authenticated_read = await p.evaluate(

@@ -23,6 +23,26 @@ export async function launchInstalledApp(context, cdp, origin) {
   return page;
 }
 
+// API sign-in sets the cookie but does not perform the member form's navigation.
+// Reloading the public /sign-in document leaves even an authenticated window there.
+export async function signInAndEnterApp(page, origin, account) {
+  const status = await page.evaluate(
+    async (credentials) =>
+      (
+        await globalThis.fetch("/api/auth/sign-in/email", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(credentials)
+        })
+      ).status,
+    account
+  );
+  if (status !== 200) throw Error(`Moved account sign-in returned HTTP ${status}`);
+  await page.goto(new URL("/", origin).href);
+  await settleAppPage(page, origin);
+  return status;
+}
+
 export function failedAttachment(page, fileName) {
   return page
     .locator('[aria-label="Pending attachments"] .chatd-attach__chip.is-error')
