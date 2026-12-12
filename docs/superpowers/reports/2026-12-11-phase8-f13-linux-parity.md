@@ -2,14 +2,14 @@
 
 ## Results
 
-Both distributions passed backup creation and verification, Goals sync, Notes sync, heartbeat beat, voice request, proactive scan and IMAP refresh. Restore and phone sharing passed in both directions. Each release package supplied 99 passing rows. Four push-related rows and recording notice passed on the same-commit debug server on each OS, bringing both totals to 104. Linux parity remains open.
+Both distributions passed backup creation and verification, Goals sync, Notes sync, heartbeat beat, voice request, proactive scan and IMAP refresh. Restore and phone sharing passed in both directions. Each release package supplied 99 passing rows. Four push-related rows and recording notice passed on the same-commit debug server on each OS, bringing both totals to 104. Linux parity remains open. Ubuntu also failed the debug-only Google sync continuation check that passed on Fedora. This possible platform difference remains open and is counted among Ubuntu’s incomplete release rows.
 
 | OS | F6 pass / fail / incomplete | F13 pass / fail / incomplete | Total |
 | --- | --- | --- | ---: |
 | Ubuntu 24.04.5 | 107 / 8 / 3 | 104 / 2 / 12 | 118 |
 | Fedora 45 Cloud | 110 / 6 / 2 | 104 / 2 / 12 | 118 |
 
-The two failing release rows on each OS are `job:news:news-refresh` and `job:news:news-revalidate`. Both rejected the local feed as unreachable during preview. The fixture redirects a test site to a local HTTPS server. The release build omits the `fixture-web` feature that enables this redirect in `rust-spike/module-host/src/public_web.rs`. On Fedora the same preview rejection persisted in both debug probes. On Ubuntu the debug refresh job completed, but the overview contained no story from the fixture. Debug revalidation passed there. The missing release feature explains why the local redirect is unavailable in release. The cause of the additional debug failures remains open. Follow up by tracing feed preview, fetch and indexing separately on the same input, then verify a public feed on a release package.
+The two failing release rows on each OS are `job:news:news-refresh` and `job:news:news-revalidate`. Both rejected the local feed as unreachable during preview. The fixture redirects a test site to a local HTTPS server. The release build omits the `fixture-web` feature that enables this redirect in `rust-spike/module-host/src/public_web.rs`. On Fedora the same preview rejection persisted in both debug probes. On Ubuntu the debug refresh job completed, but the overview contained no story from the fixture. Debug revalidation passed there. Both News rows passed in F6. The cause of this pass-to-fail change is unknown. F13 confirms where each attempt stopped. Its receipts do not establish whether the debug server consumed the fixture settings or whether a real public feed works on either release package. Follow up by tracing feed preview, fetch and indexing separately on the same input, then verify a public feed on a release package.
 
 The release mail fixture exercised the mail half of `job:host:connectors.email-refresh-account`. Its Google half requires the debug fixture, so the combined row remains incomplete. Commitments extraction and person-memory sync retain their F6 incomplete dispositions.
 
