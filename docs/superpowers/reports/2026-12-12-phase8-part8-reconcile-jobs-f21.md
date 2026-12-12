@@ -1,6 +1,6 @@
 # Phase 8 part 8: installed-write reconciliation and job inventory (F21)
 
-Task JS-577. **In progress: runbook row 7 remains Partly.** This follows
+Task JS-577. **Partial: runbook row 7 remains Partly.** This follows
 [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md), priorities 1 and 2.
 No production move is approved by this report.
 
@@ -116,7 +116,8 @@ new F21 pass; outbound job receipts remain uncollected.
 
 ## Moved-instance execution
 
-A copied synthetic F14 disk was booted as one sealed guest. The external TCP and
+A copied synthetic F14 disk was booted as one sealed guest. The installed F14
+build was reused; F21 made no new package build. The external TCP and
 DNS probes failed after boot and again after the eight job/control pairs. No
 production or real-data source was used. These are real worker executions on the
 moved installed instance, not host unit simulations.
@@ -168,19 +169,50 @@ Host validation collected in this task:
 
 ## Installed-write reconciliation
 
-Not yet run. F20's recovery helper explicitly installs a stub server and plants
-Rust-side SQL writes. Its synthetic duplicate and hold controls are useful prior
-backend evidence, but cannot establish a desktop app accepting writes. F21 must
-use the installed server, drive new writes through the installed desktop, retain
-the frozen branch, prepare and accept the recovery copy, and observe duplicate
-and unheld-work controls against the recording peer before claiming this gap closed.
+A fresh synthetic Docker source was generated, exported and fenced. Its archive
+was imported by the copied F14 real importer and activated with the installed Rust
+launcher and server. A fresh desktop profile connected to that moved instance,
+signed in and created one task through the installed Tasks screen. The task was
+then read through the authenticated Tasks route. The desktop and server ran on
+one sealed guest; this is not another second-computer proof.
+
+The real instance was frozen after that write. The pinned backup restored and
+verified against its saved record list. An independent read-only database copy
+of the frozen bytes contained the generated title, and that task's ID appeared
+among the branch's added records. The new task remains in the pinned Rust branch
+while the owner returns to the old data.
+
+Before freeze, F20's `rust-plant` helper planted one completed job, one running job
+and one rotated connector secret in the real moved database. **These job states
+are SQL fixtures, not receipts from Rust performing outbound effects.** The
+server was stopped before planting them. F21 did not install the F20 stub server.
+
+Observed recovery results from this task:
+
+| Check                      | Result                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Prepare                    | One completed job, one owner-held job and one connector needing reconnection; recovery app and worker stopped |
+| Wrong acceptance digest    | Refused; both recovery services stayed stopped                                                                |
+| Correct digest             | Accepted; the real old app and worker ran, and the app's health route returned 200                            |
+| Completed job after return | Stayed completed; no corresponding access reached the local recording peer during the 48-second observation   |
+| Uncertain job after return | Stayed created with no start time                                                                             |
+| Rotated connector          | Paused for reconnection; no stale refresh reached the peer                                                    |
+| Original source            | All original containers stopped; independent source digest unchanged                                          |
+| Duplicate-job control      | Reset the completed job on the recovery copy; a real request reached the peer and the no-repeat judge failed  |
+| Unheld-work control        | Removed the uncertain job's hold on the recovery copy; it started, reached the peer and failed the hold judge |
+| Final external seal        | External TCP and DNS probes still failed                                                                      |
+
+The negative mutations affected only the disposable recovery copy. The peer ran
+inside the sealed guest on its private Docker network path. The no-repeat and
+hold claims above are bounded to the observation; they do not establish every
+outbound handler's migration behavior.
 
 ## Not done
 
-- Execute each required kind on the moved synthetic instance and fail its own
-  wrong-result control, with receipts for outbound kinds and repeated seal probes.
-- Installed desktop writes followed by freeze, reconciliation and return to the
-  old app, with fresh duplicate-effect and uncertain-work controls.
+- Execute the other 60 runtime kinds and each required legacy scenario on the
+  moved synthetic instance, with their own wrong-result controls and outbound receipts.
+- Reconciliation after Rust actually completes or interrupts outbound work. The
+  installed task write and recovery are real, but the queue facts here were planted.
 - Any fresh real-data run; none was requested or created. Synthetic results must
   establish a need before coordinator approval for a new real-data copy is sought.
 
@@ -192,5 +224,9 @@ behavior and passing after correction. No product code was changed.
 
 The coordinator later cleared one sealed guest with a 12 GB available-memory guard.
 The guest clock was synchronized after boot. The inherited service was stopped
-before unlocking the headless key store and restarting it. Installed-write recovery
-preparation is separate from the completed job batch; its results are pending.
+before unlocking the headless key store and restarting it. The recovery results above were collected separately from the eight job pairs.
+
+The owned guest was shut down after the final seal check. Both task-owned synthetic
+overlays, the copied guest key and target folders were removed; host port reservations
+were released. Private drivers, aggregate results and proof remain in the task scratch
+folder. No fresh real-data copy was made and no production source was accessed.
