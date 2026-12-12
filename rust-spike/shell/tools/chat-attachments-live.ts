@@ -12,6 +12,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect, request } from "@playwright/test";
 import pg from "pg";
@@ -176,14 +177,12 @@ try {
   };
   await openChat();
   const proof = process.env.CHAT_ATTACHMENTS_HERDR === "1";
-  if (proof) run("/home/ben/.local/bin/herdr-browser", ["connect", cdp]);
+  const taskBrowser = join(homedir(), ".local/bin/herdr-browser");
+  if (proof) run(taskBrowser, ["connect", cdp]);
   const shot = async (name: string) => {
     if (proof) {
-      writeFileSync(
-        join(out, `${name}-snapshot.txt`),
-        run("/home/ben/.local/bin/herdr-browser", ["snapshot", "-i"])
-      );
-      run("/home/ben/.local/bin/herdr-browser", ["screenshot", join(out, `${name}.png`)]);
+      writeFileSync(join(out, `${name}-snapshot.txt`), run(taskBrowser, ["snapshot", "-i"]));
+      run(taskBrowser, ["screenshot", join(out, `${name}.png`)]);
     } else await page.screenshot({ path: join(out, `${name}.png`) });
   };
   await shot("composer-enabled");
