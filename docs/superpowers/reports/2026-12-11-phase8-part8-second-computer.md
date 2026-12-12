@@ -1,23 +1,47 @@
 # Phase 8 part 8 — second computer rehearsal
 
-**The second computer signed in and opened Today on the moved synthetic server. Kill gate 3 remains open.** The installed Linux desktop app ran in a separate guest and used its own **Another computer** screen. The run used generated fixtures throughout.
+**Kill gate 3 passed on December 12.** The installed Linux desktop app connected to the moved server on both synthetic data and a fresh copy of real data. The second computer matched the certificate, signed in and opened Today on both.
 
-| Check | Observation |
-| --- | --- |
-| Wrong address | The client displayed “Moss isn't answering at this address.” |
-| Correct address | The app displayed the fingerprint reported by the moved server’s Sharing screen. The driver compared the full code and accepted it. |
-| Sign-in and Today | The generated owner signed in. The app exposed the “Your day & preparation” link on Today. |
-| Outbound seal | With normal networking during provisioning, three external TCP probes and a DNS lookup succeeded in each guest. After sealing, all four failed in each guest. All eight failed again after the private connection. |
+## Synthetic move
 
-The server guest ran the synthetic Docker export, fence and import. The desktop guest and server each had a restricted network interface and one end of a dedicated loopback socket pair. Neither guest needed an external network to complete sign-in.
+Two Linux guests each had a restricted network interface and one end of a private socket link. The server guest exported, fenced and imported a generated Docker instance. The second guest ran the packaged desktop app.
 
-The guest chat fixture hit a PostgreSQL socket lookup error on the long destination path. The rehearsal helper now reads the running database’s port and socket directory from its PID file. The regression failed with the previous helper and passed with the fix. All eleven rehearsal host tests and three scratch driver checks passed.
+| Check             | Observation                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Wrong address     | **Another computer** displayed “Moss isn't answering at this address.”                                                                                                                                                                                             |
+| Correct address   | The app displayed the full certificate code retrieved from the moved server’s Sharing screen. The driver compared it before selecting **It matches**.                                                                                                              |
+| Sign-in and Today | The generated owner signed in and opened Today. The app exposed the “Your day & preparation” link.                                                                                                                                                                 |
+| Chat with a tool  | A turn sent through the desktop app reached the local model with the saved model and task tool. The receipt recorded the tool call, the tasks endpoint returned the created task, and the thread contained the assistant reply.                                    |
+| Notes             | A nonempty Notes search sent through the app’s chat returned a tool error before the embedding endpoint was configured. The same search succeeded after pointing embeddings at the local fixture. The stand-in agent reported the gateway result back to the chat. |
+| Outbound seal     | Three external TCP checks and one DNS lookup succeeded on each guest during provisioning. All eight failed after sealing, after sign-in, and again after Notes and chat.                                                                                           |
 
-Herdr proof artifact `rust-phase-8-follow-up-f-b545` contains the guest screenshots, probes and host results. The session driver and saved synthetic guests are in task scratch.
+## Separate finding — Notes settings opens Connectors
+
+From **Modules → Notes → Notes settings**, the desktop app showed **Connectors settings**, with mail and calendar connections. The Notes folder picker was absent. Both modules declare the same settings path, and the shell selects the first module matching that path. The Notes search observation above exercises the Notes module independently of this navigation issue.
+
+## Host checks
+
+The guest chat fixture originally assumed a fixed PostgreSQL socket directory. A long destination path made the database select a shorter socket. Its rehearsal helper now reads the running database’s port and socket directory from its PID file. The regression failed against the previous helper and passed with the fix.
+
+Eleven repository rehearsal tests, three scratch guest-driver tests and four scratch copy and desktop-driver tests passed. The recipe in Herdr artifact `rust-phase-8-follow-up-f-b545` includes the synthetic screenshots and check output.
+
+## Fresh copy
+
+The approved run used an independent copy of the hash-checked reference disk. The disposable source included a generated test owner and the private network origin before export. The import used the exported archive and reconciled it before activation. The second guest used a fresh desktop profile and signed in with the test owner.
+
+| Check                                                                      | Result                           |
+| -------------------------------------------------------------------------- | -------------------------------- |
+| Export fenced the old services, import reconciled and activation completed | Pass                             |
+| Both guests before connection                                              | 0 of 8 outbound probes succeeded |
+| Wrong address rejected, correct certificate matched                        | Pass                             |
+| Signed-in Today, Notes search through chat                                 | Pass                             |
+| Chat tool, created task and assistant reply                                | Pass                             |
+| Both guests after Notes and chat                                           | 0 of 8 outbound probes succeeded |
+| Guests running after shutdown                                              | 0                                |
+| Fresh server disk, client overlay and saved memory removed                 | Pass                             |
+| Reference SHA-256, size, inode and modification time unchanged             | Pass                             |
 
 ## Not proven
 
-- The driver looked for a Notes navigation link. Notes exposes its folder read under Settings → Connections. This run captured no Notes read.
-- The local model fixture started. The client did not complete a chat tool approval or produce a verified receipt.
-- Memory repeatedly dropped below the 12 GiB floor. Both guests were saved and stopped. Resume the synthetic check at Notes, then verify the chat receipt.
-- Part 8 calls for the second computer to reach the moved copy. Closing kill gate 3 requires repeating the completed synthetic procedure on a coordinator-approved fresh copy of real data. No real data was copied in this run.
+- The Notes folder picker through its settings button remains unverified because the button opened Connectors.
+- The rehearsal covered Today, Notes search and tool-backed chat. Other modules and other production cutover gates require their own evidence.
