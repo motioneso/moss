@@ -11,10 +11,16 @@ Queue parameters contain only the medication ID. The host supplies actor and ide
 ## Host checks from this work
 
 - Before implementation, five new reminder tests failed with `Export id missing`; the existing export case passed.
-- The restored native suite passed all 57 tests, including eight reminder cases. Four deliberate wrong-code controls each failed their assertion: export dispatch, early delivery, handled-slot suppression and generic notification text.
-- `scripts/run-gate.sh start --gate test:rust-wellness --no-sweep`, with isolated scratch targets and the required cargo/memory guard, finished with `FINAL rc=0`: 57 native, seven package and nine real installed tests. All five existing privacy controls failed with their protection removed, and restored assertions passed.
-- The installed reminder test proves future and foreign-owner fires do not post; a trigger fault after `notify.post` rolls back the notification and watermark; retry posts once; repeat preserves its read state; job parameters contain only the medication ID. The first run exposed a test-fixture role mistake; the corrected test selects the new table with Wellness's restricted runtime role, as the real host does.
+- The restored native suite passed all 58 tests, including nine reminder cases. Four deliberate wrong-code controls each failed their assertion: export dispatch, early delivery, handled-slot suppression and generic notification text.
+- `scripts/run-gate.sh start --gate test:rust-wellness --no-sweep`, with isolated scratch targets and the required cargo/memory guard, finished with `FINAL rc=0`: 58 native, seven package and nine real installed tests. All five existing privacy controls failed with their protection removed, and restored assertions passed.
+- The installed reminder test proves future and foreign-owner fires do not post; a trigger fault after `notify.post` rolls back the notification and watermark; retry posts once; repeat preserves its read state; job parameters contain only the medication ID; disabling reminders and deleting account data remove the actual schedule. The first run exposed a test-fixture role mistake; the corrected test selects the new table with Wellness's restricted runtime role, as the real host does.
 - All 23 app-map integrity tests passed. All 298 parity Python tests passed; the job-disposition checker and its controls passed. Changed JSON and the port note passed Prettier; `git diff --check` passed.
+
+## Review follow-up
+
+The first fresh Claude review found a major lifecycle bug: the host's schedule lookup returns no ID, so the initial cancellation did nothing. The corrected implementation saves the ID returned by schedule creation, removes it on disable/delete, and locks and rereads medications before reminder state. With the real host response shape, both schedule-cleanup and stale-row tests failed before the fix and passed after; the installed test checks the actual schedule table.
+
+Two advisory findings remain below the major threshold: the formatter repadded the runbook table without changing its other cells; listing medications surfaces a scheduling failure so unsuccessful reminder arming is visible and can be retried. Neither changes the approved notification content or access rules.
 
 ## Moved synthetic instance
 
@@ -32,7 +38,7 @@ PASS final moved-guest external TCP and DNS seal
 
 The control deletes the real saved notification after the worker completes, then runs the same result judge. It does not fake a successful worker or a response. The handler posts locally to Moss's notification feed; it does not send outward, so no peer receipt or push delivery is claimed. External TCP and DNS probes failed before and after the run.
 
-Built component SHA-256: `759e739e34db8967f229417ace688928448d7265a8f8d791671a0472001fb8eb`. Signed fixture package digest: `d31e2fc87afac8186068a1d52bbb5b7a0c47f01167decd102907d1a9b33a95cd`. Scripts, logs and recipe proof stay in task scratch and are excluded from commits.
+Built component SHA-256: `aa522fe6b91309f262c336395b4a8f4a494b049381198ac2c2054cf805d88350`. Signed fixture package digest: `1530c5c7e4bda0f52c02c4f2e758ab52b6174d642b69cf6ed5c99ed7279198df`. Scripts, logs and recipe proof stay in task scratch and are excluded from commits.
 
 ## Not proven
 
