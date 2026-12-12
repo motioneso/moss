@@ -32,6 +32,7 @@
     "test:rust-phase8-fixtures": "python3 -I rust-spike/cutover/fixtures/test_fixtures.py",
     "test:rust-phase8-rehearsal-copy-unit": "python3 -I rust-spike/cutover/rehearsal/test_inventory.py",
     "test:rust-phase8-rehearsal-unit": "python3 -m unittest discover -s rust-spike/cutover/rehearsal -p 'test_*.py'",
+    "test:rust-phase8-first-start-ui": "node --test rust-spike/cutover/rehearsal/first-start-ui.test.mjs",
     "test:rust-phase8-job-dispositions": "python3 -I rust-spike/cutover/parity/phase8_job_dispositions.py",
     "test:rust-phase8-job-schedules": "python3 -I rust-spike/cutover/parity/phase8_job_schedules.py",
     "test:rust-phase7-backup": "python3 rust-spike/backup/tools/phase7_backup_engine.py",
