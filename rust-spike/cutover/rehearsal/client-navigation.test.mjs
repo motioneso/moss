@@ -85,6 +85,9 @@ test("an old shell drawer replaced during startup is reopened and saved", async 
     }
   };
   const page = {
+    async evaluate() {
+      return { available: true };
+    },
     locator() {
       return box;
     },
@@ -121,6 +124,9 @@ test("a composer that never saves fails instead of declaring a draft", async () 
     }
   };
   const page = {
+    async evaluate() {
+      return { available: true };
+    },
     locator() {
       return box;
     },
@@ -131,4 +137,40 @@ test("a composer that never saves fails instead of declaring a draft", async () 
   };
   await assert.rejects(fillSavedDraft(page, "https://fixture.invalid", "draft"), /draft not saved/);
   assert.equal(fills, 2);
+});
+
+// The installed old app can briefly expose an editable box before its no-model answer.
+test("a fast fill cannot hide a missing chat-model fixture", async () => {
+  let opened = false;
+  const box = {
+    first() {
+      return this;
+    },
+    async isVisible() {
+      return true;
+    },
+    async fill() {}
+  };
+  const page = {
+    async evaluate() {
+      return { available: false, reason: "needs-config" };
+    },
+    locator() {
+      return box;
+    },
+    getByRole() {
+      return {
+        async click() {
+          opened = true;
+        }
+      };
+    },
+    async waitForFunction() {},
+    async waitForURL() {}
+  };
+  await assert.rejects(
+    fillSavedDraft(page, "https://fixture.invalid", "draft"),
+    /Chat fixture has no available model.*needs-config/
+  );
+  assert.equal(opened, false);
 });

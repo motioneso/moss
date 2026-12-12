@@ -49,6 +49,39 @@ import { settleAppPage } from "./client-navigation.mjs";
       JSON.stringify({ errors: manifest.errors, manifest: manifest.manifest })
     );
     await p.evaluate(() => globalThis.fetch("/api/onboarding/skip", { method: "POST" }));
+    // This generated account must have a real configured chat route. Otherwise the
+    // old shell intentionally swaps its empty textarea for provider setup. No turn
+    // is sent: the sealed fixture's provider has only a synthetic unused credential.
+    await p.evaluate(async () => {
+      const call = async (path, body) => {
+        const response = await globalThis.fetch(path, {
+          method: body ? "POST" : "GET",
+          headers: { "content-type": "application/json" },
+          ...(body ? { body: JSON.stringify(body) } : {})
+        });
+        if (!response.ok) throw Error(`Chat fixture setup returned HTTP ${response.status}`);
+        return response.json();
+      };
+      if ((await call("/api/ai/capability-route/chat")).route?.available === true) return;
+      const { provider } = await call("/api/ai/providers", {
+        providerKind: "openai-compatible",
+        displayName: "Synthetic draft provider",
+        authMethod: "api_key",
+        status: "active",
+        baseUrl: "http://fixture.invalid",
+        credentialPayload: { apiKey: "synthetic-unused" }
+      });
+      await call("/api/ai/models", {
+        providerConfigId: provider.id,
+        providerModelId: "synthetic-draft-only",
+        displayName: "Synthetic draft only",
+        capabilities: ["chat"],
+        status: "active"
+      });
+      if ((await call("/api/ai/capability-route/chat")).route?.available !== true) {
+        throw Error("Chat fixture setup did not make a model available");
+      }
+    });
     await p.goto(origin);
     await settleAppPage(p, origin);
     await p.waitForTimeout(8000);

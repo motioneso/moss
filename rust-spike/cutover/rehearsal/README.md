@@ -147,10 +147,16 @@ Judge the final observations with `python3 client_crossing.py --observations obs
 It exits 1 if any crossing or its live failing control is missing. Never use `client-finished`
 alone as a passing verdict: it means observations completed, including measured product gaps.
 
-F24's two clean attempts both stopped at the old composer before the move. The bounded
-reopen passes the host replacement fixture but did not fix the live old-app disappearance.
+F26 diagnosed F24's disappearing composer: the generated account had no configured chat
+model. The old shell replaces its empty textarea with provider setup after its route recheck.
+Installation now creates a synthetic provider/model through the real API when needed; no
+chat turn is sent to that provider. Draft entry requires an available real chat route before
+filling, so winning the no-model race cannot count as correct fixture preparation.
+
+Worker digests bypass the worker's fetch cache. Worker replacement also requires a changed
+activated version identifier from Chromium, so a new origin script alone cannot pass.
 These reusable drivers are partial rehearsal tooling; a passing host gate proves no client
-crossing. See the F24 report beside F22 for the exact remaining gap before another VM run.
+crossing. See the F26 report beside F24 for the live outcome and remaining gaps.
 
 ## Moved job result controls (F25 part 2)
 
