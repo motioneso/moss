@@ -139,7 +139,10 @@ pub async fn chat_threads() -> Result<Vec<ChatThreadSummary>, String> {
 }
 
 async fn post_thread(path: &str) -> Result<ChatThread, String> {
-    let response = Request::post(path).send().await.map_err(|e| e.to_string())?;
+    let response = Request::post(path)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     if response.status() == 409 {
         return Err("busy".into());
     }
@@ -160,10 +163,11 @@ pub async fn select_thread(id: &str) -> Result<ChatThread, String> {
 }
 
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
-pub async fn send_message(text: String) -> Result<ChatThread, String> {
+pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<ChatThread, String> {
     let response = Request::post("/api/chat/messages")
         .json(&SendMessage {
             text,
+            attachment_ids,
             ..Default::default()
         })
         .map_err(|e| e.to_string())?
@@ -410,4 +414,42 @@ pub async fn delete_mute(id: &str) -> Result<(), String> {
     } else {
         Err(format!("unmute answered {}", response.status()))
     }
+}
+
+/// Same single-blob protocol as the old web app. No file bytes in the JSON turn request.
+pub async fn upload_attachment(
+    file: web_sys::File,
+    name: &str,
+) -> Result<moss_shell_contract::ChatAttachment, String> {
+    let response = Request::post("/api/chat/attachments")
+        .header("Content-Type", "application/octet-stream")
+        .header("x-jarvis-mime-type", &file.type_())
+        .header(
+            "x-jarvis-file-name",
+            &String::from(js_sys::encode_uri_component(name)),
+        )
+        .body(file)
+        .map_err(|_| "Upload failed. Please try again.")?
+        .send()
+        .await
+        .map_err(|_| "Upload failed. Please try again.")?;
+    if !response.ok() {
+        let body = response
+            .json::<serde_json::Value>()
+            .await
+            .unwrap_or_default();
+        return Err(body["error"]
+            .as_str()
+            .unwrap_or("Upload failed. Please try again.")
+            .to_owned());
+    }
+    #[derive(serde::Deserialize)]
+    struct Upload {
+        attachment: moss_shell_contract::ChatAttachment,
+    }
+    response
+        .json::<Upload>()
+        .await
+        .map(|r| r.attachment)
+        .map_err(|_| "Upload failed. Please try again.".into())
 }

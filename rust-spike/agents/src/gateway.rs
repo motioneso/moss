@@ -72,7 +72,11 @@ pub struct GatewayHost {
 impl Drop for GatewayHost {
     fn drop(&mut self) {
         self.task.abort();
-        if !self.socket.to_string_lossy().starts_with(crate::ipc::TCP_PREFIX) {
+        if !self
+            .socket
+            .to_string_lossy()
+            .starts_with(crate::ipc::TCP_PREFIX)
+        {
             let _ = std::fs::remove_file(&self.socket);
         }
         let _ = std::fs::remove_file(&self.lease_file);
@@ -280,3 +284,7 @@ pub fn model_text(reply: &Value) -> String {
 #[cfg(all(test, unix))]
 #[path = "gateway_tests.rs"]
 mod tests;
+
+#[path = "gateway_content.rs"]
+mod content;
+pub use content::model_content;

@@ -1,0 +1,196 @@
+//! Start a drawer or queued voice turn, including owner-scoped attachment resolution.
+use super::*;
+impl RunnerShellData {
+    fn resolve_attachments(
+        &self,
+        ids: &[String],
+    ) -> Result<Vec<moss_chat_attachments::Meta>, ChatError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some((store, access)) = &self.inner.attachments else {
+            return Err(ChatError::Refused("Attachments are unavailable.".into()));
+        };
+        store.resolve(access, ids).map_err(|_| {
+            ChatError::Refused("Attachment not found. Please re-attach the file.".into())
+        })
+    }
+    pub(super) fn start_turn(
+        &self,
+        message: &SendMessage,
+        turn_id: String,
+        begin: Begin<'_>,
+    ) -> Result<Start, ChatError> {
+        let mut message = message.clone();
+        {
+            let mut st = self.inner.state.lock().expect("chat lock");
+            if st.turn.is_some() {
+                return match begin {
+                    Begin::Drawer => Err(ChatError::Busy),
+                    Begin::Voice(request, _) => {
+                        st.waiting.insert(request.id);
+                        Ok(Start::Deferred)
+                    }
+                };
+            }
+            if message.fresh_conversation {
+                st.book.clear();
+                st.completed.clear();
+            }
+            // The turn is claimed before saving, so two sends cannot both start. Saving takes
+            // a database round trip, so it runs with the claim held but not the lock's contents.
+            st.turn = Some(OpenTurn {
+                thread: uuid::Uuid::nil(),
+                writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
+            });
+        }
+        let release = |agent_unsure: bool| {
+            let mut st = self.inner.state.lock().expect("chat lock");
+            st.turn = None;
+            if agent_unsure {
+                st.agent_thread = None;
+            }
+        };
+        let attachments = match self.resolve_attachments(&message.attachment_ids) {
+            Ok(metas) => metas,
+            Err(error) => {
+                release(false);
+                return Err(error);
+            }
+        };
+        if message.text.trim().is_empty() && attachments.is_empty() {
+            release(false);
+            return Err(ChatError::Refused(
+                "Write a message or attach a file.".into(),
+            ));
+        }
+        let thread = match self.inner.store.current() {
+            Ok(thread) => thread,
+            Err(e) => {
+                eprintln!("moss-server: could not open the conversation: {e}");
+                release(false);
+                return Err(ChatError::Unavailable);
+            }
+        };
+        // The agent has not seen this conversation (first turn since a restart, or after a
+        // switch), so it gets the saved summary and turns first, as the old app replays them.
+        // This runs before the question is saved, so the question is never part of the replay.
+        // The unsaved store has one conversation (nil id) and never resets.
+        let question = message.text.clone();
+        let (unseen, session_due) = {
+            let st = self.inner.state.lock().expect("chat lock");
+            let unseen = !thread.is_nil() && st.agent_thread != Some(thread);
+            let due = !unseen
+                && !thread.is_nil()
+                && st.agent_turns >= 1
+                && st.agent_tokens + crate::chat_replay::estimate_tokens(&question)
+                    > SESSION_BUDGET_TOKENS;
+            (unseen, due)
+        };
+        let mut relaunched = unseen;
+        if session_due {
+            // A long session hands off to a fresh one once a summary makes that fit. Until then
+            // the healthy session keeps serving and a summary is requested.
+            match self.inner.store.rollover(thread) {
+                Ok(Some(block)) => {
+                    message.fresh_conversation = true;
+                    message.text = format!("{block}\n\n{}", message.text);
+                    relaunched = true;
+                    let mut st = self.inner.state.lock().expect("chat lock");
+                    st.book.clear();
+                    st.completed.clear();
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("moss-server: could not check the agent session size: {e}"),
+            }
+        }
+        if unseen {
+            message.fresh_conversation = true;
+            match self.inner.store.replay(thread) {
+                Ok(Replay::Block(block)) => message.text = format!("{block}\n\n{}", message.text),
+                Ok(Replay::Nothing) => {}
+                Ok(Replay::Refused(why)) => {
+                    // Nothing was saved or sent, so the person can ask again once it is condensed.
+                    release(true);
+                    return Err(ChatError::Refused(why));
+                }
+                Err(e) => {
+                    eprintln!("moss-server: could not replay saved chat: {e}");
+                    release(true);
+                    return Err(ChatError::Unavailable);
+                }
+            }
+        }
+        if let Begin::Voice(request, _) = begin {
+            // Main must be what the drawer shows. Anything else leaves the request waiting.
+            if thread != request.thread {
+                release(false);
+                return Ok(Start::Deferred);
+            }
+        }
+        if matches!(begin, Begin::Voice(..)) && !self.inner.runner_ready() {
+            // A runner that is down leaves the request queued, so the job offers it again.
+            release(false);
+            return Err(ChatError::Unavailable);
+        }
+        if let Some((store, access)) = &self.inner.attachments {
+            if !attachments.is_empty() && store.mark_sent(access, &attachments).is_err() {
+                release(false);
+                return Err(ChatError::Unavailable);
+            }
+        }
+        let begun = match begin {
+            Begin::Drawer => self.inner.store.begin_attached(
+                &question,
+                &turn_id,
+                &attachments.iter().map(|m| m.display()).collect::<Vec<_>>(),
+            ),
+            Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
+                Ok(VoiceBegin::Started(thread)) => Ok(thread),
+                Ok(VoiceBegin::Unclaimed) => {
+                    release(false);
+                    return Ok(Start::Unclaimed);
+                }
+                Ok(VoiceBegin::Deferred) => {
+                    release(false);
+                    return Ok(Start::Deferred);
+                }
+                Err(e) => Err(e),
+            },
+        };
+        let thread = match begun {
+            Ok(thread) => thread,
+            Err(e) => {
+                eprintln!("moss-server: could not save the message: {e}");
+                release(false);
+                return Err(ChatError::Unavailable);
+            }
+        };
+        {
+            let mut st = self.inner.state.lock().expect("chat lock");
+            if let Some(open) = st.turn.as_mut() {
+                open.thread = thread;
+            }
+            st.agent_thread = Some(thread);
+            if relaunched {
+                st.agent_tokens = crate::chat_replay::estimate_tokens(&message.text);
+                st.agent_turns = 1;
+            } else {
+                st.agent_tokens += crate::chat_replay::estimate_tokens(&question);
+                st.agent_turns += 1;
+            }
+        }
+        message.text = moss_chat_attachments::append_manifest(&message.text, &attachments);
+        let inner = self.inner.clone();
+        let quote = question.clone();
+        std::thread::spawn(move || {
+            let mut report = TurnReport {
+                started: Some(Instant::now()),
+                ..Default::default()
+            };
+            let result = inner.run_turn(&message, &turn_id, &mut report);
+            inner.finish_turn(&turn_id, result, &quote, report);
+        });
+        Ok(Start::Started)
+    }
+}

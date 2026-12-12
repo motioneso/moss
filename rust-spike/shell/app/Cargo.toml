@@ -11,6 +11,7 @@ live-proof = ["moss-agents/live-proof"]
 fixture-web = ["moss-module-host/fixture-web"]
 
 [dependencies]
+moss-chat-attachments = { path = "../attachments" }
 moss-backup = { path = "../../backup" }
 bundled-db = { path = "../../bundled-db" }
 moss-launcher = { path = "../launcher" }

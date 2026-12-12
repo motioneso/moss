@@ -128,12 +128,27 @@ pub async fn insert_message(db: &Client, message: &NewMessage<'_>) -> Result<Uui
 /// choices survive a reload. `result` must already be validated; `body` is the plain-text
 /// version the agent also sees in the history. It carries no turn id, because a turn id would
 /// make the interrupted-turn repair think the turn's real reply was saved.
-pub async fn insert_mute_result(db: &Client, thread: Uuid, body: &str, result: &Value) -> Result<Uuid, Error> {
+pub async fn insert_mute_result(
+    db: &Client,
+    thread: Uuid,
+    body: &str,
+    result: &Value,
+) -> Result<Uuid, Error> {
     let tools = serde_json::json!({"selectedTools": [], "heartbeatMuteV1": result});
-    insert_message(db, &NewMessage {
-        id: Uuid::new_v4(), thread, role: Role::Assistant, status: Status::Stored,
-        body, origin: None, tool_metadata: Some(&tools), created_at: None,
-    }).await
+    insert_message(
+        db,
+        &NewMessage {
+            id: Uuid::new_v4(),
+            thread,
+            role: Role::Assistant,
+            status: Status::Stored,
+            body,
+            origin: None,
+            tool_metadata: Some(&tools),
+            created_at: None,
+        },
+    )
+    .await
 }
 
 /// Stores an assistant message. Shorthand for `insert_message` with `Role::Assistant`.
@@ -145,7 +160,20 @@ pub async fn insert_assistant_message(
     origin: Option<&Value>,
     created_at: Option<DateTime<Utc>>,
 ) -> Result<Uuid, Error> {
-    insert_message(db, &NewMessage { id, thread, role: Role::Assistant, status: Status::Stored, body, origin, tool_metadata: None, created_at }).await
+    insert_message(
+        db,
+        &NewMessage {
+            id,
+            thread,
+            role: Role::Assistant,
+            status: Status::Stored,
+            body,
+            origin,
+            tool_metadata: None,
+            created_at,
+        },
+    )
+    .await
 }
 
 /// One module notice, identified by its module, source and version.
@@ -171,7 +199,12 @@ pub async fn notice_exists(db: &Client, notice: &Notice<'_>) -> Result<bool, Err
 /// Records a notice receipt that points at a thread and the message about to be stored. Insert
 /// the receipt before the message; the message follows in the same transaction. Returns the
 /// receipt id.
-pub async fn insert_notice_receipt(db: &Client, notice: &Notice<'_>, thread: Uuid, message: Uuid) -> Result<Uuid, Error> {
+pub async fn insert_notice_receipt(
+    db: &Client,
+    notice: &Notice<'_>,
+    thread: Uuid,
+    message: Uuid,
+) -> Result<Uuid, Error> {
     let id = Uuid::new_v4();
     db.execute(
         "INSERT INTO app.chat_module_notices (id, owner_user_id, module_id, source_id, source_version, notice_kind, thread_id, message_id, actions)
@@ -190,9 +223,16 @@ pub fn notice_origin(receipt: Uuid, notice: &Notice<'_>) -> Value {
 
 /// Tells live screens a message arrived. The payload carries ids only. Delivered when the
 /// caller's transaction commits.
-pub async fn notify_arrival(db: &Client, channel: &str, owner: Uuid, thread: Uuid, message: Uuid) -> Result<(), Error> {
+pub async fn notify_arrival(
+    db: &Client,
+    channel: &str,
+    owner: Uuid,
+    thread: Uuid,
+    message: Uuid,
+) -> Result<(), Error> {
     let payload = serde_json::json!({"actorUserId": owner.to_string(), "threadId": thread.to_string(), "messageId": message.to_string()}).to_string();
-    db.execute("SELECT pg_notify($1, $2)", &[&channel, &payload]).await?;
+    db.execute("SELECT pg_notify($1, $2)", &[&channel, &payload])
+        .await?;
     Ok(())
 }
 
@@ -219,6 +259,7 @@ pub struct StoredMessage {
     pub role: Role,
     pub body: String,
     pub failed: bool,
+    pub attachments: Option<Value>,
     /// The saved result of a "stop telling me about X" request, when this message carries one.
     pub mute: Option<Value>,
 }
@@ -307,7 +348,14 @@ pub async fn list_threads(db: &Client, limit: i64) -> Result<Vec<ThreadRow>, Err
             &[&limit],
         )
         .await?;
-    Ok(rows.iter().map(|r| ThreadRow { id: r.get(0), title: r.get(1), is_main: r.get(2) }).collect())
+    Ok(rows
+        .iter()
+        .map(|r| ThreadRow {
+            id: r.get(0),
+            title: r.get(1),
+            is_main: r.get(2),
+        })
+        .collect())
 }
 
 /// The messages the drawer shows for one of the owner's threads, oldest first. Like the old
@@ -318,7 +366,7 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .query(
             "SELECT id, role::text, body, status <> 'stored', COALESCE(tool_metadata->'heartbeatMuteV1',
                      (SELECT e->'result' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(tool_metadata->'activity') = 'array' THEN tool_metadata->'activity' ELSE '[]'::jsonb END) e
-                       WHERE e->>'kind' = 'action_result' AND e->>'toolName' = 'chat.heartbeatMute' AND e->'result'->>'status' IN ('muted', 'choose') LIMIT 1))
+                       WHERE e->>'kind' = 'action_result' AND e->>'toolName' = 'chat.heartbeatMute' AND e->'result'->>'status' IN ('muted', 'choose') LIMIT 1)), tool_metadata->'attachments'
                 FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
                 AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
@@ -330,7 +378,18 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .iter()
         .map(|r| {
             let role: String = r.get(1);
-            StoredMessage { id: r.get(0), role: if role == "user" { Role::User } else { Role::Assistant }, body: r.get(2), failed: r.get(3), mute: r.get(4) }
+            StoredMessage {
+                id: r.get(0),
+                role: if role == "user" {
+                    Role::User
+                } else {
+                    Role::Assistant
+                },
+                body: r.get(2),
+                failed: r.get(3),
+                mute: r.get(4),
+                attachments: r.get(5),
+            }
         })
         .collect())
 }
@@ -350,7 +409,11 @@ impl CoverageTurn {
     /// A turn as read from storage. A meeting-chat turn keeps its place in the order and its
     /// token cost but its text never leaves the store.
     pub fn stored(id: Uuid, user: bool, body: String, meeting: bool) -> Self {
-        Self { id, user, body: if meeting { WITHHELD.to_owned() } else { body } }
+        Self {
+            id,
+            user,
+            body: if meeting { WITHHELD.to_owned() } else { body },
+        }
     }
 
     /// Rough size the old app uses: one token per four characters of `role: body`.
@@ -374,8 +437,14 @@ impl SummaryState {
     /// revision, a non-blank text and a frontier turn that is still present. Otherwise there is
     /// no summary and every turn is uncovered, so a stale summary can never hide a turn.
     pub fn split(&self) -> (Option<&str>, &[CoverageTurn]) {
-        let summary = self.summary.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let at = self.frontier.and_then(|f| self.turns.iter().position(|t| t.id == f));
+        let summary = self
+            .summary
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let at = self
+            .frontier
+            .and_then(|f| self.turns.iter().position(|t| t.id == f));
         match (summary, at) {
             (Some(s), Some(i)) if self.revision >= 1 => (Some(s), &self.turns[i + 1..]),
             _ => (None, &self.turns[..]),
@@ -407,12 +476,22 @@ pub async fn repair_interrupted(db: &Client, thread: Uuid) -> Result<usize, Erro
         let turn: String = r.get(0);
         let covered: bool = r.get(2);
         let at: DateTime<Utc> = r.get(1);
-        let tools = serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true});
-        insert_message(db, &NewMessage {
-            id: Uuid::new_v4(), thread, role: Role::Assistant, status: Status::Error,
-            body: INTERRUPTED_REPLY_TEXT, origin: None, tool_metadata: Some(&tools),
-            created_at: if covered { None } else { Some(at) },
-        }).await?;
+        let tools =
+            serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true});
+        insert_message(
+            db,
+            &NewMessage {
+                id: Uuid::new_v4(),
+                thread,
+                role: Role::Assistant,
+                status: Status::Error,
+                body: INTERRUPTED_REPLY_TEXT,
+                origin: None,
+                tool_metadata: Some(&tools),
+                created_at: if covered { None } else { Some(at) },
+            },
+        )
+        .await?;
     }
     Ok(rows.len())
 }
@@ -448,7 +527,17 @@ pub async fn summary_state(db: &Client, thread: Uuid) -> Result<Option<SummarySt
         summary: head.get(0),
         frontier: head.get(1),
         revision: head.get(2),
-        turns: rows.iter().map(|r| CoverageTurn::stored(r.get(0), r.get::<_, String>(1) == "user", r.get(2), r.get(3))).collect(),
+        turns: rows
+            .iter()
+            .map(|r| {
+                CoverageTurn::stored(
+                    r.get(0),
+                    r.get::<_, String>(1) == "user",
+                    r.get(2),
+                    r.get(3),
+                )
+            })
+            .collect(),
     }))
 }
 
@@ -493,7 +582,9 @@ pub async fn recall_candidates(db: &Client, vector: &str) -> Result<Vec<Candidat
         .map(|r| Candidate {
             text: r.get(0),
             similarity: r.get(1),
-            date: r.get::<_, Option<String>>(2).unwrap_or_else(|| "unknown".to_owned()),
+            date: r
+                .get::<_, Option<String>>(2)
+                .unwrap_or_else(|| "unknown".to_owned()),
             days_ago: r.get::<_, Option<f64>>(3).unwrap_or(365.0),
         })
         .collect())
@@ -530,11 +621,21 @@ pub async fn active_facts(db: &Client) -> Result<Vec<String>, Error> {
 
 /// Names a conversation after its first question, as the old app does: the first sentence,
 /// capped at 60 characters. A title that looks like a credential is not used.
-pub async fn name_from_first_question(db: &Client, thread: Uuid, question: &str) -> Result<(), Error> {
-    let first = question.split(['.', '!', '?', '\n']).next().unwrap_or(question);
+pub async fn name_from_first_question(
+    db: &Client,
+    thread: Uuid,
+    question: &str,
+) -> Result<(), Error> {
+    let first = question
+        .split(['.', '!', '?', '\n'])
+        .next()
+        .unwrap_or(question);
     let cleaned = first.split_whitespace().collect::<Vec<_>>().join(" ");
     let capped: String = if cleaned.chars().count() > 60 {
-        format!("{}…", cleaned.chars().take(57).collect::<String>().trim_end())
+        format!(
+            "{}…",
+            cleaned.chars().take(57).collect::<String>().trim_end()
+        )
     } else {
         cleaned
     };
@@ -555,9 +656,19 @@ pub async fn name_from_first_question(db: &Client, thread: Uuid, question: &str)
 mod summary_tests {
     use super::*;
 
-    fn state(summary: Option<&str>, frontier_at: Option<usize>, revision: i32, n: usize) -> SummaryState {
-        let turns: Vec<CoverageTurn> =
-            (0..n).map(|i| CoverageTurn { id: Uuid::from_u128(i as u128 + 1), user: i % 2 == 0, body: format!("t{i}") }).collect();
+    fn state(
+        summary: Option<&str>,
+        frontier_at: Option<usize>,
+        revision: i32,
+        n: usize,
+    ) -> SummaryState {
+        let turns: Vec<CoverageTurn> = (0..n)
+            .map(|i| CoverageTurn {
+                id: Uuid::from_u128(i as u128 + 1),
+                user: i % 2 == 0,
+                body: format!("t{i}"),
+            })
+            .collect();
         SummaryState {
             summary: summary.map(str::to_owned),
             frontier: frontier_at.map(|i| turns[i].id),
@@ -571,7 +682,10 @@ mod summary_tests {
         let s = state(Some("early"), Some(2), 1, 6);
         let (sum, rest) = s.split();
         assert_eq!(sum, Some("early"));
-        assert_eq!(rest.iter().map(|t| t.body.as_str()).collect::<Vec<_>>(), ["t3", "t4", "t5"]);
+        assert_eq!(
+            rest.iter().map(|t| t.body.as_str()).collect::<Vec<_>>(),
+            ["t3", "t4", "t5"]
+        );
     }
 
     #[test]
@@ -593,7 +707,12 @@ mod summary_tests {
 
     #[test]
     fn a_meeting_chat_turn_never_hands_over_its_text() {
-        let t = CoverageTurn::stored(Uuid::nil(), true, "what Dana said in the board meeting".into(), true);
+        let t = CoverageTurn::stored(
+            Uuid::nil(),
+            true,
+            "what Dana said in the board meeting".into(),
+            true,
+        );
         assert_eq!(t.body, WITHHELD);
         let plain = CoverageTurn::stored(Uuid::nil(), true, "hello".into(), false);
         assert_eq!(plain.body, "hello");
@@ -601,18 +720,40 @@ mod summary_tests {
 
     #[test]
     fn recalled_passages_rank_by_similarity_and_recency_within_the_old_limits() {
-        let c = |t: &str, sim: f64, days: f64| Candidate { text: t.into(), date: "d".into(), similarity: sim, days_ago: days };
-        let ranked = rank_candidates(vec![c("old close", 0.9, 400.0), c("new close", 0.9, 0.0), c("new far", 0.2, 0.0)]);
-        assert_eq!(ranked.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["new close", "old close", "new far"]);
-        let many: Vec<Candidate> = (0..12).map(|i| c(&format!("p{i}"), 0.5, i as f64)).collect();
+        let c = |t: &str, sim: f64, days: f64| Candidate {
+            text: t.into(),
+            date: "d".into(),
+            similarity: sim,
+            days_ago: days,
+        };
+        let ranked = rank_candidates(vec![
+            c("old close", 0.9, 400.0),
+            c("new close", 0.9, 0.0),
+            c("new far", 0.2, 0.0),
+        ]);
+        assert_eq!(
+            ranked.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(),
+            ["new close", "old close", "new far"]
+        );
+        let many: Vec<Candidate> = (0..12)
+            .map(|i| c(&format!("p{i}"), 0.5, i as f64))
+            .collect();
         assert_eq!(rank_candidates(many).len(), 7);
-        let big = vec![c(&"a".repeat(3000), 0.9, 0.0), c(&"b".repeat(1500), 0.8, 0.0), c("c", 0.7, 0.0)];
+        let big = vec![
+            c(&"a".repeat(3000), 0.9, 0.0),
+            c(&"b".repeat(1500), 0.8, 0.0),
+            c("c", 0.7, 0.0),
+        ];
         assert_eq!(rank_candidates(big).len(), 1);
     }
 
     #[test]
     fn a_turn_costs_its_role_label_and_text() {
-        let t = CoverageTurn { id: Uuid::nil(), user: true, body: "abcdefgh".into() };
+        let t = CoverageTurn {
+            id: Uuid::nil(),
+            user: true,
+            body: "abcdefgh".into(),
+        };
         assert_eq!(t.tokens(), ("user: ".len() + 8).div_ceil(4));
     }
 }
