@@ -9,7 +9,7 @@ use leptos::task::spawn_local;
 use moss_shell_contract::{ApprovalState, ChatMessage, ChatRole, ChatThread};
 
 use crate::frame::{BrandMark, Icon};
-use crate::{api, icons};
+use crate::{api, chat_attachments as files, icons};
 
 #[component]
 pub fn ChatDrawer(
@@ -30,6 +30,9 @@ pub fn ChatDrawer(
     let connected = RwSignal::new(true);
     let draft = RwSignal::new(drafts::load(&owner_id));
     let owner = StoredValue::new(owner_id);
+    let pending = RwSignal::new(Vec::<files::Pending>::new());
+    let attach_error = RwSignal::new(None::<String>);
+    let file_input = NodeRef::<html::Input>::new();
     let input_ref = NodeRef::<html::Textarea>::new();
     let body_ref = NodeRef::<html::Div>::new();
     let last_pending_approval = StoredValue::new(None::<String>);
@@ -40,7 +43,7 @@ pub fn ChatDrawer(
             return;
         }
         spawn_local(async move {
-            if let Ok(value)=api::get_json::<serde_json::Value>("/api/ai/providers").await {
+            if let Ok(value) = api::get_json::<serde_json::Value>("/api/ai/providers").await {
                 connected.set(value["chatReady"].as_bool().unwrap_or(false));
             }
         });
@@ -165,9 +168,11 @@ pub fn ChatDrawer(
 
     let send = move || {
         let text = draft.get_untracked().trim().to_string();
-        if text.is_empty() || waiting.get_untracked() {
+        if !files::can_send(&text, waiting.get_untracked(), &pending.get_untracked()) {
             return;
         }
+        let attachments = files::ready(&pending.get_untracked());
+        let attachment_ids = attachments.iter().map(|a| a.id.clone()).collect();
         draft.set(String::new());
         drafts::save(&owner.get_value(), "");
         send_error.set(None);
@@ -177,14 +182,22 @@ pub fn ChatDrawer(
             m.push(ChatMessage {
                 id: local_id.clone(),
                 role: ChatRole::User,
+                attachments: attachments.clone(),
                 text: text.clone(),
                 failed: false,
                 mute: None,
             })
         });
         spawn_local(async move {
-            match api::send_message(text.clone()).await {
+            match api::send_message(text.clone(), attachment_ids).await {
                 Ok(t) => {
+                    pending.update(|list| {
+                        list.retain(|p| {
+                            !attachments
+                                .iter()
+                                .any(|a| p.attachment.as_ref().is_some_and(|v| v.id == a.id))
+                        })
+                    });
                     messages.set(t.messages.clone());
                     waiting.set(t.running);
                     let running = t.running;
@@ -194,13 +207,11 @@ pub fn ChatDrawer(
                     }
                 }
                 Err(e) => {
-                    // A refused or busy question was never saved, so its bubble goes away and
-                    // the text returns to the box.
-                    if e == "busy" || e.starts_with("refused:") {
-                        messages.update(|m| m.retain(|x| x.id != local_id));
-                        if draft.get_untracked().is_empty() {
-                            draft.set(text);
-                        }
+                    // Keep the same files and restore the draft after a refused/failed send.
+                    messages.update(|m| m.retain(|x| x.id != local_id));
+                    if draft.get_untracked().is_empty() {
+                        drafts::save(&owner.get_value(), &text);
+                        draft.set(text);
                     }
                     send_error.set(Some(if e == "busy" {
                         "Moss is still working on your last message.".into()
@@ -403,6 +414,15 @@ pub fn ChatDrawer(
                         </div>
                     </div>
                     {move || send_error.get().map(|e| view! { <p class="form-error">{e}</p> })}
+                    {move || attach_error.get().map(|e| view! { <p class="form-error" role="alert">{e}</p> })}
+                    <files::PendingChips pending=pending />
+                    <input type="file" multiple accept=files::ACCEPT class="chatd-attach__input" aria-label="Choose attachment files" node_ref=file_input
+                        on:change=move |event| {
+                            let input = event_target::<web_sys::HtmlInputElement>(&event);
+                            let selected = input.files().map(|list| (0..list.length()).filter_map(|i| list.get(i)).collect()).unwrap_or_default();
+                            if !waiting.get_untracked() { files::attach(selected, pending, attach_error); }
+                            input.set_value("");
+                        } />
                     <div class="chatd-input">
                         <textarea
                             aria-label=format!("Message {}", assistant_name.get_value())
@@ -415,6 +435,14 @@ pub fn ChatDrawer(
                                 drafts::save(&owner.get_value(), &text);
                                 draft.set(text);
                             }
+                            on:paste=move |event: ev::ClipboardEvent| {
+                                if waiting.get_untracked() { return; }
+                                if let Some(data) = event.clipboard_data() {
+                                    let items = data.items();
+                                    let images: Vec<_> = (0..items.length()).filter_map(|i| items.get(i)).filter(|i| matches!(i.type_().as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif")).filter_map(|i| i.get_as_file().ok().flatten()).collect();
+                                    if !images.is_empty() { event.prevent_default(); files::attach(images, pending, attach_error); }
+                                }
+                            }
                             on:keydown=move |event: ev::KeyboardEvent| {
                                 if event.key() == "Enter" && !event.shift_key() && !event.is_composing() {
                                     event.prevent_default();
@@ -422,7 +450,7 @@ pub fn ChatDrawer(
                                 }
                             }
                         ></textarea>
-                        <button type="button" class="jds-iconbtn" aria-label="Attach files" title="Attachments arrive with the chat port" disabled>
+                        <button type="button" class="jds-iconbtn" aria-label="Attach files" title="Attach files" disabled=move || waiting.get() || pending.with(|p| p.len() >= 5) on:click=move |_| { if let Some(input) = file_input.get_untracked() { input.click(); } }>
                             <Icon svg=icons::PAPERCLIP name="paperclip" />
                         </button>
                         <button type="button" class="jds-iconbtn" aria-label="Record voice message" title="Voice arrives with the chat port" disabled>
@@ -432,7 +460,7 @@ pub fn ChatDrawer(
                             class="chatd-send"
                             aria-label="Send"
                             type="button"
-                            disabled=move || draft.get().trim().is_empty() || waiting.get()
+                            disabled=move || !files::can_send(&draft.get(), waiting.get(), &pending.get())
                             on:click=move |_| send()
                         >
                             <Icon svg=icons::ARROW_UP name="arrow-up" size=17 />
@@ -483,7 +511,10 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
     match message.role {
         ChatRole::User => view! {
             <div class="chatd-msg chatd-msg--me">
-                <div class="chatd-bubble">{message.text}</div>
+                <div>
+                    <files::SentChips attachments=message.attachments />
+                    {(!message.text.is_empty()).then(|| view! { <div class="chatd-bubble">{message.text}</div> })}
+                </div>
             </div>
         }
         .into_any(),
@@ -527,7 +558,8 @@ mod drafts {
 
     fn read(owner: &str) -> Map<String, Value> {
         let stored = storage().and_then(|s| s.get_item(KEY).ok().flatten());
-        let Some(Value::Object(mut record)) = stored.and_then(|t| serde_json::from_str(&t).ok()) else {
+        let Some(Value::Object(mut record)) = stored.and_then(|t| serde_json::from_str(&t).ok())
+        else {
             return Map::new();
         };
         if record.get("ownerId").and_then(Value::as_str) != Some(owner) {
@@ -555,7 +587,11 @@ mod drafts {
             return String::new();
         }
         let drafts = read(owner);
-        drafts.get(&slot(&drafts)).and_then(Value::as_str).unwrap_or_default().to_owned()
+        drafts
+            .get(&slot(&drafts))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
     }
 
     pub fn save(owner: &str, text: &str) {
@@ -574,7 +610,10 @@ mod drafts {
         if drafts.is_empty() {
             let _ = storage.remove_item(KEY);
         } else {
-            let _ = storage.set_item(KEY, &json!({ "ownerId": owner, "drafts": drafts }).to_string());
+            let _ = storage.set_item(
+                KEY,
+                &json!({ "ownerId": owner, "drafts": drafts }).to_string(),
+            );
         }
     }
 }

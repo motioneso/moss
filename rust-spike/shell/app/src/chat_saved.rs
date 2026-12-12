@@ -65,22 +65,45 @@ pub trait ChatStore: Send + Sync {
     fn current(&self) -> Result<Uuid, String>;
     /// Saves the person's message in the current conversation and returns that conversation.
     fn begin_turn(&self, text: &str, turn: &str) -> Result<Uuid, String>;
+    fn begin_attached(
+        &self,
+        text: &str,
+        turn: &str,
+        attachments: &[moss_shell_contract::ChatAttachment],
+    ) -> Result<Uuid, String> {
+        if !attachments.is_empty() {
+            return Err("Attachment persistence unavailable".into());
+        }
+        self.begin_turn(text, turn)
+    }
     /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
     /// the runner's own error text stays out of the database.
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
     /// Saves the result of a mute request in the turn's conversation, so the pill or the choices
     /// stay there after a reload.
-    fn record_mute(&self, thread: Uuid, result: &moss_shell_contract::MuteResult) -> Result<(), String>;
+    fn record_mute(
+        &self,
+        thread: Uuid,
+        result: &moss_shell_contract::MuteResult,
+    ) -> Result<(), String>;
     /// Claims a voice request and saves its transcript as the question, on the message ids the
     /// request reserved, in one step. Never leaves a claim without a saved question.
-    fn begin_voice_turn(&self, _: &moss_chat_store::voice::Request, _: Uuid) -> Result<VoiceBegin, String> {
+    fn begin_voice_turn(
+        &self,
+        _: &moss_chat_store::voice::Request,
+        _: Uuid,
+    ) -> Result<VoiceBegin, String> {
         Err("voice turns need the saved store".into())
     }
     /// The owner's voice request, for the job that offers it.
     fn voice_load(&self, _: Uuid) -> Result<Option<moss_chat_store::voice::Request>, String> {
         Err("voice requests need the saved store".into())
     }
-    fn voice_settle(&self, _: Uuid, _: moss_host_jobs::voice_request::Settle) -> Result<(), String> {
+    fn voice_settle(
+        &self,
+        _: Uuid,
+        _: moss_host_jobs::voice_request::Settle,
+    ) -> Result<(), String> {
         Err("voice requests need the saved store".into())
     }
     /// What to put ahead of the next message when the agent starts a conversation it has not
@@ -109,7 +132,20 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
     let messages = store::messages(db, thread)
         .await?
         .into_iter()
-        .map(|m| ChatMessage { id: m.id.to_string(), role: role(m.role), text: m.body, failed: m.failed, mute: m.mute.as_ref().and_then(moss_shell_contract::MuteResult::read) })
+        .map(|m| ChatMessage {
+            id: m.id.to_string(),
+            role: role(m.role),
+            text: m.body,
+            failed: m.failed,
+            attachments: m
+                .attachments
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default(),
+            mute: m
+                .mute
+                .as_ref()
+                .and_then(moss_shell_contract::MuteResult::read),
+        })
         .collect();
     Ok(View { messages })
 }
@@ -126,19 +162,33 @@ fn due_of(thread: Uuid, state: &store::SummaryState) -> Option<SummaryDue> {
     let (_, uncovered) = state.split();
     let sizes: Vec<(Uuid, usize)> = uncovered.iter().map(|t| (t.id, t.tokens())).collect();
     let through = model_jobs::due_through(&sizes)?;
-    Some(SummaryDue { thread, revision: state.revision, covered: state.frontier, through })
+    Some(SummaryDue {
+        thread,
+        revision: state.revision,
+        covered: state.frontier,
+        through,
+    })
 }
 
 /// The user message a reply answers: the nearest user message before it.
 fn user_before(messages: &[store::StoredMessage], reply: Uuid) -> Option<Uuid> {
     let at = messages.iter().position(|m| m.id == reply)?;
-    messages[..at].iter().rev().find(|m| matches!(m.role, store::Role::User)).map(|m| m.id)
+    messages[..at]
+        .iter()
+        .rev()
+        .find(|m| matches!(m.role, store::Role::User))
+        .map(|m| m.id)
 }
 
 impl Pg {
     /// Call from inside the server's runtime.
     pub fn new(platform: Arc<Platform>, access: AccessContext) -> Self {
-        Self { platform, access, runtime: tokio::runtime::Handle::current(), summaries: None }
+        Self {
+            platform,
+            access,
+            runtime: tokio::runtime::Handle::current(),
+            summaries: None,
+        }
     }
 
     /// Lets this store queue summary runs once the server's job queue and model exist.
@@ -158,8 +208,15 @@ impl Pg {
 
     /// Queues a summary run. Only ids and counters go into the job.
     fn queue_summary(&self, due: &SummaryDue) -> bool {
-        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else { return false };
-        self.block(model_jobs::enqueue_summary(queue, self.access.actor_user_id(), due)).is_ok()
+        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else {
+            return false;
+        };
+        self.block(model_jobs::enqueue_summary(
+            queue,
+            self.access.actor_user_id(),
+            due,
+        ))
+        .is_ok()
     }
 
     /// Queues the jobs that follow a saved reply, as the old app did right after the commit.
@@ -173,15 +230,29 @@ impl Pg {
     ///  3. `chat.summarize-conversation`, when the uncovered turns outgrew the replay.
     ///  4. `chat.archive-day`, only when the owner's archive setting is on. Payload: actor and
     ///     `localDate`, the owner's local day of the turn (days since 1970-01-01, because job parameters hold no text).
-    fn queue_follow_ups(&self, thread: Uuid, user: Option<Uuid>, reply: Uuid, due: Option<SummaryDue>) {
+    fn queue_follow_ups(
+        &self,
+        thread: Uuid,
+        user: Option<Uuid>,
+        reply: Uuid,
+        due: Option<SummaryDue>,
+    ) {
         let actor = self.access.actor_user_id();
         if let Some(queue) = self.summaries.and_then(|s| s.queue.get()) {
-            if self.block(model_jobs::enqueue_embed_turn(queue, actor, thread, reply)).is_err() {
+            if self
+                .block(model_jobs::enqueue_embed_turn(queue, actor, thread, reply))
+                .is_err()
+            {
                 eprintln!("moss-server: could not queue a chat embedding");
             }
         }
         if let (Some(queue), Some(user)) = (self.summaries.and_then(|s| s.queue.get()), user) {
-            if self.block(extract_facts::enqueue_extract_facts(queue, actor, thread, user, reply)).is_err() {
+            if self
+                .block(extract_facts::enqueue_extract_facts(
+                    queue, actor, thread, user, reply,
+                ))
+                .is_err()
+            {
                 eprintln!("moss-server: could not queue a fact extraction");
             }
         }
@@ -199,10 +270,16 @@ impl Pg {
 
     /// Queues the day's archive run when the owner's setting is on.
     fn queue_archive_day(&self, reply: Uuid) {
-        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else { return };
+        let Some(queue) = self.summaries.and_then(|s| s.queue.get()) else {
+            return;
+        };
         let actor = self.access.actor_user_id();
         let now = chrono::Utc::now();
-        let day = match self.run(move |db| Box::pin(moss_host_jobs::archive_job::local_day_if_enabled(db, actor, now))) {
+        let day = match self.run(move |db| {
+            Box::pin(moss_host_jobs::archive_job::local_day_if_enabled(
+                db, actor, now,
+            ))
+        }) {
             Ok(Some(day)) => day,
             Ok(None) => return,
             Err(_) => {
@@ -210,7 +287,12 @@ impl Pg {
                 return;
             }
         };
-        if self.block(moss_host_jobs::archive_job::enqueue_archive_day(queue, actor, &day, reply)).is_err() {
+        if self
+            .block(moss_host_jobs::archive_job::enqueue_archive_day(
+                queue, actor, &day, reply,
+            ))
+            .is_err()
+        {
             eprintln!("moss-server: could not queue the chat archive");
         }
     }
@@ -218,13 +300,23 @@ impl Pg {
     /// The text for a replay that cannot fit, after requesting the summary run that would let
     /// the next resume fit.
     fn refuse(&self, due: Option<SummaryDue>) -> &'static str {
-        let Some(due) = due else { return chat_replay::COULD_NOT_CONDENSE };
-        let Some(summaries) = self.summaries else { return chat_replay::COULD_NOT_CONDENSE };
-        let Some(model) = summaries.model.get() else { return chat_replay::NEEDS_SUMMARY_MODEL };
+        let Some(due) = due else {
+            return chat_replay::COULD_NOT_CONDENSE;
+        };
+        let Some(summaries) = self.summaries else {
+            return chat_replay::COULD_NOT_CONDENSE;
+        };
+        let Some(model) = summaries.model.get() else {
+            return chat_replay::NEEDS_SUMMARY_MODEL;
+        };
         if !self.block(model.can_summarize(self.access.actor_user_id())) {
             return chat_replay::NEEDS_SUMMARY_MODEL;
         }
-        if self.queue_summary(&due) { chat_replay::TOO_LONG_TO_RESUME } else { chat_replay::COULD_NOT_CONDENSE }
+        if self.queue_summary(&due) {
+            chat_replay::TOO_LONG_TO_RESUME
+        } else {
+            chat_replay::COULD_NOT_CONDENSE
+        }
     }
 
     /// The memory block a fresh agent session starts with: saved facts and passages recalled from
@@ -235,7 +327,11 @@ impl Pg {
         if !recall {
             return Ok(String::new());
         }
-        let facts = if facts_on { self.run(|db| Box::pin(store::active_facts(db)))? } else { Vec::new() };
+        let facts = if facts_on {
+            self.run(|db| Box::pin(store::active_facts(db)))?
+        } else {
+            Vec::new()
+        };
         let actor = self.access.actor_user_id();
         let vector = self
             .summaries
@@ -243,11 +339,22 @@ impl Pg {
             .map(|model| self.block(model.embed_query(actor, "past conversations")));
         let passages = match vector {
             Some(Ok(done)) => {
-                let literal = format!("[{}]", done.vector.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
-                match self.run(move |db| Box::pin(async move { store::recall_candidates(db, &literal).await })) {
+                let literal = format!(
+                    "[{}]",
+                    done.vector
+                        .iter()
+                        .map(|n| n.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+                match self.run(move |db| {
+                    Box::pin(async move { store::recall_candidates(db, &literal).await })
+                }) {
                     Ok(found) => store::rank_candidates(found),
                     Err(_) => {
-                        eprintln!("moss-server: could not search past conversations for the memory block");
+                        eprintln!(
+                            "moss-server: could not search past conversations for the memory block"
+                        );
                         Vec::new()
                     }
                 }
@@ -258,9 +365,18 @@ impl Pg {
     }
 
     /// Runs one short transaction. Safe from a plain thread and from a runtime worker.
-    fn run<T: Send>(&self, f: impl for<'a> FnOnce(&'a tokio_postgres::Client) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, tokio_postgres::Error>> + Send + 'a>> + Send) -> Result<T, String> {
+    fn run<T: Send>(
+        &self,
+        f: impl for<'a> FnOnce(
+                &'a tokio_postgres::Client,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<T, tokio_postgres::Error>> + Send + 'a>,
+            > + Send,
+    ) -> Result<T, String> {
         let work = async {
-            let cx = DataContext::open(&self.platform.app, &self.access).await.map_err(|e| format!("{e:?}"))?;
+            let cx = DataContext::open(&self.platform.app, &self.access)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
             let out = f(cx.db()).await.map_err(|e| e.to_string())?;
             cx.commit().await.map_err(|e| format!("{e:?}"))?;
             Ok::<T, String>(out)
@@ -271,10 +387,12 @@ impl Pg {
 
 impl ChatStore for Pg {
     fn view(&self) -> Result<View, String> {
-        self.run(|db| Box::pin(async move {
-            let thread = store::ensure_current(db).await?;
-            view_of(db, thread).await
-        }))
+        self.run(|db| {
+            Box::pin(async move {
+                let thread = store::ensure_current(db).await?;
+                view_of(db, thread).await
+            })
+        })
     }
 
     fn current(&self) -> Result<Uuid, String> {
@@ -282,10 +400,19 @@ impl ChatStore for Pg {
     }
 
     fn begin_turn(&self, text: &str, turn: &str) -> Result<Uuid, String> {
+        self.begin_attached(text, turn, &[])
+    }
+    fn begin_attached(
+        &self,
+        text: &str,
+        turn: &str,
+        attachments: &[moss_shell_contract::ChatAttachment],
+    ) -> Result<Uuid, String> {
+        let attachments = attachments.to_vec();
         let (text, turn) = (text.to_owned(), turn.to_owned());
         self.run(move |db| Box::pin(async move {
             let thread = store::ensure_current(db).await?;
-            let tools = serde_json::json!({"selectedTools": [], "turnId": turn});
+            let tools = serde_json::json!({"selectedTools": [], "turnId": turn, "attachments": attachments});
             store::insert_message(db, &store::NewMessage {
                 id: Uuid::new_v4(), thread, role: store::Role::User, status: store::Status::Stored,
                 body: &text, origin: None, tool_metadata: Some(&tools), created_at: None,
@@ -296,49 +423,86 @@ impl ChatStore for Pg {
     }
 
     fn voice_load(&self, id: Uuid) -> Result<Option<moss_chat_store::voice::Request>, String> {
-        self.run(move |db| Box::pin(async move { moss_chat_store::voice::get(db, id, false).await }))
+        self.run(move |db| {
+            Box::pin(async move { moss_chat_store::voice::get(db, id, false).await })
+        })
     }
 
-    fn voice_settle(&self, id: Uuid, how: moss_host_jobs::voice_request::Settle) -> Result<(), String> {
+    fn voice_settle(
+        &self,
+        id: Uuid,
+        how: moss_host_jobs::voice_request::Settle,
+    ) -> Result<(), String> {
         use moss_host_jobs::voice_request::Settle;
-        self.run(move |db| Box::pin(async move {
-            let now = chrono::Utc::now();
-            match how {
-                Settle::Interrupt => moss_chat_store::voice::interrupt(db, id, now).await,
-                Settle::Hold => moss_chat_store::voice::hold_for_confirmation(db, id, now).await,
-            }
-        }))
+        self.run(move |db| {
+            Box::pin(async move {
+                let now = chrono::Utc::now();
+                match how {
+                    Settle::Interrupt => moss_chat_store::voice::interrupt(db, id, now).await,
+                    Settle::Hold => {
+                        moss_chat_store::voice::hold_for_confirmation(db, id, now).await
+                    }
+                }
+            })
+        })
     }
 
-    fn begin_voice_turn(&self, request: &moss_chat_store::voice::Request, boot: Uuid) -> Result<VoiceBegin, String> {
+    fn begin_voice_turn(
+        &self,
+        request: &moss_chat_store::voice::Request,
+        boot: Uuid,
+    ) -> Result<VoiceBegin, String> {
         let (id, thread, turn) = (request.id, request.thread, request.turn_id);
-        self.run(move |db| Box::pin(async move {
-            store::lock_thread_selection(db).await?;
-            // Only Main as the drawer shows it takes a voice turn. Anything else waits, unchanged.
-            if store::find_current(db).await? != Some(thread) {
-                return Ok(VoiceBegin::Deferred);
-            }
-            let Some(claimed) = moss_chat_store::voice::claim(db, id, boot, chrono::Utc::now()).await? else {
-                return Ok(VoiceBegin::Unclaimed);
-            };
-            let tools = serde_json::json!({"selectedTools": [], "turnId": turn.to_string()});
-            store::insert_message(db, &store::NewMessage {
-                id: claimed.user_message, thread, role: store::Role::User, status: store::Status::Stored,
-                body: &claimed.transcript, origin: None, tool_metadata: Some(&tools), created_at: None,
-            }).await?;
-            Ok(VoiceBegin::Started(thread))
-        }))
+        self.run(move |db| {
+            Box::pin(async move {
+                store::lock_thread_selection(db).await?;
+                // Only Main as the drawer shows it takes a voice turn. Anything else waits, unchanged.
+                if store::find_current(db).await? != Some(thread) {
+                    return Ok(VoiceBegin::Deferred);
+                }
+                let Some(claimed) =
+                    moss_chat_store::voice::claim(db, id, boot, chrono::Utc::now()).await?
+                else {
+                    return Ok(VoiceBegin::Unclaimed);
+                };
+                let tools = serde_json::json!({"selectedTools": [], "turnId": turn.to_string()});
+                store::insert_message(
+                    db,
+                    &store::NewMessage {
+                        id: claimed.user_message,
+                        thread,
+                        role: store::Role::User,
+                        status: store::Status::Stored,
+                        body: &claimed.transcript,
+                        origin: None,
+                        tool_metadata: Some(&tools),
+                        created_at: None,
+                    },
+                )
+                .await?;
+                Ok(VoiceBegin::Started(thread))
+            })
+        })
     }
 
-    fn record_mute(&self, thread: Uuid, result: &moss_shell_contract::MuteResult) -> Result<(), String> {
-        let (body, value) = (result.text(), serde_json::to_value(result).map_err(|e| e.to_string())?);
-        self.run(move |db| Box::pin(async move {
-            if !store::owns_thread(db, thread).await? {
-                return Ok(());
-            }
-            store::insert_mute_result(db, thread, &body, &value).await?;
-            Ok(())
-        }))
+    fn record_mute(
+        &self,
+        thread: Uuid,
+        result: &moss_shell_contract::MuteResult,
+    ) -> Result<(), String> {
+        let (body, value) = (
+            result.text(),
+            serde_json::to_value(result).map_err(|e| e.to_string())?,
+        );
+        self.run(move |db| {
+            Box::pin(async move {
+                if !store::owns_thread(db, thread).await? {
+                    return Ok(());
+                }
+                store::insert_mute_result(db, thread, &body, &value).await?;
+                Ok(())
+            })
+        })
     }
 
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
@@ -388,24 +552,37 @@ impl ChatStore for Pg {
             let user = user_before(&store::messages(db, thread).await?, reply_id);
             Ok(Some((reply_id, user, due)))
         }))?;
-        let Some((reply_id, user, due)) = saved else { return Ok(()) };
+        let Some((reply_id, user, due)) = saved else {
+            return Ok(());
+        };
         // Queued after the reply is committed, so each run reads the finished turn.
         self.queue_follow_ups(thread, user, reply_id, due);
         Ok(())
     }
 
     fn rollover(&self, thread: Uuid) -> Result<Option<String>, String> {
-        let measured = self.run(move |db| Box::pin(async move {
-            let Some(state) = store::summary_state(db, thread).await? else { return Ok(None) };
-            let (summary, uncovered) = state.split();
-            let accepted = summary.is_some();
-            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
-            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
-            // A fresh launch's memory seed may use its whole budget, so check the worst case.
-            let fits = accepted && chat_replay::fits(chat_replay::SEED_BUDGET_TOKENS, summary_tokens, replay_tokens);
-            Ok(Some((fits, due_of(thread, &state))))
-        }))?;
-        let Some((fits, due)) = measured else { return Ok(None) };
+        let measured = self.run(move |db| {
+            Box::pin(async move {
+                let Some(state) = store::summary_state(db, thread).await? else {
+                    return Ok(None);
+                };
+                let (summary, uncovered) = state.split();
+                let accepted = summary.is_some();
+                let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+                let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+                // A fresh launch's memory seed may use its whole budget, so check the worst case.
+                let fits = accepted
+                    && chat_replay::fits(
+                        chat_replay::SEED_BUDGET_TOKENS,
+                        summary_tokens,
+                        replay_tokens,
+                    );
+                Ok(Some((fits, due_of(thread, &state))))
+            })
+        })?;
+        let Some((fits, due)) = measured else {
+            return Ok(None);
+        };
         if !fits {
             if let Some(due) = due {
                 let can = match self.summaries.and_then(|s| s.model.get()) {
@@ -432,21 +609,29 @@ impl ChatStore for Pg {
         // Recalled memory comes first, as in the old launch. A database error stops the launch.
         let seed = self.memory_seed()?;
         let seed_tokens = chat_replay::estimate_tokens(&seed);
-        let read = self.run(move |db| Box::pin(async move {
-            // No turn of this conversation is running, so a question without a reply is a turn
-            // an earlier run left unfinished. It replays as the question plus the interrupted note.
-            if store::repair_interrupted(db, thread).await? > 0 {
-                eprintln!("moss-server: stored interrupted-reply notes for unfinished turns");
-            }
-            let Some(state) = store::summary_state(db, thread).await? else { return Ok(Read::Block(None)) };
-            let (summary, uncovered) = state.split();
-            let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
-            let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
-            if !chat_replay::fits(seed_tokens, summary_tokens, replay_tokens) {
-                return Ok(Read::TooLong(due_of(thread, &state)));
-            }
-            Ok(Read::Block(chat_replay::handover(&seed, summary, uncovered.iter().map(|t| (t.user, t.body.clone())))))
-        }))?;
+        let read = self.run(move |db| {
+            Box::pin(async move {
+                // No turn of this conversation is running, so a question without a reply is a turn
+                // an earlier run left unfinished. It replays as the question plus the interrupted note.
+                if store::repair_interrupted(db, thread).await? > 0 {
+                    eprintln!("moss-server: stored interrupted-reply notes for unfinished turns");
+                }
+                let Some(state) = store::summary_state(db, thread).await? else {
+                    return Ok(Read::Block(None));
+                };
+                let (summary, uncovered) = state.split();
+                let summary_tokens = summary.map_or(0, chat_replay::estimate_tokens);
+                let replay_tokens: usize = uncovered.iter().map(|t| t.tokens()).sum();
+                if !chat_replay::fits(seed_tokens, summary_tokens, replay_tokens) {
+                    return Ok(Read::TooLong(due_of(thread, &state)));
+                }
+                Ok(Read::Block(chat_replay::handover(
+                    &seed,
+                    summary,
+                    uncovered.iter().map(|t| (t.user, t.body.clone())),
+                )))
+            })
+        })?;
         Ok(match read {
             Read::Block(Some(block)) => Replay::Block(block),
             Read::Block(None) => Replay::Nothing,
@@ -455,29 +640,41 @@ impl ChatStore for Pg {
     }
 
     fn threads(&self) -> Result<Vec<ChatThreadSummary>, String> {
-        self.run(|db| Box::pin(async move {
-            let current = store::find_current(db).await?;
-            Ok(store::list_threads(db, LIST_LIMIT).await?
-                .into_iter()
-                .map(|t| ChatThreadSummary { id: t.id.to_string(), title: t.title, is_main: t.is_main, current: Some(t.id) == current })
-                .collect())
-        }))
+        self.run(|db| {
+            Box::pin(async move {
+                let current = store::find_current(db).await?;
+                Ok(store::list_threads(db, LIST_LIMIT)
+                    .await?
+                    .into_iter()
+                    .map(|t| ChatThreadSummary {
+                        id: t.id.to_string(),
+                        title: t.title,
+                        is_main: t.is_main,
+                        current: Some(t.id) == current,
+                    })
+                    .collect())
+            })
+        })
     }
 
     fn open_side_chat(&self) -> Result<View, String> {
-        self.run(|db| Box::pin(async move {
-            let thread = store::open_side_chat(db).await?;
-            view_of(db, thread).await
-        }))
+        self.run(|db| {
+            Box::pin(async move {
+                let thread = store::open_side_chat(db).await?;
+                view_of(db, thread).await
+            })
+        })
     }
 
     fn select(&self, thread: Uuid) -> Result<Option<View>, String> {
-        self.run(move |db| Box::pin(async move {
-            if !store::select_thread(db, thread).await? {
-                return Ok(None);
-            }
-            Ok(Some(view_of(db, thread).await?))
-        }))
+        self.run(move |db| {
+            Box::pin(async move {
+                if !store::select_thread(db, thread).await? {
+                    return Ok(None);
+                }
+                Ok(Some(view_of(db, thread).await?))
+            })
+        })
     }
 }
 
@@ -491,7 +688,9 @@ pub struct Memory {
 #[cfg(test)]
 impl ChatStore for Memory {
     fn view(&self) -> Result<View, String> {
-        Ok(View { messages: self.messages.lock().expect("memory chat").clone() })
+        Ok(View {
+            messages: self.messages.lock().expect("memory chat").clone(),
+        })
     }
     fn current(&self) -> Result<Uuid, String> {
         Ok(Uuid::nil())
@@ -499,13 +698,45 @@ impl ChatStore for Memory {
     fn begin_turn(&self, text: &str, _: &str) -> Result<Uuid, String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::User, text: text.to_owned(), failed: false, mute: None });
+        m.push(ChatMessage {
+            id: format!("m{}", n + 1),
+            role: ChatRole::User,
+            text: text.to_owned(),
+            failed: false,
+            attachments: Vec::new(),
+            mute: None,
+        });
+        Ok(Uuid::nil())
+    }
+    fn begin_attached(
+        &self,
+        text: &str,
+        _: &str,
+        attachments: &[moss_shell_contract::ChatAttachment],
+    ) -> Result<Uuid, String> {
+        let mut m = self.messages.lock().expect("memory chat");
+        let n = m.len();
+        m.push(ChatMessage {
+            id: format!("m{}", n + 1),
+            role: ChatRole::User,
+            text: text.to_owned(),
+            failed: false,
+            attachments: attachments.to_vec(),
+            mute: None,
+        });
         Ok(Uuid::nil())
     }
     fn record_mute(&self, _: Uuid, result: &moss_shell_contract::MuteResult) -> Result<(), String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text: result.text(), failed: false, mute: Some(result.clone()) });
+        m.push(ChatMessage {
+            id: format!("m{}", n + 1),
+            role: ChatRole::Assistant,
+            attachments: Vec::new(),
+            text: result.text(),
+            failed: false,
+            mute: Some(result.clone()),
+        });
         Ok(())
     }
     fn finish_turn(&self, _: Uuid, _: &str, outcome: Outcome<'_>) -> Result<(), String> {
@@ -516,7 +747,14 @@ impl ChatStore for Memory {
             Outcome::Reply(r) => r.to_owned(),
             Outcome::Failed(why) => format!("Moss could not reach your agent: {why}"),
         };
-        m.push(ChatMessage { id: format!("m{}", n + 1), role: ChatRole::Assistant, text, failed, mute: None });
+        m.push(ChatMessage {
+            id: format!("m{}", n + 1),
+            role: ChatRole::Assistant,
+            attachments: Vec::new(),
+            text,
+            failed,
+            mute: None,
+        });
         Ok(())
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
@@ -541,7 +779,18 @@ mod follow_up_tests {
     use super::*;
 
     fn msg(id: u128, user: bool) -> store::StoredMessage {
-        store::StoredMessage { id: Uuid::from_u128(id), role: if user { store::Role::User } else { store::Role::Assistant }, body: String::new(), failed: false, mute: None }
+        store::StoredMessage {
+            id: Uuid::from_u128(id),
+            role: if user {
+                store::Role::User
+            } else {
+                store::Role::Assistant
+            },
+            body: String::new(),
+            failed: false,
+            mute: None,
+            attachments: None,
+        }
     }
 
     #[test]
@@ -551,13 +800,23 @@ mod follow_up_tests {
         let user = user_before(&messages, Uuid::from_u128(13)).expect("user message");
         assert_eq!(user, Uuid::from_u128(12));
 
-        let (payload, key) = extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13));
+        let (payload, key) =
+            extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13));
         let params = &payload["params"];
         assert_eq!(params["threadId"], thread.to_string());
         assert_eq!(params["userMessageId"], user.to_string());
-        assert_eq!(params["assistantMessageId"], Uuid::from_u128(13).to_string());
+        assert_eq!(
+            params["assistantMessageId"],
+            Uuid::from_u128(13).to_string()
+        );
         assert_eq!(params.as_object().map(|o| o.len()), Some(3));
-        assert_eq!(key, extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13)).1);
-        assert_ne!(key, extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(11)).1);
+        assert_eq!(
+            key,
+            extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(13)).1
+        );
+        assert_ne!(
+            key,
+            extract_facts::extract_facts_job(actor, thread, user, Uuid::from_u128(11)).1
+        );
     }
 }

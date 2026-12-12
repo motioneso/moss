@@ -56,10 +56,21 @@ pub enum ChatRole {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAttachment {
+    pub id: String,
+    pub file_name: String,
+    pub mime_type: String,
+    pub size_bytes: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ChatMessage {
     pub id: String,
     pub role: ChatRole,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ChatAttachment>,
     /// A persisted failure is guidance, not a successful model reply.
     #[serde(default)]
     pub failed: bool,
@@ -230,6 +241,8 @@ pub struct ChatThreadSummary {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct SendMessage {
     pub text: String,
+    #[serde(default, rename = "attachmentIds")]
+    pub attachment_ids: Vec<String>,
     /// Explicitly ends the previous agent conversation before adopting the current tool list.
     #[serde(default)]
     pub fresh_conversation: bool,
@@ -288,6 +301,7 @@ mod chat_result_tests {
         let mut reply = ChatMessage {
             id: "reply".into(),
             role: ChatRole::Assistant,
+            attachments: Vec::new(),
             text: "Moss was interrupted before finishing this reply.".into(),
             failed: true,
             mute: None,
@@ -310,13 +324,21 @@ mod mute_result_tests {
     #[test]
     fn only_whole_results_are_read() {
         let mute = json!({"id":"a","label":"Timecards","scope":"topic","createdAt":"2026-01-01T00:00:00.000Z"});
-        assert!(matches!(MuteResult::read(&json!({"status":"muted","mute":mute})), Some(MuteResult::Muted { .. })));
+        assert!(matches!(
+            MuteResult::read(&json!({"status":"muted","mute":mute})),
+            Some(MuteResult::Muted { .. })
+        ));
         let mut bad = mute.clone();
         bad["scope"] = json!("other");
         assert!(MuteResult::read(&json!({"status":"muted","mute":bad})).is_none());
         assert!(MuteResult::read(&json!({"status":"not_found"})).is_none());
         assert!(MuteResult::read(&json!({"status":"choose","candidates":[]})).is_none());
-        assert!(MuteResult::read(&json!({"status":"choose","candidates":[{"label":"x"}]})).is_none());
-        assert!(MuteResult::read(&json!({"status":"choose","candidates":[{"label":"x","findingId":"f"}]})).is_some());
+        assert!(
+            MuteResult::read(&json!({"status":"choose","candidates":[{"label":"x"}]})).is_none()
+        );
+        assert!(MuteResult::read(
+            &json!({"status":"choose","candidates":[{"label":"x","findingId":"f"}]})
+        )
+        .is_some());
     }
 }

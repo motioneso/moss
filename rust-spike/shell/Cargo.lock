@@ -3864,6 +3864,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "moss-chat-attachments"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "moss-agents",
+ "moss-shell-contract",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "uuid",
+ "vault",
+]
+
+[[package]]
 name = "moss-chat-store"
 version = "0.1.0"
 dependencies = [
@@ -4237,6 +4256,7 @@ dependencies = [
  "moss-backtrack-host",
  "moss-backup",
  "moss-calendar-host",
+ "moss-chat-attachments",
  "moss-chat-store",
  "moss-connectors-host",
  "moss-email-host",

@@ -1,8 +1,9 @@
-mod ai_settings;
-mod ai_chat_check;
 mod agent_signin;
+mod ai_chat_check;
+mod ai_settings;
 mod api;
 mod chat;
+mod chat_attachments;
 mod chat_cards;
 mod chat_mute;
 mod email_refresh;

@@ -65,7 +65,7 @@ fn main() {
                     "arguments": msg["params"].get("arguments").cloned().unwrap_or(json!({})),
                 }));
                 json!({
-                    "content": [{"type": "text", "text": moss_agents::gateway::model_text(&reply)}],
+                    "content": moss_agents::gateway::model_content(&reply, msg["params"]["name"].as_str().unwrap_or_default()),
                     "isError": reply["isError"] != false,
                 })
             }
@@ -170,7 +170,10 @@ impl Host {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         value["id"] = json!(id);
         let (tx, rx) = mpsc::channel();
-        self.pending.lock().unwrap().register(id, tx)
+        self.pending
+            .lock()
+            .unwrap()
+            .register(id, tx)
             .unwrap_or_else(|_| die("lost the connection to Moss"));
         if write_line(&mut self.writer, &value).is_err() {
             die("lost the connection to Moss");

@@ -4,7 +4,7 @@ import { RUST_SERVER_ERRORS, RUST_SERVER_REMEDIATIONS } from "./app-map-rust-ser
 import { DOCKER_EXPORT_ERRORS, DOCKER_EXPORT_REMEDIATIONS } from "./app-map-docker.js";
 import * as RustModules from "./app-map-rust-modules.js";
 import type { AiModelCapability, AiModelTier } from "./ai-types.js";
-import { RUST_CHAT_REMEDIATIONS } from "./app-map-rust-chat.js";
+import { RUST_CHAT_FEATURES, RUST_CHAT_REMEDIATIONS } from "./app-map-rust-chat.js";
 import {
   DESKTOP_APP_ERRORS,
   DESKTOP_APP_REMEDIATIONS,
@@ -108,6 +108,7 @@ export const CORE_APP_FEATURES: readonly (AppMapItem & {
   readonly description: string;
 })[] = [
   ...RustModules.RUST_MODULE_FEATURES,
+  ...RUST_CHAT_FEATURES,
   {
     moduleId: "core",
     id: "rust-docker-import",
