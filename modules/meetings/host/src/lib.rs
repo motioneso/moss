@@ -259,8 +259,8 @@ impl MeetingsPorts {
         moss_module_host::runtime::authorize(scope.module(), port, request)?;
         if request.resource == chat::NOTICE {
             ensure!(request.operation == "post", "Unsupported Meetings chat operation");
-            let (text, key) = chat::notice(&request.parameters)?;
-            self.chat.post(scope.access().actor_user_id(), text, key)?;
+            let (text, key, meeting) = chat::notice(&request.parameters)?;
+            self.chat.post(scope.access().actor_user_id(), meeting, text, key)?;
             return Ok(serde_json::json!({"posted": true}));
         }
         if request.resource == chat::VOICE {

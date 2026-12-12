@@ -52,5 +52,5 @@ pub fn owner_zone<H: Host + ?Sized>(host: &H, now: &str) -> Option<String> {
     let day = host
         .call("context", "local-date", "account", json!({"instant":now,"offsetDays":0}))
         .ok()?;
-    day["timezone"].as_str().map(str::to_owned)
+    day["timezone"].as_str().map(|saved| moss_zone::canonical(saved).unwrap_or(saved).to_owned())
 }

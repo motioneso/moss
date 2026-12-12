@@ -29,6 +29,15 @@ fn create_fills_defaults_and_schedules_in_the_owner_zone() {
 }
 
 #[test]
+fn a_lower_case_saved_zone_schedules_in_its_proper_spelling() {
+    let fake = Fake::new();
+    fake.zone(A, "pacific/auckland");
+    let made = create(&fake, json!({"title":"Morning","briefingType":"morning","cadence":"daily"}));
+    assert_eq!(made["scheduleMetadata"]["timezone"], "Pacific/Auckland");
+    assert_eq!(fake.jobs.borrow()[0].2["timezone"], "Pacific/Auckland");
+}
+
+#[test]
 fn a_manual_definition_registers_nothing() {
     let fake = Fake::new();
     create(&fake, json!({"title":"Ad hoc"}));
