@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 109 closed in the stated scope, 3 not needed and 64 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 98 closed, 3 not needed, 32 open**
+There are **176 distinct tracked items: 110 closed in the stated scope, 3 not needed and 63 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 99 closed, 3 not needed, 31 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -25,7 +25,9 @@ replay complete, both offline controls fail, and removing saved manifests fails
 the replay reads; restoring them passes. At F49, row 7 reached **133 tracked, 96 closed,
 3 not needed, 34 open**. [F52][f52] closes Wellness long-outage recovery; its bounded
 installed scheduled-read controls keep that exhaustive row open. With F51 and F52, row 7 is
-now **133 tracked, 98 closed, 3 not needed, 32 open**.
+now **133 tracked, 99 closed, 3 not needed, 31 open** after
+[F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) closes morning briefing creation,
+reservation and automatic dispatch with a provider write and its own failing control.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
@@ -62,7 +64,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Jobs                        |      68 |     65 |          0 |          3 |
 | Recovery and coverage       |      23 |     14 |          3 |          6 |
 | Clients and attachments     |      25 |     14 |          0 |         11 |
-| Additional proof limits     |      17 |      5 |          0 |         12 |
+| Additional proof limits     |      17 |      6 |          0 |         11 |
 | Windows (outside JS-600)    |      37 |     11 |          0 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          0 |          6 |
 
@@ -246,8 +248,8 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Scheduled-read recovery, every lease/retry and cross-account case  | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | **Still open** — [F52][f52]: bounded installed controls           | F52 proves causal attempt-two recovery, one report, renewal/live/stale wakes and bounded account controls. Still require source-failure retry, lost follow-up, exhaustion, deadlines/destinations, repeats, explicit renewal-token and late-first-attempt branches, plus each account guard removal control.                        |
 | Heartbeat all sources, mutes and allowance branches                | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md)  | **Still open** — Agent                                     | Exercise each additional source/mute/allowance predicate with controls; due-task model check-in and F31 push rows are narrower.                                                                      |
 | Calendar monitor model-created changes                             | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md)  | **Still open** — Agent                                     | Observe an eligible model-created calendar change and provider receipt with a wrong-result control; [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) confirms both Rust and legacy monitors implement health only; model writes remain unproven.                                                        |
-| Morning briefing plan creation, reservation and automatic dispatch | [F32](2026-12-12-phase8-part8-news-calendar-f32.md)      | **Still open** — Agent                                     | Drive the actual morning briefing into reservation/apply with a provider write/control; F32 planted reserved inputs.                                                                                 |
-| F27 calendar reservation timeout exact cause                       | [F32](2026-12-12-phase8-part8-news-calendar-f32.md)      | **Still open** — Agent diagnostic                          | Recover diagnostic state or reproduce the original reservation timeout and diagnose it; [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) found only the retained retry traceback, not its briefing/job diagnostic state; cause remains unknown.                                                   |
+| Morning briefing plan creation, reservation and automatic dispatch | [F32](2026-12-12-phase8-part8-news-calendar-f32.md) | Closed — [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) | Real morning run creates/reserves its plan and dispatches apply; exact run/operation linkage, one provider write and a failing item-outcome control. No reserved inputs planted. |
+| F27 calendar reservation timeout exact cause                       | [F32](2026-12-12-phase8-part8-news-calendar-f32.md)      | **Still open** — Agent diagnostic                          | Recover diagnostic state or reproduce the original reservation timeout and diagnose it; [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) found only the retained retry traceback, not its briefing/job diagnostic state; both fresh installed triggers reserve successfully, so the historical cause remains unknown.                                                   |
 | F27 historical push inner handler error                            | [F31](2026-12-12-phase8-part8-mail-bank-push-f31.md)     | **Still open** — Historical diagnostic                     | Recover retained inner-error evidence or reproduce it; F31 trust/key-ID sensitivities and successful jobs do not identify that old inner error.                                                      |
 | Release-mode local mail, bank, push and News stand-ins             | [F31](2026-12-12-phase8-part8-mail-bank-push-f31.md)     | **Still open** — Agent only if release-mode proof required | Recorded same-commit debug ruling qualifies the job evidence; any release-mode claim needs a supported fixture configuration and the same receipts/controls. Not an extra blocker under that ruling. |
 | Model-based News publisher-policy approval                         | [F34](2026-12-12-phase8-part8-news-debug-f34.md)         | **Still open** — Agent                                     | Run the real approval model path with accepted/rejected controls; current synthetic job proof planted remembered approval.                                                                           |
