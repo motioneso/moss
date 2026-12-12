@@ -2,8 +2,8 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 110 closed in the stated scope, 3 not needed and 63 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 99 closed, 3 not needed, 31 open**
+There are **176 distinct tracked items: 111 closed in the stated scope, 3 not needed and 62 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 100 closed, 3 not needed, 30 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
@@ -24,10 +24,14 @@ the News browser row.
 replay complete, both offline controls fail, and removing saved manifests fails
 the replay reads; restoring them passes. At F49, row 7 reached **133 tracked, 96 closed,
 3 not needed, 34 open**. [F52][f52] closes Wellness long-outage recovery; its bounded
-installed scheduled-read controls keep that exhaustive row open. With F51 and F52, row 7 is
-now **133 tracked, 99 closed, 3 not needed, 31 open** after
+installed scheduled-read controls keep that exhaustive row open. With F51 and F52, row 7
+reached **133 tracked, 99 closed, 3 not needed, 31 open** after
 [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) closes morning briefing creation,
 reservation and automatic dispatch with a provider write and its own failing control.
+[F55](2026-12-12-phase8-heartbeat-branches-f55.md) closes the heartbeat source,
+mute and allowance row with 31 host removal controls and 18 installed cases.
+Row 7 is now **133 tracked, 100 closed, 3 not needed, 30 open**; the full ledger
+is **176 tracked, 111 closed, 3 not needed, 62 open**. Runtime kinds stay 65/68.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
@@ -64,7 +68,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Jobs                        |      68 |     65 |          0 |          3 |
 | Recovery and coverage       |      23 |     14 |          3 |          6 |
 | Clients and attachments     |      25 |     14 |          0 |         11 |
-| Additional proof limits     |      17 |      6 |          0 |         11 |
+| Additional proof limits     |      17 |      7 |          0 |         10 |
 | Windows (outside JS-600)    |      37 |     11 |          0 |         26 |
 | Ben-only adjacent readiness |       6 |      0 |          0 |          6 |
 
@@ -246,7 +250,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Full fake-database orchestration tests for six F25 adapters        | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | Closed — [F43, Host closures](#host-closures-in-f43)       | Six real-adapter tests: embedding, summary, facts, scheduled read/bookkeeping and email monitor; each own wrong-scope mutation fails then restored adapter passes.                                   |
 | F25 chat receipt-to-worker-run attribution                         | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | **Still open** — Agent                                     | Repeat the five chat model rows with fresh dedicated peers/endpoints and persisted run IDs linked to each receipt; original windows/order/count are weaker attribution.                              |
 | Scheduled-read recovery, every lease/retry and cross-account case  | [F25a](2026-12-12-phase8-part8-more-jobs-f25-part1.md)   | **Still open** — [F52][f52]: bounded installed controls           | F52 proves causal attempt-two recovery, one report, renewal/live/stale wakes and bounded account controls. Still require source-failure retry, lost follow-up, exhaustion, deadlines/destinations, repeats, explicit renewal-token and late-first-attempt branches, plus each account guard removal control.                        |
-| Heartbeat all sources, mutes and allowance branches                | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md)  | **Still open** — Agent                                     | Exercise each additional source/mute/allowance predicate with controls; due-task model check-in and F31 push rows are narrower.                                                                      |
+| Heartbeat all sources, mutes and allowance branches | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md) | Closed — [F55](2026-12-12-phase8-heartbeat-branches-f55.md) | Five source mappings, checkpoint/mute/allowance predicates with 31 host removal controls; 18 installed Tasks, mute, settled-state and allowance cases with wrong-result failures/restores. Other four live module reads, concurrency/account guard removals and push remain outside this closure. |
 | Calendar monitor model-created changes                             | [F27a](2026-12-12-phase8-part8-more-jobs-f27-part-a.md)  | **Still open** — Agent                                     | Observe an eligible model-created calendar change and provider receipt with a wrong-result control; [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) confirms both Rust and legacy monitors implement health only; model writes remain unproven.                                                        |
 | Morning briefing plan creation, reservation and automatic dispatch | [F32](2026-12-12-phase8-part8-news-calendar-f32.md) | Closed — [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) | Real morning run creates/reserves its plan and dispatches apply; exact run/operation linkage, one provider write and a failing item-outcome control. No reserved inputs planted. |
 | F27 calendar reservation timeout exact cause                       | [F32](2026-12-12-phase8-part8-news-calendar-f32.md)      | **Still open** — Agent diagnostic                          | Recover diagnostic state or reproduce the original reservation timeout and diagnose it; [F54](2026-12-12-phase8-calendar-agent-jobs-f54.md) found only the retained retry traceback, not its briefing/job diagnostic state; both fresh installed triggers reserve successfully, so the historical cause remains unknown.                                                   |
