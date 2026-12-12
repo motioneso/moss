@@ -104,7 +104,7 @@ struct Proof {
 impl Drop for Proof {
     fn drop(&mut self) {
         let users = [self.a, self.b];
-        let _ = self.runtime.block_on(async {
+        self.runtime.block_on(async {
             for id in users {
                 let _ = self
                     .bootstrap
