@@ -2,24 +2,36 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 106 closed in the stated scope and 70 still open**,
-including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 95 closed, 38 open**
+There are **176 distinct tracked items: 106 closed in the stated scope, 3 not needed and 67 still open**,
+including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 95 closed, 3 not needed, 35 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
 
-[F44][f44] rechecked the five assigned recovery items: all remain open. Host-only
-refusal and outage tests add bounded evidence; the counts above are unchanged.
+[F44][f44] rechecked five recovery items; all remained open at that report.
+[F50][f50] applies the owner ruling below; F44/[F46][f46] remain historical evidence, not
+requirements to finish a rollback workflow.
 
 [f44]: 2026-12-12-phase8-recovery-f44.md
 
 [F47][f47] rechecked the Wellness/News browser and installed PDF/DOCX rows.
 At F47 all three remained open; partial form/upload proof changed no counts.
 [F48][f48] closes the Wellness browser row with a real worker-produced notice,
-read/badge screenshots and a missing-notice failure control. Row 7 is now
-**133 tracked, 95 closed, 38 open**; News and installed document crossing remain open.
+read/badge screenshots and a missing-notice failure control. Row 7 reached
+**133 tracked, 95 closed, 38 open** at F48; F50 dispositions below reduce open work
+without adding proof. News and installed document crossing remain open.
 
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
+[f50]: 2026-12-12-phase8-no-rollback-f50.md
+[f46]: 2026-12-12-phase8-rollback-faults-f46.md
+
+Owner ruling, 2026-12-12: **no rollback after an accepted move; start over from the
+untouched original instead**. Three rollback-only rows are **Not needed**, separately
+counted from evidence closures. The outbound-handler row retains its no-repeat safety
+requirement, and the general migration row retains source-integrity, fencing and
+refusal-before-acceptance proof for starting over. Those mixed requirements stay open.
+Existing closed safety controls retain their narrower reported scope; they do not
+prove a fresh start-over attempt or authorize restarting an old writer.
 
 The runtime job subtotal is **65 of 68 kinds proven; 3 remain incomplete**.
 The 71 F21 checklist rows include three aliases; aliases do not create extra runtime kinds.
@@ -36,14 +48,14 @@ human choice, account/device or approval, not a request to redo an already recor
 Diagnostic limits and accepted/debug dispositions are retained for honesty; they are not
 new move blockers. The runbook/Ben decides which explicit dispositions satisfy readiness.
 
-| Area                        | Tracked | Closed | Still open |
-| --------------------------- | ------: | -----: | ---------: |
-| Jobs                        |      68 |     65 |          3 |
-| Recovery and coverage       |      23 |     14 |          9 |
-| Clients and attachments     |      25 |     13 |         12 |
-| Additional proof limits     |      17 |      3 |         14 |
-| Windows (outside JS-600)    |      37 |     11 |         26 |
-| Ben-only adjacent readiness |       6 |      0 |          6 |
+| Area                        | Tracked | Closed | Not needed | Still open |
+| --------------------------- | ------: | -----: | ---------: | ---------: |
+| Jobs                        |      68 |     65 |          0 |          3 |
+| Recovery and coverage       |      23 |     14 |          3 |          6 |
+| Clients and attachments     |      25 |     13 |          0 |         12 |
+| Additional proof limits     |      17 |      3 |          0 |         14 |
+| Windows (outside JS-600)    |      37 |     11 |          0 |         26 |
+| Ben-only adjacent readiness |       6 |      0 |          0 |          6 |
 
 ## Report index and audit boundary
 
@@ -176,12 +188,12 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Finance write and read-back on the moved synthetic instance         | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | Closed — [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md#synthetic-evidence-collected-now)                                                                              | Own withheld-write control; real-data writes remain a separate row.                                                                                                                                    |
 | Meals write and read-back on the moved synthetic instance           | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | Closed — [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md#synthetic-evidence-collected-now)                                                                              | Own withheld-write control; real-data writes remain a separate row.                                                                                                                                    |
 | F27b digest no-send diagnosis                                       | [F27b](2026-12-12-phase8-part8-moved-jobs-f27b.md)                            | Closed — [F29](2026-12-12-phase8-part8-outbound-reconcile-f29.md#why-f27b-completed-without-a-receipt)                                                                      | Fixture private-address refusal plus Gmail query-suffix parser; corrected peer observed sends.                                                                                                         |
-| Fresh real-data reconciliation after writes                         | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — Ben approval, then agent                                                                                                                                   | Ben/coordinator approval, independent disposable data copy, at least 150 GB free, then write/freeze/reconcile/return with controls. No real data authorized here.                                      |
+| Fresh real-data reconciliation after writes | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md) | **Not needed** — not needed: owner ruling 2026-12-12, no rollback; start over from the untouched original instead | Only the write/freeze/reconcile/return rollback journey is retired. Real-data writes and safe start-over migration remain open in their own rows. [F50][f50]. |
 | Finance writes on real data                                         | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — Ben approval, then agent                                                                                                                                   | Approved independent real-data copy; create/read-back through the installed product with a withheld-write control.                                                                                     |
 | Meals writes on real data                                           | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — Ben approval, then agent                                                                                                                                   | Approved independent real-data copy; save/read-back through the installed product with a withheld-write control.                                                                                       |
-| Every outbound handler through reconciliation                       | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — [F44][f44]: no new handler receipt pairs                                                                                                                   | Extend actual outbound completion/interruption recovery beyond F29 digest; each handler needs its own receipt and duplicate/hold controls.                                                             |
-| Every reconciliation fault and reboot behavior                      | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — [F44][f44], [F46](2026-12-12-phase8-rollback-faults-f46.md): 24 faults, two safe reboots; exhaustive matrix remains                                        | F46 fixes the socket-folder defect. Matrix predates fix; more reboots and the unexplained credential refusal need proof. Counts unchanged.                                                             |
-| Owner completes held work after recovery                            | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — [F44][f44]: no supported held-job completion path exercised                                                                                                | Drive the real held-work resolution path and prove its saved result with a failing control.                                                                                                            |
+| Every outbound handler through reconciliation | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md) | **Still open** — no repeated sends on start-over; [F50][f50] | Rollback-only handler completion/interruption replay is not needed: owner ruling 2026-12-12, no rollback; start over from the untouched original instead. Keep each handler’s completed-send suppression and uncertain-send hold/refusal open for a fresh attempt; F29 digest-only receipts do not prove all handlers. |
+| Every reconciliation fault and reboot behavior | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md) | **Not needed** — not needed: owner ruling 2026-12-12, no rollback; start over from the untouched original instead | The exhaustive F44/F46 rollback-copy matrix, patched-exporter reruns, rollback credential diagnosis and intermediate rollback reboots are retired. Original-integrity and pre-acceptance safety remain required under the general migration row. [F50][f50]. |
+| Owner completes held work after recovery | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md) | **Not needed** — not needed: owner ruling 2026-12-12, no rollback; start over from the untouched original instead | No supported held-job resolution workflow needs proof for the unused rollback copy. Uncertain sends must still be held or refused before a fresh move is accepted; see outbound-handler safety. [F50][f50]. |
 | Automatic release of imported digest jobs                           | [F27b](2026-12-12-phase8-part8-moved-jobs-f27b.md)                            | **Still open** — Agent; Ben if changing disposition                                                                                                                         | Prove the chosen import disposition and automatic scheduling end to end, or explicitly retain visible-history disposition; F29 enqueued pending work explicitly.                                       |
 | Each required legacy scenario beyond runtime aliases                | [F21](2026-12-12-phase8-part8-reconcile-jobs-f21.md)                          | **Still open** — Agent                                                                                                                                                      | Compare all 71 scenario predicates/dispositions, including accepted incompletes, to retained result/control evidence; the 65 runtime count alone cannot qualify every predicate.                       |
 | Historical adopted-then-updated repair                              | [F20](2026-12-12-phase8-part8-rehearsal-gaps-f20.md)                          | **Still open** — Agent fixture search; Ben history if absent                                                                                                                | Find a representative preserved earlier-adopted/updated installation, prove non-privileged audit repairs its grants and use a broken-grant control; Ben chooses supported history if none is retained. |
@@ -236,7 +248,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | Wellness reminder long-outage recovery                             | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — [F44][f44]: host-only outage tests        | Advance a disposable instance through an outage beyond the lookahead, then check due/handled behavior with a wrong-result control.                                                                   |
 | Wellness real-user-data changes                                    | [F33](2026-12-12-phase8-part8-wellness-reminders-f33.md) | **Still open** — Ben approval, then agent                  | Only on an approved independent real-data copy; verify reminder updates and saved notifications with controls.                                                                                       |
 | Attachment vault/database crash atomicity                          | [F38](2026-12-12-phase8-part8-client-crossing-f38.md)    | Closed — [F45](2026-12-12-phase8-part8-client-crossing-f45.md#crash-regression-and-repair) | Real SIGKILL after database commit and before first sent marker; restart and synthetic expiry previously lost both saved blobs. Repaired cleanup now retains exact bytes, repairs markers, removes temporary metadata and permits saved replay/reads. Other crash points are not inferred. |
-| Other platforms and real-data migration generally                  | [F22](2026-12-12-phase8-part8-client-crossing-f22.md)    | **Still open** — Other platform tasks; Ben approval        | Separate approved platform and real-data rehearsals; synthetic Linux client success cannot qualify these. See Windows and Ben tables below.                                                          |
+| Other platforms and real-data migration generally | [F22](2026-12-12-phase8-part8-client-crossing-f22.md) | **Still open** — safe start-over and separate platform/real-data proof; [F50][f50] | On approved disposable copies, prove original digest unchanged, one writer, refusal before fresh-move acceptance and no repeated sends when starting over. F46 rollback controls do not qualify this path. General startup/keyring safety after reboot remains uncertain, so keep it open; Windows/Mac and real-data approval still apply. |
 
 ## Windows (outside JS-600)
 
@@ -328,8 +340,10 @@ accessed. No target folder exists to delete. The synthetic helper copies are tes
 not new product runtime files.
 
 **Not done:** every Still open row above, especially HTTP draft measurement, historical
-repair, companion/pre-move push continuity, PDF/DOCX live paths, broader recovery and
-selected-package qualification. Windows and Mac remain outside this task. Ben-only
+repair, companion/pre-move push continuity, PDF/DOCX live paths, safe start-over and
+selected-package qualification. The rollback-only obligations explicitly disposed by F50
+are no longer required; this historical Not done list does not reopen them.
+Windows and Mac remain outside this task. Ben-only
 prerequisites remain unapproved. This session stops after the bounded host closure and
 ledger audit; it does not start another expensive guest/build cycle or infer a move GO.
 
