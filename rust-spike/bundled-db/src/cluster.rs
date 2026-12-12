@@ -326,6 +326,10 @@ enum StartError {
 /// Clears leftovers from an earlier crash, then starts Postgres and waits until it accepts
 /// connections.
 pub fn start(layout: &Layout, bundle: &Bundle, listen: &Listen, timeout: Duration) -> Result<Running, String> {
+    #[cfg(unix)]
+    layout
+        .prepare_run()
+        .map_err(|e| format!("database socket folder: {e}"))?;
     let recovered = clear_leftovers(layout)?;
     let candidates: Vec<u16> = match listen {
         // The port only names the socket file inside the private run folder.
@@ -707,6 +711,70 @@ pub(crate) fn clean_env(command: &mut Command) {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn start_recreates_a_missing_socket_folder_before_launch() {
+        let dir = private_tempdir();
+        let layout = Layout::create(&dir.path().join("install")).unwrap();
+        // Runtime folders disappear on reboot, while the database survives.
+        std::fs::remove_dir(&layout.run).unwrap();
+        let bundle = Bundle {
+            root: dir.path().join("probe"),
+        };
+        std::fs::create_dir_all(bundle.root.join("bin")).unwrap();
+        let probe = bundle.bin("postgres");
+        std::fs::write(&probe, b"#!/bin/sh\nfor arg do\n case \"$arg\" in unix_socket_directories=*) socket=${arg#unix_socket_directories=};; esac\ndone\n[ -d \"$socket\" ] || exit 24\nexit 23\n").unwrap();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let error = start(
+            &layout,
+            &bundle,
+            &Listen::SocketOnly,
+            Duration::from_secs(2),
+        )
+        .err()
+        .expect("probe must exit");
+        assert!(error.contains("exit status: 23"), "{error}");
+        assert_eq!(
+            std::fs::metadata(&layout.run).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+
+    #[test]
+    fn start_refuses_a_planted_socket_link_or_shared_folder() {
+        let dir = private_tempdir();
+        let layout = Layout::create(&dir.path().join("install")).unwrap();
+        let bundle = Bundle {
+            root: dir.path().join("absent-bundle"),
+        };
+        std::fs::remove_dir(&layout.run).unwrap();
+        std::os::unix::fs::symlink(dir.path(), &layout.run).unwrap();
+        let error = start(
+            &layout,
+            &bundle,
+            &Listen::SocketOnly,
+            Duration::from_secs(2),
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains("not a real folder"), "{error}");
+        std::fs::remove_file(&layout.run).unwrap();
+        std::fs::create_dir(&layout.run).unwrap();
+        std::fs::set_permissions(&layout.run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let error = start(
+            &layout,
+            &bundle,
+            &Listen::SocketOnly,
+            Duration::from_secs(2),
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains("can be opened by other users"), "{error}");
+        assert_eq!(
+            std::fs::metadata(&layout.run).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+    }
 
     /// An install whose socket folder is `run`, as when it falls back to a shared folder.
     fn layout_with_run(root: &Path, run: PathBuf) -> Layout {

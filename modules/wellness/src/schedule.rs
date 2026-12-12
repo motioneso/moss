@@ -221,7 +221,7 @@ pub fn previous_day(day: NaiveDate, back: i64) -> NaiveDate {
 
 /// The instant a local calendar day starts in a zone.
 pub fn local_day_start(day: NaiveDate, zone: &str) -> i64 {
-    let zone: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::UTC);
+    let zone: chrono_tz::Tz = moss_zone::parse(zone).unwrap_or(chrono_tz::UTC);
     let local_as_utc = day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis();
     let first = local_as_utc - crate::occurrence::offset_seconds_at(&zone, local_as_utc) * 1000;
     local_as_utc - crate::occurrence::offset_seconds_at(&zone, first) * 1000
@@ -234,5 +234,17 @@ pub fn log_in_day(log: &Log, day: NaiveDate, zone: &str) -> bool {
     match log.scheduled_for {
         Some(at) => at >= midnight - DAY_MS && at < midnight + 2 * DAY_MS,
         None => log.logged_at >= local_day_start(day, zone) && log.logged_at < local_day_start(day + Duration::days(1), zone),
+    }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_starts_the_day_at_the_same_instant() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        assert_eq!(local_day_start(day, "asia/tokyo"), local_day_start(day, "Asia/Tokyo"));
+        assert_ne!(local_day_start(day, "asia/tokyo"), local_day_start(day, "nowhere/land"));
     }
 }
