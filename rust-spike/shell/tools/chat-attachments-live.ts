@@ -233,6 +233,7 @@ try {
   await expect(page.locator(".chatd-attach__sent .chatd-attach__chip")).toHaveCount(2);
   await expect(page.locator(".chatd-attach__sent")).toContainText("f41-proof.txt");
   await expect(page.locator(".chatd-attach__sent")).toContainText("f41-paste.png");
+  await expect(page.getByText("Attached files", { exact: true })).toBeVisible();
   await shot("chips-after-reload");
   await stop();
   await start();
