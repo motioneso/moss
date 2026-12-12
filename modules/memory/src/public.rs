@@ -90,6 +90,16 @@ fn dispatch(host: &impl Host, name: &str, p: &Value) -> Result<Value> {
             let kind = one_of(p, "sourceKind", SOURCE_KINDS, Some("vault"))?;
             host_call(host, name, json!({"limit": limit(p, 10, 50), "sourceKind": kind}))
         }
+        "listRecentFiles" => {
+            let kind = one_of(p, "sourceKind", SOURCE_KINDS, Some("vault"))?;
+            let since = non_empty(p, "since")?;
+            host_call(
+                host,
+                name,
+                json!({"sourceKind": kind, "since": since, "limit": limit(p, 50, 100),
+                       "chunksPerFile": p["chunksPerFile"].as_f64().map_or(5, |n| n.trunc().clamp(1.0, 20.0) as i64)}),
+            )
+        }
         "upsertChunks" => {
             let kind = one_of(p, "sourceKind", SOURCE_KINDS, Some("vault"))?;
             let path = non_empty(p, "sourcePath")?;

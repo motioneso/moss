@@ -38,6 +38,7 @@ impl Fixture {
                     size: 8,
                     schema_min: 40,
                     schema_max: 43,
+                    notes: String::new(),
                 }],
             },
         }

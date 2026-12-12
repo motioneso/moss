@@ -7,6 +7,8 @@ pub const SE_FILE_OBJECT: u32 = 1;
 pub const SE_DACL_PROTECTED: u16 = 0x1000;
 pub const FILE_ALL_ACCESS: u32 = 0x001f01ff;
 pub const READ_CONTROL: u32 = 0x20000;
+pub const WRITE_DAC: u32 = 0x40000;
+pub const PROTECTED_DACL_SECURITY_INFORMATION: u32 = 0x8000_0000;
 pub const FILE_LIST_DIRECTORY: u32 = 1;
 pub const FILE_READ_ATTRIBUTES: u32 = 0x80;
 pub const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x00200000;
@@ -126,7 +128,6 @@ extern "system" {
     pub fn EqualSid(a: *const c_void, b: *const c_void) -> i32;
     pub fn IsValidSid(sid: *const c_void) -> i32;
     pub fn GetLengthSid(sid: *const c_void) -> u32;
-    #[cfg(test)]
     pub fn SetSecurityInfo(
         handle: *mut c_void,
         kind: u32,

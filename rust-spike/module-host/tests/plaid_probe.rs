@@ -16,6 +16,7 @@ use safety_core::secret::{Secret, SecretCipher, SecretFields};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[allow(dead_code)] // the shared fake serves several tests; this one uses a subset
 #[path = "../../standins/src/plaid.rs"]
 mod plaid;
 use plaid::{PlaidConfig, PlaidStandIn};
@@ -471,8 +472,7 @@ fn a_module_cannot_override_attached_keys_or_aim_them_elsewhere() {
         .plaid
         .seen()
         .into_iter()
-        .filter(|s| s.path == "/accounts/balance/get")
-        .last()
+        .rfind(|s| s.path == "/accounts/balance/get")
         .unwrap();
     assert_eq!(last.body["secret"], SECRET);
     assert_eq!(last.body["client_id"], CLIENT);
