@@ -151,3 +151,33 @@ F24's two clean attempts both stopped at the old composer before the move. The b
 reopen passes the host replacement fixture but did not fix the live old-app disappearance.
 These reusable drivers are partial rehearsal tooling; a passing host gate proves no client
 crossing. See the F24 report beside F22 for the exact remaining gap before another VM run.
+
+## Moved job result controls (F25 part 2)
+
+`moved_job_controls.py` exposes `export_check` and `recording_check`;
+`moved_model_controls.py` exposes `model_check`. Supply the existing authenticated
+client, parity SQL context, and a callback returning the local peer’s cumulative
+receipt list. Ship the sibling `parity/` directory on the import path. The caller
+owns isolated guest setup, module installation, model routing, speech pairing, and
+server shutdown. No credentials or instance provisioning belong in these adapters.
+
+Run each kind separately with `negative=False` and `negative=True`. A negative
+must fail the real result judge after completed work; setup and worker failures
+do not count. Model coverage requires `pairMemberProven`, and every negative
+requires `controlDetected`. A raw `status` alone is insufficient. Peer history
+resets are refused and old receipts are excluded. Recording import ignores the
+parity import cache so every pair member uploads and runs fresh work. Export
+cleanup redirects only the final read to another real export.
+
+The optional `checks` mapping lets guest adapters provide other owned model rows;
+they must use the parity result judge and the same saved-effect control contract.
+Host checks: `pnpm test:rust-phase8-rehearsal-unit`. See the
+[F25 part 2 report](../../../docs/superpowers/reports/2026-12-12-phase8-part8-moved-jobs-f25-part2.md)
+for the bounded live coverage and remaining gaps.
+
+The task-specific live runners are intentionally outside the repository: obtain
+them from JS-582’s scratch folder named in its brief (`run_models.py`,
+`run_models_extra.py`, `run_schedules.py`, `run_exports.py`, `run_local.py`,
+`run_speech.py`, and their guest/setup adapters). The committed helpers are
+reusable result controls, not a self-contained VM rehearsal runner; reproducing
+this exact live run requires those scratch adapters and the synthetic base image.
