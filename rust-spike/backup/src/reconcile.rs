@@ -23,6 +23,10 @@ const CONNECTORS: &str = "app.connector_accounts";
 const HOLD_START: &str = "2999-01-01";
 const HOLD_KEEP: &str = "3000-01-01";
 
+#[cfg(test)]
+#[path = "reconcile_tests.rs"]
+mod tests;
+
 fn id_of(c: &Value) -> &str {
     c["id"].as_str().unwrap_or("")
 }
