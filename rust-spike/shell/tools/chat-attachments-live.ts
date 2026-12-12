@@ -304,7 +304,7 @@ try {
   // Force a new agent process as well as a new server; no in-memory prompt can pass replay.
   await stopRunner();
   rmSync(runnerDir, { recursive: true, force: true });
-  mkdirSync(runnerDir);
+  mkdirSync(signin, { recursive: true, mode: 0o700 });
   runner = spawn(join(target, "debug/moss-runner"), [join(root, "runner.json")], {
     stdio: ["ignore", "ignore", openSync(join(root, "runner.log"), "a")]
   });
