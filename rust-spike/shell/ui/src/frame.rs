@@ -150,15 +150,36 @@ fn today_subtitle() -> String {
     .to_uppercase()
 }
 
+async fn pause(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     let shell = RwSignal::new(None::<Result<(ShellView, Vec<api::ModuleNav>), String>>);
+    let install_failed = RwSignal::new(false);
     spawn_local(async move {
         let loaded = match api::shell().await {
-            Ok(view) => Ok(merge_modules(view, api::module_navigation().await)),
+            Ok(view) => {
+                let (links, failed) = api::module_navigation_state().await;
+                install_failed.set(failed);
+                Ok(merge_modules(view, links))
+            }
             Err(e) => Err(e),
         };
-        shell.set(Some(loaded))
+        shell.set(Some(loaded));
+        // The server retries a failed install by itself. Reload once it reports success.
+        while install_failed.get_untracked() {
+            pause(30_000).await;
+            let (_, failed) = api::module_navigation_state().await;
+            if !failed {
+                let _ = window().location().reload();
+                break;
+            }
+        }
     });
 
     view! {
@@ -172,7 +193,14 @@ pub fn App() -> impl IntoView {
                     </section>
                 </main>
             }.into_any(),
-            Some(Ok((view, modules))) => view! { <Frame shell=view modules=modules /> }.into_any(),
+            Some(Ok((view, modules))) => view! {
+                {move || install_failed.get().then(|| view! {
+                    <p class="install-banner" role="alert">
+                        "Default modules could not be installed. Moss will try again; the server log has the reason."
+                    </p>
+                })}
+                <Frame shell=view modules=modules />
+            }.into_any(),
         }}
     }
 }
@@ -488,6 +516,13 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                                 <button
                                     type="button"
                                     role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/settings/export"); }
+                                >
+                                    "Your data"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
                                     on:click=move |_| { let _ = window().location().set_href("/settings/backups"); }
                                 >
                                     "Backups"
@@ -579,6 +614,8 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                             view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
                         } else if path.get() == "/modules" || path.get() == "/settings/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
+                        } else if path.get() == "/settings/ai" {
+                            view! { <crate::ai_settings::AiSettings /> }.into_any()
                         } else if path.get() == "/settings/modules/registries" {
                             view! { <crate::module_registries::RegistriesPage/> }.into_any()
                         } else if path.get() == "/settings/modules/local" {
@@ -605,6 +642,7 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                     </main>
                     <ChatDrawer
                         assistant_name=shell.assistant_name.clone()
+                        owner_id=shell.account.owner_id.clone()
                         open=chat_open
                         docked=dock_chat
                         expanded=expanded

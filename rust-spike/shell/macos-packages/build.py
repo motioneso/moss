@@ -8,9 +8,11 @@ inside the bundle, apart from user data.
 
 Library validation: the phase 1 Mac proof found pgvector would not load
 under library validation with ad-hoc signatures, so the bundled Postgres
-server program carries the disable-library-validation entitlement as a
-precaution. The package record says so plainly, and the gate measures on the
-current system whether it was needed. No other bundled program gets it.
+server program carries the disable-library-validation entitlement. The
+macOS 26.5 parity run (JS-538) found initdb refusing to load the bundled
+libpq for the same reason (different Team IDs), so every program in the
+bundled Postgres bin folder carries it. The package record says so plainly.
+No other bundled program gets it.
 """
 import argparse
 import hashlib
@@ -27,12 +29,19 @@ HERE = Path(__file__).resolve().parent
 BUNDLE_ID = "org.moss.Moss"
 PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher")
 DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", "pg_config")
-# Only the server program loads pgvector, so only it needs library validation
-# off. Its tools start or supervise that same signed server program.
-ENTITLED_PROGRAMS = ("postgres",)
+# The server program runs wasm modules through wasmtime, which writes machine
+# code at run time. Under the hardened runtime macOS kills it ("Code Signature
+# Invalid") unless it carries allow-jit and allow-unsigned-executable-memory.
+# wasmtime does not map its code with MAP_JIT, so allow-jit alone is not enough.
+JIT_PROGRAMS = ("moss-server",)
 MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                 b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
                 b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
+JIT_ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/>
+<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/></dict></plist>
+"""
 DB_ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>
@@ -99,6 +108,10 @@ def layout(root, staged, version):
     macos.mkdir(parents=True, exist_ok=True)
     shutil.copy2(staged / "moss-launcher", macos / "Moss")
     (macos / "Moss").chmod(0o755)
+    # The background service finds its launcher at programs/moss-launcher,
+    # the same place the Linux package puts it.
+    shutil.copy2(staged / "moss-launcher", programs / "moss-launcher")
+    (programs / "moss-launcher").chmod(0o755)
     (programs / "current").write_text(version + "\n")
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump(info_plist(version), stream)
@@ -111,6 +124,7 @@ def layout(root, staged, version):
         "notarized": False,
         "library_validation_disabled_for_database_programs": True,
         "database_programs": sorted(DB_PROGRAMS),
+        "jit_programs": sorted(JIT_PROGRAMS),
     }
     resources = contents / "Resources"
     resources.mkdir(parents=True, exist_ok=True)
@@ -130,7 +144,12 @@ def macho_files(app):
 
 def is_database_program(app, file):
     parts = file.relative_to(app).parts
-    return "postgres" in parts and parts[-2] == "bin" and file.name in ENTITLED_PROGRAMS
+    return "postgres" in parts and parts[-2] == "bin"
+
+
+def is_jit_program(app, file):
+    parts = file.relative_to(app).parts
+    return file.name in JIT_PROGRAMS and "postgres" not in parts
 
 
 def sign(app):
@@ -147,11 +166,15 @@ def sign(app):
     with tempfile.TemporaryDirectory(prefix="moss-mac-sign-") as temporary:
         entitlements = Path(temporary) / "db-entitlements.plist"
         entitlements.write_text(DB_ENTITLEMENTS)
+        jit_entitlements = Path(temporary) / "jit-entitlements.plist"
+        jit_entitlements.write_text(JIT_ENTITLEMENTS)
         for file in libraries + binaries:
             command = ["codesign", "--force", "--options", "runtime",
                        "--timestamp=none", "--sign", "-"]
             if is_database_program(app, file):
                 command += ["--entitlements", str(entitlements)]
+            elif is_jit_program(app, file):
+                command += ["--entitlements", str(jit_entitlements)]
             command.append(str(file))
             signed = subprocess.run(command, capture_output=True, text=True)
             if signed.returncode != 0:

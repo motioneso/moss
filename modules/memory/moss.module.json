@@ -4,7 +4,7 @@
   "name": "Memory",
   "description": "Keeps what Moss remembers for each account, recalls it for a question, remembers new facts, and sets up the model that turns text into searchable vectors. Facts Moss derives from meeting recordings are kept with receipts, proposals and removal. Suggestions and the Memory screen are not part of this package yet.",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -320,6 +320,7 @@
     "listCoreFacts": "1.0.0",
     "listCorrections": "1.0.0",
     "listRecentChunks": "1.0.0",
+    "listRecentFiles": "1.0.0",
     "prepareMemoryAction": "1.0.0",
     "recallMemory": "1.0.0",
     "recordingMemory": "1.0.0",
