@@ -104,7 +104,7 @@ they are checker-sensitivity controls, not modified-worker tests.
 An initial fact attempt was interrupted after its first two positives and
 unguarded failure while recovering the diagnostic shell. The qualified result
 above is a subsequent complete six-step invocation on the same owner, without
-clearing its saved facts. Ben's password was entered only with the approved typer.
+clearing its saved facts. The test-VM password was entered only with the approved typer.
 
 ## Windows numbers
 
