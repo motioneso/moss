@@ -61,6 +61,8 @@ struct State_ {
     // Access token -> the sign-in (refresh token) it belongs to. The one-account stand-in
     // uses this to let events.get tell two connected accounts apart, as real Google would.
     token_families: HashMap<String, String>,
+    // Authorization code -> the refresh token it was exchanged for.
+    code_refresh: HashMap<String, String>,
     // Event id -> the sign-in that created it. Absent means visible to every account.
     event_owners: HashMap<String, String>,
     counter: u64,
@@ -98,6 +100,7 @@ impl GoogleStandIn {
             refresh_tokens: HashMap::new(),
             access_tokens: HashMap::new(),
             token_families: HashMap::new(),
+            code_refresh: HashMap::new(),
             event_owners: HashMap::new(),
             counter: 0,
             messages: vec![],
@@ -158,6 +161,19 @@ impl GoogleStandIn {
     pub fn revoke_refresh_token(&self, token: &str) {
         self.with(|s| {
             s.refresh_tokens.insert(token.into(), true);
+        })
+    }
+
+    /// Revokes the sign-in that the authorization code produced: its refresh token answers as
+    /// revoked and every access token of that sign-in answers 401. Other sign-ins keep working.
+    pub fn revoke_grant_of_code(&self, code: &str) {
+        self.with(|s| {
+            let Some(refresh) = s.code_refresh.get(code).cloned() else { return };
+            s.refresh_tokens.insert(refresh.clone(), true);
+            let stale: Vec<String> = s.token_families.iter().filter(|(_, f)| **f == refresh).map(|(a, _)| a.clone()).collect();
+            for access in stale {
+                s.access_tokens.insert(access, false);
+            }
         })
     }
 
@@ -321,7 +337,8 @@ async fn token(State(st): State<Shared>, body: Bytes) -> Response {
     }
     match get("grant_type").as_str() {
         "authorization_code" => {
-            if !s.codes.remove(&get("code")) {
+            let code = get("code");
+            if !s.codes.remove(&code) {
                 return json_response(400, fx::ERROR_TOKEN_BAD_CODE.into());
             }
             s.counter += 1;
@@ -329,6 +346,7 @@ async fn token(State(st): State<Shared>, body: Bytes) -> Response {
             s.access_tokens.insert(access.clone(), true);
             s.refresh_tokens.insert(refresh.clone(), false);
             s.token_families.insert(access.clone(), refresh.clone());
+            s.code_refresh.insert(code, refresh.clone());
             json_response(200, fill(fx::TOKEN_AUTHORIZATION_CODE, &[("ACCESS_TOKEN", &access), ("REFRESH_TOKEN", &refresh)]))
         }
         "refresh_token" => match s.refresh_tokens.get(&get("refresh_token")) {

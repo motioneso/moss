@@ -1,5 +1,13 @@
 # Goals package
 
+## 0.1.5
+
+A failed memory copy keeps its reason on the goal when the host includes timing in its failure notice.
+
+## 0.1.4
+
+A goal you change or add evidence to is copied into Moss's memory in the background. An archived or removed goal is forgotten there.
+
 ## 0.1.1
 
 - Added the five goal tools, using the same writes as the routes and the host approval boundary.

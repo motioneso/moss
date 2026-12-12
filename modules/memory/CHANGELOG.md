@@ -1,5 +1,9 @@
 # Memory package
 
+## 0.1.2
+
+- Add the public `listRecentFiles` call. It returns the caller's files of one kind indexed since a moment, newest first, each with its first few chunks in line order, so the proactive scan can look for notes that mention the caller's priority anchors. It reads only the caller's own files.
+
 ## 0.1.0
 
 - Memory is now a built-in package. It keeps the same tables and saved data as before.
