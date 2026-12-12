@@ -70,6 +70,58 @@ fn future_and_repeated_jobs_do_not_send_or_reopen_a_notice() {
 }
 
 #[test]
+fn a_two_week_outage_handles_the_saved_slot_once_and_arms_a_future_slot() {
+    let f = Fake::new();
+    let id = medicine(&f, true);
+    // No calls occur during the outage, which exceeds the four-date lookahead.
+    f.set_clock("2026-11-25T18:05:00.000Z");
+    run(&f, &id).unwrap();
+    let notices = f.notifications.borrow();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, A);
+    let old_slot = chrono::DateTime::parse_from_rfc3339("2026-11-11T18:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    assert_eq!(
+        notices[0].1["eventKey"],
+        format!("medication:{id}:{old_slot}")
+    );
+    drop(notices);
+    let tables = f.tables.borrow();
+    let state = &tables["app.wellness_medication_reminders"][0]["state"];
+    assert_eq!(state["lastSentFor"], "2026-11-11T18:00:00.000Z");
+    assert_eq!(state["pending"]["scheduledFor"], "2026-11-26T18:00:00.000Z");
+    drop(tables);
+    run(&f, &id).unwrap();
+    assert_eq!(f.notifications.borrow().len(), 1);
+    f.set_clock("2026-11-26T18:00:00.000Z");
+    run(&f, &id).unwrap();
+    assert_eq!(f.notifications.borrow().len(), 2);
+}
+
+#[test]
+fn a_long_outage_keeps_a_failed_notice_retryable_and_foreign_jobs_inactive() {
+    let f = Fake::new();
+    let id = medicine(&f, true);
+    f.set_clock("2026-11-25T18:05:00.000Z");
+    f.as_actor(B);
+    run(&f, &id).unwrap();
+    assert!(f.notifications.borrow().is_empty());
+    f.as_actor(A);
+    f.notify_failure.set(true);
+    assert!(run(&f, &id).is_err());
+    assert_eq!(
+        f.tables.borrow()["app.wellness_medication_reminders"][0]["state"]["lastSentFor"],
+        Value::Null
+    );
+    f.notify_failure.set(false);
+    run(&f, &id).unwrap();
+    run(&f, &id).unwrap();
+    assert_eq!(f.notifications.borrow().len(), 1);
+    assert_eq!(f.notifications.borrow()[0].0, A);
+}
+
+#[test]
 fn disabled_taken_skipped_and_changed_slots_send_nothing() {
     for change in ["off", "inactive", "taken", "skipped", "rescheduled"] {
         let f = Fake::new();
