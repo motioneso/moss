@@ -6,6 +6,10 @@ and verification also pass while a test process holds the real module host-lock 
 The repeated fact-extraction check remains an unresolved failure; 29 rows remain
 incomplete. Runbook row 5 stays **Partly**.
 
+Follow-up [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) reproduces the repeat
+on Linux and fixes the fixture collision with owner-wide candidate deduplication.
+Its Windows setup was blocked, so the Windows row and numbers below remain open.
+
 This audit read row 5, the [F7](2026-12-10-phase8-f7-windows-msvc.md),
 [F11](2026-12-10-phase8-f11-windows-restore-sharing-voice.md),
 [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md) and

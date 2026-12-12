@@ -413,7 +413,10 @@ def job_chat_extract_facts(client, ctx):
         return INCOMPLETE, why
     kind = 'chat.extract-facts'
     _plant_model_route(ctx, fx)
-    thread, ids = _plant_chat(ctx, [('user', 'Please remember that I prefer oat milk in my coffee.'), ('assistant', 'Noted, oat milk in your coffee.')])
+    # Candidate signatures dedupe per owner, across conversations. A new thread
+    # alone cannot give a previously promoted candidate a new source link.
+    preference = 'oat milk in coffee for proof ' + core_uuid()
+    thread, ids = _plant_chat(ctx, [('user', f'Please remember that I prefer {preference}.'), ('assistant', f'Noted, {preference}.')])
     _stop_model_if_asked(ctx)
     before = {r['id'] for r in job_runs(client, kind)}
     _start_host_job(ctx, 'chat.extract-facts', {'threadId': thread, 'userMessageId': ids[0], 'assistantMessageId': ids[1]})
@@ -426,7 +429,7 @@ def job_chat_extract_facts(client, ctx):
     # The control reads the second account's view without the row guard, so the owner's fact shows through.
     theirs = ctx['sql'](facts) if ctx.get('negative') == 'facts-unguarded' else ctx['sql'](facts, 'jarvis_app_runtime', other)
     episodes = ctx['sql'](f"SELECT count(*) FROM app.memory_episodes WHERE source_ref = {_q(thread)}")
-    ok = mine == ['prefers/oat milk in coffee/active'] and theirs == []
+    ok = mine == [f'prefers/{preference}/active'] and theirs == []
     if run is None:
         return FAIL, f'no run ended; the account holds {mine} (episodes {episodes})'
     return judge_run(run, ok, f'the account holds {mine}, a second account sees {theirs}; wanted one active preference only for the owner')
