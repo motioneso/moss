@@ -12,7 +12,8 @@ use crate::gather_types::{cap_lines, Gap, Reason, Section};
 use crate::morning_order::tidy_morning_sections;
 use crate::{plan_context, plan_prose};
 use crate::morning_prompt::build_prompt;
-use crate::signals::{self, CalendarSettings, EmailSettings};
+use crate::follow_through;
+use crate::signals::{self, EmailSettings};
 use crate::trust::sanitize_external;
 use chrono::{DateTime, Utc};
 use moss_module_sdk::{Host, Result};
@@ -155,7 +156,9 @@ impl Composer for MorningComposer {
         let mut tasks = find(&gathered.sections, "tasks").cloned().unwrap_or_else(|| Section::empty("tasks", "TASKS"));
         tasks.lines = cap_lines(std::mem::take(&mut tasks.lines)).0;
         let context = signals::context_tokens(&[&tasks.lines]);
-        let calendar_signals = signals::derive_calendar_signals(&calendar_raw, gathered.now, gathered.zone, &context, &CalendarSettings::default());
+        let calendar_settings = follow_through::read_settings(host)?;
+        let calendar_signals = signals::derive_calendar_signals(&calendar_raw, gathered.now, gathered.zone, &context, &calendar_settings);
+        let calendar_signals = follow_through::attach(host, calendar_signals)?;
         let certain_all: Vec<Value> = assessment.eligible.iter().filter(|m| m["briefingCurrentStatusUnknown"] != json!(true)).cloned().collect();
         let email_signals = signals::derive_email_signals(&certain_all, gathered.now, gathered.zone, &context, &EmailSettings::default());
 
