@@ -27,6 +27,10 @@ on:
         description: Also build a separate debug MSVC fixture installer (never shipped)
         type: boolean
         default: false
+      fixture_archive:
+        description: Extract a fixture archive from native_run_id without rebuilding (never shipped)
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -34,6 +38,47 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  fixture_archive:
+    if: github.event_name == 'workflow_dispatch' && inputs.fixture_archive
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      NATIVE_RUN_ID: ${{ inputs.native_run_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-windows-installers
+          path: ${{ runner.temp }}/fixture-release
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: debug-windows-fixtures
+          path: ${{ runner.temp }}/fixture-debug
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run_id }}
+      - name: Verify source, install on the runner and archive only validated fixture files
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if ($env:NATIVE_RUN_ID -notmatch '^[0-9]+$') { throw 'native_run_id is required' }
+          $sourceCommit = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:NATIVE_RUN_ID" --jq '.head_sha'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the source packaging run' }
+          python rust-spike/shell/windows-packages/archive-fixture.py --release "$env:RUNNER_TEMP/fixture-release" --fixtures "$env:RUNNER_TEMP/fixture-debug" --root "$env:RUNNER_TEMP/fixture-installed" --out "$env:RUNNER_TEMP/fixture-archive" --expected-commit $sourceCommit --source-run $env:NATIVE_RUN_ID
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture archive verification failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-windows-fixture-archive
+          path: ${{ runner.temp }}/fixture-archive
+          retention-days: 3
+          if-no-files-found: error
   package_contracts:
     strategy:
       fail-fast: false
@@ -78,7 +123,7 @@ jobs:
             exit 1
           fi
   windows_build:
-    if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == '' || inputs.fixture_debug
+    if: ${{ !inputs.fixture_archive && (github.event_name != 'workflow_dispatch' || inputs.native_run_id == '' || inputs.fixture_debug) }}
     runs-on: windows-latest
     timeout-minutes: 240
     env:
@@ -151,7 +196,7 @@ jobs:
         run: cargo test --locked --release --manifest-path rust-spike/module-host/Cargo.toml --test phase6_offline_bundle -j 1 -- --test-threads=1
   windows_package:
     needs: [package_contracts, repository_contracts, windows_build]
-    if: always() && !cancelled() && needs.package_contracts.result == 'success' && needs.repository_contracts.result == 'success' && (needs.windows_build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.native_run_id != ''))
+    if: ${{ always() && !cancelled() && !inputs.fixture_archive && needs.package_contracts.result == 'success' && needs.repository_contracts.result == 'success' && (needs.windows_build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.native_run_id != '')) }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:

@@ -1,9 +1,9 @@
 # Windows debug fixture adapters (F39)
 
-This is preparation for F23's 15 debug rows. Host adapter tests are not Windows
-row qualifications. No Windows result was obtained in F39: the packaging run was
-still queued. The runner deliberately selects only these 15 rows, leaving the two
-upgrade rows to a later run.
+These adapters select F23's 15 debug rows. Host adapter tests are not Windows
+row qualifications. The [F39 report](../../../docs/superpowers/reports/2026-12-12-phase8-f39-windows-debug-adapters.md)
+records the actual native packages and guest results. The two additional upgrade
+rows use a separate signed-feed fixture.
 
 ## Build the paired installers
 
@@ -22,8 +22,24 @@ Dispatch `rust-phase7-windows-package.yml` on the desired branch with
 `native_run_id` is ignored when requesting fixtures so an older installer cannot
 be paired with a new debug server. With the input off, the release build command,
 builder and upload paths are unchanged. Host tests prove stage-copy behavior;
-actual release-installer preservation still needs the completed MSVC run's hashes.
+the completed MSVC run's paired hashes establish actual installer preservation.
 These packages are unsigned. A debug package must never be distributed as a release.
+
+### Fixture archive when Defender blocks the installer
+
+Leave `fixture_debug=false` and dispatch the same workflow with
+`native_run_id=<paired-run>` and `fixture_archive=true`. This mode skips the native
+compiler and release installer gate. A Windows runner downloads both artifacts,
+checks the source run against the paired commit and both installer hashes, runs
+the debug installer there, validates every installed payload digest, and uploads
+`debug-windows-fixture-archive` with its ZIP hash and source/extraction run IDs.
+It does not add an unpacking tool or change the release installer.
+
+Verify `archive-build.json` and unpack its ZIP into the disposable owner's normal
+Moss programs folder, outside the agent-folder exclusion. This stages the same
+native fixture files for job proofs; it does **not** qualify the installer,
+shortcuts, registration or uninstall on that VM. Keep any observed Defender
+installer finding open. Do not move installed product files into the exclusion.
 
 ## Prepare the disposable guest
 
@@ -110,6 +126,6 @@ pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts
 
 F39's scratch `host-smoke.py` additionally drives the retained real stand-in
 binaries through all eight relay channels. It checks valid/refused Google and
-Plaid authentication, Outlook sign-out, TLS SMTP-to-IMAP delivery and bad-password
+Plaid authentication, Outlook sign-out, dated TLS IMAP APPEND/FETCH, separate SMTP send and bad-password
 refusal, model responses, push receipts and a wrong-delivery-key judge. This checks adapter
 transport on Linux; it does not execute the Windows product or prove any of the 15 rows.
