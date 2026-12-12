@@ -20,9 +20,13 @@ on:
   workflow_dispatch:
     inputs:
       native_run_id:
-        description: Reuse the installers built by this earlier run of this workflow
+        description: Reuse installers from an earlier run (ignored for fixture_debug)
         type: string
         default: ""
+      fixture_debug:
+        description: Also build a separate debug MSVC fixture installer (never shipped)
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -45,7 +49,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Windows package layout, path budget and installer script checks (not the install proof)
-        run: python -m unittest discover -s rust-spike/shell/windows-packages -p test_windows_packages.py -v
+        run: python -m unittest discover -s rust-spike/shell/windows-packages -p 'test*package*.py' -v
       - name: Guard-removal controls
         run: python rust-spike/shell/windows-packages/negative-controls.py
   repository_contracts:
@@ -74,9 +78,9 @@ jobs:
             exit 1
           fi
   windows_build:
-    if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == ''
+    if: github.event_name != 'workflow_dispatch' || inputs.native_run_id == '' || inputs.fixture_debug
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 240
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -122,8 +126,6 @@ jobs:
       - name: Build the programs, bundles and installers
         shell: pwsh
         run: ./rust-spike/shell/windows-packages/ci-build.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0
-      - name: Windows offline module activation, updates and restart regression
-        run: cargo test --locked --release --manifest-path rust-spike/module-host/Cargo.toml --test phase6_offline_bundle -j 1 -- --test-threads=1
       - name: Keep the unsigned installers for the gate
         uses: actions/upload-artifact@v4
         with:
@@ -133,6 +135,20 @@ jobs:
             ${{ runner.temp }}/win-package/out/Moss-admin-control.exe
           retention-days: 3
           if-no-files-found: error
+      - name: Build the same-commit debug fixture installer separately
+        if: github.event_name == 'workflow_dispatch' && inputs.fixture_debug
+        shell: pwsh
+        run: ./rust-spike/shell/windows-packages/ci-debug.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0
+      - name: Keep the debug fixture installer and paired hashes
+        if: github.event_name == 'workflow_dispatch' && inputs.fixture_debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-windows-fixtures
+          path: ${{ runner.temp }}/win-package/debug-out
+          retention-days: 3
+          if-no-files-found: error
+      - name: Windows offline module activation, updates and restart regression
+        run: cargo test --locked --release --manifest-path rust-spike/module-host/Cargo.toml --test phase6_offline_bundle -j 1 -- --test-threads=1
   windows_package:
     needs: [package_contracts, repository_contracts, windows_build]
     if: always() && !cancelled() && needs.package_contracts.result == 'success' && needs.repository_contracts.result == 'success' && (needs.windows_build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.native_run_id != ''))
@@ -150,7 +166,7 @@ jobs:
           name: unsigned-windows-installers
           path: ${{ runner.temp }}/win-package-installers
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.native_run_id || github.run_id }}
+          run-id: ${{ inputs.fixture_debug && github.run_id || inputs.native_run_id || github.run_id }}
       - name: phase7_windows_package standard-user install, start, Stop, Open and uninstall
         shell: pwsh
         run: |

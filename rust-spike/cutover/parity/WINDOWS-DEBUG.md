@@ -1,0 +1,115 @@
+# Windows debug fixture adapters (F39)
+
+This is preparation for F23's 15 debug rows. Host adapter tests are not Windows
+row qualifications. No Windows result was obtained in F39: the packaging run was
+still queued. The runner deliberately selects only these 15 rows, leaving the two
+upgrade rows to a later run.
+
+## Build the paired installers
+
+Dispatch `rust-phase7-windows-package.yml` on the desired branch with
+`fixture_debug=true`. This builds the normal release first, uploads its unchanged
+`unsigned-windows-installers` artifact, then builds a debug server with
+`fixture-web`. The separate `debug-windows-fixtures` artifact contains:
+
+- `Moss-7.0.0-debug-setup.exe`, using the release's staged programs, web assets,
+  PostgreSQL, OpenSSL, runtime DLLs and first-party bundle, with only its server replaced.
+- `instance-fixture.exe` and `seal-ai-credential.exe` for disposable setup.
+- `paired-build.json`: source commit, both run IDs (the same run), target,
+  profile, features, both installer hashes, both server hashes, and the release
+  installer hash before and after debug packaging.
+
+`native_run_id` is ignored when requesting fixtures so an older installer cannot
+be paired with a new debug server. With the input off, the release build command,
+builder and upload paths are unchanged. Host tests prove stage-copy behavior;
+actual release-installer preservation still needs the completed MSVC run's hashes.
+These packages are unsigned. A debug package must never be distributed as a release.
+
+## Prepare the disposable guest
+
+Follow the current task's VM clearance, memory guard and credential rules. F37's
+working setup is a fresh pre-Moss snapshot, the approved agent-folder-only Defender
+exclusion through the real admin prompt, and a file-based PowerShell startup.
+Copy its setup; do not modify its original scripts or widen its exclusion. Resync
+the clock after a restore. See the [F37 report](../../../docs/superpowers/reports/2026-12-12-phase8-f37-windows-defender-and-release-rows.md).
+
+Verify the downloaded installer against `paired-build.json` before installing it.
+Create a fresh synthetic instance with the supplied fixture and the existing
+`guest_windows.py` setup path. Put the parity Python files and
+`seal-ai-credential.exe` under the owner's `p` folder, as the shared model checker
+expects. Keep the generated account, AI key and peer credentials out of results.
+
+Copy F27A's Google/Outlook peers and F31's corrected-date mail/Plaid peers into the
+task scratch folder. Start them on the host, with the existing stand-in control
+protocol, plus the model and push peers from `cutover/fixtures/fixtures.py`.
+Host-facing services/forwarders use claimed devports. Expose them only to this
+disposable guest using the established VM forwarding method. The Windows adapter
+uses raw TCP relays, so the same relay transports HTTP and TLS mail. No Windows
+inbound firewall rule is needed for these guest-initiated connections.
+
+Write a private guest JSON config with these fields:
+
+| Field       | Meaning                                                                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upstreams` | Eight plain HTTP origin strings, indexed by `control`, `google`, `outlook`, `plaid`, `push`, `model`, `imap`, `smtp`; each has an explicit forwarded host port and no URL path. The mail streams inside the relay remain TLS. |
+| `mail`      | `username`, `password`, `tls: true`, and `certificate`: the guest path to the one mail peer certificate. `tls: false` selects the existing plain GreenMail fixture instead.                                                   |
+| `secrets`   | The stand-in runner's `googleId`, `googleSecret`, `plaidId`, `plaidSecret`, `plaidPrivate`.                                                                                                                                   |
+
+The upstream control service must implement `/cmd/google`, `/cmd/outlook`,
+`/cmd/plaid` and `/read/google` as `standins_host.py` does. The push service must
+implement `/push/...` and `/receipts` as the existing push fixture does. Mail's
+certificate must be copied as a certificate, never as a private key.
+
+## Run one row
+
+From the copied parity folder in the guest:
+
+```powershell
+python guest_windows_debug.py --config C:\mossagent\peers.json --only job:connectors:google-sync --out C:\mossagent\google-result.json
+```
+
+Every invocation binds the eight guest loopback ports, saves the debug settings,
+starts the Windows login service with the push redirect in its process environment,
+and runs exactly one existing checker. It stops the service before closing the
+relays. Repeat this invocation for each selected row. The redirect is for the
+explicit service start, not a later Task Scheduler logon.
+
+Push planting reuses `guest_push.py`'s Node crypto helper and public RFC vectors.
+It requires an already available Node executable on the guest; this adapter never
+installs one. Node availability and active worker key/key-ID compatibility were
+not verified on Windows in F39. The helper's sealed envelope key ID is set to the
+persisted `modules.json` `ai_key_id` (or the worker's default `v1`); the worker
+must still successfully decrypt and deliver it.
+
+Finance sync needs the connect-poll row to establish its synthetic bank first.
+Calendar day-plan and meeting-notice rows need the copied model fixture and the
+sealing helper; their existing account-zone and internal-handoff requirements
+still apply. Calendar day-plan reservation was a separate fixture difficulty in
+F27A and may need F32's more specific apply-job adapter.
+
+## Qualification remains separate
+
+A positive row file is insufficient. For each actual Windows run, record its
+completed run ID and its exact saved result, then use the same result predicate
+after removing or changing that result on the disposable instance. The control
+must fail while the original job remains completed; rerun to show recovery.
+F31's adapters and `cutover/rehearsal/moved_job_controls.py` provide that pattern.
+Attribute outbound receipts to that row's own observation window and marker,
+excluding sign-in/discovery traffic. These per-row Windows control adapters and
+their guest executions remain unfinished; this runner does not manufacture them
+or promote a positive-only result to a qualified pass.
+
+Host checks:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/shell/windows-packages -p 'test*package*.py'
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/cutover/parity
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust-spike/cutover/fixtures
+pnpm exec vitest run tests/unit/ci-phase-deadlines.test.ts
+```
+
+F39's scratch `host-smoke.py` additionally drives the retained real stand-in
+binaries through all eight relay channels. It checks valid/refused Google and
+Plaid authentication, Outlook sign-out, TLS SMTP-to-IMAP delivery and bad-password
+refusal, model responses, push receipts and a wrong-delivery-key judge. This checks adapter
+transport on Linux; it does not execute the Windows product or prove any of the 15 rows.
