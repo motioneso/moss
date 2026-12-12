@@ -49,7 +49,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Windows package layout, path budget and installer script checks (not the install proof)
-        run: python -m unittest discover -s rust-spike/shell/windows-packages -p test_windows_packages.py -v
+        run: python -m unittest discover -s rust-spike/shell/windows-packages -p 'test*package*.py' -v
       - name: Guard-removal controls
         run: python rust-spike/shell/windows-packages/negative-controls.py
   repository_contracts:

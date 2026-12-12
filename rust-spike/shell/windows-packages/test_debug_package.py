@@ -1,9 +1,11 @@
 """Host checks of real stage copying; no native compilation or installer claims."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 from test_windows_packages import fake_stage
 
@@ -39,6 +41,40 @@ class DebugPackage(unittest.TestCase):
             (source / 'moss-server.exe').write_bytes(b'bad inventory')
             with self.assertRaisesRegex(ValueError, 'digest mismatch'):
                 DEBUG.prepare(root, source / 'moss-server.exe')
+
+    def test_paired_record_and_release_installer_mutation_refusal(self):
+        for mutate in (False, True):
+            with self.subTest(mutate=mutate), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                fake_stage(root)
+                (root / 'out').mkdir()
+                release = root / 'out/Moss-7.0.0-setup.exe'
+                release.write_bytes(b'release installer')
+                (root / 'debug').mkdir()
+                (root / 'debug/moss-server.exe').write_bytes(b'debug server')
+
+                def compile_fixture(argv, check):
+                    if '--version' in argv:
+                        out = root / 'debug-out'
+                        out.mkdir()
+                        (out / 'Moss-7.0.0-debug-setup.exe').write_bytes(b'debug installer')
+                        if mutate:
+                            release.write_bytes(b'changed release')
+
+                with mock.patch.dict(os.environ, {'CARGO_TARGET_DIR': str(root),
+                                                 'GITHUB_SHA': 'same-commit', 'GITHUB_RUN_ID': '42'}), \
+                        mock.patch.object(DEBUG.sys, 'argv', ['debug-package.py', '--work', str(root), '--version', '7.0.0']), \
+                        mock.patch.object(DEBUG.subprocess, 'run', side_effect=compile_fixture):
+                    if mutate:
+                        with self.assertRaisesRegex(ValueError, 'changed the release installer'):
+                            DEBUG.main()
+                        self.assertFalse((root / 'debug-out/paired-build.json').exists())
+                    else:
+                        DEBUG.main()
+                        record = json.loads((root / 'debug-out/paired-build.json').read_text())
+                        self.assertEqual(record['commit'], 'same-commit')
+                        self.assertEqual(record['releaseRunId'], record['debugRunId'])
+                        self.assertEqual(record['releaseSha256Before'], record['releaseSha256After'])
 
 
 if __name__ == '__main__':

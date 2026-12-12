@@ -40,6 +40,8 @@ class Relay:
 
         class Server(socketserver.ThreadingTCPServer):
             daemon_threads = True
+            # Consecutive proof commands reuse fixed guest ports after serving traffic.
+            allow_reuse_address = True
 
         self.server = Server(('127.0.0.1', port), Handler)
         self.url = urlunsplit(upstream._replace(netloc=f'127.0.0.1:{self.server.server_address[1]}'))
