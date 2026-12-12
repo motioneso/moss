@@ -158,25 +158,28 @@ def _recording_import(client, ctx):
 # ---- news -------------------------------------------------------------------------------------------
 
 def _news_source(client, ctx):
-    """Saves the local feed as a news source once per run. Returns (error, nothing)."""
+    """Saves the fixture feed once per run. Public fixtures use the normal release fetch path."""
     if ctx.get('news'):
         return ctx['news'], None
     owner = _owner_id(ctx)
+    fx = ctx['fx']
+    domain = fx.get('feedHost', 'feeds.proof.test')
+    feed_url = fx.get('feedUrl', FEED_URL)
     # No model is set up, so a new site gets its policy verdict from a remembered one.
     ctx['sql'](f"INSERT INTO app.news_policy_verdicts(owner_user_id,canonical_domain,fingerprint,verdict,expires_at)"
-               f" VALUES({_q(owner)},'feeds.proof.test','host-ai-v1','approved',now()+interval '1 hour')"
+               f" VALUES({_q(owner)},{_q(domain)},'host-ai-v1','approved',now()+interval '1 hour')"
                f" ON CONFLICT (owner_user_id, canonical_domain) DO UPDATE SET fingerprint = 'host-ai-v1', verdict = 'approved', expires_at = now()+interval '1 hour' RETURNING 1")
     # A rerun on the same instance starts from no saved copy of the feed.
-    ctx['sql']("DELETE FROM app.news_custom_sources WHERE canonical_domain = 'feeds.proof.test' RETURNING 1")
+    ctx['sql'](f"DELETE FROM app.news_custom_sources WHERE owner_user_id = {_q(owner)} AND canonical_domain = {_q(domain)} RETURNING 1")
     ctx['sql'](f"DELETE FROM app.news_compilation_snapshots WHERE owner_user_id = {_q(owner)} RETURNING 1")
-    s, shown = client.call('POST', '/api/m/news/sources/preview', {'input': FEED_URL})
+    s, shown = client.call('POST', '/api/m/news/sources/preview', {'input': feed_url})
     if s != 200 or shown.get('status') != 'ok':
-        return None, f'previewing the local feed returned HTTP {s} {json.dumps(shown)[:160]}'
+        return None, f'previewing the fixture feed returned HTTP {s} {json.dumps(shown)[:160]}'
     if ctx.get('negative') == 'stop-feed':
         _stop(ctx, 'feed')
     s, saved = client.call('POST', '/api/m/news/sources', {'confirmationId': shown['confirmationId']})
     if s != 201:
-        return None, f'saving the local feed returned HTTP {s} {json.dumps(saved)[:160]}'
+        return None, f'saving the fixture feed returned HTTP {s} {json.dumps(saved)[:160]}'
     ctx['news'] = saved['source']['id']
     return ctx['news'], None
 
@@ -197,7 +200,7 @@ def job_news_refresh(client, ctx):
         seen = s == 200 and fx['feedMarker'] in json.dumps(page)
         if not seen:
             time.sleep(3)
-    return judge_run(run, seen, 'the overview lists no story from the local feed')
+    return judge_run(run, seen, 'the overview lists no story from the fixture feed')
 
 
 def job_news_revalidate(client, ctx):
