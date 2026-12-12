@@ -404,6 +404,7 @@ pub fn route(host: &impl Host, plan_id: &str, body: Value) -> Result<(u16, Value
                         item_ids: None,
                         change_auth: Some((tier, None)),
                         accounts: &accounts,
+                        automatic: false,
                     },
                 )?;
                 Ok((200, report))
@@ -419,6 +420,7 @@ pub fn route(host: &impl Host, plan_id: &str, body: Value) -> Result<(u16, Value
             item_ids: None,
             change_auth: None,
             accounts: &accounts,
+            automatic: false,
         },
     )?;
     Ok((200, report))
@@ -506,6 +508,7 @@ pub fn retry_route(
             item_ids: Some(item_ids),
             change_auth,
             accounts: &accounts,
+            automatic: false,
         },
     )
 }
@@ -543,6 +546,7 @@ pub fn recover_route(
             item_ids: None,
             change_auth,
             accounts: &accounts,
+            automatic: false,
         },
     )
 }
@@ -612,6 +616,7 @@ pub fn confirm_route(
             item_ids: None,
             change_auth: Some((tier, Some(presented))),
             accounts: &accounts,
+            automatic: false,
         },
     )
 }

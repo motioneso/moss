@@ -27,6 +27,11 @@ pub struct Fake {
     pub files: RefCell<BTreeMap<(String, String), Value>>,
     /// The host clock in milliseconds since the epoch.
     pub clock: Cell<i64>,
+    /// Memory entities by id (name, summary, status) and aliases by alias text.
+    pub entities: RefCell<BTreeMap<String, Value>>,
+    pub aliases: RefCell<BTreeMap<String, String>>,
+    /// Set to make every Memory call fail.
+    pub memory_down: Cell<bool>,
     ids: Cell<u32>,
 }
 
@@ -41,6 +46,9 @@ impl Fake {
             model: RefCell::new(vec![]),
             files: RefCell::new(BTreeMap::new()),
             clock: Cell::new(1_794_000_000_000),
+            entities: RefCell::new(BTreeMap::new()),
+            aliases: RefCell::new(BTreeMap::new()),
+            memory_down: Cell::new(false),
             ids: Cell::new(0),
         }
     }
@@ -134,6 +142,51 @@ fn clash(table: &str, a: &Value, b: &Value) -> bool {
     same("id")
 }
 
+impl Fake {
+    /// A small stand-in for the Memory module's public calls.
+    fn memory(&self, call: &Value) -> Result<Value> {
+        self.memory_inner(call).map(|ok| if ok.get("error").is_some() { ok } else { json!({"ok": ok}) })
+    }
+
+    fn memory_inner(&self, call: &Value) -> Result<Value> {
+        if self.memory_down.get() {
+            return Ok(json!({"error": {"statusCode": 503, "error": "Memory is down"}}));
+        }
+        let p = &call["parameters"];
+        let mut entities = self.entities.borrow_mut();
+        match call["name"].as_str().unwrap_or("") {
+            "findEntityByAlias" => {
+                let found = self.aliases.borrow().get(p["alias"].as_str().unwrap_or("")).cloned();
+                Ok(json!({"entityId": found}))
+            }
+            "createEntity" => {
+                let id = self.next_id();
+                let entity = json!({"id":id,"kind":p["kind"],"name":p["name"],"summary":p["summary"],
+                    "importance":p["importance"],"pinned":p["pinned"],"status":"active"});
+                entities.insert(id, entity.clone());
+                Ok(json!({"entity": entity}))
+            }
+            "updateEntity" => {
+                let e = entities.get_mut(p["id"].as_str().unwrap_or("")).ok_or_else(|| Error::new("No entity"))?;
+                e["name"] = p["name"].clone();
+                e["summary"] = p["summary"].clone();
+                Ok(json!({}))
+            }
+            "addAlias" => {
+                self.aliases.borrow_mut().insert(p["alias"].as_str().unwrap_or("").into(), p["entityId"].as_str().unwrap_or("").into());
+                Ok(json!({"id": "alias"}))
+            }
+            "forgetEntity" => {
+                if let Some(e) = entities.get_mut(p["id"].as_str().unwrap_or("")) {
+                    e["status"] = json!("archived");
+                }
+                Ok(json!({}))
+            }
+            _ => Err(Error::new("Unknown memory call")),
+        }
+    }
+}
+
 impl Host for Fake {
     fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
         self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
@@ -144,6 +197,8 @@ impl Host for Fake {
                 let at = chrono::DateTime::from_timestamp_millis(self.clock.get()).unwrap();
                 return Ok(json!({"actorUserId": actor, "now": at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}));
             }
+            ("jobs", "enqueue-after-commit") => return Ok(json!({})),
+            ("api", "call") => return self.memory(&parameters),
             ("context", "uuid") => return Ok(json!({"id": self.next_id()})),
             ("kv", "get") => {
                 return Ok(self.files.borrow().get(&(actor.to_owned(), resource.to_owned())).cloned().unwrap_or(Value::Null))

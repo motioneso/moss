@@ -43,7 +43,7 @@ impl Application {
         let local = Arc::new(LocalPorts::new(data)?);
         let sql = Arc::new(DatabasePorts::new(database.clone(), local)?);
         let jobs = Arc::new(JobPorts::new(config.producer, database.clone(), sql)?);
-        let mut services = ServicePorts::new(data, config.cipher, config.intelligence, jobs)?;
+        let mut services = ServicePorts::new(data, config.cipher, config.intelligence, jobs.clone())?;
         if let Some(dir) = config.browser_dir {
             services = services.with_browser(dir);
         }
@@ -90,6 +90,7 @@ impl Application {
         Ok(Self {
             installer,
             services,
+            jobs,
         })
     }
     pub fn dispatch_extended(

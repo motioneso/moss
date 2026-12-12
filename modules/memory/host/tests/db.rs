@@ -700,6 +700,35 @@ fn candidate_episode_and_goal_entity_calls_match_the_old_shapes() {
 
 #[test]
 #[ignore = "Only through verify-gate"]
+fn recent_files_come_back_newest_first_with_their_first_chunks_and_only_the_callers() {
+    let f = Fixture::new();
+    for (actor, path, text) in [(f.a, "notes/old.md", "old words"), (f.a, "notes/new.md", "new words"), (f.b, "notes/other.md", "theirs")] {
+        ok(&api(&f, actor, "upsertChunks", json!({"sourceKind":"notes","sourcePath":path,
+            "chunks":[{"lineStart":0,"lineEnd":1,"text":text},{"lineStart":2,"lineEnd":3,"text":"second"},{"lineStart":4,"lineEnd":5,"text":"third"}]})));
+        let age = if path == "notes/old.md" { "now() - interval '5 days'" } else { "now()" };
+        f.rt.block_on(f.root.execute(
+            &format!("INSERT INTO app.memory_file_index (owner_user_id, source_kind, source_path, file_hash, chunk_count,
+                        embed_model_name, embed_model_version, ingested_at)
+                      VALUES ($1, 'notes', $2, 'h', 3, 'm', '1', {age})"),
+            &[&actor, &path],
+        )).unwrap();
+    }
+    let since: String = f.rt.block_on(f.root.query_one(
+        "SELECT to_char((now() - interval '72 hours') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')", &[],
+    )).unwrap().get(0);
+    let got = api(&f, f.a, "listRecentFiles", json!({"sourceKind":"notes","since":since,"limit":10,"chunksPerFile":2}));
+    let files = ok(&got)["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "the old file and the other person's file are left out: {got}");
+    assert_eq!(files[0]["sourcePath"], "notes/new.md");
+    assert!(files[0]["ingestedAt"].as_str().unwrap().ends_with('Z'));
+    let texts: Vec<&str> = files[0]["chunks"].as_array().unwrap().iter().map(|c| c["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["new words", "second"]);
+    let bad = api(&f, f.a, "listRecentFiles", json!({"sourceKind":"notes"}));
+    assert_eq!(bad["error"]["statusCode"], 400);
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
 fn a_second_person_cannot_read_or_change_the_first_persons_public_data() {
     let f = Fixture::new();
     let entity = seed_public(&f, f.a);

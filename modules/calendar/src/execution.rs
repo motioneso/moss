@@ -56,6 +56,9 @@ pub struct Input<'a> {
     pub item_ids: Option<Vec<String>>,
     pub change_auth: Option<(String, Option<change_approval::Binding>)>,
     pub accounts: &'a Accounts,
+    /// An unattended batch run by the apply job. The writeback tier must already be
+    /// trusted_auto, and a lower tier denies the batch before any other access check.
+    pub automatic: bool,
 }
 
 /// A prepared pending addition.
@@ -445,7 +448,16 @@ fn snapshot(host: &impl Host, input: &Input) -> Result<Classified> {
 /// account, the time-block mode, the writeback behavior switch, and a stored
 /// writeback tier. Denials here settle the working set durably as access
 /// denied, so the status route never reads a denied batch as pending forever.
-fn access_denial(host: &impl Host, accounts: &Accounts) -> Result<Option<String>> {
+fn access_denial(host: &impl Host, accounts: &Accounts, automatic: bool) -> Result<Option<String>> {
+    // Nobody watches an automatic write, so it needs explicit trust: a tier downgrade after
+    // the batch was reserved denies it with zero provider calls.
+    if automatic
+        && change_approval::tier(host, change_approval::WRITEBACK_FAMILY)? != "trusted_auto"
+    {
+        return Ok(Some(
+            "access-denied: automatic application requires trusted_auto calendar writeback".into(),
+        ));
+    }
     let gaps = accounts
         .gaps
         .iter()
@@ -1083,7 +1095,7 @@ pub fn execute(host: &impl Host, input: &Input) -> Result<Value> {
         return Ok(completed_report(&batch, items));
     }
     // The access gate settles the working set durably when it denies.
-    if let Some(reason) = access_denial(host, input.accounts)? {
+    if let Some(reason) = access_denial(host, input.accounts, input.automatic)? {
         let reloaded = record_access_denial(host, &snapshot)?;
         return Ok(denied_report(&reloaded, &reason));
     }

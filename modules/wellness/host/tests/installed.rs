@@ -1,4 +1,6 @@
 //! Real installed-package proofs. Run only through scripts/run-gate.sh.
+#[path = "support/reminders.rs"]
+mod reminders;
 #[path = "support/registry.rs"]
 mod registry;
 #[path = "support/replay.rs"]
