@@ -28,24 +28,40 @@ fn latest<H: Host + ?Sized>(host: &H, input: &Map<String, Value>) -> Result<Valu
         return Ok(failure("Invalid Sports tool input"));
     }
     let query = input.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    let request = RouteRequest { method: "GET".into(), path: "/results/latest".into(), params: Default::default(), query, body: Value::Null };
+    let request = RouteRequest {
+        method: "GET".into(),
+        path: "/results/latest".into(),
+        params: Default::default(),
+        query,
+        body: Value::Null,
+    };
     let response: Response = results::latest(host, &request)?;
     if response.status >= 300 {
-        return Ok(failure(response.body["error"].as_str().unwrap_or("The request failed")));
+        return Ok(failure(
+            response.body["error"]
+                .as_str()
+                .unwrap_or("The request failed"),
+        ));
     }
     Ok(json!({"data":response.body}))
 }
 
 pub fn run<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, payload: &str) -> Result<Value> {
     let call: Value = serde_json::from_str(payload)?;
-    let Some(tool) = call["tool"].as_str().filter(|t| owns(t)) else { return source_tools::run(host, teams, payload) };
-    let Some(input) = call["parameters"].as_object() else { return Ok(failure("Invalid Sports tool input")) };
+    let Some(tool) = call["tool"].as_str().filter(|t| owns(t)) else {
+        return source_tools::run(host, teams, payload);
+    };
+    let Some(input) = call["parameters"].as_object() else {
+        return Ok(failure("Invalid Sports tool input"));
+    };
     match tool {
         FACTS => {
             if !only(input, &["timeZone"]) {
                 return Ok(failure("Invalid Sports tool input"));
             }
-            Ok(json!({"data":briefing::today(host, input.get("timeZone").and_then(Value::as_str).unwrap_or("UTC"))}))
+            Ok(
+                json!({"data":briefing::today(host, input.get("timeZone").and_then(Value::as_str).unwrap_or("UTC"))}),
+            )
         }
         HEARTBEAT => match heartbeat::read_input(&call["parameters"]) {
             Some((hours, limit)) => Ok(json!({"data":heartbeat::run(host, hours, limit)?})),

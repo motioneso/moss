@@ -35,7 +35,11 @@ pub fn route<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response {
 }
 
 /// The same entry point runs natively in tests and inside the packaged component.
-pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_module_sdk::Result<String> {
+pub fn handle<H: Host + ?Sized>(
+    host: &H,
+    kind: &str,
+    payload: &str,
+) -> moss_module_sdk::Result<String> {
     match kind {
         "health" | "install" => Ok("{}".into()),
         "route" => {
@@ -44,7 +48,9 @@ pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_mod
         }
         "job" => jobs::handle(host, payload),
         "api" => api(host, payload),
-        _ => Err(moss_module_sdk::Error::new("Unsupported Backtrack invocation")),
+        _ => Err(moss_module_sdk::Error::new(
+            "Unsupported Backtrack invocation",
+        )),
     }
 }
 
@@ -68,7 +74,12 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
     }
     Ok(match serde_json::from_str(payload)? {
         Api::PrepareRoute(r) => {
-            let card = approval::prepare(&r.route, r.params_json.as_deref(), r.query_json.as_deref(), r.body_json.as_deref());
+            let card = approval::prepare(
+                &r.route,
+                r.params_json.as_deref(),
+                r.query_json.as_deref(),
+                r.body_json.as_deref(),
+            );
             json!({"ok": card})
         }
         Api::Export(_) => json!({"ok": lifecycle::collect(host)?}),

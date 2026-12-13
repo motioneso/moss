@@ -9,8 +9,12 @@ pub const SITE_HOST: &str = "site.api.espn.com";
 pub const CONTENT_HOST: &str = "content.core.api.espn.com";
 pub const FETCH_HOSTS: [&str; 2] = [SITE_HOST, CONTENT_HOST];
 /// Hosts that serve the crest and logo images the responses point at.
-pub const IMAGE_HOSTS: [&str; 4] =
-    ["a.espncdn.com", "s.espncdn.com", "s.secure.espncdn.com", "espnmedia-cdn.akamaized.net"];
+pub const IMAGE_HOSTS: [&str; 4] = [
+    "a.espncdn.com",
+    "s.espncdn.com",
+    "s.secure.espncdn.com",
+    "espnmedia-cdn.akamaized.net",
+];
 
 const SITE_BASE: &str = "https://site.api.espn.com/apis/site/v2/sports";
 const CORE_BASE: &str = "https://site.api.espn.com/apis/v2/sports";
@@ -146,14 +150,24 @@ struct LogoShape {
 
 /// One page of teams, cut down to the fields `parse_teams` reads.
 fn fetch_team_page<H: Host + ?Sized>(host: &H, url: &str) -> Result<Vec<Value>> {
-    let name = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default();
+    let name = url
+        .strip_prefix("https://")
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default();
     let response = host.call("fetch", "get", name, json!({"url": url}))?;
     if !(200..300).contains(&response["status"].as_u64().unwrap_or(0)) {
         return Err(Error::new("ESPN answered with an error status"));
     }
-    let body = response["body"].as_str().ok_or_else(|| Error::new("ESPN sent no body"))?;
+    let body = response["body"]
+        .as_str()
+        .ok_or_else(|| Error::new("ESPN sent no body"))?;
     let page: PageShape = serde_json::from_str(body)?;
-    let teams = page.sports.into_iter().next().and_then(|s| s.leagues.into_iter().next()).map(|l| l.teams);
+    let teams = page
+        .sports
+        .into_iter()
+        .next()
+        .and_then(|s| s.leagues.into_iter().next())
+        .map(|l| l.teams);
     Ok(teams
         .unwrap_or_default()
         .into_iter()
@@ -169,16 +183,30 @@ fn fetch_team_page<H: Host + ?Sized>(host: &H, url: &str) -> Result<Vec<Value>> 
 pub fn scoreboard_url(competition_key: &str, day: &str) -> Result<String> {
     let e = entry(competition_key)?;
     let ok = day.len() == 10
-        && day.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+        && day.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
     if !ok {
         return Err(Error::new("Invalid day"));
     }
-    Ok(format!("{SITE_BASE}/{}/{}/scoreboard?dates={}", e.espn_sport, e.espn_league, day.replace('-', "")))
+    Ok(format!(
+        "{SITE_BASE}/{}/{}/scoreboard?dates={}",
+        e.espn_sport,
+        e.espn_league,
+        day.replace('-', "")
+    ))
 }
 
 pub fn standings_url(competition_key: &str) -> Result<String> {
     let e = entry(competition_key)?;
-    Ok(format!("{CORE_BASE}/{}/{}/standings?level=3", e.espn_sport, e.espn_league))
+    Ok(format!(
+        "{CORE_BASE}/{}/{}/standings?level=3",
+        e.espn_sport, e.espn_league
+    ))
 }
 
 /// `team` narrows the feed to one club; the numeric id is preferred over the short name.
@@ -188,13 +216,19 @@ pub fn headlines_url(competition_key: &str, team: Option<&str>) -> Result<String
         Some(t) if !t.is_empty() => format!("?team={}", encode_component(t)),
         _ => String::new(),
     };
-    Ok(format!("{SITE_BASE}/{}/{}/news{filter}", e.espn_sport, e.espn_league))
+    Ok(format!(
+        "{SITE_BASE}/{}/{}/news{filter}",
+        e.espn_sport, e.espn_league
+    ))
 }
 
 /// One GET through the host, with the response status already checked. A non-success status is
 /// an error, like the old fetch helper; the body stays a borrowed string, never a copy.
 fn fetched<H: Host + ?Sized>(host: &H, url: &str) -> Result<Value> {
-    let name = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default();
+    let name = url
+        .strip_prefix("https://")
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default();
     let response = host.call("fetch", "get", name, json!({"url": url}))?;
     let status = response["status"].as_u64().unwrap_or(0);
     if !(200..300).contains(&status) {
@@ -206,7 +240,9 @@ fn fetched<H: Host + ?Sized>(host: &H, url: &str) -> Result<Value> {
 /// One GET through the host, read as JSON.
 pub fn fetch_json<H: Host + ?Sized>(host: &H, url: &str) -> Result<Value> {
     let response = fetched(host, url)?;
-    let body = response["body"].as_str().ok_or_else(|| Error::new("ESPN sent no body"))?;
+    let body = response["body"]
+        .as_str()
+        .ok_or_else(|| Error::new("ESPN sent no body"))?;
     Ok(serde_json::from_str(body)?)
 }
 
@@ -214,9 +250,14 @@ pub fn fetch_json<H: Host + ?Sized>(host: &H, url: &str) -> Result<Value> {
 /// into the lean shape: the body is read once and every field the compact game does not keep is
 /// skipped without building nodes for it, so a busy league day stays inside the per-call
 /// instruction budget the way the team-page shape does.
-pub fn fetch_scoreboard<H: Host + ?Sized>(host: &H, url: &str) -> Result<crate::espn_games::ScoreboardPage> {
+pub fn fetch_scoreboard<H: Host + ?Sized>(
+    host: &H,
+    url: &str,
+) -> Result<crate::espn_games::ScoreboardPage> {
     let response = fetched(host, url)?;
-    let body = response["body"].as_str().ok_or_else(|| Error::new("ESPN sent no body"))?;
+    let body = response["body"]
+        .as_str()
+        .ok_or_else(|| Error::new("ESPN sent no body"))?;
     Ok(serde_json::from_str(body)?)
 }
 
@@ -253,9 +294,13 @@ pub(crate) fn number(n: f64) -> Value {
 /// so those teams get `abbreviation.id`, and any key still repeated gets the id or position added.
 pub fn parse_teams(data: &Value, competition_key: &str) -> Vec<TeamRef> {
     let empty = vec![];
-    let teams = at(data, &["sports"])[0]["leagues"][0]["teams"].as_array().unwrap_or(&empty);
-    let abbreviations: Vec<Option<String>> =
-        teams.iter().map(|t| text(&t["team"], &["abbreviation"]).map(|a| a.to_lowercase())).collect();
+    let teams = at(data, &["sports"])[0]["leagues"][0]["teams"]
+        .as_array()
+        .unwrap_or(&empty);
+    let abbreviations: Vec<Option<String>> = teams
+        .iter()
+        .map(|t| text(&t["team"], &["abbreviation"]).map(|a| a.to_lowercase()))
+        .collect();
     let mut counts = std::collections::HashMap::<&str, usize>::new();
     for a in abbreviations.iter().flatten().filter(|a| !a.is_empty()) {
         *counts.entry(a.as_str()).or_default() += 1;
@@ -293,7 +338,11 @@ pub fn parse_teams(data: &Value, competition_key: &str) -> Vec<TeamRef> {
     }
     for (index, r) in refs.iter_mut().enumerate() {
         if seen[&r.team_key] > 1 {
-            let suffix = r.source_team_id.clone().unwrap_or_else(|| index.to_string()).to_lowercase();
+            let suffix = r
+                .source_team_id
+                .clone()
+                .unwrap_or_else(|| index.to_string())
+                .to_lowercase();
             r.team_key = format!("{}.{suffix}", r.team_key);
         }
     }

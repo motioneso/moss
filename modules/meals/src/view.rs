@@ -52,7 +52,9 @@ pub(crate) fn eater_view(
     members: &HashMap<String, &Value>,
     marks: &Marks,
 ) -> Value {
-    let key = recipe_id.zip(eater["member_id"].as_str()).map(|(r, m)| mark_key(m, r));
+    let key = recipe_id
+        .zip(eater["member_id"].as_str())
+        .map(|(r, m)| mark_key(m, r));
     let person = eater["member_id"].as_str().and_then(|id| members.get(id));
     let share = person.and_then(|p| share_kcal(p, slot));
     let estimated = eater["estimated_kcal"].as_i64();
@@ -77,7 +79,11 @@ pub fn meal_view(
     let slot = meal["slot_name"].as_str().unwrap_or_default();
     let eaters: Vec<Value> = meal["eaters"]
         .as_array()
-        .map(|all| all.iter().map(|e| eater_view(e, slot, meal["recipe_id"].as_str(), members, marks)).collect())
+        .map(|all| {
+            all.iter()
+                .map(|e| eater_view(e, slot, meal["recipe_id"].as_str(), members, marks))
+                .collect()
+        })
         .unwrap_or_default();
     let servings = num(&meal["servings_override"]).unwrap_or_else(|| {
         eaters
@@ -87,7 +93,9 @@ pub fn meal_view(
     });
     let check_labels = recipe
         .and_then(|r| r["ingredients"].as_array())
-        .map_or(0, |lines| lines.iter().filter(|l| l["check_label"] == true).count());
+        .map_or(0, |lines| {
+            lines.iter().filter(|l| l["check_label"] == true).count()
+        });
     json!({
         "mealId": meal["meal_id"],
         "slotName": meal["slot_name"],
@@ -111,7 +119,11 @@ pub fn meal_view(
 
 /// A meal's eaters sized for another recipe, each marked as passing Safety. A swap choice is
 /// shown only after it passed Safety for these eaters, so the rows carry a pass.
-pub fn choice_eaters(meal: &Value, recipe: &Value, members: &HashMap<String, &Value>) -> Vec<Value> {
+pub fn choice_eaters(
+    meal: &Value,
+    recipe: &Value,
+    members: &HashMap<String, &Value>,
+) -> Vec<Value> {
     let slot = meal["slot_name"].as_str().unwrap_or_default();
     let kcal = num(&recipe["kcal_per_serving"]);
     meal["eaters"]
@@ -119,7 +131,10 @@ pub fn choice_eaters(meal: &Value, recipe: &Value, members: &HashMap<String, &Va
         .into_iter()
         .flatten()
         .map(|e| {
-            let share = e["member_id"].as_str().and_then(|id| members.get(id)).and_then(|p| share_kcal(p, slot));
+            let share = e["member_id"]
+                .as_str()
+                .and_then(|id| members.get(id))
+                .and_then(|p| share_kcal(p, slot));
             let portion = portion_for(share, kcal);
             json!({
                 "member_id": e["member_id"],
@@ -142,7 +157,10 @@ fn day_fit(meals: &[Value], members: &HashMap<String, &Value>) -> Vec<Value> {
                 totals.push((id.clone(), 0, true));
                 totals.len() - 1
             });
-            match (meal["status"] == "ready", eater["fit"]["estimatedKcal"].as_i64()) {
+            match (
+                meal["status"] == "ready",
+                eater["fit"]["estimatedKcal"].as_i64(),
+            ) {
                 (true, Some(kcal)) => totals[at].1 += kcal,
                 _ => totals[at].2 = false,
             }
