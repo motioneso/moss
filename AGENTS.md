@@ -64,6 +64,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   migrates; without it `tsx` is missing.
 - Backup screens need `PLAYWRIGHT_BROWSERS_PATH` preserved and an inherited `INVOCATION_ID`
   cleared; pending-job runners also need a scratch `PLATFORM_CARGO_TARGET_DIR`.
+- Windows mutation controls deliberately fail child tests. Judge them by whether the driver
+  finishes every mutant build and check, not by each failed assertion.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.

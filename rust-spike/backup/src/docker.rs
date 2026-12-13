@@ -788,7 +788,13 @@ mod tests {
             assert!(!name_set_problems(&set(&pair)).is_empty(), "{pair:?}");
         }
         assert!(name_set_problems(&set(&["v/café.md", "v/café 2.md", "v/日本.md"])).is_empty());
-        let long = format!("v/{}", "é".repeat(200));
+        let long = format!("v/{}", "é".repeat(256));
         assert_eq!(name_set_problems(&set(&[long.as_str()])).len(), 1);
+        // Windows counts UTF-16 units, so 200 non-ASCII BMP characters still fit.
+        let unicode = format!("v/{}", "é".repeat(200));
+        assert_eq!(
+            name_set_problems(&set(&[unicode.as_str()])).is_empty(),
+            cfg!(windows)
+        );
     }
 }
