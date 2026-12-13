@@ -26,9 +26,17 @@ fn query(body: &Value) -> Result<String> {
         .ok_or(Error::Http(400, "query must be a string"))?;
     // Ajv counts code points and bounds the untrimmed length before the handler trims.
     match raw.chars().count() {
-        0 => return Err(Error::Http(400, "body/query must NOT have fewer than 1 characters")),
+        0 => {
+            return Err(Error::Http(
+                400,
+                "body/query must NOT have fewer than 1 characters",
+            ))
+        }
         n if n > 300 => {
-            return Err(Error::Http(400, "body/query must NOT have more than 300 characters"))
+            return Err(Error::Http(
+                400,
+                "body/query must NOT have more than 300 characters",
+            ))
         }
         _ => (),
     }
@@ -62,7 +70,10 @@ pub fn interpret<H: Host + ?Sized>(
         .map(|l| json!({"id":l.id,"name":l.name}))
         .collect();
     let tag_vocabulary: Vec<&String> = tag_names.iter().take(MAX_TAGS).collect();
-    let now = repo.now()?.parse().map_err(|_| Error::Http(500, "Invalid host time"))?;
+    let now = repo
+        .now()?
+        .parse()
+        .map_err(|_| Error::Http(500, "Invalid host time"))?;
     let today = repo.local_day(now, 0)?.date;
     let prompt = [
         "Convert the user's task search phrase into JSON only.".to_owned(),
@@ -118,9 +129,10 @@ fn normalize(
     known_lists: &BTreeSet<&str>,
     tag_names: &BTreeSet<String>,
 ) -> Result<Value> {
-    let raw = raw
-        .as_object()
-        .ok_or(Error::Http(502, "Task search interpreter returned invalid JSON"))?;
+    let raw = raw.as_object().ok_or(Error::Http(
+        502,
+        "Task search interpreter returned invalid JSON",
+    ))?;
     let mut warnings: Vec<String> = vec![];
     let mut list_ids: Vec<String> = vec![];
     for item in raw
@@ -161,11 +173,10 @@ fn normalize(
         _ => Value::Null,
     };
     let priority = match raw.get("priority") {
-        Some(Value::Number(n)) => match n.as_i64().or_else(|| {
-            n.as_f64()
-                .filter(|f| f.fract() == 0.0)
-                .map(|f| f as i64)
-        }) {
+        Some(Value::Number(n)) => match n
+            .as_i64()
+            .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+        {
             Some(p) if (1..=5).contains(&p) => json!(p),
             _ => Value::Null,
         },
@@ -194,7 +205,10 @@ fn normalize(
     intent.insert("priority".into(), priority);
     intent.insert("listIds".into(), json!(list_ids));
     intent.insert("tagNames".into(), json!(tags));
-    intent.insert("quadrant".into(), enum_value(raw.get("quadrant"), QUADRANTS));
+    intent.insert(
+        "quadrant".into(),
+        enum_value(raw.get("quadrant"), QUADRANTS),
+    );
     intent.insert("due".into(), due);
     Ok(json!({"intent":intent,"confidence":confidence,"warnings":warnings}))
 }
@@ -216,7 +230,10 @@ mod tests {
         assert!(query(&json!({"query":""})).is_err());
         assert!(query(&json!({"query":"   "})).is_err());
         assert!(query(&json!({"query":"x".repeat(301)})).is_err());
-        assert_eq!(query(&json!({"query":"  due today "})).unwrap(), "due today");
+        assert_eq!(
+            query(&json!({"query":"  due today "})).unwrap(),
+            "due today"
+        );
         // 200 astral characters pass the schema (code points) but not the trimmed check (UTF-16).
         let error = query(&json!({"query":"\u{1F600}".repeat(200)})).unwrap_err();
         assert!(format!("{error:?}").contains("1-300"));
