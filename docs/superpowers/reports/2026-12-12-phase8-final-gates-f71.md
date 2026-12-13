@@ -20,29 +20,29 @@ Static and initial Rust drivers began on A. B was committed while those drivers 
 
 ## Static and cutover commands
 
-| Command                                     | Exit | Commit                              | Result             |
-| ------------------------------------------- | ---- | ----------------------------------- | ------------------ |
-| `pnpm lint`                                 | 0    | A                                   | Pass               |
-| `pnpm format:check`                         | 1    | A                                   | Finding; see below |
-| `pnpm check:file-size`                      | 0    | A                                   | Pass               |
-| `pnpm check:design-tokens`                  | 0    | A                                   | Pass               |
-| `pnpm check:ui-classes`                     | 0    | A                                   | Pass               |
-| `pnpm check:migrated-sections`              | 0    | A                                   | Pass               |
-| `pnpm check:ui-catalogue`                   | 0    | A                                   | Pass               |
-| `pnpm check:no-ambient-dates`               | 0    | A                                   | Pass               |
-| `pnpm check:no-dev-password`                | 0    | A                                   | Pass               |
-| `pnpm check:package-deps`                   | 0    | A                                   | Pass               |
-| `pnpm check:migration-numbers`              | 0    | A                                   | Pass               |
-| `pnpm typecheck`                            | 0    | A → B (TypeScript inputs unchanged) | Pass               |
-| `pnpm build:app-map`                        | 0    | B                                   | Pass               |
-| `pnpm check:external-modules`               | 0    | B                                   | Pass               |
-| `pnpm test:rust-phase8-parity`              | 0    | B                                   | Pass               |
-| `pnpm test:rust-phase8-fixtures`            | 0    | B                                   | Pass               |
-| `pnpm test:rust-phase8-rehearsal-copy-unit` | 0    | B                                   | Pass               |
-| `pnpm test:rust-phase8-rehearsal-unit`      | 0    | B                                   | Pass               |
-| `pnpm test:rust-phase8-first-start-ui`      | 1    | B                                   | Finding; see below |
-| `pnpm test:rust-phase8-job-dispositions`    | 0    | B                                   | Pass               |
-| `pnpm test:rust-phase8-job-schedules`       | 1    | B                                   | Finding; see below |
+| Command                                     | Exit | Commit                              | Result                              |
+| ------------------------------------------- | ---- | ----------------------------------- | ----------------------------------- |
+| `pnpm lint`                                 | 0    | A                                   | Pass                                |
+| `pnpm format:check`                         | 1    | A                                   | Finding; see below                  |
+| `pnpm check:file-size`                      | 0    | A                                   | Pass                                |
+| `pnpm check:design-tokens`                  | 0    | A                                   | Pass                                |
+| `pnpm check:ui-classes`                     | 0    | A                                   | Pass                                |
+| `pnpm check:migrated-sections`              | 0    | A                                   | Pass                                |
+| `pnpm check:ui-catalogue`                   | 0    | A                                   | Pass                                |
+| `pnpm check:no-ambient-dates`               | 0    | A                                   | Pass                                |
+| `pnpm check:no-dev-password`                | 0    | A                                   | Pass                                |
+| `pnpm check:package-deps`                   | 0    | A                                   | Pass                                |
+| `pnpm check:migration-numbers`              | 0    | A                                   | Pass                                |
+| `pnpm typecheck`                            | 0    | A → B (TypeScript inputs unchanged) | Pass                                |
+| `pnpm build:app-map`                        | 0    | B                                   | Pass                                |
+| `pnpm check:external-modules`               | 0    | B                                   | Pass                                |
+| `pnpm test:rust-phase8-parity`              | 0    | B                                   | Pass                                |
+| `pnpm test:rust-phase8-fixtures`            | 0    | B                                   | Pass                                |
+| `pnpm test:rust-phase8-rehearsal-copy-unit` | 0    | B                                   | Pass                                |
+| `pnpm test:rust-phase8-rehearsal-unit`      | 0    | B                                   | Pass                                |
+| `pnpm test:rust-phase8-first-start-ui`      | 1    | B                                   | Setup refusal; browser test not run |
+| `pnpm test:rust-phase8-job-dispositions`    | 0    | B                                   | Pass                                |
+| `pnpm test:rust-phase8-job-schedules`       | 1    | B                                   | Finding; see below                  |
 
 `pnpm build:app-map` also ran once before narrowed API gates (exit 0). Generated app-map inputs are required even when foundation stops before its own app-map stage.
 
@@ -346,7 +346,7 @@ F64 names all **165** currently registered `test:rust-*` scripts: 123 candidates
 | `test:rust-phase8-address-takeover`      | Not run          | Gate prerequisites/session boundary; no current passing receipt.                                           |
 | `test:rust-phase8-export-notes`          | Not run          | Gate prerequisites/session boundary; no current passing receipt.                                           |
 | `test:rust-phase8-export-screen`         | Not run          | Gate prerequisites/session boundary; no current passing receipt.                                           |
-| `test:rust-phase8-first-start-ui`        | 1                | Finding/incomplete; see command results.                                                                   |
+| `test:rust-phase8-first-start-ui`        | 1                | Setup refused: missing claimed port/compiled web; browser test Not run.                                    |
 | `test:rust-phase8-fixtures`              | 0                | Pass                                                                                                       |
 | `test:rust-phase8-inventory`             | Not run          | Gate prerequisites/session boundary; no current passing receipt.                                           |
 | `test:rust-phase8-job-dispositions`      | 0                | Pass                                                                                                       |
@@ -409,9 +409,9 @@ The focused scratch digest wrapper sets `DIGEST_CONTROL=rls` and derives `JS48_B
 
 **529 literal ignored attributes, 529 distinct file/function identities, 187 source files.** A fresh scan of tracked Rust sources found the same count as F64; a whitespace/multiline-aware attribute scan matches all 529 and no `cfg_attr(...ignore...)` cases were found. All tracked `.rs` files are under `rust-spike/` or `modules/`. Inventory digest (sorted-key JSON of file, attribute line, function and attribute): `e600ccc11243307ee9b4aab9602694a52c3f168f070f41b8c4745ec199630607`. This is a source-attribute inventory, including conditional Windows code and subprocess helpers, not a claim that 529 tests are registered in one Linux binary.
 
-Observed audit dispositions: **69 entries with passing body/parent evidence**, **1 failed selected control**, and **459 unexecuted entries or unproven helpers**. These counts describe this session’s source identities, not independent platform qualifications.
+Observed audit dispositions: **68 entries covered by passing gate suites (aggregate suite evidence)**, **1 failed selected control**, and **460 entries without standalone passing body proof (including a passed parent/helper case)**. These counts describe this session’s source identities, not independent platform qualifications.
 
-Reproduce the attribute list with `rg -n '#\[ignore' rust-spike modules -g '*.rs'`; read the following function declaration for each attribute. Every identity appears once below as `function@attribute-line`; grouping only shares identical file, runner and disposition. Runner names show the source-discovered route to coverage, **not** a passing receipt. A wrapper gap is explicit. “Not run” explains the missing execution/prerequisite. This completes the source coverage/disposition audit; it does not complete execution of the ignored-test gates.
+Reproduce the attribute list with `rg -n '#\[ignore' rust-spike modules -g '*.rs'`; read the following function declaration for each attribute. Every identity appears once below as `function@attribute-line`; grouping only shares identical file, runner and disposition. Runner names show the source-discovered route to coverage, **not** a passing receipt. The 68 suite-covered entries combine each named test start with an unfiltered selected suite’s zero exit and all-passed totals; this is aggregate suite evidence, not a separately captured result for every test body. `parser_child` has a passed parent but no standalone helper verdict and is outside that passing count. A wrapper gap is explicit. “Not run” explains the missing execution/prerequisite. This completes the source coverage/disposition audit; it does not complete execution of the ignored-test gates.
 
 The digest control needs its own selected run: its default body returns early unless `DIGEST_CONTROL=rls`. Memory upgrade is not in the five supported Memory suite selections and needs `MEMORY_UPGRADE_BOOTSTRAP_URL` / `MEMORY_UPGRADE_APP_URL` naming a throwaway copy. Browser port proof has an unregistered owning shell script and needs the pinned browser/bubblewrap. Registry TLS and stalled-transfer tests have explicit tool/port prerequisites and no established named wrapper. Ordinary parent tests own helper invocation; a skipped helper line is never standalone database evidence.
 
@@ -598,7 +598,7 @@ The digest control needs its own selected run: its default body returns early un
 | `rust-spike/shell/app/src/module_embedding.rs` | `answer_rows_hold_counts_and_stay_with_their_owner@560` | `No package wrapper established; installed module-embedding database proof` | Not run: staged/installed system, display, OS trust, moved-client or cutover receipt prerequisite not prepared. |
 | `rust-spike/shell/app/src/modules.rs` | `phase8_connector_credential_sealed_before_a_rotation_opens@1387` | `No package wrapper established; moved sealed credential/rotation proof` | Not run: staged/installed system, display, OS trust, moved-client or cutover receipt prerequisite not prepared. |
 | `rust-spike/shell/app/src/push.rs` | `phase8_push_reaches_a_device_subscribed_before_the_move@64` | `No package wrapper established; installed moved-client push proof` | Not run: staged/installed system, display, OS trust, moved-client or cutover receipt prerequisite not prepared. |
-| `rust-spike/shell/attachments/src/documents.rs` | `parser_child@316` | `shell workspace: documents ordinary parser/deadline tests` | Executed by ordinary parser/deadline parent in the shell workspace; parent passed. |
+| `rust-spike/shell/attachments/src/documents.rs` | `parser_child@316` | `shell workspace: documents ordinary parser/deadline tests` | Helper: ordinary parser/deadline parent passed in the shell workspace, but no standalone helper body verdict is counted. |
 | `rust-spike/shell/connect/src/docker_import.rs` | `phase8_takeover_uses_the_live_fence_and_serves_the_old_port@541` | `test:rust-phase8-address-takeover` | Not run: staged/installed system, display, OS trust, moved-client or cutover receipt prerequisite not prepared. |
 | `rust-spike/shell/connect/src/provision/tests.rs` | `staged_install_provisions_fresh_local_databases@118` | `No package wrapper established; staged provision test plus verify-gate` | Not run: staged/installed system, display, OS trust, moved-client or cutover receipt prerequisite not prepared. |
 | `rust-spike/shell/connect/src/reach/phase7_os_trust.rs` | `phase7_os_trust@25`, `phase7_os_trust_after_cleanup@110` | `test:rust-phase7-os-trust` | Not run: staged/installed system, display, OS trust, moved-client or cutover receipt prerequisite not prepared. |
