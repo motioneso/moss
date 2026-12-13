@@ -193,15 +193,30 @@ The ship decision is inherited acceptance; physical/historical limits stay separ
 The fresh-full row includes earlier passes outside the ledger's remaining-gap
 list. Their current results on the selected package follow:
 
-| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                     |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered. |
-| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                       |
-| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | Not run.                                                                       |
-| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                                                                       |
-| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | Not run.                                                                       |
-| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | Not run.                                                                       |
-| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | No fresh full invocation.                                                      |
+| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                         |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered.     |
+| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                           |
+| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | Not run.                                                                           |
+| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                                                                           |
+| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | Not run.                                                                           |
+| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | Not run.                                                                           |
+| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | Baseline: **44 pass / 16 fail / 58 incomplete**; job-specific repeats in progress. |
+
+## First full baseline receipt
+
+The first 118-row baseline invocation completed with **44 pass / 16 fail /
+58 incomplete** on this installer. Its actual receipt is retained. The 16
+failures each say `check crashed: 'sql'`: the driver imported the job checkers
+but called the baseline without the SQL context that their dedicated job runner
+supplies. They remain failed observations of that invocation, not product passes.
+The following job-specific runs supply the earlier methods' SQL and local fixtures;
+their own results must be checked before any fresh rollup can replace this status.
+
+The baseline passed real Today rendering, chat/tools, module reads and ordinary
+writes, and another full backup creation/verification. Notes and Web setup then
+stopped at `no notes root offered`; this prerequisite is under investigation and
+neither write row is qualified by that attempt.
 
 ## Native installer-owned lock timing
 
