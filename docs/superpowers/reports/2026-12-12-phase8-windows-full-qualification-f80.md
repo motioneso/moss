@@ -1,6 +1,6 @@
 # Phase 8 F80: fresh full Windows qualification attempt (JS-638)
 
-**Qualification resumed: the native build is running; no fresh installed result is claimed yet.**
+**Native packages built and verified; fresh installed qualification is in progress.**
 The product baseline is local main **`df0e59dea7d2caa6d83e6e861c51055b16a22b93`**.
 The dispatched branch commit **`a7bc7415e6bb343fd3da2744caca386d675c48d1`**
 adds only this task's three documentation files to that baseline. Both assigned
@@ -11,16 +11,16 @@ Proof recipe: `rust-phase-8-follow-up-f-a61e`, titled **Rust phase 8 follow-up F
 
 ## Package identity and build boundary
 
-| Field                                         | F80 observation                                  |
-| --------------------------------------------- | ------------------------------------------------ |
-| Product baseline                              | `df0e59dea7d2caa6d83e6e861c51055b16a22b93`       |
-| Native build source                           | `a7bc7415e6bb343fd3da2744caca386d675c48d1`       |
-| Required target                               | `x86_64-pc-windows-msvc`                         |
-| Release path inspected                        | `rust-spike/shell/windows-packages/ci-build.ps1` |
-| Same-commit fixture path inspected            | `rust-spike/shell/windows-packages/ci-debug.ps1` |
-| New installer                                 | **Pending native workflow**                      |
-| Installer SHA-256                             | **Pending artifact download**                    |
-| Native compilation / installed runtime checks | **Native job running; guest checks pending**     |
+| Field                                         | F80 observation                                    |
+| --------------------------------------------- | -------------------------------------------------- |
+| Product baseline                              | `df0e59dea7d2caa6d83e6e861c51055b16a22b93`         |
+| Native build source                           | `a7bc7415e6bb343fd3da2744caca386d675c48d1`         |
+| Required target                               | `x86_64-pc-windows-msvc`                           |
+| Release path inspected                        | `rust-spike/shell/windows-packages/ci-build.ps1`   |
+| Same-commit fixture path inspected            | `rust-spike/shell/windows-packages/ci-debug.ps1`   |
+| New installer                                 | **Native release and debug installers downloaded** |
+| Installer SHA-256                             | **Recorded below for both native installers**      |
+| Native compilation / installed runtime checks | **Native packages complete; guest checks pending** |
 
 [F39](2026-12-12-phase8-f39-windows-debug-adapters.md) and
 [F68](2026-12-12-phase8-windows-first-launch-proof-f68.md) obtained their native
@@ -40,14 +40,25 @@ separate background completion notification wakes this task; the VM remains off
 while compilation runs. Dispatch and fixture preparation are not qualification
 passes.
 
-The fixture build produces a release installer and a separate same-commit debug
-installer, with a paired-build provenance record. F80 must identify one selected
-installer for its fresh matrix and disclose its profile; it must not combine
-release baseline rows and debug job rows into a one-installer claim. No older
-package or extracted fixture archive will substitute for a new native install.
-No host Cargo command, target folder or new tool installation was needed for
-this dispatch. The earlier clean-guest prerequisite receipt below remains useful
-preflight evidence; it does not establish that a local native build is impossible.
+The artifacts were downloaded and hashed by **2026-12-13T09:49:19Z**.
+The paired-build record matches the source commit and both run IDs above,
+`x86_64-pc-windows-msvc`, profile `dev`, and feature `fixture-web`. The release
+installer hash is identical before and after the fixture build.
+
+| Native installer             | SHA-256                                                            | F80 use                                                   |
+| ---------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| `Moss-7.0.0-setup.exe`       | `fc28051967743cd1f2460ffcd7d5227f87b30c038c071de3e21efa74fdb6ff0a` | Release provenance; not the selected fresh matrix package |
+| `Moss-7.0.0-debug-setup.exe` | `ab943e95b1ee15e19613104624fd748376957d0aa253b237b51745f383c6b873` | One selected fixture-enabled installer for all fresh rows |
+
+The selected debug server hash is
+`648c7f93f78141e356bf21fe5c0b0ae46a30f6a576b2616c273620947c1154b2`;
+the paired release server is
+`5676abf6a22f0fc442e8d40119b8be78a0f8682a5dfb157bfd0c72500e145284`.
+F80 will not combine release baseline rows and debug job rows into a one-installer
+claim. This matrix qualifies the stated fixture-enabled native package; it does
+not establish a fresh full qualification of the release-profile installer. No
+older package or extracted fixture archive substitutes for the new installation.
+No host Cargo command, target folder or new tool installation was needed.
 
 ## Fresh protected Windows prerequisite observation
 
@@ -167,7 +178,7 @@ Windows stays **38 tracked, 31 closed, 7 open**; row 7 stays
 
 ## Not done / Not proven
 
-- Native installer build and SHA-256 from the selected local-main commit.
+- Fresh full qualification of the release-profile installer; the selected matrix uses the disclosed fixture-enabled package.
 - Fresh full Windows qualification on one installer, including install, untouched
   first launch, fixture sign-in, update metadata/notice checks, backup/restore,
   sharing and every required parity row with its own control and recovery.
@@ -177,8 +188,7 @@ Windows stays **38 tracked, 31 closed, 7 open**; row 7 stays
 - Original F23 Defender events or an explanation of the historical detection difference.
 - Physical Windows hardware, real accounts/providers and production readiness.
 
-Recommended next: finish the dispatched native workflow, validate the paired
-provenance and both installer hashes, then run the required matrix on a new clean
+Recommended next: run the required matrix on a new clean
 protected Windows copy with one selected installer. Repeat each named earlier
 proof method and retain its failing controls and recovery. The coordinator also
 requested the Windows part of the packaged attachment/parser worker row if it
