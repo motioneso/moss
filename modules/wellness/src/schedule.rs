@@ -46,7 +46,9 @@ fn bad() -> Error {
 fn date_of(value: &Value) -> Result<Option<NaiveDate>> {
     match value.as_str() {
         None => Ok(None),
-        Some(text) => NaiveDate::parse_from_str(text.get(..10).ok_or_else(bad)?, "%Y-%m-%d").map(Some).map_err(|_| bad()),
+        Some(text) => NaiveDate::parse_from_str(text.get(..10).ok_or_else(bad)?, "%Y-%m-%d")
+            .map(Some)
+            .map_err(|_| bad()),
     }
 }
 
@@ -63,8 +65,16 @@ pub fn med_from_row(row: &Value) -> Result<Med> {
         active: row["active"].as_bool().unwrap_or(true),
         frequency_type: text("frequency_type").ok_or_else(bad)?,
         interval_hours: whole(&row["interval_hours"]),
-        weekdays: row["weekdays"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(|v| v.as_u64().map(|n| n as u32)).collect()),
-        schedule_times: row["schedule_times"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()),
+        weekdays: row["weekdays"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|v| v.as_u64().map(|n| n as u32))
+                .collect()
+        }),
+        schedule_times: row["schedule_times"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        }),
         cycle_days_on: whole(&row["cycle_days_on"]),
         cycle_days_off: whole(&row["cycle_days_off"]),
         cycle_anchor_date: date_of(&row["cycle_anchor_date"])?,
@@ -86,7 +96,9 @@ pub fn log_from_row(row: &Value) -> Result<Log> {
     let moment = |value: &Value| -> Result<Option<i64>> {
         match value.as_str() {
             None => Ok(None),
-            Some(t) => DateTime::parse_from_rfc3339(t).map(|d| Some(d.timestamp_millis())).map_err(|_| Error::new("Invalid dose row")),
+            Some(t) => DateTime::parse_from_rfc3339(t)
+                .map(|d| Some(d.timestamp_millis()))
+                .map_err(|_| Error::new("Invalid dose row")),
         }
     };
     Ok(Log {
@@ -98,12 +110,16 @@ pub fn log_from_row(row: &Value) -> Result<Log> {
 }
 
 pub fn iso_ms(ms: i64) -> String {
-    DateTime::from_timestamp_millis(ms).unwrap_or_default().to_rfc3339_opts(SecondsFormat::Millis, true)
+    DateTime::from_timestamp_millis(ms)
+        .unwrap_or_default()
+        .to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
 /// The clock times an every-N-hours medication takes in one day, from its first time.
 pub fn every_n_hours_times(interval_hours: Option<i64>, anchor: Option<&str>) -> Vec<String> {
-    let Some(hours) = interval_hours.filter(|h| *h > 0) else { return vec![] };
+    let Some(hours) = interval_hours.filter(|h| *h > 0) else {
+        return vec![];
+    };
     let mut parts = anchor.unwrap_or("00:00").split(':');
     let hour: i64 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     let minute: i64 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
@@ -126,18 +142,43 @@ fn plan_for(med: &Med) -> Option<Plan> {
     let open = NaiveDate::from_ymd_opt(1970, 1, 1)?;
     let times = med.schedule_times.clone();
     let weekdays = med.weekdays.clone();
-    let plan = |family: Family, dose_times: Vec<String>, start: NaiveDate, end: Option<NaiveDate>, zone: String| {
-        Some(Plan { family, dose_times, start, end, zone })
+    let plan = |family: Family,
+                dose_times: Vec<String>,
+                start: NaiveDate,
+                end: Option<NaiveDate>,
+                zone: String| {
+        Some(Plan {
+            family,
+            dose_times,
+            start,
+            end,
+            zone,
+        })
     };
     let utc = || "UTC".to_owned();
     match med.frequency_type.as_str() {
         "specific_weekdays" => plan(Family::SelectedDays { weekdays }, times, open, None, utc()),
-        "every_n_hours" => plan(Family::Daily, every_n_hours_times(med.interval_hours, times.first().map(String::as_str)), open, None, utc()),
+        "every_n_hours" => plan(
+            Family::Daily,
+            every_n_hours_times(med.interval_hours, times.first().map(String::as_str)),
+            open,
+            None,
+            utc(),
+        ),
         "cyclical" => {
             let on = med.cycle_days_on.unwrap_or(0);
             let off = med.cycle_days_off.unwrap_or(0);
             match med.cycle_anchor_date {
-                Some(anchor) if on > 0 && on + off > 0 => plan(Family::Cycle { days_on: on, days_off: off }, times, anchor, None, utc()),
+                Some(anchor) if on > 0 && on + off > 0 => plan(
+                    Family::Cycle {
+                        days_on: on,
+                        days_off: off,
+                    },
+                    times,
+                    anchor,
+                    None,
+                    utc(),
+                ),
                 _ => plan(Family::Daily, times, open, None, utc()),
             }
         }
@@ -154,9 +195,15 @@ fn plan_for(med: &Med) -> Option<Plan> {
         "monthly" => {
             let zone = med.time_zone.clone().unwrap_or_else(utc);
             let family = if med.month_kind.as_deref() == Some("weekdayPosition") {
-                Family::MonthlyWeekday { position: med.month_weekday_position.clone()?, weekday: med.month_weekday? as u32 }
+                Family::MonthlyWeekday {
+                    position: med.month_weekday_position.clone()?,
+                    weekday: med.month_weekday? as u32,
+                }
             } else {
-                Family::MonthlyDate { last: med.month_day_is_last, day: med.month_day.unwrap_or(0) as u32 }
+                Family::MonthlyDate {
+                    last: med.month_day_is_last,
+                    day: med.month_day.unwrap_or(0) as u32,
+                }
             };
             plan(family, times, med.start_date?, med.end_date, zone)
         }
@@ -169,7 +216,9 @@ fn slot_status(medication_id: &str, at: i64, logs: &[Log]) -> &'static str {
         if log.medication_id != medication_id {
             continue;
         }
-        let Some(scheduled) = log.scheduled_for else { continue };
+        let Some(scheduled) = log.scheduled_for else {
+            continue;
+        };
         if (scheduled - at).abs() < 60_000 {
             if log.status == "taken" {
                 return "taken";
@@ -183,12 +232,20 @@ fn slot_status(medication_id: &str, at: i64, logs: &[Log]) -> &'static str {
 }
 
 fn prn_count(medication_id: &str, logs: &[Log]) -> usize {
-    logs.iter().filter(|l| l.medication_id == medication_id && l.scheduled_for.is_none() && l.status == "prn").count()
+    logs.iter()
+        .filter(|l| {
+            l.medication_id == medication_id && l.scheduled_for.is_none() && l.status == "prn"
+        })
+        .count()
 }
 
 /// The ordered slots for one local date. Scheduled slots come first, in time order.
 pub fn compute(meds: &[Med], logs: &[Log], day: NaiveDate) -> Vec<Value> {
-    let midnight = day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis();
+    let midnight = day
+        .and_hms_opt(0, 0, 0)
+        .unwrap_or_default()
+        .and_utc()
+        .timestamp_millis();
     let (from, to) = (midnight - DAY_MS, midnight + 2 * DAY_MS);
     let mut slots: Vec<(bool, String, Value)> = Vec::new();
     for med in meds.iter().filter(|m| m.active && within_window(m, day)) {
@@ -201,7 +258,10 @@ pub fn compute(meds: &[Med], logs: &[Log], day: NaiveDate) -> Vec<Value> {
             continue;
         }
         let Some(plan) = plan_for(med) else { continue };
-        for o in expand(&plan, from, to).into_iter().filter(|o| o.date == day) {
+        for o in expand(&plan, from, to)
+            .into_iter()
+            .filter(|o| o.date == day)
+        {
             let at = iso_ms(o.at);
             let local: String = o.time.chars().take(5).collect();
             slots.push((
@@ -221,8 +281,12 @@ pub fn previous_day(day: NaiveDate, back: i64) -> NaiveDate {
 
 /// The instant a local calendar day starts in a zone.
 pub fn local_day_start(day: NaiveDate, zone: &str) -> i64 {
-    let zone: chrono_tz::Tz = zone.parse().unwrap_or(chrono_tz::UTC);
-    let local_as_utc = day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis();
+    let zone: chrono_tz::Tz = moss_zone::parse(zone).unwrap_or(chrono_tz::UTC);
+    let local_as_utc = day
+        .and_hms_opt(0, 0, 0)
+        .unwrap_or_default()
+        .and_utc()
+        .timestamp_millis();
     let first = local_as_utc - crate::occurrence::offset_seconds_at(&zone, local_as_utc) * 1000;
     local_as_utc - crate::occurrence::offset_seconds_at(&zone, first) * 1000
 }
@@ -230,9 +294,34 @@ pub fn local_day_start(day: NaiveDate, zone: &str) -> i64 {
 /// Does a dose log belong to a local date? A scheduled log goes by its slot, with a day of
 /// slack either side. An unscheduled one goes by when it was logged, in the person's zone.
 pub fn log_in_day(log: &Log, day: NaiveDate, zone: &str) -> bool {
-    let midnight = day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis();
+    let midnight = day
+        .and_hms_opt(0, 0, 0)
+        .unwrap_or_default()
+        .and_utc()
+        .timestamp_millis();
     match log.scheduled_for {
         Some(at) => at >= midnight - DAY_MS && at < midnight + 2 * DAY_MS,
-        None => log.logged_at >= local_day_start(day, zone) && log.logged_at < local_day_start(day + Duration::days(1), zone),
+        None => {
+            log.logged_at >= local_day_start(day, zone)
+                && log.logged_at < local_day_start(day + Duration::days(1), zone)
+        }
+    }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_starts_the_day_at_the_same_instant() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        assert_eq!(
+            local_day_start(day, "asia/tokyo"),
+            local_day_start(day, "Asia/Tokyo")
+        );
+        assert_ne!(
+            local_day_start(day, "asia/tokyo"),
+            local_day_start(day, "nowhere/land")
+        );
     }
 }

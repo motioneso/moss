@@ -11,8 +11,16 @@ pub const TOOL: &str = "sports.followedFactsToday";
 /// One line per fact. A failed read or an empty answer leaves the section empty with a visible gap.
 pub fn section<H: Host + ?Sized>(host: &H, zone: &str, gaps: &mut Vec<Gap>) -> Section {
     let empty = Section::empty("sports", "SPORTS");
-    let Ok(reply) = api(host, "sports", "sportsFollowedFactsToday", json!({"timeZone": zone})) else {
-        gaps.push(Gap { source: "sports", reason: Reason::ToolFailed });
+    let Ok(reply) = api(
+        host,
+        "sports",
+        "sportsFollowedFactsToday",
+        json!({"timeZone": zone}),
+    ) else {
+        gaps.push(Gap {
+            source: "sports",
+            reason: Reason::ToolFailed,
+        });
         return empty;
     };
     let lines: Vec<String> = reply["facts"]
@@ -23,10 +31,19 @@ pub fn section<H: Host + ?Sized>(host: &H, zone: &str, gaps: &mut Vec<Gap>) -> S
         .filter(|line| !line.is_empty())
         .collect();
     if lines.is_empty() {
-        gaps.push(Gap { source: "sports", reason: Reason::Empty });
+        gaps.push(Gap {
+            source: "sports",
+            reason: Reason::Empty,
+        });
         return empty;
     }
-    Section { key: "sports", label: "SPORTS", count: lines.len(), lines, raw: Vec::<Value>::new() }
+    Section {
+        key: "sports",
+        label: "SPORTS",
+        count: lines.len(),
+        lines,
+        raw: Vec::<Value>::new(),
+    }
 }
 
 #[cfg(test)]
@@ -40,7 +57,10 @@ mod tests {
             assert_eq!((port, op, resource), ("api", "call", "sports"));
             assert_eq!(params["name"], "sportsFollowedFactsToday");
             assert_eq!(params["parameters"]["timeZone"], "America/Chicago");
-            self.0.as_ref().map(Clone::clone).map_err(|_| Error::new("down"))
+            self.0
+                .as_ref()
+                .map(Clone::clone)
+                .map_err(|_| Error::new("down"))
         }
     }
 
@@ -56,15 +76,29 @@ mod tests {
     #[test]
     fn nothing_or_a_failure_is_a_gap() {
         let mut gaps = vec![];
-        assert!(section(&Reply(Ok(json!({"facts": []}))), "America/Chicago", &mut gaps).lines.is_empty());
+        assert!(section(
+            &Reply(Ok(json!({"facts": []}))),
+            "America/Chicago",
+            &mut gaps
+        )
+        .lines
+        .is_empty());
         assert_eq!(gaps[0].reason, Reason::Empty);
-        assert!(section(&Reply(Err(Error::new("x"))), "America/Chicago", &mut gaps).lines.is_empty());
+        assert!(
+            section(&Reply(Err(Error::new("x"))), "America/Chicago", &mut gaps)
+                .lines
+                .is_empty()
+        );
         assert_eq!(gaps[1].reason, Reason::ToolFailed);
     }
 
     #[test]
     fn outside_text_is_cleaned() {
-        let s = section(&Reply(Ok(json!({"facts": [{"text":"<b>Evil</b> fact"}]}))), "America/Chicago", &mut vec![]);
+        let s = section(
+            &Reply(Ok(json!({"facts": [{"text":"<b>Evil</b> fact"}]}))),
+            "America/Chicago",
+            &mut vec![],
+        );
         assert!(!s.lines[0].contains("<b>"));
     }
 }

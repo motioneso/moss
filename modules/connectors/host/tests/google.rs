@@ -70,18 +70,36 @@ impl Fixture {
         // Reuse compiled Wasm instead of compiling each request inside the limiter's minute.
         // Host::call still creates a fresh guest instance and request scope each time.
         let host = Host::new(Limits::default()).unwrap();
-        Self { rt, root, db, fake, ports, host, a, b }
+        Self {
+            rt,
+            root,
+            db,
+            fake,
+            ports,
+            host,
+            a,
+            b,
+        }
     }
 
     /// One request to the real package as `actor`.
-    fn route(&self, actor: Uuid, method: &str, path: &str, id: Option<&str>, body: Value) -> (u64, Value) {
+    fn route(
+        &self,
+        actor: Uuid,
+        method: &str,
+        path: &str,
+        id: Option<&str>,
+        body: Value,
+    ) -> (u64, Value) {
         let params = id.map(|id| json!({"id":id})).unwrap_or(json!({}));
         let request = json!({"method":method,"path":path,"params":params,"query":{},"body":body});
         let wasm = package::component(
-            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM")).unwrap(),
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
         )
         .unwrap();
-        let out = self.host
+        let out = self
+            .host
             .call(
                 &wasm,
                 Arc::new(package::manifest().unwrap()),
@@ -107,13 +125,27 @@ impl Fixture {
         );
         assert_eq!(status, 200, "{body}");
         let url = url::Url::parse(body["authUrl"].as_str().unwrap()).unwrap();
-        let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1.to_string();
-        (format!("http://localhost:1/?code={code}&state={state}"), state)
+        let state = url
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .unwrap()
+            .1
+            .to_string();
+        (
+            format!("http://localhost:1/?code={code}&state={state}"),
+            state,
+        )
     }
 
     fn connect(&self, actor: Uuid, code: &str) -> Value {
         let (pasted, _) = self.authorize(actor, code);
-        let (status, body) = self.route(actor, "POST", "/google/complete", None, json!({"redirectUrl":pasted}));
+        let (status, body) = self.route(
+            actor,
+            "POST",
+            "/google/complete",
+            None,
+            json!({"redirectUrl":pasted}),
+        );
         assert_eq!(status, 201, "{body}");
         body["account"].clone()
     }
@@ -122,11 +154,19 @@ impl Fixture {
         let id: Uuid = id.parse().unwrap();
         let sealed: Value = self
             .rt
-            .block_on(self.root.query_one("SELECT encrypted_secret FROM app.connector_accounts WHERE id=$1", &[&id]))
+            .block_on(self.root.query_one(
+                "SELECT encrypted_secret FROM app.connector_accounts WHERE id=$1",
+                &[&id],
+            ))
             .unwrap()
             .get(0);
         let cipher = connector_cipher(KEY).unwrap();
-        Value::Object(cipher.decrypt_json(&cipher.parse_envelope(&sealed).unwrap()).unwrap().value)
+        Value::Object(
+            cipher
+                .decrypt_json(&cipher.parse_envelope(&sealed).unwrap())
+                .unwrap()
+                .value,
+        )
     }
 
     fn pending_count(&self, owner: Uuid) -> i64 {
@@ -140,12 +180,20 @@ impl Fixture {
     }
 
     /// A token request through the host function itself, with a settable clock.
-    fn token(&self, actor: Uuid, config: &GoogleConfig, force: bool) -> Result<String, RefreshFailure> {
+    fn token(
+        &self,
+        actor: Uuid,
+        config: &GoogleConfig,
+        force: bool,
+    ) -> Result<String, RefreshFailure> {
         self.rt.block_on(async {
-            let cx = DataContext::open(&self.db, &AccessContext::new(actor, "google-proof")).await.unwrap();
-            let out = google::fresh_access_token(&cx, &connector_cipher(KEY).unwrap(), config, force)
+            let cx = DataContext::open(&self.db, &AccessContext::new(actor, "google-proof"))
                 .await
                 .unwrap();
+            let out =
+                google::fresh_access_token(&cx, &connector_cipher(KEY).unwrap(), config, force)
+                    .await
+                    .unwrap();
             cx.commit().await.unwrap();
             out
         })
@@ -167,14 +215,31 @@ fn a_person_connects_google_and_the_tokens_are_sealed() {
     let f = Fixture::new();
     let (pasted, _) = f.authorize(f.a, "code-connect");
     assert_eq!(f.pending_count(f.a), 1);
-    let (status, body) = f.route(f.a, "POST", "/google/complete", None, json!({"redirectUrl":pasted}));
+    let (status, body) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
     assert_eq!(status, 201);
     let account = &body["account"];
     assert_eq!(account["providerId"], "google");
     assert_eq!(account["status"], "active");
     assert_eq!(account["hasSecret"], true);
-    assert_eq!(account["scopes"], json!(["https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/calendar.events"]));
-    assert_eq!(f.pending_count(f.a), 0, "the pending sign-in is removed once used");
+    assert_eq!(
+        account["scopes"],
+        json!([
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.send",
+            "https://www.googleapis.com/auth/calendar.events"
+        ])
+    );
+    assert_eq!(
+        f.pending_count(f.a),
+        0,
+        "the pending sign-in is removed once used"
+    );
     let secret = f.stored_secret(account["id"].as_str().unwrap());
     assert_eq!(secret["kind"], "google-oauth");
     assert_eq!(secret["clientId"], CLIENT_ID);
@@ -193,25 +258,56 @@ fn a_person_connects_google_and_the_tokens_are_sealed() {
 #[ignore = "Only through verify-gate"]
 fn refused_attempts_answer_like_the_old_server() {
     let f = Fixture::new();
-    let complete = |actor, url: &str| f.route(actor, "POST", "/google/complete", None, json!({"redirectUrl":url}));
+    let complete = |actor, url: &str| {
+        f.route(
+            actor,
+            "POST",
+            "/google/complete",
+            None,
+            json!({"redirectUrl":url}),
+        )
+    };
     // Nothing started yet.
     let (s, b) = complete(f.a, "http://localhost:1/?code=x&state=y");
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "No pending Google authorization found \u{2014} start the connect flow again"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (
+            400,
+            "No pending Google authorization found \u{2014} start the connect flow again"
+        )
+    );
     // Started, but the address belongs to another attempt.
     let (pasted, _) = f.authorize(f.a, "code-refused");
     let (s, b) = complete(f.a, "http://localhost:1/?code=x&state=not-mine");
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "Authorization state did not match \u{2014} please retry the connect flow"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (
+            400,
+            "Authorization state did not match \u{2014} please retry the connect flow"
+        )
+    );
     // Pastes the old server treated as plain failures.
     // These use the second person so the first stays under the five-a-minute limit.
     f.authorize(f.b, "code-bad");
-    for bad in ["not a url", "http://localhost:1/?error=access_denied", "http://localhost:1/?code=only"] {
+    for bad in [
+        "not a url",
+        "http://localhost:1/?error=access_denied",
+        "http://localhost:1/?code=only",
+    ] {
         let (s, b) = complete(f.b, bad);
-        assert_eq!((s, b["error"].as_str().unwrap()), (500, "Internal server error"), "{bad}");
+        assert_eq!(
+            (s, b["error"].as_str().unwrap()),
+            (500, "Internal server error"),
+            "{bad}"
+        );
     }
     // A wrong code reaches Google and fails there. The pending sign-in survives for a retry.
     let wrong = pasted.replace("code=code-refused", "code=never-issued");
     let (s, b) = complete(f.a, &wrong);
-    assert_eq!((s, b["error"].as_str().unwrap()), (500, "Internal server error"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (500, "Internal server error")
+    );
     assert_eq!(f.pending_count(f.a), 1);
     let (s, _) = complete(f.a, &pasted);
     assert_eq!(s, 201);
@@ -221,14 +317,20 @@ fn refused_attempts_answer_like_the_old_server() {
         last = complete(f.b, "http://localhost:1/?code=x&state=y");
     }
     assert_eq!(last.0, 429);
-    assert_eq!(last.1, json!({"statusCode":429,"error":"Too Many Requests","message":"Rate limit exceeded, retry in 1 minute"}));
+    assert_eq!(
+        last.1,
+        json!({"statusCode":429,"error":"Too Many Requests","message":"Rate limit exceeded, retry in 1 minute"})
+    );
 }
 
 #[test]
 #[ignore = "Only through verify-gate"]
 fn tokens_refresh_near_expiry_share_one_request_and_a_revoked_grant_needs_sign_in() {
     let f = Fixture::new();
-    let id = f.connect(f.a, "code-refresh")["id"].as_str().unwrap().to_string();
+    let id = f.connect(f.a, "code-refresh")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let now = Arc::new(|| Utc::now());
     let soon = Arc::new(|| Utc::now() + Span::seconds(3600 - 30));
     let live = || config(&f.fake.token_url()).with_clock(now.clone());
@@ -249,7 +351,9 @@ fn tokens_refresh_near_expiry_share_one_request_and_a_revoked_grant_needs_sign_i
             &[&id.parse::<Uuid>().unwrap(), &{
                 let mut s = f.stored_secret(&id);
                 s["tokenExpiry"] = json!("2000-01-01T00:00:00.000Z");
-                connector_cipher(KEY).unwrap().encrypt_json(s.as_object().unwrap())
+                connector_cipher(KEY)
+                    .unwrap()
+                    .encrypt_json(s.as_object().unwrap())
             }],
         ))
         .unwrap();
@@ -262,24 +366,37 @@ fn tokens_refresh_near_expiry_share_one_request_and_a_revoked_grant_needs_sign_i
         (one.join().unwrap(), two.join().unwrap())
     });
     assert_eq!(x, y);
-    assert_eq!(x, Ok("ya29.fake-access-4".into()), "a second request would have made access-5");
+    assert_eq!(
+        x,
+        Ok("ya29.fake-access-4".into()),
+        "a second request would have made access-5"
+    );
     // An unreachable Google leaves the account alone.
     let down = GoogleConfig::test_only_loopback("http://127.0.0.1:1/token").unwrap();
     assert_eq!(f.token(f.a, &down, true), Err(RefreshFailure::Unreachable));
     assert_eq!(f.account(f.a)["lastSyncError"], Value::Null);
     // A revoked grant marks the account as needing sign-in, with the old health label.
     f.fake.revoke_refresh_token(FIRST_REFRESH);
-    assert_eq!(f.token(f.a, &live(), true), Err(RefreshFailure::NeedsSignIn));
+    assert_eq!(
+        f.token(f.a, &live(), true),
+        Err(RefreshFailure::NeedsSignIn)
+    );
     let account = f.account(f.a);
     assert_eq!(account["status"], "active");
     assert_eq!(account["lastSyncStatus"], "failed");
     assert_eq!(account["lastSyncError"], "auth-error");
     // No connection at all.
-    assert_eq!(f.token(f.b, &live(), false), Err(RefreshFailure::NoConnection));
+    assert_eq!(
+        f.token(f.b, &live(), false),
+        Err(RefreshFailure::NoConnection)
+    );
 }
 
 /// A one-shot local server. It answers the first request with `reply` after `wait` returns.
-fn one_shot(reply: String, wait: impl FnOnce() + Send + 'static) -> (String, std::thread::JoinHandle<()>) {
+fn one_shot(
+    reply: String,
+    wait: impl FnOnce() + Send + 'static,
+) -> (String, std::thread::JoinHandle<()>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/token", listener.local_addr().unwrap());
@@ -305,16 +422,26 @@ fn a_token_request_never_follows_a_redirect() {
         format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {away}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
         || {},
     );
-    assert_eq!(f.token(f.a, &config(&url), true), Err(RefreshFailure::Unreachable));
+    assert_eq!(
+        f.token(f.a, &config(&url), true),
+        Err(RefreshFailure::Unreachable)
+    );
     server.join().unwrap();
-    assert!(target.accept().is_err(), "the redirect target was contacted");
+    assert!(
+        target.accept().is_err(),
+        "the redirect target was contacted"
+    );
 }
 
 #[test]
 #[ignore = "Only through verify-gate"]
 fn a_slow_refresh_does_not_overwrite_a_newer_connection() {
     let f = Fixture::new();
-    let id: Uuid = f.connect(f.a, "code-race")["id"].as_str().unwrap().parse().unwrap();
+    let id: Uuid = f.connect(f.a, "code-race")["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let (release, gate) = std::sync::mpsc::channel::<()>();
     let (url, server) = one_shot(
         {
@@ -332,28 +459,44 @@ fn a_slow_refresh_does_not_overwrite_a_newer_connection() {
         let mut newer = f.stored_secret(&id.to_string());
         newer["accessToken"] = json!("ya29.newer-connection");
         newer["tokenExpiry"] = json!("2999-01-01T00:00:00.000Z");
-        f.rt.block_on(f.root.execute(
-            "UPDATE app.connector_accounts SET encrypted_secret = $2 WHERE id = $1",
-            &[&id, &connector_cipher(KEY).unwrap().encrypt_json(newer.as_object().unwrap())],
-        ))
+        f.rt.block_on(
+            f.root.execute(
+                "UPDATE app.connector_accounts SET encrypted_secret = $2 WHERE id = $1",
+                &[
+                    &id,
+                    &connector_cipher(KEY)
+                        .unwrap()
+                        .encrypt_json(newer.as_object().unwrap()),
+                ],
+            ),
+        )
         .unwrap();
         release.send(()).unwrap();
         refresh.join().unwrap()
     });
     server.join().unwrap();
     assert_eq!(outcome, Ok("ya29.newer-connection".into()));
-    assert_eq!(f.stored_secret(&id.to_string())["accessToken"], "ya29.newer-connection");
+    assert_eq!(
+        f.stored_secret(&id.to_string())["accessToken"],
+        "ya29.newer-connection"
+    );
 }
 
 #[test]
 #[ignore = "Only through verify-gate"]
 fn google_accounts_revoke_and_stop_being_active() {
     let f = Fixture::new();
-    let id = f.connect(f.a, "code-revoke")["id"].as_str().unwrap().to_string();
+    let id = f.connect(f.a, "code-revoke")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let (s, b) = f.route(f.a, "POST", "/accounts/:id/revoke", Some(&id), Value::Null);
     assert_eq!(s, 200);
     assert_eq!(b["account"]["status"], "revoked");
-    assert_eq!(f.token(f.a, &config(&f.fake.token_url()), false), Err(RefreshFailure::NoConnection));
+    assert_eq!(
+        f.token(f.a, &config(&f.fake.token_url()), false),
+        Err(RefreshFailure::NoConnection)
+    );
     assert_eq!(f.stored_secret(&id), json!({"revoked":true}));
 }
 
@@ -368,9 +511,23 @@ fn answers(f: &Fixture, id: &str) -> Vec<String> {
     ] {
         seen.push(f.route(f.a, method, path, id, Value::Null).1.to_string());
     }
-    seen.push(f.route(f.a, "POST", "/accounts/:id/revoke", Some(id), Value::Null).1.to_string());
+    seen.push(
+        f.route(f.a, "POST", "/accounts/:id/revoke", Some(id), Value::Null)
+            .1
+            .to_string(),
+    );
     // The failure answers too.
-    seen.push(f.route(f.a, "POST", "/google/complete", None, json!({"redirectUrl":"http://localhost:1/?code=x&state=y"})).1.to_string());
+    seen.push(
+        f.route(
+            f.a,
+            "POST",
+            "/google/complete",
+            None,
+            json!({"redirectUrl":"http://localhost:1/?code=x&state=y"}),
+        )
+        .1
+        .to_string(),
+    );
     seen
 }
 
@@ -395,24 +552,38 @@ fn no_answer_or_stored_plain_row_carries_the_client_secret_or_tokens() {
         .to_string();
     let pasted = format!("http://localhost:1/?code=code-sentinel&state={state}");
     // The pending row holds the client secret sealed, never in plain text.
-    let pending: Value = f
-        .rt
-        .block_on(f.root.query_one(
+    let pending: Value =
+        f.rt.block_on(f.root.query_one(
             "SELECT to_jsonb(p) FROM app.connector_oauth_pending p WHERE owner_user_id=$1",
             &[&f.a],
         ))
         .unwrap()
         .get(0);
     let markers = [CLIENT_SECRET, FIRST_ACCESS, FIRST_REFRESH];
-    assert!(!pending.to_string().contains(CLIENT_SECRET), "pending row holds the secret in plain text");
-    let (_, complete) = f.route(f.a, "POST", "/google/complete", None, json!({"redirectUrl":pasted}));
+    assert!(
+        !pending.to_string().contains(CLIENT_SECRET),
+        "pending row holds the secret in plain text"
+    );
+    let (_, complete) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
     let id = complete["account"]["id"].as_str().unwrap().to_string();
-    let row: Value = f
-        .rt
-        .block_on(f.root.query_one("SELECT to_jsonb(a) FROM app.connector_accounts a WHERE id=$1", &[&id.parse::<Uuid>().unwrap()]))
+    let row: Value =
+        f.rt.block_on(f.root.query_one(
+            "SELECT to_jsonb(a) FROM app.connector_accounts a WHERE id=$1",
+            &[&id.parse::<Uuid>().unwrap()],
+        ))
         .unwrap()
         .get(0);
-    let mut seen = vec![row.to_string(), authorize_body.to_string(), complete.to_string()];
+    let mut seen = vec![
+        row.to_string(),
+        authorize_body.to_string(),
+        complete.to_string(),
+    ];
     seen.extend(answers(&f, &id));
     for text in &seen {
         for marker in markers {
@@ -427,7 +598,13 @@ fn reach(f: &Fixture, victim_account: &str) -> Result<(), String> {
     if f.pending_count(f.a) != 1 {
         return Err("starting a connection removed another person's pending sign-in".into());
     }
-    let (s, _) = f.route(f.b, "POST", "/accounts/:id/revoke", Some(victim_account), Value::Null);
+    let (s, _) = f.route(
+        f.b,
+        "POST",
+        "/accounts/:id/revoke",
+        Some(victim_account),
+        Value::Null,
+    );
     if s != 404 {
         return Err(format!("another person revoked the connection ({s})"));
     }
@@ -442,36 +619,64 @@ fn reach(f: &Fixture, victim_account: &str) -> Result<(), String> {
 #[ignore = "Only through verify-gate"]
 fn a_second_person_cannot_start_complete_or_revoke_another_persons_connection() {
     let f = Fixture::new();
-    let mine = f.connect(f.a, "code-a1")["id"].as_str().unwrap().to_string();
+    let mine = f.connect(f.a, "code-a1")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let (pasted, state) = f.authorize(f.a, "code-a2");
     // The second person cannot use the first person's pending state.
-    let (s, b) = f.route(f.b, "POST", "/google/complete", None, json!({"redirectUrl":pasted}));
+    let (s, b) = f.route(
+        f.b,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
     assert_eq!(s, 400, "{b}");
     reach(&f, &mine).unwrap();
     // The first person is unaffected and can still finish.
-    let (s, _) = f.route(f.a, "POST", "/google/complete", None, json!({"redirectUrl":pasted}));
+    let (s, _) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
     assert_eq!(s, 201);
     assert!(!state.is_empty());
     // Remove the protection, expect the same checks to fail, then restore it.
     let tables = ["app.connector_oauth_pending", "app.connector_accounts"];
     let (pasted, _) = f.authorize(f.a, "code-a3");
     for t in tables {
-        f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE {t} DISABLE ROW LEVEL SECURITY"))).unwrap();
+        f.rt.block_on(
+            f.root
+                .batch_execute(&format!("ALTER TABLE {t} DISABLE ROW LEVEL SECURITY")),
+        )
+        .unwrap();
     }
     let red = reach(&f, &mine);
     for t in tables {
-        f.rt
-            .block_on(f.root.batch_execute(&format!("ALTER TABLE {t} ENABLE ROW LEVEL SECURITY; ALTER TABLE {t} FORCE ROW LEVEL SECURITY")))
-            .unwrap();
+        f.rt.block_on(f.root.batch_execute(&format!(
+            "ALTER TABLE {t} ENABLE ROW LEVEL SECURITY; ALTER TABLE {t} FORCE ROW LEVEL SECURITY"
+        )))
+        .unwrap();
     }
     println!("RED without row security: {red:?}");
-    assert!(red.is_err(), "proof did not notice removed row-level security");
+    assert!(
+        red.is_err(),
+        "proof did not notice removed row-level security"
+    );
     let _ = pasted;
 }
 
 #[test]
 fn the_test_only_google_address_must_be_on_this_machine() {
-    for bad in ["https://oauth2.googleapis.com/token", "http://example.com/token", "ftp://127.0.0.1/token", "nonsense"] {
+    for bad in [
+        "https://oauth2.googleapis.com/token",
+        "http://example.com/token",
+        "ftp://127.0.0.1/token",
+        "nonsense",
+    ] {
         assert!(GoogleConfig::test_only_loopback(bad).is_err(), "{bad}");
     }
     assert!(GoogleConfig::test_only_loopback("http://127.0.0.1:5200/token").is_ok());
@@ -485,7 +690,13 @@ fn the_consent_address_matches_the_old_server() {
     for case in fixtures["redirects"].as_array().unwrap() {
         let got = google::parse_redirect(case["input"].as_str().unwrap());
         match (&got, case["error"].as_str()) {
-            (Ok((c, s)), None) => assert_eq!((c.as_str(), s.as_str()), (case["code"].as_str().unwrap(), case["state"].as_str().unwrap())),
+            (Ok((c, s)), None) => assert_eq!(
+                (c.as_str(), s.as_str()),
+                (
+                    case["code"].as_str().unwrap(),
+                    case["state"].as_str().unwrap()
+                )
+            ),
             (Err(e), Some(m)) => assert_eq!(&e.to_string(), m),
             other => panic!("{case}: {other:?}"),
         }
