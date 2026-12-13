@@ -60,6 +60,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
 - Module UI markup tests need `--features ssr`. Backtrack host package tests need
   `--features package-tests` and `BACKTRACK_COMPONENT_WASM` pointing at a built component.
 - Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
+- A fresh worktree needs `pnpm install --frozen-lockfile --offline` before a disposable gate
+  migrates; without it `tsx` is missing.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
