@@ -203,7 +203,8 @@ fn owner_installs_a_module_from_the_app_endpoints() {
     );
     let people_version = plan["version"].as_str().expect("plan names a version").to_owned();
     // Providers first: People depends on them.
-    for module in ["person-providers"] {
+    {
+        let module = "person-providers";
         let (status, reviewed) = api(Method::POST, "/api/modules/plan", Some(json!({"module":module})), Some(&cookie));
         assert_eq!(status, 200, "{reviewed}");
         let (status, body) = api(Method::POST, "/api/modules/install", Some(json!({"module":module,"approve":true,"version":reviewed["version"]})), Some(&cookie));

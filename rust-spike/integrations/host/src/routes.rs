@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     jobs::{enqueue_sort, Op},
+    prepare_jobs::{enqueue_prepare, PrepareOp},
     ports::{DiscoverRequest, Discoverer, SortModel},
     store::{self, KeptOutOutcome, NewConnection, Patch, Row, SendOutcome},
     validate::{self, bad},
@@ -84,6 +85,18 @@ impl Integrations {
         if enqueue_sort(queue, actor, id, op).await.is_err() {
             eprintln!("integrations: could not queue tool sorting for {id}");
         }
+    }
+
+    async fn queue_prepare(&self, actor: Uuid, id: &str, op: PrepareOp) {
+        let Some(queue) = &self.queue else { return };
+        if enqueue_prepare(queue, actor, id, op).await.is_err() {
+            eprintln!("integrations: could not queue tool preparation for {id}");
+        }
+    }
+
+    async fn queue_prepare_strict(&self, actor: Uuid, id: &str, op: PrepareOp) -> Result<(), ApiError> {
+        let queue = self.queue.as_ref().ok_or_else(|| ApiError::http(503, "Tool preparation is not available."))?;
+        enqueue_prepare(queue, actor, id, op).await.map_err(|e| ApiError::Internal(format!("queue: {e}")))
     }
 
     async fn queue_sort_strict(&self, actor: Uuid, id: &str, op: Op) -> Result<(), ApiError> {
@@ -163,13 +176,36 @@ async fn create(State(app): Shared, Extension(access): Extension<AccessContext>,
     Ok(json_reply(201, detail))
 }
 
-fn has_no_model_failure(row: &Row) -> bool {
-    row.discovered_tools.iter().any(|tool| {
+/// What is waiting for a model. `sort` is a tool whose sort failed for want of one.
+/// `preparation` is a sorted, enabled tool whose preparation failed the same way.
+struct Waiting {
+    sort: bool,
+    preparation: bool,
+}
+
+fn no_model_failures(row: &Row) -> Waiting {
+    let sort = row.discovered_tools.iter().any(|tool| {
         matches!(
             tool_sort_state(&row.classifier_sort, tool),
             ToolSort::Failed { failure: moss_integrations::sortmap::SortFailure::NoModel, .. }
         )
-    })
+    });
+    let prep = crate::prepare::parse_map(&row.classifier_preparation);
+    let enabled: Vec<String> =
+        view::effective_enabled_tools(&row.discovered_tools, &row.enabled_groups, &row.enabled_tools, &row.muted_tools)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+    let preparation = row.classifier_enabled
+        && row.discovered_tools.iter().any(|tool| {
+            enabled.contains(&tool.name)
+                && !row.classifier_kept_out_tools.contains(&tool.name)
+                && matches!(tool_sort_state(&row.classifier_sort, tool), ToolSort::Current { .. })
+                && prep.failures.get(&tool.name).is_some_and(|f| {
+                    f.reason == crate::prepare::Reason::NoModel && f.fingerprint == crate::prepare::definition_fingerprint(tool)
+                })
+        });
+    Waiting { sort, preparation }
 }
 
 async fn read(State(app): Shared, Extension(access): Extension<AccessContext>, Path(id): Path<String>) -> Reply {
@@ -180,10 +216,16 @@ async fn read(State(app): Shared, Extension(access): Extension<AccessContext>, P
     // A failure for want of a model never reached a provider, so a model that now exists
     // resumes it here.
     let mut model_ready = false;
-    if app.queue.is_some() && has_no_model_failure(&row) {
+    let waiting = no_model_failures(&row);
+    if app.queue.is_some() && (waiting.sort || waiting.preparation) {
         model_ready = app.model.select(access.actor_user_id()).await.is_some();
         if model_ready {
-            app.queue_sort(access.actor_user_id(), &row.id, Op::ModelReady).await;
+            if waiting.sort {
+                app.queue_sort(access.actor_user_id(), &row.id, Op::ModelReady).await;
+            }
+            if waiting.preparation {
+                app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::ModelReady).await;
+            }
         }
     }
     Ok(json_reply(200, detail_of(&row, model_ready)))
@@ -244,6 +286,10 @@ async fn update(
     let Some(updated) = updated else { return Ok(json_reply(404, json!({ "error": NOT_FOUND }))) };
     if body.get("classifierEnabled") == Some(&Value::Bool(true)) {
         app.queue_sort(access.actor_user_id(), &updated.id, Op::Sort).await;
+    }
+    let tool_choice = ["enabledGroups", "enabledTools", "mutedTools", "unsuppressedTools"];
+    if updated.classifier_enabled && tool_choice.iter().any(|key| body.contains_key(*key)) {
+        app.queue_prepare(access.actor_user_id(), &updated.id, PrepareOp::Prepare).await;
     }
     Ok(json_reply(200, detail_of(&updated, false)))
 }
@@ -332,6 +378,8 @@ async fn kept_out(
         });
         if needs_sort {
             app.queue_sort(access.actor_user_id(), &row.id, Op::Sort).await;
+        } else {
+            app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::Prepare).await;
         }
     }
     Ok(json_reply(200, detail_of(&row, false)))
@@ -397,6 +445,7 @@ async fn prepare(
     if sort_failed {
         app.queue_sort_strict(access.actor_user_id(), &row.id, Op::Retry).await?;
     }
+    app.queue_prepare_strict(access.actor_user_id(), &row.id, PrepareOp::Retry).await?;
     let disclosure: Value = serde_json::from_str(DISCLOSURE).unwrap_or(Value::Null);
     Ok(json_reply(
         202,

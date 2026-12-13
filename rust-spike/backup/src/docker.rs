@@ -45,7 +45,7 @@ impl Docker {
             .ok_or_else(|| "Docker returned no source container".into())
     }
 
-    fn stream<T>(
+    pub(crate) fn stream<T>(
         &self,
         args: &[&str],
         operation: &str,
@@ -65,9 +65,7 @@ impl Docker {
             .map_err(|_| format!("Could not wait for Docker to {operation}"))?;
         let value = result?;
         if !status.success() {
-            return Err(format!(
-                "Docker could not {operation}. The source remains fenced."
-            ));
+            return Err(format!("Docker could not {operation}."));
         }
         Ok(value)
     }
@@ -90,7 +88,7 @@ impl Docker {
 
     // Read canonical rows in bounded chunks rather than returning private row values to the
     // host process's diagnostics. This inventory is taken after all writers have been fenced.
-    fn row_digests(&self, id: &str, db: &str, tables: &Value) -> Result<Value, String> {
+    pub(crate) fn row_digests(&self, id: &str, db: &str, tables: &Value) -> Result<Value, String> {
         use sha2::{Digest, Sha256};
         let mut out = serde_json::Map::new();
         for table in tables
@@ -205,7 +203,7 @@ fn check_receipt_containers(receipt: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn receipt_write(path: &Path, receipt: &Value, first: bool) -> Result<(), String> {
+pub(crate) fn receipt_write(path: &Path, receipt: &Value, first: bool) -> Result<(), String> {
     let tmp = path.with_extension("fence-writing");
     let dest = if first { path } else { &tmp };
     let mut file = crate::create_private_file(dest)
@@ -359,8 +357,42 @@ pub fn export(
     if used.len() != mounts.len() {
         return Err("The plan contains a mount not found on the source".into());
     }
+    // Refuse unmovable file names while the old app is still running. Nothing has been stopped yet.
+    let mut problems = Vec::new();
+    for m in mounts {
+        if m["disposition"] == "reconstructed" {
+            continue;
+        }
+        let container = inventory
+            .iter()
+            .find(|i| i["exportName"] == m["container"])
+            .ok_or("A mount names a container that is not in writers")?;
+        problems.extend(mount_name_problems(
+            id(container),
+            text(m, "target")?,
+            text(m, "archive")?,
+        )?);
+    }
+    if !problems.is_empty() {
+        let shown: Vec<_> = problems.iter().take(20).cloned().collect();
+        let more = problems.len().saturating_sub(shown.len());
+        return Err(format!(
+            "{} file name(s) cannot move. The old app was not stopped. {}{}",
+            problems.len(),
+            shown.join("; "),
+            if more > 0 {
+                format!("; and {more} more")
+            } else {
+                String::new()
+            }
+        ));
+    }
     let receipt_path = output.with_extension("fence.json");
-    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory)});
+    eprintln!(
+        "Stopping the old Moss app and its database now. To start them again if the move does not go ahead, run: moss-docker-export start-old-app {} --nothing-imported",
+        receipt_path.display()
+    );
+    let mut receipt = json!({"kind":"moss-docker-fence","version":1,"createdAt":crate::now_seconds(),"stage":"fencing","containers":inventory.iter().map(|i| json!({"id":id(i),"restartBefore":i["HostConfig"]["RestartPolicy"],"networksBefore":i["NetworkSettings"]["Networks"].as_object().map(|o|o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),"networkAliases":i["NetworkSettings"]["Networks"].as_object().map(|o|o.iter().map(|(k,v)|(k.clone(),v["Aliases"].clone())).collect::<serde_json::Map<_,_>>()).unwrap_or_default()})).collect::<Vec<_>>(),"guard":crate::one_writer::record(project, plan, &inventory),"address":crate::takeover::record(&inventory[..inventory.len() - 1])});
     // Reserve both files before changing the source. No plaintext dump or copied vault on disk.
     let file = crate::create_private_file(output)
         .map_err(|_| "Choose a new archive path in an existing private directory")?;
@@ -478,6 +510,22 @@ pub fn export(
             .and_then(|_| out.get_ref().sync_all())
             .map_err(|_| "Cannot persist the encrypted archive")?;
         check_fence(&receipt)?;
+        // The sidecar (not the archive copy) also records what the old data looked like, so a
+        // rollback can prove the old app starts on unchanged data.
+        let mut mount_digests = Vec::new();
+        for m in mounts {
+            if m["disposition"] == "reconstructed" {
+                continue;
+            }
+            let container = inventory
+                .iter()
+                .find(|i| i["exportName"] == m["container"])
+                .unwrap();
+            let target = text(m, "target")?;
+            mount_digests.push(json!({"container":id(container),"target":target,"digest":mount_digest(id(container), target)?}));
+        }
+        receipt["originalDigest"] = json!({"database":database,"databaseContainer":db_id,"tables":catalog["tables"],"rowDigests":catalog["rowDigests"],"mounts":mount_digests});
+        receipt_write(&receipt_path, &receipt, false)?;
         show_words(&recovery)?;
         Ok(
             json!({"backupId":backup_id,"fenced":true,"fenceReceipt":receipt_path,"files":files.len(),"accountsCount":manifest["accountsCount"]}),
@@ -508,6 +556,134 @@ fn stream_entry<W: Write>(
     Ok(json!({"size":size,"sha256":sha256}))
 }
 
+/// One digest over every file under a mount (relative path and content hash), read with
+/// `docker cp`, which works on stopped containers.
+pub(crate) fn mount_digest(container: &str, target: &str) -> Result<Value, String> {
+    use sha2::{Digest, Sha256};
+    Docker.stream(
+        &["cp", &format!("{container}:{target}"), "-"],
+        "read a source mount",
+        |input| {
+            let mut tar = tar::Archive::new(input);
+            let mut files = std::collections::BTreeMap::new();
+            for entry in tar
+                .entries()
+                .map_err(|_| "Cannot read the source mount archive")?
+            {
+                let mut entry = entry.map_err(|_| "Cannot read a source mount entry")?;
+                if !entry.header().entry_type().is_file() {
+                    continue;
+                }
+                let path = entry.path().map_err(|_| "A source path is not portable")?;
+                let name = path
+                    .to_str()
+                    .ok_or("A source path is not UTF-8")?
+                    .to_owned();
+                let (_, relative) = name.split_once('/').unwrap_or((&name, ""));
+                let relative = relative.to_owned();
+                let (_, sha) = archive::copy_hashed(&mut entry, &mut io::sink())
+                    .map_err(|_| "Cannot read a source file")?;
+                files.insert(relative, sha);
+            }
+            io::copy(tar.into_inner(), &mut io::sink())
+                .map_err(|_| "Cannot finish reading the source mount")?;
+            let mut hash = Sha256::new();
+            for (name, sha) in &files {
+                hash.update(name.as_bytes());
+                hash.update([0]);
+                hash.update(sha.as_bytes());
+                hash.update(b"\n");
+            }
+            Ok(json!({"files":files.len(),"sha256":hex::encode(hash.finalize())}))
+        },
+    )
+}
+
+/// The archive name for one tar entry of a mount, or `None` for a folder. Every refusal names
+/// the file, so the owner can fix it. Used both before the source is stopped and while copying.
+fn entry_name(
+    entry: &tar::Entry<'_, impl Read>,
+    prefix: &str,
+    names: &mut BTreeSet<String>,
+) -> Result<Option<String>, String> {
+    let path = entry.path().map_err(|_| "A source path is not portable")?;
+    let shown = path.to_string_lossy().into_owned();
+    let name = path.to_str().ok_or_else(|| {
+        format!("{shown}: the name is not valid UTF-8; preserve it separately before moving")
+    })?;
+    let (_, relative) = name.split_once('/').unwrap_or((name, ""));
+    let name = if relative.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{prefix}/{relative}")
+    };
+    let kind = entry.header().entry_type();
+    if kind.is_dir() {
+        return Ok(None);
+    }
+    crate::safe_join(Path::new("."), &name)
+        .map_err(|_| format!("{name}: the name cannot safely move; rename it before exporting"))?;
+    if !kind.is_file() {
+        return Err(format!(
+            "{name}: a link or special file cannot move; classify it before moving"
+        ));
+    }
+    if !names.insert(name.clone()) {
+        return Err(format!("{name}: the source mount holds this name twice"));
+    }
+    Ok(Some(name))
+}
+
+/// Reads one mount without changing it (`docker cp` works on a running container) and returns
+/// every name the move would refuse, including names that would collide once case and accent
+/// spelling are ignored. Runs before anything is stopped.
+fn mount_name_problems(container: &str, target: &str, prefix: &str) -> Result<Vec<String>, String> {
+    Docker.stream(
+        &["cp", &format!("{container}:{target}"), "-"],
+        "read a source mount",
+        |input| {
+            let mut tar = tar::Archive::new(input);
+            let mut names = BTreeSet::new();
+            let mut problems = Vec::new();
+            for entry in tar
+                .entries()
+                .map_err(|_| "Cannot read the source mount archive")?
+            {
+                let entry = entry.map_err(|_| "Cannot read a source mount entry")?;
+                if let Err(problem) = entry_name(&entry, prefix, &mut names) {
+                    problems.push(problem);
+                }
+            }
+            io::copy(tar.into_inner(), &mut io::sink())
+                .map_err(|_| "Cannot finish reading the source mount")?;
+            problems.extend(name_set_problems(&names));
+            Ok(problems)
+        },
+    )
+}
+
+/// Collisions and names no file system holds, for a whole set of archive names.
+fn name_set_problems(names: &BTreeSet<String>) -> Vec<String> {
+    let mapped = names.iter().map(|n| (n.clone(), n.clone())).collect();
+    let (collisions, unholdable) = crate::import::check_names(&mapped);
+    let mut problems = Vec::new();
+    for c in collisions {
+        problems.push(format!(
+            "{} and {}: the names are the same once capital letters and accent spelling are ignored",
+            c["first"].as_str().unwrap_or(""),
+            c["second"].as_str().unwrap_or("")
+        ));
+    }
+    for u in unholdable {
+        problems.push(format!(
+            "{}: {}",
+            u["name"].as_str().unwrap_or(""),
+            u["reason"].as_str().unwrap_or("")
+        ));
+    }
+    problems
+}
+
 fn capture_mount<W: Write>(
     writer: &mut ArchiveWriter<W>,
     container: &str,
@@ -520,15 +696,7 @@ fn capture_mount<W: Write>(
         let mut names = BTreeSet::new();
         for entry in tar.entries().map_err(|_| "Cannot read the source mount archive")? {
             let mut entry = entry.map_err(|_| "Cannot read a source mount entry")?;
-            let path = entry.path().map_err(|_| "A source path is not portable")?;
-            let name = path.to_str().ok_or("A source path is not UTF-8; preserve it separately before moving")?;
-            let (_, relative) = name.split_once('/').unwrap_or((name, ""));
-            let name = if relative.is_empty() { prefix.to_owned() } else { format!("{prefix}/{relative}") };
-            let kind = entry.header().entry_type();
-            if kind.is_dir() { continue; }
-            crate::safe_join(Path::new("."), &name).map_err(|_| "A source file path cannot safely move; classify it before exporting")?;
-            if !kind.is_file() { return Err("A source mount contains a link or special file; classify it before moving".into()); }
-            if !names.insert(name.clone()) { return Err("The source mount contains duplicate file names".into()); }
+            let Some(name) = entry_name(&entry, prefix, &mut names)? else { continue };
             let uid = entry.header().uid().map_err(|_| "Unreadable file owner")?;
             let gid = entry.header().gid().map_err(|_| "Unreadable file group")?;
             let mode = entry.header().mode().map_err(|_| "Unreadable file mode")?;
@@ -561,5 +729,66 @@ mod tests {
     #[test]
     fn a_receipt_cannot_use_short_identities() {
         assert!(check_fence(&json!({"kind":"moss-docker-fence","version":1,"stage":"fenced","containers":[{"id":"db"},{"id":"app"}]})).is_err());
+    }
+
+    fn tar_of(entries: &[(&str, tar::EntryType)]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, kind) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(*kind);
+            header.set_size(0);
+            header.set_mode(0o644);
+            if kind.is_symlink() {
+                header.set_link_name("x").unwrap();
+            }
+            builder.append_data(&mut header, name, io::empty()).unwrap();
+        }
+        builder.into_inner().unwrap()
+    }
+
+    #[test]
+    fn unicode_names_pass_and_unsafe_ones_are_named() {
+        use tar::EntryType::{Directory, Regular, Symlink};
+        let data = tar_of(&[
+            ("vault/", Directory),
+            ("vault/café 🙂 #1.md", Regular),
+            ("vault/a:b.md", Regular),
+            ("vault/link", Symlink),
+            ("vault/café 🙂 #1.md", Regular),
+        ]);
+        let mut names = BTreeSet::new();
+        let mut results = Vec::new();
+        for entry in tar::Archive::new(&data[..]).entries().unwrap() {
+            results.push(entry_name(&entry.unwrap(), "source-vault", &mut names));
+        }
+        assert_eq!(results[0], Ok(None));
+        assert_eq!(
+            results[1],
+            Ok(Some("source-vault/café 🙂 #1.md".to_owned()))
+        );
+        assert!(results[2]
+            .clone()
+            .unwrap_err()
+            .starts_with("source-vault/a:b.md:"));
+        assert!(results[3]
+            .clone()
+            .unwrap_err()
+            .starts_with("source-vault/link:"));
+        assert!(results[4].clone().unwrap_err().contains("twice"));
+    }
+
+    #[test]
+    fn collisions_and_overlong_names_are_refused_before_the_stop() {
+        let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+        for pair in [
+            ["v/Note.md", "v/note.md"],
+            ["v/caf\u{e9}.md", "v/cafe\u{301}.md"],
+            ["v/A/x.md", "v/a/y.md"],
+        ] {
+            assert!(!name_set_problems(&set(&pair)).is_empty(), "{pair:?}");
+        }
+        assert!(name_set_problems(&set(&["v/café.md", "v/café 2.md", "v/日本.md"])).is_empty());
+        let long = format!("v/{}", "é".repeat(200));
+        assert_eq!(name_set_problems(&set(&[long.as_str()])).len(), 1);
     }
 }

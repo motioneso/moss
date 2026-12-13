@@ -1,4 +1,4 @@
-//! Notes stays inside Connections; no standalone Notes navigation is introduced.
+//! Module-owned folder settings; no standalone Notes navigation is introduced.
 use leptos::prelude::*;
 use moss_module_ui::{Button, ButtonVariant, EmptyState, Field, FormLabel, Masthead};
 fn action(id: &'static str, label: &'static str) -> impl IntoView {
@@ -7,7 +7,7 @@ fn action(id: &'static str, label: &'static str) -> impl IntoView {
 pub fn render() -> String {
     let html = view! {
         <main class="notes-settings" id="notes-app">
-            <Masthead title="Connections" eyebrow="Settings" lede="Choose the notes folder on your Moss server."/>
+            <Masthead title="Notes settings" eyebrow="Settings" lede="Choose the notes folder on your Moss server."/>
             <p id="notice" role="status" aria-live="polite">"Checking linked folder…"</p>
             <section aria-labelledby="notes-heading" class="notes-section">
                 <h2 id="notes-heading" class="jds-section-head__title">"Notes folder"</h2>
@@ -36,5 +36,5 @@ pub fn render() -> String {
             </section>
         </main>
     }.to_html();
-    format!("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Connections · Moss</title><link rel=\"stylesheet\" href=\"/module-shared/park-press.css\"><link rel=\"stylesheet\" href=\"./base.css\"><link rel=\"stylesheet\" href=\"./notes.css\"><script type=\"module\" src=\"./app.mjs\"></script></head><body>{html}</body></html>")
+    format!("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Notes settings · Moss</title><link rel=\"stylesheet\" href=\"/module-shared/park-press.css\"><link rel=\"stylesheet\" href=\"./base.css\"><link rel=\"stylesheet\" href=\"./notes.css\"><script type=\"module\" src=\"./app.mjs\"></script></head><body>{html}</body></html>")
 }
