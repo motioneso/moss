@@ -260,7 +260,7 @@ try {
           JS48_BOOTSTRAP_URL: urls.bootstrap,
           JS48_WORKER_URL: urls.worker,
           JS48_AUTH_URL: urls.auth,
-          MEETINGS_COMPONENT_WASM: `${meetTarget}/module.wasm`
+          MEETINGS_COMPONENT_WASM: `${meetTarget}/meetings.wasm`
         }
       }
     );
