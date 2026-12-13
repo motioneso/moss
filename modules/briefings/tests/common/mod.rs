@@ -14,6 +14,9 @@ pub const A: &str = "00000000-0000-4000-8000-00000000000a";
 pub const B: &str = "00000000-0000-4000-8000-00000000000b";
 pub const NOW: &str = "2026-11-11T10:00:00.000Z";
 
+type ApiAnswer = (String, String, String, Option<Value>);
+type RatingId = (String, String, String, String, String);
+
 pub struct Fake {
     pub actor: Cell<&'static str>,
     pub definitions: RefCell<Vec<Value>>,
@@ -37,7 +40,7 @@ pub struct Fake {
     pub schedules: RefCell<Vec<(String, String, String)>>,
     /// Canned public-API answers as (person, module, name, answer). A missing entry fails the
     /// call, like a module that is not installed. `None` makes the call fail.
-    pub answers: RefCell<Vec<(String, String, String, Option<Value>)>>,
+    pub answers: RefCell<Vec<ApiAnswer>>,
     /// Every public-API call as (person, module, name, parameters).
     pub api_calls: RefCell<Vec<(String, String, String, Value)>>,
     /// A stand-in for Tasks. When `Some`, its own-account rules answer the task calls: a person
@@ -51,7 +54,7 @@ pub struct Fake {
     /// answers from the caller's own rows only.
     pub ratings: RefCell<Vec<(String, String, String, String)>>,
     /// Rating ids as (id, person, target kind, rating kind, target ref), kept beside `ratings`.
-    pub rating_ids: RefCell<Vec<(String, String, String, String, String)>>,
+    pub rating_ids: RefCell<Vec<RatingId>>,
     /// When true, recording a rating fails.
     pub record_fails: Cell<bool>,
     /// When true, archiving a task fails.

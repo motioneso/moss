@@ -51,19 +51,7 @@ impl Ports for ClockPorts {
     }
 }
 
-/// Mirrors open_extended's adapters, with a clock outside ContextPorts so its live time is replaced.
-/// Only the installed test uses this assembly; production keeps its ordinary clock.
-pub fn application(
-    data: &Path,
-    database: Database,
-    admin: AccessContext,
-    config: Configuration,
-    now: Clock,
-) -> anyhow::Result<Application> {
-    application_with(data, database, admin, config, now, None)
-}
-
-/// The same assembly with canned answers for other modules' public calls. Every database,
+/// Mirrors open_extended's adapters, with a clock and canned public-module answers. Every database,
 /// queue and role is still the real one.
 pub fn application_with(
     data: &Path,

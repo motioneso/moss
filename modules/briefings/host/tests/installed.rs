@@ -283,7 +283,7 @@ fn installed_briefings_keep_definitions_and_runs_private_and_schedule_in_the_own
         .to_owned();
     let schedule_sql =
         "SELECT cron, timezone FROM moss_queue.schedules WHERE queue LIKE '%.briefings-run'";
-    let schedules: Vec<(String, String)> = rows_as(&f, f.a, schedule_sql, &[])
+    let schedules: Vec<(String, String)> = rows_as(f, f.a, schedule_sql, &[])
         .iter()
         .map(|r| (r.get(0), r.get(1)))
         .collect();
@@ -410,7 +410,7 @@ fn installed_briefings_keep_definitions_and_runs_private_and_schedule_in_the_own
         json!({"title":"Managed","cadence":"manual"}),
     );
     assert_eq!(edited["status"], 200, "{edited}");
-    let still = rows_as(&f, f.a, schedule_sql, &[]).len() as i64;
+    let still = rows_as(f, f.a, schedule_sql, &[]).len() as i64;
     assert_eq!(still, 1, "a manager must not remove the owner's schedule");
     f.rt.block_on(f.root.execute("DELETE FROM app.shares", &[]))
         .unwrap();
@@ -457,7 +457,7 @@ fn installed_briefings_keep_definitions_and_runs_private_and_schedule_in_the_own
     for actor in [f.a, f.b] {
         for table in ["moss_queue.jobs", "moss_queue.schedules"] {
             let sql = format!("SELECT count(*) FROM {table} t WHERE t::text LIKE $1");
-            leaked += rows_as(&f, actor, &sql, &[&format!("%{MARK}%")])[0].get::<_, i64>(0);
+            leaked += rows_as(f, actor, &sql, &[&format!("%{MARK}%")])[0].get::<_, i64>(0);
         }
     }
     leaked += f.rt.block_on(async {
@@ -531,7 +531,7 @@ fn installed_briefings_keep_definitions_and_runs_private_and_schedule_in_the_own
     };
     let compare = |label: &str, steps: &[Value], old: Vec<Value>, new: Vec<Value>| {
         assert_eq!(old.len(), new.len());
-        for (i, (mut old, mut new)) in old.into_iter().zip(new).enumerate() {
+        for (i, (old, new)) in old.into_iter().zip(new).enumerate() {
             let mut old = json!({"status":old["status"],"body":old["body"]});
             let mut new = json!({"status":new["status"],"body":new["body"]});
             replay::mask(&mut old);
@@ -583,7 +583,7 @@ fn installed_briefings_keep_definitions_and_runs_private_and_schedule_in_the_own
     let new = run_new(&second, &json!({"def":new_def,"run":new_run}));
     compare("edit and runs", &second, old, new);
     let mut expected: Vec<(String, String)> = old_schedule.into_values().collect();
-    let mut actual: Vec<(String, String)> = rows_as(&f, f.b, schedule_sql, &[])
+    let mut actual: Vec<(String, String)> = rows_as(f, f.b, schedule_sql, &[])
         .iter()
         .map(|r| (r.get(0), r.get(1)))
         .collect();

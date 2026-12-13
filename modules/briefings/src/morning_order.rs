@@ -86,7 +86,7 @@ fn minutes_of(p: &Patterns, part: &Part, clock24: bool) -> Option<u32> {
         let start = range.get(0).map_or(0, |m| m.start());
         if single
             .as_ref()
-            .map_or(true, |s| start <= s.get(0).map_or(0, |m| m.start()))
+            .is_none_or(|s| start <= s.get(0).map_or(0, |m| m.start()))
         {
             let (start_hour, end_hour) = (num(range.get(1)), num(range.get(3)));
             let end_pm = range[5].eq_ignore_ascii_case("pm");

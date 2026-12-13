@@ -51,10 +51,7 @@ mod tests {
     impl Host for Reply {
         fn call(&self, port: &str, op: &str, resource: &str, _: Value) -> Result<Value> {
             assert_eq!((port, op, resource), ("api", "call", "news"));
-            self.0
-                .as_ref()
-                .map(Clone::clone)
-                .map_err(|_| Error::new("down"))
+            self.0.clone().map_err(|_| Error::new("down"))
         }
     }
 

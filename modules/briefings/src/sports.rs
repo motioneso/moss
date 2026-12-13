@@ -57,10 +57,7 @@ mod tests {
             assert_eq!((port, op, resource), ("api", "call", "sports"));
             assert_eq!(params["name"], "sportsFollowedFactsToday");
             assert_eq!(params["parameters"]["timeZone"], "America/Chicago");
-            self.0
-                .as_ref()
-                .map(Clone::clone)
-                .map_err(|_| Error::new("down"))
+            self.0.clone().map_err(|_| Error::new("down"))
         }
     }
 

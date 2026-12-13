@@ -52,7 +52,7 @@ impl Ports for Rows {
             Kind::Select => {
                 let mut selected: Vec<_> = rows
                     .iter()
-                    .filter(|r| matches(r, &filter))
+                    .filter(|r| matches(r, filter))
                     .cloned()
                     .collect();
                 for order in q.order.iter().rev() {
@@ -77,7 +77,7 @@ impl Ports for Rows {
             }
             Kind::Update => {
                 let mut changed = vec![];
-                for row in rows.iter_mut().filter(|r| matches(r, &filter)) {
+                for row in rows.iter_mut().filter(|r| matches(r, filter)) {
                     for (key, value) in &q.values {
                         row[key] = value.clone();
                     }

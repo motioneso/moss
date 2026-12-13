@@ -245,9 +245,7 @@ pub fn derive_calendar_signals(
         let attendees = e.item["attendeeCount"].as_f64().unwrap_or(0.0);
         let duration = minutes_between(e.starts, e.ends);
         let high_stakes = high.is_match(&e.text) || attendees >= 5.0 || overlap;
-        let prep_needed = prep.is_match(&e.text)
-            || (diff != 0 && high_stakes)
-            || (diff == 0 && high_stakes && duration >= 45);
+        let prep_needed = prep.is_match(&e.text) || (high_stakes && (diff != 0 || duration >= 45));
         let mut push = |score: i64,
                         kind: &'static str,
                         summary: String,
