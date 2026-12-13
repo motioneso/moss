@@ -78,6 +78,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   failures apart from source defects.
 - Gates need `TASKS_COMPONENT` for tasks-privacy and `NOTIFICATIONS_OUT` for notifications-server;
   isolate usefulness-rules targets and clean debug and release artifacts separately.
+- GreenMail server fixtures accept `GREENMAIL_IMAP_PORT` and `GREENMAIL_SMTP_PORT`, but the connectors
+  host greenmail reply helper hardcodes ports 3143 and 3025.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
