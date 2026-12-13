@@ -35,15 +35,25 @@ pub fn run(files: &Recordings, scope: &CallScope, operation: &str, p: &Params) -
     let access = scope.access();
     match operation {
         "prepare" => {
-            files.prepare(access, &need(p.import_id.as_deref(), "Import id")?, &need(p.manifest.as_deref(), "Manifest")?)?;
+            files.prepare(
+                access,
+                &need(p.import_id.as_deref(), "Import id")?,
+                &need(p.manifest.as_deref(), "Manifest")?,
+            )?;
             Ok(json!({"prepared": true}))
         }
         "put" => {
             let staged = moss_module_host::staged::get(access.request_id())
                 .ok_or_else(|| anyhow::anyhow!("No staged bytes for this request"))?;
             let sha = need(p.sha256.as_deref(), "Hash")?;
-            ensure!(staged.len() == need(p.bytes, "Length")?, "Staged length differs");
-            let actual: String = Sha256::digest(staged.as_slice()).iter().map(|b| format!("{b:02x}")).collect();
+            ensure!(
+                staged.len() == need(p.bytes, "Length")?,
+                "Staged length differs"
+            );
+            let actual: String = Sha256::digest(staged.as_slice())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
             ensure!(actual == sha, "Staged hash differs");
             files.put(
                 access,
@@ -54,7 +64,11 @@ pub fn run(files: &Recordings, scope: &CallScope, operation: &str, p: &Params) -
             )?;
             Ok(json!({"stored": true}))
         }
-        "validate" => files.validate(access, &need(p.import_id.as_deref(), "Import id")?, &need(p.manifest.as_deref(), "Manifest")?),
+        "validate" => files.validate(
+            access,
+            &need(p.import_id.as_deref(), "Import id")?,
+            &need(p.manifest.as_deref(), "Manifest")?,
+        ),
         "window" => files.window(
             access,
             &need(p.import_id.as_deref(), "Import id")?,

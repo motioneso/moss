@@ -36,7 +36,9 @@ fn main() -> Result<()> {
     let registry = tempfile::tempdir()?;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let bytes = moss_calendar_host::package::pack(&root, &f.core())?;
-    let (key, publisher, artifact) = registry::publish(registry.path(), &bytes);
+    let (key, publisher, mut artifacts) =
+        registry::publish_packages(registry.path(), &[(&bytes, "calendar")]);
+    let artifact = artifacts.pop().unwrap();
     let db = f.db.clone();
     let app = Application::open_extended_with(
         data.path(),
