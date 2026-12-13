@@ -43,11 +43,13 @@ fn signals(metadata: &Value) -> Vec<Value> {
 /// The record kept with the run, or `None` when nothing was planned. It holds ids and a key only.
 fn record(result: &Value) -> Option<Value> {
     let plan_id = result["planId"].as_str()?;
+    // A suggestion-only plan, or a lost revision race, has no operation to apply.
+    result["operationId"].as_str()?;
     Some(json!({"planId": plan_id, "operationId": result["operationId"], "batchKey": result["batchKey"]}))
 }
 
 /// Asks Calendar to reserve this run's blocks. It runs only for a succeeded run, and not when the
-/// person turned planning off. A failed Calendar call never loses the briefing.
+/// person turned planning off. A refused Calendar call is an error, so the run rolls back.
 pub fn plan<H: Host + ?Sized>(host: &H, run_id: &str, definition_id: &str, metadata: &Value, now: &str) -> Result<Option<Value>> {
     let signals = signals(metadata);
     if signals.is_empty() || !switches(host).planning {
@@ -61,8 +63,21 @@ pub fn plan<H: Host + ?Sized>(host: &H, run_id: &str, definition_id: &str, metad
         "calendar",
         "reserveAutoPlan",
         json!({"runId": run_id, "definitionId": definition_id, "localDay": day, "timeZone": zone, "signals": signals}),
-    );
-    Ok(reserved.ok().and_then(|r| record(&r["reservation"])))
+    )?;
+    Ok(record(&reserved["reservation"]))
+}
+
+/// Queues Calendar's apply job for a reserved batch. Called once the run is stored, on a fresh
+/// fire and on a repeated one. A repeat queues another job, and the batch still applies once. A
+/// failure fails the briefing job, and its retry resumes the same batch.
+pub fn dispatch<H: Host + ?Sized>(host: &H, record: &Value, run_id: &str) -> Result<()> {
+    api(
+        host,
+        "calendar",
+        "dispatchDayPlanApply",
+        json!({"planId": record["planId"], "operationId": record["operationId"], "briefingRunId": run_id}),
+    )?;
+    Ok(())
 }
 
 /// A repeated scheduled fire finds the batch the first fire left unfinished. It appends no block

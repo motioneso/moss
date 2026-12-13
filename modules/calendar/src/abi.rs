@@ -9,6 +9,7 @@ extern "C" {
     fn context(ptr: *const u8, len: usize, out: *mut usize);
     fn kv(ptr: *const u8, len: usize, out: *mut usize);
     fn api(ptr: *const u8, len: usize, out: *mut usize);
+    fn jobs(ptr: *const u8, len: usize, out: *mut usize);
     fn approvals(ptr: *const u8, len: usize, out: *mut usize);
     #[link_name = "action-policy"]
     fn action_policy(ptr: *const u8, len: usize, out: *mut usize);
@@ -31,6 +32,7 @@ impl Host for Bridge {
                 "context" => context,
                 "kv" => kv,
                 "api" => api,
+                "jobs" => jobs,
                 "approvals" => approvals,
                 "action-policy" => action_policy,
                 _ => return Err(Error::new("Undeclared Calendar port")),

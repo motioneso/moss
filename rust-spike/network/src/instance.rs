@@ -11,6 +11,8 @@ use tokio_rustls::rustls::pki_types::{pem::PemObject, CertificateDer};
 
 pub const RUNNING_FILE: &str = "running.json";
 pub const NETWORK_FILE: &str = "network.json";
+/// Module ids a moved server's first start installs from its bundled cache. Ids only.
+pub const MOVED_MODULES_FILE: &str = "moved-modules.json";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The native calls the app makes. Screens are served by the server and are not counted.
@@ -99,6 +101,25 @@ pub fn leaf_der(pem: &[u8]) -> Result<Vec<u8>, String> {
         .ok_or("Invalid public certificate")?
         .map(|c| c.as_ref().to_vec())
         .map_err(|_| "Invalid public certificate".into())
+}
+
+/// Records which modules the old install had active, for the moved server's first start.
+pub fn write_moved_modules(folder: &Path, ids: &[String]) -> Result<(), String> {
+    let text = serde_json::to_vec(ids).map_err(|e| e.to_string())?;
+    private_write(&folder.join(MOVED_MODULES_FILE), &text)
+}
+
+/// The recorded module ids. Empty when the file is absent or unreadable.
+pub fn moved_modules(folder: &Path) -> Vec<String> {
+    std::fs::read(folder.join(MOVED_MODULES_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Removes the record once its modules are installed.
+pub fn clear_moved_modules(folder: &Path) {
+    let _ = std::fs::remove_file(folder.join(MOVED_MODULES_FILE));
 }
 
 #[cfg(test)]

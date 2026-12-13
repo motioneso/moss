@@ -4,6 +4,7 @@
 //! The app's own screens are served from `moss-app://`. Server pages open in a separate web
 //! view with its own profile. Public-mode views use OS trust; pinned views retain the
 //! certificate checks and platform limitations documented in the trust modules.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod desktop;
 mod launch;
@@ -412,6 +413,10 @@ fn main() {
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_url(HOME);
     let connect = build(builder, &window);
+    // The web engine can take focus while it initializes. Present the welcome window
+    // once it is ready, without stealing focus again during background work.
+    #[cfg(windows)]
+    window.set_focus();
 
     let preferences = desktop::Preferences::load(&store).unwrap_or_default();
     let tray = desktop::tray(proxy.clone());

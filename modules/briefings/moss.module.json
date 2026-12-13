@@ -3,7 +3,7 @@
   "id": "briefings",
   "name": "Briefings",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "Keeps each person's briefing definitions and past runs, private to the owner. A definition can be shared. Saving a definition sets or removes its scheduled run in the person's time zone, and the list moves run times after a time zone change. A manual or scheduled run saves a dated briefing and, for a scheduled run, tells the person once. A run now reads the person's own open tasks, finished tasks, calendar and mail summaries through those modules, and shows a visible gap for any source that is missing, empty, cut short or not signed in. Chat of the day, commitments, saved priorities and outside contributions have no source yet and show as gaps. A morning run writes its text through the configured model, with calendar and mail signals, suggested-task rows and an email catch-up beside it, and keeps a plain digest when the model is unavailable. Evening and weekly runs are written through the model too. Chat can re-run the person's own briefing after approval and check how a run is going. The package serves the briefing settings and the briefing reader screens.",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
@@ -82,6 +82,46 @@
   "routes": [
     {
       "method": "GET",
+      "path": "/heartbeat/settings",
+      "signIn": true
+    },
+    {
+      "method": "PUT",
+      "path": "/heartbeat/settings",
+      "signIn": true
+    },
+    {
+      "method": "GET",
+      "path": "/heartbeat/status",
+      "signIn": true
+    },
+    {
+      "method": "GET",
+      "path": "/heartbeat/mutes",
+      "signIn": true
+    },
+    {
+      "method": "POST",
+      "path": "/heartbeat/mutes",
+      "signIn": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/heartbeat/mutes/:id",
+      "signIn": true
+    },
+    {
+      "method": "GET",
+      "path": "/proactive-monitoring-settings",
+      "signIn": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/proactive-monitoring-settings",
+      "signIn": true
+    },
+    {
+      "method": "GET",
       "path": "/definitions",
       "signIn": true
     },
@@ -151,7 +191,8 @@
     "collectBriefingsExportSection": "1.0.0",
     "prepareBriefingAction": "1.0.0",
     "verifyBriefingFeedbackTarget": "1.0.0",
-    "prepareBriefingChatAction": "1.0.0"
+    "prepareBriefingChatAction": "1.0.0",
+    "getBriefingRunReference": "1.0.0"
   },
   "tools": {
     "briefings.rerun": {
@@ -255,10 +296,14 @@
       "label": "Briefings",
       "path": "/settings/briefings",
       "scope": "user",
-      "description": "Choose when the morning briefing and the evening wind-down are prepared, which sources the morning briefing reads, and whether the email and calendar signals are included (Include email signal, Include calendar signal)."
+      "description": "Choose when the morning briefing and the evening wind-down are prepared, which sources the morning briefing reads, and whether the email and calendar signals are included (Include email signal, Include calendar signal). The same page holds Moss check-ins and alert cards. Moss check-ins has Check in automatically, Frequency (Every 30 minutes or Every hour) and the saved time zone; Check-in sources has Calendar, Tasks, Memory, Sports and News switches that change only when Save is chosen (Discard changes drops the draft); Check-in status shows the last check and each muted topic with Unmute. Alert cards has Automatic email alerts, Tasks, Calendar and Notes switches, Cards a day (4, 8, 12 or 20) and Quiet hours with Change. Check-in settings show On hold when no AI is connected, with Connect your AI opening the AI settings. If check-in or alert settings changed somewhere else, the save is refused and the page offers Reload."
     }
   ],
   "features": [
+    {
+      "id": "briefings.checkin-settings",
+      "description": "Each person's Moss check-ins are saved on their own account: on or off, every 30 minutes or every hour, and which of Calendar, Tasks, Memory, Sports and News Moss reads. A save carries the revision it was based on and is refused with the current settings when another save landed first. Switching check-ins off stops the sweep from queuing any check for that person. The last check and the muted topics are listed, and Unmute removes one muted topic. The page reads and writes these through the Briefings module paths heartbeat/settings, heartbeat/status and heartbeat/mutes, which run as the signed-in person and never reach another person's settings or mutes. Reading settings never writes them."
+    },
     {
       "id": "briefings.definitions",
       "description": "Each person keeps private briefing definitions for the morning briefing, the evening review and the weekly review. A definition holds a title, how often it runs, the time of day in the person's time zone, a switch and the read tools it may use. Saving a definition sets or removes its scheduled run. A person it is shared with can see it, and can change it only with manage access; only the owner's changes move the owner's schedule."
@@ -380,7 +425,7 @@
     },
     {
       "id": "briefings.day-plan",
-      "description": "A succeeded run that found calendar signals asks Calendar to reserve blocks on the person's own day plan, only when the person's Use for planning switch on Calendar is on. A calendar the person left out of briefings with the Include in briefings switch is not read at all. Briefings reads the saved day plan for context and shows overnight changes for review. Calendar owns the plan, the blocks and the revision check. The run keeps only ids and a batch key. Applying the blocks to the connected calendar is not part of this package yet."
+      "description": "A morning run follows the person's saved Calendar prep task and time block choices. When Calendar is installed but cannot read them, the run fails and is tried again. A signal set to automatic gets its task made and its time block window attached, and a repeated run never doubles the task. A succeeded run that found calendar signals asks Calendar to reserve blocks on the person's own day plan, only when the person's Use for planning switch on Calendar is on. A calendar the person left out of briefings with the Include in briefings switch is not read at all. Briefings reads the saved day plan for context and shows overnight changes for review. Calendar owns the plan, the blocks and the revision check. The run keeps only ids and a batch key. Applying the blocks to the connected calendar is not part of this package yet."
     },
     {
       "id": "briefings.source-signals",
@@ -402,12 +447,15 @@
     }
   ],
   "optionalRequires": {
-    "calendar": ">=0.29.0, <1.0.0",
+    "calendar": ">=0.35.1, <1.0.0",
     "connectors": ">=0.5.0, <1.0.0",
     "email": ">=0.5.0, <1.0.0",
-    "tasks": ">=0.1.5, <1.0.0",
+    "tasks": ">=0.1.10, <1.0.0",
     "news": ">=0.1.0, <1.0.0",
     "sports": ">=0.1.0, <1.0.0",
     "weather": ">=0.1.0, <1.0.0"
+  },
+  "jobRetentions": {
+    "briefings-run": 60
   }
 }
