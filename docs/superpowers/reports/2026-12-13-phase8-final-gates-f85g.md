@@ -1,0 +1,54 @@
+# F85g: pinned module gate receipts
+
+JS-652, 2026-12-13. **In progress; this checkpoint is not a completed gate inventory.**
+No source, test budget, ledger or runbook is changed.
+
+## Source and execution
+
+- Test input: **`1cf8ea244f44a3030577b05e41d8904fae4b3c27`**. The task branch was newer, so commands use an exact Git archive of that commit in the task-assigned scratch directory, with its own HEAD and index. The source starts clean; object storage is read through an alternate. The report is committed separately in the task worktree.
+- `$F85G_SCRATCH` denotes the brief's scratch folder. All Cargo outputs, temporary mutation copies, helper scripts and gate logs stay below it. Each source snapshot has its own targets; module guest and encoder targets are separated where the owning script supports them.
+- Database commands use the repository's `verify-gate` skill: `scripts/run-gate.sh start --no-sweep --gate <script>`, then `scripts/run-gate.sh wait --follow --log <log>`. Each invocation provisions and removes its own disposable pgvector server. No production or live development database is used.
+- Cargo uses full Rust 1.95.0, locked/offline dependencies, nice 10 and four build jobs. A renamed scratch wrapper checks at most two other exact `cargo` processes and at least 12 GiB available before admission, following the coordinator exception. Gates run sequentially. No third-party tool was installed.
+- Printed totals below count executions, including prerequisites and doctests; repeated tests are not unique cases. Expected negative-control failures do not make a successful protection-control driver red. A missing receipt is not a pass.
+
+## Setup and required check
+
+| Command                                    | Exit | Result                                                     |
+| ------------------------------------------ | ---- | ---------------------------------------------------------- |
+| `pnpm install --frozen-lockfile --offline` | 0    | Only lockfile dependencies installed in the scratch source |
+| `pnpm build:app-map`                       | 0    | Built before disposable database gates                     |
+| `pnpm test:rust-phase8-rehearsal-unit`     | 0    | 78 tests passed                                            |
+
+## Commands
+
+| Command                                | Receipt | Exit | Totals / result                               |
+| -------------------------------------- | ------- | ---- | --------------------------------------------- |
+| `pnpm test:rust-approvals`             | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-backtrack-live`        | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-briefings-live`        | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-briefings-today-proof` | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-calendar`              | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-calendar-check`        | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-calendar-review-live`  | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-calendar-server`       | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-archive-live`     | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-attachments-live` | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-bridge`           | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-bridge-live`      | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-followups-live`   | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-saved-live`       | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-summary-live`     | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-chat-voice-live`       | —       | —    | Pending at this checkpoint; no result claimed |
+| `pnpm test:rust-commitments`           | —       | —    | Pending at this checkpoint; no result claimed |
+
+## Isolated reruns
+
+None completed at this checkpoint.
+
+## Skipped
+
+No assigned command has yet been classified as requiring real accounts, providers, the Mac, VMs or physical devices. The two held-open proof launchers need explicit browser work and completion markers; server readiness alone will not be reported as browser proof.
+
+## Not run / not proven
+
+All commands without a final receipt above remain Not run or in progress. This checkpoint does not close the full-suite ledger row, qualify an installer, prove real providers or accounts, or establish GitHub CI status.
