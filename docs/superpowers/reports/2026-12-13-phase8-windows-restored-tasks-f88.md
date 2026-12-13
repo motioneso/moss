@@ -21,6 +21,20 @@ Inputs match F80/F87: `fixture_debug=true`, `fixture_archive=false`, and an empt
 replacement run. A background watcher checks the exact source commit and will
 record installer digests when the artifacts become available.
 
+## Fresh Windows preflight
+
+A disposable source overlay was exported from the unmodified
+`clean-browser-pre-moss` snapshot. At **2026-12-13T15:21:13Z**, the guest
+reported no Moss program folders, zero Defender exclusions, antivirus, real-time
+and behavior protection enabled, and a resynchronized clock. No installer was
+available at this observation; the installer hash is deliberately null.
+
+The F80-approved helper-folder exclusion was then applied only to
+`C:\mossagent`. The task's command runner was checked as a standard user, and
+ten prepared PowerShell fixture scripts parsed with zero syntax errors. The
+source VM was gracefully shut down after preflight; these observations do not
+qualify installation, backup, restore or Tasks.
+
 ## Required native journey
 
 - Install the new package on a fresh copy of the unmodified pre-Moss snapshot.
@@ -41,6 +55,7 @@ backup-engine test substitutes for these observations.
 
 - `pnpm test:rust-phase8-rehearsal-unit`: **78 passed** in this work.
 - Windows package host unit checks: **54 passed** in this work.
+- Windows package guard-removal host controls: **24 passed** in this work.
 
 The ledger remains **177 tracked, 143 closed, 4 not needed, 30 open**; Windows
 remains **38 tracked, 32 closed, 6 open**. Fresh full Windows qualification stays
