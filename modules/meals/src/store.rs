@@ -56,7 +56,11 @@ pub(crate) fn select<H: Host + ?Sized>(host: &H, table: &str, query: Query) -> R
     Client(host).query(table, &query)
 }
 
-pub(crate) fn find<H: Host + ?Sized>(host: &H, table: &str, filter: Filter) -> Result<Option<Value>> {
+pub(crate) fn find<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    filter: Filter,
+) -> Result<Option<Value>> {
     let mut query = Query::select(filter);
     query.limit = Some(1);
     Ok(select(host, table, query)?.into_iter().next())
@@ -162,7 +166,10 @@ pub fn create_plan<H: Host + ?Sized>(host: &H, plan: &NewPlan) -> Result<(String
                 ("slot_name", json!(meal.slot_name)),
                 ("slot_position", json!(meal.slot_position)),
                 ("kind", json!("recipe")),
-                ("sharing", json!(if meal.shared { "shared" } else { "solo" })),
+                (
+                    "sharing",
+                    json!(if meal.shared { "shared" } else { "solo" }),
+                ),
             ],
         )?;
         for member in &meal.eater_ids {
@@ -227,7 +234,10 @@ pub fn set_plan_state<H: Host + ?Sized>(
         host,
         PLANS,
         Filter::eq("plan_id", plan_id),
-        vec![("state", json!(state)), ("paused_reason", json!(paused_reason))],
+        vec![
+            ("state", json!(state)),
+            ("paused_reason", json!(paused_reason)),
+        ],
     )?;
     Ok(())
 }
@@ -289,7 +299,10 @@ pub fn bump_day<H: Host + ?Sized>(host: &H, day_id: &str) -> Result<Option<i64>>
                     Filter::eq("day_id", day_id),
                     Filter::eq("status", "failed"),
                 ]),
-                vec![("status", json!("pending")), ("failure_reason", Value::Null)],
+                vec![
+                    ("status", json!("pending")),
+                    ("failure_reason", Value::Null),
+                ],
             )?;
             return Ok(Some(next));
         }
@@ -339,7 +352,10 @@ pub fn finish_day<H: Host + ?Sized>(
             Filter::eq("day_id", day_id),
             Filter::eq("generation", generation),
         ]),
-        vec![("status", json!(status)), ("failure_reason", json!(failure))],
+        vec![
+            ("status", json!(status)),
+            ("failure_reason", json!(failure)),
+        ],
     )
 }
 
@@ -420,7 +436,10 @@ pub fn claim_meal<H: Host + ?Sized>(
                 Filter::eq("status", status),
                 Filter::eq("locked", false),
             ]),
-            vec![("status", json!("writing")), ("failure_reason", Value::Null)],
+            vec![
+                ("status", json!("writing")),
+                ("failure_reason", Value::Null),
+            ],
         )? {
             return Ok(true);
         }
@@ -447,7 +466,11 @@ pub struct NewRecipe {
     pub ingredients: Vec<crate::recipe::Ingredient>,
 }
 
-pub(crate) fn store_recipe<H: Host + ?Sized>(host: &H, kitchen_id: &str, r: &NewRecipe) -> Result<()> {
+pub(crate) fn store_recipe<H: Host + ?Sized>(
+    host: &H,
+    kitchen_id: &str,
+    r: &NewRecipe,
+) -> Result<()> {
     insert_ignore(
         host,
         RECIPES,
@@ -484,7 +507,11 @@ pub(crate) fn store_recipe<H: Host + ?Sized>(host: &H, kitchen_id: &str, r: &New
     Ok(())
 }
 
-pub(crate) fn write_eaters<H: Host + ?Sized>(host: &H, meal_id: &str, eaters: &[EaterRow]) -> Result<()> {
+pub(crate) fn write_eaters<H: Host + ?Sized>(
+    host: &H,
+    meal_id: &str,
+    eaters: &[EaterRow],
+) -> Result<()> {
     for eater in eaters {
         update(
             host,
@@ -591,7 +618,10 @@ pub fn reset_meals<H: Host + ?Sized>(host: &H, meal_ids: &[String]) -> Result<us
                         not: false,
                     },
                 ]),
-                vec![("status", json!("pending")), ("failure_reason", Value::Null)],
+                vec![
+                    ("status", json!("pending")),
+                    ("failure_reason", Value::Null),
+                ],
             )? {
                 count += 1;
                 break;

@@ -56,6 +56,9 @@ pub struct Input<'a> {
     pub item_ids: Option<Vec<String>>,
     pub change_auth: Option<(String, Option<change_approval::Binding>)>,
     pub accounts: &'a Accounts,
+    /// An unattended batch run by the apply job. The writeback tier must already be
+    /// trusted_auto, and a lower tier denies the batch before any other access check.
+    pub automatic: bool,
 }
 
 /// A prepared pending addition.
@@ -121,7 +124,12 @@ fn ends_at(starts_at: &str, minutes: i64) -> Result<String> {
 /// another account's, exactly as the saved read reports both.
 fn task_fact(host: &impl Host, actor: &Value, task_id: &str) -> Option<Value> {
     let task = host
-        .call("kv", "get", "calendar.task-reference", json!({"id": task_id}))
+        .call(
+            "kv",
+            "get",
+            "calendar.task-reference",
+            json!({"id": task_id}),
+        )
         .ok()?;
     let task = &task["task"];
     if task["id"] != task_id || task["ownerUserId"] != *actor {
@@ -208,7 +216,8 @@ fn overlaps(a_start: &str, a_end: &str, b_start: &str, b_end: &str) -> bool {
 
 /// One stored item result, validated so a stored row can always be read back.
 fn stored_result(result: Value) -> Result<Value> {
-    operations::item_result(&result).map_err(|_| Error::new(500, "stored apply batch is unreadable"))
+    operations::item_result(&result)
+        .map_err(|_| Error::new(500, "stored apply batch is unreadable"))
 }
 
 /// Records one item outcome with the applied-never-reset guard: only an item
@@ -238,7 +247,9 @@ fn record_item_result(
                     },
                 ],
             },
-            crate::apply::row_values(json!({"outcome": outcome, "result": result.clone(), "updated_at": now})),
+            crate::apply::row_values(
+                json!({"outcome": outcome, "result": result.clone(), "updated_at": now}),
+            ),
         ),
     )?;
     if updated.is_empty() {
@@ -246,12 +257,18 @@ fn record_item_result(
             host,
             crate::apply::ITEMS,
             &Query::select(Filter::And {
-                filters: vec![Filter::eq("id", item_id), Filter::eq("operation_id", operation_id)],
+                filters: vec![
+                    Filter::eq("id", item_id),
+                    Filter::eq("operation_id", operation_id),
+                ],
             }),
         )?;
         if let Some(row) = rows.iter().find(|r| !r["result"].is_null()) {
             let stored = stored_result(row["result"].clone())?;
-            return Ok((row["outcome"].as_str().unwrap_or(outcome).to_owned(), stored));
+            return Ok((
+                row["outcome"].as_str().unwrap_or(outcome).to_owned(),
+                stored,
+            ));
         }
     }
     Ok((outcome.to_owned(), result))
@@ -297,7 +314,10 @@ fn mirror_applied_block(
         host,
         plans::BLOCKS,
         &Query::select(Filter::And {
-            filters: vec![Filter::eq("id", block_id.clone()), Filter::eq("plan_id", plan_id)],
+            filters: vec![
+                Filter::eq("id", block_id.clone()),
+                Filter::eq("plan_id", plan_id),
+            ],
         }),
     )?;
     let block = rows
@@ -312,13 +332,19 @@ fn mirror_applied_block(
         plans::BLOCKS,
         &Query::update(
             Filter::eq("id", block_id.clone()),
-            crate::apply::row_values(json!({"actual_placement": placement, "pending_change": Value::Null, "updated_at": now})),
+            crate::apply::row_values(
+                json!({"actual_placement": placement, "pending_change": Value::Null, "updated_at": now}),
+            ),
         ),
     )?;
     // The revision advances after the mirror, in its own committed call. A
     // crash between the two is recovered by the next mirror: the placement is
     // written again, and the revision then advances from its stored value.
-    let plan = query(host, plans::PLANS, &Query::select(Filter::eq("id", plan_id)))?;
+    let plan = query(
+        host,
+        plans::PLANS,
+        &Query::select(Filter::eq("id", plan_id)),
+    )?;
     let revision = plan
         .first()
         .and_then(|p| p["revision"].as_i64())
@@ -368,7 +394,10 @@ fn snapshot(host: &impl Host, input: &Input) -> Result<Classified> {
     let mut changes = Vec::new();
     let actor = context(host, "read", "call")?["actorUserId"].clone();
     let denied = |batch: Value, reason: &'static str| Ok(Classified::Denied(batch, reason));
-    for item in batch["items"].as_array().ok_or_else(|| Error::new(500, "stored apply batch is unreadable"))? {
+    for item in batch["items"]
+        .as_array()
+        .ok_or_else(|| Error::new(500, "stored apply batch is unreadable"))?
+    {
         let id = item["id"].as_str().unwrap_or_default().to_owned();
         if let Some(selected) = &selected {
             if !selected.contains(&id) {
@@ -379,7 +408,10 @@ fn snapshot(host: &impl Host, input: &Input) -> Result<Classified> {
             // snapshot rechecks it so a changed item can never execute on a
             // stale retry.
             if !matches!(item["outcome"].as_str(), Some("failed" | "unknown")) {
-                return Err(Error::new(409, "day plan apply retry selection is not eligible"));
+                return Err(Error::new(
+                    409,
+                    "day plan apply retry selection is not eligible",
+                ));
             }
         } else if matches!(item["outcome"].as_str(), Some("applied" | "failed")) {
             // Applied and failed items are settled facts: only pending and
@@ -395,12 +427,19 @@ fn snapshot(host: &impl Host, input: &Input) -> Result<Classified> {
         let Some(block) = block else {
             return denied(batch, "block-changed: reserved block is gone");
         };
-        if !change_approval::pending_changes_equal(&block["pending_change"], &item["pendingChange"]) {
-            return denied(batch, "block-changed: reserved block no longer matches its frozen change");
+        if !change_approval::pending_changes_equal(&block["pending_change"], &item["pendingChange"])
+        {
+            return denied(
+                batch,
+                "block-changed: reserved block no longer matches its frozen change",
+            );
         }
         let change = &item["pendingChange"];
         let kind = change["kind"].as_str().unwrap_or_default();
-        if kind == "add" && (change["startsAt"].as_str().is_none() || change["durationMinutes"].as_i64().is_none()) {
+        if kind == "add"
+            && (change["startsAt"].as_str().is_none()
+                || change["durationMinutes"].as_i64().is_none())
+        {
             return denied(batch, "block-changed: reserved addition lost its timing");
         }
         if let Some(task_id) = block["task_id"].as_str() {
@@ -419,33 +458,57 @@ fn snapshot(host: &impl Host, input: &Input) -> Result<Classified> {
                 block_id: block_id.clone(),
                 starts_at: change["startsAt"].as_str().unwrap_or_default().to_owned(),
                 duration_minutes: change["durationMinutes"].as_i64().unwrap_or_default(),
-                title: block["title"].as_str().unwrap_or("Planned block").to_owned(),
+                title: block["title"]
+                    .as_str()
+                    .unwrap_or("Planned block")
+                    .to_owned(),
                 frozen,
             });
             continue;
         }
-        if kind == "move" && (change["startsAt"].as_str().is_none() || change["durationMinutes"].as_i64().is_none()) {
+        if kind == "move"
+            && (change["startsAt"].as_str().is_none()
+                || change["durationMinutes"].as_i64().is_none())
+        {
             return denied(batch, "block-changed: reserved move lost its timing");
         }
         changes.push(Change {
             item_id: id,
             block_id: block_id.clone(),
             kind: if kind == "move" { "move" } else { "remove" },
-            starts_at: (kind == "move").then(|| change["startsAt"].as_str().unwrap_or_default().to_owned()),
-            duration_minutes: (kind == "move").then(|| change["durationMinutes"].as_i64().unwrap_or_default()),
-            stored_event_ref: block["actual_placement"]["calendarEventRef"].as_str().map(str::to_owned),
+            starts_at: (kind == "move")
+                .then(|| change["startsAt"].as_str().unwrap_or_default().to_owned()),
+            duration_minutes: (kind == "move")
+                .then(|| change["durationMinutes"].as_i64().unwrap_or_default()),
+            stored_event_ref: block["actual_placement"]["calendarEventRef"]
+                .as_str()
+                .map(str::to_owned),
             frozen,
             resume_unknown: item["outcome"] == "unknown",
         });
     }
-    Ok(Classified::Working(Snapshot { batch, settled, pending, changes }))
+    Ok(Classified::Working(Snapshot {
+        batch,
+        settled,
+        pending,
+        changes,
+    }))
 }
 
 /// The access gate, ported from the TypeScript adapter: an active writable
 /// account, the time-block mode, the writeback behavior switch, and a stored
 /// writeback tier. Denials here settle the working set durably as access
 /// denied, so the status route never reads a denied batch as pending forever.
-fn access_denial(host: &impl Host, accounts: &Accounts) -> Result<Option<String>> {
+fn access_denial(host: &impl Host, accounts: &Accounts, automatic: bool) -> Result<Option<String>> {
+    // Nobody watches an automatic write, so it needs explicit trust: a tier downgrade after
+    // the batch was reserved denies it with zero provider calls.
+    if automatic
+        && change_approval::tier(host, change_approval::WRITEBACK_FAMILY)? != "trusted_auto"
+    {
+        return Ok(Some(
+            "access-denied: automatic application requires trusted_auto calendar writeback".into(),
+        ));
+    }
     let gaps = accounts
         .gaps
         .iter()
@@ -453,7 +516,9 @@ fn access_denial(host: &impl Host, accounts: &Accounts) -> Result<Option<String>
         .collect::<Vec<_>>();
     if accounts.accounts.is_empty() {
         if gaps.is_empty() {
-            return Ok(Some("access-denied: calendar write scope is not granted".into()));
+            return Ok(Some(
+                "access-denied: calendar write scope is not granted".into(),
+            ));
         }
         if gaps.iter().all(|r| *r == "auth_error") {
             // A signed-out account is not an access denial: the facts read
@@ -461,9 +526,13 @@ fn access_denial(host: &impl Host, accounts: &Accounts) -> Result<Option<String>
             return Ok(None);
         }
         if gaps.contains(&"feature_grant_disabled") {
-            return Ok(Some("access-denied: calendar automation is disabled for this account".into()));
+            return Ok(Some(
+                "access-denied: calendar automation is disabled for this account".into(),
+            ));
         }
-        return Ok(Some("access-denied: calendar write scope is not granted".into()));
+        return Ok(Some(
+            "access-denied: calendar write scope is not granted".into(),
+        ));
     }
     // The time-block mode is Calendar's own setting: off denies the whole batch.
     let settings = host.call("kv", "get", "calendar.briefing-settings", json!({}))?;
@@ -473,7 +542,9 @@ fn access_denial(host: &impl Host, accounts: &Accounts) -> Result<Option<String>
     // The writeback behavior switch, default on when nothing is stored.
     let behaviors = host.call("kv", "get", "calendar.source-behaviors", json!({}))?;
     if behaviors["planning"] == false {
-        return Ok(Some("access-denied: calendar writeback behavior is off".into()));
+        return Ok(Some(
+            "access-denied: calendar writeback behavior is off".into(),
+        ));
     }
     // The stored writeback tier: a settings promotion to auto answers
     // trusted_auto, anything the person chose instead denies here.
@@ -549,7 +620,11 @@ fn execute_item_addition(
         Ok(())
     };
     // Reconcile first: an earlier attempt may already own this identity.
-    let reconciled = match Client(host).api("connectors", "lookupCalendarEvent", json!({"eventId": event_id})) {
+    let reconciled = match Client(host).api(
+        "connectors",
+        "lookupCalendarEvent",
+        json!({"eventId": event_id}),
+    ) {
         Err(_) => return unknown(&event_id, reports),
         Ok(reply) => reply,
     };
@@ -632,16 +707,33 @@ fn execute_item_addition(
         Ok(reply) => reply,
     };
     if created["created"] != true {
-        let id = created["googleEventId"].as_str().unwrap_or(&event_id).to_owned();
+        let id = created["googleEventId"]
+            .as_str()
+            .unwrap_or(&event_id)
+            .to_owned();
         if created["conflict"] == "no-clear-slot" {
             return fail_item_at(host, operation_id, &item_row, &id, "conflict", reports);
         }
-        return fail_item_at(host, operation_id, &item_row, &id, "provider-rejected", reports);
+        return fail_item_at(
+            host,
+            operation_id,
+            &item_row,
+            &id,
+            "provider-rejected",
+            reports,
+        );
     }
-    let created_id = created["googleEventId"].as_str().unwrap_or(&event_id).to_owned();
+    let created_id = created["googleEventId"]
+        .as_str()
+        .unwrap_or(&event_id)
+        .to_owned();
     // A duplicate id or ambiguous response only counts after lookup confirms
     // the exact operation metadata; anything else stays unresolved.
-    let verified = match Client(host).api("connectors", "lookupCalendarEvent", json!({"eventId": created_id})) {
+    let verified = match Client(host).api(
+        "connectors",
+        "lookupCalendarEvent",
+        json!({"eventId": created_id}),
+    ) {
         Err(_) => return unknown(&created_id, reports),
         Ok(reply) => reply,
     };
@@ -649,7 +741,14 @@ fn execute_item_addition(
         return unknown(&created_id, reports);
     }
     if !provenance_matches(&verified["provenance"], expected) {
-        return fail_item_at(host, operation_id, &item_row, &created_id, "provenance-mismatch", reports);
+        return fail_item_at(
+            host,
+            operation_id,
+            &item_row,
+            &created_id,
+            "provenance-mismatch",
+            reports,
+        );
     }
     apply_verified(
         host,
@@ -759,7 +858,11 @@ fn check_change_provenance(host: &impl Host, change: &Change) -> Readback {
     let Some(reference) = change.stored_event_ref.as_deref() else {
         return Readback::Failed;
     };
-    let lookup = match Client(host).api("connectors", "lookupCalendarEvent", json!({"eventId": reference})) {
+    let lookup = match Client(host).api(
+        "connectors",
+        "lookupCalendarEvent",
+        json!({"eventId": reference}),
+    ) {
         Err(_) => return Readback::Unknown,
         Ok(reply) => reply,
     };
@@ -787,7 +890,10 @@ fn observed_window(start: &Value, end: &Value) -> (Value, Value) {
 }
 
 fn same_instant(value: &Value, target: &str) -> bool {
-    let Some(at) = value.as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()) else {
+    let Some(at) = value
+        .as_str()
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+    else {
         return false;
     };
     target
@@ -801,7 +907,10 @@ fn execute_change(
     change: &Change,
     reports: &mut Vec<Value>,
 ) -> Result<()> {
-    let actor = context(host, "read", "call")?["actorUserId"].as_str().unwrap_or_default().to_owned();
+    let actor = context(host, "read", "call")?["actorUserId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let plan_id = batch["planId"].as_str().unwrap_or_default();
     let block_id = change.block_id.as_str().unwrap_or_default();
     let operation_id = batch["id"].as_str().unwrap_or_default();
@@ -931,7 +1040,15 @@ fn execute_change(
                 // second mutation. A first attempt without an event to verify
                 // can never prove ownership.
                 if change.resume_unknown {
-                    mirror_removal_applied(host, batch, change, Value::Null, Value::Null, json!("not-cached"), reports)
+                    mirror_removal_applied(
+                        host,
+                        batch,
+                        change,
+                        Value::Null,
+                        Value::Null,
+                        json!("not-cached"),
+                        reports,
+                    )
                 } else {
                     fail("provenance-mismatch", reports)
                 }
@@ -991,8 +1108,7 @@ fn mirror_change_applied(
     let item_row = json!({"id": change.item_id, "blockId": change.block_id});
     let operation_id = batch["id"].as_str().unwrap_or_default();
     let reference = change.stored_event_ref.clone().unwrap_or_default();
-    let placement =
-        json!({"startsAt": starts_at, "durationMinutes": duration_minutes, "calendarEventRef": reference});
+    let placement = json!({"startsAt": starts_at, "durationMinutes": duration_minutes, "calendarEventRef": reference});
     let mirror = match mirror_applied_block(
         host,
         batch["planId"].as_str().unwrap_or_default(),
@@ -1083,7 +1199,7 @@ pub fn execute(host: &impl Host, input: &Input) -> Result<Value> {
         return Ok(completed_report(&batch, items));
     }
     // The access gate settles the working set durably when it denies.
-    if let Some(reason) = access_denial(host, input.accounts)? {
+    if let Some(reason) = access_denial(host, input.accounts, input.automatic)? {
         let reloaded = record_access_denial(host, &snapshot)?;
         return Ok(denied_report(&reloaded, &reason));
     }

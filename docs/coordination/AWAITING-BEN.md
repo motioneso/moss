@@ -128,3 +128,12 @@ configuration was removed and EMPTY confirmed. This is partial acceptance. -->
 The latest proof passed physical Verify and Start/hold enrollment, then expired
 waiting for fresh samples. Ben is recording during his meeting; no additional
 user step is requested during it. Delivery of those samples is unverified. -->
+
+
+### JS-621: one additional review round — 2026-12-12
+
+The task permits at most two review rounds. Round two found four omitted
+ignored-test database gates; the F64 report now names them and explicitly
+keeps the attribute-to-runner coverage audit unfinished. That documentation
+correction needs an additional fresh Claude review before the task can be
+marked ready. May one additional review round be authorized?

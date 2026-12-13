@@ -1,10 +1,9 @@
 //! A least-privilege task triggered only by this owner's interactive logon.
 use super::{windows_arg, xml, REMEDY};
 use std::path::Path;
-use std::process::Command;
 
 pub(super) fn definition(launcher: &Path, folder: &Path) -> Result<Vec<u8>, String> {
-    let output = Command::new("whoami.exe")
+    let output = crate::runtime::quiet_command("whoami.exe")
         .args(["/USER", "/FO", "CSV", "/NH"])
         .output()
         .map_err(|_| REMEDY)?;

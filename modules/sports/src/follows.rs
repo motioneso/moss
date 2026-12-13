@@ -16,7 +16,12 @@ pub const TABLE: &str = "app.sports_follows";
 pub fn dto(row: &Value) -> Result<Value> {
     let bad = || Error::new("Invalid follow row");
     let text = |key: &str| row[key].as_str().map(str::to_owned).ok_or_else(bad);
-    let maybe = |key: &str| row[key].as_str().map(|t| Value::String(t.to_owned())).unwrap_or(Value::Null);
+    let maybe = |key: &str| {
+        row[key]
+            .as_str()
+            .map(|t| Value::String(t.to_owned()))
+            .unwrap_or(Value::Null)
+    };
     Ok(json!({
         "id": text("id")?,
         "competitionKey": text("competition_key")?,
@@ -28,8 +33,14 @@ pub fn dto(row: &Value) -> Result<Value> {
 
 fn newest_first() -> Vec<Order> {
     vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ]
 }
 
@@ -62,9 +73,14 @@ fn save<H: Host + ?Sized>(
     // A repeat: read the row that must already exist, by permanent id when there is one.
     let same = match source_team_id {
         Some(id) => Filter::eq("source_team_id", id),
-        None => Filter::Null { column: "team_key".into(), not: false },
+        None => Filter::Null {
+            column: "team_key".into(),
+            not: false,
+        },
     };
-    let mut query = Query::select(Filter::And { filters: vec![Filter::eq("competition_key", competition), same] });
+    let mut query = Query::select(Filter::And {
+        filters: vec![Filter::eq("competition_key", competition), same],
+    });
     query.limit = Some(1);
     let row = client
         .query(TABLE, &query)?
@@ -87,11 +103,21 @@ pub struct Pick {
 
 /// Closes a follow request against the catalog and today's team list. An empty list is an
 /// outage, and an outage refuses every team.
-pub fn pick(teams: &dyn TeamList, competition: &str, requested: Option<&str>) -> std::result::Result<Pick, String> {
+pub fn pick(
+    teams: &dyn TeamList,
+    competition: &str,
+    requested: Option<&str>,
+) -> std::result::Result<Pick, String> {
     if !catalog::is_known(competition) {
         return Err(format!("Unknown competition: {competition}"));
     }
-    let Some(requested) = requested else { return Ok(Pick { team_key: None, source_team_id: None, name: None }) };
+    let Some(requested) = requested else {
+        return Ok(Pick {
+            team_key: None,
+            source_team_id: None,
+            name: None,
+        });
+    };
     let list = teams.teams(competition);
     let Some(team) = list.iter().find(|t| t.team_key == requested) else {
         return Err(format!("Unknown team: {requested}"));
@@ -102,11 +128,19 @@ pub fn pick(teams: &dyn TeamList, competition: &str, requested: Option<&str>) ->
             team.name
         ));
     };
-    Ok(Pick { team_key: Some(shown_key(team).to_owned()), source_team_id: Some(id.to_owned()), name: Some(team.name.clone()) })
+    Ok(Pick {
+        team_key: Some(shown_key(team).to_owned()),
+        source_team_id: Some(id.to_owned()),
+        name: Some(team.name.clone()),
+    })
 }
 
 /// `POST /follows`.
-pub fn create<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &RouteRequest) -> Result<Response> {
+pub fn create<H: Host + ?Sized>(
+    host: &H,
+    teams: &dyn TeamList,
+    request: &RouteRequest,
+) -> Result<Response> {
     let (competition, requested) = match input::new_follow(&request.body) {
         Ok(parsed) => parsed,
         Err(message) => return Ok(bad_request(message)),
@@ -115,7 +149,12 @@ pub fn create<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &RouteR
         Ok(pick) => pick,
         Err(message) => return Ok(bad_request(message)),
     };
-    let follow = save(host, &competition, pick.team_key.as_deref(), pick.source_team_id.as_deref())?;
+    let follow = save(
+        host,
+        &competition,
+        pick.team_key.as_deref(),
+        pick.source_team_id.as_deref(),
+    )?;
     Ok(Response::new(200, json!({"follow":follow})))
 }
 
@@ -124,8 +163,16 @@ fn not_found() -> Response {
 }
 
 /// `POST /follows/:id/team`.
-pub fn choose_team<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &RouteRequest) -> Result<Response> {
-    let id = request.params.get("id").map(String::as_str).unwrap_or_default();
+pub fn choose_team<H: Host + ?Sized>(
+    host: &H,
+    teams: &dyn TeamList,
+    request: &RouteRequest,
+) -> Result<Response> {
+    let id = request
+        .params
+        .get("id")
+        .map(String::as_str)
+        .unwrap_or_default();
     if !is_uuid(id) {
         return Ok(bad_request("params/id must match format \"uuid\""));
     }
@@ -140,7 +187,9 @@ pub fn choose_team<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &R
         return Ok(not_found());
     };
     if follow["team_key"].is_null() {
-        return Ok(bad_request("That follow is a whole competition, not a team."));
+        return Ok(bad_request(
+            "That follow is a whole competition, not a team.",
+        ));
     }
     let competition = follow["competition_key"].as_str().unwrap_or_default();
     let list = teams.teams(competition);
@@ -149,17 +198,26 @@ pub fn choose_team<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &R
             "The team list is unavailable right now, so this choice cannot be checked. Try again later.",
         ));
     }
-    let Some(team) = list.iter().find(|t| t.source_team_id.as_deref() == Some(&chosen)) else {
+    let Some(team) = list
+        .iter()
+        .find(|t| t.source_team_id.as_deref() == Some(&chosen))
+    else {
         return Ok(bad_request("That team is not in this competition."));
     };
     let update = Query::update(
         Filter::And {
             filters: vec![
                 Filter::eq("id", id),
-                Filter::Null { column: "team_key".into(), not: true },
+                Filter::Null {
+                    column: "team_key".into(),
+                    not: true,
+                },
             ],
         },
-        values(vec![("source_team_id", json!(chosen)), ("team_key", json!(shown_key(team)))]),
+        values(vec![
+            ("source_team_id", json!(chosen)),
+            ("team_key", json!(shown_key(team))),
+        ]),
     );
     match client.query(TABLE, &update)?.into_iter().next() {
         Some(row) => Ok(Response::new(200, json!({"follow":dto(&row)?}))),
@@ -169,7 +227,11 @@ pub fn choose_team<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &R
 
 /// `DELETE /follows/:id`.
 pub fn remove<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let id = request.params.get("id").map(String::as_str).unwrap_or_default();
+    let id = request
+        .params
+        .get("id")
+        .map(String::as_str)
+        .unwrap_or_default();
     if !is_uuid(id) {
         return Ok(bad_request("params/id must match format \"uuid\""));
     }

@@ -5,6 +5,7 @@
 
 pub mod feedback;
 pub mod fixtures;
+pub mod priority;
 pub mod proactive;
 pub mod rule;
 

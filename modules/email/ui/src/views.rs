@@ -34,11 +34,17 @@ pub fn SettingsForm(
     };
     let options = model::MODES
         .iter()
-        .map(|(value, label, _)| view! {
-            <option value=*value selected=(*value == mode)>{*label}</option>
+        .map(|(value, label, _)| {
+            view! {
+                <option value=*value selected=(*value == mode)>{*label}</option>
+            }
         })
         .collect_view();
-    let hint = model::MODES.iter().map(|(_, _, text)| *text).collect::<Vec<_>>().join(" ");
+    let hint = model::MODES
+        .iter()
+        .map(|(_, _, text)| *text)
+        .collect::<Vec<_>>()
+        .join(" ");
     view! {
         <section class="email-settings-section" aria-label="Briefings">
             <h2>"Briefings"</h2>

@@ -17,7 +17,8 @@ fn load<H: Host + ?Sized>(host: &H) -> Result<Map<String, Value>> {
 }
 
 fn save<H: Host + ?Sized>(host: &H, entries: Map<String, Value>) -> Result<()> {
-    host.call("kv", "set", NAMESPACE, Value::Object(entries)).map(|_| ())
+    host.call("kv", "set", NAMESPACE, Value::Object(entries))
+        .map(|_| ())
 }
 
 fn live(entry: &Value, now: i64) -> bool {
@@ -34,7 +35,10 @@ pub fn put<H: Host + ?Sized>(host: &H, preview: Value) -> Result<String> {
     let mut entries = load(host)?;
     entries.retain(|_, entry| live(entry, now));
     while entries.len() >= MAX_PER_PERSON {
-        let oldest = entries.iter().min_by_key(|(_, e)| e["e"].as_i64().unwrap_or(0)).map(|(k, _)| k.clone());
+        let oldest = entries
+            .iter()
+            .min_by_key(|(_, e)| e["e"].as_i64().unwrap_or(0))
+            .map(|(k, _)| k.clone());
         match oldest {
             Some(key) => entries.remove(&key),
             None => break,
@@ -53,12 +57,17 @@ pub fn take<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
     if found.is_some() {
         save(host, entries)?;
     }
-    Ok(found.filter(|entry| live(entry, now)).map(|entry| entry["v"].clone()))
+    Ok(found
+        .filter(|entry| live(entry, now))
+        .map(|entry| entry["v"].clone()))
 }
 
 /// The stored preview without removing it, so an approval card can show what a confirm would use.
 pub fn peek<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
     let now = now_ms(host)?;
     let entries = load(host)?;
-    Ok(entries.get(id).filter(|entry| live(entry, now)).map(|entry| entry["v"].clone()))
+    Ok(entries
+        .get(id)
+        .filter(|entry| live(entry, now))
+        .map(|entry| entry["v"].clone()))
 }

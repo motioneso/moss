@@ -66,7 +66,8 @@ fn split_words(raw: &str) -> Vec<String> {
     for (i, &c) in chars.iter().enumerate() {
         if i > 0 {
             let prev = chars[i - 1];
-            let lower_upper = (prev.is_ascii_lowercase() || prev.is_ascii_digit()) && c.is_ascii_uppercase();
+            let lower_upper =
+                (prev.is_ascii_lowercase() || prev.is_ascii_digit()) && c.is_ascii_uppercase();
             let acronym_end = prev.is_ascii_uppercase()
                 && c.is_ascii_uppercase()
                 && chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
@@ -83,7 +84,9 @@ fn split_words(raw: &str) -> Vec<String> {
 }
 
 fn named_from_route(tool: &Tool) -> bool {
-    let Some(invoke) = &tool.invoke else { return false };
+    let Some(invoke) = &tool.invoke else {
+        return false;
+    };
     let generated = sanitize_tool_name(&format!("{}{}", invoke.method.to_lowercase(), invoke.path));
     if tool.name == generated {
         return true;
@@ -102,14 +105,26 @@ fn parts(tool: &Tool) -> Parts {
             .filter(|s| !s.is_empty() && !(s.starts_with('{') && s.ends_with('}')))
             .flat_map(split_words)
             .collect();
-        return Parts { words, verb: method_verb(&invoke.method.to_uppercase()), from_route: true };
+        return Parts {
+            words,
+            verb: method_verb(&invoke.method.to_uppercase()),
+            from_route: true,
+        };
     }
     let local = match tool.name.rfind("__") {
         Some(at) if at > 0 => &tool.name[at + 2..],
         _ => tool.name.as_str(),
     };
-    let source = if local.is_empty() { tool.name.as_str() } else { local };
-    Parts { words: split_words(source), verb: None, from_route: false }
+    let source = if local.is_empty() {
+        tool.name.as_str()
+    } else {
+        local
+    };
+    Parts {
+        words: split_words(source),
+        verb: None,
+        from_route: false,
+    }
 }
 
 fn leading(p: &Parts) -> Option<String> {
@@ -122,7 +137,10 @@ fn drop_common_prefix(set: &mut [&mut Parts], keep_verbs: bool) {
     }
     loop {
         let Some(first) = leading(set[0]) else { return };
-        if !set.iter().all(|p| leading(p).as_deref() == Some(first.as_str())) {
+        if !set
+            .iter()
+            .all(|p| leading(p).as_deref() == Some(first.as_str()))
+        {
             return;
         }
         if keep_verbs && is_verb(&first) {
@@ -191,7 +209,11 @@ pub fn readable_tool_names(tools: &[Tool]) -> BTreeMap<String, String> {
             Some(verb) => format!("{verb} {}", body.to_lowercase()),
             None => body,
         };
-        let name = if name.is_empty() { tool.name.clone() } else { name };
+        let name = if name.is_empty() {
+            tool.name.clone()
+        } else {
+            name
+        };
         out.insert(tool.name.clone(), js::slice(&name, MAX_CHARS));
     }
     out
