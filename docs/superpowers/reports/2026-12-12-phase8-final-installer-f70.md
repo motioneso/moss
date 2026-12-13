@@ -82,7 +82,7 @@ source: all 20 match. This is package proof, not installed-version proof.
 | Rebuild all 20 first-party packages and compiled offline bundle | Pass                      | Project publisher completed; all package versions match source                                        |
 | Fresh database bundle build                                     | Pass                      | Pinned sources; PostgreSQL 17.11 executable ran                                                       |
 | Copy and verify both synthetic disks before boot                | Pass                      | Reflink/sparse copy; both `qemu-img check` and `qemu-img compare -q` passed                           |
-| Copied server seal and fixture preparation                      | Pass                      | Clock synchronized; all outbound probes false; cached Docker images confirmed                         |
+| Copied server seal and fixture preparation                      | Pass                      | All outbound probes false; cached Docker images confirmed; clock command had no retained receipt      |
 | Complete Debian package, digest and payload inventory           | Not done                  | Native shell build did not finish; no package exists                                                  |
 | Install final package on the fresh VM copy                      | Not run                   | Requires the complete package                                                                         |
 | Fixture export, writer fence and unchanged-source digest        | Not run                   | Prepared runner was not executed                                                                      |
@@ -106,8 +106,9 @@ there is no claim of a full Rust gate or an installer runtime pass.
 Both synthetic F14 disks were copied with `cp --reflink=auto --sparse=always`,
 checked against the originals before boot, and retained their configured management
 MACs. Originals were never booted. Scratch was traversable by the guest runner.
-Only the server copy was booted: its clock was synchronized, external TCP/DNS probes
-all failed, and its old native user program/data folders were removed. A future
+Only the server copy was booted. Its clock-sync command was run, but no separate
+receipt was retained; external TCP/DNS probes all failed, and its old native user
+program/data folders were removed. A future
 package install into this provisioned copy would replace its existing package-manager
 record; it would not be a bare operating-system install. No new fixture stack or
 move was started. Preloaded images were checked without pulling images.
