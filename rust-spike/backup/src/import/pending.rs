@@ -319,6 +319,35 @@ mod tests {
     }
 
     #[test]
+    fn digest_history_never_replays_and_uncertain_mail_needs_reconciliation() {
+        for state in ["active", "retry"] {
+            assert_eq!(
+                disposition(&facts("notifications.digest.compose", state)),
+                Disposition::NeedsReconciliation
+            );
+        }
+        let mut started = facts("notifications.digest.compose", "created");
+        started.started = true;
+        assert_eq!(disposition(&started), Disposition::NeedsReconciliation);
+        let mut retried = facts("notifications.digest.compose", "created");
+        retried.retry_count = 1;
+        assert_eq!(disposition(&retried), Disposition::NeedsReconciliation);
+        assert_eq!(
+            disposition(&facts("notifications.digest.compose", "completed")),
+            Disposition::Suppressed
+        );
+        let mut receipt = facts("notifications.digest.compose", "created");
+        receipt.receipt = true;
+        assert_eq!(disposition(&receipt), Disposition::Suppressed);
+        for state in ["created", "cancelled", "failed"] {
+            assert_eq!(
+                disposition(&facts("notifications.digest.compose", state)),
+                Disposition::VisibleHistory
+            );
+        }
+    }
+
+    #[test]
     fn idempotent_pending_work_is_ready() {
         assert_eq!(
             disposition(&facts("notes.sync", "created")),
