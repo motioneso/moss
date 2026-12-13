@@ -51,10 +51,6 @@ pub fn schedule<H: Host + ?Sized>(
     Ok(())
 }
 
-fn done(status: &str) -> Result<String, Error> {
-    Ok(json!({"status": status}).to_string())
-}
-
 fn fault(stop: Stop) -> Error {
     match stop {
         Stop::Host(error) => error,
@@ -109,7 +105,7 @@ fn step<H: Host + ?Sized>(host: &H, grant_id: &str, sequence: i64) -> Result<Str
     let lapsed = expires.is_none_or(|t| t <= at)
         || (status == "approved"
             && desired != "paused"
-            && !parse(&grant["claim_expires_at"]).is_some_and(|t| t > at));
+            && parse(&grant["claim_expires_at"]).is_none_or(|t| t <= at));
     let mut reason = lapsed.then_some("expired");
     if reason.is_none() {
         let revision = grant["capability_revision"].as_i64();

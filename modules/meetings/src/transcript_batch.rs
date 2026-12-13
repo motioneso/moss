@@ -35,7 +35,7 @@ fn exact<'a>(value: &'a Value, keys: &[&str]) -> Result<&'a Map<String, Value>, 
         _ => Err(Fail::Input),
     }
 }
-fn text<'a>(value: &'a Value) -> Result<&'a str, Fail> {
+fn text(value: &Value) -> Result<&str, Fail> {
     match value.as_str() {
         Some(s) if !s.contains('\0') && !js_trim(s).is_empty() && utf16_len(s) <= 256 => Ok(s),
         _ => Err(Fail::Input),

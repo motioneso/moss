@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, X509Certificate } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -177,15 +178,67 @@ function scanLogs() {
     "Session token or password appeared in server logs"
   );
 }
+// This gate tests HTTPS/auth/listener behavior. Linux OS authorization is scripted here;
+// actual OS rules are exercised by shell/tools/phase7_sharing_firewall.py. Browser proof
+// retains the real OS prompt. An isolated PATH prevents probing or changing the box firewall.
+const scriptedFirewall = process.platform === "linux" && process.env.JS435_BROWSER !== "1";
+const firewallAnswer = join(out, "firewall-answer");
+const firewallPrompt = join(out, "firewall-prompt");
+const firewallBin = join(out, "firewall-bin");
+if (scriptedFirewall) {
+  mkdirSync(firewallBin, { mode: 0o700 });
+  writeFileSync(firewallAnswer, "decline\n", { mode: 0o600 });
+  writeFileSync(
+    firewallPrompt,
+    `#!/bin/sh
+set -eu
+[ "$2" = firewall-rule ] || exit 1
+action=$3
+shift 3
+[ "$action" = remove ] && exit 0
+IFS= read -r answer < "$MOSS_NETWORK_FIREWALL_ANSWER"
+[ "$answer" = approve ] || exit 126
+name=
+port=
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    --name) name=$2 ;;
+    --port) port=$2 ;;
+  esac
+  shift 2
+done
+[ -n "$name" ] && [ -n "$port" ] || exit 1
+printf 'moss-firewall-confirmed:%s:%s\\n' "$name" "$port"
+`,
+    { mode: 0o700 }
+  );
+  chmodSync(firewallPrompt, 0o700);
+}
 let server: ChildProcess | undefined;
 const db = new pg.Client({ connectionString: urls.auth });
 try {
   await db.connect();
   const fd = openSync(logFile, "w", 0o600);
   server = spawn(
-    process.env.JS44_SERVER_BIN ?? join(root, "rust-spike/shell/target/debug/moss-server"),
+    process.env.JS44_SERVER_BIN ??
+      join(
+        process.env.CARGO_TARGET_DIR ?? join(root, "rust-spike/shell/target"),
+        "debug/moss-server"
+      ),
     ["serve", "--network", configFile, "--web", process.env.JS44_WEB ?? "/tmp/js44-web"],
-    { stdio: ["ignore", fd, fd], env: { PATH: process.env.PATH, DISPLAY: process.env.DISPLAY } }
+    {
+      stdio: ["ignore", fd, fd],
+      env: {
+        PATH: scriptedFirewall ? firewallBin : process.env.PATH,
+        DISPLAY: process.env.DISPLAY,
+        ...(scriptedFirewall
+          ? {
+              MOSS_FIREWALL_STAND_IN: firewallPrompt,
+              MOSS_NETWORK_FIREWALL_ANSWER: firewallAnswer
+            }
+          : {})
+      }
+    }
   );
   closeSync(fd);
   for (let n = 0; n < 150; n++) {
@@ -286,16 +339,32 @@ try {
     scanLogs();
     console.log("PASS sharing browser proof completed; server logs contain no fixture secrets");
   } else {
-    assert.equal(
-      (
-        await request(local, "/api/network", {
-          method: "PUT",
-          cookie: localCookie,
-          body: { sharing: true }
-        })
-      ).status,
-      200
-    );
+    if (scriptedFirewall) {
+      const refused = await request(local, "/api/network", {
+        method: "PUT",
+        cookie: localCookie,
+        body: { sharing: true }
+      });
+      assert.equal(refused.status, 409);
+      assert.deepEqual(JSON.parse(refused.body), {
+        code: "app_firewall_refused",
+        reason: "declined",
+        error: "The firewall did not allow Moss.",
+        sharing: false
+      });
+      assert.equal(JSON.parse(readFileSync(configFile, "utf8")).sharing, false);
+      await assert.rejects(request(second, "/sign-in"), /ECONNREFUSED/);
+      writeFileSync(firewallAnswer, "approve\n", { mode: 0o600 });
+      console.log(
+        "PASS scripted OS refusal returns 409, keeps sharing off and leaves remote access closed"
+      );
+    }
+    const sharingReply = await request(local, "/api/network", {
+      method: "PUT",
+      cookie: localCookie,
+      body: { sharing: true }
+    });
+    assert.equal(sharingReply.status, 200, `Sharing refused: ${sharingReply.body}`);
     assert(
       JSON.parse(readFileSync(configFile, "utf8")).sharing === true,
       "Sharing was not persisted"

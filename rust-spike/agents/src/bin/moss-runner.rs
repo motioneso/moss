@@ -52,7 +52,8 @@ struct Config {
     root: PathBuf,
     gateway_bin: PathBuf,
     confine_bin: Option<PathBuf>,
-    accounts: HashMap<String, AgentConfig>,
+    #[serde(rename = "accounts")]
+    _accounts: HashMap<String, AgentConfig>,
 }
 
 #[derive(Deserialize)]
@@ -259,7 +260,7 @@ async fn main() {
         let cfg = Config {
             gateway_bin: exe.join(format!("moss-tool-gateway{}", std::env::consts::EXE_SUFFIX)),
             confine_bin: confine.is_file().then_some(confine),
-            accounts: HashMap::new(),
+            _accounts: HashMap::new(),
             root: root.clone(),
         };
         (cfg, Accounts::from_file(root.join("accounts.json")))
@@ -435,9 +436,11 @@ async fn serve(
                             &text,
                             &events,
                             ask,
-                            tools,
-                            Some(bridge.clone()),
-                            fresh_conversation,
+                            TurnOptions {
+                                tools,
+                                bridge: Some(bridge.clone()),
+                                fresh_conversation,
+                            },
                         )
                         .await
                     {
@@ -661,10 +664,10 @@ mod tests {
                 "bob":{"kind":"codex","program":"/codex","sign_in_home":"/b"}
             }}))
             .unwrap();
-        assert_eq!(cfg.accounts.len(), 2);
+        assert_eq!(cfg._accounts.len(), 2);
         assert_ne!(
-            cfg.accounts["alice"].sign_in_home,
-            cfg.accounts["bob"].sign_in_home
+            cfg._accounts["alice"].sign_in_home,
+            cfg._accounts["bob"].sign_in_home
         );
     }
 }

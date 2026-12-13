@@ -294,7 +294,7 @@ pub async fn save_sorts(
 }
 
 pub enum SendOutcome {
-    Saved(Row),
+    Saved(Box<Row>),
     NotFound,
     Refused,
 }
@@ -323,11 +323,12 @@ pub async fn set_send_without_asking(
     }
     Ok(write_sort(db, id, &sort)
         .await?
+        .map(Box::new)
         .map_or(SendOutcome::NotFound, SendOutcome::Saved))
 }
 
 pub enum KeptOutOutcome {
-    Saved(Row),
+    Saved(Box<Row>),
     NotFound,
     UnknownTool,
 }
@@ -368,9 +369,9 @@ pub async fn set_kept_out(
         columns()
     );
     let updated = db.query_opt(&sql, &[&id, &next]).await?;
-    Ok(updated
-        .as_ref()
-        .map_or(KeptOutOutcome::NotFound, |r| KeptOutOutcome::Saved(map(r))))
+    Ok(updated.as_ref().map_or(KeptOutOutcome::NotFound, |r| {
+        KeptOutOutcome::Saved(Box::new(map(r)))
+    }))
 }
 
 /// Connections with a tool that has never been sorted. Ids only.
@@ -400,19 +401,22 @@ pub async fn save_prepared_entry(
     db: &Client,
     id: &str,
     tool: &str,
-    fingerprint: &str,
-    description: &str,
-    arguments: &serde_json::Map<String, Value>,
-    reply_template: &str,
+    prepared: &crate::prepare::Prepared,
     at: &str,
 ) -> Result<SavedEntry, Error> {
+    let crate::prepare::Prepared {
+        fingerprint,
+        description,
+        arguments,
+        reply_template,
+    } = prepared;
     let Some(row) = get(db, id, true).await? else {
         return Ok(SavedEntry::NotFound);
     };
     let Some(found) = row.discovered_tools.iter().find(|t| t.name == tool) else {
         return Ok(SavedEntry::Conflict);
     };
-    if crate::prepare::definition_fingerprint(found) != fingerprint {
+    if crate::prepare::definition_fingerprint(found) != *fingerprint {
         return Ok(SavedEntry::Conflict);
     }
     let map = crate::prepare::parse_map(&row.classifier_preparation);

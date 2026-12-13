@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn fit_drops_facts_then_people_then_the_event() {
         let full = bytes(&pack(5));
-        assert!(fit(pack(5), full).1 == false);
+        assert!(!fit(pack(5), full).1);
         let (kept, trimmed) = fit(pack(5), bytes(&pack(0)));
         let kept = kept.unwrap();
         assert!(trimmed && kept.facts.is_empty() && !kept.people.is_empty());

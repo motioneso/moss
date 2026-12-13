@@ -166,10 +166,8 @@ impl CodexSession {
                             model: None,
                         });
                     }
-                    "error" => {
-                        if params["willRetry"] != true {
-                            return Err(classify_error(&params["error"].to_string()));
-                        }
+                    "error" if params["willRetry"] != true => {
+                        return Err(classify_error(&params["error"].to_string()));
                     }
                     _ => {}
                 },

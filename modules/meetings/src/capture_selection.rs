@@ -133,7 +133,7 @@ pub fn record(
     if !state["inventory"].is_object() || !selection.is_object() {
         return Err(invalid());
     }
-    if since_seen_ms.map_or(true, |ms| ms > LEASE_MS) {
+    if since_seen_ms.is_none_or(|ms| ms > LEASE_MS) {
         return Err(Failure::new(CaptureCode::Interrupted));
     }
     let epochs = state["epochs"].as_array().map_or(0, Vec::len);

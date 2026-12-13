@@ -124,8 +124,7 @@ pub fn change_sources(
     }
     let recoveries = state["automaticRecoveryCount"].as_i64().unwrap_or(0);
     if command == "recover-sources"
-        && (recoveries < 0
-            || recoveries >= MAX_AUTOMATIC_RECOVERIES
+        && (!(0..MAX_AUTOMATIC_RECOVERIES).contains(&recoveries)
             || epochs.len() >= MAX_EPOCHS - MANUAL_RESERVE)
     {
         return Err(Failure::new(CaptureCode::Limit));

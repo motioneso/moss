@@ -69,7 +69,7 @@ pub fn schedule_summary<H: Host + ?Sized>(
 fn live(grant: &Value, meeting: &str, at: DateTime<Utc>) -> Result<(), Stop> {
     if grant["meeting_id"] != json!(meeting)
         || grant["status"] == "revoked"
-        || !parse(&grant["expires_at"]).is_some_and(|t| t > at)
+        || parse(&grant["expires_at"]).is_none_or(|t| t <= at)
     {
         return Err(denied().into());
     }

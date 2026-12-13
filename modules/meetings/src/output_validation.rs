@@ -194,7 +194,7 @@ fn integer(value: &Value, min: i64, reason: Reason) -> Check<i64> {
     Ok(n)
 }
 
-fn list<'a>(value: &'a Value, max: usize, reason: Reason) -> Check<&'a Vec<Value>> {
+fn list(value: &Value, max: usize, reason: Reason) -> Check<&Vec<Value>> {
     let items = value.as_array().ok_or(reason)?;
     if items.len() > max {
         return Err(Reason::LengthExceeded);
