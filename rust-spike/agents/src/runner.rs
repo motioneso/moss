@@ -222,7 +222,14 @@ impl Runner {
             return Ok(run.to_path_buf());
         }
         let mut hash = 0xcbf29ce484222325u64;
-        for byte in self.cfg.root.as_os_str().as_encoded_bytes().iter().chain(account.as_bytes()) {
+        for byte in self
+            .cfg
+            .root
+            .as_os_str()
+            .as_encoded_bytes()
+            .iter()
+            .chain(account.as_bytes())
+        {
             hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
         }
         let name = format!("{:08x}", hash & 0xffff_ffff);
@@ -242,7 +249,9 @@ impl Runner {
             return Self::link_to(&short, &name, run);
         }
         #[allow(unreachable_code)]
-        Err(std::io::Error::other("the Moss data folder is too deep for the chat runner's sockets"))
+        Err(std::io::Error::other(
+            "the Moss data folder is too deep for the chat runner's sockets",
+        ))
     }
 
     /// Creates `dir` for this user alone. A folder that already exists must be a real folder
@@ -255,10 +264,7 @@ impl Runner {
             _ => {}
         }
         let meta = std::fs::symlink_metadata(dir)?;
-        if !meta.is_dir()
-            || meta.uid() != unsafe { libc::geteuid() }
-            || meta.mode() & 0o077 != 0
-        {
+        if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 "the short socket folder is not private to this user",
@@ -363,7 +369,11 @@ impl Runner {
         match setup.kind {
             AgentKind::Codex => env.push((
                 "CODEX_HOME".into(),
-                setup.sign_in_home.join(".codex").to_string_lossy().into_owned(),
+                setup
+                    .sign_in_home
+                    .join(".codex")
+                    .to_string_lossy()
+                    .into_owned(),
             )),
             AgentKind::OpenCode => {
                 env.push(("XDG_CONFIG_HOME".into(), agent_home));
@@ -461,7 +471,9 @@ impl Runner {
             })
         });
         let account_tools = Arc::new(TurnTools::new(account, definitions, self.tools.clone()));
-        let socket_dir = self.socket_dir(account, &f.run).map_err(RunnerError::Folders)?;
+        let socket_dir = self
+            .socket_dir(account, &f.run)
+            .map_err(RunnerError::Folders)?;
         let gateway = GatewayHost::start(
             account,
             &socket_dir,
@@ -563,22 +575,41 @@ impl Runner {
 
     /// Credentials live only in this process. A change closes the old signed-in agent before
     /// the next turn. Serialize with turns so a settings save cannot interrupt a running job.
-    pub async fn configure(&self, account: &str, credential: Option<crate::credential::Credential>) -> Result<(), RunnerError> {
-        if !valid_account(account) { return Err(RunnerError::BadAccount); }
-        let lock = self.turns.lock().unwrap().entry(account.into()).or_default().clone();
+    pub async fn configure(
+        &self,
+        account: &str,
+        credential: Option<crate::credential::Credential>,
+    ) -> Result<(), RunnerError> {
+        if !valid_account(account) {
+            return Err(RunnerError::BadAccount);
+        }
+        let lock = self
+            .turns
+            .lock()
+            .unwrap()
+            .entry(account.into())
+            .or_default()
+            .clone();
         let _turn = lock.lock().await;
         let changed = {
             let mut map = self.credentials.lock().unwrap();
-            if map.get(account).map(AsRef::as_ref) == credential.as_ref() { false }
-            else {
+            if map.get(account).map(AsRef::as_ref) == credential.as_ref() {
+                false
+            } else {
                 match credential {
-                    Some(value) => { map.insert(account.into(), Arc::new(value)); }
-                    None => { map.remove(account); }
+                    Some(value) => {
+                        map.insert(account.into(), Arc::new(value));
+                    }
+                    None => {
+                        map.remove(account);
+                    }
                 }
                 true
             }
         };
-        if changed { self.stop(account).await; }
+        if changed {
+            self.stop(account).await;
+        }
         Ok(())
     }
 
@@ -651,7 +682,10 @@ mod tests {
             std::io::ErrorKind::PermissionDenied,
             "/secret/path",
         ));
-        assert_eq!(folders.io_kind(), Some(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(
+            folders.io_kind(),
+            Some(std::io::ErrorKind::PermissionDenied)
+        );
         assert_eq!(RunnerError::RootExposed.io_kind(), None);
     }
 
@@ -714,7 +748,10 @@ mod tests {
         // A folder another user could open is not trusted.
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
         let refused = with_runtime_dir(&runtime, || runner(&deep).socket_dir("x", &run));
-        assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            refused.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
         // A link planted in place of the folder is not followed.
         std::fs::remove_dir_all(&folder).unwrap();
         let elsewhere = tmp.path().join("elsewhere");
@@ -734,14 +771,22 @@ mod tests {
         std::fs::create_dir_all(&run).unwrap();
         let dir = r.socket_dir("x", &run).unwrap();
         assert!(dir.as_os_str().len() + 20 <= 100, "{dir:?}");
-        assert_eq!(std::fs::canonicalize(&dir).unwrap(), std::fs::canonicalize(&run).unwrap());
+        assert_eq!(
+            std::fs::canonicalize(&dir).unwrap(),
+            std::fs::canonicalize(&run).unwrap()
+        );
         let too_deep = tmp.path().join("c".repeat(90));
         std::fs::create_dir_all(&too_deep).unwrap();
         let runtime = tmp.path().join("rt");
         std::fs::create_dir_all(&runtime).unwrap();
-        let far = with_runtime_dir(&runtime, || runner(&too_deep).socket_dir("x", &run).unwrap());
+        let far = with_runtime_dir(&runtime, || {
+            runner(&too_deep).socket_dir("x", &run).unwrap()
+        });
         assert!(far.as_os_str().len() + 20 <= 100, "{far:?}");
-        assert_eq!(std::fs::canonicalize(&far).unwrap(), std::fs::canonicalize(&run).unwrap());
+        assert_eq!(
+            std::fs::canonicalize(&far).unwrap(),
+            std::fs::canonicalize(&run).unwrap()
+        );
         let short = runner(tmp.path());
         let small = tmp.path().join("run");
         std::fs::create_dir_all(&small).unwrap();

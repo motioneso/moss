@@ -98,7 +98,7 @@ fn saved_attachments_reach_a_fresh_session_and_still_use_the_owner_reader() {
             b"foreign-content-must-not-escape",
         )
         .unwrap();
-    files.mark_sent(&owner, &[owned.clone()]).unwrap();
+    files.mark_sent(&owner, std::slice::from_ref(&owned)).unwrap();
     let stored = Arc::new(Saved(Memory::default()));
     stored
         .begin_attached(

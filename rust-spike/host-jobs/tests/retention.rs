@@ -37,21 +37,40 @@ impl JobHandler for Ok_ {
 
 async fn root() -> Client {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
     tokio::spawn(async move {
         let _ = c.await;
     });
-    root.batch_execute("SELECT pg_advisory_lock(246248)").await.unwrap();
-    let queue: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    root.batch_execute("SELECT pg_advisory_lock(246248)")
+        .await
+        .unwrap();
+    let queue: bool = root
+        .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
     if !queue {
-        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+        root.batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
     }
-    root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_unlock(246248)")
+        .await
+        .unwrap();
     root
 }
 
 /// Writes one row straight into the table in the given state, `age` seconds after it finished.
-async fn row(root: &Client, owner: Uuid, queue: &str, state: &str, attempts: i32, finished_ago: Option<i64>) -> Uuid {
+async fn row(
+    root: &Client,
+    owner: Uuid,
+    queue: &str,
+    state: &str,
+    attempts: i32,
+    finished_ago: Option<i64>,
+) -> Uuid {
     let id = Uuid::new_v4();
     root.execute(
         "INSERT INTO moss_queue.jobs(id,actor_user_id,queue,idempotency_key,payload,state,run_at,attempts,retry_limit,retry_delay_seconds,retry_backoff,lease_seconds,retention_seconds) \
@@ -69,7 +88,13 @@ async fn row(root: &Client, owner: Uuid, queue: &str, state: &str, attempts: i32
 }
 
 async fn exists(root: &Client, id: Uuid) -> bool {
-    root.query_one("SELECT EXISTS(SELECT 1 FROM moss_queue.jobs WHERE id=$1)", &[&id]).await.unwrap().get(0)
+    root.query_one(
+        "SELECT EXISTS(SELECT 1 FROM moss_queue.jobs WHERE id=$1)",
+        &[&id],
+    )
+    .await
+    .unwrap()
+    .get(0)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -83,7 +108,13 @@ async fn finished_rows_past_retention_are_deleted_and_nothing_else() {
         format!("retention.other-{}", &owner.to_string()[..8]),
     );
     // Retention is per queue, and a handle only deletes rows of the queues it declares.
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&short, 60), spec(&long, 100_000)]).await.unwrap();
+    let worker = Queue::connect(
+        &env("JS48_WORKER_URL"),
+        Role::Worker,
+        vec![spec(&short, 60), spec(&long, 100_000)],
+    )
+    .await
+    .unwrap();
 
     let done_old = row(&root, owner, &short, "completed", 1, Some(120)).await;
     let failed_old = row(&root, owner, &short, "failed", 3, Some(120)).await;
@@ -97,24 +128,44 @@ async fn finished_rows_past_retention_are_deleted_and_nothing_else() {
     let cancelled_fresh = row(&root, owner, &short, "cancelled", 0, Some(10)).await;
 
     assert_eq!(worker.purge_finished(500).await.unwrap(), 3);
-    assert!(!exists(&root, done_old).await, "completed past retention goes");
-    assert!(!exists(&root, failed_old).await, "failed for good past retention goes");
-    assert!(!exists(&root, cancelled_old).await, "cancelled past retention goes");
+    assert!(
+        !exists(&root, done_old).await,
+        "completed past retention goes"
+    );
+    assert!(
+        !exists(&root, failed_old).await,
+        "failed for good past retention goes"
+    );
+    assert!(
+        !exists(&root, cancelled_old).await,
+        "cancelled past retention goes"
+    );
     for (id, why) in [
         (cancelled_fresh, "cancelled inside its retention stays"),
         (done_fresh, "finished inside its retention stays"),
         (running_old, "a running row older than retention stays"),
         (pending_old, "a queued row older than retention stays"),
         (retrying_old, "a retrying row older than retention stays"),
-        (long_done_old, "a queue with a longer retention keeps its row"),
-        (other_done_old, "a queue this handle does not declare is untouched"),
+        (
+            long_done_old,
+            "a queue with a longer retention keeps its row",
+        ),
+        (
+            other_done_old,
+            "a queue this handle does not declare is untouched",
+        ),
     ] {
         assert!(exists(&root, id).await, "{why}");
     }
     // A second pass finds nothing more.
     assert_eq!(worker.purge_finished(500).await.unwrap(), 0);
     assert!(exists(&root, done_fresh).await);
-    root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id=$1", &[&owner]).await.unwrap();
+    root.execute(
+        "DELETE FROM moss_queue.jobs WHERE actor_user_id=$1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -123,7 +174,9 @@ async fn a_purge_pass_is_bounded_by_its_batch() {
     let root = root().await;
     let owner = Uuid::new_v4();
     let name = format!("retention.batch-{}", &owner.to_string()[..8]);
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 60)]).await.unwrap();
+    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 60)])
+        .await
+        .unwrap();
     for _ in 0..5 {
         row(&root, owner, &name, "completed", 1, Some(120)).await;
     }
@@ -139,10 +192,20 @@ async fn a_job_that_finishes_is_stamped_and_the_idle_worker_removes_it_after_its
     let root = root().await;
     let owner = Uuid::new_v4();
     let name = format!("retention.live-{}", &owner.to_string()[..8]);
-    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, vec![spec(&name, 2)]).await.unwrap();
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 2)]).await.unwrap();
+    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, vec![spec(&name, 2)])
+        .await
+        .unwrap();
+    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 2)])
+        .await
+        .unwrap();
     producer
-        .enqueue(Actor::from_authenticated_session(owner, Uuid::new_v4()), &name, payload(owner, &name), Uuid::new_v4(), Utc::now())
+        .enqueue(
+            Actor::from_authenticated_session(owner, Uuid::new_v4()),
+            &name,
+            payload(owner, &name),
+            Uuid::new_v4(),
+            Utc::now(),
+        )
         .await
         .unwrap();
     // Nothing is idle yet: this run claims and finishes the job without sweeping.
@@ -155,16 +218,41 @@ async fn a_job_that_finishes_is_stamped_and_the_idle_worker_removes_it_after_its
     assert!(stamped);
     // Moves the finish time back instead of sleeping, so no other test's retried jobs fall due
     // while this one waits. The real wait is proven live on the release build.
-    root.execute("UPDATE moss_queue.jobs SET finished_at=finished_at-interval '10 seconds' WHERE queue=$1", &[&name]).await.unwrap();
+    root.execute(
+        "UPDATE moss_queue.jobs SET finished_at=finished_at-interval '10 seconds' WHERE queue=$1",
+        &[&name],
+    )
+    .await
+    .unwrap();
     // A second job enqueued after the first finished is still queued when the first is deleted.
     producer
-        .enqueue(Actor::from_authenticated_session(owner, Uuid::new_v4()), &name, payload(owner, &name), Uuid::new_v4(), Utc::now() + chrono::Duration::hours(1))
+        .enqueue(
+            Actor::from_authenticated_session(owner, Uuid::new_v4()),
+            &name,
+            payload(owner, &name),
+            Uuid::new_v4(),
+            Utc::now() + chrono::Duration::hours(1),
+        )
         .await
         .unwrap();
-    assert!(!worker.run_one(&Ok_).await.unwrap(), "the future job is not due, so the worker is idle and sweeps");
-    let states: Vec<String> = root.query("SELECT state FROM moss_queue.jobs WHERE queue=$1", &[&name]).await.unwrap().iter().map(|r| r.get(0)).collect();
+    assert!(
+        !worker.run_one(&Ok_).await.unwrap(),
+        "the future job is not due, so the worker is idle and sweeps"
+    );
+    let states: Vec<String> = root
+        .query("SELECT state FROM moss_queue.jobs WHERE queue=$1", &[&name])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
     assert_eq!(states, vec!["pending".to_owned()]);
-    root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id=$1", &[&owner]).await.unwrap();
+    root.execute(
+        "DELETE FROM moss_queue.jobs WHERE actor_user_id=$1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
 }
 
 /// The calendar module's own manifest sets 600 s for its day-plan apply queue. This follows
@@ -183,7 +271,13 @@ async fn calendar_day_plan_apply_rows_are_deleted_after_their_600_seconds() {
     assert_eq!(queue_spec.retention_seconds, 600, "the manifest sets 600 s");
     let name = queue_spec.name.clone();
     let owner = Uuid::new_v4();
-    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, vec![queue_spec.clone()]).await.unwrap();
+    let producer = Queue::connect(
+        &env("JS48_APP_URL"),
+        Role::Producer,
+        vec![queue_spec.clone()],
+    )
+    .await
+    .unwrap();
     let actor = Actor::from_authenticated_session(owner, Uuid::new_v4());
     // The queue is shared with other tests, so a unique idempotency key finds this row alone.
     let key = Uuid::new_v4();
@@ -191,27 +285,61 @@ async fn calendar_day_plan_apply_rows_are_deleted_after_their_600_seconds() {
         "actorUserId": owner, "moduleId": manifest_module_key(&manifest), "jobKind": name,
         "manifestHash": format!("sha256:{}", "a".repeat(64)),
     });
-    producer.enqueue(actor, &name, envelope, key, Utc::now()).await.unwrap();
-    let find = "SELECT id FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue=$2 AND idempotency_key=$3";
-    let id: Uuid = root.query_one(find, &[&owner, &name, &key]).await.unwrap().get(0);
-    let stored: i32 = root.query_one("SELECT retention_seconds FROM moss_queue.jobs WHERE id=$1", &[&id]).await.unwrap().get(0);
-    assert_eq!(stored, 600, "the stored row carries the manifest's retention");
+    producer
+        .enqueue(actor, &name, envelope, key, Utc::now())
+        .await
+        .unwrap();
+    let find =
+        "SELECT id FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue=$2 AND idempotency_key=$3";
+    let id: Uuid = root
+        .query_one(find, &[&owner, &name, &key])
+        .await
+        .unwrap()
+        .get(0);
+    let stored: i32 = root
+        .query_one(
+            "SELECT retention_seconds FROM moss_queue.jobs WHERE id=$1",
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        stored, 600,
+        "the stored row carries the manifest's retention"
+    );
 
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![queue_spec.clone()]).await.unwrap();
+    let worker = Queue::connect(
+        &env("JS48_WORKER_URL"),
+        Role::Worker,
+        vec![queue_spec.clone()],
+    )
+    .await
+    .unwrap();
     // Other tests' retried jobs on this shared database may be due; claim until ours is done.
     for _ in 0..50 {
         if !worker.run_one(&Ok_).await.unwrap() {
             break;
         }
     }
-    let state: String = root.query_one("SELECT state FROM moss_queue.jobs WHERE id=$1", &[&id]).await.unwrap().get(0);
+    let state: String = root
+        .query_one("SELECT state FROM moss_queue.jobs WHERE id=$1", &[&id])
+        .await
+        .unwrap()
+        .get(0);
     assert_eq!(state, "completed");
     // Each check uses a new handle, because a handle sweeps at most once a minute.
     for (ago, gone) in [(599_i64, false), (601, true)] {
         root.execute("UPDATE moss_queue.jobs SET finished_at=now()-make_interval(secs=>$2::double precision) WHERE id=$1", &[&id, &(ago as f64)])
             .await
             .unwrap();
-        let sweeper = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![queue_spec.clone()]).await.unwrap();
+        let sweeper = Queue::connect(
+            &env("JS48_WORKER_URL"),
+            Role::Worker,
+            vec![queue_spec.clone()],
+        )
+        .await
+        .unwrap();
         sweeper.sweep_finished().await.unwrap();
         assert_eq!(!exists(&root, id).await, gone, "finished {ago} s ago");
     }
@@ -230,14 +358,21 @@ async fn queued_rows_that_never_start_are_deleted_after_14_days() {
     let owner = Uuid::new_v4();
     let name = format!("retention.expiry-{}", &owner.to_string()[..8]);
     let other = format!("retention.expiry-other-{}", &owner.to_string()[..8]);
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 60)]).await.unwrap();
+    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, vec![spec(&name, 60)])
+        .await
+        .unwrap();
 
     // Inserts a row whose first run time was `days` days ago, in the given state.
     async fn aged(root: &Client, owner: Uuid, queue: &str, state: &str, days: f64) -> Uuid {
         let id = row(root, owner, queue, state, 0, None).await;
         root.execute("UPDATE moss_queue.jobs SET run_at=now()-make_interval(secs=>$2::double precision) WHERE id=$1", &[&id, &(days * 86400.0)]).await.unwrap();
         // The trigger fixed the expiry at insert, so move it with the run time.
-        root.execute("UPDATE moss_queue.jobs SET expires_at=run_at+interval '14 days' WHERE id=$1", &[&id]).await.unwrap();
+        root.execute(
+            "UPDATE moss_queue.jobs SET expires_at=run_at+interval '14 days' WHERE id=$1",
+            &[&id],
+        )
+        .await
+        .unwrap();
         id
     }
     let waiting_old = aged(&root, owner, &name, "pending", 14.1).await;
@@ -248,7 +383,10 @@ async fn queued_rows_that_never_start_are_deleted_after_14_days() {
     // A row inserted without an expiry gets one from its first run time.
     let plain = row(&root, owner, &name, "pending", 0, None).await;
     let stamped: bool = root
-        .query_one("SELECT expires_at = run_at + interval '14 days' FROM moss_queue.jobs WHERE id=$1", &[&plain])
+        .query_one(
+            "SELECT expires_at = run_at + interval '14 days' FROM moss_queue.jobs WHERE id=$1",
+            &[&plain],
+        )
         .await
         .unwrap()
         .get(0);
@@ -256,9 +394,26 @@ async fn queued_rows_that_never_start_are_deleted_after_14_days() {
 
     assert_eq!(worker.purge_finished(500).await.unwrap(), 1);
     assert!(exists(&root, plain).await, "a row one day old stays");
-    assert!(!exists(&root, waiting_old).await, "a row waiting past 14 days goes");
-    assert!(exists(&root, waiting_fresh).await, "a row waiting under 14 days stays");
-    assert!(exists(&root, running_old).await, "a running row never expires");
-    assert!(exists(&root, other_old).await, "a queue this handle does not declare is untouched");
-    root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id=$1", &[&owner]).await.unwrap();
+    assert!(
+        !exists(&root, waiting_old).await,
+        "a row waiting past 14 days goes"
+    );
+    assert!(
+        exists(&root, waiting_fresh).await,
+        "a row waiting under 14 days stays"
+    );
+    assert!(
+        exists(&root, running_old).await,
+        "a running row never expires"
+    );
+    assert!(
+        exists(&root, other_old).await,
+        "a queue this handle does not declare is untouched"
+    );
+    root.execute(
+        "DELETE FROM moss_queue.jobs WHERE actor_user_id=$1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
 }

@@ -424,7 +424,10 @@ fn check_inner(plan: Apply) -> Result<()> {
             anyhow::anyhow!("app_update_check_failed")
         }
     })?;
-    println!("{}", json!({"version":artifact.version,"notes":artifact.notes}));
+    println!(
+        "{}",
+        json!({"version":artifact.version,"notes":artifact.notes})
+    );
     Ok(())
 }
 #[cfg(windows)]

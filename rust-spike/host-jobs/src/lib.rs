@@ -624,6 +624,8 @@ pub async fn work(
 
 /// Opens the worker queue and database, starts the job loop, and returns the producer queue
 /// that `ensure_schedules` uses.
+// Keep the existing caller-facing port arguments stable during digest continuity work.
+#[allow(clippy::too_many_arguments)]
 pub async fn start(
     producer_url: &str,
     worker_url: &str,

@@ -23,8 +23,8 @@ use uuid::Uuid;
 
 use crate::{
     jobs::{enqueue_sort, Op},
-    prepare_jobs::{enqueue_prepare, PrepareOp},
     ports::{DiscoverRequest, Discoverer, SortModel},
+    prepare_jobs::{enqueue_prepare, PrepareOp},
     store::{self, KeptOutOutcome, NewConnection, Patch, Row, SendOutcome},
     validate::{self, bad},
     view::{self, ViewOptions},
@@ -48,11 +48,17 @@ type Reply = Result<Response, ApiError>;
 pub fn router(state: Arc<Integrations>) -> Router {
     Router::new()
         .route("/api/integrations", get(list).post(create))
-        .route("/api/integrations/{id}", get(read).patch(update).delete(remove))
+        .route(
+            "/api/integrations/{id}",
+            get(read).patch(update).delete(remove),
+        )
         .route("/api/integrations/{id}/refresh", post(refresh))
         .route("/api/integrations/{id}/classifier/kept-out", put(kept_out))
         .route("/api/integrations/{id}/classifier/sort", post(sort))
-        .route("/api/integrations/{id}/classifier/send-without-asking", put(send_without_asking))
+        .route(
+            "/api/integrations/{id}/classifier/send-without-asking",
+            put(send_without_asking),
+        )
         .route("/api/integrations/{id}/classifier/prepare", post(prepare))
         .with_state(state)
 }
@@ -62,11 +68,21 @@ fn now_ms() -> i64 {
 }
 
 fn json_reply(status: u16, body: Value) -> Response {
-    (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response()
+    (
+        StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+        Json(body),
+    )
+        .into_response()
 }
 
 fn detail_of(row: &Row, model_ready: bool) -> Value {
-    view::detail(row, ViewOptions { model_ready, now_ms: now_ms() })
+    view::detail(
+        row,
+        ViewOptions {
+            model_ready,
+            now_ms: now_ms(),
+        },
+    )
 }
 
 fn not_found() -> ApiError {
@@ -75,7 +91,9 @@ fn not_found() -> ApiError {
 
 impl Integrations {
     fn cipher(&self) -> Result<&SecretCipher, ApiError> {
-        self.cipher.as_deref().ok_or_else(|| ApiError::http(503, PAUSED))
+        self.cipher
+            .as_deref()
+            .ok_or_else(|| ApiError::http(503, PAUSED))
     }
 
     /// Queues a sort after the request's transaction committed. The row is already saved, so a
@@ -94,14 +112,29 @@ impl Integrations {
         }
     }
 
-    async fn queue_prepare_strict(&self, actor: Uuid, id: &str, op: PrepareOp) -> Result<(), ApiError> {
-        let queue = self.queue.as_ref().ok_or_else(|| ApiError::http(503, "Tool preparation is not available."))?;
-        enqueue_prepare(queue, actor, id, op).await.map_err(|e| ApiError::Internal(format!("queue: {e}")))
+    async fn queue_prepare_strict(
+        &self,
+        actor: Uuid,
+        id: &str,
+        op: PrepareOp,
+    ) -> Result<(), ApiError> {
+        let queue = self
+            .queue
+            .as_ref()
+            .ok_or_else(|| ApiError::http(503, "Tool preparation is not available."))?;
+        enqueue_prepare(queue, actor, id, op)
+            .await
+            .map_err(|e| ApiError::Internal(format!("queue: {e}")))
     }
 
     async fn queue_sort_strict(&self, actor: Uuid, id: &str, op: Op) -> Result<(), ApiError> {
-        let queue = self.queue.as_ref().ok_or_else(|| ApiError::http(503, "Tool sorting is not available."))?;
-        enqueue_sort(queue, actor, id, op).await.map_err(|e| ApiError::Internal(format!("queue: {e}")))
+        let queue = self
+            .queue
+            .as_ref()
+            .ok_or_else(|| ApiError::http(503, "Tool sorting is not available."))?;
+        enqueue_sort(queue, actor, id, op)
+            .await
+            .map_err(|e| ApiError::Internal(format!("queue: {e}")))
     }
 }
 
@@ -120,7 +153,11 @@ fn secret_of(body: &Map<String, Value>) -> Result<Option<String>, ApiError> {
     }
 }
 
-async fn create(State(app): Shared, Extension(access): Extension<AccessContext>, bytes: Bytes) -> Reply {
+async fn create(
+    State(app): Shared,
+    Extension(access): Extension<AccessContext>,
+    bytes: Bytes,
+) -> Reply {
     let body = validate::object(&bytes, false)?;
     let name = validate::required_string(body.get("name"), "name")?;
     let kind = validate::kind(body.get("kind"))?;
@@ -152,8 +189,8 @@ async fn create(State(app): Shared, Extension(access): Extension<AccessContext>,
     };
 
     let cipher = app.cipher()?;
-    let credential = secret
-        .map(|text| cipher.seal(&SecretFields::new().with("secret", Secret::new(text))));
+    let credential =
+        secret.map(|text| cipher.seal(&SecretFields::new().with("secret", Secret::new(text))));
     let cx = DataContext::open(&app.db, &access).await?;
     let created = store::create(
         cx.db(),
@@ -169,10 +206,13 @@ async fn create(State(app): Shared, Extension(access): Extension<AccessContext>,
     )
     .await?;
     store::save_discovery(cx.db(), &created.id, Some(&discovery.tools), None).await?;
-    let refreshed = store::get(cx.db(), &created.id, false).await?.unwrap_or(created);
+    let refreshed = store::get(cx.db(), &created.id, false)
+        .await?
+        .unwrap_or(created);
     let detail = detail_of(&refreshed, false);
     cx.commit().await?;
-    app.queue_sort(access.actor_user_id(), &refreshed.id, Op::Sort).await;
+    app.queue_sort(access.actor_user_id(), &refreshed.id, Op::Sort)
+        .await;
     Ok(json_reply(201, detail))
 }
 
@@ -187,32 +227,49 @@ fn no_model_failures(row: &Row) -> Waiting {
     let sort = row.discovered_tools.iter().any(|tool| {
         matches!(
             tool_sort_state(&row.classifier_sort, tool),
-            ToolSort::Failed { failure: moss_integrations::sortmap::SortFailure::NoModel, .. }
+            ToolSort::Failed {
+                failure: moss_integrations::sortmap::SortFailure::NoModel,
+                ..
+            }
         )
     });
     let prep = crate::prepare::parse_map(&row.classifier_preparation);
-    let enabled: Vec<String> =
-        view::effective_enabled_tools(&row.discovered_tools, &row.enabled_groups, &row.enabled_tools, &row.muted_tools)
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
+    let enabled: Vec<String> = view::effective_enabled_tools(
+        &row.discovered_tools,
+        &row.enabled_groups,
+        &row.enabled_tools,
+        &row.muted_tools,
+    )
+    .into_iter()
+    .map(|t| t.name)
+    .collect();
     let preparation = row.classifier_enabled
         && row.discovered_tools.iter().any(|tool| {
             enabled.contains(&tool.name)
                 && !row.classifier_kept_out_tools.contains(&tool.name)
-                && matches!(tool_sort_state(&row.classifier_sort, tool), ToolSort::Current { .. })
+                && matches!(
+                    tool_sort_state(&row.classifier_sort, tool),
+                    ToolSort::Current { .. }
+                )
                 && prep.failures.get(&tool.name).is_some_and(|f| {
-                    f.reason == crate::prepare::Reason::NoModel && f.fingerprint == crate::prepare::definition_fingerprint(tool)
+                    f.reason == crate::prepare::Reason::NoModel
+                        && f.fingerprint == crate::prepare::definition_fingerprint(tool)
                 })
         });
     Waiting { sort, preparation }
 }
 
-async fn read(State(app): Shared, Extension(access): Extension<AccessContext>, Path(id): Path<String>) -> Reply {
+async fn read(
+    State(app): Shared,
+    Extension(access): Extension<AccessContext>,
+    Path(id): Path<String>,
+) -> Reply {
     let cx = DataContext::open(&app.db, &access).await?;
     let row = store::get(cx.db(), &id, false).await?;
     cx.commit().await?;
-    let Some(row) = row else { return Ok(json_reply(404, json!({ "error": NOT_FOUND }))) };
+    let Some(row) = row else {
+        return Ok(json_reply(404, json!({ "error": NOT_FOUND })));
+    };
     // A failure for want of a model never reached a provider, so a model that now exists
     // resumes it here.
     let mut model_ready = false;
@@ -221,10 +278,12 @@ async fn read(State(app): Shared, Extension(access): Extension<AccessContext>, P
         model_ready = app.model.select(access.actor_user_id()).await.is_some();
         if model_ready {
             if waiting.sort {
-                app.queue_sort(access.actor_user_id(), &row.id, Op::ModelReady).await;
+                app.queue_sort(access.actor_user_id(), &row.id, Op::ModelReady)
+                    .await;
             }
             if waiting.preparation {
-                app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::ModelReady).await;
+                app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::ModelReady)
+                    .await;
             }
         }
     }
@@ -240,7 +299,9 @@ fn build_patch(body: &Map<String, Value>, cipher: &SecretCipher) -> Result<Patch
         patch.url = Some(validate::http_url(body.get("url"), "url")?);
     }
     if let Some(value) = body.get("enabled") {
-        let Value::Bool(flag) = value else { return Err(bad("enabled must be a boolean")) };
+        let Value::Bool(flag) = value else {
+            return Err(bad("enabled must be a boolean"));
+        };
         patch.enabled = Some(*flag);
     }
     if let Some(value) = body.get("credential") {
@@ -266,7 +327,9 @@ fn build_patch(body: &Map<String, Value>, cipher: &SecretCipher) -> Result<Patch
         }
     }
     if let Some(value) = body.get("classifierEnabled") {
-        let Value::Bool(flag) = value else { return Err(bad("classifierEnabled must be a boolean")) };
+        let Value::Bool(flag) = value else {
+            return Err(bad("classifierEnabled must be a boolean"));
+        };
         patch.classifier_enabled = Some(*flag);
     }
     Ok(patch)
@@ -283,13 +346,22 @@ async fn update(
     let patch = build_patch(&body, app.cipher()?)?;
     let updated = store::update(cx.db(), &id, &patch).await?;
     cx.commit().await?;
-    let Some(updated) = updated else { return Ok(json_reply(404, json!({ "error": NOT_FOUND }))) };
+    let Some(updated) = updated else {
+        return Ok(json_reply(404, json!({ "error": NOT_FOUND })));
+    };
     if body.get("classifierEnabled") == Some(&Value::Bool(true)) {
-        app.queue_sort(access.actor_user_id(), &updated.id, Op::Sort).await;
+        app.queue_sort(access.actor_user_id(), &updated.id, Op::Sort)
+            .await;
     }
-    let tool_choice = ["enabledGroups", "enabledTools", "mutedTools", "unsuppressedTools"];
+    let tool_choice = [
+        "enabledGroups",
+        "enabledTools",
+        "mutedTools",
+        "unsuppressedTools",
+    ];
     if updated.classifier_enabled && tool_choice.iter().any(|key| body.contains_key(*key)) {
-        app.queue_prepare(access.actor_user_id(), &updated.id, PrepareOp::Prepare).await;
+        app.queue_prepare(access.actor_user_id(), &updated.id, PrepareOp::Prepare)
+            .await;
     }
     Ok(json_reply(200, detail_of(&updated, false)))
 }
@@ -306,12 +378,20 @@ async fn refresh(
         Some(value) => Some(validate::required_string(Some(value), "spec")?),
     };
     let cx = DataContext::open(&app.db, &access).await?;
-    let Some(row) = store::get(cx.db(), &id, false).await? else { return Err(not_found()) };
+    let Some(row) = store::get(cx.db(), &id, false).await? else {
+        return Err(not_found());
+    };
     if pasted.is_some() {
-        return Ok(json_reply(422, json!({ "error": "OpenAPI connections are not available yet." })));
+        return Ok(json_reply(
+            422,
+            json!({ "error": "OpenAPI connections are not available yet." }),
+        ));
     }
     if row.spec_pasted && pasted.is_none() {
-        return Ok(json_reply(422, json!({ "error": "Paste an updated spec to refresh." })));
+        return Ok(json_reply(
+            422,
+            json!({ "error": "Paste an updated spec to refresh." }),
+        ));
     }
     let secret = if row.spec_pasted {
         None
@@ -321,7 +401,9 @@ async fn refresh(
         match envelope {
             None => None,
             Some(envelope) => {
-                let fields = cipher.open(&envelope).map_err(|_| ApiError::Internal("credential".into()))?;
+                let fields = cipher
+                    .open(&envelope)
+                    .map_err(|_| ApiError::Internal("credential".into()))?;
                 fields.get("secret").map(|s| s.expose_secret().to_owned())
             }
         }
@@ -347,7 +429,11 @@ async fn refresh(
     Ok(json_reply(200, detail))
 }
 
-async fn remove(State(app): Shared, Extension(access): Extension<AccessContext>, Path(id): Path<String>) -> Reply {
+async fn remove(
+    State(app): Shared,
+    Extension(access): Extension<AccessContext>,
+    Path(id): Path<String>,
+) -> Reply {
     let cx = DataContext::open(&app.db, &access).await?;
     let deleted = store::delete(cx.db(), &id).await?;
     cx.commit().await?;
@@ -374,18 +460,28 @@ async fn kept_out(
     };
     if !kept && row.classifier_enabled {
         let needs_sort = row.discovered_tools.iter().any(|tool| {
-            names.contains(&tool.name) && !matches!(tool_sort_state(&row.classifier_sort, tool), ToolSort::Current { .. })
+            names.contains(&tool.name)
+                && !matches!(
+                    tool_sort_state(&row.classifier_sort, tool),
+                    ToolSort::Current { .. }
+                )
         });
         if needs_sort {
-            app.queue_sort(access.actor_user_id(), &row.id, Op::Sort).await;
+            app.queue_sort(access.actor_user_id(), &row.id, Op::Sort)
+                .await;
         } else {
-            app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::Prepare).await;
+            app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::Prepare)
+                .await;
         }
     }
     Ok(json_reply(200, detail_of(&row, false)))
 }
 
-async fn sort(State(app): Shared, Extension(access): Extension<AccessContext>, Path(id): Path<String>) -> Reply {
+async fn sort(
+    State(app): Shared,
+    Extension(access): Extension<AccessContext>,
+    Path(id): Path<String>,
+) -> Reply {
     if app.queue.is_none() {
         return Err(ApiError::http(503, "Tool sorting is not available."));
     }
@@ -393,7 +489,8 @@ async fn sort(State(app): Shared, Extension(access): Extension<AccessContext>, P
     let row = store::get(cx.db(), &id, false).await?;
     cx.commit().await?;
     let row = row.ok_or_else(not_found)?;
-    app.queue_sort_strict(access.actor_user_id(), &row.id, Op::Retry).await?;
+    app.queue_sort_strict(access.actor_user_id(), &row.id, Op::Retry)
+        .await?;
     Ok(json_reply(202, json!({ "status": "queued" })))
 }
 
@@ -409,9 +506,10 @@ async fn send_without_asking(
     cx.commit().await?;
     match outcome {
         SendOutcome::NotFound => Err(not_found()),
-        SendOutcome::Refused => {
-            Err(ApiError::http(409, "Only a tool sorted as sending things out can send without asking."))
-        }
+        SendOutcome::Refused => Err(ApiError::http(
+            409,
+            "Only a tool sorted as sending things out can send without asking.",
+        )),
         SendOutcome::Saved(row) => Ok(json_reply(200, detail_of(&row, false))),
     }
 }
@@ -436,16 +534,23 @@ async fn prepare(
     cx.commit().await?;
     let row = row.ok_or_else(not_found)?;
     if !row.classifier_enabled {
-        return Err(ApiError::http(409, "Turn on the connection classifier before preparing its tools."));
+        return Err(ApiError::http(
+            409,
+            "Turn on the connection classifier before preparing its tools.",
+        ));
     }
-    let sort_failed = row
-        .discovered_tools
-        .iter()
-        .any(|tool| matches!(tool_sort_state(&row.classifier_sort, tool), ToolSort::Failed { .. }));
+    let sort_failed = row.discovered_tools.iter().any(|tool| {
+        matches!(
+            tool_sort_state(&row.classifier_sort, tool),
+            ToolSort::Failed { .. }
+        )
+    });
     if sort_failed {
-        app.queue_sort_strict(access.actor_user_id(), &row.id, Op::Retry).await?;
+        app.queue_sort_strict(access.actor_user_id(), &row.id, Op::Retry)
+            .await?;
     }
-    app.queue_prepare_strict(access.actor_user_id(), &row.id, PrepareOp::Retry).await?;
+    app.queue_prepare_strict(access.actor_user_id(), &row.id, PrepareOp::Retry)
+        .await?;
     let disclosure: Value = serde_json::from_str(DISCLOSURE).unwrap_or(Value::Null);
     Ok(json_reply(
         202,

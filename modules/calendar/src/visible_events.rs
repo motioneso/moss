@@ -226,6 +226,8 @@ mod zone_tests {
 
     #[test]
     fn a_lower_case_zone_resolves_to_the_proper_zone() {
-        assert!(matches!(resolve_zone("europe/paris"), Some(Zone::Named(z)) if z == chrono_tz::Europe::Paris));
+        assert!(
+            matches!(resolve_zone("europe/paris"), Some(Zone::Named(z)) if z == chrono_tz::Europe::Paris)
+        );
     }
 }

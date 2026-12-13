@@ -85,19 +85,38 @@ pub fn boot_id() -> Uuid {
 
 /// Queues the job for a stored request. The first queueing is keyed by the request, so a repeat
 /// hand-off adds none.
-pub async fn enqueue_voice_request(queue: &moss_platform_jobs::Queue, actor: Uuid, request: Uuid, delay_seconds: i64) -> Result<(), Error> {
+pub async fn enqueue_voice_request(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    request: Uuid,
+    delay_seconds: i64,
+) -> Result<(), Error> {
     offer(queue, actor, request, delay_seconds, 0).await
 }
 
 /// `waited` is how many 15 second units this request has already been offered again. It travels in the
 /// payload, so a request whose row cannot be read still stops after two weeks.
-async fn offer(queue: &moss_platform_jobs::Queue, actor: Uuid, request: Uuid, delay_seconds: i64, waited: i64) -> Result<(), Error> {
-    let key = if delay_seconds == 0 && waited == 0 { request } else { Uuid::new_v4() };
+async fn offer(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    request: Uuid,
+    delay_seconds: i64,
+    waited: i64,
+) -> Result<(), Error> {
+    let key = if delay_seconds == 0 && waited == 0 {
+        request
+    } else {
+        Uuid::new_v4()
+    };
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
             VOICE_REQUEST,
-            crate::payload_with(actor, VOICE_REQUEST, json!({ "resourceId": request, "waited": waited })),
+            crate::payload_with(
+                actor,
+                VOICE_REQUEST,
+                json!({ "resourceId": request, "waited": waited }),
+            ),
             key,
             Utc::now() + Duration::seconds(delay_seconds),
         )
@@ -107,7 +126,13 @@ async fn offer(queue: &moss_platform_jobs::Queue, actor: Uuid, request: Uuid, de
 
 impl HostJobs {
     /// Offers the request again after `delay`, unless two weeks have passed.
-    async fn offer_again(&self, actor: Uuid, id: Uuid, delay: i64, waited: i64) -> Result<(), Error> {
+    async fn offer_again(
+        &self,
+        actor: Uuid,
+        id: Uuid,
+        delay: i64,
+        waited: i64,
+    ) -> Result<(), Error> {
         let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
         let waited = waited + (delay + WAIT_UNIT_SECONDS - 1) / WAIT_UNIT_SECONDS;
         if waited > RETRY_WINDOW_UNITS {
@@ -117,9 +142,20 @@ impl HostJobs {
     }
 
     pub(crate) async fn voice_request(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
-        let id = params.get("resourceId").and_then(Value::as_str).and_then(|s| s.parse::<Uuid>().ok()).ok_or(Error::InvalidPayload)?;
-        let waited = params.get("waited").and_then(Value::as_i64).ok_or(Error::InvalidPayload)?;
-        let Some(port) = self.voice.clone() else { return self.offer_again(actor, id, RETRY_DELAY_SECONDS.into(), waited).await };
+        let id = params
+            .get("resourceId")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<Uuid>().ok())
+            .ok_or(Error::InvalidPayload)?;
+        let waited = params
+            .get("waited")
+            .and_then(Value::as_i64)
+            .ok_or(Error::InvalidPayload)?;
+        let Some(port) = self.voice.clone() else {
+            return self
+                .offer_again(actor, id, RETRY_DELAY_SECONDS.into(), waited)
+                .await;
+        };
         let boot = boot_id();
         let again = |delay: i64| self.offer_again(actor, id, delay, waited);
         let trouble = |why: String| {
@@ -127,7 +163,11 @@ impl HostJobs {
         };
 
         let cx = self.open_cx(actor).await?;
-        let owner = cx.db().query_opt("SELECT status FROM app.get_user_by_id($1::uuid)", &[&actor]).await.map_err(db)?;
+        let owner = cx
+            .db()
+            .query_opt("SELECT status FROM app.get_user_by_id($1::uuid)", &[&actor])
+            .await
+            .map_err(db)?;
         cx.commit().await.map_err(db)?;
         if owner.is_none_or(|r| r.get::<_, String>(0) != "active") {
             return again(RETRY_DELAY_SECONDS.into()).await;
@@ -144,26 +184,34 @@ impl HostJobs {
         if request.state == "dispatching" {
             if request.dispatch_boot != Some(boot) {
                 // Another run left it dispatching, and any effect it had is unknown.
-                return port.settle(actor, id, Settle::Interrupt).await.or_else(|why| {
-                    trouble(why);
-                    Err(Error::Unavailable)
-                });
+                return port
+                    .settle(actor, id, Settle::Interrupt)
+                    .await
+                    .map_err(|why| {
+                        trouble(why);
+                        Error::Unavailable
+                    });
             }
             // This run's turn is still going and its finish settles the request. A turn that
             // never settled it (a failed save, a dead thread) is interrupted after 15 minutes.
-            let lost = request.dispatched_at.is_some_and(|at| (now - at).num_seconds() > TURN_LOST_SECONDS);
+            let lost = request
+                .dispatched_at
+                .is_some_and(|at| (now - at).num_seconds() > TURN_LOST_SECONDS);
             if lost {
-                return port.settle(actor, id, Settle::Interrupt).await.or_else(|why| {
-                    trouble(why);
-                    Err(Error::Unavailable)
-                });
+                return port
+                    .settle(actor, id, Settle::Interrupt)
+                    .await
+                    .map_err(|why| {
+                        trouble(why);
+                        Error::Unavailable
+                    });
             }
             return again(WATCH_SECONDS).await;
         }
         if request.state == "queued" && voice::needs_confirmation(&request, now) {
-            return port.settle(actor, id, Settle::Hold).await.or_else(|why| {
+            return port.settle(actor, id, Settle::Hold).await.map_err(|why| {
                 trouble(why);
-                Err(Error::Unavailable)
+                Error::Unavailable
             });
         }
         if request.state != "queued" {
@@ -178,7 +226,8 @@ impl HostJobs {
                 trouble(why);
                 // A claim that went through stays interrupted. Only queued work is offered again.
                 let _ = port.settle(actor, id, Settle::Interrupt).await;
-                let still_queued = matches!(port.load(actor, id).await, Ok(Some(r)) if r.state == "queued");
+                let still_queued =
+                    matches!(port.load(actor, id).await, Ok(Some(r)) if r.state == "queued");
                 if still_queued {
                     return again(RETRY_DELAY_SECONDS.into()).await;
                 }

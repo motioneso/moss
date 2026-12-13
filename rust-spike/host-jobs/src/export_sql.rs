@@ -2,7 +2,9 @@
 //! Each query takes one bound owner id as $1 (a uuid) and selects named columns only.
 
 pub const QUERIES: &[(&str, &str)] = &[
-    ("user", r#"SELECT
+    (
+        "user",
+        r#"SELECT
       id::text AS id,
       email,
       name,
@@ -13,8 +15,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.users
     WHERE id = $1::uuid
-    ORDER BY id"#),
-    ("authAccounts", r#"SELECT
+    ORDER BY id"#,
+    ),
+    (
+        "authAccounts",
+        r#"SELECT
       id::text AS id,
       account_id AS "accountId",
       provider_id AS "providerId",
@@ -30,8 +35,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.auth_accounts
     WHERE user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("betterAuthSessions", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "betterAuthSessions",
+        r#"SELECT
       id::text AS id,
       user_id::text AS "userId",
       expires_at AS "expiresAt",
@@ -41,8 +49,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.better_auth_sessions
     WHERE user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("tasks", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "tasks",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       title,
@@ -55,8 +66,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.tasks
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("taskActivity", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "taskActivity",
+        r#"SELECT
       activity.id::text AS id,
       activity.task_id::text AS "taskId",
       activity.actor_user_id::text AS "actorUserId",
@@ -66,8 +80,11 @@ pub const QUERIES: &[(&str, &str)] = &[
     FROM app.task_activity activity
     JOIN app.tasks task ON task.id = activity.task_id
     WHERE task.owner_user_id = $1::uuid
-    ORDER BY activity.created_at, activity.id"#),
-    ("notifications", r#"SELECT
+    ORDER BY activity.created_at, activity.id"#,
+    ),
+    (
+        "notifications",
+        r#"SELECT
       id::text AS id,
       actor_user_id::text AS "actorUserId",
       recipient_user_id::text AS "recipientUserId",
@@ -77,15 +94,21 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.notifications
     WHERE recipient_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("notificationReads", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "notificationReads",
+        r#"SELECT
       notification_id::text AS "notificationId",
       user_id::text AS "userId",
       read_at AS "readAt"
     FROM app.notification_reads
     WHERE user_id = $1::uuid
-    ORDER BY read_at, notification_id"#),
-    ("connectorAccounts", r#"SELECT
+    ORDER BY read_at, notification_id"#,
+    ),
+    (
+        "connectorAccounts",
+        r#"SELECT
       id::text AS id,
       provider_id AS "providerId",
       owner_user_id::text AS "ownerUserId",
@@ -97,8 +120,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.connector_accounts
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("moduleKv", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "moduleKv",
+        r#"SELECT
       id::text AS id,
       module_id AS "moduleId",
       namespace,
@@ -108,8 +134,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.module_kv
     WHERE scope = 'user' AND owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("calendarEvents", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "calendarEvents",
+        r#"SELECT
       id::text AS id,
       connector_account_id::text AS "connectorAccountId",
       owner_user_id::text AS "ownerUserId",
@@ -125,8 +154,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.calendar_events
     WHERE owner_user_id = $1::uuid
-    ORDER BY starts_at, id"#),
-    ("emailMessages", r#"SELECT
+    ORDER BY starts_at, id"#,
+    ),
+    (
+        "emailMessages",
+        r#"SELECT
       id::text AS id,
       connector_account_id::text AS "connectorAccountId",
       owner_user_id::text AS "ownerUserId",
@@ -144,8 +176,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.email_messages
     WHERE owner_user_id = $1::uuid
-    ORDER BY received_at, id"#),
-    ("aiProviderConfigs", r#"SELECT
+    ORDER BY received_at, id"#,
+    ),
+    (
+        "aiProviderConfigs",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       provider_kind::text AS "providerKind",
@@ -158,8 +193,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.ai_provider_configs
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("aiConfiguredModels", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "aiConfiguredModels",
+        r#"SELECT
       id::text AS id,
       provider_config_id::text AS "providerConfigId",
       owner_user_id::text AS "ownerUserId",
@@ -171,8 +209,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.ai_configured_models
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("aiAssistantActionRequests", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "aiAssistantActionRequests",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       tool_module_id AS "toolModuleId",
@@ -188,8 +229,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.ai_assistant_action_requests
     WHERE owner_user_id = $1::uuid
-    ORDER BY requested_at, id"#),
-    ("jarvisActionAuditLog", r#"SELECT
+    ORDER BY requested_at, id"#,
+    ),
+    (
+        "jarvisActionAuditLog",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       tool_module_id AS "toolModuleId",
@@ -206,8 +250,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       occurred_at AS "occurredAt"
     FROM app.moss_action_audit_log
     WHERE owner_user_id = $1::uuid
-    ORDER BY occurred_at, id"#),
-    ("chatThreads", r#"SELECT
+    ORDER BY occurred_at, id"#,
+    ),
+    (
+        "chatThreads",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       title,
@@ -215,8 +262,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.chat_threads
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("chatMessages", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "chatMessages",
+        r#"SELECT
       id::text AS id,
       thread_id::text AS "threadId",
       owner_user_id::text AS "ownerUserId",
@@ -235,8 +285,11 @@ pub const QUERIES: &[(&str, &str)] = &[
         AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb,
         false
       )
-    ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id"#),
-    ("briefingDefinitions", r#"SELECT
+    ORDER BY created_at, CASE WHEN role = 'user' THEN 0 ELSE 1 END, id"#,
+    ),
+    (
+        "briefingDefinitions",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       title,
@@ -249,8 +302,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.briefing_definitions
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("briefingRuns", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "briefingRuns",
+        r#"SELECT
       id::text AS id,
       definition_id::text AS "definitionId",
       owner_user_id::text AS "ownerUserId",
@@ -261,8 +317,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.briefing_runs
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryChunks", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryChunks",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       source_kind AS "sourceKind",
@@ -274,8 +333,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.memory_chunks
     WHERE owner_user_id = $1::uuid
-    ORDER BY source_path, line_start, id"#),
-    ("chatMemoryFacts", r#"SELECT
+    ORDER BY source_path, line_start, id"#,
+    ),
+    (
+        "chatMemoryFacts",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       category,
@@ -288,8 +350,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.chat_memory_facts
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryEntities", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryEntities",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       kind,
@@ -302,8 +367,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.memory_entities
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryFacts", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryFacts",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       subject_entity_id::text AS "subjectEntityId",
@@ -327,8 +395,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.memory_facts
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryEpisodes", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryEpisodes",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       source_kind AS "sourceKind",
@@ -341,16 +412,22 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.memory_episodes
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryFactSources", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryFactSources",
+        r#"SELECT
       owner_user_id::text AS "ownerUserId",
       fact_id::text AS "factId",
       episode_id::text AS "episodeId",
       created_at AS "createdAt"
     FROM app.memory_fact_sources
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, fact_id, episode_id"#),
-    ("memoryAliases", r#"SELECT
+    ORDER BY created_at, fact_id, episode_id"#,
+    ),
+    (
+        "memoryAliases",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       entity_id::text AS "entityId",
@@ -361,8 +438,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.memory_aliases
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryConflictGroups", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryConflictGroups",
+        r#"SELECT
       owner_user_id::text AS "ownerUserId",
       id::text AS id,
       status,
@@ -370,8 +450,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       resolved_at AS "resolvedAt"
     FROM app.memory_conflict_groups
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("memoryCandidates", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "memoryCandidates",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       episode_id::text AS "episodeId",
@@ -389,8 +472,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       resolved_at AS "resolvedAt"
     FROM app.memory_candidates
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("commitments", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "commitments",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       title,
@@ -406,8 +492,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.commitments
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("entities", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "entities",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       type::text,
@@ -421,8 +510,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.entities
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("preferences", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "preferences",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       key,
@@ -430,8 +522,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.preferences
     WHERE owner_user_id = $1::uuid
-    ORDER BY key, id"#),
-    ("usefulnessFeedbackSignals", r#"SELECT
+    ORDER BY key, id"#,
+    ),
+    (
+        "usefulnessFeedbackSignals",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       target_kind AS "targetKind",
@@ -454,8 +549,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       resolved_at AS "resolvedAt"
     FROM app.usefulness_feedback_signals
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("usefulnessFeedbackTargets", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "usefulnessFeedbackTargets",
+        r#"SELECT
       owner_user_id::text AS "ownerUserId",
       target_kind AS "targetKind",
       target_ref AS "targetRef",
@@ -467,8 +565,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       last_seen_at AS "lastSeenAt"
     FROM app.usefulness_feedback_targets
     WHERE owner_user_id = $1::uuid
-    ORDER BY last_seen_at, target_kind, target_ref, surface"#),
-    ("focusJudgments", r#"SELECT
+    ORDER BY last_seen_at, target_kind, target_ref, surface"#,
+    ),
+    (
+        "focusJudgments",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       device_id::text AS "deviceId",
@@ -480,8 +581,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.focus_judgments
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("medications", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "medications",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       name,
@@ -501,8 +605,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.medications
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("medicationLogs", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "medicationLogs",
+        r#"SELECT
       id::text AS id,
       medication_id::text AS "medicationId",
       owner_user_id::text AS "ownerUserId",
@@ -514,8 +621,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.medication_logs
     WHERE owner_user_id = $1::uuid
-    ORDER BY logged_at DESC, id"#),
-    ("jarvisGoals", r#"SELECT
+    ORDER BY logged_at DESC, id"#,
+    ),
+    (
+        "jarvisGoals",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       title,
@@ -530,8 +640,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.moss_goals
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("jarvisGoalEvidence", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "jarvisGoalEvidence",
+        r#"SELECT
       id::text AS id,
       goal_id::text AS "goalId",
       owner_user_id::text AS "ownerUserId",
@@ -544,8 +657,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.moss_goal_evidence
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("wellnessCheckins", r#"SELECT
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "wellnessCheckins",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       checked_in_at AS "checkedInAt",
@@ -562,8 +678,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.wellness_checkins
     WHERE owner_user_id = $1::uuid
-    ORDER BY checked_in_at DESC, id"#),
-    ("wellnessTherapyNotes", r#"SELECT
+    ORDER BY checked_in_at DESC, id"#,
+    ),
+    (
+        "wellnessTherapyNotes",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       body,
@@ -573,8 +692,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.wellness_therapy_notes
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("newsCustomSources", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "newsCustomSources",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       label,
@@ -589,8 +711,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.news_custom_sources
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("newsCustomTopics", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "newsCustomTopics",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       label,
@@ -601,16 +726,22 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.news_custom_topics
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("newsSourceExclusions", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "newsSourceExclusions",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       canonical_domain AS "canonicalDomain",
       created_at AS "createdAt"
     FROM app.news_source_exclusions
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("sportsSources", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "sportsSources",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       label,
@@ -636,8 +767,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.sports_custom_sources
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("sportsAssignments", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "sportsAssignments",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       source_id::text AS "sourceId",
@@ -652,8 +786,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.sports_source_assignments
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("sportsEspnAssignments", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "sportsEspnAssignments",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       follow_id::text AS "followId",
@@ -661,8 +798,11 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.sports_espn_source_assignments
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("sportsFollows", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "sportsFollows",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       competition_key AS "competitionKey",
@@ -670,14 +810,20 @@ pub const QUERIES: &[(&str, &str)] = &[
       created_at AS "createdAt"
     FROM app.sports_follows
     WHERE owner_user_id = $1::uuid
-    ORDER BY created_at DESC, id"#),
-    ("sportsHeadlinePreferences", r#"SELECT
+    ORDER BY created_at DESC, id"#,
+    ),
+    (
+        "sportsHeadlinePreferences",
+        r#"SELECT
       owner_user_id::text AS "ownerUserId",
       espn_headlines_enabled AS "espnHeadlinesEnabled",
       updated_at AS "updatedAt"
     FROM app.sports_headline_prefs
-    WHERE owner_user_id = $1::uuid"#),
-    ("backtrackSegments", r#"SELECT
+    WHERE owner_user_id = $1::uuid"#,
+    ),
+    (
+        "backtrackSegments",
+        r#"SELECT
       id::text AS id,
       owner_user_id::text AS "ownerUserId",
       device_id::text AS "deviceId",
@@ -694,121 +840,206 @@ pub const QUERIES: &[(&str, &str)] = &[
       client_started_at AS "clientStartedAt"
     FROM app.backtrack_segments
     WHERE owner_user_id = $1::uuid
-    ORDER BY started_at DESC, id"#),
-    ("recordingFactVersions", r#"SELECT owner_user_id::text AS "ownerUserId",
+    ORDER BY started_at DESC, id"#,
+    ),
+    (
+        "recordingFactVersions",
+        r#"SELECT owner_user_id::text AS "ownerUserId",
     fact_id::text AS "factId",lineage_id::text AS "lineageId",revision::text AS revision,side,state,
     corrected,replacement_fact_id::text AS "replacementFactId"
-    FROM app.memory_recording_fact_versions WHERE owner_user_id = $1::uuid ORDER BY fact_id"#),
-    ("recordingReceipts", r#"SELECT owner_user_id::text AS "ownerUserId",
+    FROM app.memory_recording_fact_versions WHERE owner_user_id = $1::uuid ORDER BY fact_id"#,
+    ),
+    (
+        "recordingReceipts",
+        r#"SELECT owner_user_id::text AS "ownerUserId",
     receipt_id AS "receiptId",source_module_id AS "sourceModuleId",source_id::text AS "sourceId",
     source_version AS "sourceVersion",item_key AS "itemKey",source_generation AS "sourceGeneration",revision,
     side,state,fact_id::text AS "factId",episode_id::text AS "episodeId",cleanup_operation_id::text AS "cleanupOperationId"
-    FROM app.memory_recording_receipts WHERE owner_user_id = $1::uuid ORDER BY receipt_id"#),
-    ("recordingProposals", r#"SELECT owner_user_id::text AS "ownerUserId",
+    FROM app.memory_recording_receipts WHERE owner_user_id = $1::uuid ORDER BY receipt_id"#,
+    ),
+    (
+        "recordingProposals",
+        r#"SELECT owner_user_id::text AS "ownerUserId",
     proposal_id::text AS "proposalId",request_id AS "requestId",receipt_id AS "receiptId",kind,
     expected_receipt_revision AS "expectedReceiptRevision",expected_fact_id::text AS "expectedFactId",
     expected_fact_revision::text AS "expectedFactRevision",actor_generation AS "actorGeneration",
     source_generation AS "sourceGeneration",side,proposed_text AS "proposedText",state,
     publication_snapshot AS "publicationSnapshot",before,
     to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
-    FROM app.memory_recording_proposals WHERE owner_user_id = $1::uuid ORDER BY created_at,proposal_id"#),
-    ("chatVoiceRequests", r#"SELECT id::text, thread_id::text AS "threadId", source_device_id AS "sourceDeviceId",
+    FROM app.memory_recording_proposals WHERE owner_user_id = $1::uuid ORDER BY created_at,proposal_id"#,
+    ),
+    (
+        "chatVoiceRequests",
+        r#"SELECT id::text, thread_id::text AS "threadId", source_device_id AS "sourceDeviceId",
       recording_id AS "recordingId", fingerprint, transcript_revision AS "transcriptRevision",
       transcript, captured_at AS "capturedAt", automatic, auto_send AS "autoSend", turn_id::text AS "turnId",
       user_message_id::text AS "userMessageId", assistant_message_id::text AS "assistantMessageId",
       state, confirmed_at AS "confirmedAt", dispatched_at AS "dispatchedAt",
       created_at AS "createdAt", updated_at AS "updatedAt"
     FROM app.chat_voice_requests WHERE owner_user_id = $1::uuid
-    ORDER BY created_at, id"#),
-    ("meetingsRecordingImports", r#"SELECT id::text AS id, owner_user_id::text AS "ownerUserId", meeting_id::text AS "meetingId", source_device_id::text AS "sourceDeviceId", recording_id AS "recordingId", fingerprint, metadata_json AS "metadataJson", ready, state, attempts, code, voice_enablement_id::text AS "voiceEnablementId", voice_automatic AS "voiceAutomatic", voice_captured_at AS "voiceCapturedAt", voice_request_id::text AS "voiceRequestId", source_manifest_json AS "sourceManifestJson",upload_reserved AS "uploadReserved",upload_expires_at AS "uploadExpiresAt",next_window_ms AS "nextWindowMs",transcript_version AS "transcriptVersion",transcript_cursor AS "transcriptCursor",voice_transcript AS "voiceTranscript",created_at AS "createdAt"
+    ORDER BY created_at, id"#,
+    ),
+    (
+        "meetingsRecordingImports",
+        r#"SELECT id::text AS id, owner_user_id::text AS "ownerUserId", meeting_id::text AS "meetingId", source_device_id::text AS "sourceDeviceId", recording_id AS "recordingId", fingerprint, metadata_json AS "metadataJson", ready, state, attempts, code, voice_enablement_id::text AS "voiceEnablementId", voice_automatic AS "voiceAutomatic", voice_captured_at AS "voiceCapturedAt", voice_request_id::text AS "voiceRequestId", source_manifest_json AS "sourceManifestJson",upload_reserved AS "uploadReserved",upload_expires_at AS "uploadExpiresAt",next_window_ms AS "nextWindowMs",transcript_version AS "transcriptVersion",transcript_cursor AS "transcriptCursor",voice_transcript AS "voiceTranscript",created_at AS "createdAt"
       FROM app.meeting_recording_imports
       WHERE owner_user_id = $1::uuid
-      ORDER BY created_at, id"#),
-    ("meetingsRecordingTypes", r#"SELECT owner_user_id::text AS "ownerUserId", revision, types_json AS "typesJson" FROM app.meeting_recording_types WHERE owner_user_id = $1::uuid ORDER BY owner_user_id"#),
-    ("meetingsRecordingMetadata", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId", revision, type_id AS "typeId", type_source AS "typeSource", title_source AS "titleSource", side, confidence, reason, recorded_at AS "recordedAt", source, output_version AS "outputVersion" FROM app.meeting_recording_metadata WHERE owner_user_id = $1::uuid ORDER BY meeting_id"#),
-    ("meetingsManualEntries", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId", request_key::text AS "requestKey", input_hash AS "inputHash", transcript_revision AS "transcriptRevision" FROM app.meeting_manual_entries WHERE owner_user_id = $1::uuid ORDER BY meeting_id"#),
-    ("meetingsVoiceEnablements", r#"SELECT id::text AS id,owner_user_id::text AS "ownerUserId",source_device_id::text AS "sourceDeviceId",request_key::text AS "requestKey",inventory_json AS "inventoryJson",enabled_at AS "enabledAt",disabled_at AS "disabledAt"
+      ORDER BY created_at, id"#,
+    ),
+    (
+        "meetingsRecordingTypes",
+        r#"SELECT owner_user_id::text AS "ownerUserId", revision, types_json AS "typesJson" FROM app.meeting_recording_types WHERE owner_user_id = $1::uuid ORDER BY owner_user_id"#,
+    ),
+    (
+        "meetingsRecordingMetadata",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId", revision, type_id AS "typeId", type_source AS "typeSource", title_source AS "titleSource", side, confidence, reason, recorded_at AS "recordedAt", source, output_version AS "outputVersion" FROM app.meeting_recording_metadata WHERE owner_user_id = $1::uuid ORDER BY meeting_id"#,
+    ),
+    (
+        "meetingsManualEntries",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId", request_key::text AS "requestKey", input_hash AS "inputHash", transcript_revision AS "transcriptRevision" FROM app.meeting_manual_entries WHERE owner_user_id = $1::uuid ORDER BY meeting_id"#,
+    ),
+    (
+        "meetingsVoiceEnablements",
+        r#"SELECT id::text AS id,owner_user_id::text AS "ownerUserId",source_device_id::text AS "sourceDeviceId",request_key::text AS "requestKey",inventory_json AS "inventoryJson",enabled_at AS "enabledAt",disabled_at AS "disabledAt"
       FROM app.meeting_recording_voice_enablements
       WHERE owner_user_id = $1::uuid
-      ORDER BY enabled_at, id"#),
-    ("meetingsRecords", r#"SELECT id::text AS id, owner_user_id::text AS "ownerUserId",
+      ORDER BY enabled_at, id"#,
+    ),
+    (
+        "meetingsRecords",
+        r#"SELECT id::text AS id, owner_user_id::text AS "ownerUserId",
         request_key::text AS "requestKey", title, creation_title AS "creationTitle", personal_notes AS "personalNotes",
         notes_revision AS "notesRevision", created_at AS "createdAt", updated_at AS "updatedAt"
       FROM app.meeting_records
       WHERE owner_user_id = $1::uuid
-      ORDER BY created_at, id"#),
-    ("meetingsNoteWrites", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
+      ORDER BY created_at, id"#,
+    ),
+    (
+        "meetingsNoteWrites",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
         request_key::text AS "requestKey", expected_revision AS "expectedRevision",
         personal_notes AS "personalNotes", saved_at AS "savedAt"
       FROM app.meeting_note_writes
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, expected_revision, request_key"#),
-    ("meetingsTranscriptBatches", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
+      ORDER BY meeting_id, expected_revision, request_key"#,
+    ),
+    (
+        "meetingsTranscriptBatches",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
         request_key::text AS "requestKey", version, input_json AS "inputJson",
         transcript_revision AS "transcriptRevision", cursor, stop_cutoff_ms AS "stopCutoffMs",
         created_at AS "createdAt"
       FROM app.meeting_transcript_batches
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, version"#),
-    ("meetingsOutputRequests", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
+      ORDER BY meeting_id, version"#,
+    ),
+    (
+        "meetingsOutputRequests",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
         request_key::text AS "requestKey", input_json AS "inputJson",
         expires_at AS "expiresAt", result_json AS "resultJson"
       FROM app.meeting_output_requests
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, request_key"#),
-    ("meetingsOutputArtifacts", r#"SELECT id::text AS id, meeting_id::text AS "meetingId",
+      ORDER BY meeting_id, request_key"#,
+    ),
+    (
+        "meetingsOutputArtifacts",
+        r#"SELECT id::text AS id, meeting_id::text AS "meetingId",
         owner_user_id::text AS "ownerUserId", version, artifact_json AS "artifactJson",
         inactive, created_at AS "createdAt"
       FROM app.meeting_output_artifacts
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, version"#),
-    ("meetingsActionCandidates", r#"SELECT id::text AS id, meeting_id::text AS "meetingId",
+      ORDER BY meeting_id, version"#,
+    ),
+    (
+        "meetingsActionCandidates",
+        r#"SELECT id::text AS id, meeting_id::text AS "meetingId",
         owner_user_id::text AS "ownerUserId", identity_key AS "identityKey",
         artifact_version AS "artifactVersion", proposal_json AS "proposalJson",
         possible_match_ids AS "possibleMatchIds", review_state AS "reviewState",
         accepted_task_id::text AS "acceptedTaskId"
       FROM app.meeting_action_candidates
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, artifact_version, id"#),
-    ("meetingsExportReceipts", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
+      ORDER BY meeting_id, artifact_version, id"#,
+    ),
+    (
+        "meetingsExportReceipts",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
         artifact_version AS "artifactVersion", content_hash AS "contentHash",
         receipt_json AS "receiptJson"
       FROM app.meeting_export_receipts
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, artifact_version"#),
-    ("meetingsExportRequests", r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
+      ORDER BY meeting_id, artifact_version"#,
+    ),
+    (
+        "meetingsExportRequests",
+        r#"SELECT meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
         request_key::text AS "requestKey", artifact_version AS "artifactVersion",
         result_json AS "resultJson"
       FROM app.meeting_export_requests
       WHERE owner_user_id = $1::uuid
-      ORDER BY meeting_id, request_key"#),
-    ("meetingsCaptureConnections", r#"SELECT device_id::text AS "deviceId",owner_user_id::text AS "ownerUserId",device_name AS "deviceName",inventory_json AS "inventoryJson",last_seen_at AS "lastSeenAt",expires_at AS "expiresAt"
-      FROM app.meeting_capture_connections WHERE owner_user_id = $1::uuid ORDER BY device_id"#),
-    ("meetingsCaptureStartCancellations", r#"SELECT meeting_id::text AS "meetingId",owner_user_id::text AS "ownerUserId",request_key::text AS "requestKey",created_at AS "createdAt"
-      FROM app.meeting_capture_start_cancellations WHERE owner_user_id = $1::uuid ORDER BY created_at,request_key"#),
-    ("meetingsCaptureStartLimits", r#"SELECT owner_user_id::text AS "ownerUserId", started_at AS "startedAt" FROM app.meeting_capture_start_limits WHERE owner_user_id = $1::uuid ORDER BY owner_user_id"#),
-    ("meetingsStopSummaries", r#"SELECT meeting_id::text AS "meetingId",owner_user_id::text AS "ownerUserId",grant_id::text AS "grantId", recording_import_id::text AS "recordingImportId",manual_entry AS "manualEntry",transcript_revision AS "transcriptRevision",request_key::text AS "requestKey",template_id AS "templateId",status,code,due_at AS "dueAt",created_at AS "createdAt",early_enqueued AS "earlyEnqueued",input_json AS "inputJson"
-      FROM app.meeting_stop_summaries WHERE owner_user_id = $1::uuid ORDER BY created_at,meeting_id"#),
-    ("meetingsCaptureGrants", r#"SELECT id::text AS id, meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
+      ORDER BY meeting_id, request_key"#,
+    ),
+    (
+        "meetingsCaptureConnections",
+        r#"SELECT device_id::text AS "deviceId",owner_user_id::text AS "ownerUserId",device_name AS "deviceName",inventory_json AS "inventoryJson",last_seen_at AS "lastSeenAt",expires_at AS "expiresAt"
+      FROM app.meeting_capture_connections WHERE owner_user_id = $1::uuid ORDER BY device_id"#,
+    ),
+    (
+        "meetingsCaptureStartCancellations",
+        r#"SELECT meeting_id::text AS "meetingId",owner_user_id::text AS "ownerUserId",request_key::text AS "requestKey",created_at AS "createdAt"
+      FROM app.meeting_capture_start_cancellations WHERE owner_user_id = $1::uuid ORDER BY created_at,request_key"#,
+    ),
+    (
+        "meetingsCaptureStartLimits",
+        r#"SELECT owner_user_id::text AS "ownerUserId", started_at AS "startedAt" FROM app.meeting_capture_start_limits WHERE owner_user_id = $1::uuid ORDER BY owner_user_id"#,
+    ),
+    (
+        "meetingsStopSummaries",
+        r#"SELECT meeting_id::text AS "meetingId",owner_user_id::text AS "ownerUserId",grant_id::text AS "grantId", recording_import_id::text AS "recordingImportId",manual_entry AS "manualEntry",transcript_revision AS "transcriptRevision",request_key::text AS "requestKey",template_id AS "templateId",status,code,due_at AS "dueAt",created_at AS "createdAt",early_enqueued AS "earlyEnqueued",input_json AS "inputJson"
+      FROM app.meeting_stop_summaries WHERE owner_user_id = $1::uuid ORDER BY created_at,meeting_id"#,
+    ),
+    (
+        "meetingsCaptureGrants",
+        r#"SELECT id::text AS id, meeting_id::text AS "meetingId", owner_user_id::text AS "ownerUserId",
         device_name AS "deviceName", status, state_json AS "stateJson",
         created_at AS "createdAt", expires_at AS "expiresAt"
       FROM app.meeting_capture_grants
       WHERE owner_user_id = $1::uuid
-      ORDER BY created_at, id"#),
-    ("notesActors", r#"select owner_user_id as "ownerUserId",generation,state,operation_id as "operationId"
-    from app.notes_managed_actors order by owner_user_id"#),
-    ("notesSources", r#"select owner_user_id as "ownerUserId",source_module_id as "sourceModuleId",
+      ORDER BY created_at, id"#,
+    ),
+    (
+        "notesActors",
+        r#"select owner_user_id as "ownerUserId",generation,state,operation_id as "operationId"
+    from app.notes_managed_actors order by owner_user_id"#,
+    ),
+    (
+        "notesSources",
+        r#"select owner_user_id as "ownerUserId",source_module_id as "sourceModuleId",
       source_id as "sourceId",generation,state,operation_id as "operationId"
-    from app.notes_managed_sources order by source_module_id,source_id"#),
-    ("notesBindings", r#"select destination_id as "destinationId",side,revision
-    from app.notes_destination_bindings order by destination_id"#),
-    ("notesContributions", r#"select receipt_id as "receiptId",source_module_id as "sourceModuleId",source_id as "sourceId",
+    from app.notes_managed_sources order by source_module_id,source_id"#,
+    ),
+    (
+        "notesBindings",
+        r#"select destination_id as "destinationId",side,revision
+    from app.notes_destination_bindings order by destination_id"#,
+    ),
+    (
+        "notesContributions",
+        r#"select receipt_id as "receiptId",source_module_id as "sourceModuleId",source_id as "sourceId",
       source_version as "sourceVersion",source_generation as "sourceGeneration",item_key as "itemKey",
       revision,side,state,destination,prose as text,block_bytes as "blockBytes",operation_id as "operationId",cleanup_operation_id as "cleanupOperationId"
-    from app.notes_recording_contributions order by receipt_id"#),
-    ("notesProposals", r#"select proposal_id as "proposalId",source_module_id as "sourceModuleId",source_id as "sourceId",payload
-    from app.notes_contribution_proposals order by proposal_id"#),
-    ("notesOperations", r#"select operation_id as "operationId",receipt_id as "receiptId",source_module_id as "sourceModuleId",
+    from app.notes_recording_contributions order by receipt_id"#,
+    ),
+    (
+        "notesProposals",
+        r#"select proposal_id as "proposalId",source_module_id as "sourceModuleId",source_id as "sourceId",payload
+    from app.notes_contribution_proposals order by proposal_id"#,
+    ),
+    (
+        "notesOperations",
+        r#"select operation_id as "operationId",receipt_id as "receiptId",source_module_id as "sourceModuleId",
       source_id as "sourceId",state,destination_ids as "destinationIds",payload
-    from app.notes_contribution_operations order by operation_id"#),
+    from app.notes_contribution_operations order by operation_id"#,
+    ),
 ];

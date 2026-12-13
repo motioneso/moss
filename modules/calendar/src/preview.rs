@@ -65,15 +65,21 @@ fn local_day_start(day: &str, zone: &str) -> Option<chrono::DateTime<chrono::Utc
     use chrono::TimeZone;
     let zone: chrono_tz::Tz = moss_zone::parse(zone)?;
     let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
-    let midnight = zone.from_local_datetime(&date.and_hms_opt(0, 0, 0)?).earliest()?;
+    let midnight = zone
+        .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
+        .earliest()?;
     Some(midnight.with_timezone(&chrono::Utc))
 }
 
 /// The plan's local day, widened to cover every selected placement.
-fn busy_window(plan: &Value, timing: &[(String, String, i64, Option<String>)]) -> Option<(String, String)> {
+fn busy_window(
+    plan: &Value,
+    timing: &[(String, String, i64, Option<String>)],
+) -> Option<(String, String)> {
     let start = local_day_start(plan["localDay"].as_str()?, plan["timeZone"].as_str()?)?;
     let end = start + chrono::Duration::hours(24);
-    let fmt = |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let fmt =
+        |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let (mut from, mut to) = (fmt(start), fmt(end));
     for (_, s, minutes, _) in timing {
         let e = ends_at(s, *minutes).ok()?;
@@ -89,8 +95,14 @@ fn busy_window(plan: &Value, timing: &[(String, String, i64, Option<String>)]) -
 
 /// Busy intervals from Connectors for the preview window, with how far the answer can be
 /// trusted. Any failure reads as unavailable.
-fn busy(host: &impl Host, plan: &Value, timing: &[(String, String, i64, Option<String>)]) -> (&'static str, Value, Vec<Value>) {
-    let Some((from, to)) = busy_window(plan, timing) else { return ("unavailable", Value::Null, vec![]) };
+fn busy(
+    host: &impl Host,
+    plan: &Value,
+    timing: &[(String, String, i64, Option<String>)],
+) -> (&'static str, Value, Vec<Value>) {
+    let Some((from, to)) = busy_window(plan, timing) else {
+        return ("unavailable", Value::Null, vec![]);
+    };
     let Ok(context) = Client(host).api(
         "connectors",
         "listCalendarContext",
@@ -287,7 +299,10 @@ pub fn preview(host: &impl Host, plan_id: &str, body: Value) -> Result<Value> {
             if reference.is_some() && event["eventKey"].as_str() == reference.as_deref() {
                 continue;
             }
-            let (from, to) = (event["startsAt"].as_str().unwrap_or(""), event["endsAt"].as_str().unwrap_or(""));
+            let (from, to) = (
+                event["startsAt"].as_str().unwrap_or(""),
+                event["endsAt"].as_str().unwrap_or(""),
+            );
             if overlaps(start, &end, from, to) {
                 let label = event["account"]["providerLabel"].clone();
                 conflicts.push(json!({

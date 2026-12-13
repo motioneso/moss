@@ -1,15 +1,17 @@
 //! Database proofs for the per-person data export. Run only through scripts/run-gate.sh.
+use access_context::AccessContext;
 use chrono::Utc;
 use moss_host_jobs::{
     enqueue_export, enqueue_now,
-    export::{archive_path, build_archive, build_archive_with, ExportEnv, EXPORT_CLEANUP, FAILED_MESSAGE},
+    export::{
+        archive_path, build_archive, build_archive_with, ExportEnv, EXPORT_CLEANUP, FAILED_MESSAGE,
+    },
     export_sql::QUERIES,
     export_vault::OwnedNotes,
     queue_specs, HostJobs,
 };
 use moss_platform_jobs::{Queue, Role};
 use safety_core::db::{DataContext, Database, RuntimeRole};
-use access_context::AccessContext;
 use serde_json::Value;
 use std::path::PathBuf;
 use tokio_postgres::{Client, NoTls};
@@ -36,7 +38,9 @@ struct Fixture {
 }
 
 async fn connect_root() -> Client {
-    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
     tokio::spawn(async move {
         let _ = c.await;
     });
@@ -96,40 +100,95 @@ async fn plant(root: &Client, who: &Person) {
 async fn fixture() -> Fixture {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
     let root = connect_root().await;
-    root.batch_execute("SELECT pg_advisory_lock(246248)").await.unwrap();
-    let queue: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    root.batch_execute("SELECT pg_advisory_lock(246248)")
+        .await
+        .unwrap();
+    let queue: bool = root
+        .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
     if !queue {
-        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+        root.batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
     }
-    root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_unlock(246248)")
+        .await
+        .unwrap();
     let mk = |n: &str| {
         let id = Uuid::new_v4();
         let tag = format!("{n}{}", &id.simple().to_string()[..8]);
-        Person { id, email: format!("{tag}@example.test"), tag }
+        Person {
+            id,
+            email: format!("{tag}@example.test"),
+            tag,
+        }
     };
     let (a, b) = (mk("A"), mk("B"));
     plant(&root, &a).await;
     plant(&root, &b).await;
-    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap();
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap();
-    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
-    let auth = Database::connect(&env("JS48_AUTH_URL"), 2, RuntimeRole::Auth).await.unwrap();
+    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs())
+        .await
+        .unwrap();
+    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs())
+        .await
+        .unwrap();
+    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker)
+        .await
+        .unwrap();
+    let auth = Database::connect(&env("JS48_AUTH_URL"), 2, RuntimeRole::Auth)
+        .await
+        .unwrap();
     let vaults = std::env::temp_dir().join(format!("js484-vaults-{}", Uuid::new_v4()));
-    let export = Some(ExportEnv { auth, vaults_dir: vaults.clone() });
-    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: None }, vaults, a, b }
+    let export = Some(ExportEnv {
+        auth,
+        vaults_dir: vaults.clone(),
+    });
+    Fixture {
+        root,
+        producer,
+        worker,
+        jobs: HostJobs {
+            db,
+            ai_env: None,
+            queue: None,
+            export,
+            model: None,
+            release: None,
+            proactive: Default::default(),
+            archive: None,
+            voice: None,
+            reads: None,
+            digest: None,
+        },
+        vaults,
+        a,
+        b,
+    }
 }
 
 impl Fixture {
     async fn new_job(&self, owner: Uuid) -> Uuid {
         self.root
-            .query_one("INSERT INTO app.data_export_jobs(owner_user_id) VALUES($1) RETURNING id", &[&owner])
+            .query_one(
+                "INSERT INTO app.data_export_jobs(owner_user_id) VALUES($1) RETURNING id",
+                &[&owner],
+            )
             .await
             .unwrap()
             .get(0)
     }
 
     async fn status(&self, job: Uuid) -> (String, Option<String>) {
-        let r = self.root.query_one("SELECT status, error_message FROM app.data_export_jobs WHERE id=$1", &[&job]).await.unwrap();
+        let r = self
+            .root
+            .query_one(
+                "SELECT status, error_message FROM app.data_export_jobs WHERE id=$1",
+                &[&job],
+            )
+            .await
+            .unwrap();
         (r.get(0), r.get(1))
     }
 
@@ -161,15 +220,30 @@ impl Fixture {
     }
 
     fn file(&self, owner: Uuid, job: Uuid, format: &str) -> PathBuf {
-        self.vaults.join(owner.to_string()).join(archive_path(job, format))
+        self.vaults
+            .join(owner.to_string())
+            .join(archive_path(job, format))
     }
 
     /// The archive as the person would download it, read through a worker-role session.
     async fn archive_as_worker(&self, queries: &[(&str, &str)], owner: Uuid) -> String {
-        let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap();
+        let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth)
+            .await
+            .unwrap();
         let auth = auth.auth_client().await.unwrap();
-        let cx = DataContext::open(&self.jobs.db, &AccessContext::new(owner, Uuid::new_v4())).await.unwrap();
-        let text = build_archive_with(queries, cx.db(), &auth, owner, Utc::now(), &OwnedNotes::unavailable()).await.unwrap();
+        let cx = DataContext::open(&self.jobs.db, &AccessContext::new(owner, Uuid::new_v4()))
+            .await
+            .unwrap();
+        let text = build_archive_with(
+            queries,
+            cx.db(),
+            &auth,
+            owner,
+            Utc::now(),
+            &OwnedNotes::unavailable(),
+        )
+        .await
+        .unwrap();
         cx.commit().await.unwrap();
         text
     }
@@ -222,23 +296,45 @@ async fn build_writes_the_owners_archive_and_nothing_of_anyone_else_or_any_secre
     assert!((hours - 24.0).abs() < 0.01, "kept {hours} hours");
 
     let text = std::fs::read_to_string(f.file(f.a.id, job, "json")).unwrap();
-    assert!(text.starts_with("{\n  \"format\": \"jarvis-archive/v1\",\n  \"exportedAt\": \""), "{}", &text[..80]);
+    assert!(
+        text.starts_with("{\n  \"format\": \"jarvis-archive/v1\",\n  \"exportedAt\": \""),
+        "{}",
+        &text[..80]
+    );
     let archive: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(archive["userId"], f.a.id.to_string());
 
     // The owner's own rows from several modules are there.
     let tag = &f.a.tag;
-    assert_eq!(archive["sections"]["tasks"][0]["title"], format!("TASK-{tag}-MARK"));
-    assert_eq!(archive["sections"]["ai_metadata"]["providers"][0]["displayName"], format!("PROVIDER-{tag}-MARK"));
-    assert_eq!(archive["sections"]["module_kv"][0]["value"], format!("KV-{tag}-MARK"));
+    assert_eq!(
+        archive["sections"]["tasks"][0]["title"],
+        format!("TASK-{tag}-MARK")
+    );
+    assert_eq!(
+        archive["sections"]["ai_metadata"]["providers"][0]["displayName"],
+        format!("PROVIDER-{tag}-MARK")
+    );
+    assert_eq!(
+        archive["sections"]["module_kv"][0]["value"],
+        format!("KV-{tag}-MARK")
+    );
     assert_eq!(archive["sections"]["profile"]["user"]["email"], f.a.email);
-    assert_eq!(archive["sections"]["profile"]["authAccounts"][0]["hasPassword"], true);
-    assert_eq!(archive["sections"]["connector_metadata"][0]["hasSecret"], true);
+    assert_eq!(
+        archive["sections"]["profile"]["authAccounts"][0]["hasPassword"],
+        true
+    );
+    assert_eq!(
+        archive["sections"]["connector_metadata"][0]["hasSecret"],
+        true
+    );
 
     // Nothing of the second person, anywhere in the text.
     let other = &f.b;
     for needle in [other.id.to_string(), other.email.clone(), other.tag.clone()] {
-        assert!(!text.contains(&needle), "second person's {needle} is in the export");
+        assert!(
+            !text.contains(&needle),
+            "second person's {needle} is in the export"
+        );
     }
     // No secret of the owner either: sealed connector and AI values, password hash, session token.
     for secret in ["CONNSECRET-", "AICRED-", "PWHASH-", "SESSTOKEN-"] {
@@ -250,17 +346,32 @@ async fn build_writes_the_owners_archive_and_nothing_of_anyone_else_or_any_secre
     use sha2::{Digest, Sha256};
     let files = archive["sections"]["vault_files"].as_array().unwrap();
     for file in files {
-        let decoded = String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap()).unwrap();
-        assert!(!decoded.contains("B-SECRET-NOTE"), "second person's note is in the export");
+        let decoded =
+            String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(
+            !decoded.contains("B-SECRET-NOTE"),
+            "second person's note is in the export"
+        );
     }
-    assert!(!text.contains("theirs.md"), "second person's note path is in the export");
+    assert!(
+        !text.contains("theirs.md"),
+        "second person's note path is in the export"
+    );
 
     // The owner's notes are there, in path order, with matching bytes and checksums.
     let paths: Vec<&str> = files.iter().map(|x| x["path"].as_str().unwrap()).collect();
     assert_eq!(paths, ["journal/second.md", "notes/first.md"]);
     for file in files {
-        let on_disk = std::fs::read(f.vaults.join(f.a.id.to_string()).join(file["path"].as_str().unwrap())).unwrap();
-        assert_eq!(STANDARD.decode(file["content"].as_str().unwrap()).unwrap(), on_disk);
+        let on_disk = std::fs::read(
+            f.vaults
+                .join(f.a.id.to_string())
+                .join(file["path"].as_str().unwrap()),
+        )
+        .unwrap();
+        assert_eq!(
+            STANDARD.decode(file["content"].as_str().unwrap()).unwrap(),
+            on_disk
+        );
         assert_eq!(file["byteLength"], on_disk.len());
         assert_eq!(file["sha256"], format!("{:x}", Sha256::digest(&on_disk)));
         assert_eq!(file["encoding"], "base64");
@@ -287,42 +398,84 @@ async fn the_isolation_and_secret_checks_fail_when_a_guard_is_removed() {
     // Owner filter removed from the tasks query. Row security alone still holds the line...
     let broken = without_owner_filter("tasks");
     let text = f.archive_as_worker(&borrowed(&broken), f.a.id).await;
-    assert!(!text.contains(&b_task), "row security should still hide the second person");
+    assert!(
+        !text.contains(&b_task),
+        "row security should still hide the second person"
+    );
     // ...and with row security out of the way too, the second person's row shows up.
-    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap().auth_client().await.unwrap();
-    let text = build_archive_with(&borrowed(&broken), &f.root, &auth, f.a.id, Utc::now(), &OwnedNotes::unavailable()).await.unwrap();
-    assert!(text.contains(&b_task), "control: without both guards the second person's task must appear");
+    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth)
+        .await
+        .unwrap()
+        .auth_client()
+        .await
+        .unwrap();
+    let text = build_archive_with(
+        &borrowed(&broken),
+        &f.root,
+        &auth,
+        f.a.id,
+        Utc::now(),
+        &OwnedNotes::unavailable(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        text.contains(&b_task),
+        "control: without both guards the second person's task must appear"
+    );
 
     // Another person's vault read into this person's archive shows up in the decoded bytes.
     let lent = {
         let vaults = vault::Vaults::create(&f.vaults).unwrap();
-        let theirs = vault::VaultContext::for_access(&vaults, &AccessContext::new(f.b.id, Uuid::new_v4())).unwrap();
+        let theirs =
+            vault::VaultContext::for_access(&vaults, &AccessContext::new(f.b.id, Uuid::new_v4()))
+                .unwrap();
         theirs.create_dir("notes").unwrap();
         theirs.write("notes/theirs.md", b"B-SECRET-NOTE").unwrap();
         moss_host_jobs::export_vault::collect_owned_markdown(&theirs)
     };
-    let text = build_archive_with(QUERIES, &f.root, &auth, f.a.id, Utc::now(), &lent).await.unwrap();
+    let text = build_archive_with(QUERIES, &f.root, &auth, f.a.id, Utc::now(), &lent)
+        .await
+        .unwrap();
     let archive: Value = serde_json::from_str(&text).unwrap();
-    let leaked = archive["sections"]["vault_files"].as_array().unwrap().iter().any(|file| {
-        use base64::{engine::general_purpose::STANDARD, Engine};
-        String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap()).unwrap().contains("B-SECRET-NOTE")
-    });
-    assert!(leaked, "control: a lent vault must trip the decoded-content check");
+    let leaked = archive["sections"]["vault_files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|file| {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap())
+                .unwrap()
+                .contains("B-SECRET-NOTE")
+        });
+    assert!(
+        leaked,
+        "control: a lent vault must trip the decoded-content check"
+    );
 
     // A secret column added back to a query shows up in the text.
     let leaky: Vec<(&str, String)> = QUERIES
         .iter()
         .map(|(n, q)| match *n {
-            "connectorAccounts" => (*n, q.replacen("SELECT", "SELECT encrypted_secret::text AS leaked,", 1)),
+            "connectorAccounts" => (
+                *n,
+                q.replacen("SELECT", "SELECT encrypted_secret::text AS leaked,", 1),
+            ),
             "authAccounts" => (*n, q.replacen("SELECT", "SELECT password AS leaked,", 1)),
             "betterAuthSessions" => (*n, q.replacen("SELECT", "SELECT token AS leaked,", 1)),
-            "aiProviderConfigs" => (*n, q.replacen("SELECT", "SELECT encrypted_credential::text AS leaked,", 1)),
+            "aiProviderConfigs" => (
+                *n,
+                q.replacen("SELECT", "SELECT encrypted_credential::text AS leaked,", 1),
+            ),
             _ => (*n, (*q).to_owned()),
         })
         .collect();
     let text = f.archive_as_worker(&borrowed(&leaky), f.a.id).await;
     for secret in ["CONNSECRET-", "AICRED-", "PWHASH-", "SESSTOKEN-"] {
-        assert!(text.contains(secret), "control: {secret} should appear once its column is selected");
+        assert!(
+            text.contains(secret),
+            "control: {secret} should appear once its column is selected"
+        );
     }
 }
 
@@ -344,8 +497,13 @@ async fn a_build_that_cannot_store_its_file_marks_the_job_failed_with_a_fixed_me
     let mut f = fixture().await;
     let blocker = std::env::temp_dir().join(format!("js484-file-{}", Uuid::new_v4()));
     std::fs::write(&blocker, "x").unwrap();
-    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap();
-    f.jobs.export = Some(ExportEnv { auth, vaults_dir: blocker.clone() });
+    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth)
+        .await
+        .unwrap();
+    f.jobs.export = Some(ExportEnv {
+        auth,
+        vaults_dir: blocker.clone(),
+    });
     let job = f.build(f.a.id).await;
     let (status, error) = f.status(job).await;
     assert_eq!(status, "failed");
@@ -389,14 +547,20 @@ async fn cleanup_removes_only_the_owners_expired_files() {
     let fresh = expired_job_with_file(&f, f.a.id, false).await;
     let theirs = expired_job_with_file(&f, f.b.id, true).await;
 
-    enqueue_now(&f.producer, f.a.id, EXPORT_CLEANUP).await.unwrap();
+    enqueue_now(&f.producer, f.a.id, EXPORT_CLEANUP)
+        .await
+        .unwrap();
     f.drain(f.a.id, EXPORT_CLEANUP).await;
 
     assert_eq!(f.status(old).await.0, "expired");
     assert!(!f.file(f.a.id, old, "json").exists());
     assert_eq!(f.status(fresh).await.0, "ready");
     assert!(f.file(f.a.id, fresh, "json").exists());
-    assert_eq!(f.status(theirs).await.0, "ready", "another person's export is not this owner's to clean");
+    assert_eq!(
+        f.status(theirs).await.0,
+        "ready",
+        "another person's export is not this owner's to clean"
+    );
     assert!(f.file(f.b.id, theirs, "json").exists());
 }
 
@@ -407,9 +571,19 @@ async fn cleanup_removes_only_the_owners_expired_files() {
 async fn the_cleanup_check_fails_when_the_handler_is_broken() {
     let mut f = fixture().await;
     let old = expired_job_with_file(&f, f.a.id, true).await;
-    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap();
-    f.jobs.export = Some(ExportEnv { auth, vaults_dir: std::env::temp_dir().join(format!("js484-elsewhere-{}", Uuid::new_v4())) });
-    enqueue_now(&f.producer, f.a.id, EXPORT_CLEANUP).await.unwrap();
+    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth)
+        .await
+        .unwrap();
+    f.jobs.export = Some(ExportEnv {
+        auth,
+        vaults_dir: std::env::temp_dir().join(format!("js484-elsewhere-{}", Uuid::new_v4())),
+    });
+    enqueue_now(&f.producer, f.a.id, EXPORT_CLEANUP)
+        .await
+        .unwrap();
     f.drain(f.a.id, EXPORT_CLEANUP).await;
-    assert!(f.file(f.a.id, old, "json").exists(), "control: a broken cleanup leaves the file behind");
+    assert!(
+        f.file(f.a.id, old, "json").exists(),
+        "control: a broken cleanup leaves the file behind"
+    );
 }

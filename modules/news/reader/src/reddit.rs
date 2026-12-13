@@ -32,8 +32,13 @@ pub const REDDIT_RATE_LIMIT_MESSAGE: &str =
     "Reddit is rate limiting Moss. Headlines resume automatically.";
 pub const REDDIT_AUTH_REQUIRED_MESSAGE: &str = "This subreddit is private or restricted.";
 
-const REDDIT_INTERNAL_HOSTS: [&str; 5] =
-    ["reddit.com", "redd.it", "i.redd.it", "v.redd.it", "preview.redd.it"];
+const REDDIT_INTERNAL_HOSTS: [&str; 5] = [
+    "reddit.com",
+    "redd.it",
+    "i.redd.it",
+    "v.redd.it",
+    "preview.redd.it",
+];
 
 /// Everything the host needs to run one feed call safely.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,14 +130,17 @@ fn is_subreddit_name(name: &str) -> bool {
 
 fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let head = text.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix).then(|| &text[prefix.len()..])
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
 }
 
 fn short_form(text: &str) -> Option<&str> {
     let rest = text.strip_prefix('/').unwrap_or(text);
     let rest = strip_prefix_ci(rest, "r/")?;
     let rest = rest.strip_suffix('/').unwrap_or(rest);
-    if rest.is_empty() || rest.contains(|c: char| c == '/' || is_js_space(c) || c == '?' || c == '#') {
+    if rest.is_empty()
+        || rest.contains(|c: char| c == '/' || is_js_space(c) || c == '?' || c == '#')
+    {
         return None;
     }
     Some(rest)
@@ -140,7 +148,8 @@ fn short_form(text: &str) -> Option<&str> {
 
 fn url_form(text: &str) -> Option<&str> {
     let mut rest = text;
-    if let Some(r) = strip_prefix_ci(rest, "https://").or_else(|| strip_prefix_ci(rest, "http://")) {
+    if let Some(r) = strip_prefix_ci(rest, "https://").or_else(|| strip_prefix_ci(rest, "http://"))
+    {
         rest = r;
     }
     if let Some(r) = strip_prefix_ci(rest, "www.").or_else(|| strip_prefix_ci(rest, "old.")) {
@@ -173,7 +182,9 @@ pub fn parse_subreddit_input(raw: &str) -> Option<SubredditInput> {
     let trimmed = raw.trim_matches(is_js_space);
     let name = short_form(trimmed).or_else(|| url_form(trimmed))?;
     Some(if is_subreddit_name(name) {
-        SubredditInput::Subreddit { name: name.to_string() }
+        SubredditInput::Subreddit {
+            name: name.to_string(),
+        }
     } else {
         SubredditInput::Invalid
     })
@@ -243,12 +254,21 @@ fn decode_reddit_entities(value: &str) -> String {
             out.push_str(&rest[..at]);
             let after = &rest[at + prefix.len()..];
             let len = after
-                .find(|c: char| if hex { !c.is_ascii_hexdigit() } else { !c.is_ascii_digit() })
+                .find(|c: char| {
+                    if hex {
+                        !c.is_ascii_hexdigit()
+                    } else {
+                        !c.is_ascii_digit()
+                    }
+                })
                 .unwrap_or(after.len());
             if len > 0 && after[len..].starts_with(';') {
-                let value = u32::from_str_radix(after[..len].trim_start_matches('0'), if hex { 16 } else { 10 })
-                    .ok()
-                    .or(after[..len].chars().all(|c| c == '0').then_some(0));
+                let value = u32::from_str_radix(
+                    after[..len].trim_start_matches('0'),
+                    if hex { 16 } else { 10 },
+                )
+                .ok()
+                .or(after[..len].chars().all(|c| c == '0').then_some(0));
                 match value.and_then(char::from_u32) {
                     Some(c) => out.push(c),
                     None => out.push_str(&rest[at..at + prefix.len() + len + 1]),
@@ -289,7 +309,10 @@ fn element_text(xml: &str, tag: &str) -> Option<String> {
             let end = lower[inner_start..].find(&close)? + inner_start;
             let inner = &xml[inner_start..end];
             let trimmed = inner.trim_matches(is_js_space);
-            let content = match trimmed.strip_prefix("<![CDATA[").and_then(|t| t.strip_suffix("]]>")) {
+            let content = match trimmed
+                .strip_prefix("<![CDATA[")
+                .and_then(|t| t.strip_suffix("]]>"))
+            {
                 Some(cdata) => cdata,
                 None => inner,
             };
@@ -338,7 +361,9 @@ pub fn reddit_outbound_link(content_html: &str) -> Option<String> {
         let start = from + found;
         let after = start + 2;
         from = after;
-        let Some(first) = lower[after..].chars().next() else { break };
+        let Some(first) = lower[after..].chars().next() else {
+            break;
+        };
         if !is_js_space(first) {
             continue;
         }
@@ -352,7 +377,9 @@ pub fn reddit_outbound_link(content_html: &str) -> Option<String> {
         candidates.reverse();
         for at in candidates {
             let value_start = at + 6;
-            let Some(quote) = lower[value_start..].find('"') else { continue };
+            let Some(quote) = lower[value_start..].find('"') else {
+                continue;
+            };
             if quote == 0 {
                 continue;
             }
@@ -361,10 +388,14 @@ pub fn reddit_outbound_link(content_html: &str) -> Option<String> {
                 continue;
             };
             let tail = lower[gt + 1..].trim_start_matches(is_js_space);
-            let Some(tail) = tail.strip_prefix("[link]") else { continue };
+            let Some(tail) = tail.strip_prefix("[link]") else {
+                continue;
+            };
             let tail = tail.trim_start_matches(is_js_space);
             if tail.starts_with("</a>") {
-                return Some(decode_reddit_entities(&content_html[value_start..value_end]));
+                return Some(decode_reddit_entities(
+                    &content_html[value_start..value_end],
+                ));
             }
         }
     }
@@ -379,7 +410,10 @@ fn publisher_from_link(url: &Url, options: &RedditReaderOptions<'_>) -> Option<(
     }
     let mapped = match options.publisher_domain {
         Some(f) => f(&hostname).unwrap_or_else(|| hostname.clone()),
-        None => hostname.strip_prefix("www.").unwrap_or(&hostname).to_string(),
+        None => hostname
+            .strip_prefix("www.")
+            .unwrap_or(&hostname)
+            .to_string(),
     };
     if REDDIT_INTERNAL_HOSTS.contains(&mapped.as_str()) {
         return None;
@@ -453,8 +487,12 @@ fn entries(body: &str) -> Vec<(usize, &str)> {
             from = after;
             continue;
         }
-        let Some(gt) = lower[after..].find('>').map(|p| p + after) else { break };
-        let Some(end) = lower[gt + 1..].find("</entry>").map(|p| p + gt + 1) else { break };
+        let Some(gt) = lower[after..].find('>').map(|p| p + after) else {
+            break;
+        };
+        let Some(end) = lower[gt + 1..].find("</entry>").map(|p| p + gt + 1) else {
+            break;
+        };
         out.push((start, &body[gt + 1..end]));
         from = end + "</entry>".len();
     }
@@ -488,7 +526,9 @@ pub fn parse_reddit_feed(
     };
     let mut headlines: Vec<RedditLinkedHeadline> = Vec::new();
     for (_, entry) in found {
-        let Some(headline) = reddit_entry_to_headline(entry, options) else { continue };
+        let Some(headline) = reddit_entry_to_headline(entry, options) else {
+            continue;
+        };
         if headlines.iter().any(|h| h.url == headline.url) {
             continue;
         }
@@ -497,7 +537,10 @@ pub fn parse_reddit_feed(
             break;
         }
     }
-    Some(RedditFeed { subreddit, headlines })
+    Some(RedditFeed {
+        subreddit,
+        headlines,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

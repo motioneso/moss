@@ -108,7 +108,12 @@ pub fn find_program(runner: &Path, name: &str, home: Option<&Path>) -> Option<Pa
     find_program_on(runner, name, home, cfg!(windows))
 }
 
-fn find_program_on(runner: &Path, name: &str, home: Option<&Path>, windows: bool) -> Option<PathBuf> {
+fn find_program_on(
+    runner: &Path,
+    name: &str,
+    home: Option<&Path>,
+    windows: bool,
+) -> Option<PathBuf> {
     let mut places = vec![runner.join("programs")];
     places.extend(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
     if let Some(home) = home {

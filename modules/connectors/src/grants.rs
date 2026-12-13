@@ -66,9 +66,15 @@ pub fn granted_accounts(host: &impl Host, feature: &str) -> Result<Value> {
         .filter(|a| {
             let scopes: Vec<String> = a["scopes"]
                 .as_array()
-                .map(|s| s.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|s| s.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
-            let stored = a["id"].as_str().map_or(&Value::Null, |id| &setup["grants"][id]);
+            let stored = a["id"]
+                .as_str()
+                .map_or(&Value::Null, |id| &setup["grants"][id]);
             effective(&scopes, stored)[feature] == true
         })
         .map(|a| a["id"].clone())

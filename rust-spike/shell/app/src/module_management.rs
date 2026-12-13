@@ -29,14 +29,22 @@ fn unavailable() -> Response {
         "The module operation could not be read or saved",
     )
 }
-pub(crate) fn owned(admin: &Admin, access: &AccessContext, id: &str) -> Result<Record, Response> {
-    let record = Record::read(&admin.instance, id)
-        .map_err(|_| module_admin::say(StatusCode::NOT_FOUND, "Module operation not found"))?;
+pub(crate) fn owned(
+    admin: &Admin,
+    access: &AccessContext,
+    id: &str,
+) -> Result<Record, Box<Response>> {
+    let record = Record::read(&admin.instance, id).map_err(|_| {
+        Box::new(module_admin::say(
+            StatusCode::NOT_FOUND,
+            "Module operation not found",
+        ))
+    })?;
     if record.actor != access.actor_user_id().to_string() {
-        return Err(module_admin::say(
+        return Err(Box::new(module_admin::say(
             StatusCode::FORBIDDEN,
             "This review belongs to another administrator",
-        ));
+        )));
     }
     Ok(record)
 }
@@ -261,7 +269,7 @@ async fn operation(
             }
             Json(record.view).into_response()
         }
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 pub(crate) async fn execute(
@@ -281,7 +289,7 @@ pub(crate) async fn execute(
     }
     let mut record = match owned(&admin, &access, &id) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if record.lifecycle.is_some() {
         crate::module_lifecycle::launch(admin, access, id);
@@ -296,7 +304,7 @@ pub(crate) async fn execute(
     }
     record = match owned(&admin, &access, &id) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if record.view.stage.terminal() {
         return (StatusCode::ACCEPTED, Json(record.view)).into_response();
@@ -348,7 +356,7 @@ pub(crate) async fn execute(
                     &instance,
                     &source,
                     &["--operation".into(), task_id],
-                    &[review.module.clone()],
+                    std::slice::from_ref(&review.module),
                     &actor,
                 )
                 .map_err(anyhow::Error::msg)?;

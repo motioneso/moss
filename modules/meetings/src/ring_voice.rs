@@ -20,8 +20,13 @@ pub struct Enablement<'a> {
 
 /// `Err` carries the wording of the 409 `recording_voice_ineligible` refusal.
 pub fn admit(enablement: Option<&Enablement>, recording_id: &str) -> Result<(), &'static str> {
-    let Some(e) = enablement.filter(|e| e.enabled) else { return Err(INELIGIBLE_DISABLED) };
-    if e.inventory.binary_search_by(|id| id.as_str().cmp(recording_id)).is_ok() {
+    let Some(e) = enablement.filter(|e| e.enabled) else {
+        return Err(INELIGIBLE_DISABLED);
+    };
+    if e.inventory
+        .binary_search_by(|id| id.as_str().cmp(recording_id))
+        .is_ok()
+    {
         return Err(INELIGIBLE_BASELINE);
     }
     Ok(())
@@ -33,9 +38,18 @@ pub fn parse_enablement(value: &Value) -> Option<(String, String, Vec<String>)> 
     if map.get("version")? != 2 {
         return None;
     }
-    let device = map.get("sourceDeviceId")?.as_str().filter(|s| crate::text::is_uuid(s))?;
-    let key = map.get("requestKey")?.as_str().filter(|s| crate::text::is_uuid(s))?;
-    let ids = map.get("recordingIds")?.as_array().filter(|a| a.len() <= INVENTORY_MAX)?;
+    let device = map
+        .get("sourceDeviceId")?
+        .as_str()
+        .filter(|s| crate::text::is_uuid(s))?;
+    let key = map
+        .get("requestKey")?
+        .as_str()
+        .filter(|s| crate::text::is_uuid(s))?;
+    let ids = map
+        .get("recordingIds")?
+        .as_array()
+        .filter(|a| a.len() <= INVENTORY_MAX)?;
     let mut list: Vec<String> = Vec::with_capacity(ids.len());
     for id in ids {
         list.push(id.as_str().filter(|s| recording_id_ok(s))?.to_owned());
@@ -49,8 +63,16 @@ pub fn parse_enablement(value: &Value) -> Option<(String, String, Vec<String>)> 
 
 /// Automatic dispatch applies only to a recording made after hold-to-talk was enabled, whose
 /// ring clock agrees with the capture time and does not run past the moment it was received.
-pub fn automatic(captured_at: Option<i64>, enabled_at: i64, received_at: i64, ring_start: i64, ring_end: i64) -> bool {
-    let Some(captured) = captured_at else { return false };
+pub fn automatic(
+    captured_at: Option<i64>,
+    enabled_at: i64,
+    received_at: i64,
+    ring_start: i64,
+    ring_end: i64,
+) -> bool {
+    let Some(captured) = captured_at else {
+        return false;
+    };
     captured > enabled_at
         && captured <= received_at
         && (captured - ring_start).abs() <= AUTOMATIC_START_SLACK_MS
@@ -75,7 +97,12 @@ impl State {
 }
 
 /// Chat hand-off state. A request waits for confirmation unless it is automatic and fresh.
-pub fn hand_off_state(has_speech: bool, automatic: bool, captured_at: Option<i64>, now: i64) -> State {
+pub fn hand_off_state(
+    has_speech: bool,
+    automatic: bool,
+    captured_at: Option<i64>,
+    now: i64,
+) -> State {
     if !has_speech {
         return State::NoSpeech;
     }

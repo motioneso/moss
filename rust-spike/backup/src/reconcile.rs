@@ -39,7 +39,16 @@ fn short(id: &str) -> &str {
 fn psql(container: &str, db: &str, sql: &str) -> Result<String, String> {
     let script = "export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql --host=/var/run/postgresql -XAt -v ON_ERROR_STOP=1 --username=\"${POSTGRES_USER:-postgres}\" --dbname=\"$1\"";
     let mut child = Command::new("docker")
-        .args(["exec", "-i", container, "sh", "-c", script, "moss-reconcile", db])
+        .args([
+            "exec",
+            "-i",
+            container,
+            "sh",
+            "-c",
+            script,
+            "moss-reconcile",
+            db,
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -120,9 +129,17 @@ fn create_clone(
         let _ = std::fs::remove_file(env_file);
         return Err("Cannot stage a clone".into());
     }
-    let mut args: Vec<String> = ["create", "--name", name, "--restart", "no", "--network", network]
-        .map(String::from)
-        .to_vec();
+    let mut args: Vec<String> = [
+        "create",
+        "--name",
+        name,
+        "--restart",
+        "no",
+        "--network",
+        network,
+    ]
+    .map(String::from)
+    .to_vec();
     args.extend(["--label".into(), "moss-recovery=1".into()]);
     args.extend(["--env-file".into(), env_file.to_string_lossy().into_owned()]);
     for a in aliases {
@@ -130,7 +147,10 @@ fn create_clone(
     }
     for (vol, dest, ro) in volumes(info)? {
         let new = volume_map.get(&vol).ok_or("unmapped volume")?;
-        args.extend(["-v".into(), format!("{new}:{dest}{}", if ro { ":ro" } else { "" })]);
+        args.extend([
+            "-v".into(),
+            format!("{new}:{dest}{}", if ro { ":ro" } else { "" }),
+        ]);
     }
     if let Some(w) = cfg["WorkingDir"].as_str().filter(|w| !w.is_empty()) {
         args.extend(["-w".into(), w.into()]);
@@ -138,15 +158,28 @@ fn create_clone(
     if let Some(u) = cfg["User"].as_str().filter(|u| !u.is_empty()) {
         args.extend(["-u".into(), u.into()]);
     }
-    for h in info["HostConfig"]["ExtraHosts"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+    for h in info["HostConfig"]["ExtraHosts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         args.extend(["--add-host".into(), h.into()]);
     }
-    for (port, binds) in info["HostConfig"]["PortBindings"].as_object().into_iter().flatten() {
+    for (port, binds) in info["HostConfig"]["PortBindings"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
         for b in binds.as_array().into_iter().flatten() {
             let ip = b["HostIp"].as_str().unwrap_or("");
             let host = b["HostPort"].as_str().unwrap_or("");
             let container = port.split('/').next().unwrap_or(port);
-            let left = if ip.is_empty() { host.to_owned() } else { format!("{ip}:{host}") };
+            let left = if ip.is_empty() {
+                host.to_owned()
+            } else {
+                format!("{ip}:{host}")
+            };
             args.extend(["-p".into(), format!("{left}:{container}")]);
         }
     }
@@ -163,7 +196,12 @@ fn create_clone(
     }
     args.push(cfg["Image"].as_str().ok_or("container image")?.to_owned());
     args.extend(entry.iter().skip(1).cloned());
-    for c in cfg["Cmd"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+    for c in cfg["Cmd"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         args.push(c.to_owned());
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -183,7 +221,10 @@ fn require_frozen(instance: &Path) -> Result<Value, String> {
         ));
     }
     crate::branch::record(instance).ok_or_else(|| {
-        refuse("reconcile_no_branch", "The frozen instance has no saved record of its writes.")
+        refuse(
+            "reconcile_no_branch",
+            "The frozen instance has no saved record of its writes.",
+        )
     })
 }
 
@@ -198,10 +239,16 @@ fn rust_facts(instance: &Path, install: &Path, project: &str) -> Result<Facts, S
     let installation = format!("docker-project:{project}");
     crate::branch::with_database(instance, install, |client, _| {
         let has: bool = client
-            .query_one("SELECT to_regclass('moss_import.pending_jobs') IS NOT NULL", &[])
+            .query_one(
+                "SELECT to_regclass('moss_import.pending_jobs') IS NOT NULL",
+                &[],
+            )
             .map_err(|_| "job record")?
             .get(0);
-        let mut facts = Facts { complete: vec![], hold: vec![] };
+        let mut facts = Facts {
+            complete: vec![],
+            hold: vec![],
+        };
         if !has {
             return Ok(facts);
         }
@@ -218,7 +265,10 @@ fn rust_facts(instance: &Path, install: &Path, project: &str) -> Result<Facts, S
             "SELECT p.source_job_id::text, p.disposition, NULL::text, 0 \
              FROM moss_import.pending_jobs p WHERE p.source_installation = $1 ORDER BY 1"
         };
-        for row in client.query(sql, &[&installation]).map_err(|_| "job rows")? {
+        for row in client
+            .query(sql, &[&installation])
+            .map_err(|_| "job rows")?
+        {
             let (id, disposition, state, attempts): (String, String, Option<String>, i32) =
                 (row.get(0), row.get(1), row.get(2), row.get(3));
             match state.as_deref() {
@@ -237,7 +287,14 @@ fn connector_ids(branch: &Value) -> Vec<String> {
     let mut out = Vec::new();
     for m in branch["list"]["modules"].as_array().into_iter().flatten() {
         if let Some(t) = m["tables"].get(CONNECTORS) {
-            out.extend(t["changed"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from));
+            out.extend(
+                t["changed"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(String::from),
+            );
         }
     }
     out
@@ -246,7 +303,9 @@ fn connector_ids(branch: &Value) -> Vec<String> {
 fn names(receipt: &Value) -> Result<(String, String, String), String> {
     // The receipt lists app, worker and database in the order the exporter fenced them; the
     // database is the one the digest names.
-    let db = receipt["originalDigest"]["databaseContainer"].as_str().ok_or("receipt database")?;
+    let db = receipt["originalDigest"]["databaseContainer"]
+        .as_str()
+        .ok_or("receipt database")?;
     let others: Vec<&str> = receipt["containers"]
         .as_array()
         .into_iter()
@@ -276,7 +335,10 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     docker::check_fence(&receipt)?;
     let original = receipt["originalDigest"].clone();
     if !original.is_object() {
-        return Err(refuse("reconcile_no_digest", "The receipt has no record of the old data."));
+        return Err(refuse(
+            "reconcile_no_digest",
+            "The receipt has no record of the old data.",
+        ));
     }
     let (db_id, app_id, worker_id) = names(&receipt)?;
     let suffix = short(&db_id).to_owned();
@@ -290,7 +352,10 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
         }
         discard(&old);
     }
-    let database = original["database"].as_str().ok_or("receipt database")?.to_owned();
+    let database = original["database"]
+        .as_str()
+        .ok_or("receipt database")?
+        .to_owned();
     // 1. The original must still match the export before anything is copied from it.
     Docker.output(&["start", &db_id], "start the old database")?;
     let checked = rollback::verify_original(&original, &db_id);
@@ -306,7 +371,10 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     for (_, info) in &infos {
         volumes(info)?;
     }
-    let helper_image = infos[0].1["Config"]["Image"].as_str().ok_or("database image")?.to_owned();
+    let helper_image = infos[0].1["Config"]["Image"]
+        .as_str()
+        .ok_or("database image")?
+        .to_owned();
     let mut volume_map = BTreeMap::new();
     let mut created = Vec::new();
     for (_, info) in &infos {
@@ -329,19 +397,42 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     rollback::write_json(&work, &state)?;
     for (source, new) in &volume_map {
         Docker.output(
-            &["run", "--rm", "--entrypoint", "sh", "-v", &format!("{source}:/from:ro"),
-              "-v", &format!("{new}:/to"), &helper_image, "-c", "cp -a /from/. /to/"],
+            &[
+                "run",
+                "--rm",
+                "--entrypoint",
+                "sh",
+                "-v",
+                &format!("{source}:/from:ro"),
+                "-v",
+                &format!("{new}:/to"),
+                &helper_image,
+                "-c",
+                "cp -a /from/. /to/",
+            ],
             "copy a volume",
         )?;
     }
     let network = state["network"].as_str().unwrap().to_owned();
-    Docker.output(&["network", "create", &network], "create the recovery network")?;
+    Docker.output(
+        &["network", "create", &network],
+        "create the recovery network",
+    )?;
     // 3. Clones. The database keeps its old network names so the app finds it.
     let mut aliases: Vec<String> = Vec::new();
     for c in receipt["containers"].as_array().into_iter().flatten() {
         if id_of(c) == db_id {
-            for list in c["networkAliases"].as_object().into_iter().flat_map(|m| m.values()) {
-                for a in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            for list in c["networkAliases"]
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.values())
+            {
+                for a in list
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
                     if a != short(&db_id) && !aliases.iter().any(|x| x == a) {
                         aliases.push(a.to_owned());
                     }
@@ -350,31 +441,60 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
         }
     }
     let name = |k: &str| state["containers"][k].as_str().unwrap().to_owned();
-    for (key, info) in [("database", &infos[0].1), ("app", &infos[1].1), ("worker", &infos[2].1)] {
+    for (key, info) in [
+        ("database", &infos[0].1),
+        ("app", &infos[1].1),
+        ("worker", &infos[2].1),
+    ] {
         let a: &[String] = if key == "database" { &aliases } else { &[] };
-        create_clone(info, &name(key), &network, a, &volume_map, &instance.join("recovery-env.tmp"))?;
+        create_clone(
+            info,
+            &name(key),
+            &network,
+            a,
+            &volume_map,
+            &instance.join("recovery-env.tmp"),
+        )?;
     }
     // 4. The copy must equal the original before it is trusted.
     let copy_db = name("database");
     Docker.output(&["start", &copy_db], "start the recovery database")?;
     wait_ready(&copy_db, &database)?;
     if Docker.row_digests(&copy_db, &database, &original["tables"])? != original["rowDigests"] {
-        return Err(refuse("reconcile_copy_differs", "The recovery database does not match the original."));
+        return Err(refuse(
+            "reconcile_copy_differs",
+            "The recovery database does not match the original.",
+        ));
     }
     for m in original["mounts"].as_array().into_iter().flatten() {
         let source = m["container"].as_str().unwrap_or("");
-        let clone = if source == app_id { name("app") } else { name("worker") };
+        let clone = if source == app_id {
+            name("app")
+        } else {
+            name("worker")
+        };
         if docker::mount_digest(&clone, m["target"].as_str().unwrap_or(""))? != m["digest"] {
-            return Err(refuse("reconcile_copy_differs", "The recovery vault does not match the original."));
+            return Err(refuse(
+                "reconcile_copy_differs",
+                "The recovery vault does not match the original.",
+            ));
         }
     }
     // 5. What Rust did, and what the copy still has open.
-    let project = receipt["guard"]["project"].as_str().ok_or("receipt project")?;
+    let project = receipt["guard"]["project"]
+        .as_str()
+        .ok_or("receipt project")?;
     let facts = rust_facts(instance, install, project)?;
     // A missing table is an empty case. Any other failure refuses, so a broken query can never
     // look like "nothing to protect".
     let has = |table: &str| -> Result<bool, String> {
-        Ok(psql(&copy_db, &database, &format!("SELECT to_regclass('{table}') IS NOT NULL"))?.trim() == "t")
+        Ok(psql(
+            &copy_db,
+            &database,
+            &format!("SELECT to_regclass('{table}') IS NOT NULL"),
+        )?
+        .trim()
+            == "t")
     };
     let open: Vec<String> = if has("pgboss.job")? {
         psql(
@@ -394,7 +514,11 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     let complete = in_copy(&facts.complete);
     let hold = in_copy(&facts.hold);
     let accounts = if has("app.connector_accounts")? {
-        psql(&copy_db, &database, "SELECT id FROM app.connector_accounts WHERE status = 'active' ORDER BY id")?
+        psql(
+            &copy_db,
+            &database,
+            "SELECT id FROM app.connector_accounts WHERE status = 'active' ORDER BY id",
+        )?
     } else {
         String::new()
     };
@@ -406,7 +530,10 @@ pub fn prepare(receipt_path: &Path, instance: &Path, install: &Path) -> Result<V
     let report = json!({"jobsCompletedInRust":complete.len(),"jobsHeldForOwner":hold.len(),
         "connectorsToReconnect":pause.len(),"jobsOpenInCopy":open.len()});
     let digest = plan_digest(&json!({"plan":plan,"report":report}));
-    Docker.output(&["stop", "--time", "30", &copy_db], "stop the recovery database")?;
+    Docker.output(
+        &["stop", "--time", "30", &copy_db],
+        "stop the recovery database",
+    )?;
     state["stage"] = json!("prepared");
     state["plan"] = plan;
     state["report"] = report.clone();
@@ -426,7 +553,12 @@ fn discard(state: &Value) {
     if let Some(n) = state["network"].as_str() {
         let _ = Docker.output(&["network", "rm", n], "remove the recovery network");
     }
-    for v in state["volumes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+    for v in state["volumes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         let _ = Docker.output(&["volume", "rm", "-f", v], "remove a recovery volume");
     }
 }
@@ -446,22 +578,37 @@ pub fn accept(
         .map_err(|_| refuse("accept_not_prepared", "Prepare the recovery copy first."))?;
     let stage = state["stage"].as_str().unwrap_or("").to_owned();
     if !matches!(stage.as_str(), "prepared" | "marked") {
-        return Err(refuse("accept_wrong_stage", "This recovery copy cannot be accepted now."));
+        return Err(refuse(
+            "accept_wrong_stage",
+            "This recovery copy cannot be accepted now.",
+        ));
     }
     let recomputed = plan_digest(&json!({"plan":state["plan"],"report":state["report"]}));
     if digest != recomputed || state["digest"] != json!(recomputed) {
-        return Err(refuse("accept_digest_mismatch", "The accepted digest is not the one prepared."));
+        return Err(refuse(
+            "accept_digest_mismatch",
+            "The accepted digest is not the one prepared.",
+        ));
     }
     let mut receipt = rollback::read_json(receipt_path)?;
     docker::check_fence(&receipt)?;
     let database = state["database"].as_str().ok_or("database")?.to_owned();
-    let copy_db = state["containers"]["database"].as_str().ok_or("database container")?.to_owned();
+    let copy_db = state["containers"]["database"]
+        .as_str()
+        .ok_or("database container")?
+        .to_owned();
     if stage == "prepared" {
         Docker.output(&["start", &copy_db], "start the recovery database")?;
         wait_ready(&copy_db, &database)?;
         let plan = &state["plan"];
         let list = |k: &str| -> Vec<String> {
-            plan[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect()
+            plan[k]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
         };
         let (complete, hold, pause) = (list("complete"), list("hold"), list("pause"));
         let mut sql = String::from("BEGIN;\n");
@@ -486,7 +633,10 @@ pub fn accept(
             p = if pause.is_empty() { "NULL".into() } else { uuid_list(&pause) },
         ))?;
         if wrong != "0" {
-            return Err(refuse("accept_mark_failed", "The recovery copy does not show the marks."));
+            return Err(refuse(
+                "accept_mark_failed",
+                "The recovery copy does not show the marks.",
+            ));
         }
         state["stage"] = json!("marked");
         rollback::write_json(&work, &state)?;
@@ -501,9 +651,18 @@ pub fn accept(
             (n, _) => n.to_owned(),
         };
         let (db_id, app_id, _) = names(&receipt)?;
-        let key = if id_of(c) == db_id { "database" } else if id_of(c) == app_id { "app" } else { "worker" };
+        let key = if id_of(c) == db_id {
+            "database"
+        } else if id_of(c) == app_id {
+            "app"
+        } else {
+            "worker"
+        };
         let clone = state["containers"][key].as_str().ok_or("clone")?.to_owned();
-        Docker.output(&["update", &format!("--restart={spec}"), &clone], "set a recovery restart policy")?;
+        Docker.output(
+            &["update", &format!("--restart={spec}"), &clone],
+            "set a recovery restart policy",
+        )?;
     }
     for key in ["app", "worker"] {
         let clone = state["containers"][key].as_str().ok_or("clone")?;

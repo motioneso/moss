@@ -41,7 +41,10 @@ pub(crate) fn local_time(value: Option<&Value>) -> Option<String> {
     let b = text.as_bytes();
     let ok = b.len() == 5
         && b[2] == b':'
-        && matches!((b[0], b[1]), (b'0' | b'1', b'0'..=b'9') | (b'2', b'0'..=b'3'))
+        && matches!(
+            (b[0], b[1]),
+            (b'0' | b'1', b'0'..=b'9') | (b'2', b'0'..=b'3')
+        )
         && matches!(b[3], b'0'..=b'5')
         && b[4].is_ascii_digit();
     ok.then(|| text.to_owned())
@@ -67,7 +70,12 @@ pub(crate) fn profile_side(value: Option<&Value>, zone_ok: &dyn Fn(&str) -> bool
         Some(Value::String(z)) if zone_ok(z) => Some(z.clone()),
         Some(_) => return Side::Malformed,
     };
-    Side::Present(Schedule { enabled, start, end, zone })
+    Side::Present(Schedule {
+        enabled,
+        start,
+        end,
+        zone,
+    })
 }
 
 /// The alert record's schedule, read as the old server reads it: the whole record is parsed over
@@ -79,7 +87,10 @@ pub(crate) fn alerts_side(value: Option<&Value>) -> Side {
     let Some(saved) = usefulness_rules::proactive::parse_preference(value) else {
         return Side::Malformed;
     };
-    if !value.as_object().is_some_and(|m| m.contains_key("quietHours")) {
+    if !value
+        .as_object()
+        .is_some_and(|m| m.contains_key("quietHours"))
+    {
         return Side::Absent;
     }
     let quiet = &saved.value["quietHours"];
@@ -90,7 +101,10 @@ pub(crate) fn alerts_side(value: Option<&Value>) -> Side {
         return Side::Malformed;
     };
     Side::Present(Schedule {
-        enabled: quiet.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+        enabled: quiet
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         start,
         end,
         zone: None,
@@ -132,7 +146,12 @@ pub struct Authority {
 
 /// What an account follows when nothing is saved.
 pub fn default_schedule() -> Schedule {
-    Schedule { enabled: false, start: "22:00".into(), end: "07:00".into(), zone: None }
+    Schedule {
+        enabled: false,
+        start: "22:00".into(),
+        end: "07:00".into(),
+        zone: None,
+    }
 }
 
 pub(crate) fn owner_zone(locale: Option<&Value>, zone_ok: &dyn Fn(&str) -> bool) -> String {
@@ -146,7 +165,10 @@ pub(crate) fn owner_zone(locale: Option<&Value>, zone_ok: &dyn Fn(&str) -> bool)
 
 /// The marker on a Profile record: `Ok(None)` when absent, `Err` when present but not valid.
 pub(crate) fn marker(profile: Option<&Value>) -> Result<Option<&str>, ()> {
-    match profile.and_then(Value::as_object).and_then(|m| m.get("authority")) {
+    match profile
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("authority"))
+    {
         None => Ok(None),
         Some(Value::String(s)) if s == "canonical" || s == "unresolved" => Ok(Some(s.as_str())),
         Some(_) => Err(()),
@@ -263,7 +285,11 @@ impl Saved {
 
     /// Whether the owner reads a 12-hour clock. Only "12" says so; the default is 24-hour.
     pub fn owner_hour12(&self) -> bool {
-        self.locale.as_ref().and_then(|v| v.get("dateFormat")).and_then(Value::as_str) == Some("12")
+        self.locale
+            .as_ref()
+            .and_then(|v| v.get("dateFormat"))
+            .and_then(Value::as_str)
+            == Some("12")
     }
 
     pub fn resolve(&self) -> Resolved {
@@ -299,14 +325,21 @@ pub async fn saved(cx: &DataContext, actor: Uuid) -> Result<Saved> {
     }
     let known: Vec<String> = cx
         .db()
-        .query("SELECT name FROM pg_timezone_names
+        .query(
+            "SELECT name FROM pg_timezone_names
               WHERE lower(name)=ANY($1) AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'",
-            &[&zones])
+            &[&zones],
+        )
         .await?
         .iter()
         .map(|r| r.get(0))
         .collect();
-    Ok(Saved { profile, alerts, locale, known })
+    Ok(Saved {
+        profile,
+        alerts,
+        locale,
+        known,
+    })
 }
 
 /// Reads the actor's three preference rows and returns their quiet window.
@@ -333,13 +366,25 @@ mod tests {
 
     #[test]
     fn profile_window_uses_its_own_zone_else_the_owner_zone() {
-        let profile = json!({"enabled":true,"start":"22:00","end":"07:00","timezone":"Europe/London"});
+        let profile =
+            json!({"enabled":true,"start":"22:00","end":"07:00","timezone":"Europe/London"});
         let w = classify(Some(&profile), None, None, &all).unwrap();
-        assert_eq!((w.start.as_str(), w.zone.as_str()), ("22:00", "Europe/London"));
+        assert_eq!(
+            (w.start.as_str(), w.zone.as_str()),
+            ("22:00", "Europe/London")
+        );
         let profile = json!({"enabled":true,"start":"22:00","end":"07:00"});
         let locale = json!({"timezone":"Asia/Tokyo"});
-        assert_eq!(classify(Some(&profile), None, Some(&locale), &all).unwrap().zone, "Asia/Tokyo");
-        assert_eq!(classify(Some(&profile), None, None, &all).unwrap().zone, DEFAULT_ZONE);
+        assert_eq!(
+            classify(Some(&profile), None, Some(&locale), &all)
+                .unwrap()
+                .zone,
+            "Asia/Tokyo"
+        );
+        assert_eq!(
+            classify(Some(&profile), None, None, &all).unwrap().zone,
+            DEFAULT_ZONE
+        );
     }
 
     #[test]
@@ -351,7 +396,10 @@ mod tests {
     #[test]
     fn older_alert_schedule_applies_when_profile_is_absent() {
         let alerts = json!({"version":1,"quietHours":{"enabled":true,"startLocalTime":"21:30","endLocalTime":"06:00"}});
-        assert_eq!(classify(None, Some(&alerts), None, &all).unwrap().start, "21:30");
+        assert_eq!(
+            classify(None, Some(&alerts), None, &all).unwrap().start,
+            "21:30"
+        );
     }
 
     #[test]
@@ -360,7 +408,12 @@ mod tests {
         let alerts = json!({"version":1,"quietHours":{"enabled":true,"startLocalTime":"21:30","endLocalTime":"06:00"}});
         assert_eq!(classify(Some(&profile), Some(&alerts), None, &all), None);
         let marked = json!({"enabled":true,"start":"22:00","end":"07:00","authority":"canonical"});
-        assert_eq!(classify(Some(&marked), Some(&alerts), None, &all).unwrap().end, "07:00");
+        assert_eq!(
+            classify(Some(&marked), Some(&alerts), None, &all)
+                .unwrap()
+                .end,
+            "07:00"
+        );
         let frozen = json!({"enabled":true,"start":"22:00","end":"07:00","authority":"unresolved"});
         assert_eq!(classify(Some(&frozen), Some(&alerts), None, &all), None);
     }
@@ -401,19 +454,32 @@ mod authority_tests {
         let a = authority(None, Some(&alerts), None, &all);
         assert_eq!(a.status, Status::Carried);
         let s = a.effective.unwrap();
-        assert_eq!((s.enabled, s.start.as_str(), s.end.as_str()), (false, "22:00", "08:00"));
+        assert_eq!(
+            (s.enabled, s.start.as_str(), s.end.as_str()),
+            (false, "22:00", "08:00")
+        );
     }
 
     #[test]
     fn an_alert_record_that_does_not_parse_is_malformed() {
-        for alerts in [json!({"quietHours":{"enabled":true}}), json!({"version":1,"dailyCardCap":99,"quietHours":{}})] {
-            assert_eq!(authority(None, Some(&alerts), None, &all).status, Status::Malformed, "{alerts}");
+        for alerts in [
+            json!({"quietHours":{"enabled":true}}),
+            json!({"version":1,"dailyCardCap":99,"quietHours":{}}),
+        ] {
+            assert_eq!(
+                authority(None, Some(&alerts), None, &all).status,
+                Status::Malformed,
+                "{alerts}"
+            );
         }
     }
 
     #[test]
     fn a_record_without_a_quiet_schedule_leaves_profile_alone() {
         let alerts = json!({"version":1,"automaticEmailAlerts":true});
-        assert_eq!(authority(None, Some(&alerts), None, &all).status, Status::Default);
+        assert_eq!(
+            authority(None, Some(&alerts), None, &all).status,
+            Status::Default
+        );
     }
 }

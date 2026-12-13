@@ -19,13 +19,13 @@ are accounted for below: 11 newly proven and 30 remaining non-passes.
 
 ## Windows numbers
 
-| Evidence rollup | Pass | Fail | Incomplete | Total |
-| --- | ---: | ---: | ---: | ---: |
-| F7 baseline, including two Windows driver diagnostics | 63 | 0 | 57 | 120 |
-| Historical F7 model passes plus F12 restore/sharing/voice | 79 | 0 | 41 | 120 |
-| Same inherited evidence, parity checklist only | 77 | 0 | 41 | 118 |
-| F19 updated checklist rollup | 88 | 1 | 29 | 118 |
-| F19 rollup plus the two inherited Windows diagnostics | 90 | 1 | 29 | 120 |
+| Evidence rollup                                           | Pass | Fail | Incomplete | Total |
+| --------------------------------------------------------- | ---: | ---: | ---------: | ----: |
+| F7 baseline, including two Windows driver diagnostics     |   63 |    0 |         57 |   120 |
+| Historical F7 model passes plus F12 restore/sharing/voice |   79 |    0 |         41 |   120 |
+| Same inherited evidence, parity checklist only            |   77 |    0 |         41 |   118 |
+| F19 updated checklist rollup                              |   88 |    1 |         29 |   118 |
+| F19 rollup plus the two inherited Windows diagnostics     |   90 |    1 |         29 |   120 |
 
 These are cumulative evidence across builds, **not** a fresh full run on one build.
 F19 qualifies a 13-row slice on the fixed installer: 11 new rows plus the two
@@ -45,19 +45,19 @@ The receipt names below identify JSON captured from the real guest in this work.
 Each listed row is **pass / fail / pass**; unrelated rows in a selected-job receipt
 are not promoted. Proof excerpts are published in the task's proof recipe.
 
-| Newly proven row | Positive receipt | Targeted failing control | Recovered positive |
-| --- | --- | --- | --- |
-| `module:notes:write` | `setup-positive` | `setup-no-folder` | `setup-recovered` |
-| `module:web:write` | `setup-positive` | `setup-private` | `setup-recovered` |
-| `job:meetings:meetings.capture-maintenance` | `jobs-recovered` | `jobs-capture-control` | `jobs-final-positive` |
-| `job:meetings:meetings.recording-import` | `jobs-recovered` | `jobs-speech-control` | `jobs-final-positive` |
-| `job:notes:notes.sync` | `jobs-positive` | `jobs-notes-unguarded` | `jobs-final-positive` |
-| `job:host:chat.embed-turn` | `jobs-positive` | `jobs-stop-model` | `jobs-final-positive` |
-| `job:host:chat.heartbeat-beat` | `jobs-positive` | `jobs-heartbeat-unguarded` | `jobs-final-positive` |
-| `job:host:chat.scheduled-read` | `jobs-positive` | `jobs-read-unguarded` | `jobs-final-positive` |
-| `job:host:chat.scheduled-read-bookkeeping` | `jobs-positive` | `jobs-bookkeeping-control` | `jobs-final-positive` |
-| `job:host:chat.summarize-conversation` | `jobs-positive` | `jobs-stop-model` | `jobs-final-positive` |
-| `job:host:integrations.classifier-prepare` | `jobs-recovered` | `jobs-classifier-control` | `jobs-final-positive` |
+| Newly proven row                            | Positive receipt | Targeted failing control   | Recovered positive    |
+| ------------------------------------------- | ---------------- | -------------------------- | --------------------- |
+| `module:notes:write`                        | `setup-positive` | `setup-no-folder`          | `setup-recovered`     |
+| `module:web:write`                          | `setup-positive` | `setup-private`            | `setup-recovered`     |
+| `job:meetings:meetings.capture-maintenance` | `jobs-recovered` | `jobs-capture-control`     | `jobs-final-positive` |
+| `job:meetings:meetings.recording-import`    | `jobs-recovered` | `jobs-speech-control`      | `jobs-final-positive` |
+| `job:notes:notes.sync`                      | `jobs-positive`  | `jobs-notes-unguarded`     | `jobs-final-positive` |
+| `job:host:chat.embed-turn`                  | `jobs-positive`  | `jobs-stop-model`          | `jobs-final-positive` |
+| `job:host:chat.heartbeat-beat`              | `jobs-positive`  | `jobs-heartbeat-unguarded` | `jobs-final-positive` |
+| `job:host:chat.scheduled-read`              | `jobs-positive`  | `jobs-read-unguarded`      | `jobs-final-positive` |
+| `job:host:chat.scheduled-read-bookkeeping`  | `jobs-positive`  | `jobs-bookkeeping-control` | `jobs-final-positive` |
+| `job:host:chat.summarize-conversation`      | `jobs-positive`  | `jobs-stop-model`          | `jobs-final-positive` |
+| `job:host:integrations.classifier-prepare`  | `jobs-recovered` | `jobs-classifier-control`  | `jobs-final-positive` |
 
 Control observations:
 
@@ -90,38 +90,38 @@ harness issues were fixed and rerun with the receipts above.
 There are 30: one unresolved failed repeat and 29 incomplete rows. Existing checkers
 replace stale F7 fallback descriptions that no row had been written.
 
-| Row | Status | Missing proof and next control |
-| --- | --- | --- |
-| `module:connectors:write` | Incomplete | Release proof needs a disposable mail server and a Windows loopback relay; connect, read back, then reject a wrong password. The shared checker exists in `parity_core.run_mail_write`. |
-| `job:calendar:calendar-day-plan-apply` | Incomplete | Existing checker is in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Controls disable writeback and use another owner. |
-| `job:commitments:commitments-extraction` | Incomplete | Accepted incomplete: legacy Notes and Chat providers return no candidates, leaving no effect to remove. No new decision is required; real extraction would need an approved feature spec. |
-| `job:connectors:calendar-monitor` | Incomplete | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet. |
-| `job:connectors:email-monitor` | Incomplete | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet. |
-| `job:connectors:email-refresh-google` | Incomplete | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet. |
-| `job:connectors:email-refresh-imap` | Incomplete | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet. |
-| `job:connectors:email-refresh-sweep` | Incomplete | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet. |
-| `job:connectors:google-sync` | Incomplete | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet. |
-| `job:connectors:google-sync-sweep` | Incomplete | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet. |
-| `job:connectors:imap-sync` | Incomplete | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet. |
-| `job:connectors:outlook-calendar` | Incomplete | Checker exists in `job_rows_standins.py`; needs debug MSVC server, Outlook stand-in and Windows restart/relay adapter. Signed-out control must fail; no Windows run yet. |
-| `job:finance:finance.connect-poll` | Incomplete | Checker exists in `job_rows_standins.py`; needs debug MSVC server, Plaid stand-in and Windows restart/relay adapter. Wrong Plaid secret must fail; no Windows run yet. |
-| `job:finance:finance.sync-run` | Incomplete | Checker exists in `job_rows_standins.py`; needs debug MSVC server, Plaid stand-in and Windows restart/relay adapter. Wrong Plaid secret must fail; no Windows run yet. |
-| `job:meetings:meetings.recording-notice` | Incomplete | Debug evidence is allowed by the standing ruling. Existing checker is in `job_rows_standins.py`; needs a debug MSVC server and Windows stand-in adapter, including its no-reading control. |
-| `job:news:news-refresh` | Incomplete | Release checker and public synthetic feed exist (`job_rows_fixtures.py`, `public_news_fixture.py`); Windows public-feed run and a targeted missing-story control remain unrun. |
-| `job:news:news-revalidate` | Incomplete | Release checker and public synthetic feed exist; Windows run must observe an unhealthy source become healthy and fail when that saved effect is removed. |
-| `job:people:sync-person-memory` | Incomplete | Accepted incomplete: no shipped source provider produces person data and the handler writes no effect. No new decision is required; adding a provider is separate feature work. |
-| `job:host:chat.deliver-reminder` | Incomplete | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control. |
-| `job:host:chat.extract-facts` | Fail (unresolved) | First run passed. Both the attempted unguarded control and the repeated positive completed but found no source-linked owner fact; the control therefore did not isolate guard removal. No product regression is attributed yet. Investigate repeatability on a fresh fixture before claiming this row. |
-| `job:host:chat.heartbeat-notify` | Incomplete | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control. |
-| `job:host:connectors.email-refresh-account` | Incomplete | Combined mail and Google checker exists in `job_rows_standins.py`; both halves must pass. Needs debug MSVC server plus Windows mail/Google adapters; proving only mail does not qualify the row. |
-| `job:host:connectors.email-refresh-dispatch` | Incomplete | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet. |
-| `job:host:connectors.google-sync-continuation` | Incomplete | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet. |
-| `job:host:notifications.digest.compose` | Incomplete | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet. |
-| `job:host:notifications.push.deliver` | Incomplete | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control. |
-| `job:host:notifications.push.summary` | Incomplete | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control. |
-| `job:host:proactive-scan-source` | Incomplete | Release checker exists in `job_rows_proactive.py`; needs the mail source as well as the other source plants. Controls are quiet-hours, source-off and nothing-planted; Windows adapter remains unrun. |
-| `job:host:system.upgrade-check` | Incomplete | The old reason that no fixture exists is stale: `guest_upgrade.py` and `job_rows_upgrade.py` provide a signed-feed proof. Port Linux program lookup, TLS tools and service restart to Windows; stop-feed and older-release controls remain unrun. |
-| `job:host:system.upgrade-notify` | Incomplete | Checker exists in `job_rows_upgrade.py`; same Windows signed-feed adapter is needed. Read the saved notice and deduplication result; stop-feed and older-release controls remain unrun. |
+| Row                                            | Status            | Missing proof and next control                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `module:connectors:write`                      | Incomplete        | Release proof needs a disposable mail server and a Windows loopback relay; connect, read back, then reject a wrong password. The shared checker exists in `parity_core.run_mail_write`.                                                                                                                |
+| `job:calendar:calendar-day-plan-apply`         | Incomplete        | Existing checker is in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Controls disable writeback and use another owner.                                                                                                                         |
+| `job:commitments:commitments-extraction`       | Incomplete        | Accepted incomplete: legacy Notes and Chat providers return no candidates, leaving no effect to remove. No new decision is required; real extraction would need an approved feature spec.                                                                                                              |
+| `job:connectors:calendar-monitor`              | Incomplete        | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet.                                                                                 |
+| `job:connectors:email-monitor`                 | Incomplete        | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet.                                          |
+| `job:connectors:email-refresh-google`          | Incomplete        | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet.                                                                                 |
+| `job:connectors:email-refresh-imap`            | Incomplete        | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet.                                          |
+| `job:connectors:email-refresh-sweep`           | Incomplete        | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet.                                          |
+| `job:connectors:google-sync`                   | Incomplete        | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet.                                                                                 |
+| `job:connectors:google-sync-sweep`             | Incomplete        | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet.                                                                                 |
+| `job:connectors:imap-sync`                     | Incomplete        | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet.                                          |
+| `job:connectors:outlook-calendar`              | Incomplete        | Checker exists in `job_rows_standins.py`; needs debug MSVC server, Outlook stand-in and Windows restart/relay adapter. Signed-out control must fail; no Windows run yet.                                                                                                                               |
+| `job:finance:finance.connect-poll`             | Incomplete        | Checker exists in `job_rows_standins.py`; needs debug MSVC server, Plaid stand-in and Windows restart/relay adapter. Wrong Plaid secret must fail; no Windows run yet.                                                                                                                                 |
+| `job:finance:finance.sync-run`                 | Incomplete        | Checker exists in `job_rows_standins.py`; needs debug MSVC server, Plaid stand-in and Windows restart/relay adapter. Wrong Plaid secret must fail; no Windows run yet.                                                                                                                                 |
+| `job:meetings:meetings.recording-notice`       | Incomplete        | Debug evidence is allowed by the standing ruling. Existing checker is in `job_rows_standins.py`; needs a debug MSVC server and Windows stand-in adapter, including its no-reading control.                                                                                                             |
+| `job:news:news-refresh`                        | Incomplete        | Release checker and public synthetic feed exist (`job_rows_fixtures.py`, `public_news_fixture.py`); Windows public-feed run and a targeted missing-story control remain unrun.                                                                                                                         |
+| `job:news:news-revalidate`                     | Incomplete        | Release checker and public synthetic feed exist; Windows run must observe an unhealthy source become healthy and fail when that saved effect is removed.                                                                                                                                               |
+| `job:people:sync-person-memory`                | Incomplete        | Accepted incomplete: no shipped source provider produces person data and the handler writes no effect. No new decision is required; adding a provider is separate feature work.                                                                                                                        |
+| `job:host:chat.deliver-reminder`               | Incomplete        | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control.                                                                      |
+| `job:host:chat.extract-facts`                  | Fail (unresolved) | First run passed. Both the attempted unguarded control and the repeated positive completed but found no source-linked owner fact; the control therefore did not isolate guard removal. No product regression is attributed yet. Investigate repeatability on a fresh fixture before claiming this row. |
+| `job:host:chat.heartbeat-notify`               | Incomplete        | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control.                                                                      |
+| `job:host:connectors.email-refresh-account`    | Incomplete        | Combined mail and Google checker exists in `job_rows_standins.py`; both halves must pass. Needs debug MSVC server plus Windows mail/Google adapters; proving only mail does not qualify the row.                                                                                                       |
+| `job:host:connectors.email-refresh-dispatch`   | Incomplete        | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet.                                          |
+| `job:host:connectors.google-sync-continuation` | Incomplete        | Checker exists in `job_rows_standins.py`; needs a debug MSVC server, Google stand-in and Windows restart/relay adapter. Wrong-client-secret or revoked-account control must fail the targeted row; no Windows run yet.                                                                                 |
+| `job:host:notifications.digest.compose`        | Incomplete        | Release checker exists in `job_rows.py`, `job_rows_f5.py` or `job_rows_standins.py`; needs disposable mail service and Windows relay/restart setup. Wrong mail password, stopped mail service or disabled dispatch must fail its own row; no Windows run yet.                                          |
+| `job:host:notifications.push.deliver`          | Incomplete        | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control.                                                                      |
+| `job:host:notifications.push.summary`          | Incomplete        | Debug evidence is allowed by the standing ruling. `job_rows_push.py` has the checker; `guest_push.py` still uses Linux service environment setup. Needs a debug MSVC server, Windows adapter and no-subscription failing control.                                                                      |
+| `job:host:proactive-scan-source`               | Incomplete        | Release checker exists in `job_rows_proactive.py`; needs the mail source as well as the other source plants. Controls are quiet-hours, source-off and nothing-planted; Windows adapter remains unrun.                                                                                                  |
+| `job:host:system.upgrade-check`                | Incomplete        | The old reason that no fixture exists is stale: `guest_upgrade.py` and `job_rows_upgrade.py` provide a signed-feed proof. Port Linux program lookup, TLS tools and service restart to Windows; stop-feed and older-release controls remain unrun.                                                      |
+| `job:host:system.upgrade-notify`               | Incomplete        | Checker exists in `job_rows_upgrade.py`; same Windows signed-feed adapter is needed. Read the saved notice and deduplication result; stop-feed and older-release controls remain unrun.                                                                                                                |
 
 ## Live host-lock backup proof
 
@@ -129,11 +129,11 @@ The fixed installer is from GitHub packaging run **48843873612**, SHA-256
 `8932e672c59aca489f39b12f411133242a73d4ffc2f2028ddddbbbe697d84127`, matching F15.
 The `backup-hold` receipt records this sequence:
 
-| Held locks during request | ReadFile before / after | Create | Verify |
-| --- | --- | --- | --- |
-| Actual `modules/modules/host.lock` | error 33 / error 33 | Pass | Pass |
+| Held locks during request                             | ReadFile before / after          | Create                             | Verify                |
+| ----------------------------------------------------- | -------------------------------- | ---------------------------------- | --------------------- |
+| Actual `modules/modules/host.lock`                    | error 33 / error 33              | Pass                               | Pass                  |
 | Same runtime lock plus ordinary user-file `host.lock` | error 33 / error 33 on user file | Fail: HTTP 422 `app_backup_failed` | Incomplete: no backup |
-| User-file lock removed, same runtime lock still held | error 33 / error 33 | Pass | Pass |
+| User-file lock removed, same runtime lock still held  | error 33 / error 33              | Pass                               | Pass                  |
 
 One outer byte-lock context spans all three attempts. The final strict receipt
 validator accepts the captured attempts. This closes the fixed-build live hold of

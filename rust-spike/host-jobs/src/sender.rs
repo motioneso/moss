@@ -33,8 +33,14 @@ pub enum SendError {
 fn cipher(ai_env: &HashMap<String, String>, label: &str) -> Result<JsonSecretCipher, SendError> {
     let mut env = ai_env.clone();
     env.insert("NODE_ENV".into(), "production".into());
-    let keyring = resolve_keyring("JARVIS_AI_SECRET_KEY", "JARVIS_AI_SECRET_KEY_ID", "JARVIS_AI_SECRET_KEYS", "", &env)
-        .map_err(|_| SendError::NotSetUp)?;
+    let keyring = resolve_keyring(
+        "JARVIS_AI_SECRET_KEY",
+        "JARVIS_AI_SECRET_KEY_ID",
+        "JARVIS_AI_SECRET_KEYS",
+        "",
+        &env,
+    )
+    .map_err(|_| SendError::NotSetUp)?;
     Ok(JsonSecretCipher::new(keyring, label))
 }
 
@@ -52,7 +58,8 @@ fn test_peer(host: &str) -> Option<String> {
     }
     let setting = std::env::var("MOSS_TEST_ONLY_PUSH_PEER").ok()?;
     let (peer_host, target) = setting.split_once('=')?;
-    let ok = peer_host == host && (target.starts_with("http://127.0.0.1:") || target.starts_with("http://[::1]:"));
+    let ok = peer_host == host
+        && (target.starts_with("http://127.0.0.1:") || target.starts_with("http://[::1]:"));
     ok.then(|| target.trim_end_matches('/').to_string())
 }
 
@@ -67,15 +74,25 @@ pub async fn send(
     let key_cipher = cipher(ai_env, "push signing key")?;
     let sub_cipher = cipher(ai_env, "push subscription")?;
     let private_key = open(&key_cipher, sealed_key)
-        .and_then(|v| v.get("privateKey").and_then(Value::as_str).map(str::to_string))
+        .and_then(|v| {
+            v.get("privateKey")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .ok_or(SendError::KeyUnreadable)?;
-    let vapid = moss_push::Vapid { public_key: public_key.to_string(), private_key };
+    let vapid = moss_push::Vapid {
+        public_key: public_key.to_string(),
+        private_key,
+    };
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|_| SendError::Internal)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let mut out = Vec::with_capacity(sealed_subs.len());
     for sealed in sealed_subs {
         out.push(send_one(&client, &sub_cipher, &vapid, sealed, message, now).await);
@@ -91,12 +108,20 @@ async fn send_one(
     message: &[u8],
     now: u64,
 ) -> Outcome {
-    let Some(creds) = open(sub_cipher, sealed) else { return Outcome::Unreadable };
-    let field = |n: &str| creds.get(n).and_then(Value::as_str).map(str::to_string);
-    let (Some(endpoint), Some(p256dh), Some(auth)) = (field("endpoint"), field("p256dh"), field("auth")) else {
+    let Some(creds) = open(sub_cipher, sealed) else {
         return Outcome::Unreadable;
     };
-    let sub = moss_push::Subscription { endpoint, p256dh, auth };
+    let field = |n: &str| creds.get(n).and_then(Value::as_str).map(str::to_string);
+    let (Some(endpoint), Some(p256dh), Some(auth)) =
+        (field("endpoint"), field("p256dh"), field("auth"))
+    else {
+        return Outcome::Unreadable;
+    };
+    let sub = moss_push::Subscription {
+        endpoint,
+        p256dh,
+        auth,
+    };
     let request = match moss_push::request(vapid, SUBJECT, &sub, message, now) {
         Ok(r) => r,
         Err(moss_push::Refused::Endpoint) => return Outcome::Gone,

@@ -21,7 +21,8 @@ pub const DEADLINE_MS: i64 = 6 * 60_000;
 /// The only text recorded for an overrun. It names no prompt or briefing content.
 pub const DEADLINE_LABEL: &str = "briefing_run_timeout";
 
-pub const BLOCKED_TEXT: &str = "Briefing blocked because selected tools are not all declared read tools.";
+pub const BLOCKED_TEXT: &str =
+    "Briefing blocked because selected tools are not all declared read tools.";
 
 /// How far back the same-day check looks.
 const RECENT_RUNS: u32 = 20;
@@ -46,7 +47,9 @@ fn instant(text: &str) -> Result<DateTime<Utc>> {
 
 impl Deadline {
     pub fn start<H: Host + ?Sized>(host: &H) -> Result<Self> {
-        Ok(Self { started: instant(&call(host)?.now)? })
+        Ok(Self {
+            started: instant(&call(host)?.now)?,
+        })
     }
     /// Fails with the fixed label once the run has outlived its limit.
     pub fn check<H: Host + ?Sized>(&self, host: &H) -> Result<()> {
@@ -70,7 +73,12 @@ pub struct Outcome {
 
 impl Outcome {
     fn of(kind: &'static str, run_id: Option<String>) -> Self {
-        Self { kind, run_id, notified: false, day_plan_auto: None }
+        Self {
+            kind,
+            run_id,
+            notified: false,
+            day_plan_auto: None,
+        }
     }
     pub fn to_json(&self) -> String {
         let mut out = json!({"status":self.kind,"runId":self.run_id,"notified":self.notified});
@@ -82,18 +90,39 @@ impl Outcome {
 }
 
 fn local_day<H: Host + ?Sized>(host: &H, at: &str) -> Result<String> {
-    let day = host.call("context", "local-date", "account", json!({"instant":at,"offsetDays":0}))?;
-    day["date"].as_str().map(str::to_owned).ok_or_else(|| Error::new("Invalid local date"))
+    let day = host.call(
+        "context",
+        "local-date",
+        "account",
+        json!({"instant":at,"offsetDays":0}),
+    )?;
+    day["date"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Invalid local date"))
 }
 
 /// A scheduled run already stored for the owner's current local day.
-fn todays_scheduled_run<H: Host + ?Sized>(host: &H, definition_id: &str, now: &str) -> Result<Option<String>> {
+fn todays_scheduled_run<H: Host + ?Sized>(
+    host: &H,
+    definition_id: &str,
+    now: &str,
+) -> Result<Option<String>> {
     let mut query = Query::select(Filter::And {
-        filters: vec![Filter::eq("definition_id", definition_id), Filter::eq("run_kind", "scheduled")],
+        filters: vec![
+            Filter::eq("definition_id", definition_id),
+            Filter::eq("run_kind", "scheduled"),
+        ],
     });
     query.order = vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     query.limit = Some(RECENT_RUNS);
     let today = local_day(host, now)?;
@@ -144,7 +173,10 @@ fn persist<H: Host + ?Sized>(
     Client(host).query(TABLE, &insert)?;
     let touch = Query::update(
         Filter::eq("id", definition["id"].as_str().unwrap_or_default()),
-        values(vec![("last_run_at", json!(now)), ("updated_at", json!(now))]),
+        values(vec![
+            ("last_run_at", json!(now)),
+            ("updated_at", json!(now)),
+        ]),
     );
     Client(host).query(definitions::TABLE, &touch)?;
     Ok(())
@@ -153,9 +185,14 @@ fn persist<H: Host + ?Sized>(
 /// A scheduled fire registered in another zone than the owner's is registered again in the
 /// owner's zone. It runs only when it lands close enough to the owner's target time.
 fn aligned<H: Host + ?Sized>(host: &H, definition: &Value, now: DateTime<Utc>) -> bool {
-    let Some(zone) = owner_zone(host, &now.to_rfc3339()) else { return true };
+    let Some(zone) = owner_zone(host, &now.to_rfc3339()) else {
+        return true;
+    };
     let id = definition["id"].as_str().unwrap_or_default();
-    let metadata = definition["schedule_metadata"].as_object().cloned().unwrap_or_default();
+    let metadata = definition["schedule_metadata"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let scheduled = Scheduled {
         id,
         briefing_type: definition["briefing_type"].as_str().unwrap_or("morning"),
@@ -211,7 +248,11 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
     if run_exists(host, &run_id)? {
         return Ok(Outcome::of("duplicate", Some(run_id)));
     }
-    let kind = if fire.scheduled { "scheduled" } else { "manual" };
+    let kind = if fire.scheduled {
+        "scheduled"
+    } else {
+        "manual"
+    };
     let tools: Vec<String> = definition["selected_tool_names"]
         .as_array()
         .into_iter()
@@ -247,7 +288,13 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
     // insert a run but never update one. A refusal fails the job before anything is stored.
     let mut planned = None;
     if composed.status == "succeeded" {
-        planned = auto_plan::plan(host, &run_id, &fire.definition_id, &composed.source_metadata, &now)?;
+        planned = auto_plan::plan(
+            host,
+            &run_id,
+            &fire.definition_id,
+            &composed.source_metadata,
+            &now,
+        )?;
         if let (Some(record), Some(into)) = (&planned, composed.source_metadata.as_object_mut()) {
             into.insert("dayPlanAuto".into(), record.clone());
         }
@@ -270,4 +317,3 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
     }
     Ok(outcome)
 }
-

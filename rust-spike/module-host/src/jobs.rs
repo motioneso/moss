@@ -112,7 +112,12 @@ impl JobPorts {
 fn schedule_id(scope: &CallScope, queue: &str, key: &str) -> uuid::Uuid {
     use sha2::Digest;
     let mut hash = sha2::Sha256::new();
-    for part in [module_key(&scope.module().id).as_str(), &scope.access().actor_user_id().to_string(), queue, key] {
+    for part in [
+        module_key(&scope.module().id).as_str(),
+        &scope.access().actor_user_id().to_string(),
+        queue,
+        key,
+    ] {
         hash.update((part.len() as u64).to_be_bytes());
         hash.update(part.as_bytes());
     }
@@ -333,7 +338,12 @@ impl Installer {
             let code = error
                 .downcast_ref::<crate::runtime::PublicModuleError>()
                 .map(|public| public.0.code.as_str())
-                .filter(|code| code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+                .filter(|code| {
+                    code.len() <= 64
+                        && code
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                })
                 // A fault inside the module's own call that it never reported (a trap, or a database
                 // error in another module's call) gets a host-chosen code. Faults before the call
                 // (version mismatch, refused parameters) get no notice.

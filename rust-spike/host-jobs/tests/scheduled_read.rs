@@ -39,14 +39,25 @@ struct Reader {
 #[async_trait]
 impl SourceReader for Reader {
     async fn read(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ()> {
-        self.read_classified(actor, tool, input).await.map_err(|_| ())
+        self.read_classified(actor, tool, input)
+            .await
+            .map_err(|_| ())
     }
 
-    async fn read_classified(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ReadFailure> {
+    async fn read_classified(
+        &self,
+        actor: Uuid,
+        tool: &str,
+        input: Value,
+    ) -> Result<Value, ReadFailure> {
         self.calls.lock().unwrap().push((actor, tool.to_owned()));
         let held = {
             let mut hold = self.hold.lock().unwrap();
-            if hold.as_ref().is_some_and(|(owner, _)| *owner == actor) { hold.take().map(|(_, flag)| flag) } else { None }
+            if hold.as_ref().is_some_and(|(owner, _)| *owner == actor) {
+                hold.take().map(|(_, flag)| flag)
+            } else {
+                None
+            }
         };
         if let Some(flag) = held {
             while !flag.load(Ordering::SeqCst) {
@@ -58,11 +69,22 @@ impl SourceReader for Reader {
         }
         let reply = {
             let mut all = self.script.lock().unwrap();
-            let steps = all.get_mut(&actor).ok_or(ReadFailure::Failed { retryable: false })?;
-            if steps.len() > 1 { steps.pop_front().unwrap() } else { steps.front().cloned().ok_or(ReadFailure::Failed { retryable: false })? }
+            let steps = all
+                .get_mut(&actor)
+                .ok_or(ReadFailure::Failed { retryable: false })?;
+            if steps.len() > 1 {
+                steps.pop_front().unwrap()
+            } else {
+                steps
+                    .front()
+                    .cloned()
+                    .ok_or(ReadFailure::Failed { retryable: false })?
+            }
         };
         match reply {
-            Reply::Task(title, status) => Ok(json!({"task": {"id": input["taskId"], "title": title, "status": status}})),
+            Reply::Task(title, status) => {
+                Ok(json!({"task": {"id": input["taskId"], "title": title, "status": status}}))
+            }
             Reply::Refused => Err(ReadFailure::Refused),
             Reply::Fail(retryable) => Err(ReadFailure::Failed { retryable }),
         }
@@ -78,13 +100,22 @@ struct Model {
 
 #[async_trait]
 impl ModelPort for Model {
-    async fn generate(&self, _: Uuid, ability: Ability, prompt: &str, _: u32) -> Result<String, Error> {
+    async fn generate(
+        &self,
+        _: Uuid,
+        ability: Ability,
+        prompt: &str,
+        _: u32,
+    ) -> Result<String, Error> {
         assert_eq!(ability, Ability::JsonEconomy);
         *self.calls.lock().unwrap() += 1;
         if !*self.up.lock().unwrap() {
             return Err(Error::Unavailable);
         }
-        let source = prompt.lines().find_map(|l| l.strip_prefix("Source: ")).unwrap();
+        let source = prompt
+            .lines()
+            .find_map(|l| l.strip_prefix("Source: "))
+            .unwrap();
         let task: Value = serde_json::from_str(source).unwrap();
         Ok(json!({"taskId": task["id"], "status": task["status"], "summary": format!("{} is {}.", task["title"].as_str().unwrap(), task["status"].as_str().unwrap())}).to_string())
     }
@@ -110,20 +141,49 @@ async fn fixture() -> Fixture {
 
 async fn build(db_url: &str, role: RuntimeRole, unscoped: bool) -> Fixture {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
     tokio::spawn(async move {
         let _ = c.await;
     });
-    root.batch_execute("SELECT pg_advisory_lock(246248)").await.unwrap();
-    let ready: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    root.batch_execute("SELECT pg_advisory_lock(246248)")
+        .await
+        .unwrap();
+    let ready: bool = root
+        .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
     if !ready {
-        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+        root.batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
     }
-    root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
-    let queue = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
-    let db = if unscoped { Database::unconnected(db_url, role) } else { Database::connect(db_url, 8, role).await.unwrap() };
-    let reader = Arc::new(Reader { script: Mutex::new(HashMap::new()), blocked: Mutex::new(HashSet::new()), calls: Mutex::new(Vec::new()), hold: Mutex::new(None) });
-    let model = Arc::new(Model { up: Mutex::new(true), present: Mutex::new(true), calls: Mutex::new(0) });
+    root.batch_execute("SELECT pg_advisory_unlock(246248)")
+        .await
+        .unwrap();
+    let queue = Arc::new(
+        Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs())
+            .await
+            .unwrap(),
+    );
+    let db = if unscoped {
+        Database::unconnected(db_url, role)
+    } else {
+        Database::connect(db_url, 8, role).await.unwrap()
+    };
+    let reader = Arc::new(Reader {
+        script: Mutex::new(HashMap::new()),
+        blocked: Mutex::new(HashSet::new()),
+        calls: Mutex::new(Vec::new()),
+        hold: Mutex::new(None),
+    });
+    let model = Arc::new(Model {
+        up: Mutex::new(true),
+        present: Mutex::new(true),
+        calls: Mutex::new(0),
+    });
     let jobs = Arc::new(HostJobs {
         db,
         ai_env: None,
@@ -137,31 +197,63 @@ async fn build(db_url: &str, role: RuntimeRole, unscoped: bool) -> Fixture {
         reads: Some(reader.clone()),
         digest: None,
     });
-    Fixture { root, jobs, reader, model, owners: Mutex::new(Vec::new()) }
+    Fixture {
+        root,
+        jobs,
+        reader,
+        model,
+        owners: Mutex::new(Vec::new()),
+    }
 }
 
 impl Fixture {
     async fn user(&self) -> Uuid {
         let id = Uuid::new_v4();
-        self.root.execute("INSERT INTO app.users(id,email,name) VALUES($1,$2,'Read Owner')", &[&id, &format!("{id}@example.test")]).await.unwrap();
+        self.root
+            .execute(
+                "INSERT INTO app.users(id,email,name) VALUES($1,$2,'Read Owner')",
+                &[&id, &format!("{id}@example.test")],
+            )
+            .await
+            .unwrap();
         self.owners.lock().unwrap().push(id);
         id
     }
 
     fn script(&self, owner: Uuid, steps: Vec<Reply>) {
-        self.reader.script.lock().unwrap().insert(owner, steps.into());
+        self.reader
+            .script
+            .lock()
+            .unwrap()
+            .insert(owner, steps.into());
     }
 
     /// Removes this test's queued jobs, and any delayed job left by earlier files, so later files start from an empty queue.
     async fn clear(&self) {
         let owners = self.owners.lock().unwrap().clone();
-        self.root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id = ANY($1)", &[&owners]).await.unwrap();
+        self.root
+            .execute(
+                "DELETE FROM moss_queue.jobs WHERE actor_user_id = ANY($1)",
+                &[&owners],
+            )
+            .await
+            .unwrap();
         // Earlier test files leave delayed jobs that fall due while this file runs and would crowd the next file's worker.
-        self.root.execute("DELETE FROM moss_queue.jobs WHERE state = 'pending'", &[]).await.unwrap();
+        self.root
+            .execute("DELETE FROM moss_queue.jobs WHERE state = 'pending'", &[])
+            .await
+            .unwrap();
     }
 
     async fn queued(&self, owner: Uuid, queue: &str) -> i64 {
-        self.root.query_one("SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue=$2", &[&owner, &queue]).await.unwrap().get(0)
+        self.root
+            .query_one(
+                "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue=$2",
+                &[&owner, &queue],
+            )
+            .await
+            .unwrap()
+            .get(0)
     }
 
     async fn bodies(&self, owner: Uuid) -> Vec<(String, Value)> {
@@ -192,7 +284,17 @@ struct Planted {
 /// Plants a due scheduled read. Callers wait for `settle` so the one-second delay has passed.
 async fn plant(f: &Fixture, owner: Uuid, plan: Plan) -> Planted {
     let main = !plan.side_thread;
-    let existing = if main { f.root.query_opt("SELECT id FROM app.chat_threads WHERE owner_user_id=$1 AND is_main", &[&owner]).await.unwrap() } else { None };
+    let existing = if main {
+        f.root
+            .query_opt(
+                "SELECT id FROM app.chat_threads WHERE owner_user_id=$1 AND is_main",
+                &[&owner],
+            )
+            .await
+            .unwrap()
+    } else {
+        None
+    };
     let thread = match existing {
         Some(row) => row.get(0),
         None => {
@@ -207,7 +309,11 @@ async fn plant(f: &Fixture, owner: Uuid, plan: Plan) -> Planted {
         .await
         .unwrap();
     let (reminder, reserved, item) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-    let (kind, seconds): (Option<&str>, Option<i32>) = if plan.repeating { (Some("interval"), Some(60)) } else { (None, None) };
+    let (kind, seconds): (Option<&str>, Option<i32>) = if plan.repeating {
+        (Some("interval"), Some(60))
+    } else {
+        (None, None)
+    };
     f.root
         .execute(
             "INSERT INTO app.chat_reminders(id,owner_user_id,thread_id,source_message_id,reserved_message_id,reminder_text,delay_seconds,due_at,timing,repeat_kind,repeat_seconds,deadline_at)
@@ -235,7 +341,10 @@ fn read_params(p: &Planted, version: i32, key: Option<Uuid>) -> Value {
 }
 
 /// state, count, outcome, failure streak, observation key
-async fn attempt_row(f: &Fixture, p: &Planted) -> (String, i32, Option<String>, i32, Option<String>) {
+async fn attempt_row(
+    f: &Fixture,
+    p: &Planted,
+) -> (String, i32, Option<String>, i32, Option<String>) {
     let r = f
         .root
         .query_one("SELECT attempt_state, attempt_count, outcome, failure_streak, observation_key FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&p.reminder])
@@ -245,7 +354,14 @@ async fn attempt_row(f: &Fixture, p: &Planted) -> (String, i32, Option<String>, 
 }
 
 async fn reminder_state(f: &Fixture, p: &Planted) -> (String, i32) {
-    let r = f.root.query_one("SELECT state, version FROM app.chat_reminders WHERE id=$1", &[&p.reminder]).await.unwrap();
+    let r = f
+        .root
+        .query_one(
+            "SELECT state, version FROM app.chat_reminders WHERE id=$1",
+            &[&p.reminder],
+        )
+        .await
+        .unwrap();
     (r.get(0), r.get(1))
 }
 
@@ -277,26 +393,68 @@ async fn a_one_time_read_posts_one_report() {
     settle().await;
 
     // Control: another account cannot run, recover or wake the first account's read.
-    assert_eq!(f.jobs.scheduled_read(b, &read_params(&p, 1, None)).await.unwrap(), "inactive");
-    assert_eq!(f.jobs.recover_occurrence(b, p.reminder, p.reserved).await.unwrap(), Recovery::Inactive);
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(b, &wake_params(&f, &p).await).await.unwrap(), Recovery::Inactive);
+    assert_eq!(
+        f.jobs
+            .scheduled_read(b, &read_params(&p, 1, None))
+            .await
+            .unwrap(),
+        "inactive"
+    );
+    assert_eq!(
+        f.jobs
+            .recover_occurrence(b, p.reminder, p.reserved)
+            .await
+            .unwrap(),
+        Recovery::Inactive
+    );
+    assert_eq!(
+        f.jobs
+            .scheduled_read_bookkeeping(b, &wake_params(&f, &p).await)
+            .await
+            .unwrap(),
+        Recovery::Inactive
+    );
     assert_eq!(attempt_row(&f, &p).await.0, "ready");
     assert!(f.bodies(a).await.is_empty() && f.bodies(b).await.is_empty());
-    assert!(f.reader.calls.lock().unwrap().iter().all(|(who, _)| *who != b));
+    assert!(f
+        .reader
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(who, _)| *who != b));
 
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, None)).await.unwrap(), "success");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, None))
+            .await
+            .unwrap(),
+        "success"
+    );
     let sent = f.bodies(a).await;
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, "Pay the rent is todo.\n\n[Source: Tasks](/tasks)");
+    assert_eq!(
+        sent[0].0,
+        "Pay the rent is todo.\n\n[Source: Tasks](/tasks)"
+    );
     assert_eq!(sent[0].1["scheduledReadSource"], "tasks");
     assert_eq!(sent[0].1["origin"]["reminderId"], p.reminder.to_string());
     assert!(!sent[0].0.contains("SECOND-ACCOUNT-ONLY"));
-    assert_eq!(attempt_row(&f, &p).await, ("terminal".into(), 1, Some("success".into()), 0, None));
+    assert_eq!(
+        attempt_row(&f, &p).await,
+        ("terminal".into(), 1, Some("success".into()), 0, None)
+    );
     assert_eq!(reminder_state(&f, &p).await.0, "delivered");
     assert_eq!(f.queued(a, "chat.notify-reminder").await, 1);
 
     // A repeated run is a no-op.
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, None)).await.unwrap(), "inactive");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, None))
+            .await
+            .unwrap(),
+        "inactive"
+    );
     assert_eq!(f.bodies(a).await.len(), 1);
     assert_eq!(f.queued(a, "chat.notify-reminder").await, 1);
     f.clear().await;
@@ -325,26 +483,58 @@ async fn a_lease_left_to_expire_is_recovered_once() {
 
     // A live lease keeps the watchdog waiting and re-queues it with a new generation.
     let early = wake_params(&f, &p).await;
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &early).await.unwrap(), Recovery::Waiting);
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &early).await.unwrap(), Recovery::Stale, "an old wake must do nothing");
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(a, &early).await.unwrap(),
+        Recovery::Waiting
+    );
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(a, &early).await.unwrap(),
+        Recovery::Stale,
+        "an old wake must do nothing"
+    );
     assert_eq!(attempt_row(&f, &p).await.0, "running");
 
     // The lease runs out. Another account's wake does nothing. The right wake dispatches one recovery.
     f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
     let wake = wake_params(&f, &p).await;
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(b, &wake).await.unwrap(), Recovery::Inactive);
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(b, &wake).await.unwrap(),
+        Recovery::Inactive
+    );
     assert_eq!(attempt_row(&f, &p).await.0, "running");
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(), Recovery::RecoveryDispatched);
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(),
+        Recovery::RecoveryDispatched
+    );
     assert_eq!(attempt_row(&f, &p).await.0, "retry_pending");
     assert_eq!(f.queued(a, SCHEDULED_READ).await, 1);
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(), Recovery::Stale, "a second wake must not dispatch again");
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(),
+        Recovery::Stale,
+        "a second wake must not dispatch again"
+    );
     assert_eq!(f.queued(a, SCHEDULED_READ).await, 1);
 
     // The recovery run finishes the occurrence with exactly one message.
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await.unwrap(), "success");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, Some(p.reserved)))
+            .await
+            .unwrap(),
+        "success"
+    );
     assert_eq!(f.bodies(a).await.len(), 1);
-    assert_eq!(attempt_row(&f, &p).await, ("terminal".into(), 2, Some("success".into()), 0, None));
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await.unwrap(), Recovery::Inactive);
+    assert_eq!(
+        attempt_row(&f, &p).await,
+        ("terminal".into(), 2, Some("success".into()), 0, None)
+    );
+    assert_eq!(
+        f.jobs
+            .scheduled_read_bookkeeping(a, &wake_params(&f, &p).await)
+            .await
+            .unwrap(),
+        Recovery::Inactive
+    );
     assert_eq!(f.bodies(a).await.len(), 1);
     f.clear().await;
 }
@@ -364,32 +554,71 @@ async fn an_exhausted_recovery_ends_with_an_interruption_message() {
     wait_running(&f, &p).await;
     run.abort();
     f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await.unwrap(), Recovery::RecoveryDispatched);
+    assert_eq!(
+        f.jobs
+            .scheduled_read_bookkeeping(a, &wake_params(&f, &p).await)
+            .await
+            .unwrap(),
+        Recovery::RecoveryDispatched
+    );
 
     // While the recovery job is still alive nothing is posted.
-    assert_eq!(f.jobs.recover_occurrence(a, p.reminder, p.reserved).await.unwrap(), Recovery::AwaitingRecovery);
+    assert_eq!(
+        f.jobs
+            .recover_occurrence(a, p.reminder, p.reserved)
+            .await
+            .unwrap(),
+        Recovery::AwaitingRecovery
+    );
     assert!(f.bodies(a).await.is_empty());
 
     // Control: another account's failed job row does not count as this one's exhaustion.
     f.root
-        .execute("UPDATE moss_queue.jobs SET state='failed' WHERE actor_user_id=$1 AND queue=$2", &[&b, &SCHEDULED_READ])
+        .execute(
+            "UPDATE moss_queue.jobs SET state='failed' WHERE actor_user_id=$1 AND queue=$2",
+            &[&b, &SCHEDULED_READ],
+        )
         .await
         .unwrap();
-    assert_eq!(f.jobs.recover_occurrence(a, p.reminder, p.reserved).await.unwrap(), Recovery::AwaitingRecovery);
+    assert_eq!(
+        f.jobs
+            .recover_occurrence(a, p.reminder, p.reserved)
+            .await
+            .unwrap(),
+        Recovery::AwaitingRecovery
+    );
 
     f.root
-        .execute("UPDATE moss_queue.jobs SET state='failed' WHERE actor_user_id=$1 AND queue=$2", &[&a, &SCHEDULED_READ])
+        .execute(
+            "UPDATE moss_queue.jobs SET state='failed' WHERE actor_user_id=$1 AND queue=$2",
+            &[&a, &SCHEDULED_READ],
+        )
         .await
         .unwrap();
-    assert_eq!(f.jobs.recover_occurrence(a, p.reminder, p.reserved).await.unwrap(), Recovery::Failed);
+    assert_eq!(
+        f.jobs
+            .recover_occurrence(a, p.reminder, p.reserved)
+            .await
+            .unwrap(),
+        Recovery::Failed
+    );
     let sent = f.bodies(a).await;
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, report::interruption_message(report::Interruption::Interrupted, None));
+    assert_eq!(
+        sent[0].0,
+        report::interruption_message(report::Interruption::Interrupted, None)
+    );
     assert!(sent[0].1.get("scheduledReadSource").is_none());
     assert_eq!(attempt_row(&f, &p).await.2.as_deref(), Some("failed"));
     assert_eq!(attempt_row(&f, &p).await.0, "terminal");
     assert_eq!(reminder_state(&f, &p).await.0, "delivered");
-    assert_eq!(f.jobs.recover_occurrence(a, p.reminder, p.reserved).await.unwrap(), Recovery::Inactive);
+    assert_eq!(
+        f.jobs
+            .recover_occurrence(a, p.reminder, p.reserved)
+            .await
+            .unwrap(),
+        Recovery::Inactive
+    );
     assert_eq!(f.bodies(a).await.len(), 1);
     f.clear().await;
 }
@@ -405,7 +634,13 @@ async fn report_failures_post_their_own_messages() {
     *f.model.up.lock().unwrap() = false;
     let p = plant(&f, a, Plan::default()).await;
     settle().await;
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, None)).await.unwrap(), "failed");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, None))
+            .await
+            .unwrap(),
+        "failed"
+    );
     assert_eq!(f.bodies(a).await[0].0, report::REPORT_FAILED);
     assert_eq!(attempt_row(&f, &p).await.2.as_deref(), Some("failed"));
     assert!(f.bodies(a).await[0].1.get("scheduledReadSource").is_none());
@@ -418,17 +653,39 @@ async fn report_failures_post_their_own_messages() {
     let q = plant(&f, c, Plan::default()).await;
     settle().await;
     let before = *f.model.calls.lock().unwrap();
-    assert_eq!(f.jobs.scheduled_read(c, &read_params(&q, 1, None)).await.unwrap(), "failed");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(c, &read_params(&q, 1, None))
+            .await
+            .unwrap(),
+        "failed"
+    );
     assert_eq!(f.bodies(c).await[0].0, report::REPORT_UNAVAILABLE);
-    assert_eq!(*f.model.calls.lock().unwrap(), before, "no model call without a model");
+    assert_eq!(
+        *f.model.calls.lock().unwrap(),
+        before,
+        "no model call without a model"
+    );
     *f.model.present.lock().unwrap() = true;
 
     // The task changes between the two reads.
     let d = f.user().await;
-    f.script(d, vec![Reply::Task("Old title", "todo"), Reply::Task("New title", "todo")]);
+    f.script(
+        d,
+        vec![
+            Reply::Task("Old title", "todo"),
+            Reply::Task("New title", "todo"),
+        ],
+    );
     let r = plant(&f, d, Plan::default()).await;
     settle().await;
-    assert_eq!(f.jobs.scheduled_read(d, &read_params(&r, 1, None)).await.unwrap(), "failed");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(d, &read_params(&r, 1, None))
+            .await
+            .unwrap(),
+        "failed"
+    );
     assert_eq!(f.bodies(d).await[0].0, report::SOURCE_CHANGED);
     f.clear().await;
 }
@@ -441,7 +698,13 @@ async fn a_refused_read_is_reported_as_refused() {
     f.script(a, vec![Reply::Refused]);
     let p = plant(&f, a, Plan::default()).await;
     settle().await;
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, None)).await.unwrap(), "refused");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, None))
+            .await
+            .unwrap(),
+        "refused"
+    );
     assert_eq!(f.bodies(a).await[0].0, report::READ_REFUSED);
     assert_eq!(attempt_row(&f, &p).await.2.as_deref(), Some("refused"));
     assert_eq!(*f.model.calls.lock().unwrap(), 0);
@@ -453,14 +716,29 @@ async fn a_refused_read_is_reported_as_refused() {
 async fn a_temporary_read_failure_hands_over_to_the_recovery_run() {
     let f = fixture().await;
     let a = f.user().await;
-    f.script(a, vec![Reply::Fail(true), Reply::Task("Back up laptop", "todo")]);
+    f.script(
+        a,
+        vec![Reply::Fail(true), Reply::Task("Back up laptop", "todo")],
+    );
     let p = plant(&f, a, Plan::default()).await;
     settle().await;
-    assert!(f.jobs.scheduled_read(a, &read_params(&p, 1, None)).await.is_err(), "the first attempt asks the queue to retry");
+    assert!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, None))
+            .await
+            .is_err(),
+        "the first attempt asks the queue to retry"
+    );
     assert_eq!(attempt_row(&f, &p).await.0, "retry_pending");
     assert!(f.bodies(a).await.is_empty());
     assert_eq!(f.queued(a, SCHEDULED_READ).await, 1);
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await.unwrap(), "success");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, Some(p.reserved)))
+            .await
+            .unwrap(),
+        "success"
+    );
     assert_eq!(f.bodies(a).await.len(), 1);
     assert_eq!(attempt_row(&f, &p).await.1, 2);
 
@@ -469,7 +747,13 @@ async fn a_temporary_read_failure_hands_over_to_the_recovery_run() {
     f.script(c, vec![Reply::Fail(false)]);
     let q = plant(&f, c, Plan::default()).await;
     settle().await;
-    assert_eq!(f.jobs.scheduled_read(c, &read_params(&q, 1, None)).await.unwrap(), "failed");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(c, &read_params(&q, 1, None))
+            .await
+            .unwrap(),
+        "failed"
+    );
     assert_eq!(f.bodies(c).await[0].0, report::READ_IMMEDIATE_FAILURE);
     assert_eq!(attempt_row(&f, &q).await.1, 1);
     f.clear().await;
@@ -481,32 +765,100 @@ async fn a_repeating_read_is_quiet_until_something_changes() {
     let f = fixture().await;
     let a = f.user().await;
     f.script(a, vec![Reply::Task("Ship it", "todo")]);
-    let task = report::Task { id: String::new(), title: "Ship it".into(), status: "todo".into() };
-    let unchanged = plant(&f, a, Plan { repeating: true, ..Plan::default() }).await;
-    let baseline = plant(&f, a, Plan { repeating: true, ..Plan::default() }).await;
-    let changed = plant(&f, a, Plan { repeating: true, key: Some("0000000000000000000000000000000000000000000000000000000000000000"), ..Plan::default() }).await;
+    let task = report::Task {
+        id: String::new(),
+        title: "Ship it".into(),
+        status: "todo".into(),
+    };
+    let unchanged = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            ..Plan::default()
+        },
+    )
+    .await;
+    let baseline = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            ..Plan::default()
+        },
+    )
+    .await;
+    let changed = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            key: Some("0000000000000000000000000000000000000000000000000000000000000000"),
+            ..Plan::default()
+        },
+    )
+    .await;
     settle().await;
-    let item: Uuid = f.root.query_one("SELECT item_id FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&unchanged.reminder]).await.unwrap().get(0);
-    let key = report::observation_key(&report::Task { id: item.to_string(), ..task });
-    f.root.execute("UPDATE app.chat_scheduled_reads SET observation_key=$2 WHERE reminder_id=$1", &[&unchanged.reminder, &key]).await.unwrap();
+    let item: Uuid = f
+        .root
+        .query_one(
+            "SELECT item_id FROM app.chat_scheduled_reads WHERE reminder_id=$1",
+            &[&unchanged.reminder],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let key = report::observation_key(&report::Task {
+        id: item.to_string(),
+        ..task
+    });
+    f.root
+        .execute(
+            "UPDATE app.chat_scheduled_reads SET observation_key=$2 WHERE reminder_id=$1",
+            &[&unchanged.reminder, &key],
+        )
+        .await
+        .unwrap();
 
     // The first look only records a baseline.
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&baseline, 1, None)).await.unwrap(), "quiet");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&baseline, 1, None))
+            .await
+            .unwrap(),
+        "quiet"
+    );
     assert!(f.bodies(a).await.is_empty());
-    assert_eq!(attempt_row(&f, &baseline).await.4.is_some(), true);
+    assert!(attempt_row(&f, &baseline).await.4.is_some());
     assert_eq!(reminder_state(&f, &baseline).await, ("queued".into(), 2));
     assert_eq!(f.queued(a, SCHEDULED_READ).await, 1);
 
     // An unchanged task stays quiet and still moves on to the next occurrence.
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&unchanged, 1, None)).await.unwrap(), "quiet");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&unchanged, 1, None))
+            .await
+            .unwrap(),
+        "quiet"
+    );
     assert!(f.bodies(a).await.is_empty());
     assert_eq!(attempt_row(&f, &unchanged).await.0, "ready");
     assert_eq!(reminder_state(&f, &unchanged).await, ("queued".into(), 2));
     assert_eq!(f.queued(a, SCHEDULED_READ).await, 2);
-    assert_eq!(*f.model.calls.lock().unwrap(), 0, "a quiet run writes no report");
+    assert_eq!(
+        *f.model.calls.lock().unwrap(),
+        0,
+        "a quiet run writes no report"
+    );
 
     // A changed task posts a report, queues its notice and the next read.
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&changed, 1, None)).await.unwrap(), "success");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&changed, 1, None))
+            .await
+            .unwrap(),
+        "success"
+    );
     let sent = f.bodies(a).await;
     assert_eq!(sent.len(), 1);
     assert!(sent[0].0.starts_with("Ship it is todo."));
@@ -526,20 +878,62 @@ async fn repeating_failures_stay_quiet_until_the_third() {
     let f = fixture().await;
     let a = f.user().await;
     f.script(a, vec![Reply::Fail(false)]);
-    let first = plant(&f, a, Plan { repeating: true, streak: 0, ..Plan::default() }).await;
-    let second = plant(&f, a, Plan { repeating: true, streak: 1, ..Plan::default() }).await;
-    let third = plant(&f, a, Plan { repeating: true, streak: 2, ..Plan::default() }).await;
+    let first = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            streak: 0,
+            ..Plan::default()
+        },
+    )
+    .await;
+    let second = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            streak: 1,
+            ..Plan::default()
+        },
+    )
+    .await;
+    let third = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            streak: 2,
+            ..Plan::default()
+        },
+    )
+    .await;
     settle().await;
 
     for (p, streak) in [(&first, 1), (&second, 2)] {
-        assert_eq!(f.jobs.scheduled_read(a, &read_params(p, 1, None)).await.unwrap(), "failed");
+        assert_eq!(
+            f.jobs
+                .scheduled_read(a, &read_params(p, 1, None))
+                .await
+                .unwrap(),
+            "failed"
+        );
         assert_eq!(attempt_row(&f, p).await.3, streak);
         assert_eq!(reminder_state(&f, p).await, ("queued".into(), 2));
     }
-    assert!(f.bodies(a).await.is_empty(), "the first two failures are quiet");
+    assert!(
+        f.bodies(a).await.is_empty(),
+        "the first two failures are quiet"
+    );
     assert_eq!(f.queued(a, "chat.notify-reminder").await, 0);
 
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&third, 1, None)).await.unwrap(), "failed");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&third, 1, None))
+            .await
+            .unwrap(),
+        "failed"
+    );
     let sent = f.bodies(a).await;
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, report::recurring_failure_message(false, true));
@@ -554,19 +948,59 @@ async fn an_expired_deadline_or_missing_destination_ends_the_read_without_a_mess
     let f = fixture().await;
     let a = f.user().await;
     f.script(a, vec![Reply::Task("Late one", "todo")]);
-    let expired = plant(&f, a, Plan { repeating: true, expiring: true, ..Plan::default() }).await;
-    let homeless = plant(&f, a, Plan { side_thread: true, ..Plan::default() }).await;
+    let expired = plant(
+        &f,
+        a,
+        Plan {
+            repeating: true,
+            expiring: true,
+            ..Plan::default()
+        },
+    )
+    .await;
+    let homeless = plant(
+        &f,
+        a,
+        Plan {
+            side_thread: true,
+            ..Plan::default()
+        },
+    )
+    .await;
     settle().await;
 
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&expired, 1, None)).await.unwrap(), "inactive");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&expired, 1, None))
+            .await
+            .unwrap(),
+        "inactive"
+    );
     assert_eq!(reminder_state(&f, &expired).await.0, "expired");
-    let outcome: String = f.root.query_one("SELECT outcome FROM app.chat_reminder_runs WHERE reminder_id=$1", &[&expired.reminder]).await.unwrap().get(0);
+    let outcome: String = f
+        .root
+        .query_one(
+            "SELECT outcome FROM app.chat_reminder_runs WHERE reminder_id=$1",
+            &[&expired.reminder],
+        )
+        .await
+        .unwrap()
+        .get(0);
     assert_eq!(outcome, "expired");
 
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&homeless, 1, None)).await.unwrap(), "inactive");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&homeless, 1, None))
+            .await
+            .unwrap(),
+        "inactive"
+    );
     assert_eq!(reminder_state(&f, &homeless).await.0, "failed");
     assert!(f.bodies(a).await.is_empty());
-    assert!(f.reader.calls.lock().unwrap().is_empty(), "nothing was read for either");
+    assert!(
+        f.reader.calls.lock().unwrap().is_empty(),
+        "nothing was read for either"
+    );
     f.clear().await;
 }
 
@@ -578,16 +1012,38 @@ async fn a_lost_follow_up_is_queued_again_by_the_next_wake() {
     f.script(a, vec![Reply::Task("Renew passport", "todo")]);
     let p = plant(&f, a, Plan::default()).await;
     settle().await;
-    assert_eq!(f.jobs.scheduled_read(a, &read_params(&p, 1, None)).await.unwrap(), "success");
+    assert_eq!(
+        f.jobs
+            .scheduled_read(a, &read_params(&p, 1, None))
+            .await
+            .unwrap(),
+        "success"
+    );
     assert_eq!(f.queued(a, "chat.notify-reminder").await, 1);
 
     // The post-commit queueing was lost.
-    f.root.execute("DELETE FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue='chat.notify-reminder'", &[&a]).await.unwrap();
+    f.root
+        .execute(
+            "DELETE FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue='chat.notify-reminder'",
+            &[&a],
+        )
+        .await
+        .unwrap();
     let wake = json!({"resourceId": p.reminder, "version": 1, "idempotencyKey": p.reserved, "operationId": null, "step": 1});
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(), Recovery::Inactive);
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(),
+        Recovery::Inactive
+    );
     assert_eq!(f.queued(a, "chat.notify-reminder").await, 1);
-    assert_eq!(f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(), Recovery::Inactive);
-    assert_eq!(f.queued(a, "chat.notify-reminder").await, 1, "queued again once, not per wake");
+    assert_eq!(
+        f.jobs.scheduled_read_bookkeeping(a, &wake).await.unwrap(),
+        Recovery::Inactive
+    );
+    assert_eq!(
+        f.queued(a, "chat.notify-reminder").await,
+        1,
+        "queued again once, not per wake"
+    );
     assert_eq!(f.bodies(a).await.len(), 1);
     let _ = SCHEDULED_READ_BOOKKEEPING;
     f.clear().await;
@@ -623,24 +1079,62 @@ async fn the_owner_checks_hold_without_row_security() {
     let wrong_wake = f.jobs.scheduled_read_bookkeeping(b, &wake).await;
     let wrong_recover_running = f.jobs.recover_occurrence(b, p.reminder, p.reserved).await;
     let running = attempt_row(&f, &p).await.0;
-    let wrong_reads = f.reader.calls.lock().unwrap().iter().filter(|c| c.0 == b).count();
+    let wrong_reads = f
+        .reader
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == b)
+        .count();
     let wrong_bodies = f.bodies(b).await.len();
 
     // The owner's own wake and read on this connection still work.
     let own_wake = f.jobs.scheduled_read_bookkeeping(a, &wake).await;
-    let own_read = f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await;
+    let own_read = f
+        .jobs
+        .scheduled_read(a, &read_params(&p, 1, Some(p.reserved)))
+        .await;
     let own_bodies = f.bodies(a).await.len();
     f.clear().await;
 
-    assert_eq!(wrong_read.as_deref().ok(), Some("inactive"), "wrong account read: {wrong_read:?}");
-    assert_eq!(wrong_recover.as_ref().ok(), Some(&Recovery::Inactive), "wrong account recover: {wrong_recover:?}");
+    assert_eq!(
+        wrong_read.as_deref().ok(),
+        Some("inactive"),
+        "wrong account read: {wrong_read:?}"
+    );
+    assert_eq!(
+        wrong_recover.as_ref().ok(),
+        Some(&Recovery::Inactive),
+        "wrong account recover: {wrong_recover:?}"
+    );
     assert_eq!(ready, "ready");
-    assert_eq!(wrong_wake.as_ref().ok(), Some(&Recovery::Inactive), "wrong account wake: {wrong_wake:?}");
-    assert_eq!(wrong_recover_running.as_ref().ok(), Some(&Recovery::Inactive), "wrong account recover on a running read: {wrong_recover_running:?}");
+    assert_eq!(
+        wrong_wake.as_ref().ok(),
+        Some(&Recovery::Inactive),
+        "wrong account wake: {wrong_wake:?}"
+    );
+    assert_eq!(
+        wrong_recover_running.as_ref().ok(),
+        Some(&Recovery::Inactive),
+        "wrong account recover on a running read: {wrong_recover_running:?}"
+    );
     assert_eq!(running, "running");
-    assert_eq!((wrong_reads, wrong_bodies), (0, 0), "nothing was read or posted for the wrong account");
-    assert_eq!(own_wake.as_ref().ok(), Some(&Recovery::RecoveryDispatched), "owner wake: {own_wake:?}");
-    assert_eq!(own_read.as_deref().ok(), Some("success"), "owner read: {own_read:?}");
+    assert_eq!(
+        (wrong_reads, wrong_bodies),
+        (0, 0),
+        "nothing was read or posted for the wrong account"
+    );
+    assert_eq!(
+        own_wake.as_ref().ok(),
+        Some(&Recovery::RecoveryDispatched),
+        "owner wake: {own_wake:?}"
+    );
+    assert_eq!(
+        own_read.as_deref().ok(),
+        Some("success"),
+        "owner read: {own_read:?}"
+    );
     assert_eq!(own_bodies, 1);
 }
 
@@ -661,8 +1155,14 @@ async fn a_late_first_run_cannot_post_after_the_recovery_run() {
     let first = tokio::spawn(async move { jobs.scheduled_read(a, &params).await });
     wait_running(&f, &p).await;
     f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
-    let dispatched = f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await;
-    let recovery = f.jobs.scheduled_read(a, &read_params(&p, 1, Some(p.reserved))).await;
+    let dispatched = f
+        .jobs
+        .scheduled_read_bookkeeping(a, &wake_params(&f, &p).await)
+        .await;
+    let recovery = f
+        .jobs
+        .scheduled_read(a, &read_params(&p, 1, Some(p.reserved)))
+        .await;
     let after_recovery = f.bodies(a).await.len();
     let recovered_body = f.bodies(a).await;
 
@@ -676,15 +1176,32 @@ async fn a_late_first_run_cannot_post_after_the_recovery_run() {
     let row = attempt_row(&f, &p).await;
     f.clear().await;
 
-    assert_eq!(dispatched.as_ref().ok(), Some(&Recovery::RecoveryDispatched), "{dispatched:?}");
+    assert_eq!(
+        dispatched.as_ref().ok(),
+        Some(&Recovery::RecoveryDispatched),
+        "{dispatched:?}"
+    );
     assert_eq!(recovery.as_deref().ok(), Some("success"), "{recovery:?}");
     assert_eq!(after_recovery, 1);
-    assert_ne!(late.as_deref().ok(), Some("success"), "the late run must not report success: {late:?}");
+    assert_ne!(
+        late.as_deref().ok(),
+        Some("success"),
+        "the late run must not report success: {late:?}"
+    );
     assert_eq!(bodies, 1, "the late run must not post a second message");
-    assert_eq!(final_body, recovered_body, "the late run must not replace the recovery's report");
-    assert_eq!(model_calls, 1, "the late run must stop before generating another report");
+    assert_eq!(
+        final_body, recovered_body,
+        "the late run must not replace the recovery's report"
+    );
+    assert_eq!(
+        model_calls, 1,
+        "the late run must stop before generating another report"
+    );
     assert_eq!(notices, 1);
-    assert_eq!((row.0.as_str(), row.1, row.2.as_deref()), ("terminal", 2, Some("success")));
+    assert_eq!(
+        (row.0.as_str(), row.1, row.2.as_deref()),
+        ("terminal", 2, Some("success"))
+    );
 }
 
 #[tokio::test]
@@ -701,17 +1218,36 @@ async fn renewing_the_lease_keeps_the_read_alive_and_a_stale_token_cannot() {
     let params = read_params(&p, 1, None);
     let run = tokio::spawn(async move { jobs.scheduled_read(a, &params).await });
     wait_running(&f, &p).await;
-    let token: Uuid = f.root.query_one("SELECT attempt_token FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&p.reminder]).await.unwrap().get(0);
-    let attempt = moss_host_jobs::scheduled_read::Attempt { message: p.reserved, token, ordinal: 1, version: 1 };
+    let token: Uuid = f
+        .root
+        .query_one(
+            "SELECT attempt_token FROM app.chat_scheduled_reads WHERE reminder_id=$1",
+            &[&p.reminder],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let attempt = moss_host_jobs::scheduled_read::Attempt {
+        message: p.reserved,
+        token,
+        ordinal: 1,
+        version: 1,
+    };
 
     // A lease about to run out is pushed out by a renewal.
     f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() + interval '2 seconds' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
     let renewed = f.jobs.renew_attempt(a, p.reminder, &attempt).await;
     let left: f64 = f.root.query_one("SELECT extract(epoch FROM attempt_lease_until - now())::float8 FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&p.reminder]).await.unwrap().get(0);
-    let stale = moss_host_jobs::scheduled_read::Attempt { token: Uuid::new_v4(), ..attempt };
+    let stale = moss_host_jobs::scheduled_read::Attempt {
+        token: Uuid::new_v4(),
+        ..attempt
+    };
     let stale_renewal = f.jobs.renew_attempt(a, p.reminder, &stale).await;
     let other_account = f.jobs.renew_attempt(b, p.reminder, &attempt).await;
-    let waiting = f.jobs.scheduled_read_bookkeeping(a, &wake_params(&f, &p).await).await;
+    let waiting = f
+        .jobs
+        .scheduled_read_bookkeeping(a, &wake_params(&f, &p).await)
+        .await;
 
     // An expired lease cannot be renewed.
     f.root.execute("UPDATE app.chat_scheduled_reads SET attempt_lease_until = now() - interval '1 second' WHERE reminder_id=$1", &[&p.reminder]).await.unwrap();
@@ -721,10 +1257,25 @@ async fn renewing_the_lease_keeps_the_read_alive_and_a_stale_token_cannot() {
     f.clear().await;
 
     assert_eq!(renewed.as_ref().ok(), Some(&true), "{renewed:?}");
-    assert!(left > 60.0, "the lease should be pushed out to about 90 seconds, got {left}");
-    assert_eq!(stale_renewal.as_ref().ok(), Some(&false), "{stale_renewal:?}");
-    assert_eq!(other_account.as_ref().ok(), Some(&false), "{other_account:?}");
-    assert_eq!(waiting.as_ref().ok(), Some(&Recovery::Waiting), "a live lease keeps the watchdog waiting: {waiting:?}");
+    assert!(
+        left > 60.0,
+        "the lease should be pushed out to about 90 seconds, got {left}"
+    );
+    assert_eq!(
+        stale_renewal.as_ref().ok(),
+        Some(&false),
+        "{stale_renewal:?}"
+    );
+    assert_eq!(
+        other_account.as_ref().ok(),
+        Some(&false),
+        "{other_account:?}"
+    );
+    assert_eq!(
+        waiting.as_ref().ok(),
+        Some(&Recovery::Waiting),
+        "a live lease keeps the watchdog waiting: {waiting:?}"
+    );
     assert_eq!(expired.as_ref().ok(), Some(&false), "{expired:?}");
 }
 

@@ -72,7 +72,7 @@ The importer decision test also failed before its fix: `VisibleHistory` instead 
 `NeedsReconciliation` for an active digest, Cargo exit 101. It now covers active,
 retry, started/retried-created, completed sent/skipped/failed/missing-result, receipt-bearing and never-started states.
 
-## Checks
+## Checks before local-main integration
 
 | Check                                                        | Result                                                                                                                                                                             |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,13 +85,13 @@ retry, started/retried-created, completed sent/skipped/failed/missing-result, re
 | Rust 1.95.0 rustfmt                                          | **Pass**, all six changed Rust files, with child-module traversal disabled to avoid formatting other lanes.                                                                        |
 | `pnpm test:rust-phase8-rehearsal-unit`                       | **Pass: 78 tests.**                                                                                                                                                                |
 | TypeScript lint, app-map build, new-report/runner formatting | **Pass.**                                                                                                                                                                          |
-| Ledger scope and arithmetic                                  | **Pass**: only the assigned requirement row and recovery subtotal change; 177 = 140 closed + 4 not needed + 33 open. Row 7: 133 = 109 + 4 + 20.                                    |
+| Ledger scope and arithmetic                                  | **Pass**: only the assigned requirement row and recovery subtotal change; 177 = 141 closed + 4 not needed + 32 open after local-main integration. Row 7: 133 = 110 + 4 + 19.       |
 
 Existing ledger/runbook table formatting is preserved to keep every other requirement
 row byte-for-byte unchanged. No VM, browser or dev server was started. Each gate removes
 its disposable database container. Task-owned Cargo target folders are removed before
-handoff. Strict-Clippy cleanup, final-package proof and the other ledger rows remain
-outside this change.
+handoff. Final-package proof and the other ledger rows remain outside this change.
+The strict-Clippy failure above is the historical pre-F74 result; the integration checks below supersede it.
 
 ## Not proven
 
@@ -105,3 +105,13 @@ outside this change.
 The first fresh Claude review found that queue completion alone conflated empty skipped runs with failed sends, and that an older watermark could bypass the latter hold. The corrected importer reads the real stored handler result, permits proven skips, and holds failed or unknown results regardless of older watermarks. The expanded real-database fixture covers both cases and matching receipts. The settings/held-work limitation above addresses the review's visibility concern within this task's backend scope.
 
 The second fresh Claude review found that an old failure can already have been covered by a later successful digest. The final correction uses the saved watermark and a known terminal bound to suppress that old uncertainty without dropping the hold for newer or unbounded attempts. The expanded fixture includes this recovered account and a duplicate with mixed receipts. The coordinator authorized one additional fresh Claude review after the two original rounds; its outcome is recorded with the task and proof artifact.
+
+## Integration with local main after F74
+
+The coordinator requested merging local main `f67e8bc27d3f523b2755e3ed7dfe8021da0fe30a` after F74. The merge keeps main's formatting, Clippy fixes, accepted start-over-risk wording and full-gate finding. F74's digest test prefix is preserved verbatim: both its ordinary test and standalone RLS control use the advisory-locked idempotent queue initializer, and the control still requires the gate marker, removes the row rule, proves second-account leakage and restores the rule. The F73 startup fixture now uses that same initializer.
+
+Both host test runners supply the real backup import fixture through one shared build helper. The focused digest runner includes the existing RLS control when `DIGEST_CONTROL=rls`; the full host gate can therefore also execute F73's newly added fixture rather than failing for a missing fixture executable.
+
+The requested strict host-workspace Clippy check exposed warnings outside F74's root/shell workspace checks: redundant cloned slices/temporary vectors in heartbeat tests, error mapping in voice requests, a scheduled-read match and Boolean assertion. The fixes preserve behavior and assertions. Narrow `too_many_arguments` allowances preserve the existing host-start and watchdog function signatures rather than changing their callers during this merge. Both touched crates are checked with `--all-targets -- -D warnings` after integration. Fresh verify-gate results, including `DIGEST_CONTROL=rls`, are retained in the proof artifact; these do not qualify the final installer or every platform.
+
+Main's separate accepted-risk closure remains intact. Adding only the digest closure gives **177 tracked, 141 closed, 4 not needed, 32 open**, and **row 7: 133 tracked, 110 closed, 4 not needed, 19 open**. The table-row audit against merged main changes only automatic digest continuity and the recovery subtotal. A fresh Claude review of this merge is recorded separately from the three earlier rounds.

@@ -13,7 +13,10 @@ pub const DURATION_MAX_MS: u64 = 7_200_000;
 pub const VOICE_DURATION_MAX_MS: u64 = 120_000;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn hex64(v: &str) -> bool {
@@ -23,17 +26,24 @@ fn hex64(v: &str) -> bool {
 /// `^(?:amsg_)?[0-9]{10}_[A-Za-z0-9_-]{1,24}$`
 pub fn recording_id_ok(id: &str) -> bool {
     let rest = id.strip_prefix("amsg_").unwrap_or(id);
-    let Some((digits, tail)) = rest.split_once('_') else { return false };
+    let Some((digits, tail)) = rest.split_once('_') else {
+        return false;
+    };
     digits.len() == 10
         && digits.bytes().all(|c| c.is_ascii_digit())
         && (1..=24).contains(&tail.len())
-        && tail.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        && tail
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Meeting,
-    Voice { enablement_id: String, captured_at: Option<String> },
+    Voice {
+        enablement_id: String,
+        captured_at: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +66,10 @@ pub struct Upload {
     pub voice_mode: bool,
 }
 
-fn exact<'a>(value: &'a Value, keys: &[&str]) -> Result<&'a serde_json::Map<String, Value>, Invalid> {
+fn exact<'a>(
+    value: &'a Value,
+    keys: &[&str],
+) -> Result<&'a serde_json::Map<String, Value>, Invalid> {
     let map = value.as_object().ok_or(BAD)?;
     if map.len() != keys.len() || keys.iter().any(|k| !map.contains_key(*k)) {
         return Err(BAD);
@@ -66,16 +79,25 @@ fn exact<'a>(value: &'a Value, keys: &[&str]) -> Result<&'a serde_json::Map<Stri
 
 fn file(input: &serde_json::Map<String, Value>, kind: &str, max: u64) -> Result<File, Invalid> {
     let f = exact(&input[kind], &["byteLength", "sha256"])?;
-    let len = f["byteLength"].as_u64().filter(|n| *n >= 1 && *n <= (1 << 53)).ok_or(BAD)?;
+    let len = f["byteLength"]
+        .as_u64()
+        .filter(|n| *n >= 1 && *n <= (1 << 53))
+        .ok_or(BAD)?;
     let sha = f["sha256"].as_str().filter(|s| hex64(s)).ok_or(BAD)?;
     if len > max {
         return Err(TOO_BIG);
     }
-    Ok(File { byte_length: len, sha256: sha.to_owned() })
+    Ok(File {
+        byte_length: len,
+        sha256: sha.to_owned(),
+    })
 }
 
 fn file_json(f: &File) -> String {
-    format!("{{\"byteLength\":{},\"sha256\":\"{}\"}}", f.byte_length, f.sha256)
+    format!(
+        "{{\"byteLength\":{},\"sha256\":\"{}\"}}",
+        f.byte_length, f.sha256
+    )
 }
 
 fn captured_ok(value: &str) -> bool {
@@ -85,9 +107,26 @@ fn captured_ok(value: &str) -> bool {
 /// Parses a version 3 upload manifest. The fingerprint is the SHA-256 of the canonical JSON,
 /// with the key order the TypeScript receivers use.
 pub fn parse_upload(value: &Value) -> Result<Upload, Invalid> {
-    let input = exact(value, &["version", "sourceDeviceId", "recordingId", "destination", "packets", "sidecar", "wav"])?;
-    let device = input["sourceDeviceId"].as_str().filter(|s| is_uuid(s)).ok_or(BAD)?;
-    let id = input["recordingId"].as_str().filter(|s| recording_id_ok(s)).ok_or(BAD)?;
+    let input = exact(
+        value,
+        &[
+            "version",
+            "sourceDeviceId",
+            "recordingId",
+            "destination",
+            "packets",
+            "sidecar",
+            "wav",
+        ],
+    )?;
+    let device = input["sourceDeviceId"]
+        .as_str()
+        .filter(|s| is_uuid(s))
+        .ok_or(BAD)?;
+    let id = input["recordingId"]
+        .as_str()
+        .filter(|s| recording_id_ok(s))
+        .ok_or(BAD)?;
     if input["version"] != 3 {
         return Err(BAD);
     }
@@ -98,7 +137,10 @@ pub fn parse_upload(value: &Value) -> Result<Upload, Invalid> {
         Destination::Meeting
     } else {
         let d = exact(raw, &["intent", "enablementId", "capturedAt"])?;
-        let enablement = d["enablementId"].as_str().filter(|s| is_uuid(s)).ok_or(BAD)?;
+        let enablement = d["enablementId"]
+            .as_str()
+            .filter(|s| is_uuid(s))
+            .ok_or(BAD)?;
         let captured = match &d["capturedAt"] {
             Value::Null => None,
             Value::String(s) if captured_ok(s) => Some(s.clone()),
@@ -107,7 +149,10 @@ pub fn parse_upload(value: &Value) -> Result<Upload, Invalid> {
         if intent != Some("voice-request") || !id.starts_with("amsg_") {
             return Err(BAD);
         }
-        Destination::Voice { enablement_id: enablement.to_lowercase(), captured_at: captured }
+        Destination::Voice {
+            enablement_id: enablement.to_lowercase(),
+            captured_at: captured,
+        }
     };
     let packets = file(input, "packets", PACKETS_MAX)?;
     let sidecar = file(input, "sidecar", SIDECAR_MAX)?;
@@ -117,16 +162,25 @@ pub fn parse_upload(value: &Value) -> Result<Upload, Invalid> {
         return Err(BAD);
     }
     let duration_ms = body / 32;
-    let cap = if destination == Destination::Meeting { DURATION_MAX_MS } else { VOICE_DURATION_MAX_MS };
+    let cap = if destination == Destination::Meeting {
+        DURATION_MAX_MS
+    } else {
+        VOICE_DURATION_MAX_MS
+    };
     if duration_ms > cap {
         return Err(TOO_BIG);
     }
     let dest_json = match &destination {
         Destination::Meeting => "{\"intent\":\"meeting\"}".to_owned(),
-        Destination::Voice { enablement_id, captured_at } => format!(
+        Destination::Voice {
+            enablement_id,
+            captured_at,
+        } => format!(
             "{{\"intent\":\"voice-request\",\"enablementId\":{},\"capturedAt\":{}}}",
             Value::from(enablement_id.as_str()),
-            captured_at.as_deref().map_or("null".to_owned(), |c| Value::from(c).to_string())
+            captured_at
+                .as_deref()
+                .map_or("null".to_owned(), |c| Value::from(c).to_string())
         ),
     };
     let canonical = format!(
@@ -154,7 +208,10 @@ pub fn parse_upload(value: &Value) -> Result<Upload, Invalid> {
 
 /// Expected byte length of one chunk, or an error for an index past the end of the file.
 pub fn chunk_length(total: u64, index: u64) -> Result<u64, Invalid> {
-    let remaining = total.checked_sub(index.checked_mul(CHUNK).ok_or(BAD)?).filter(|r| *r > 0).ok_or(BAD)?;
+    let remaining = total
+        .checked_sub(index.checked_mul(CHUNK).ok_or(BAD)?)
+        .filter(|r| *r > 0)
+        .ok_or(BAD)?;
     Ok(remaining.min(CHUNK))
 }
 
@@ -259,19 +316,30 @@ pub struct Sidecar {
 }
 
 fn timestamp(value: &Value) -> Result<u64, Invalid> {
-    let s = value.as_str().filter(|s| (10..=13).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit())).ok_or(BAD)?;
+    let s = value
+        .as_str()
+        .filter(|s| (10..=13).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit()))
+        .ok_or(BAD)?;
     let n: u64 = s.parse().map_err(|_| BAD)?;
     Ok(if s.len() == 10 { n * 1000 } else { n })
 }
 
 /// Reads the ring sidecar, a run of JSON entries without the outer brackets.
-pub fn sidecar_metadata(bytes: &[u8], duration_ms: u64, max_bytes: u64, max_entries: u64) -> Result<Sidecar, Invalid> {
+pub fn sidecar_metadata(
+    bytes: &[u8],
+    duration_ms: u64,
+    max_bytes: u64,
+    max_entries: u64,
+) -> Result<Sidecar, Invalid> {
     if bytes.len() as u64 > max_bytes {
         return Err(TOO_BIG);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| BAD)?;
     let entries: Value = serde_json::from_str(&format!("[{text}]")).map_err(|_| BAD)?;
-    let entries = entries.as_array().filter(|e| !e.is_empty() && e.len() as u64 <= max_entries).ok_or(BAD)?;
+    let entries = entries
+        .as_array()
+        .filter(|e| !e.is_empty() && e.len() as u64 <= max_entries)
+        .ok_or(BAD)?;
     let (mut start, mut end, mut recorded) = (None, None, None);
     let mut buttons = Vec::new();
     for item in entries {
@@ -287,16 +355,35 @@ pub fn sidecar_metadata(bytes: &[u8], duration_ms: u64, max_bytes: u64, max_entr
                 ("btn", Some("1")) => buttons.push(at),
                 ("btn", _) => {}
                 _ => {
-                    let n = pair[1].as_str().filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())).ok_or(BAD)?;
+                    let n = pair[1]
+                        .as_str()
+                        .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
+                        .ok_or(BAD)?;
                     if recorded.is_some() {
                         return Err(BAD);
                     }
-                    recorded = Some(n.parse::<u64>().ok().filter(|n| *n <= (1 << 53)).ok_or(BAD)?);
+                    recorded = Some(
+                        n.parse::<u64>()
+                            .ok()
+                            .filter(|n| *n <= (1 << 53))
+                            .ok_or(BAD)?,
+                    );
                 }
             }
         }
     }
-    let (Some(start_ms), Some(end_ms), Some(recorded_duration_ms)) = (start, end, recorded) else { return Err(BAD) };
-    let bookmarks_ms = buttons.into_iter().filter_map(|at| at.checked_sub(start_ms)).filter(|at| *at <= duration_ms).collect();
-    Ok(Sidecar { start_ms, end_ms, recorded_duration_ms, bookmarks_ms })
+    let (Some(start_ms), Some(end_ms), Some(recorded_duration_ms)) = (start, end, recorded) else {
+        return Err(BAD);
+    };
+    let bookmarks_ms = buttons
+        .into_iter()
+        .filter_map(|at| at.checked_sub(start_ms))
+        .filter(|at| *at <= duration_ms)
+        .collect();
+    Ok(Sidecar {
+        start_ms,
+        end_ms,
+        recorded_duration_ms,
+        bookmarks_ms,
+    })
 }

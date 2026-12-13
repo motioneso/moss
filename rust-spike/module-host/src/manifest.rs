@@ -355,8 +355,7 @@ impl Manifest {
         }
         for (job, seconds) in &self.job_retry_delays {
             ensure!(
-                self.jobs.contains_key(job)
-                    && (1..=MAX_JOB_RETRY_DELAY_SECONDS).contains(seconds),
+                self.jobs.contains_key(job) && (1..=MAX_JOB_RETRY_DELAY_SECONDS).contains(seconds),
                 "The module sets an unsupported retry wait"
             );
         }

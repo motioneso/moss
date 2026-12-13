@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use moss_platform_contracts::Error;
 use chrono::Utc;
 use moss_platform_contracts::Actor;
+use moss_platform_contracts::Error;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -49,9 +49,10 @@ impl ModelUsage {
     /// What gets saved: nothing reported, or zero on both sides, saves null, as the old app did.
     pub fn columns(usage: Option<ModelUsage>) -> (Option<i32>, Option<i32>) {
         match usage {
-            Some(u) if u.input_tokens.unwrap_or(0) != 0 || u.output_tokens.unwrap_or(0) != 0 => {
-                (u.input_tokens.and_then(|n| i32::try_from(n).ok()), u.output_tokens.and_then(|n| i32::try_from(n).ok()))
-            }
+            Some(u) if u.input_tokens.unwrap_or(0) != 0 || u.output_tokens.unwrap_or(0) != 0 => (
+                u.input_tokens.and_then(|n| i32::try_from(n).ok()),
+                u.output_tokens.and_then(|n| i32::try_from(n).ok()),
+            ),
             _ => (None, None),
         }
     }
@@ -66,10 +67,25 @@ pub struct Answer {
 #[async_trait]
 pub trait ModelPort: Send + Sync {
     /// One text answer from the model the router picks for this ability.
-    async fn generate(&self, actor: Uuid, ability: Ability, prompt: &str, max_tokens: u32) -> Result<String, Error>;
+    async fn generate(
+        &self,
+        actor: Uuid,
+        ability: Ability,
+        prompt: &str,
+        max_tokens: u32,
+    ) -> Result<String, Error>;
     /// Like `generate`, with the provider's token counts. The default reports none.
-    async fn generate_counted(&self, actor: Uuid, ability: Ability, prompt: &str, max_tokens: u32) -> Result<Answer, Error> {
-        Ok(Answer { text: self.generate(actor, ability, prompt, max_tokens).await?, usage: None })
+    async fn generate_counted(
+        &self,
+        actor: Uuid,
+        ability: Ability,
+        prompt: &str,
+        max_tokens: u32,
+    ) -> Result<Answer, Error> {
+        Ok(Answer {
+            text: self.generate(actor, ability, prompt, max_tokens).await?,
+            usage: None,
+        })
     }
     /// The id of the model the router would pick for a structured (JSON) answer, if any.
     async fn json_model(&self, _actor: Uuid) -> Option<String> {
@@ -141,7 +157,12 @@ fn plan_coverage(uncovered: &[Turn]) -> Option<usize> {
 pub fn due_through(uncovered: &[(Uuid, usize)]) -> Option<Uuid> {
     let turns: Vec<Turn> = uncovered
         .iter()
-        .map(|(id, tokens)| Turn { id: *id, role: String::new(), text: String::new(), tokens: *tokens })
+        .map(|(id, tokens)| Turn {
+            id: *id,
+            role: String::new(),
+            text: String::new(),
+            tokens: *tokens,
+        })
         .collect();
     plan_coverage(&turns).map(|n| turns[n - 1].id)
 }
@@ -157,7 +178,11 @@ pub struct SummaryDue {
 /// Queues one summary run. Requests for the same thread and revision within one ten-minute
 /// window collapse into one run, so a run that failed can be requested again later.
 /// The payload carries ids and counters only.
-pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due: &SummaryDue) -> Result<(), Error> {
+pub async fn enqueue_summary(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    due: &SummaryDue,
+) -> Result<(), Error> {
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
@@ -172,7 +197,15 @@ pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due
                     "throughMessageId": due.through,
                 }),
             ),
-            Uuid::new_v5(&due.thread, format!("summarize:{}:{}", due.revision, Utc::now().timestamp() / 600).as_bytes()),
+            Uuid::new_v5(
+                &due.thread,
+                format!(
+                    "summarize:{}:{}",
+                    due.revision,
+                    Utc::now().timestamp() / 600
+                )
+                .as_bytes(),
+            ),
             Utc::now(),
         )
         .await
@@ -182,12 +215,21 @@ pub async fn enqueue_summary(queue: &moss_platform_jobs::Queue, actor: Uuid, due
 /// Queues one embed run for a saved reply, with the old app's payload (thread and reply ids).
 /// The key comes from the reply's id, so one reply queues at most one run and a later reply
 /// queues its own. The payload carries ids only.
-pub async fn enqueue_embed_turn(queue: &moss_platform_jobs::Queue, actor: Uuid, thread: Uuid, message: Uuid) -> Result<(), Error> {
+pub async fn enqueue_embed_turn(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    thread: Uuid,
+    message: Uuid,
+) -> Result<(), Error> {
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
             EMBED_TURN,
-            crate::payload_with(actor, EMBED_TURN, json!({ "threadId": thread, "messageId": message })),
+            crate::payload_with(
+                actor,
+                EMBED_TURN,
+                json!({ "threadId": thread, "messageId": message }),
+            ),
             Uuid::new_v5(&message, b"embed-turn"),
             Utc::now(),
         )
@@ -242,7 +284,10 @@ fn excerpt(text: &str, cap: usize) -> String {
     let tail = cap - head;
     let start: String = chars[..head].iter().collect();
     let end: String = chars[chars.len() - tail..].iter().collect();
-    format!("{start} [... {} characters omitted ...] {end}", chars.len() - cap)
+    format!(
+        "{start} [... {} characters omitted ...] {end}",
+        chars.len() - cap
+    )
 }
 
 /// The summary prompt within the byte cap. Oversized turns are cut to a shrinking excerpt, and
@@ -252,12 +297,21 @@ fn bounded_prompt(previous: Option<&str>, turns: &[Turn]) -> Option<String> {
     if full.len() <= PROMPT_MAX_BYTES {
         return Some(full);
     }
-    let mut cap = turns.iter().map(|t| t.text.chars().count()).max().unwrap_or(0);
+    let mut cap = turns
+        .iter()
+        .map(|t| t.text.chars().count())
+        .max()
+        .unwrap_or(0);
     while cap > MIN_TURN_EXCERPT_CHARS {
         cap = (cap / 2).max(MIN_TURN_EXCERPT_CHARS);
         let cut: Vec<Turn> = turns
             .iter()
-            .map(|t| Turn { id: t.id, role: t.role.clone(), text: excerpt(&t.text, cap), tokens: t.tokens })
+            .map(|t| Turn {
+                id: t.id,
+                role: t.role.clone(),
+                text: excerpt(&t.text, cap),
+                tokens: t.tokens,
+            })
             .collect();
         let prompt = summary_prompt(previous, &cut);
         if prompt.len() <= PROMPT_MAX_BYTES {
@@ -280,11 +334,15 @@ pub(crate) fn parse_summary(answer: &str) -> Option<String> {
         return None;
     }
     let summary = object.get("summary")?.as_str()?.trim();
-    (!summary.is_empty() && summary.chars().count().div_ceil(4) <= SUMMARY_TOKEN_CAP).then(|| summary.to_owned())
+    (!summary.is_empty() && summary.chars().count().div_ceil(4) <= SUMMARY_TOKEN_CAP)
+        .then(|| summary.to_owned())
 }
 
 fn int_param(params: &Value, name: &str) -> Result<i64, Error> {
-    params.get(name).and_then(Value::as_i64).ok_or(Error::InvalidPayload)
+    params
+        .get(name)
+        .and_then(Value::as_i64)
+        .ok_or(Error::InvalidPayload)
 }
 
 impl HostJobs {
@@ -295,7 +353,11 @@ impl HostJobs {
     /// Folds the next uncovered stretch of one conversation into its rolling summary. A thread
     /// that moved on since the job was queued is left alone. The all-zero id with version and variant bits set (the queue rejects a true nil id) stands for "no turn
     /// covered yet", because job parameters have no empty value.
-    pub(crate) async fn summarize_conversation(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
+    pub(crate) async fn summarize_conversation(
+        &self,
+        actor: Uuid,
+        params: &Value,
+    ) -> Result<(), Error> {
         let thread = uuid_param(params, "threadId")?;
         let revision = int_param(params, "expectedRevision")?;
         let covered = uuid_param(params, "expectedCoveredThroughMessageId")?;
@@ -362,7 +424,9 @@ impl HostJobs {
             Some(i) => (summary.as_deref().map(str::trim), &all[i + 1..]),
             None => (None, &all[..]),
         };
-        let Some(end) = uncovered.iter().position(|t| t.id == through) else { return Ok(()) };
+        let Some(end) = uncovered.iter().position(|t| t.id == through) else {
+            return Ok(());
+        };
 
         // Shrink the stretch until the prompt fits, as the old job does.
         let mut count = end + 1;
@@ -371,11 +435,20 @@ impl HostJobs {
             count = count.div_ceil(2);
             bounded = bounded_prompt(previous, &uncovered[..count]);
         }
-        let Some(prompt) = bounded else { return Err(Error::InvalidPayload) };
+        let Some(prompt) = bounded else {
+            return Err(Error::InvalidPayload);
+        };
         let covers = uncovered[count - 1].id;
 
         // No transaction is open while the model runs.
-        let answer = model.generate(actor, Ability::Summarization, &prompt, (SUMMARY_TOKEN_CAP * 2) as u32).await?;
+        let answer = model
+            .generate(
+                actor,
+                Ability::Summarization,
+                &prompt,
+                (SUMMARY_TOKEN_CAP * 2) as u32,
+            )
+            .await?;
         let text = parse_summary(&answer).ok_or(Error::InvalidPayload)?;
 
         let cx = self.open_cx(actor).await?;
@@ -398,7 +471,10 @@ impl HostJobs {
         // The covering turn must still be in the thread, or the frontier would point at nothing.
         let present = cx
             .db()
-            .query_opt("SELECT 1 FROM app.chat_messages WHERE id = $1 AND thread_id = $2", &[&covers, &thread])
+            .query_opt(
+                "SELECT 1 FROM app.chat_messages WHERE id = $1 AND thread_id = $2",
+                &[&covers, &thread],
+            )
             .await
             .map_err(db)?;
         if present.is_none() {
@@ -421,7 +497,9 @@ impl HostJobs {
         if let Some(n) = plan_coverage(rest) {
             // The summary is already saved, so a failed follow-up is dropped and the next chat
             // turn queues a fresh run.
-            let Some(queue) = self.queue.as_ref() else { return Ok(()) };
+            let Some(queue) = self.queue.as_ref() else {
+                return Ok(());
+            };
             let next = revision + 1;
             let _ = queue
                 .enqueue(
@@ -477,7 +555,9 @@ impl HostJobs {
                 _ => {}
             }
         }
-        let (Some(user), Some(assistant)) = (user, assistant) else { return Ok(()) };
+        let (Some(user), Some(assistant)) = (user, assistant) else {
+            return Ok(());
+        };
         let text = format!("User: {user}\nAssistant: {assistant}");
         let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
         let path = thread.to_string();
@@ -497,7 +577,15 @@ impl HostJobs {
 
         let embedded = model.embed_document(actor, &text).await?;
         let stored_text = strip_control(&text);
-        let vector = format!("[{}]", embedded.vector.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
+        let vector = format!(
+            "[{}]",
+            embedded
+                .vector
+                .iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
         let cx = self.open_cx(actor).await?;
         cx.db()
             .execute(
@@ -533,10 +621,20 @@ impl HostJobs {
 
 #[cfg(test)]
 mod tests {
-    use super::{bounded_prompt, parse_summary, plan_coverage, strip_control, Turn, NO_TURN, PROMPT_MAX_BYTES};
+    use super::{
+        bounded_prompt, parse_summary, plan_coverage, strip_control, Turn, NO_TURN,
+        PROMPT_MAX_BYTES,
+    };
 
     fn turns(n: usize, tokens: usize) -> Vec<Turn> {
-        (0..n).map(|_| Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: String::new(), tokens }).collect()
+        (0..n)
+            .map(|_| Turn {
+                id: uuid::Uuid::new_v4(),
+                role: "user".into(),
+                text: String::new(),
+                tokens,
+            })
+            .collect()
     }
 
     #[test]
@@ -562,7 +660,12 @@ mod tests {
 
     #[test]
     fn one_oversized_turn_is_cut_to_an_excerpt_not_rejected() {
-        let turns = vec![Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: "x".repeat(200_000), tokens: 0 }];
+        let turns = vec![Turn {
+            id: uuid::Uuid::new_v4(),
+            role: "user".into(),
+            text: "x".repeat(200_000),
+            tokens: 0,
+        }];
         let prompt = bounded_prompt(None, &turns).expect("fits after excerpting");
         assert!(prompt.len() <= PROMPT_MAX_BYTES);
         assert!(prompt.contains("characters omitted"));
@@ -570,7 +673,12 @@ mod tests {
 
     #[test]
     fn the_prompt_asks_for_the_summary_object() {
-        let turns = vec![Turn { id: uuid::Uuid::new_v4(), role: "user".into(), text: "hi".into(), tokens: 1 }];
+        let turns = vec![Turn {
+            id: uuid::Uuid::new_v4(),
+            role: "user".into(),
+            text: "hi".into(),
+            tokens: 1,
+        }];
         let prompt = bounded_prompt(None, &turns).unwrap();
         assert!(prompt.contains("Write one cumulative summary") && prompt.contains("\"summary\""));
     }
@@ -578,18 +686,32 @@ mod tests {
     #[test]
     fn the_no_turn_id_passes_the_queue_parameter_check() {
         assert!(moss_platform_contracts::valid_uuid(&NO_TURN.to_string()));
-        assert!(!moss_platform_contracts::valid_uuid(&uuid::Uuid::nil().to_string()));
+        assert!(!moss_platform_contracts::valid_uuid(
+            &uuid::Uuid::nil().to_string()
+        ));
     }
 
     #[test]
     fn plain_and_fenced_answers_parse() {
-        assert_eq!(parse_summary(r#"{"summary":" a b "}"#).as_deref(), Some("a b"));
-        assert_eq!(parse_summary("```json\n{\"summary\":\"x\"}\n```").as_deref(), Some("x"));
+        assert_eq!(
+            parse_summary(r#"{"summary":" a b "}"#).as_deref(),
+            Some("a b")
+        );
+        assert_eq!(
+            parse_summary("```json\n{\"summary\":\"x\"}\n```").as_deref(),
+            Some("x")
+        );
     }
 
     #[test]
     fn bad_answers_are_refused() {
-        for bad in ["", "plain words", r#"{"summary":""}"#, r#"{"summary":1}"#, r#"{"summary":"x","extra":1}"#] {
+        for bad in [
+            "",
+            "plain words",
+            r#"{"summary":""}"#,
+            r#"{"summary":1}"#,
+            r#"{"summary":"x","extra":1}"#,
+        ] {
             assert!(parse_summary(bad).is_none(), "{bad}");
         }
         let long = format!("{{\"summary\":\"{}\"}}", "a".repeat(4001));
@@ -616,11 +738,22 @@ mod usage_tests {
 
     #[test]
     fn columns_follow_the_old_app() {
-        let some = |i, o| Some(ModelUsage { input_tokens: i, output_tokens: o });
-        assert_eq!(ModelUsage::columns(some(Some(3), Some(4))), (Some(3), Some(4)));
+        let some = |i, o| {
+            Some(ModelUsage {
+                input_tokens: i,
+                output_tokens: o,
+            })
+        };
+        assert_eq!(
+            ModelUsage::columns(some(Some(3), Some(4))),
+            (Some(3), Some(4))
+        );
         assert_eq!(ModelUsage::columns(some(Some(3), None)), (Some(3), None));
         assert_eq!(ModelUsage::columns(some(Some(0), Some(0))), (None, None));
-        assert_eq!(ModelUsage::columns(some(Some(u32::MAX), Some(1))), (None, Some(1)));
+        assert_eq!(
+            ModelUsage::columns(some(Some(u32::MAX), Some(1))),
+            (None, Some(1))
+        );
         assert_eq!(ModelUsage::columns(None), (None, None));
     }
 }

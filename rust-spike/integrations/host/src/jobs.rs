@@ -2,20 +2,21 @@
 //! never tool text or a credential. Each model call runs in two transactions, as the old job did.
 use std::sync::Arc;
 
+use access_context::AccessContext;
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
 use moss_integrations::{
     names::readable_tool_names,
     sort::{
-        call_prompt, call_results, failed_results, plan_calls, results_without_call, sorting_targets, with_sorted_by, CallTool, CredentialMatcher,
-        TargetsInput, MAX_OUTPUT_TOKENS,
+        call_prompt, call_results, failed_results, plan_calls, results_without_call,
+        sorting_targets, with_sorted_by, CallTool, CredentialMatcher, TargetsInput,
+        MAX_OUTPUT_TOKENS,
     },
     sortmap::{SortFailure, SortedBy},
     tool::Tool,
 };
 use moss_platform_contracts::{Actor, Error as QueueError, Metadata};
 use moss_platform_jobs::{JobHandler, Queue};
-use access_context::AccessContext;
 use safety_core::{
     db::{DataContext, Database},
     secret::SecretCipher,
@@ -137,11 +138,20 @@ impl SortJobs {
         AccessContext::new(actor, Uuid::new_v4())
     }
 
-    async fn credential(&self, db: &tokio_postgres::Client, id: &str) -> Result<Option<String>, ()> {
+    async fn credential(
+        &self,
+        db: &tokio_postgres::Client,
+        id: &str,
+    ) -> Result<Option<String>, ()> {
         open_credential(&self.cipher, db, id).await
     }
 
-    pub async fn run(&self, actor: Uuid, connection_id: &str, op: Op) -> Result<Outcome, QueueError> {
+    pub async fn run(
+        &self,
+        actor: Uuid,
+        connection_id: &str,
+        op: Op,
+    ) -> Result<Outcome, QueueError> {
         let access = Self::access(actor);
         let db_err = |_| QueueError::Database;
 
@@ -162,12 +172,16 @@ impl SortJobs {
         let (mut written, mut calls) = (prepared.written, 0usize);
         for planned in &prepared.calls {
             let cx = DataContext::open(&self.db, &access).await.map_err(db_err)?;
-            let Some(row) = store::get(cx.db(), connection_id, true).await.map_err(|_| QueueError::Database)?
+            let Some(row) = store::get(cx.db(), connection_id, true)
+                .await
+                .map_err(|_| QueueError::Database)?
             else {
                 continue;
             };
-            let current: std::collections::BTreeSet<String> =
-                targets_for(&row, op).iter().map(|t| moss_integrations::tool::sort_fingerprint(t)).collect();
+            let current: std::collections::BTreeSet<String> = targets_for(&row, op)
+                .iter()
+                .map(|t| moss_integrations::tool::sort_fingerprint(t))
+                .collect();
             let kept: Vec<CallTool> = planned
                 .iter()
                 .filter(|c| current.contains(&moss_integrations::tool::sort_fingerprint(&c.tool)))
@@ -176,7 +190,9 @@ impl SortJobs {
             if !kept.is_empty() {
                 let tools: Vec<Tool> = kept.iter().map(|c| c.tool.clone()).collect();
                 let marked = failed_results(&tools, SortFailure::Interrupted, &now_iso());
-                store::save_sorts(cx.db(), connection_id, &marked).await.map_err(|_| QueueError::Database)?;
+                store::save_sorts(cx.db(), connection_id, &marked)
+                    .await
+                    .map_err(|_| QueueError::Database)?;
             }
             cx.commit().await.map_err(db_err)?;
             if kept.is_empty() {
@@ -190,7 +206,9 @@ impl SortJobs {
                 cx.commit().await.map_err(db_err)?;
                 return Ok(Outcome::Stopped { calls, written });
             };
-            store::save_sorts(cx.db(), connection_id, &results).await.map_err(|_| QueueError::Database)?;
+            store::save_sorts(cx.db(), connection_id, &results)
+                .await
+                .map_err(|_| QueueError::Database)?;
             cx.commit().await.map_err(db_err)?;
             written += results.len();
         }
@@ -204,7 +222,10 @@ impl SortJobs {
         id: &str,
         op: Op,
     ) -> Result<Result<Prepared, Outcome>, QueueError> {
-        let Some(row) = store::get(cx.db(), id, false).await.map_err(|_| QueueError::Database)? else {
+        let Some(row) = store::get(cx.db(), id, false)
+            .await
+            .map_err(|_| QueueError::Database)?
+        else {
             return Ok(Err(Outcome::NothingToSort));
         };
         if row.discovered_tools.is_empty() {
@@ -217,7 +238,9 @@ impl SortJobs {
         let Some(sorted_by) = self.model.select(actor).await else {
             if op != Op::ModelReady {
                 let failed = failed_results(&targets, SortFailure::NoModel, &now_iso());
-                store::save_sorts(cx.db(), id, &failed).await.map_err(|_| QueueError::Database)?;
+                store::save_sorts(cx.db(), id, &failed)
+                    .await
+                    .map_err(|_| QueueError::Database)?;
             }
             return Ok(Err(Outcome::NoModel));
         };
@@ -229,13 +252,25 @@ impl SortJobs {
         let free = readable_tool_names(&row.discovered_tools);
         let settled = results_without_call(&plan, &free, &now_iso());
         if !settled.is_empty() {
-            store::save_sorts(cx.db(), id, &settled).await.map_err(|_| QueueError::Database)?;
+            store::save_sorts(cx.db(), id, &settled)
+                .await
+                .map_err(|_| QueueError::Database)?;
         }
-        Ok(Ok(Prepared { sorted_by: Some(sorted_by), calls: plan.calls, free, written: settled.len() }))
+        Ok(Ok(Prepared {
+            sorted_by: Some(sorted_by),
+            calls: plan.calls,
+            free,
+            written: settled.len(),
+        }))
     }
 
     /// One model call. `None` means the call stopped without a reply and nothing is written.
-    async fn run_call(&self, actor: Uuid, call: &[CallTool], prepared: &Prepared) -> Option<Vec<moss_integrations::sort::ToolResult>> {
+    async fn run_call(
+        &self,
+        actor: Uuid,
+        call: &[CallTool],
+        prepared: &Prepared,
+    ) -> Option<Vec<moss_integrations::sort::ToolResult>> {
         let prompt = call_prompt(call);
         let at = now_iso();
         let results = match self.model.run(actor, &prompt, MAX_OUTPUT_TOKENS).await {
@@ -254,8 +289,13 @@ impl SortJobs {
 
     /// Queue a sort for every connection with a tool that was never sorted. `client` is a
     /// connection as the worker role, which may call the listing function.
-    pub async fn sweep(queue: &Queue, client: &tokio_postgres::Client) -> Result<usize, QueueError> {
-        let rows = store::needing_sort(client).await.map_err(|_| QueueError::Database)?;
+    pub async fn sweep(
+        queue: &Queue,
+        client: &tokio_postgres::Client,
+    ) -> Result<usize, QueueError> {
+        let rows = store::needing_sort(client)
+            .await
+            .map_err(|_| QueueError::Database)?;
         for (owner, id) in &rows {
             let owner = Uuid::parse_str(owner).map_err(|_| QueueError::InvalidPayload)?;
             enqueue_sort(queue, owner, id, Op::Sort).await?;
@@ -266,14 +306,26 @@ impl SortJobs {
 
 #[async_trait]
 impl JobHandler for SortJobs {
-    async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), QueueError> {
+    async fn execute_in_data_context(
+        &self,
+        actor: Actor,
+        metadata: &Metadata,
+    ) -> Result<(), QueueError> {
         let params = metadata.params().ok_or(QueueError::InvalidPayload)?;
-        let id = params["connectionId"].as_str().ok_or(QueueError::InvalidPayload)?;
+        let id = params["connectionId"]
+            .as_str()
+            .ok_or(QueueError::InvalidPayload)?;
         let op = Op::parse(params["op"].as_str().unwrap_or("sort"));
         self.run(actor.user_id(), id, op).await?;
         // Every finished sort queues a preparation. A failure to queue it is not the sort's.
         if let Some(queue) = &self.queue {
-            let _ = crate::prepare_jobs::enqueue_prepare(queue, actor.user_id(), id, crate::prepare_jobs::PrepareOp::Prepare).await;
+            let _ = crate::prepare_jobs::enqueue_prepare(
+                queue,
+                actor.user_id(),
+                id,
+                crate::prepare_jobs::PrepareOp::Prepare,
+            )
+            .await;
         }
         Ok(())
     }
@@ -287,7 +339,11 @@ pub struct IntegrationJobs {
 
 #[async_trait]
 impl JobHandler for IntegrationJobs {
-    async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), QueueError> {
+    async fn execute_in_data_context(
+        &self,
+        actor: Actor,
+        metadata: &Metadata,
+    ) -> Result<(), QueueError> {
         if metadata.job_kind() == crate::manifest::PREPARE_QUEUE {
             self.prepare.execute_in_data_context(actor, metadata).await
         } else {

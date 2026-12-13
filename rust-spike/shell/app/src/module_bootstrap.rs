@@ -77,68 +77,68 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         settings.admin_user_id = Some(owner);
     }
     let done = (move || -> Result<()> {
-    let bundle = compiled::release();
-    if bundle.packages.is_empty() {
-        return Ok(()); // Existing non-native developer and explicitly configured hosts.
-    }
-    let owner = settings.admin_user_id.context("Missing module owner")?;
-    let access = AccessContext::new(owner, "native-bundle-bootstrap");
-    let cipher = SecretCipher::connectors(&crate::modules::connector_keyring_env(
-        &settings.connector_key,
-    ))
-    .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
-    let catalog =
-        PostgresCatalog::new(database.clone(), access.clone())?.with_cipher(Arc::new(cipher));
-    // A moved install lists the modules its old app had active.
-    let moved = moss_network::instance::moved_modules(instance);
-    match catalog.load() {
-        Ok(state)
-            if moved.is_empty()
-                && (state.bundled_bootstrap_complete || !state.registries.is_empty()) =>
-        {
-            return Ok(())
+        let bundle = compiled::release();
+        if bundle.packages.is_empty() {
+            return Ok(()); // Existing non-native developer and explicitly configured hosts.
         }
-        Ok(_) => {}
-        Err(error)
-            if error
-                .downcast_ref::<tokio_postgres::Error>()
-                .and_then(|error| error.code())
-                == Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE) => {}
-        Err(error) => return Err(error),
-    }
-    // Only incomplete first setup requests the supervisor's installer login. It is held in
-    // this call's lifecycle configuration; the stored module settings keep their normal role.
-    let url = match std::env::var(crate::module_install::INSTALL_URL_VARIABLE) {
-        Ok(url) => url,
-        Err(_) => crate::module_admin::elevated_url(instance).map_err(anyhow::Error::msg)?,
-    };
-    runtime
-        .block_on(crate::module_install::prepare_host_schema(&url))
-        .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
-    runtime
-        .block_on(crate::module_install::ensure_device_sql(&url))
-        .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
-    settings.migrations_url = url.clone();
-    let application = crate::modules::application(settings, database)?;
-    bundle
-        .bootstrap_once(&application.installer, &access)
-        .map_err(|error| InstallFailed(error.to_string()))?;
-    if !moved.is_empty() && bundle.packages.is_empty() {
-        eprintln!("Moved modules wait for a build that carries the shipped modules: {moved:?}");
-    } else if !moved.is_empty() {
-        let installed = bundle
-            .install_optional(&application.installer, &access, &moved)
+        let owner = settings.admin_user_id.context("Missing module owner")?;
+        let access = AccessContext::new(owner, "native-bundle-bootstrap");
+        let cipher = SecretCipher::connectors(&crate::modules::connector_keyring_env(
+            &settings.connector_key,
+        ))
+        .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
+        let catalog =
+            PostgresCatalog::new(database.clone(), access.clone())?.with_cipher(Arc::new(cipher));
+        // A moved install lists the modules its old app had active.
+        let moved = moss_network::instance::moved_modules(instance);
+        match catalog.load() {
+            Ok(state)
+                if moved.is_empty()
+                    && (state.bundled_bootstrap_complete || !state.registries.is_empty()) =>
+            {
+                return Ok(())
+            }
+            Ok(_) => {}
+            Err(error)
+                if error
+                    .downcast_ref::<tokio_postgres::Error>()
+                    .and_then(|error| error.code())
+                    == Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE) => {}
+            Err(error) => return Err(error),
+        }
+        // Only incomplete first setup requests the supervisor's installer login. It is held in
+        // this call's lifecycle configuration; the stored module settings keep their normal role.
+        let url = match std::env::var(crate::module_install::INSTALL_URL_VARIABLE) {
+            Ok(url) => url,
+            Err(_) => crate::module_admin::elevated_url(instance).map_err(anyhow::Error::msg)?,
+        };
+        runtime
+            .block_on(crate::module_install::prepare_host_schema(&url))
+            .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
+        runtime
+            .block_on(crate::module_install::ensure_device_sql(&url))
+            .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
+        settings.migrations_url = url.clone();
+        let application = crate::modules::application(settings, database)?;
+        bundle
+            .bootstrap_once(&application.installer, &access)
             .map_err(|error| InstallFailed(error.to_string()))?;
-        let missing: Vec<&String> = moved
-            .iter()
-            .filter(|id| bundle.is_optional(id) && !installed.contains(id))
-            .collect();
-        if !missing.is_empty() {
-            eprintln!("Moved modules not newly installed from the shipped copy: {missing:?}");
+        if !moved.is_empty() && bundle.packages.is_empty() {
+            eprintln!("Moved modules wait for a build that carries the shipped modules: {moved:?}");
+        } else if !moved.is_empty() {
+            let installed = bundle
+                .install_optional(&application.installer, &access, &moved)
+                .map_err(|error| InstallFailed(error.to_string()))?;
+            let missing: Vec<&String> = moved
+                .iter()
+                .filter(|id| bundle.is_optional(id) && !installed.contains(id))
+                .collect();
+            if !missing.is_empty() {
+                eprintln!("Moved modules not newly installed from the shipped copy: {missing:?}");
+            }
+            moss_network::instance::clear_moved_modules(instance);
         }
-        moss_network::instance::clear_moved_modules(instance);
-    }
-    Ok(())
+        Ok(())
     })();
     // The owner exists from here on, so any failure is an install failure that logs and backs off.
     done.map_err(|error| match error.downcast::<InstallFailed>() {

@@ -107,7 +107,9 @@ impl Installer {
         self.admin(access)?;
         let text = value.expose_secret();
         ensure!(
-            !text.trim().is_empty() && text.len() <= MAX_VALUE && !text.chars().any(char::is_control),
+            !text.trim().is_empty()
+                && text.len() <= MAX_VALUE
+                && !text.chars().any(char::is_control),
             "That key value is not accepted"
         );
         let _fence = self

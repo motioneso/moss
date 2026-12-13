@@ -5,7 +5,9 @@
 //! `ChatStore` is the seam: `Pg` saves, `Memory` keeps the list for the process only and backs
 //! the tests that run without a database.
 
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(test)]
+use std::sync::Mutex;
+use std::sync::{Arc, OnceLock};
 
 use moss_chat_store as store;
 use moss_host_jobs::extract_facts;

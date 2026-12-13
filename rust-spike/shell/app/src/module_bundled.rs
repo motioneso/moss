@@ -44,7 +44,11 @@ pub(crate) fn names_cached_module(instance: &Path, source: &str, module: &str) -
     })
 }
 
-fn view(item: &BundleItem<'_>, registry: &str, package: &moss_module_host::archive::Package) -> ModuleView {
+fn view(
+    item: &BundleItem<'_>,
+    registry: &str,
+    package: &moss_module_host::archive::Package,
+) -> ModuleView {
     let manifest = &package.manifest;
     ModuleView {
         id: item.package.id.into(),
@@ -66,7 +70,11 @@ fn view(item: &BundleItem<'_>, registry: &str, package: &moss_module_host::archi
         permissions: manifest
             .capabilities
             .iter()
-            .map(|c| moss_module_host::manifest::capability_summary(c).1.to_owned())
+            .map(|c| {
+                moss_module_host::manifest::capability_summary(c)
+                    .1
+                    .to_owned()
+            })
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect(),
@@ -82,7 +90,10 @@ pub(crate) fn offers(host: &Application, access: &AccessContext) -> Vec<ModuleVi
     let bundle = crate::module_bootstrap::release();
     let mut offers = vec![];
     for item in bundle.packages.iter().filter(|item| !item.default) {
-        if !matches!(host.installer.bundled_offer(access, &item.package), Ok(true)) {
+        if !matches!(
+            host.installer.bundled_offer(access, &item.package),
+            Ok(true)
+        ) {
             continue;
         }
         match host
@@ -105,8 +116,14 @@ pub(crate) fn review(
 ) -> std::result::Result<Record, String> {
     let (bundle, item) = optional(module).ok_or("This module is not included with Moss")?;
     let installer = &host.installer;
-    if !installer.bundled_install_open(access).map_err(|_| "Modules could not be read; try again")? {
-        return Err("This install has used a module registry, so this module must come from a registry".into());
+    if !installer
+        .bundled_install_open(access)
+        .map_err(|_| "Modules could not be read; try again")?
+    {
+        return Err(
+            "This install has used a module registry, so this module must come from a registry"
+                .into(),
+        );
     }
     let package = installer
         .review_cached_bundled(access, bundle.first_party_key, &item.package)
@@ -213,10 +230,7 @@ pub(crate) fn install_reviewed(
         } else if text.contains("Use the registry after its first refresh") {
             "This install has used a module registry, so this module must come from a registry"
         } else {
-            crate::module_install::public_install_failure(
-                Some(error),
-                record.borrow().view.stage,
-            )
+            crate::module_install::public_install_failure(Some(error), record.borrow().view.stage)
         };
         record.borrow_mut().finish(instance, Err(message))?;
     }

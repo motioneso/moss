@@ -10,7 +10,10 @@ pub fn parse(name: &str) -> Option<Tz> {
     if let Ok(zone) = name.parse::<Tz>() {
         return Some(zone);
     }
-    chrono_tz::TZ_VARIANTS.iter().copied().find(|zone| zone.name().eq_ignore_ascii_case(name))
+    chrono_tz::TZ_VARIANTS
+        .iter()
+        .copied()
+        .find(|zone| zone.name().eq_ignore_ascii_case(name))
 }
 
 /// The proper spelling of a saved name, or `None` when the name is unknown.
@@ -24,7 +27,10 @@ mod tests {
 
     #[test]
     fn a_lower_case_name_is_the_canonical_zone() {
-        assert_eq!(parse("america/los_angeles"), Some(chrono_tz::America::Los_Angeles));
+        assert_eq!(
+            parse("america/los_angeles"),
+            Some(chrono_tz::America::Los_Angeles)
+        );
         assert_eq!(parse("EUROPE/PARIS"), Some(chrono_tz::Europe::Paris));
         assert_eq!(canonical("asia/tokyo"), Some("Asia/Tokyo"));
     }

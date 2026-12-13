@@ -122,9 +122,13 @@ impl Ports for CalendarPorts {
             ensure!(!scope.remaining().is_zero(), "Calendar deadline expired");
             return self.runtime.block_on(async {
                 tokio::time::timeout(scope.remaining(), async {
-                    let cx = DataContext::open_bounded(&self.database, scope.access(), scope.remaining())
-                        .await
-                        .map_err(|_| anyhow::anyhow!("Calendar data unavailable"))?;
+                    let cx = DataContext::open_bounded(
+                        &self.database,
+                        scope.access(),
+                        scope.remaining(),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Calendar data unavailable"))?;
                     let result = cache::run(&cx, request).await?;
                     cx.commit_bounded(scope.remaining())
                         .await

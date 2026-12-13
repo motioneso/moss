@@ -25,7 +25,10 @@ impl<T: QueryEmbeddings + DocumentEmbeddings> Embedder for T {
         self.embed_query(scope, text)
     }
     fn document(&self, scope: &CallScope, text: &str) -> Result<(Vec<f64>, (String, String))> {
-        Ok((self.embed_document(scope, text)?, DocumentEmbeddings::model(self, scope)?))
+        Ok((
+            self.embed_document(scope, text)?,
+            DocumentEmbeddings::model(self, scope)?,
+        ))
     }
     fn model(&self, scope: &CallScope) -> Result<(String, String)> {
         DocumentEmbeddings::model(self, scope)
@@ -179,7 +182,10 @@ impl MemoryPorts {
         match name {
             "searchChunks" => {
                 let query = p["query"].as_str().unwrap_or("");
-                ensure!(!query.is_empty() && query.len() <= 64 * 1024, "Invalid memory query");
+                ensure!(
+                    !query.is_empty() && query.len() <= 64 * 1024,
+                    "Invalid memory query"
+                );
                 public::source_kind(p)?;
                 let vector = match self.embedder.query(scope, query).and_then(|v| literal(&v)) {
                     Ok(vector) => vector,
@@ -192,8 +198,12 @@ impl MemoryPorts {
             }
             "upsertChunks" => {
                 let kind = public::source_kind(p)?.to_owned();
-                let path = p["sourcePath"].as_str().ok_or_else(|| anyhow::anyhow!("Missing sourcePath"))?;
-                let items = p["chunks"].as_array().ok_or_else(|| anyhow::anyhow!("Missing chunks"))?;
+                let path = p["sourcePath"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("Missing sourcePath"))?;
+                let items = p["chunks"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("Missing chunks"))?;
                 ensure!(items.len() <= 500, "Too many chunks");
                 let replace = p["replaceExisting"].as_bool().unwrap_or(true);
                 let mut chunks = Vec::new();
@@ -206,9 +216,17 @@ impl MemoryPorts {
                     };
                     model = m;
                     chunks.push(public::EmbeddedChunk {
-                        line_start: item["lineStart"].as_i64().unwrap_or(0).clamp(0, i32::MAX as i64) as i32,
-                        line_end: item["lineEnd"].as_i64().unwrap_or(0).clamp(0, i32::MAX as i64) as i32,
-                        hash: item["contentHash"].as_str().map_or_else(|| public::sha256_hex(text), str::to_owned),
+                        line_start: item["lineStart"]
+                            .as_i64()
+                            .unwrap_or(0)
+                            .clamp(0, i32::MAX as i64) as i32,
+                        line_end: item["lineEnd"]
+                            .as_i64()
+                            .unwrap_or(0)
+                            .clamp(0, i32::MAX as i64) as i32,
+                        hash: item["contentHash"]
+                            .as_str()
+                            .map_or_else(|| public::sha256_hex(text), str::to_owned),
                         text: text.to_owned(),
                         vector,
                     });
@@ -219,7 +237,9 @@ impl MemoryPorts {
                 })
             }
             "embedTurn" => {
-                let thread = p["threadId"].as_str().ok_or_else(|| anyhow::anyhow!("Missing threadId"))?;
+                let thread = p["threadId"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("Missing threadId"))?;
                 let text = format!(
                     "User: {}\nAssistant: {}",
                     p["userText"].as_str().unwrap_or(""),
@@ -245,7 +265,15 @@ impl MemoryPorts {
                     vector,
                 };
                 self.within(scope, |cx| async {
-                    public::write_chunks(&cx, "chat", thread, true, std::slice::from_ref(&chunk), &model).await?;
+                    public::write_chunks(
+                        &cx,
+                        "chat",
+                        thread,
+                        true,
+                        std::slice::from_ref(&chunk),
+                        &model,
+                    )
+                    .await?;
                     public::upsert_file_index(&cx, "chat", thread, &hash, 1, &model).await?;
                     Ok((cx, json!({"skipped": false})))
                 })
@@ -305,7 +333,10 @@ impl MemoryPorts {
         } else {
             request.parameters["action"].as_str().unwrap_or("")
         };
-        let run = request.parameters["runId"].as_str().unwrap_or("").to_owned();
+        let run = request.parameters["runId"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
         let model = match action {
             "cancel" => None,
             _ => match self.embedder.model(scope) {
@@ -357,7 +388,9 @@ impl MemoryPorts {
         let mut staged = Vec::new();
         for item in batch["items"].as_array().into_iter().flatten() {
             // A service error returns, so the job retries and resumes from the staged rows.
-            let (vector, made) = self.embedder.document(scope, item["text"].as_str().unwrap_or(""))?;
+            let (vector, made) = self
+                .embedder
+                .document(scope, item["text"].as_str().unwrap_or(""))?;
             // A changed model or an unusable vector can never succeed, so the run ends.
             match (made == target, literal(&vector)) {
                 (true, Ok(vector)) => staged.push((item, vector)),
@@ -370,7 +403,11 @@ impl MemoryPorts {
             }
             for (item, vector) in &staged {
                 let pending = reembed::Pending {
-                    kind: if item["kind"] == "chunk" { "chunk" } else { "document" },
+                    kind: if item["kind"] == "chunk" {
+                        "chunk"
+                    } else {
+                        "document"
+                    },
                     id: item["id"].as_str().unwrap_or("").to_owned(),
                     hash: item["hash"].as_str().unwrap_or("").to_owned(),
                     text: String::new(),
@@ -384,7 +421,10 @@ impl MemoryPorts {
                 status = "done";
             }
             let (total, done) = reembed::progress(&cx, run).await?;
-            Ok((cx, json!({"status": status, "total": total, "staged": done, "remaining": left})))
+            Ok((
+                cx,
+                json!({"status": status, "total": total, "staged": done, "remaining": left}),
+            ))
         })
     }
 
@@ -406,10 +446,13 @@ impl MemoryPorts {
         let (mut retried, mut failed) = (0u64, 0u64);
         for row in waiting.as_array().into_iter().flatten() {
             let (id, text) = (row[0].as_str().unwrap_or(""), row[1].as_str().unwrap_or(""));
-            let stored = self.embedder.document(scope, text).and_then(|(vector, made)| {
-                ensure!(&made == model, "The embedding model changed");
-                literal(&vector).map(|v| (v, made))
-            });
+            let stored = self
+                .embedder
+                .document(scope, text)
+                .and_then(|(vector, made)| {
+                    ensure!(&made == model, "The embedding model changed");
+                    literal(&vector).map(|v| (v, made))
+                });
             let Ok((vector, made)) = stored else {
                 failed += 1;
                 continue;
@@ -471,8 +514,13 @@ impl Ports for MemoryPorts {
             }
             (
                 _,
-                "memory.facts" | "memory.candidates" | "memory.candidate" | "memory.fact-patch"
-                | "memory.entity-patch" | "memory.entity-delete" | "memory.subject",
+                "memory.facts"
+                | "memory.candidates"
+                | "memory.candidate"
+                | "memory.fact-patch"
+                | "memory.entity-patch"
+                | "memory.entity-delete"
+                | "memory.subject",
             ) => self.within(scope, |cx| async {
                 let value = dashboard::run(&cx, request).await?;
                 Ok((cx, value))

@@ -75,12 +75,15 @@ fn hit(map: &mut Buckets, now: Instant, key: &str, max: u32) -> Verdict {
 fn max_per_window() -> u32 {
     static MAX: OnceLock<u32> = OnceLock::new();
     *MAX.get_or_init(|| {
-        ["MOSS_RL_PROACTIVE_SETTINGS_MAX", "JARVIS_RL_PROACTIVE_SETTINGS_MAX"]
-            .iter()
-            .find_map(|name| std::env::var(name).ok().filter(|v| !v.trim().is_empty()))
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(DEFAULT_MAX)
+        [
+            "MOSS_RL_PROACTIVE_SETTINGS_MAX",
+            "JARVIS_RL_PROACTIVE_SETTINGS_MAX",
+        ]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.trim().is_empty()))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(DEFAULT_MAX)
     })
 }
 
@@ -90,15 +93,21 @@ fn credential(headers: &HeaderMap) -> Option<String> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
     {
-        return Some(format!("bearer:{}", digest(&token.trim().to_ascii_lowercase())));
+        return Some(format!(
+            "bearer:{}",
+            digest(&token.trim().to_ascii_lowercase())
+        ));
     }
     let cookies = headers.get("cookie")?.to_str().ok()?;
     cookies.split(';').map(str::trim).find_map(|part| {
-        ["better-auth.session_token=", "__Secure-better-auth.session_token="]
-            .iter()
-            .find_map(|name| part.strip_prefix(name))
-            .filter(|v| !v.is_empty())
-            .map(|v| format!("cookie:{}", digest(v)))
+        [
+            "better-auth.session_token=",
+            "__Secure-better-auth.session_token=",
+        ]
+        .iter()
+        .find_map(|name| part.strip_prefix(name))
+        .filter(|v| !v.is_empty())
+        .map(|v| format!("cookie:{}", digest(v)))
     })
 }
 
@@ -149,7 +158,10 @@ mod tests {
     #[test]
     fn keys_by_session_credential() {
         let mut h = HeaderMap::new();
-        h.insert("cookie", HeaderValue::from_static("x=1; better-auth.session_token=abc.def"));
+        h.insert(
+            "cookie",
+            HeaderValue::from_static("x=1; better-auth.session_token=abc.def"),
+        );
         let k = credential(&h).unwrap();
         assert!(k.starts_with("cookie:"));
         h.insert("authorization", HeaderValue::from_static("Bearer tok"));

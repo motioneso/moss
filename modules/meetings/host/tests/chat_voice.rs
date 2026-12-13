@@ -33,7 +33,11 @@ fn a_recording_through_the_real_voice_port_writes_the_owners_row_and_queues_one_
         state: "queued",
     };
     let id: Uuid = port.hand_off(f.a, &ask("rec-a")).unwrap().parse().unwrap();
-    assert_eq!(*queue.0.lock().unwrap(), vec![(f.a, id)], "exactly one job, carrying only ids");
+    assert_eq!(
+        *queue.0.lock().unwrap(),
+        vec![(f.a, id)],
+        "exactly one job, carrying only ids"
+    );
 
     let mine = |actor: Uuid, id: Uuid| {
         f.rt.block_on(async {
@@ -44,16 +48,31 @@ fn a_recording_through_the_real_voice_port_writes_the_owners_row_and_queues_one_
         })
     };
     let row = mine(f.a, id).expect("the owner reads the row");
-    assert_eq!((row.state.as_str(), row.transcript.as_str()), ("queued", "what is on today"));
-    let owner: Uuid = f.rt.block_on(f.root.query_one("SELECT owner_user_id FROM app.chat_voice_requests WHERE id = $1", &[&id])).unwrap().get(0);
+    assert_eq!(
+        (row.state.as_str(), row.transcript.as_str()),
+        ("queued", "what is on today")
+    );
+    let owner: Uuid =
+        f.rt.block_on(f.root.query_one(
+            "SELECT owner_user_id FROM app.chat_voice_requests WHERE id = $1",
+            &[&id],
+        ))
+        .unwrap()
+        .get(0);
     assert_eq!(owner, f.a);
 
     // Control: a second account cannot see the first account's row, and its own request lands
     // under its own id, owner and job.
-    assert!(mine(f.b, id).is_none(), "another account cannot read the row");
+    assert!(
+        mine(f.b, id).is_none(),
+        "another account cannot read the row"
+    );
     let other: Uuid = port.hand_off(f.b, &ask("rec-b")).unwrap().parse().unwrap();
     assert_ne!(other, id);
     assert_eq!(queue.0.lock().unwrap().len(), 2);
     assert_eq!(queue.0.lock().unwrap()[1], (f.b, other));
-    assert!(mine(f.a, other).is_none(), "the first account cannot read the second's row");
+    assert!(
+        mine(f.a, other).is_none(),
+        "the first account cannot read the second's row"
+    );
 }

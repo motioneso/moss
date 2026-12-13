@@ -137,10 +137,22 @@ pub struct Image {
 }
 impl Response {
     pub fn new(status: u16, body: Value) -> Self {
-        Self { status, body, image: None }
+        Self {
+            status,
+            body,
+            image: None,
+        }
     }
     pub fn image(content_type: &str, base64: String, max_age: u32) -> Self {
-        let image = Image { content_type: content_type.into(), base64, max_age };
-        Self { status: 200, body: Value::Null, image: Some(image) }
+        let image = Image {
+            content_type: content_type.into(),
+            base64,
+            max_age,
+        };
+        Self {
+            status: 200,
+            body: Value::Null,
+            image: Some(image),
+        }
     }
 }

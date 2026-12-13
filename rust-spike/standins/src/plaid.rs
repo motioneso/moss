@@ -115,8 +115,12 @@ impl PlaidStandIn {
     /// Link tokens the person has not finished yet.
     pub fn open_links(&self) -> Vec<String> {
         let inner = self.inner.lock().unwrap();
-        let mut open: Vec<String> =
-            inner.link_tokens.iter().filter(|(_, p)| p.is_empty()).map(|(l, _)| l.clone()).collect();
+        let mut open: Vec<String> = inner
+            .link_tokens
+            .iter()
+            .filter(|(_, p)| p.is_empty())
+            .map(|(l, _)| l.clone())
+            .collect();
         open.sort();
         open
     }
@@ -260,9 +264,19 @@ impl PlaidStandIn {
                 let (item_id, account, n) = (item.id.clone(), item.accounts[0].0.clone(), item.n);
                 let tx = |k: u32, amount: f64| json!({"transaction_id":format!("tx-{item_id}-{k}"),"account_id":account,"date":"2026-11-01","amount":amount,"iso_currency_code":"USD","name":format!("Merchant {} {k}", self.cfg.private_marker),"merchant_name":null,"personal_finance_category":{"primary":"FOOD_AND_DRINK"},"pending":false,"pending_transaction_id":null});
                 let cursor = body["cursor"].as_str().map(str::to_owned);
-                let page = |added: Vec<Value>, modified: Vec<Value>, removed: Vec<String>, next: &str, more: bool| {
-                    let removed: Vec<Value> = removed.into_iter().map(|r| json!({"transaction_id":r})).collect();
-                    (200, json!({"added":added,"modified":modified,"removed":removed,"next_cursor":next,"has_more":more,"request_id":"req-fake"}))
+                let page = |added: Vec<Value>,
+                            modified: Vec<Value>,
+                            removed: Vec<String>,
+                            next: &str,
+                            more: bool| {
+                    let removed: Vec<Value> = removed
+                        .into_iter()
+                        .map(|r| json!({"transaction_id":r}))
+                        .collect();
+                    (
+                        200,
+                        json!({"added":added,"modified":modified,"removed":removed,"next_cursor":next,"has_more":more,"request_id":"req-fake"}),
+                    )
                 };
                 let _ = n;
                 match cursor.as_deref() {
@@ -274,7 +288,11 @@ impl PlaidStandIn {
                     }
                     Some("c1") if inner.mutate_once => {
                         inner.mutate_once = false;
-                        error(400, "TRANSACTIONS_ERROR", "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION")
+                        error(
+                            400,
+                            "TRANSACTIONS_ERROR",
+                            "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+                        )
                     }
                     Some("c1") => page(vec![tx(2, 7.25)], vec![], vec![], "c2", false),
                     Some("c2") if inner.changes.is_some() => {
@@ -295,12 +313,17 @@ pub fn router(plaid: std::sync::Arc<PlaidStandIn>) -> axum::Router {
     use axum::{extract::Path, routing::post, Json};
     axum::Router::new().route(
         "/{host}/{*path}",
-        post(move |Path((host, path)): Path<(String, String)>, Json(body): Json<Value>| {
-            let plaid = plaid.clone();
-            async move {
-                let (status, reply) = plaid.handle(&host, &format!("/{path}"), &body);
-                (axum::http::StatusCode::from_u16(status).unwrap(), Json(reply))
-            }
-        }),
+        post(
+            move |Path((host, path)): Path<(String, String)>, Json(body): Json<Value>| {
+                let plaid = plaid.clone();
+                async move {
+                    let (status, reply) = plaid.handle(&host, &format!("/{path}"), &body);
+                    (
+                        axum::http::StatusCode::from_u16(status).unwrap(),
+                        Json(reply),
+                    )
+                }
+            },
+        ),
     )
 }

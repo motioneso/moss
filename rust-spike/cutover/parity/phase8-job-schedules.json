@@ -1,7 +1,7 @@
 {
   "kind": "moss-phase8-job-schedules",
   "version": 1,
-  "note": "Port plan 3.3: every TypeScript schedule next to its Rust one. A row with rust null has no Rust schedule yet.",
+  "note": "Port plan 3.3: each active TypeScript schedule next to its Rust one. Archived exclusions carry a reason; approved Rust-only schedules are checked separately.",
   "schedules": [
     {
       "queue": "backtrack.upkeep",
@@ -234,8 +234,12 @@
         "file": "packages/chat/src/heartbeat/limits.ts",
         "re": "HEARTBEAT_SWEEP_CRON\\s*=\\s*\"([^\"]+)\""
       },
-      "rust": null,
-      "note": null
+      "rust": {
+        "kind": "host:chat.heartbeat-sweep",
+        "file": "rust-spike/host-jobs/src/heartbeat.rs",
+        "re": "pub const SWEEP_CRON: &str = \"([^\\\"]+)\""
+      },
+      "note": "The host heartbeat sweep is active; its default cadence matches the old app."
     },
     {
       "queue": "system.focus-judgment-purge",
@@ -340,6 +344,18 @@
       },
       "rust": null,
       "note": "Archived module; E8-8."
+    }
+  ],
+  "rustOnlySchedules": [
+    {
+      "queue": "wellness-medication-reminder",
+      "cron": "0 0 * * *",
+      "rust": {
+        "kind": "wellness:wellness-medication-reminder",
+        "file": "modules/wellness/src/reminders.rs",
+        "re": "\"cron\":\\s*\"([^\\\"]+)\""
+      },
+      "note": "JS-591 activates the approved reminder seam. The old app declared the queue but never scheduled it. This daily UTC maintenance wake arms future doses; per-dose enqueues use the next slot."
     }
   ]
 }

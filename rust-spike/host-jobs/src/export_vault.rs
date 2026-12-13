@@ -8,7 +8,8 @@ use vault::{EntryKind, VaultContext};
 use base64::{engine::general_purpose::STANDARD, Engine};
 
 /// Storage folders owned by other producers. They are never note originals, even for `.md`.
-const NON_NOTE_STORAGE_ROOTS: [&str; 4] = ["exports/", "attachments/", "workflows/", "sports/photos/"];
+const NON_NOTE_STORAGE_ROOTS: [&str; 4] =
+    ["exports/", "attachments/", "workflows/", "sports/photos/"];
 
 const LIMITATIONS: [&str; 6] = [
     "Only regular .md files in this owner's private vault are eligible; other extensions are not included.",
@@ -18,7 +19,8 @@ const LIMITATIONS: [&str; 6] = [
     "Downloaded-module data is not included in the supported account-record export.",
     "This is a portable export; there is no supported or tested restore flow.",
 ];
-const UNAVAILABLE_LIMITATION: &str = "Owned Markdown note files couldn't be read; none are included.";
+const UNAVAILABLE_LIMITATION: &str =
+    "Owned Markdown note files couldn't be read; none are included.";
 const SIZE_POLICY: &str = "Eligible files are read in full, without a silent byte or file-count cap. The archive is built in memory; very large exports may exceed worker memory.";
 
 /// One included file: path, encoding, content, byteLength, sha256, in that key order.
@@ -45,14 +47,24 @@ pub struct OwnedNotes {
 impl OwnedNotes {
     /// What the archive holds when no vault is read (a build with no vault at all).
     pub fn unavailable() -> OwnedNotes {
-        OwnedNotes { files: vec![], status: "unavailable", complete: false, eligible: None, excluded: vec![] }
+        OwnedNotes {
+            files: vec![],
+            status: "unavailable",
+            complete: false,
+            eligible: None,
+            excluded: vec![],
+        }
     }
 }
 
 /// Every regular file under `dir`, as slash paths. Links and special files are skipped.
 fn walk(vault: &VaultContext, dir: &str, out: &mut Vec<String>) -> Result<(), vault::VaultError> {
     for entry in vault.list(dir)? {
-        let path = if dir.is_empty() { entry.name.clone() } else { format!("{dir}/{}", entry.name) };
+        let path = if dir.is_empty() {
+            entry.name.clone()
+        } else {
+            format!("{dir}/{}", entry.name)
+        };
         match entry.kind {
             EntryKind::Dir => walk(vault, &path, out)?,
             EntryKind::File => out.push(path),
@@ -77,11 +89,17 @@ pub fn collect_owned_markdown(vault: &VaultContext) -> OwnedNotes {
     let mut complete = true;
     for path in paths {
         if NON_NOTE_STORAGE_ROOTS.iter().any(|p| path.starts_with(p)) {
-            excluded.push(Excluded { path, reason: "non-note-storage" });
+            excluded.push(Excluded {
+                path,
+                reason: "non-note-storage",
+            });
             continue;
         }
         if !path.ends_with(".md") {
-            excluded.push(Excluded { path, reason: "not-markdown" });
+            excluded.push(Excluded {
+                path,
+                reason: "not-markdown",
+            });
             continue;
         }
         eligible += 1;
@@ -94,11 +112,20 @@ pub fn collect_owned_markdown(vault: &VaultContext) -> OwnedNotes {
             }),
             Err(_) => {
                 complete = false;
-                excluded.push(Excluded { path, reason: "read-failed" });
+                excluded.push(Excluded {
+                    path,
+                    reason: "read-failed",
+                });
             }
         }
     }
-    OwnedNotes { files, status: if complete { "complete" } else { "partial" }, complete, eligible: Some(eligible), excluded }
+    OwnedNotes {
+        files,
+        status: if complete { "complete" } else { "partial" },
+        complete,
+        eligible: Some(eligible),
+        excluded,
+    }
 }
 
 impl OwnedNotes {
@@ -132,7 +159,11 @@ mod tests {
     }
 
     fn open(base: &std::path::Path, who: Uuid) -> VaultContext {
-        VaultContext::for_access(&Vaults::create(base).unwrap(), &AccessContext::new(who, Uuid::new_v4())).unwrap()
+        VaultContext::for_access(
+            &Vaults::create(base).unwrap(),
+            &AccessContext::new(who, Uuid::new_v4()),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -151,15 +182,37 @@ mod tests {
         put(&base, me, "caf\u{e9} notes/r\u{e9}sum\u{e9} one.md", b"r");
         put(&base, other, "theirs.md", b"theirs");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(base.join(other.to_string()).join("theirs.md"), base.join(me.to_string()).join("link.md")).unwrap();
+        std::os::unix::fs::symlink(
+            base.join(other.to_string()).join("theirs.md"),
+            base.join(me.to_string()).join("link.md"),
+        )
+        .unwrap();
 
         let notes = collect_owned_markdown(&open(&base, me));
         let paths: Vec<&str> = notes.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, [".hidden.md", "a.md", "b/two.md", "caf\u{e9} notes/r\u{e9}sum\u{e9} one.md"]);
+        assert_eq!(
+            paths,
+            [
+                ".hidden.md",
+                "a.md",
+                "b/two.md",
+                "caf\u{e9} notes/r\u{e9}sum\u{e9} one.md"
+            ]
+        );
         assert_eq!(notes.files[1].content_base64, "b25l");
-        assert_eq!(notes.files[1].sha256, "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed");
-        assert_eq!((notes.status, notes.complete, notes.eligible), ("complete", true, Some(4)));
-        let left: Vec<(&str, &str)> = notes.excluded.iter().map(|e| (e.path.as_str(), e.reason)).collect();
+        assert_eq!(
+            notes.files[1].sha256,
+            "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
+        );
+        assert_eq!(
+            (notes.status, notes.complete, notes.eligible),
+            ("complete", true, Some(4))
+        );
+        let left: Vec<(&str, &str)> = notes
+            .excluded
+            .iter()
+            .map(|e| (e.path.as_str(), e.reason))
+            .collect();
         assert_eq!(
             left,
             [
@@ -178,7 +231,10 @@ mod tests {
     fn an_empty_vault_is_complete_with_nothing() {
         let base = std::env::temp_dir().join(format!("js508-{}", Uuid::new_v4()));
         let notes = collect_owned_markdown(&open(&base, Uuid::new_v4()));
-        assert_eq!((notes.status, notes.files.len(), notes.eligible), ("complete", 0, Some(0)));
+        assert_eq!(
+            (notes.status, notes.files.len(), notes.eligible),
+            ("complete", 0, Some(0))
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 }

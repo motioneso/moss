@@ -20,7 +20,12 @@ pub trait SortModel: Send + Sync {
     /// The model that would sort now, or `None` when no default chat model can return JSON.
     async fn select(&self, actor: Uuid) -> Option<SortedBy>;
     /// One structured call. The reply text is checked by the host.
-    async fn run(&self, actor: Uuid, prompt: &str, max_output_tokens: u32) -> Result<String, ModelFailure>;
+    async fn run(
+        &self,
+        actor: Uuid,
+        prompt: &str,
+        max_output_tokens: u32,
+    ) -> Result<String, ModelFailure>;
 }
 
 /// What a connection's service returned when asked for its tools.
@@ -50,7 +55,11 @@ pub fn parse_json_reply(text: &str) -> Option<Value> {
     let body = match trimmed.strip_prefix("```") {
         Some(rest) => {
             let rest = rest.strip_prefix("json").unwrap_or(rest);
-            rest.trim_start_matches(['\r', '\n']).trim_end().strip_suffix("```").unwrap_or(rest).trim()
+            rest.trim_start_matches(['\r', '\n'])
+                .trim_end()
+                .strip_suffix("```")
+                .unwrap_or(rest)
+                .trim()
         }
         None => trimmed,
     };
@@ -61,5 +70,8 @@ pub fn parse_json_reply(text: &str) -> Option<Value> {
 /// reply schema says.
 pub fn parse_model_reply(text: &str) -> Option<Value> {
     let value = parse_json_reply(text)?;
-    value.get("tools").is_some_and(Value::is_array).then_some(value)
+    value
+        .get("tools")
+        .is_some_and(Value::is_array)
+        .then_some(value)
 }

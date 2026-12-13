@@ -118,12 +118,16 @@ fn meal_types(input: &Fields) -> Checked<Option<Vec<String>>> {
         Some(Value::Array(items))
             if !items.is_empty()
                 && items.len() <= 8
-                && items
-                    .iter()
-                    .all(|i| i.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 40)) =>
+                && items.iter().all(|i| {
+                    i.as_str()
+                        .is_some_and(|s| !s.trim().is_empty() && s.len() <= 40)
+                }) =>
         {
             Ok(Some(
-                items.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect(),
+                items
+                    .iter()
+                    .filter_map(|i| i.as_str().map(str::to_owned))
+                    .collect(),
             ))
         }
         Some(_) => invalid("mealTypes must list 1 to 8 meal names such as dinner"),
@@ -148,7 +152,9 @@ pub fn create<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Valu
             Some(_) => return invalid("requestText must be text"),
         };
         if request.encode_utf16().count() > MAX_REQUEST_TEXT {
-            return invalid(format!("requestText must be at most {MAX_REQUEST_TEXT} characters"));
+            return invalid(format!(
+                "requestText must be at most {MAX_REQUEST_TEXT} characters"
+            ));
         }
         let allow = match input.get("allowRepeats") {
             None => false,
@@ -223,7 +229,11 @@ pub fn get<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
         if plan_id.is_none() && !input.contains_key("date") {
             return invalid("Give a planId or a date");
         }
-        let day = if plan_id.is_none() { Some(date(input, "date")?) } else { None };
+        let day = if plan_id.is_none() {
+            Some(date(input, "date")?)
+        } else {
+            None
+        };
         Ok((plan_id, day))
     })();
     let (plan_id, day) = match found {
@@ -246,9 +256,7 @@ pub fn get<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
 
 /// The plan the Plan tab shows. `plan` is null when nothing has been planned yet.
 pub fn current<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
-    let day = match (|| {
-        date(input, "date")
-    })() {
+    let day = match (|| date(input, "date"))() {
         Ok(day) => day,
         Err(error) => return Ok(Err(error)),
     };
@@ -305,7 +313,10 @@ fn regenerate<H: Host + ?Sized>(host: &H, plan_id: &str, input: &Fields) -> Resu
     let scope: Vec<Value> = match input::text(input, "mealId", false, 64) {
         Err(e) => return Ok(Err(e)),
         Ok(Some(id)) => {
-            let found: Vec<Value> = meals.into_iter().filter(|m| m["meal_id"] == id.as_str()).collect();
+            let found: Vec<Value> = meals
+                .into_iter()
+                .filter(|m| m["meal_id"] == id.as_str())
+                .collect();
             if found.is_empty() {
                 return Ok(invalid("That meal is not in this plan"));
             }
@@ -335,7 +346,8 @@ fn local_now<H: Host + ?Sized>(host: &H) -> Result<(String, String)> {
     let date = answer["date"].as_str().unwrap_or_default().to_owned();
     let offset = answer["offsetMinutes"].as_i64().unwrap_or(0);
     let clock = |from: usize, to: usize| now.get(from..to).and_then(|s| s.parse::<i64>().ok());
-    let minutes = (clock(11, 13).unwrap_or(0) * 60 + clock(14, 16).unwrap_or(0) + offset).rem_euclid(1440);
+    let minutes =
+        (clock(11, 13).unwrap_or(0) * 60 + clock(14, 16).unwrap_or(0) + offset).rem_euclid(1440);
     Ok((date, format!("{:02}:{:02}", minutes / 60, minutes % 60)))
 }
 
@@ -380,9 +392,7 @@ fn replan<H: Host + ?Sized>(host: &H, plan_id: &str) -> Result<Checked<()>> {
 }
 
 pub fn control<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
-    let parsed = (|| {
-        Ok(input::text(input, "planId", true, 64)?.unwrap_or_default())
-    })();
+    let parsed = (|| Ok(input::text(input, "planId", true, 64)?.unwrap_or_default()))();
     let plan_id = match parsed {
         Ok(id) => id,
         Err(error) => return Ok(Err(error)),
@@ -395,7 +405,10 @@ pub fn control<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
         Some("resume") => {
             store::set_plan_state(host, &plan_id, "active", None)?;
             let days = store::list_days(host, &plan_id)?;
-            if let Some(next) = days.iter().find(|d| matches!(d["status"].as_str(), Some("pending" | "writing"))) {
+            if let Some(next) = days
+                .iter()
+                .find(|d| matches!(d["status"].as_str(), Some("pending" | "writing")))
+            {
                 enqueue_day(host, &plan_id, &text(next, "day_id"))?;
             }
         }

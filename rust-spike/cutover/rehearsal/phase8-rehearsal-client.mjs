@@ -75,7 +75,9 @@ try {
       { email: config.email, password: config.password }
     );
     result.at = "navigation";
-    result.navStatus = await page.evaluate(async () => (await fetch("/api/modules/navigation")).status);
+    result.navStatus = await page.evaluate(
+      async () => (await fetch("/api/modules/navigation")).status
+    );
     const nav = await page.evaluate(async () => (await fetch("/api/modules/navigation")).json());
     result.at = "modules";
     const links = [...new Map((nav.links ?? []).map((l) => [l.module, l])).values()];
@@ -117,7 +119,9 @@ try {
     result.worker = await page.evaluate(async () =>
       Boolean(await navigator.serviceWorker.getRegistration())
     );
-    result.draftRecord = await page.evaluate(() => localStorage.getItem("moss.chatDrafts") !== null);
+    result.draftRecord = await page.evaluate(
+      () => localStorage.getItem("moss.chatDrafts") !== null
+    );
     const signedIn = await page.evaluate(async () => (await fetch("/api/me")).status);
     result.me = signedIn;
     result.drawerDraft = false;
@@ -132,7 +136,9 @@ try {
 } catch (error) {
   // Only the error's kind: locator errors can quote page text.
   result.error = error?.name ?? "Error";
-  result.errorCode = String(error?.message ?? "").match(/net::ERR_[A-Z_]+|Timeout \d+ms|Unexpected token/)?.[0] ?? null;
+  result.errorCode =
+    String(error?.message ?? "").match(/net::ERR_[A-Z_]+|Timeout \d+ms|Unexpected token/)?.[0] ??
+    null;
 } finally {
   await context.close();
 }

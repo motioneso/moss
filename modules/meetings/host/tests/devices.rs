@@ -1,10 +1,10 @@
 //! Companion device store and pairing against a real database. Each protection is also shown
 //! failing with the protection removed. Run only through scripts/run-gate.sh.
+#[path = "devices/lifecycle.rs"]
+mod lifecycle;
 #[path = "support/registry.rs"]
 mod registry;
 mod support;
-#[path = "devices/lifecycle.rs"]
-mod lifecycle;
 use moss_meetings_host::{
     device_store::{Check, DeviceStore, Use},
     pairing::{credential_shape, digest, Decision, NewAttempt, PairingStore, Pending, Redeemed},
@@ -34,11 +34,21 @@ struct World {
 fn world() -> World {
     let fx = Fixture::new();
     let auth = fx.rt.block_on(async {
-        Database::connect(&std::env::var("JS48_AUTH_URL").unwrap(), 4, RuntimeRole::Auth).await.unwrap()
+        Database::connect(
+            &std::env::var("JS48_AUTH_URL").unwrap(),
+            4,
+            RuntimeRole::Auth,
+        )
+        .await
+        .unwrap()
     });
     let pairing = PairingStore::new(auth);
     let devices = DeviceStore::new(fx.db.clone());
-    World { fx, pairing, devices }
+    World {
+        fx,
+        pairing,
+        devices,
+    }
 }
 
 /// Pairs one device for `owner` through the real create, decide and redeem steps.
@@ -56,9 +66,18 @@ async fn pair(w: &World, owner: Uuid, platform: &str) -> (Uuid, String) {
         )
         .await
         .unwrap();
-    let done = w.pairing.decide(&created.approval_code, true, owner, Some(session), None).await.unwrap();
+    let done = w
+        .pairing
+        .decide(&created.approval_code, true, owner, Some(session), None)
+        .await
+        .unwrap();
     assert_eq!(done, Decision::Done);
-    match w.pairing.redeem(created.attempt_id, "verifier-secret").await.unwrap() {
+    match w
+        .pairing
+        .redeem(created.attempt_id, "verifier-secret")
+        .await
+        .unwrap()
+    {
         Redeemed::Issued(i) => (i.device_id, i.credential),
         Redeemed::Not(_) => panic!("approved attempt did not issue"),
     }
@@ -72,35 +91,54 @@ fn pairing_issues_one_credential_and_stores_only_its_digest() {
         let (device, credential) = pair(&w, w.fx.a, "macos").await;
         assert!(credential_shape(&credential, "tm1_"));
         // Only the digest is stored: the raw credential appears in no column of any row.
-        let stored: String = w
-            .fx
-            .root
-            .query_one("SELECT credential_hash FROM app.companion_devices WHERE id = $1", &[&device])
-            .await
-            .unwrap()
-            .get(0);
+        let stored: String =
+            w.fx.root
+                .query_one(
+                    "SELECT credential_hash FROM app.companion_devices WHERE id = $1",
+                    &[&device],
+                )
+                .await
+                .unwrap()
+                .get(0);
         assert_eq!(stored, digest(&credential));
         assert_ne!(stored, credential);
         let leaked: i64 = w
             .fx
             .root
-            .query_one("SELECT count(*) FROM app.companion_devices d WHERE d::text LIKE '%' || $1 || '%'", &[&credential])
+            .query_one(
+                "SELECT count(*) FROM app.companion_devices d WHERE d::text LIKE '%' || $1 || '%'",
+                &[&credential],
+            )
             .await
             .unwrap()
             .get(0);
         assert_eq!(leaked, 0);
         // A second redeem and a wrong verifier both stop short of issuing anything.
-        let attempt_id: Uuid = w
-            .fx
-            .root
-            .query_one("SELECT pair_attempt_id FROM app.companion_devices WHERE id = $1", &[&device])
-            .await
-            .unwrap()
-            .get(0);
-        assert!(matches!(w.pairing.redeem(attempt_id, "verifier-secret").await.unwrap(), Redeemed::Not(Pending::Redeemed)));
-        assert!(matches!(w.pairing.redeem(attempt_id, "wrong").await.unwrap(), Redeemed::Not(Pending::Unknown)));
+        let attempt_id: Uuid =
+            w.fx.root
+                .query_one(
+                    "SELECT pair_attempt_id FROM app.companion_devices WHERE id = $1",
+                    &[&device],
+                )
+                .await
+                .unwrap()
+                .get(0);
+        assert!(matches!(
+            w.pairing
+                .redeem(attempt_id, "verifier-secret")
+                .await
+                .unwrap(),
+            Redeemed::Not(Pending::Redeemed)
+        ));
+        assert!(matches!(
+            w.pairing.redeem(attempt_id, "wrong").await.unwrap(),
+            Redeemed::Not(Pending::Unknown)
+        ));
         // Cancel takes the issued device with it.
-        w.pairing.cancel(attempt_id, "verifier-secret").await.unwrap();
+        w.pairing
+            .cancel(attempt_id, "verifier-secret")
+            .await
+            .unwrap();
         assert!(w.devices.get(w.fx.a, device).await.unwrap().is_none());
     });
 }
@@ -210,19 +248,44 @@ fn check_device_names_the_reason() {
         let (mac, _) = pair(&w, w.fx.a, "macos").await;
         let (ring, _) = pair(&w, w.fx.a, "android").await;
         assert_eq!(
-            w.devices.check_device(w.fx.a, mac, Use::ScreenHistory).await.unwrap(),
-            Check::Allowed { device_name: "Proof Mac".into() }
+            w.devices
+                .check_device(w.fx.a, mac, Use::ScreenHistory)
+                .await
+                .unwrap(),
+            Check::Allowed {
+                device_name: "Proof Mac".into()
+            }
         );
-        assert_eq!(w.devices.check_device(w.fx.a, ring, Use::Focus).await.unwrap(), Check::Refused("wrong_kind"));
-        assert_eq!(w.devices.check_device(w.fx.a, Uuid::new_v4(), Use::Focus).await.unwrap(), Check::Refused("unlinked"));
+        assert_eq!(
+            w.devices
+                .check_device(w.fx.a, ring, Use::Focus)
+                .await
+                .unwrap(),
+            Check::Refused("wrong_kind")
+        );
+        assert_eq!(
+            w.devices
+                .check_device(w.fx.a, Uuid::new_v4(), Use::Focus)
+                .await
+                .unwrap(),
+            Check::Refused("unlinked")
+        );
         w.pairing.revoke_all_for(w.fx.a).await.unwrap();
-        assert_eq!(w.devices.check_device(w.fx.a, mac, Use::Focus).await.unwrap(), Check::Refused("unlinked"));
+        assert_eq!(
+            w.devices
+                .check_device(w.fx.a, mac, Use::Focus)
+                .await
+                .unwrap(),
+            Check::Refused("unlinked")
+        );
     });
 }
 
 /// Column names that would carry a secret.
 fn secretive(name: &str) -> bool {
-    ["hash", "credential", "verifier", "proof", "pair_attempt"].iter().any(|w| name.contains(w))
+    ["hash", "credential", "verifier", "proof", "pair_attempt"]
+        .iter()
+        .any(|w| name.contains(w))
 }
 
 #[test]
@@ -273,9 +336,20 @@ fn heartbeat_and_rename_change_only_the_owners_device() {
     w.fx.rt.block_on(async {
         let (device, _) = pair(&w, w.fx.a, "macos").await;
         assert!(w.devices.rename(w.fx.a, device, "Desk Mac").await.unwrap());
-        assert!(w.devices.heartbeat(w.fx.a, device, "2.0", "15.0").await.unwrap());
+        assert!(w
+            .devices
+            .heartbeat(w.fx.a, device, "2.0", "15.0")
+            .await
+            .unwrap());
         let d = w.devices.get(w.fx.a, device).await.unwrap().unwrap();
-        assert_eq!((d.display_name.as_str(), d.app_version.as_str(), d.os_version.as_str()), ("Desk Mac", "2.0", "15.0"));
+        assert_eq!(
+            (
+                d.display_name.as_str(),
+                d.app_version.as_str(),
+                d.os_version.as_str()
+            ),
+            ("Desk Mac", "2.0", "15.0")
+        );
         assert!(d.last_contact_at.is_some());
     });
 }
@@ -287,7 +361,13 @@ fn a_deactivated_account_gets_no_ring_session() {
     w.fx.rt.block_on(async {
         let (_, credential) = pair(&w, w.fx.b, "android").await;
         assert!(w.pairing.ring_session(&credential).await.unwrap().is_some());
-        w.fx.root.execute("UPDATE app.users SET status = 'deactivated' WHERE id = $1", &[&w.fx.b]).await.unwrap();
+        w.fx.root
+            .execute(
+                "UPDATE app.users SET status = 'deactivated' WHERE id = $1",
+                &[&w.fx.b],
+            )
+            .await
+            .unwrap();
         assert!(w.pairing.ring_session(&credential).await.unwrap().is_none());
     });
 }
@@ -334,29 +414,69 @@ fn a_deactivated_accounts_credential_is_never_extended() {
     w.fx.rt.block_on(async {
         let (device, credential) = pair(&w, w.fx.a, "macos").await;
         let soon = "now() + interval '10 days'";
-        w.fx
-            .root
-            .execute(&format!("UPDATE app.companion_devices SET expires_at = {soon} WHERE id = $1"), &[&device])
+        w.fx.root
+            .execute(
+                &format!("UPDATE app.companion_devices SET expires_at = {soon} WHERE id = $1"),
+                &[&device],
+            )
             .await
             .unwrap();
         let read = || async {
             let r = w
                 .fx
                 .root
-                .query_one("SELECT expires_at, last_contact_at FROM app.companion_devices WHERE id = $1", &[&device])
+                .query_one(
+                    "SELECT expires_at, last_contact_at FROM app.companion_devices WHERE id = $1",
+                    &[&device],
+                )
                 .await
                 .unwrap();
-            (r.get::<_, chrono::DateTime<chrono::Utc>>(0), r.get::<_, Option<chrono::DateTime<chrono::Utc>>>(1))
+            (
+                r.get::<_, chrono::DateTime<chrono::Utc>>(0),
+                r.get::<_, Option<chrono::DateTime<chrono::Utc>>>(1),
+            )
         };
         let before = read().await;
-        w.fx.root.execute("UPDATE app.users SET status = 'deactivated' WHERE id = $1", &[&w.fx.a]).await.unwrap();
+        w.fx.root
+            .execute(
+                "UPDATE app.users SET status = 'deactivated' WHERE id = $1",
+                &[&w.fx.a],
+            )
+            .await
+            .unwrap();
         // The device still resolves so the caller can name the state, but nothing is extended.
-        let rows = w.fx.root.query("SELECT * FROM app.resolve_companion_device($1)", &[&digest(&credential)]).await.unwrap();
+        let rows =
+            w.fx.root
+                .query(
+                    "SELECT * FROM app.resolve_companion_device($1)",
+                    &[&digest(&credential)],
+                )
+                .await
+                .unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(read().await, before, "a deactivated account's credential was extended");
-        w.fx.root.execute("UPDATE app.users SET status = 'active' WHERE id = $1", &[&w.fx.a]).await.unwrap();
-        w.fx.root.query("SELECT * FROM app.resolve_companion_device($1)", &[&digest(&credential)]).await.unwrap();
-        assert!(read().await.0 > before.0, "an active account's credential should slide");
+        assert_eq!(
+            read().await,
+            before,
+            "a deactivated account's credential was extended"
+        );
+        w.fx.root
+            .execute(
+                "UPDATE app.users SET status = 'active' WHERE id = $1",
+                &[&w.fx.a],
+            )
+            .await
+            .unwrap();
+        w.fx.root
+            .query(
+                "SELECT * FROM app.resolve_companion_device($1)",
+                &[&digest(&credential)],
+            )
+            .await
+            .unwrap();
+        assert!(
+            read().await.0 > before.0,
+            "an active account's credential should slide"
+        );
     });
 }
 
@@ -368,8 +488,7 @@ fn unlink_removes_only_the_owners_device_and_ends_its_credential() {
         let (device, credential) = pair(&w, w.fx.a, "macos").await;
         let hash = digest(&credential);
         let live = || async {
-            w.fx
-                .root
+            w.fx.root
                 .query("SELECT 1 FROM app.resolve_companion_device($1)", &[&hash])
                 .await
                 .unwrap()

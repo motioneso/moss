@@ -10,11 +10,11 @@ with the unsigned (ad-hoc signed) package built from this branch.
 
 ## Package bugs found and fixed
 
-| # | Symptom | Cause | Fix |
-|---|---------|-------|-----|
-| 1 | Setup died: `initdb` aborted with "different Team IDs" | Only `postgres` had the disable-library-validation entitlement | Every program in the bundled Postgres `bin` folder gets it |
-| 2 | `moss-launcher service-start` exited 1 ("could not use its background service") | The service looks for `programs/moss-launcher`; the Mac bundle only had the launcher at `Contents/MacOS/Moss` and inside the version folder | Package copies the launcher to `programs/moss-launcher`, as the Linux package does |
-| 3 | Server killed every ~11 s with "Code Signature Invalid" while installing the first module | wasmtime writes machine code at run time; `moss-server` had no JIT permission | `moss-server` signed with allow-jit and allow-unsigned-executable-memory (allow-jit alone still crashed; confirmed on the Mac) |
+| #   | Symptom                                                                                   | Cause                                                                                                                                       | Fix                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Setup died: `initdb` aborted with "different Team IDs"                                    | Only `postgres` had the disable-library-validation entitlement                                                                              | Every program in the bundled Postgres `bin` folder gets it                                                                     |
+| 2   | `moss-launcher service-start` exited 1 ("could not use its background service")           | The service looks for `programs/moss-launcher`; the Mac bundle only had the launcher at `Contents/MacOS/Moss` and inside the version folder | Package copies the launcher to `programs/moss-launcher`, as the Linux package does                                             |
+| 3   | Server killed every ~11 s with "Code Signature Invalid" while installing the first module | wasmtime writes machine code at run time; `moss-server` had no JIT permission                                                               | `moss-server` signed with allow-jit and allow-unsigned-executable-memory (allow-jit alone still crashed; confirmed on the Mac) |
 
 Each fix has a host test in `test_macos_packages.py` that fails without it (checked by removing each fix).
 The 8 package tests pass. A host test cannot prove a macOS signature, so only the Mac run proves the
@@ -24,18 +24,18 @@ entitlements work.
 
 None is a failure. Each row says why it did not run.
 
-| Rows | Reason |
-|------|--------|
-| 1 access | Sharing needs the OS permission prompt, not driven on a headless guest |
-| 1 backup | Not run |
-| 1 chat | No model fixture, so no real chat turn was sent |
-| 20 jobs | Need the model fixture planned for phase 8 part 7 |
-| 4 jobs | Need the test peer planned for phase 8 part 7 |
-| 5 jobs | Need an outside service; no fixture exists |
-| 7 jobs | No Rust counterpart yet (build parts 6u04, 6u12, 6u23, 6u27, 6u29, 6u33, 6u34) |
-| 40 jobs | No job row written yet for the kind |
+| Rows      | Reason                                                                           |
+| --------- | -------------------------------------------------------------------------------- |
+| 1 access  | Sharing needs the OS permission prompt, not driven on a headless guest           |
+| 1 backup  | Not run                                                                          |
+| 1 chat    | No model fixture, so no real chat turn was sent                                  |
+| 20 jobs   | Need the model fixture planned for phase 8 part 7                                |
+| 4 jobs    | Need the test peer planned for phase 8 part 7                                    |
+| 5 jobs    | Need an outside service; no fixture exists                                       |
+| 7 jobs    | No Rust counterpart yet (build parts 6u04, 6u12, 6u23, 6u27, 6u29, 6u33, 6u34)   |
+| 40 jobs   | No job row written yet for the kind                                              |
 | 3 modules | No safe write found (needs a linked account, a notes folder or a payment source) |
-| 1 today | Needs a browser tool (`playwright`) that is not installed on the Mac |
+| 1 today   | Needs a browser tool (`playwright`) that is not installed on the Mac             |
 
 None is a Mac difference except the Today row, which needs the browser tool installed on the Mac.
 

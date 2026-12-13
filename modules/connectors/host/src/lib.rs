@@ -56,7 +56,9 @@ pub struct ConnectorsPorts {
 
 /// The cipher the old server used for connector secrets, from the same key setting.
 pub fn connector_cipher(key: &str) -> Result<JsonSecretCipher> {
-    connector_cipher_from_env(&[("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())].into())
+    connector_cipher_from_env(
+        &[("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())].into(),
+    )
 }
 
 /// The same cipher from the old app's key variables, so secrets sealed under a retired key
@@ -187,10 +189,7 @@ impl Ports for ConnectorsPorts {
             return self.next.invoke(scope, port, request);
         }
         moss_module_host::runtime::authorize(scope.module(), port, request)?;
-        ensure!(
-            !scope.remaining().is_zero(),
-            "Connectors deadline expired"
-        );
+        ensure!(!scope.remaining().is_zero(), "Connectors deadline expired");
         let database = match (&self.worker, request.resource.as_str()) {
             (
                 Some(worker),
@@ -210,7 +209,13 @@ impl Ports for ConnectorsPorts {
                     outlook_scan::binding(&self.outlook, scope.access().actor_user_id())
                 } else if request.resource == "connectors.outlook-scan" {
                     let run = store::text(&request.parameters, "runId")?.parse()?;
-                    outlook_scan::step(&self.outlook, &self.outlook_runs, scope.access().actor_user_id(), run).await?
+                    outlook_scan::step(
+                        &self.outlook,
+                        &self.outlook_runs,
+                        scope.access().actor_user_id(),
+                        run,
+                    )
+                    .await?
                 } else if request.resource.starts_with("connectors.sync-google-") {
                     google_sync::run(&cx, &self.cipher, &self.google, &self.runs, request).await?
                 } else if request.resource.starts_with("connectors.live-")

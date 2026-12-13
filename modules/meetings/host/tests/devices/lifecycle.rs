@@ -153,10 +153,13 @@ fn snapshot_recovery_after_purge_restores_the_legacy_trigger() {
         Secret::new(std::env::var("JS48_BOOTSTRAP_URL").unwrap()),
         w.fx.db.clone(),
         &installed.app.installer.data_path(),
-    ).unwrap();
+    )
+    .unwrap();
     let snapshot = lifecycle.snapshot("meetings").unwrap();
     lifecycle.purge("meetings").unwrap();
-    lifecycle.restore("meetings", &snapshot).expect("recovery must be able to recreate the legacy trigger");
+    lifecycle
+        .restore("meetings", &snapshot)
+        .expect("recovery must be able to recreate the legacy trigger");
     lifecycle.discard_snapshot("meetings", &snapshot).unwrap();
     w.fx.rt.block_on(async {
         assert!(w.fx.root.query_one("SELECT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.meeting_records'::regclass AND tgname='meeting_record_creation_title')", &[]).await.unwrap().get::<_, bool>(0));
@@ -183,20 +186,35 @@ fn pairing_work_finishes_before_purge_and_cannot_run_after_removal() {
     let (removed_tx, removed_rx) = mpsc::channel();
     std::thread::scope(|scope| {
         let lease = installer.clone();
-        scope.spawn(move || lease.while_installed("meetings", || {
-            entered_tx.send(()).unwrap();
-            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
-            Ok(())
-        }).unwrap());
+        scope.spawn(move || {
+            lease
+                .while_installed("meetings", || {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                    Ok(())
+                })
+                .unwrap()
+        });
         entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         scope.spawn(move || {
-            removed_tx.send(installer.remove(&access, "meetings", Some("Meetings"))).unwrap();
+            removed_tx
+                .send(installer.remove(&access, "meetings", Some("Meetings")))
+                .unwrap();
         });
-        assert!(matches!(removed_rx.recv_timeout(Duration::from_millis(200)), Err(mpsc::RecvTimeoutError::Timeout)));
+        assert!(matches!(
+            removed_rx.recv_timeout(Duration::from_millis(200)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
         release_tx.send(()).unwrap();
-        removed_rx.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+        removed_rx
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap()
+            .unwrap();
     });
-    let result: anyhow::Result<()> = installed.app.installer.while_installed("meetings", || anyhow::bail!("pairing ran after removal"));
+    let result: anyhow::Result<()> = installed
+        .app
+        .installer
+        .while_installed("meetings", || anyhow::bail!("pairing ran after removal"));
     let error = format!("{:#}", result.unwrap_err());
     assert!(error.contains("not installed"), "{error}");
     assert_empty(&w);

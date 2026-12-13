@@ -3,8 +3,8 @@
 //! the row lock. The message, the reminder state change and the live-arrival signal commit
 //! together. The follow-up jobs are queued after the commit, and a retry queues them again.
 
-use moss_chat_store as chat_store;
 use chrono::{DateTime, Utc};
+use moss_chat_store as chat_store;
 use moss_platform_contracts::{Actor, Error};
 use moss_platform_jobs::Queue;
 use safety_core::db::DataContext;
@@ -21,12 +21,22 @@ const LATE_AFTER_MS: i64 = 60_000;
 const GIVE_UP_AFTER_SECONDS: i64 = 2_745;
 
 /// Queues delivery of one reminder at its due time. Repeating it for the same version is harmless.
-pub async fn enqueue_deliver_reminder(queue: &Queue, actor: Uuid, reminder: Uuid, version: i64, due_at: DateTime<Utc>) -> Result<(), Error> {
+pub async fn enqueue_deliver_reminder(
+    queue: &Queue,
+    actor: Uuid,
+    reminder: Uuid,
+    version: i64,
+    due_at: DateTime<Utc>,
+) -> Result<(), Error> {
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
             DELIVER_REMINDER,
-            crate::payload_with(actor, DELIVER_REMINDER, json!({"resourceId": reminder, "version": version})),
+            crate::payload_with(
+                actor,
+                DELIVER_REMINDER,
+                json!({"resourceId": reminder, "version": version}),
+            ),
             Uuid::new_v5(&reminder, format!("deliver:{version}").as_bytes()),
             due_at,
         )
@@ -93,11 +103,29 @@ pub(crate) async fn lock(cx: &DataContext, reminder: Uuid) -> Result<Option<Due>
 }
 
 pub(crate) async fn set_state(cx: &DataContext, reminder: Uuid, state: &str) -> Result<(), Error> {
-    let n = cx.db().execute("UPDATE app.chat_reminders SET state=$2 WHERE id=$1 AND state='queued'", &[&reminder, &state]).await.map_err(db)?;
-    if n == 1 { Ok(()) } else { Err(Error::Database) }
+    let n = cx
+        .db()
+        .execute(
+            "UPDATE app.chat_reminders SET state=$2 WHERE id=$1 AND state='queued'",
+            &[&reminder, &state],
+        )
+        .await
+        .map_err(db)?;
+    if n == 1 {
+        Ok(())
+    } else {
+        Err(Error::Database)
+    }
 }
 
-pub(crate) async fn record_run(cx: &DataContext, due: &Due, reminder: Uuid, outcome: &str, late: bool, message: Option<Uuid>) -> Result<(), Error> {
+pub(crate) async fn record_run(
+    cx: &DataContext,
+    due: &Due,
+    reminder: Uuid,
+    outcome: &str,
+    late: bool,
+    message: Option<Uuid>,
+) -> Result<(), Error> {
     cx.db()
         .execute(
             "INSERT INTO app.chat_reminder_runs(id,reminder_id,owner_user_id,version,due_at,at,outcome,message_id,late)
@@ -110,7 +138,11 @@ pub(crate) async fn record_run(cx: &DataContext, due: &Due, reminder: Uuid, outc
 }
 
 /// The first occurrence after `now` that keeps the saved cadence.
-pub(crate) async fn next_occurrence(cx: &DataContext, due: &Due, now: DateTime<Utc>) -> Result<(DateTime<Utc>, Option<String>), Error> {
+pub(crate) async fn next_occurrence(
+    cx: &DataContext,
+    due: &Due,
+    now: DateTime<Utc>,
+) -> Result<(DateTime<Utc>, Option<String>), Error> {
     match due.repeat_kind.as_deref() {
         Some("interval") => {
             let step = i64::from(due.repeat_seconds.ok_or(Error::InvalidPayload)?);
@@ -122,7 +154,9 @@ pub(crate) async fn next_occurrence(cx: &DataContext, due: &Due, now: DateTime<U
         }
         Some(kind @ ("daily" | "weekly")) => {
             let step: i32 = if kind == "weekly" { 7 } else { 1 };
-            let (Some(local), Some(zone)) = (&due.local_due, &due.time_zone) else { return Err(Error::InvalidPayload) };
+            let (Some(local), Some(zone)) = (&due.local_due, &due.time_zone) else {
+                return Err(Error::InvalidPayload);
+            };
             let row = cx
                 .db()
                 .query_one(
@@ -153,7 +187,13 @@ async fn owed(cx: &DataContext, reminder: Uuid, version: i32) -> Result<After, E
     else {
         return Ok(After::default());
     };
-    let (state, current, due_at, repeat, reserved): (String, i32, DateTime<Utc>, Option<String>, Uuid) = (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
+    let (state, current, due_at, repeat, reserved): (
+        String,
+        i32,
+        DateTime<Utc>,
+        Option<String>,
+        Uuid,
+    ) = (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
     let mut after = After::default();
     if repeat.is_none() {
         if state == "delivered" && current == version {
@@ -166,26 +206,54 @@ async fn owed(cx: &DataContext, reminder: Uuid, version: i32) -> Result<After, E
         .query_opt("SELECT message_id FROM app.chat_reminder_runs WHERE reminder_id=$1 AND version=$2 AND outcome='delivered'", &[&reminder, &version])
         .await
         .map_err(db)?;
-    after.notify = run.and_then(|r| r.get::<_, Option<Uuid>>(0)).map(|m| (version, m));
+    after.notify = run
+        .and_then(|r| r.get::<_, Option<Uuid>>(0))
+        .map(|m| (version, m));
     if state == "queued" && current > version {
         after.deliver = Some((current, due_at));
     }
     Ok(after)
 }
 
-async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) -> Result<After, Error> {
+async fn attempt(
+    cx: &DataContext,
+    actor: Uuid,
+    reminder: Uuid,
+    version: i32,
+) -> Result<After, Error> {
     let Some(due) = lock(cx, reminder).await? else {
         // The worker locks only queued rows, so a finished or paused reminder reads back here.
-        let seen = cx.db().query_opt("SELECT owner_user_id, state FROM app.chat_reminders WHERE id=$1", &[&reminder]).await.map_err(db)?;
+        let seen = cx
+            .db()
+            .query_opt(
+                "SELECT owner_user_id, state FROM app.chat_reminders WHERE id=$1",
+                &[&reminder],
+            )
+            .await
+            .map_err(db)?;
         return match seen.map(|r| (r.get::<_, Uuid>(0), r.get::<_, String>(1))) {
-            Some((owner, state)) if owner == actor && !matches!(state.as_str(), "paused" | "cancelled" | "expired") => owed(cx, reminder, version).await,
+            Some((owner, state))
+                if owner == actor
+                    && !matches!(state.as_str(), "paused" | "cancelled" | "expired") =>
+            {
+                owed(cx, reminder, version).await
+            }
             _ => Ok(After::default()),
         };
     };
     if due.owner != actor {
         return Ok(After::default());
     }
-    if cx.db().query_opt("SELECT 1 FROM app.chat_scheduled_reads WHERE reminder_id=$1", &[&reminder]).await.map_err(db)?.is_some() {
+    if cx
+        .db()
+        .query_opt(
+            "SELECT 1 FROM app.chat_scheduled_reads WHERE reminder_id=$1",
+            &[&reminder],
+        )
+        .await
+        .map_err(db)?
+        .is_some()
+    {
         return Ok(After::default());
     }
     if due.state == "paused" {
@@ -194,7 +262,12 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
     if due.state != "queued" || due.version != version {
         return owed(cx, reminder, version).await;
     }
-    let now: DateTime<Utc> = cx.db().query_one("SELECT now()", &[]).await.map_err(db)?.get(0);
+    let now: DateTime<Utc> = cx
+        .db()
+        .query_one("SELECT now()", &[])
+        .await
+        .map_err(db)?
+        .get(0);
     if now < due.due_at {
         return Err(Error::Unavailable);
     }
@@ -212,11 +285,30 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
     }
 
     let late = (now - due.due_at).num_milliseconds() > LATE_AFTER_MS;
-    let body = if late { format!("Reminder (this is late, I couldn't send it on time): {}", due.text) } else { format!("Reminder: {}", due.text) };
+    let body = if late {
+        format!(
+            "Reminder (this is late, I couldn't send it on time): {}",
+            due.text
+        )
+    } else {
+        format!("Reminder: {}", due.text)
+    };
     let origin = json!({"origin": {"version": 1, "kind": "reminder", "event": "delivered", "reminderId": reminder, "late": late}});
-    chat_store::insert_assistant_message(cx.db(), due.thread, due.reserved, &body, Some(&origin), Some(now)).await.map_err(db)?;
+    chat_store::insert_assistant_message(
+        cx.db(),
+        due.thread,
+        due.reserved,
+        &body,
+        Some(&origin),
+        Some(now),
+    )
+    .await
+    .map_err(db)?;
 
-    let mut after = After { notify: Some((due.version, due.reserved)), deliver: None };
+    let mut after = After {
+        notify: Some((due.version, due.reserved)),
+        deliver: None,
+    };
     if due.repeat_kind.is_some() {
         record_run(cx, &due, reminder, "delivered", late, Some(due.reserved)).await?;
         let (next_due, next_local) = next_occurrence(cx, &due, now).await?;
@@ -237,7 +329,15 @@ async fn attempt(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) ->
     } else {
         mark_delivered(cx, reminder, late).await?;
     }
-    chat_store::notify_arrival(cx.db(), "moss_chat_reminder_arrival", actor, due.thread, due.reserved).await.map_err(db)?;
+    chat_store::notify_arrival(
+        cx.db(),
+        "moss_chat_reminder_arrival",
+        actor,
+        due.thread,
+        due.reserved,
+    )
+    .await
+    .map_err(db)?;
     Ok(after)
 }
 
@@ -255,34 +355,63 @@ pub(crate) async fn destination_ok(cx: &DataContext, due: &Due) -> Result<bool, 
     Ok(row.is_some())
 }
 
-pub(crate) async fn mark_delivered(cx: &DataContext, reminder: Uuid, late: bool) -> Result<(), Error> {
+pub(crate) async fn mark_delivered(
+    cx: &DataContext,
+    reminder: Uuid,
+    late: bool,
+) -> Result<(), Error> {
     let n = cx
         .db()
         .execute("UPDATE app.chat_reminders SET state='delivered', delivered_at=now(), late=$2 WHERE id=$1 AND state='queued'", &[&reminder, &late])
         .await
         .map_err(db)?;
-    if n == 1 { Ok(()) } else { Err(Error::Database) }
+    if n == 1 {
+        Ok(())
+    } else {
+        Err(Error::Database)
+    }
 }
 
 impl HostJobs {
     /// Ends a reminder whose delivery keeps failing past the retry window, so it stops holding a slot.
     async fn give_up(&self, actor: Uuid, reminder: Uuid, version: i32) -> Result<bool, Error> {
         let cx = self.open_cx(actor).await?;
-        let Some(due) = lock(&cx, reminder).await?.filter(|d| d.owner == actor && d.state == "queued" && d.version == version) else {
+        let Some(due) = lock(&cx, reminder)
+            .await?
+            .filter(|d| d.owner == actor && d.state == "queued" && d.version == version)
+        else {
             return Ok(false);
         };
-        let now: DateTime<Utc> = cx.db().query_one("SELECT now()", &[]).await.map_err(db)?.get(0);
+        let now: DateTime<Utc> = cx
+            .db()
+            .query_one("SELECT now()", &[])
+            .await
+            .map_err(db)?
+            .get(0);
         if (now - due.due_at).num_seconds() < GIVE_UP_AFTER_SECONDS {
             return Ok(false);
         }
-        set_state(&cx, reminder, if due.deadline.is_some_and(|d| now > d) { "expired" } else { "failed" }).await?;
+        set_state(
+            &cx,
+            reminder,
+            if due.deadline.is_some_and(|d| now > d) {
+                "expired"
+            } else {
+                "failed"
+            },
+        )
+        .await?;
         cx.commit().await.map_err(db)?;
         Ok(true)
     }
 
     pub(crate) async fn deliver_reminder(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
         let reminder = uuid_param(params, "resourceId")?;
-        let version = params.get("version").and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok()).ok_or(Error::InvalidPayload)?;
+        let version = params
+            .get("version")
+            .and_then(Value::as_i64)
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or(Error::InvalidPayload)?;
         let cx = self.open_cx(actor).await?;
         let after = match attempt(&cx, actor, reminder, version).await {
             Ok(after) => {
@@ -291,7 +420,15 @@ impl HostJobs {
             }
             Err(e) => {
                 drop(cx);
-                return if self.give_up(actor, reminder, version).await.unwrap_or(false) { Ok(()) } else { Err(e) };
+                return if self
+                    .give_up(actor, reminder, version)
+                    .await
+                    .unwrap_or(false)
+                {
+                    Ok(())
+                } else {
+                    Err(e)
+                };
             }
         };
         if after.notify.is_none() && after.deliver.is_none() {

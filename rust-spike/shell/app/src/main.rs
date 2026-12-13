@@ -46,8 +46,8 @@ mod companion_links;
 mod companion_owner;
 mod companion_startup;
 mod desktop_notices;
-mod notifications;
 mod integrations;
+mod notifications;
 
 /// Producer queue for the host jobs; schedules are saved when an owner opens the app.
 static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();
@@ -99,6 +99,7 @@ mod settings_limit;
 mod updates;
 
 type Data = Arc<dyn ShellData>;
+type AccountData = (Data, Option<Arc<runner_data::RunnerShellData>>);
 
 struct Accounts {
     platform: Arc<safety_core::http::Platform>,
@@ -108,11 +109,11 @@ struct Accounts {
     /// True when the server has an instance folder the module installer can work in.
     can_install_modules: bool,
     module_admin: Option<Arc<module_admin::Admin>>,
-    data: Mutex<HashMap<uuid::Uuid, (Data, Option<Arc<runner_data::RunnerShellData>>)>>,
+    data: Mutex<HashMap<uuid::Uuid, AccountData>>,
 }
 
 impl Accounts {
-    fn account(&self, access: &AccessContext) -> (Data, Option<Arc<runner_data::RunnerShellData>>) {
+    fn account(&self, access: &AccessContext) -> AccountData {
         self.data
             .lock()
             .expect("account data lock")
@@ -313,7 +314,7 @@ fn migrate_keys(raw: Vec<String>) -> Result<(), String> {
             let path = key_file
                 .as_ref()
                 .ok_or("no keychain session here. Name the key file to create with --key-file")?;
-            let path = keystore::custody::headless_key_file_path(&folder, &path)
+            let path = keystore::custody::headless_key_file_path(&folder, path)
                 .map_err(|e| format!("{}: {}", e.code(), e.reason()))?;
             Box::new(KeyFileStore::new(path))
         }
