@@ -4,7 +4,7 @@ use moss_network::config::{private_read, private_write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The six lines of the progress list, and the journal record that finishes each one.

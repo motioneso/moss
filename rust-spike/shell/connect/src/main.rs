@@ -4,6 +4,7 @@
 //! The app's own screens are served from `moss-app://`. Server pages open in a separate web
 //! view with its own profile. Public-mode views use OS trust; pinned views retain the
 //! certificate checks and platform limitations documented in the trust modules.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod desktop;
 mod launch;

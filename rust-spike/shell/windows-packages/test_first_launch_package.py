@@ -7,6 +7,12 @@ SHELL = Path(__file__).resolve().parents[1]
 
 
 class FirstLaunchConsoleTests(unittest.TestCase):
+    def test_desktop_entrypoints_build_as_gui_programs(self):
+        for path in ["launcher/src/main.rs", "connect/src/main.rs"]:
+            with self.subTest(path=path):
+                self.assertIn('#![cfg_attr(windows, windows_subsystem = "windows")]',
+                              (SHELL / path).read_text())
+
     def test_runtime_commands_apply_the_no_window_policy(self):
         source = (SHELL / "launcher/src/runtime.rs").read_text()
         self.assertIn("pub fn quiet_command", source)
