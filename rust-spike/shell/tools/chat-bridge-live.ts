@@ -1,7 +1,16 @@
 /** Holds a real installed server and disposable DB for chat bridge and approval UI proof. */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { getMossDatabaseUrls } from "@moss/db";
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 for (const key of ["CARGO_HOME", "CARGO_TARGET_DIR", "RUSTUP_HOME", "MOSS_CHAT_BRIDGE_PROOF"]) {
@@ -9,6 +18,22 @@ for (const key of ["CARGO_HOME", "CARGO_TARGET_DIR", "RUSTUP_HOME", "MOSS_CHAT_B
 }
 const target = process.env.CARGO_TARGET_DIR!;
 const proof = process.env.MOSS_CHAT_BRIDGE_PROOF!;
+// The held browser fixture tests the bridge and approvals, so a local scripted agent is
+// sufficient. It still calls the real MCP gateway, runner, server and installed guest.
+const suppliedRunner = process.env.MOSS_CHAT_BRIDGE_RUNNER;
+if (
+  !suppliedRunner &&
+  ["COMMITMENTS", "PART4D", "NOTES", "NEWS", "PART4B", "FINANCE"].some(
+    (name) => process.env[`MOSS_CHAT_${name}_PROOF`] === "1"
+  )
+) {
+  throw new Error(
+    "This extended chat proof needs MOSS_CHAT_BRIDGE_RUNNER pointing to a configured runner. The base bridge stand-in supports Scratchpad only."
+  );
+}
+const runnerRoot = suppliedRunner ?? mkdtempSync(join(dirname(target), "bridge-runner-"));
+process.env.MOSS_CHAT_BRIDGE_RUNNER = runnerRoot;
+let runner: ReturnType<typeof spawn> | undefined;
 mkdirSync(proof, { recursive: true });
 const urls = getMossDatabaseUrls();
 function run(command: string, args: string[], extra = {}) {
@@ -17,10 +42,10 @@ function run(command: string, args: string[], extra = {}) {
 }
 const cargo = (manifest: string, args: string[]) =>
   run("cargo", ["+1.95.0", ...args, "--offline", "--locked", "--manifest-path", manifest]);
-run("bash", ["modules/scratchpad/tools/build-component.sh", join(target, "module.wasm")]);
+run("bash", ["modules/scratchpad/tools/build-component.sh", join(target, "scratchpad.wasm")]);
 cargo("modules/scratchpad/host/Cargo.toml", ["build", "--bin", "scratchpad-package"]);
 run(join(target, "debug/scratchpad-package"), [
-  join(target, "module.wasm"),
+  join(target, "scratchpad.wasm"),
   join(target, "scratchpad.mosspkg")
 ]);
 if (process.env.MOSS_CHAT_COMMITMENTS_PROOF === "1") {
@@ -120,17 +145,98 @@ const fixture = spawn(
     }
   }
 );
-fixture.on("exit", (code) => process.exit(code ?? 1));
-process.on("SIGTERM", () => fixture.kill("SIGTERM"));
+fixture.on("exit", async (code) => {
+  clearInterval(timer);
+  if (runner && runner.exitCode === null && runner.signalCode === null) {
+    const stopped = new Promise((resolve) => runner!.once("exit", resolve));
+    runner.kill("SIGTERM");
+    await Promise.race([stopped, delay(5000)]);
+    if (runner.exitCode === null && runner.signalCode === null) {
+      runner.kill("SIGKILL");
+      await stopped;
+    }
+  }
+  if (!suppliedRunner) rmSync(runnerRoot, { recursive: true, force: true });
+  process.exit(process.exitCode ? Number(process.exitCode) : (code ?? 1));
+});
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => fixture.kill(signal));
+}
 // The fixture writes bridge.json only after installing the real package and asserting its routes.
 const deadline = Date.now() + 300_000;
-const timer = setInterval(() => {
+const timer = setInterval(async () => {
   if (existsSync(join(proof, "bridge.json"))) {
-    console.log("BRIDGE_LIVE_READY: installed server and two accounts; use the task browser");
     clearInterval(timer);
+    try {
+      if (!suppliedRunner) {
+        const { owner, other } = JSON.parse(readFileSync(join(proof, "bridge.json"), "utf8")) as {
+          owner: string;
+          other: string;
+        };
+        const stand = join(process.cwd(), "rust-spike/shell/tools/chat_bridge_stand_in_agent.py");
+        chmodSync(stand, 0o755);
+        const accounts = Object.fromEntries(
+          [owner, other].map((id) => {
+            const home = join(runnerRoot, "accounts", id, "signin");
+            mkdirSync(home, { recursive: true, mode: 0o700 });
+            return [
+              id,
+              {
+                kind: "claude",
+                program: stand,
+                sign_in_home: home,
+                person_home: false,
+                model: null
+              }
+            ];
+          })
+        );
+        const config = join(runnerRoot, "proof-runner.json");
+        writeFileSync(
+          config,
+          JSON.stringify({
+            root: runnerRoot,
+            gateway_bin: join(target, "debug/moss-tool-gateway"),
+            confine_bin: null,
+            accounts
+          }),
+          { mode: 0o600 }
+        );
+        runner = spawn(join(target, "debug/moss-runner"), [config], { stdio: "inherit" });
+        runner.on("error", () => {
+          console.error("Bridge proof could not start its local runner");
+          process.exitCode = 1;
+          fixture.kill("SIGTERM");
+        });
+      }
+      const until = Date.now() + 20_000;
+      while (!existsSync(join(runnerRoot, "runner.sock"))) {
+        if (
+          Date.now() > until ||
+          (runner && (runner.exitCode !== null || runner.signalCode !== null))
+        ) {
+          throw new Error(
+            "Bridge proof needs a running local runner; no runner socket became available"
+          );
+        }
+        await delay(200);
+      }
+      console.log(
+        "BRIDGE_LIVE_READY: installed server, two accounts and runner; use the task browser"
+      );
+      if (!suppliedRunner)
+        console.log(
+          "STAND-IN: BRIDGE_READ or BRIDGE_APPEND: <one line>; real gateway and approval flow, no model or API key"
+        );
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+      fixture.kill("SIGTERM");
+    }
   } else if (Date.now() > deadline) {
+    process.exitCode = 1;
     fixture.kill("SIGTERM");
     clearInterval(timer);
-    throw new Error("Live fixture did not become ready");
+    console.error("Live fixture did not become ready");
   }
 }, 500);
