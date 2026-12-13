@@ -658,6 +658,22 @@ pub(crate) fn account_roots(
     }
 }
 
+pub(crate) fn error_code(error: &anyhow::Error) -> &'static str {
+    let text = format!("{error:#}");
+    if text.contains("no longer exists")
+        || text.contains("No such file")
+        || text.contains("not found")
+    {
+        "ENOENT"
+    } else if text.contains("outside") || text.contains("Outside") || text.contains("not within") {
+        "OUTSIDE"
+    } else if text.contains("Permission denied") {
+        "EACCES"
+    } else {
+        "failed"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_document;
@@ -711,21 +727,5 @@ mod tests {
             count += 1;
         }
         assert!(count >= 400);
-    }
-}
-
-pub(crate) fn error_code(error: &anyhow::Error) -> &'static str {
-    let text = format!("{error:#}");
-    if text.contains("no longer exists")
-        || text.contains("No such file")
-        || text.contains("not found")
-    {
-        "ENOENT"
-    } else if text.contains("outside") || text.contains("Outside") || text.contains("not within") {
-        "OUTSIDE"
-    } else if text.contains("Permission denied") {
-        "EACCES"
-    } else {
-        "failed"
     }
 }

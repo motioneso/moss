@@ -597,7 +597,8 @@ fn installed_wellness_package_serves_routes_from_the_real_server() {
     let file = json_of(&text);
     assert!(file["html"].as_str().unwrap().contains(NOTE));
     assert!(!file["html"].as_str().unwrap().contains("Mood check-ins"), "unchosen category present");
-    for who in [&other] {
+    {
+        let who = &other;
         assert_eq!(call(Method::GET, &format!("/wellness/export/{job}/download"), Some(who), None).0, 404);
         assert_eq!(call(Method::GET, &format!("/wellness/export/{job}"), Some(who), None).0, 404);
     }

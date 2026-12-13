@@ -12,12 +12,15 @@ fn private_text_reaches_no_host_call_beyond_the_goal_tables() {
     f.route("POST", "/goals/:id/evidence", &[("id", &id)],
         json!({"evidenceKind":"progress","sourceKind":"manual","sourceLabel":MARK,"summary":MARK}));
     f.route("PATCH", "/goals/:id", &[("id", &id)], json!({"lastProgressSummary":MARK}));
-    // Every host call is a database query on the two goal tables or a clock read. There are no
-    // job, log, model or network calls in this package at all.
-    for (port, _, resource, _) in f.calls.borrow().iter() {
-        assert!(port == "db" || port == "context", "unexpected port {port}");
+    // Every host call is a database query on the two goal tables, a clock read, or a sync job
+    // that carries only the goal id. There are no log, model or network calls.
+    for (port, _, resource, params) in f.calls.borrow().iter() {
+        assert!(["db", "context", "jobs"].contains(&port.as_str()), "unexpected port {port}");
         if port == "db" {
             assert!(["app.moss_goals", "app.moss_goal_evidence"].contains(&resource.as_str()), "{resource}");
+        }
+        if port == "jobs" {
+            assert!(!params.to_string().contains(MARK), "job params leak: {params}");
         }
     }
     // A host failure must not echo the marker back.
