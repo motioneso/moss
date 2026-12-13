@@ -412,6 +412,10 @@ fn main() {
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_url(HOME);
     let connect = build(builder, &window);
+    // The web engine can take focus while it initializes. Present the welcome window
+    // once it is ready, without stealing focus again during background work.
+    #[cfg(windows)]
+    window.set_focus();
 
     let preferences = desktop::Preferences::load(&store).unwrap_or_default();
     let tray = desktop::tray(proxy.clone());

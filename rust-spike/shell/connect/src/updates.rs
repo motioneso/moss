@@ -231,7 +231,7 @@ impl Updates {
         let Ok(plan) = self.plan(&config) else {
             return failed("app_update_check_failed");
         };
-        let Ok(mut child) = Command::new(self.updater())
+        let Ok(mut child) = moss_launcher::runtime::quiet_command(self.updater())
             .args(["check"])
             .arg(&plan)
             .stdin(Stdio::null())
@@ -317,7 +317,7 @@ impl Updates {
             return failed("app_update_check_failed");
         };
         let before = self.journals();
-        let Ok(mut child) = Command::new(self.updater())
+        let Ok(mut child) = moss_launcher::runtime::quiet_command(self.updater())
             .arg("apply")
             .arg(&plan)
             .stdin(Stdio::null())
@@ -436,7 +436,10 @@ mod tests {
         );
         assert_eq!(code_from("anything else"), "app_update_recovery_needed");
         assert_eq!(code_from("app_update_busy"), "app_update_check_failed");
-        assert_eq!(code_from("app_update_feed_skip:503: Keep"), "app_update_check_failed");
+        assert_eq!(
+            code_from("app_update_feed_skip:503: Keep"),
+            "app_update_check_failed"
+        );
     }
 
     #[test]
