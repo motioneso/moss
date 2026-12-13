@@ -1,8 +1,8 @@
 # F85d: pinned named module gate receipts
 
-JS-647, 2026-12-13. Verification evidence only. **Checkpoint: the gate queue is still running.** **The full static/live-database qualification is not established.** No ledger or runbook is changed.
+JS-647, 2026-12-13. Verification evidence only. **The full static/live-database qualification is not established.** No ledger or runbook is changed.
 
-Latest full-command outcomes: **20 passed, 2 failed, 3 skipped, 24 not run**, using complete setup-correction reruns where present. Initial command exits are retained in the main table; isolated single-test reruns remain separate evidence and do not replace a whole-command failure.
+Latest full-command outcomes: **25 passed, 2 failed, 3 skipped, 19 not run**, using complete setup-correction reruns where present. Initial command exits are retained in the main table; isolated single-test reruns remain separate evidence and do not replace a whole-command failure.
 
 ## Source and isolation
 
@@ -16,11 +16,12 @@ Latest full-command outcomes: **20 passed, 2 failed, 3 skipped, 24 not run**, us
 
 ## Setup and required check
 
-| Command                                    | Exit | Result                                 |
-| ------------------------------------------ | ---- | -------------------------------------- |
-| `pnpm install --frozen-lockfile --offline` | 0    | Existing lockfile dependencies only    |
-| `pnpm build:app-map`                       | 0    | Built before disposable database gates |
-| `pnpm test:rust-phase8-rehearsal-unit`     | 0    | 78 tests passed                        |
+| Command                                                          | Exit | Result                                 |
+| ---------------------------------------------------------------- | ---- | -------------------------------------- |
+| `pnpm install --frozen-lockfile --offline`                       | 0    | Existing lockfile dependencies only    |
+| `pnpm build:app-map`                                             | 0    | Built before disposable database gates |
+| `bash modules/tasks/tools/build-component.sh "$TASKS_COMPONENT"` | 0    | Real pinned Tasks guest prerequisite   |
+| `pnpm test:rust-phase8-rehearsal-unit`                           | 0    | 78 tests passed                        |
 
 ## Assigned commands
 
@@ -57,7 +58,7 @@ Gate exit codes come from each receipt's `### FINAL rc=`, not a pipeline or the 
 | `pnpm test:rust-proactive-server`          | `hJkUs0` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 3 PASS/ok markers                                                        |
 | `pnpm test:rust-proactive-settings`        | `tNCugI` | 101                    | No aggregate test total printed                                                                                     |
 | `pnpm test:rust-proactive-settings-server` | `Ygjvz1` | 101                    | Rust: 0 / 1 / 0 passed / failed / ignored                                                                           |
-| `pnpm test:rust-public-web`                | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-public-web`                | `HGnTFH` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored                                                                           |
 | `pnpm test:rust-scratchpad`                | —        | —                      | **Not run**                                                                                                         |
 | `pnpm test:rust-scratchpad-live`           | —        | —                      | **Not run**                                                                                                         |
 | `pnpm test:rust-sports`                    | —        | —                      | **Not run**                                                                                                         |
@@ -65,9 +66,9 @@ Gate exit codes come from each receipt's `### FINAL rc=`, not a pipeline or the 
 | `pnpm test:rust-standins`                  | `eKL52q` | 0                      | Rust: 52 / 0 / 0 passed / failed / ignored                                                                          |
 | `pnpm test:rust-suite-live`                | —        | —                      | **Not run**                                                                                                         |
 | `pnpm test:rust-tasks`                     | —        | —                      | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-jobs`                | —        | —                      | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-privacy`             | —        | —                      | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-server`              | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-tasks-jobs`                | `kW2stf` | 0                      | Rust: 3 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                        |
+| `pnpm test:rust-tasks-privacy`             | `lY0SVz` | 101                    | Rust: 2 / 26 / 0 passed / failed / ignored; 1 PASS/ok markers                                                       |
+| `pnpm test:rust-tasks-server`              | `etpk5Z` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored                                                                           |
 | `pnpm test:rust-tasks-ui`                  | —        | —                      | **Not run**                                                                                                         |
 | `pnpm test:rust-today-hero-live`           | —        | —                      | **Not run**                                                                                                         |
 | `pnpm test:rust-weather-live`              | —        | —                      | **Not run**                                                                                                         |
@@ -80,18 +81,20 @@ Gate exit codes come from each receipt's `### FINAL rc=`, not a pipeline or the 
 
 ## Full-command reruns after setup correction
 
-The cache collision was investigated after two matching compiler failures; the already-running companion command completed with the same diagnostics before the queue paused. Cargo metadata resolved one serde_json version (1.0.154), while two rules-crate fingerprints recorded different dependency identities and the shared target contained one unhashed rlib. A package-scoped `cargo +1.95.0 clean --manifest-path rust-spike/module-host/Cargo.toml -p usefulness-rules` removed only the collided package artifacts. The standalone rules target was separated before the three affected fresh disposable-gate reruns. The notifications setup rerun supplies its required task-owned NOTIFICATIONS_OUT folder after its initial setup refusal; no notification assertion ran in that first invocation. The People server retry follows a disposable PostgreSQL launch refusal before any test ran. No source or test deadline changed.
+The cache collision was investigated after two matching compiler failures; the already-running companion command completed with the same diagnostics before the queue paused. Cargo metadata resolved one serde_json version (1.0.154), while two rules-crate fingerprints recorded different dependency identities and the shared target contained one unhashed rlib. A package-scoped `cargo +1.95.0 clean --manifest-path rust-spike/module-host/Cargo.toml -p usefulness-rules` removed only the collided package artifacts. The standalone rules target was separated before the three affected fresh disposable-gate reruns. The notifications setup rerun supplies its required task-owned NOTIFICATIONS_OUT folder after its initial setup refusal; no notification assertion ran in that first invocation. The People server retry follows a disposable PostgreSQL launch refusal before any test ran. Tasks privacy initially lacked TASKS_COMPONENT; the pinned build-component.sh supplies a real guest component before individual and full-command reruns. No source or test deadline changed.
 
-| Command                               | Receipt  | Exit | Printed totals                                                |
-| ------------------------------------- | -------- | ---- | ------------------------------------------------------------- |
-| `pnpm test:rust-proactive-feedback`   | `2pdE6u` | 0    | Rust: 10 / 0 / 0 passed / failed / ignored; 8 PASS/ok markers |
-| `pnpm test:rust-proactive-settings`   | `yAIxcf` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                     |
-| `pnpm test:rust-meetings-companion`   | `5gC3g0` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                     |
-| `pnpm test:rust-notifications-server` | `hSRPBE` | 0    | 3 PASS/ok markers                                             |
+| Command                               | Receipt  | Exit | Printed totals                                                                                                 |
+| ------------------------------------- | -------- | ---- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:rust-proactive-feedback`   | `2pdE6u` | 0    | Rust: 10 / 0 / 0 passed / failed / ignored; 8 PASS/ok markers                                                  |
+| `pnpm test:rust-proactive-settings`   | `yAIxcf` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                      |
+| `pnpm test:rust-meetings-companion`   | `5gC3g0` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                      |
+| `pnpm test:rust-notifications-server` | `hSRPBE` | 0    | 3 PASS/ok markers                                                                                              |
+| `pnpm test:rust-people-server`        | `47Ktz0` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 3 PASS/ok markers                                                   |
+| `pnpm test:rust-tasks-privacy`        | `nFWjAj` | 0    | Rust: 28 / 0 / 0 passed / failed / ignored; Test Files 1 passed (1); Tests 29 passed (29); 106 PASS/ok markers |
 
 ## Exact environment and recipes
 
-Named commands are passed directly to `--gate`. Isolated rerun wrappers source the same task environment, then run the same named command with a Cargo admission filter selecting the failed test by its full name with `--exact`. All prerequisite builds retain their original commands; only the matching manifest/test target is filtered. Each isolated invocation gets a new disposable database. No failing gate exit is replaced by a later pass.
+Named commands are passed directly to `--gate`. Isolated rerun wrappers source the same task environment, then run the same named command with a Cargo admission filter selecting the failed test by its full name with `--exact`. All prerequisite builds retain their original commands; only the matching manifest/test target is filtered. Tasks privacy isolates also set its existing TASKS_PRIVACY_FILTER to the same exact test, so the owning gate skips unrelated parity/integration checks. The full corrected Tasks privacy command leaves that filter unset and runs the complete chain. Each isolated invocation gets a new disposable database. No failing gate exit is replaced by a later pass.
 
 ```sh
 export CARGO_HOME="$F85D_SCRATCH/cargo-home"
@@ -110,6 +113,7 @@ export JS177_PEOPLE_FUEL=200000000
 export TASKS_UI_OUT="$F85D_SCRATCH/tasks-ui"
 export WELLNESS_UI_OUT="$F85D_SCRATCH/wellness-ui"
 export NOTIFICATIONS_OUT="$F85D_SCRATCH/notifications"
+export TASKS_COMPONENT="$CARGO_TARGET_DIR/f85d-tasks-component.wasm"
 # TASKS, MEALS, MEETINGS, WEATHER, SPORTS, NEWS, SCRATCHPAD, WELLNESS,
 # WEB_RESEARCH and BRIEFINGS each use <MODULE>_GUEST_TARGET_DIR=$F85D_SCRATCH/target-guest.
 # Cargo on PATH is the admission/nice/-j-4 wrapper; BASH_ENV preserves its precedence.
@@ -117,13 +121,46 @@ unset INVOCATION_ID NEWS_LIVE_HOLD NEWS_LIVE_MODEL MOSS_MEETINGS_HOLD
 unset MOSS_MEALS_HOLD WELLNESS_LIVE_HOLD SPORTS_LIVE_HOLD WEATHER_LIVE_HOLD
 unset BRIEFINGS_REAL_MODEL_URL BRIEFINGS_REAL_MODEL_KEY_FILE BRIEFINGS_REAL_MODEL_NAME
 unset NOTIFICATIONS_HOLD NOTIFICATIONS_WELLNESS_REGISTRY
+unset TASKS_PRIVACY_FILTER F85D_LOADED_FILTER
 ```
 
 ## Failures and isolated reruns
 
-| Command / exact failed test                                                                                  | Receipt  | Exit | Printed totals                            |
-| ------------------------------------------------------------------------------------------------------------ | -------- | ---- | ----------------------------------------- |
-| `pnpm test:rust-meetings-companion-server` / `installed_meetings_package_serves_routes_from_the_real_server` | `WEt9Uc` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored |
+| Command / exact failed test                                                                                               | Receipt  | Exit | Printed totals                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------ |
+| `pnpm test:rust-meetings-companion-server` / `installed_meetings_package_serves_routes_from_the_real_server`              | `WEt9Uc` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-proactive-settings-server` / `settings_save_builds_the_schedule_and_stays_private_on_the_real_server`     | `cGiONo` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `account::compiled_policy_routes_preserve_legacy_keys_and_account_choices`               | `O58Hey` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `actions::compiled_action_privacy_assertions_fail_without_rls_then_pass_with_it`         | `2bRdH0` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `actions::compiled_actions_match_legacy_shapes_and_preserve_text`                        | `uM38bw` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `actions::compiled_breakdown_route_normalizes_steps_and_rejects_invalid_hierarchy`       | `iaYyCO` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; Test Files 1 passed (1); Tests 29 passed (29); 65 PASS/ok markers |
+| `pnpm test:rust-tasks-privacy` / `approval::compiled_approval_cards_use_real_rows_and_hide_other_accounts_rows`           | `x5nkQB` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `approval::compiled_route_cards_use_real_rows_and_hide_other_accounts_rows`              | `MuzrIB` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `briefing::briefing_task_read_excludes_other_owners_even_when_shared`                    | `3fMJbR` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `briefing::briefing_task_writes_change_only_the_callers_tasks`                           | `DJVtZy` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `briefing::compiled_task_list_privacy_fails_without_row_security`                        | `GZ1CWA` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `compiled_quadrant_queries_match_the_priority_four_boundary`                             | `dUhm04` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `compiled_read_tools_keep_actor_scope_and_legacy_result_shapes`                          | `vS9M4T` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `compiled_routes_preserve_tags_moves_nullable_fields_and_completion_cascades`            | `Ow2vR7` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `compiled_tasks_routes_enforce_privacy_and_complete_recurring_tasks`                     | `Sm5bGz` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `heartbeat::compiled_heartbeat_is_bounded_read_only_and_owner_only_with_removal_control` | `2eidkx` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `jobs::compiled_deferred_status_uses_real_queue_and_captured_actor`                      | `XUu67s` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `jobs::compiled_recurrence_schedule_is_one_per_account_and_job_rolls_only_that_account`  | `MQaxMs` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `jobs::compiled_recurring_completion_retry_preserves_history_and_list_order`             | `4UkKgB` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `lists::compiled_list_deletion_moves_a_thousand_tagged_tasks`                            | `CNQHRW` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `lists::compiled_list_deletion_preserves_tasks_and_requires_rls`                         | `5F26Xc` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `lists::compiled_list_move_failure_rolls_back_assignment_removal`                        | `NG3nrJ` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `lists::compiled_parallel_deletes_keep_the_last_list_with_lock_removal_control`          | `NDEiXv` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `owner_lookup::view_shared_completion_retry_requires_owner_before_successor_insert`      | `EKvhFv` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 17 PASS/ok markers                                                |
+| `pnpm test:rust-tasks-privacy` / `owner_lookup::view_shared_parent_is_refused_before_any_breakdown_insert`                | `ugem4a` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 5 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `search::compiled_search_hides_private_vocabulary_and_rejects_foreign_filters`           | `UrFu5Z` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `search::compiled_search_uses_saved_account_day_in_prompt`                               | `orrt2k` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+| `pnpm test:rust-tasks-privacy` / `tags::compiled_tag_manager_routes_require_rls_and_keep_tasks_on_delete`                 | `x8SeVl` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `account::compiled_policy_routes_preserve_legacy_keys_and_account_choices`               | `1vG9qw` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `actions::compiled_action_privacy_assertions_fail_without_rls_then_pass_with_it`         | `dseJGv` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 3 PASS/ok markers                                                 |
+| `pnpm test:rust-tasks-privacy` / `actions::compiled_actions_match_legacy_shapes_and_preserve_text`                        | `9pfkkk` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                    |
+
+Isolated case summary: 28 unique failed cases rerun; 26 latest passes and 2 latest non-passes. Earlier setup refusals remain in the table.
 
 - **`pnpm test:rust-proactive-feedback`:** The selected host tests never started; any preceding native checks are included in the table. The initial compiler failure reported: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
 
@@ -137,7 +174,9 @@ unset NOTIFICATIONS_HOLD NOTIFICATIONS_WELLNESS_REGISTRY
 
 - **`pnpm test:rust-people-server`:** The initial launcher returned 4 before any test ran. During disposable database provisioning, PostgreSQL rejected the DROP DATABASE connection with "the database system is starting up" (run-gate.sh:565-567). The aborted launch receipt records cleanup. A fresh-gate full-command retry is recorded separately; no source or readiness deadline was changed.
 
-- **`pnpm test:rust-proactive-settings-server`:** settings_save_builds_the_schedule_and_stays_private_on_the_real_server failed at tests/proactive_settings_server.rs:241. After the initial authenticated GET of proactive-monitoring-settings, COUNT of proactive.scan-source schedules was 1, while the fixture expects 0 before any source is enabled. Primary test duration was 3.48 seconds, not a timeout. The exact test is rerun against a fresh disposable database on the same source; its independent result is retained. No source or test budget was changed.
+- **`pnpm test:rust-proactive-settings-server`:** settings_save_builds_the_schedule_and_stays_private_on_the_real_server failed at tests/proactive_settings_server.rs:241. After the initial authenticated GET of proactive-monitoring-settings, COUNT of proactive.scan-source schedules was 1, while the fixture expects 0 before any source is enabled. Primary test duration was 3.48 seconds, not a timeout. The exact test is rerun against a fresh disposable database on the same source; its independent result is retained. No source or test budget was changed. The isolated rerun failed identically in 2.51 seconds (0 passed, 1 failed).
+
+- **`pnpm test:rust-tasks-privacy`:** Initial setup failure: 26 compiled-component cases refused at tests/privacy.rs:214 because TASKS_COMPONENT was unset; 2 native/control cases passed. The driver was paused after identifying the common prerequisite. The pinned Tasks build-component.sh built the real component into a task-owned target, TASKS_COMPONENT was supplied, and the remaining failed cases are rerun individually in fresh disposable gates. Any earlier missing-component isolated refusal is retained and retried with the component. A full corrected command follows; all exits and totals remain separate. No product source or deadline was changed. All 26 compiled-component cases subsequently passed in exact isolated runs. The full corrected, unfiltered command also passed: 28 Rust cases, all parity checks and the legacy integration chain; its receipt is retained in the full-command rerun table.
 
 Retained generated Calendar stand-in inspection (same pinned source, no source edits):
 
@@ -169,24 +208,49 @@ Validation requires every jobRetentions key to exist in jobs (manifest.rs:362-36
 - `pnpm test:rust-linux-desktop`: Not run: requires a fresh native install staged from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
 - `pnpm test:rust-linux-runtime`: Not run: requires a fresh native install staged from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
 - `pnpm test:rust-native-bundle`: Not run: requires a native distribution built from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
-- `pnpm test:rust-meetings`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-notes`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-people-server`: The initial launcher returned 4 before any test ran. During disposable database provisioning, PostgreSQL rejected the DROP DATABASE connection with "the database system is starting up" (run-gate.sh:565-567). The aborted launch receipt records cleanup. A fresh-gate full-command retry is recorded separately; no source or readiness deadline was changed.
-- `pnpm test:rust-public-web`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-scratchpad`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-scratchpad-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-sports`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-suite-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-tasks`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-tasks-jobs`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-tasks-privacy`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-tasks-server`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-tasks-ui`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-today-hero-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-weather-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-web-research`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-web-research-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-wellness`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-wellness-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-wellness-ui`: Not yet reached at this checkpoint; no exit or test total is claimed.
+- `pnpm test:rust-meetings`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-notes`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-scratchpad`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-scratchpad-live`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-sports`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-suite-live`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-tasks`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-tasks-ui`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-today-hero-live`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-weather-live`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-web-research`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-web-research-live`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-wellness`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-wellness-live`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-wellness-ui`: Not reached at the one-session coverage boundary; no exit or test total is claimed.
 - The optional notifications hold-open browser/Wellness producer extension was not selected. Full static/live-database qualification, commands outside this shard, real providers/accounts, macOS, Windows runtime, VMs, physical devices and GitHub CI remain unproven. Ignored and filtered cases are not newly proven by native test totals.
+
+## Final validation and cleanup
+
+The required rehearsal check passed 78 tests (exit 0). A receipt audit matched every recorded exit to its terminal sentinel, checked the clean pinned source, confirmed all 26 compiled Tasks failures passed individually after supplying their missing prerequisite, and verified the full Tasks privacy rerun had 28 passes with zero filters. The other two isolated cases failed again; neither was a time-budget failure.
+
+```json
+{
+  "recorded_attempts": 64,
+  "receipt_files": 64,
+  "completed_named_commands": 27,
+  "latest_full_passes": 25,
+  "latest_full_nonpasses": 2,
+  "unique_isolated_cases": 28,
+  "latest_isolated_passes": 26,
+  "own_live_containers": 0,
+  "source_pin_clean": true,
+  "full_tasks_privacy_28_unfiltered": true
+}
+```
+
+All three task-owned Cargo targets and the generated notifications fixture were removed. No task-owned native server process or gate database container remained. No VM or task browser was started.
+
+```json
+{
+  "deleted_target_folders": ["target-host", "target-guest", "target-usefulness"],
+  "notifications_fixture_removed": true
+}
+```
+
+The 19 named commands above remain not run at the one-session coverage boundary; this report does not close full qualification.
