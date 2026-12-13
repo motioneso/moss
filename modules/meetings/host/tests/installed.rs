@@ -42,8 +42,14 @@ fn root() -> std::path::PathBuf {
 fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() {
     let f = support::Fixture::new();
     f.rt.block_on(async {
-        f.root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
-        f.root.batch_execute(moss_module_host::jobs::MIGRATION).await.unwrap();
+        f.root
+            .batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
+        f.root
+            .batch_execute(moss_module_host::jobs::MIGRATION)
+            .await
+            .unwrap();
     });
     let dir = tempfile::tempdir().unwrap();
     let reg = tempfile::tempdir().unwrap();
@@ -64,8 +70,10 @@ fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() 
             browser_dir: None,
         },
         move |next| {
-            Ok(Arc::new(moss_meetings_host::MeetingsPorts::new(database, next)?)
-                as Arc<dyn moss_module_host::runtime::Ports>)
+            Ok(
+                Arc::new(moss_meetings_host::MeetingsPorts::new(database, next)?)
+                    as Arc<dyn moss_module_host::runtime::Ports>,
+            )
         },
     )
     .unwrap();
@@ -75,9 +83,17 @@ fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() 
         let (key, publisher, artifact) = registry::publish_as(reg.path(), &bytes, manifest, id);
         let source = app
             .installer
-            .refresh(&f.access(f.a), Source::Folder(reg.path().join(id)), &key, &publisher, &format!("{id}-test-registry"))
+            .refresh(
+                &f.access(f.a),
+                Source::Folder(reg.path().join(id)),
+                &key,
+                &publisher,
+                &format!("{id}-test-registry"),
+            )
             .unwrap();
-        app.installer.install(&f.access(f.a), &source, &artifact, true).unwrap();
+        app.installer
+            .install(&f.access(f.a), &source, &artifact, true)
+            .unwrap();
     }
     let (key, publisher, artifact) = registry::publish(reg.path(), &bytes);
     let source = app
@@ -90,7 +106,9 @@ fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() 
             "meetings-test-registry",
         )
         .unwrap();
-    app.installer.install(&f.access(f.a), &source, &artifact, true).unwrap();
+    app.installer
+        .install(&f.access(f.a), &source, &artifact, true)
+        .unwrap();
     let call = |actor, method: &str, path: &str, body: Value| -> Value {
         serde_json::from_str(
             &app.dispatch_extended(
@@ -105,44 +123,100 @@ fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() 
     };
 
     // Create, read, rename and edit notes as person A.
-    let made = call(f.a, "POST", "/records", json!({"requestKey":K1,"title":format!("Plan {MARK}")}));
+    let made = call(
+        f.a,
+        "POST",
+        "/records",
+        json!({"requestKey":K1,"title":format!("Plan {MARK}")}),
+    );
     assert_eq!(made["status"], 201, "{made}");
     let id = made["body"]["meeting"]["id"].as_str().unwrap().to_owned();
-    let replay = call(f.a, "POST", "/records", json!({"requestKey":K1,"title":format!("Plan {MARK}")}));
-    assert_eq!((replay["status"].as_u64(), &replay["body"]["created"]), (Some(200), &json!(false)));
-    let saved = call(f.a, "PUT", &format!("/records/{id}/notes"),
-        json!({"requestKey":K1,"expectedRevision":0,"personalNotes":format!("notes {MARK}")}));
+    let replay = call(
+        f.a,
+        "POST",
+        "/records",
+        json!({"requestKey":K1,"title":format!("Plan {MARK}")}),
+    );
+    assert_eq!(
+        (replay["status"].as_u64(), &replay["body"]["created"]),
+        (Some(200), &json!(false))
+    );
+    let saved = call(
+        f.a,
+        "PUT",
+        &format!("/records/{id}/notes"),
+        json!({"requestKey":K1,"expectedRevision":0,"personalNotes":format!("notes {MARK}")}),
+    );
     assert_eq!(saved["status"], 200, "{saved}");
-    let stale = call(f.a, "PUT", &format!("/records/{id}/notes"),
-        json!({"requestKey":K2,"expectedRevision":0,"personalNotes":"later"}));
+    let stale = call(
+        f.a,
+        "PUT",
+        &format!("/records/{id}/notes"),
+        json!({"requestKey":K2,"expectedRevision":0,"personalNotes":"later"}),
+    );
     assert_eq!(stale["status"], 409);
     assert_eq!(stale["body"]["code"], "meeting_notes_conflict");
-    let renamed = call(f.a, "PUT", &format!("/records/{id}/title"),
-        json!({"title":"Renamed","expectedTitle":format!("Plan {MARK}")}));
-    assert_eq!((renamed["status"].as_u64(), &renamed["body"]["status"]), (Some(200), &json!("saved")), "{renamed}");
+    let renamed = call(
+        f.a,
+        "PUT",
+        &format!("/records/{id}/title"),
+        json!({"title":"Renamed","expectedTitle":format!("Plan {MARK}")}),
+    );
+    assert_eq!(
+        (renamed["status"].as_u64(), &renamed["body"]["status"]),
+        (Some(200), &json!("saved")),
+        "{renamed}"
+    );
 
     // Person B and an administrator see nothing and change nothing.
     let foreign = |actor| {
         let mut out = vec![];
         out.push(call(actor, "GET", &format!("/records/{id}"), Value::Null)["status"].clone());
         out.push(call(actor, "GET", "/records", Value::Null)["body"]["meetings"].clone());
-        out.push(call(actor, "PUT", &format!("/records/{id}/notes"),
-            json!({"requestKey":K3,"expectedRevision":1,"personalNotes":"intruder"}))["status"].clone());
+        out.push(
+            call(
+                actor,
+                "PUT",
+                &format!("/records/{id}/notes"),
+                json!({"requestKey":K3,"expectedRevision":1,"personalNotes":"intruder"}),
+            )["status"]
+                .clone(),
+        );
         out.push(call(actor, "DELETE", &format!("/records/{id}"), Value::Null)["status"].clone());
         out
     };
-    let missing = call(f.b, "DELETE", "/records/99999999-9999-4999-8999-999999999999", Value::Null)["status"].clone();
+    let missing = call(
+        f.b,
+        "DELETE",
+        "/records/99999999-9999-4999-8999-999999999999",
+        Value::Null,
+    )["status"]
+        .clone();
     for actor in [f.b, f.admin] {
-        assert_eq!(foreign(actor), vec![json!(404), json!([]), json!(404), missing.clone()]);
+        assert_eq!(
+            foreign(actor),
+            vec![json!(404), json!([]), json!(404), missing.clone()]
+        );
     }
     let still = call(f.a, "GET", &format!("/records/{id}"), Value::Null);
     assert_eq!(still["status"], 200);
-    assert!(still["body"]["meeting"]["personalNotes"].as_str().unwrap().contains(MARK));
+    assert!(still["body"]["meeting"]["personalNotes"]
+        .as_str()
+        .unwrap()
+        .contains(MARK));
 
     // The same assertion must fail with row security removed, then pass once restored.
     let leaks = || call(f.b, "GET", &format!("/records/{id}"), Value::Null)["status"] == 200;
-    for table in ["app.meeting_records", "app.meeting_note_writes", "app.preferences"] {
-        f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"))).unwrap();
+    for table in [
+        "app.meeting_records",
+        "app.meeting_note_writes",
+        "app.preferences",
+    ] {
+        f.rt.block_on(
+            f.root
+                .batch_execute(&format!("ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")),
+        )
+        .unwrap();
         let open = match table {
             "app.preferences" => {
                 call(f.a, "PUT", "/preferences", json!({"summarizeOnStop":false}));
@@ -150,28 +224,50 @@ fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() 
             }
             "app.meeting_note_writes" => {
                 let seen: i64 = f.rt.block_on(async {
-                    let cx = safety_core::db::DataContext::open(&f.db, &f.access(f.b)).await.unwrap();
-                    cx.db().query_one("SELECT count(*) FROM app.meeting_note_writes", &[]).await.unwrap().get(0)
+                    let cx = safety_core::db::DataContext::open(&f.db, &f.access(f.b))
+                        .await
+                        .unwrap();
+                    cx.db()
+                        .query_one("SELECT count(*) FROM app.meeting_note_writes", &[])
+                        .await
+                        .unwrap()
+                        .get(0)
                 });
                 seen > 0
             }
             _ => leaks(),
         };
         f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY; ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))).unwrap();
-        assert!(open, "RED expected: {table} shows another person's data with row security removed");
+        assert!(
+            open,
+            "RED expected: {table} shows another person's data with row security removed"
+        );
         println!("RED {table}: another person sees the data with row security removed");
         println!("GREEN {table}: row security restored");
     }
     assert!(!leaks());
-    f.rt.block_on(f.root.execute("DELETE FROM app.preferences WHERE key LIKE 'meetings.%'", &[])).unwrap();
+    f.rt.block_on(f.root.execute(
+        "DELETE FROM app.preferences WHERE key LIKE 'meetings.%'",
+        &[],
+    ))
+    .unwrap();
 
     // Preferences are per person.
     let put = call(f.a, "PUT", "/preferences", json!({"summarizeOnStop":false}));
     assert_eq!(put["status"], 200, "{put}");
-    assert_eq!(call(f.a, "GET", "/preferences", Value::Null)["body"]["summarizeOnStop"], false);
-    assert_eq!(call(f.b, "GET", "/preferences", Value::Null)["body"]["summarizeOnStop"], true);
+    assert_eq!(
+        call(f.a, "GET", "/preferences", Value::Null)["body"]["summarizeOnStop"],
+        false
+    );
+    assert_eq!(
+        call(f.b, "GET", "/preferences", Value::Null)["body"]["summarizeOnStop"],
+        true
+    );
     let keys: i64 = f.rt.block_on(async {
         f.root.query_one("SELECT count(*) FROM app.preferences WHERE key LIKE 'meetings.%' AND owner_user_id=$1", &[&f.b]).await.unwrap().get(0)
     });
-    assert_eq!(keys, 0, "a read or another person's save created preference rows");
+    assert_eq!(
+        keys, 0,
+        "a read or another person's save created preference rows"
+    );
 }
