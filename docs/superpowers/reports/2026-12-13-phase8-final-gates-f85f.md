@@ -2,7 +2,7 @@
 
 JS-649, 2026-12-13. Tested source: **`1cf8ea244f44a3030577b05e41d8904fae4b3c27`**.
 
-**Completed: 26/26 format checks passed; 13 strict Clippy commands passed and 13 failed; 22 native commands passed and 4 failed. Native totals: 527 passed / 3 failed / 48 ignored. The required rehearsal passed 78 tests.** All 78 assigned workspace commands ran to completion. The full-gates row remains open. No source, tests, lint budgets, ledger or runbook was changed.
+**Completed: 26/26 format checks passed; 13 strict Clippy commands passed and 13 failed; 22 native commands passed and 4 failed. Native totals: 527 passed / 3 failed / 48 ignored. The required rehearsal passed 78 tests.** Two failed tests are Notes missing-artifact outcomes from the unavailable `wasm32-wasip2` target; the third is the People UI executor panic. The other two failed native commands stopped at source compilation errors. All 78 assigned workspace commands ran to completion. The full-gates row remains open. No source, tests, lint budgets, ledger or runbook was changed.
 
 ## Inputs and execution boundaries
 
@@ -86,9 +86,7 @@ Nonzero Clippy exits are source diagnostics from the pinned snapshot, including 
 
 - `06-native`, exit **101**: unresolved import `sha2` (`../../../../rust-spike/module-host/tests/common/fake_embedding_model.rs:7:5`); unresolved import `sha2` (`../../../../rust-spike/module-host/tests/common/fake_speech_server.rs:7:5`).
 
-- `07-native`, exit **101**: `first_render_exposes_accessible_loading_and_disabled_note_writes` panics in `reactive_graph-0.2.16/src/effect/effect.rs:177`: tried to spawn a Future with `Executor::spawn_local()` before a global executor was initialized. This also reproduces alone on the pinned commit; test failed, to rerun pass `--test settings`.
-
-- `07-isolated-first_render_exposes_accessible_loading_and_disabled_note_writes`, exit **101**: `first_render_exposes_accessible_loading_and_disabled_note_writes` panics in `reactive_graph-0.2.16/src/effect/effect.rs:177`: tried to spawn a Future with `Executor::spawn_local()` before a global executor was initialized. This also reproduces alone on the pinned commit; test failed, to rerun pass `--test settings`.
+- `07-native`, exit **101**: `first_render_exposes_accessible_loading_and_disabled_note_writes` panics in `reactive_graph-0.2.16/src/effect/effect.rs:177`: tried to spawn a Future with `Executor::spawn_local()` before a global executor was initialized. This also reproduces alone on the pinned commit.
 
 - `10-clippy`, exit **101**: the borrowed expression implements the required traits (`../tests/privacy.rs:15:24`).
 
@@ -108,11 +106,7 @@ Nonzero Clippy exits are source diagnostics from the pinned snapshot, including 
 
 - `04-clippy`, exit **101**: field `artifact` is never read (`tests/support/mod.rs:18:9`); associated function `create` is never used (`tests/support/mod.rs:21:12`); called `unwrap` on `text` after checking its variant with `is_some` (`tests/ingest/tool_routing.rs:553:56`); you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let` (`tests/ingest/tool_routing.rs:339:13`); using `contains()` instead of `iter().any()` is more efficient (`tests/server/installed.rs:601:13`); returning the result of a `let` binding from a block (`tests/ingest.rs:282:9`).
 
-- `04-native`, exit **101**: Notes tests `actual_guest_runs_without_wasi_and_archive_is_reproducible` and `guest_excludes_machine_build_paths` cannot read the required Notes component (`tests/component.rs:29` and `:203`): `NotFound`, after both component builders failed E0463 because `wasm32-wasip2` is unavailable. Each failed test also fails alone for the same missing artifact; remaining native binaries were not reached; test failed, to rerun pass `--test component`.
-
-- `04-isolated-actual_guest_runs_without_wasi_and_archive_is_reproducible`, exit **101**: Notes tests `actual_guest_runs_without_wasi_and_archive_is_reproducible` and `guest_excludes_machine_build_paths` cannot read the required Notes component (`tests/component.rs:29` and `:203`): `NotFound`, after both component builders failed E0463 because `wasm32-wasip2` is unavailable. Each failed test also fails alone for the same missing artifact; remaining native binaries were not reached; test failed, to rerun pass `--test component`.
-
-- `04-isolated-guest_excludes_machine_build_paths`, exit **101**: Notes tests `actual_guest_runs_without_wasi_and_archive_is_reproducible` and `guest_excludes_machine_build_paths` cannot read the required Notes component (`tests/component.rs:29` and `:203`): `NotFound`, after both component builders failed E0463 because `wasm32-wasip2` is unavailable. Each failed test also fails alone for the same missing artifact; remaining native binaries were not reached; test failed, to rerun pass `--test component`.
+- `04-native`, exit **101**: Notes tests `actual_guest_runs_without_wasi_and_archive_is_reproducible` and `guest_excludes_machine_build_paths` cannot read the required Notes component (`tests/component.rs:29` and `:203`): `NotFound`, after both component builders failed E0463 because `wasm32-wasip2` is unavailable. Each failed test also fails alone for the same missing artifact; remaining native binaries were not reached.
 
 - `09-clippy`, exit **101**: this `if` can be collapsed into the outer `match` (`tests/support/replay.rs:12:13`).
 
