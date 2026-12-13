@@ -53,6 +53,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   cargo build.
 - CI compares first-party package digests across Linux, macOS and Windows. A package build change
   must stay byte-identical on all three.
+- WebKit exposes the native unsent-chat warning as an AT-SPI comment with an empty name. An exact
+  accessibility probe must read its Text interface.
 - Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
