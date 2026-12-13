@@ -886,7 +886,7 @@ mod tests {
         let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
             return;
         };
-        let root = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = tempfile::tempdir_in(&home).unwrap();
         let r = runner(root.path());
         let mut s = setup(&home);
         assert!(matches!(
