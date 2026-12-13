@@ -34,7 +34,7 @@ No source, test budget, ledger or runbook is changed.
 | `pnpm test:rust-calendar-server`       | `HP9M6J` | 101  | Rust: 2 passed / 1 failed / 0 ignored; two Tasks prerequisites pass, then installed Calendar server fixture fails when authenticated sharing setup returns `app_firewall_refused`, reason `declined` |
 | `pnpm test:rust-chat-archive-live`     | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
 | `pnpm test:rust-chat-attachments-live` | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
-| `pnpm test:rust-chat-bridge`           | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
+| `pnpm test:rust-chat-bridge`           | `yh8RdG` | 101  | Rust: 386 passed / 1 failed / 91 ignored before early exit; module-host checks pass, then the agents runner home-overlap unit test fails; shell workspace and final Scratchpad gate are not reached  |
 | `pnpm test:rust-chat-bridge-live`      | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
 | `pnpm test:rust-chat-followups-live`   | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
 | `pnpm test:rust-chat-saved-live`       | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
@@ -52,6 +52,14 @@ Both failed commands reran separately on the same clean pinned source, with no o
 | `pnpm test:rust-calendar-server`      | `HP9M6J` / 101         | `scH1Wc` / 101          | Rust: 2 prerequisite tests passed / 1 installed-server test failed / 0 ignored; same `app_firewall_refused`, reason `declined`    |
 
 Neither failure becomes a pass when run alone. No deadline or assertion is loosened.
+
+Chat bridge's single failing unit test also reran alone, using:
+
+```sh
+cargo +1.95.0 test --manifest-path rust-spike/agents/Cargo.toml --lib runner::tests::the_runners_own_home_needs_the_explicit_setting -- --exact --nocapture --test-threads=1
+```
+
+Receipt `chat-runner-alone`: exit **101**, Rust **0 passed / 1 failed / 0 ignored / 51 filtered out**. This unit test does not touch a database; it uses the same scratch source and Cargo admission wrapper directly. The assertion at `rust-spike/agents/src/runner.rs:899` expects `SignInOverlap` after allowing the person's home. Its fixture creates its data root under `CARGO_MANIFEST_DIR` and explicitly assumes that root is under `HOME`; the required scratch checkout is outside `HOME`. The same assertion fails in both runs. No environment relocation or source workaround is applied.
 
 The review fixture writes saved `sharing: true` without the authenticated `/api/network` setup. Server startup validates the owned firewall rule and falls back to loopback when no such rule exists. Its browser then attempts the public origin and gets connection refused (`review-write-browser.ts:215`, `connectors_calendar/mod.rs:275`). This is consistent with stale fixture setup; the Calendar write-path UI is not proven.
 
