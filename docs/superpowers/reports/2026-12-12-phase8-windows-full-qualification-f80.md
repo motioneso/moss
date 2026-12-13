@@ -3,9 +3,8 @@
 **Native packages built and verified; fresh installed qualification is in progress.**
 The product baseline is local main **`df0e59dea7d2caa6d83e6e861c51055b16a22b93`**.
 The dispatched branch commit **`a7bc7415e6bb343fd3da2744caca386d675c48d1`**
-adds only this task's three documentation files to that baseline. Both assigned
-ledger rows remain open, and runbook row 5 remains **Partly** while the
-remaining qualification evidence is pending.
+adds only this task's three documentation files to that baseline. The native installer-owned lock row is now proven; fresh full qualification
+remains open, and runbook row 5 remains **Partly** while the remaining evidence is pending.
 
 Proof recipe: `rust-phase-8-follow-up-f-a61e`, titled **Rust phase 8 follow-up F80: fresh full Windows qualification on one build · Proof**. It contains this run's native receipt, cropped guest output, host checks and cleanup evidence.
 
@@ -124,76 +123,103 @@ available memory fell to **11,030,928 KiB**. This happened after recovery
 confirmation and before account creation. It is a host-capacity interruption,
 not a completed Windows row. The same installed copy was restarted only after a
 new boot-capacity check; clock resynchronization and protection checks precede
-any resumed row. Remaining qualification is in progress.
+any resumed row. At **10:27:08Z**, the resumed receipt confirmed antivirus,
+real-time and behavior protection enabled, the sole approved folder exclusion,
+and a resynchronized clock. One inactive Defender entry was attributed to the
+observer’s inline restart command, which Defender blocked. The observer resumed
+through the documented file invocation instead; no protection was disabled.
+
+The real desktop reached **Sign in**. The fixture checker passed signup,
+sign-out refusal, wrong-password refusal and correct sign-in; a separate
+accessibility action submitted the same fixture account through the actual desktop
+controls. The first backup and verification both passed. Initial catalog reads
+returned 503 while the module host started; the startup log subsequently recorded
+`module host is running`, and the baseline continued. Fourteen native local-peer
+checks and four signed-update transport/signature checks passed; these are
+prerequisites, not substitutes for the module job result/control rows.
 
 ## Every Windows ledger row
 
 All **38** rows in F43's Windows section are accounted for below. The references
 name the earlier proof methods this run repeats. The normal installation and
-untouched launch observations below are new; remaining rows are pending.
+untouched launch, fixture sign-in, first backup and native lock observations
+below are new; remaining rows are pending.
 Missing execution is not a product failure or a pass.
 The ship decision is inherited acceptance; physical/historical limits stay separate.
 
-| Windows item                                             | Earlier report / method to repeat                                                                                                                                              | F80 result                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
-| `job:host:chat.extract-facts` (Windows)                  | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `module:connectors:write` (Windows)                      | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:connectors:email-monitor` (Windows)                 | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:connectors:email-refresh-imap` (Windows)            | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:connectors:email-refresh-sweep` (Windows)           | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:connectors:imap-sync` (Windows)                     | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:news:news-refresh` (Windows)                        | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:news:news-revalidate` (Windows)                     | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:host:connectors.email-refresh-dispatch` (Windows)   | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:host:notifications.digest.compose` (Windows)        | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:host:proactive-scan-source` (Windows)               | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                 |
-| `job:host:system.upgrade-check` (Windows)                | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:system.upgrade-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:calendar:calendar-day-plan-apply` (Windows)         | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:connectors:calendar-monitor` (Windows)              | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:connectors:email-refresh-google` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:connectors:google-sync` (Windows)                   | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:connectors:google-sync-sweep` (Windows)             | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:connectors:outlook-calendar` (Windows)              | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:finance:finance.connect-poll` (Windows)             | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:finance:finance.sync-run` (Windows)                 | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:meetings:meetings.recording-notice` (Windows)       | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:chat.deliver-reminder` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:chat.heartbeat-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:connectors.email-refresh-account` (Windows)    | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:connectors.google-sync-continuation` (Windows) | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:notifications.push.deliver` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:host:notifications.push.summary` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                 |
-| `job:commitments:commitments-extraction` (Windows)       | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Accepted incomplete; implementation/scope and native result/control still needed.                                        | Pending fresh execution.                 |
-| `job:people:sync-person-memory` (Windows)                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Accepted incomplete; implementation/scope and native result/control still needed.                                        | Pending fresh execution.                 |
-| Unsigned installer Defender ship finding                 | [F69](2026-12-12-phase8-http-draft-warning-f69.md#unsigned-windows-ship-ruling) — Owner unsigned-shipping decision; no new runtime pass.                                       | Earlier acceptance retained; no new run. |
-| Normal user manual Windows install                       | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Normal-user install and real first-run controls with protection on.                                                   | Pending fresh execution.                 |
-| Windows first launch console windows / foreground (F67)  | [F68](2026-12-12-phase8-windows-first-launch-proof-f68.md) — Untouched focus, visible windows, process inventory and real sign-in page.                                        | Pending fresh execution.                 |
-| Fresh full Windows qualification on one build            | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — All required installed rows on one selected package, with controls.                                                      | Pending fresh execution.                 |
-| Physical Windows hardware                                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Physical device stays with Ben.                                                                                          | Outside VM scope; not run.               |
-| Native installer-owned lock timing                       | [F19](2026-12-12-phase8-f19-windows-parity-gaps.md#live-host-lock-backup-proof) — Actual module-installer host-lock lifetime and failing contention; test holder insufficient. | Pending fresh execution.                 |
-| Original F23 Defender event history                      | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Original disk gone; new observations cannot recover old events.                                                       | Historical limit unchanged.              |
-| Why F23 installer detection differs from F37             | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Independent matched fresh installs to isolate the historical detection difference.                                    | Pending fresh execution.                 |
+| Windows item                                             | Earlier report / method to repeat                                                                                                                                              | F80 result                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `job:host:chat.extract-facts` (Windows)                  | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `module:connectors:write` (Windows)                      | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:connectors:email-monitor` (Windows)                 | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:connectors:email-refresh-imap` (Windows)            | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:connectors:email-refresh-sweep` (Windows)           | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:connectors:imap-sync` (Windows)                     | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:news:news-refresh` (Windows)                        | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:news:news-revalidate` (Windows)                     | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:host:connectors.email-refresh-dispatch` (Windows)   | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:host:notifications.digest.compose` (Windows)        | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:host:proactive-scan-source` (Windows)               | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | Pending fresh execution.                                               |
+| `job:host:system.upgrade-check` (Windows)                | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:system.upgrade-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:calendar:calendar-day-plan-apply` (Windows)         | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:connectors:calendar-monitor` (Windows)              | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:connectors:email-refresh-google` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:connectors:google-sync` (Windows)                   | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:connectors:google-sync-sweep` (Windows)             | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:connectors:outlook-calendar` (Windows)              | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:finance:finance.connect-poll` (Windows)             | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:finance:finance.sync-run` (Windows)                 | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:meetings:meetings.recording-notice` (Windows)       | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:chat.deliver-reminder` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:chat.heartbeat-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:connectors.email-refresh-account` (Windows)    | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:connectors.google-sync-continuation` (Windows) | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:notifications.push.deliver` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:host:notifications.push.summary` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                               |
+| `job:commitments:commitments-extraction` (Windows)       | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Accepted incomplete; implementation/scope and native result/control still needed.                                        | Pending fresh execution.                                               |
+| `job:people:sync-person-memory` (Windows)                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Accepted incomplete; implementation/scope and native result/control still needed.                                        | Pending fresh execution.                                               |
+| Unsigned installer Defender ship finding                 | [F69](2026-12-12-phase8-http-draft-warning-f69.md#unsigned-windows-ship-ruling) — Owner unsigned-shipping decision; no new runtime pass.                                       | Earlier acceptance retained; no new run.                               |
+| Normal user manual Windows install                       | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Normal-user install and real first-run controls with protection on.                                                   | **Pass** — normal install, 2,341 files and actual fixture sign-in.     |
+| Windows first launch console windows / foreground (F67)  | [F68](2026-12-12-phase8-windows-first-launch-proof-f68.md) — Untouched focus, visible windows, process inventory and real sign-in page.                                        | **Pass** — three untouched focus samples and real sign-in page.        |
+| Fresh full Windows qualification on one build            | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — All required installed rows on one selected package, with controls.                                                      | In progress; not a full pass.                                          |
+| Physical Windows hardware                                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Physical device stays with Ben.                                                                                          | Outside VM scope; not run.                                             |
+| Native installer-owned lock timing                       | [F19](2026-12-12-phase8-f19-windows-parity-gaps.md#live-host-lock-backup-proof) — Actual module-installer host-lock lifetime and failing contention; test holder insufficient. | **Pass** — real installer hold and failing contention, detailed below. |
+| Original F23 Defender event history                      | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Original disk gone; new observations cannot recover old events.                                                       | Historical limit unchanged.                                            |
+| Why F23 installer detection differs from F37             | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Independent matched fresh installs to isolate the historical detection difference.                                    | Pending fresh execution.                                               |
 
 ## Additional required installed journeys
 
 The fresh-full row includes earlier passes outside the ledger's remaining-gap
-list. They also remain **not run** on the selected source:
+list. Their current results on the selected package follow:
 
-| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | Not run.                  |
-| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | Not run.                  |
-| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | Not run.                  |
-| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                  |
-| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | Not run.                  |
-| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | Not run.                  |
-| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | No fresh full invocation. |
+| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                     |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered. |
+| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                       |
+| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | Not run.                                                                       |
+| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                                                                       |
+| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | Not run.                                                                       |
+| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | Not run.                                                                       |
+| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | No fresh full invocation.                                                      |
 
-Native installer-owned timing means the real module installer owns the
-`modules/modules/host.lock` hold, with its lifetime and a failing contention
-control observed. F19's synthetic holder cannot close it. No lock, backup or
-contention control was exercised here.
+## Native installer-owned lock timing
+
+At **2026-12-13T10:38:02.461481Z**, the real consent/execute API installed
+Finance, operation **`3eeb4223-c3c4-46b8-8c76-bdbf12379d73`**. The observer
+never held a synthetic lock. Its nonblocking byte-lock probe succeeded before
+execution, failed with errno **13** at **10:38:03.244664Z**, and succeeded again
+at **10:38:19.483453Z**. Restart Manager identified holder PID **5644**;
+its image was `moss-server.exe` with the selected installed server SHA-256 above.
+The native operation returned `ok: true`, **The module is installed**.
+
+This repeats F19's contention principle while observing the actual native
+installer owner rather than its test holder. The file was **zero bytes**:
+`ReadFile` returned EOF/readable throughout, so F80 does **not** claim error 33
+from that read. The failing control is the actual competing nonblocking lock
+acquisition. Sampling bounds the observed transition interval; it does not give
+an exact internal acquire/release timestamp. The receipt records monotonic times,
+operation ID, image hash and all three transitions.
 
 ## Checks and counts
 
@@ -208,25 +234,25 @@ No Rust, JavaScript, TypeScript, product or app-map behavior changed.
 The current cumulative Windows disposition is **116 pass / 0 fail / 2 accepted
 incomplete of 118**, or **118/0/2 of 120** with inherited diagnostics, after
 [F72](2026-12-12-phase8-digest-release-f72.md). The brief's **114/0/4** is the earlier
-F39 total. Neither rollup is a fresh F80 run. **No new installed passes or failures**
-are added. Ledger counts stay **177 tracked, 142 closed, 4 not needed, 31 open**;
-Windows stays **38 tracked, 31 closed, 7 open**; row 7 stays
+F39 total. Neither rollup is a fresh F80 run. **The fresh full row is not yet a pass.**
+Closing only the native timing row changes ledger counts to **177 tracked,
+143 closed, 4 not needed, 30 open**; Windows becomes **38 tracked, 32 closed, 6 open**; row 7 stays
 **133 tracked, 111 closed, 4 not needed, 18 open**.
 
 ## Not done / Not proven
 
 - Fresh full qualification of the release-profile installer; the selected matrix uses the disclosed fixture-enabled package.
-- Fresh full Windows qualification on one installer, including install, untouched
-  first launch, fixture sign-in, update metadata/notice checks, backup/restore,
+- Fresh full Windows qualification on one installer, including every remaining
+  update metadata/notice check, backup/restore,
   sharing and every required parity row with its own control and recovery.
-- Native module-installer-owned lock lifetime and a failing contention control;
-  operation-ID and linked Notes lock qualifications.
+- Exact internal lock timestamps, the separate linked Notes lock qualification,
+  and the remaining full-matrix controls and recoveries.
 - Accepted-incomplete Commitments/person-memory implementation and scope.
 - Original F23 Defender events or an explanation of the historical detection difference.
 - Physical Windows hardware, real accounts/providers and production readiness.
 
-Recommended next: run the required matrix on a new clean
-protected Windows copy with one selected installer. Repeat each named earlier
+Recommended next: finish the required matrix on this protected Windows copy
+with the selected installer. Repeat each named earlier
 proof method and retain its failing controls and recovery. The coordinator also
 requested the Windows part of the packaged attachment/parser worker row if it
 fits after the required Windows rows; Linux is handled separately by JS-639 and
