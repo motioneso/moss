@@ -214,7 +214,8 @@ fn composed_and_decomposed_spellings_and_case_differences_collide() {
 #[test]
 fn names_the_target_cannot_hold_are_listed_with_a_reason() {
     let root = tempfile::tempdir().unwrap();
-    let long = format!("source-vault/{}.md", "é".repeat(200));
+    // Exceeds both Unix's byte limit and Windows' UTF-16 component limit.
+    let long = format!("source-vault/{}.md", "é".repeat(256));
     let (archive, words) = fixture(root.path(), &["source-vault/fine é.md", long.as_str()]);
     let dest = root.path().join("new");
     let report = preflight(&archive, &words, &dest, &plan()).unwrap().report;
@@ -569,6 +570,7 @@ mod big_json {
     use portability::secrets::{resolve_keyring, JsonSecretCipher};
     use std::io::Write;
 
+    #[cfg(target_os = "linux")]
     const LARGE: u64 = 69 * 1024 * 1024;
 
     fn key_env() -> portability::secrets::Env {
@@ -637,6 +639,7 @@ mod big_json {
         hex::encode(hash.finalize())
     }
 
+    #[cfg(target_os = "linux")]
     fn peak_kib() -> u64 {
         let status = std::fs::read_to_string("/proc/self/status").unwrap();
         status
@@ -749,7 +752,9 @@ mod big_json {
         assert_eq!(outcome(&mut audit).unwrap(), 0);
     }
 
-    /// Runs in its own process so the peak figure covers only this audit.
+    /// Linux's /proc peak-memory probe runs in its own process. The portable
+    /// large_json_files_are_audited_not_refused test exercises the audit on every OS.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_69_mib_json_file_audits_in_bounded_memory() {
         if std::env::var("BIGJSON_CHILD").is_err() {
