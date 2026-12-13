@@ -40,7 +40,10 @@ ID. Planning off, empty signals, suggestion-only work and a lost revision race
 can also legitimately produce no operation. `modules/calendar/src/auto_plan.rs`
 handles those cases separately from errors. Finally, the module worker reports
 a fixed failure event, and `Queue::finish` stores the generic `handler` code.
-Neither is the original inner error.
+Neither is the original inner error. F63 inspected these error paths, the
+retained F27 retry traceback, and the fresh run/queue state and model receipts.
+It did not retain the fresh calendar worker journal or an inner-error trace
+before deleting the disposable guest; that limits the fresh failure diagnosis.
 
 **Disposition: keep this diagnostic open.** F63 reproduced the missing-reservation
 symptom under accumulated fixture state, but has not identified its inner cause
