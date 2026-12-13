@@ -1,5 +1,6 @@
-"""Tests for the Windows guest driver. No Windows needed: commands are recorded, not run."""
+"""Windows driver tests: record OS commands; use a local Python child for SQL bytes."""
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,24 @@ class Recorder:
     def __call__(self, *cmd, check=True, **kw):
         self.calls.append([str(c) for c in cmd])
         return mock.Mock(stdout='')
+
+
+class SqlEncoding(unittest.TestCase):
+    def test_utf8_manifest_text_survives_a_legacy_windows_locale(self):
+        native_run = subprocess.run
+
+        def emit_utf8(_command, **options):
+            # A real child emits PostgreSQL UTF-8 bytes; emulate Windows' default
+            # decoder when the adapter leaves its encoding unspecified.
+            options.setdefault('encoding', 'cp1252')
+            return native_run([sys.executable, '-c',
+                               'import sys;sys.stdout.buffer.write(bytes.fromhex("e280990a"))'],
+                              **options)
+
+        with mock.patch.object(gw, 'db_port', return_value=1), \
+                mock.patch.object(gw, 'psql_exe', return_value=Path('psql.exe')), \
+                mock.patch.object(gw.subprocess, 'run', side_effect=emit_utf8):
+            self.assertEqual(gw.psql('SELECT chr(8217)'), ['\u2019'])
 
 
 class Inputs(unittest.TestCase):
