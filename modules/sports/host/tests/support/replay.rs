@@ -1,6 +1,9 @@
 //! Replays the old routes against the installed package, step for step.
 use serde_json::{json, Value};
-use std::{io::Write, process::{Command, Stdio}};
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
 
 /// Ids and times differ between two runs, so both sides are compared with them masked.
 pub fn mask(value: &mut Value) {
@@ -34,10 +37,18 @@ pub fn old_routes(actor: uuid::Uuid, steps: &[Value], vars: Value) -> Vec<Value>
         .stdin
         .take()
         .unwrap()
-        .write_all(json!({"actor":actor,"steps":steps,"vars":vars}).to_string().as_bytes())
+        .write_all(
+            json!({"actor":actor,"steps":steps,"vars":vars})
+                .to_string()
+                .as_bytes(),
+        )
         .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "Old route oracle failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "Old route oracle failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
     parsed["responses"].as_array().unwrap().clone()
 }
@@ -67,25 +78,57 @@ pub fn steps_before_ids() -> Vec<Value> {
         get(prefs),
         send("POST", follows, json!({"competitionKey":"nfl"})),
         send("POST", follows, json!({"competitionKey":"nfl"})),
-        send("POST", follows, json!({"competitionKey":"nba","extra":true})),
+        send(
+            "POST",
+            follows,
+            json!({"competitionKey":"nba","extra":true}),
+        ),
         send("POST", follows, json!({"competitionKey":"nope"})),
         send("POST", follows, json!({"competitionKey":5})),
         send("POST", follows, json!({"competitionKey":""})),
         send("POST", follows, json!({"competitionKey":long})),
         send("POST", follows, json!({"teamKey":"LAL"})),
-        send("POST", follows, json!({"competitionKey":"nba","teamKey":long})),
-        send("POST", follows, json!({"competitionKey":"nba","teamKey":"LAL"})),
+        send(
+            "POST",
+            follows,
+            json!({"competitionKey":"nba","teamKey":long}),
+        ),
+        send(
+            "POST",
+            follows,
+            json!({"competitionKey":"nba","teamKey":"LAL"}),
+        ),
         send("POST", follows, json!([])),
         get(follows),
-        send("POST", &format!("{follows}/not-a-uuid/team"), json!({"sourceTeamId":"lal"})),
-        send("POST", &format!("{follows}/99999999-9999-4999-8999-999999999999/team"), json!({"sourceTeamId":"lal"})),
-        send("DELETE", &format!("{follows}/99999999-9999-4999-8999-999999999999"), Value::Null),
+        send(
+            "POST",
+            &format!("{follows}/not-a-uuid/team"),
+            json!({"sourceTeamId":"lal"}),
+        ),
+        send(
+            "POST",
+            &format!("{follows}/99999999-9999-4999-8999-999999999999/team"),
+            json!({"sourceTeamId":"lal"}),
+        ),
+        send(
+            "DELETE",
+            &format!("{follows}/99999999-9999-4999-8999-999999999999"),
+            Value::Null,
+        ),
         send("DELETE", &format!("{follows}/not-a-uuid"), Value::Null),
-        send("PUT", prefs, json!({"selectedCompetitionKeys":["nhl","nba"]})),
+        send(
+            "PUT",
+            prefs,
+            json!({"selectedCompetitionKeys":["nhl","nba"]}),
+        ),
         get(prefs),
         send("PUT", prefs, json!({"selectedCompetitionKeys":[]})),
         send("PUT", prefs, json!({"lastViewed":{"competitionKey":"nhl"}})),
-        send("PUT", prefs, json!({"lastViewed":{"competitionKey":"nhl","viewKey":"k","viewLabel":"L"}})),
+        send(
+            "PUT",
+            prefs,
+            json!({"lastViewed":{"competitionKey":"nhl","viewKey":"k","viewLabel":"L"}}),
+        ),
         send("PUT", prefs, json!({"lastViewed":null})),
         get(prefs),
     ]
@@ -94,10 +137,26 @@ pub fn steps_before_ids() -> Vec<Value> {
 pub fn steps_with_ids() -> Vec<Value> {
     let follows = "/api/sports/follows";
     vec![
-        send("POST", &format!("{follows}/{{whole}}/team"), json!({"teamKey":"LAL"})),
-        send("POST", &format!("{follows}/{{whole}}/team"), json!({"sourceTeamId":"lal"})),
-        send("POST", &format!("{follows}/{{whole}}/team"), json!({"sourceTeamId":""})),
-        send("POST", &format!("{follows}/{{whole}}/team"), json!({"sourceTeamId":"x".repeat(101)})),
+        send(
+            "POST",
+            &format!("{follows}/{{whole}}/team"),
+            json!({"teamKey":"LAL"}),
+        ),
+        send(
+            "POST",
+            &format!("{follows}/{{whole}}/team"),
+            json!({"sourceTeamId":"lal"}),
+        ),
+        send(
+            "POST",
+            &format!("{follows}/{{whole}}/team"),
+            json!({"sourceTeamId":""}),
+        ),
+        send(
+            "POST",
+            &format!("{follows}/{{whole}}/team"),
+            json!({"sourceTeamId":"x".repeat(101)}),
+        ),
         send("DELETE", &format!("{follows}/{{whole}}"), Value::Null),
         send("DELETE", &format!("{follows}/{{whole}}"), Value::Null),
         get(follows),
@@ -123,10 +182,22 @@ pub fn steps_sources() -> Vec<Value> {
         send("PUT", &coverage, json!({"assignments":"x"})),
         send("PUT", &coverage, json!({"assignments":[],"extra":1})),
         send("PUT", &coverage, json!({"assignments":[sport("golf")]})),
-        send("PUT", &coverage, json!({"assignments":[sport("soccer"),sport("soccer")]})),
+        send(
+            "PUT",
+            &coverage,
+            json!({"assignments":[sport("soccer"),sport("soccer")]}),
+        ),
         send("PUT", &coverage, json!({"assignments":[follow(missing)]})),
-        send("PUT", &coverage, json!({"assignments":[{"kind":"follow","followId":"nope"}]})),
-        send("PUT", &coverage, json!({"assignments":[sport("hockey"),sport("soccer")]})),
+        send(
+            "PUT",
+            &coverage,
+            json!({"assignments":[{"kind":"follow","followId":"nope"}]}),
+        ),
+        send(
+            "PUT",
+            &coverage,
+            json!({"assignments":[sport("hockey"),sport("soccer")]}),
+        ),
         get(sources),
         send("PUT", &coverage, json!({"assignments":[sport("baseball")]})),
         get(sources),
@@ -134,23 +205,67 @@ pub fn steps_sources() -> Vec<Value> {
         get(sources),
         send("POST", &format!("{sources}/preview"), json!({})),
         send("POST", &format!("{sources}/preview"), json!({"url":""})),
-        send("POST", &format!("{sources}/preview"), json!({"url":"x","extra":1})),
+        send(
+            "POST",
+            &format!("{sources}/preview"),
+            json!({"url":"x","extra":1}),
+        ),
         send("POST", &format!("{sources}/preview"), json!({"url":"r/a"})),
-        send("POST", &format!("{sources}/preview"), json!({"url":"http://news.example.com"})),
-        send("POST", &format!("{sources}/preview"), json!({"url":"not a site"})),
-        send("POST", &format!("{sources}/preview"), json!({"url":"news.example.com","assignments":[{"target":follow(missing)}]})),
-        send("POST", &format!("{sources}/preview"), json!({"url":"news.example.com","assignments":[{"target":{"kind":"sport","sportKey":"golf"}}]})),
-        send("POST", &format!("{sources}/preview"), json!({"url":"news.example.com","assignments":[{"target":sport("soccer")},{"target":sport("soccer")}]})),
+        send(
+            "POST",
+            &format!("{sources}/preview"),
+            json!({"url":"http://news.example.com"}),
+        ),
+        send(
+            "POST",
+            &format!("{sources}/preview"),
+            json!({"url":"not a site"}),
+        ),
+        send(
+            "POST",
+            &format!("{sources}/preview"),
+            json!({"url":"news.example.com","assignments":[{"target":follow(missing)}]}),
+        ),
+        send(
+            "POST",
+            &format!("{sources}/preview"),
+            json!({"url":"news.example.com","assignments":[{"target":{"kind":"sport","sportKey":"golf"}}]}),
+        ),
+        send(
+            "POST",
+            &format!("{sources}/preview"),
+            json!({"url":"news.example.com","assignments":[{"target":sport("soccer")},{"target":sport("soccer")}]}),
+        ),
         send("POST", sources, json!({})),
         send("POST", sources, json!({"confirmationId":missing})),
         send("POST", sources, confirm(missing)),
         send("DELETE", &format!("{sources}/not-a-uuid"), Value::Null),
         send("DELETE", &format!("{sources}/{missing}"), Value::Null),
-        send("POST", &format!("{sources}/not-a-uuid/assignments/preview"), json!({"assignments":[]})),
-        send("POST", &format!("{sources}/{missing}/assignments/preview"), json!({"assignments":[]})),
-        send("POST", &format!("{sources}/{missing}/assignments/preview"), json!({})),
-        send("PATCH", &format!("{sources}/{missing}/assignments"), confirm(missing)),
-        send("PATCH", &format!("{sources}/not-a-uuid/assignments"), confirm(missing)),
+        send(
+            "POST",
+            &format!("{sources}/not-a-uuid/assignments/preview"),
+            json!({"assignments":[]}),
+        ),
+        send(
+            "POST",
+            &format!("{sources}/{missing}/assignments/preview"),
+            json!({"assignments":[]}),
+        ),
+        send(
+            "POST",
+            &format!("{sources}/{missing}/assignments/preview"),
+            json!({}),
+        ),
+        send(
+            "PATCH",
+            &format!("{sources}/{missing}/assignments"),
+            confirm(missing),
+        ),
+        send(
+            "PATCH",
+            &format!("{sources}/not-a-uuid/assignments"),
+            confirm(missing),
+        ),
         get(&format!("{sources}/{missing}/icon")),
     ]
 }

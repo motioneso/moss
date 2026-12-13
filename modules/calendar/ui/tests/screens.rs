@@ -66,7 +66,8 @@ fn unknown_guest_count_keeps_the_calendar_event_readable() {
     let event: Event = serde_json::from_value(serde_json::json!({
         "id":"meeting", "title":"Review", "startsAt":"2026-11-08T10:00:00Z",
         "endsAt":"2026-11-08T11:30:00Z", "attendeeCount":null
-    })).unwrap();
+    }))
+    .unwrap();
     assert_eq!(event.attendee_count, None);
     let output = view!{<EventDetails event=event timezone="UTC".to_string() twelve=false on_close=Callback::new(|_|{})/>}.to_html();
     assert!(output.contains("Review"));

@@ -15,11 +15,9 @@ use moss_module_sdk::{
     Client, Host, Response, Result,
 };
 use moss_news_reader::{
-    body_image::feed_body_image_url,
-    html::extract_listing_headlines,
-    parse_feed_xml, reddit::REDDIT_CANONICAL_DOMAIN, sanitize_feed_text, sanitize_item_url,
-    sanitize_published_at, stable_id_for_url, subreddit_name_from_url, SUMMARY_CHAR_CAP,
-    TITLE_CHAR_CAP,
+    body_image::feed_body_image_url, html::extract_listing_headlines, parse_feed_xml,
+    reddit::REDDIT_CANONICAL_DOMAIN, sanitize_feed_text, sanitize_item_url, sanitize_published_at,
+    stable_id_for_url, subreddit_name_from_url, SUMMARY_CHAR_CAP, TITLE_CHAR_CAP,
 };
 use serde_json::{json, Value};
 
@@ -65,7 +63,9 @@ fn text<'a>(row: &'a Value, key: &str) -> &'a str {
 }
 
 pub(crate) fn parse_ms(value: &str) -> Option<i64> {
-    DateTime::parse_from_rfc3339(value).ok().map(|at| at.timestamp_millis())
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|at| at.timestamp_millis())
 }
 
 fn iso_ms(ms: i64) -> String {
@@ -75,7 +75,9 @@ fn iso_ms(ms: i64) -> String {
 }
 
 fn excluded(exclusions: &[String], candidate: &str) -> bool {
-    exclusions.iter().any(|item| domain::matches(item, candidate))
+    exclusions
+        .iter()
+        .any(|item| domain::matches(item, candidate))
 }
 
 fn same_publisher(expected: &str, actual: &str) -> bool {
@@ -113,9 +115,15 @@ fn feed_candidates(
         if out.len() >= PER_SOURCE_CAP {
             break;
         }
-        let Some(url) = https_url(Some(&raw.link)) else { continue };
-        let Some(domain_found) = article_domain(&url) else { continue };
-        let Some(published_at) = publication_time(Some(&raw.published_at), now_ms) else { continue };
+        let Some(url) = https_url(Some(&raw.link)) else {
+            continue;
+        };
+        let Some(domain_found) = article_domain(&url) else {
+            continue;
+        };
+        let Some(published_at) = publication_time(Some(&raw.published_at), now_ms) else {
+            continue;
+        };
         let headline = sanitize_feed_text(Some(&raw.title), TITLE_CHAR_CAP);
         if headline.is_empty()
             || excluded(exclusions, &domain_found)
@@ -123,12 +131,19 @@ fn feed_candidates(
         {
             continue;
         }
-        let excerpt_source = if raw.summary.is_empty() { &raw.content_fallback } else { &raw.summary };
+        let excerpt_source = if raw.summary.is_empty() {
+            &raw.content_fallback
+        } else {
+            &raw.summary
+        };
         let excerpt = sanitize_feed_text(Some(excerpt_source), SUMMARY_CHAR_CAP);
         let image_url = if raw.has_media_image {
             https_url(Some(&raw.image_url))
         } else {
-            https_url(feed_body_image_url(&raw.content_fallback, &raw.summary, body_image_hosts).as_deref())
+            https_url(
+                feed_body_image_url(&raw.content_fallback, &raw.summary, body_image_hosts)
+                    .as_deref(),
+            )
         };
         out.push(Candidate {
             id: String::new(),
@@ -154,14 +169,24 @@ pub struct Effective {
 }
 
 pub fn effective_prefs(prefs: &[Value]) -> Effective {
-    let includes: Vec<&str> = prefs.iter().filter(|p| text(p, "kind") == "source").map(|p| text(p, "key")).collect();
-    let excludes: Vec<&str> =
-        prefs.iter().filter(|p| text(p, "kind") == "source_exclude").map(|p| text(p, "key")).collect();
+    let includes: Vec<&str> = prefs
+        .iter()
+        .filter(|p| text(p, "kind") == "source")
+        .map(|p| text(p, "key"))
+        .collect();
+    let excludes: Vec<&str> = prefs
+        .iter()
+        .filter(|p| text(p, "kind") == "source_exclude")
+        .map(|p| text(p, "key"))
+        .collect();
     let sources = catalog::SOURCES
         .iter()
         .filter(|source| {
-            (if includes.is_empty() { source.default_enabled } else { includes.contains(&source.key) })
-                && !excludes.contains(&source.key)
+            (if includes.is_empty() {
+                source.default_enabled
+            } else {
+                includes.contains(&source.key)
+            }) && !excludes.contains(&source.key)
         })
         .collect();
     let topics = prefs
@@ -198,7 +223,13 @@ fn read_saved<H: Host + ?Sized>(host: &H) -> Result<Saved> {
         .map(|row| text(row, "canonical_domain").to_owned())
         .collect();
     let hidden = crate::feedback::dismissed(host)?;
-    Ok(Saved { prefs, sources, topics, exclusions, hidden })
+    Ok(Saved {
+        prefs,
+        sources,
+        topics,
+        exclusions,
+        hidden,
+    })
 }
 
 fn active_custom(source: &Value, exclusions: &[String]) -> bool {
@@ -216,7 +247,9 @@ fn article_meta(html: &str) -> (Option<String>, Option<String>, Option<String>) 
     let mut excerpt = None;
     let mut image = None;
     for (start, _) in lower.match_indices('<') {
-        let Some(end) = lower[start..].find('>') else { break };
+        let Some(end) = lower[start..].find('>') else {
+            break;
+        };
         let tag = &html[start..start + end + 1];
         let tag_lower = &lower[start..start + end + 1];
         let attr = |name: &str| -> Option<String> {
@@ -234,7 +267,10 @@ fn article_meta(html: &str) -> (Option<String>, Option<String>, Option<String>) 
             published = attr("datetime");
         }
         if tag_lower.starts_with("<meta") {
-            let key = attr("property").or_else(|| attr("name")).unwrap_or_default().to_lowercase();
+            let key = attr("property")
+                .or_else(|| attr("name"))
+                .unwrap_or_default()
+                .to_lowercase();
             if ["article:published_time", "datepublished", "date"].contains(&key.as_str()) {
                 published = published.or_else(|| attr("content"));
             }
@@ -272,7 +308,16 @@ fn collect_custom<H: Host + ?Sized>(
             *failures += 1;
             return;
         }
-        out.extend(feed_candidates(&fetched.body, label, canonical, "preferred_source", &[], now_ms, exclusions, &[]));
+        out.extend(feed_candidates(
+            &fetched.body,
+            label,
+            canonical,
+            "preferred_source",
+            &[],
+            now_ms,
+            exclusions,
+            &[],
+        ));
         return;
     }
     // A saved site with no feed is read from its front page, then each story page for its date.
@@ -282,17 +327,25 @@ fn collect_custom<H: Host + ?Sized>(
         return;
     };
     for item in extract_listing_headlines(&listing.body, &listing.final_url, PER_SOURCE_CAP) {
-        let Some(domain_found) = article_domain(&item.url) else { continue };
+        let Some(domain_found) = article_domain(&item.url) else {
+            continue;
+        };
         if excluded(exclusions, &domain_found) || !same_publisher(canonical, &domain_found) {
             continue;
         }
-        let Ok(article) = web::get(host, &item.url, None) else { continue };
-        let Some(final_domain) = article_domain(&article.final_url) else { continue };
+        let Ok(article) = web::get(host, &item.url, None) else {
+            continue;
+        };
+        let Some(final_domain) = article_domain(&article.final_url) else {
+            continue;
+        };
         if excluded(exclusions, &final_domain) || !same_publisher(canonical, &final_domain) {
             continue;
         }
         let (published_raw, excerpt_raw, image_raw) = article_meta(&article.body);
-        let Some(published_at) = publication_time(published_raw.as_deref(), now_ms) else { continue };
+        let Some(published_at) = publication_time(published_raw.as_deref(), now_ms) else {
+            continue;
+        };
         let headline = sanitize_feed_text(Some(&item.headline), TITLE_CHAR_CAP);
         if headline.is_empty() {
             continue;
@@ -319,7 +372,9 @@ fn collect_custom<H: Host + ?Sized>(
 /// True once the gathering budget is spent. The host clock is read again, because fetches
 /// take real time the saved start time cannot see.
 fn past_deadline<H: Host + ?Sized>(host: &H, deadline_ms: i64) -> bool {
-    crate::util::now(host).map(|at| at.timestamp_millis() > deadline_ms).unwrap_or(false)
+    crate::util::now(host)
+        .map(|at| at.timestamp_millis() > deadline_ms)
+        .unwrap_or(false)
 }
 
 fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: i64) -> Collection {
@@ -329,15 +384,24 @@ fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: 
         if past_deadline(host, deadline_ms) {
             break;
         }
-        if text(source, "retrieval_method") == "reddit" || !active_custom(source, &saved.exclusions) {
+        if text(source, "retrieval_method") == "reddit" || !active_custom(source, &saved.exclusions)
+        {
             continue;
         }
-        collect_custom(host, source, now_ms, &saved.exclusions, &mut collected, &mut failures);
+        collect_custom(
+            host,
+            source,
+            now_ms,
+            &saved.exclusions,
+            &mut collected,
+            &mut failures,
+        );
     }
     // Subreddits, one read per name, through the shared reader.
     let mut names: Vec<String> = Vec::new();
     for source in &saved.sources {
-        if text(source, "retrieval_method") != "reddit" || !active_custom(source, &saved.exclusions) {
+        if text(source, "retrieval_method") != "reddit" || !active_custom(source, &saved.exclusions)
+        {
             continue;
         }
         if let Some(name) = subreddit_name_from_url(source["feed_url"].as_str()) {
@@ -356,11 +420,18 @@ fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: 
                 let label = saved
                     .sources
                     .iter()
-                    .find(|s| subreddit_name_from_url(s["feed_url"].as_str()).as_deref() == Some(name.as_str()))
+                    .find(|s| {
+                        subreddit_name_from_url(s["feed_url"].as_str()).as_deref()
+                            == Some(name.as_str())
+                    })
                     .map(|s| text(s, "label").to_owned())
                     .unwrap_or_else(|| format!("r/{name}"));
                 for headline in headlines.iter().take(REDDIT_PER_SOURCE_CAP) {
-                    let Some(published_at) = publication_time(headline.published_at.as_deref(), now_ms) else { continue };
+                    let Some(published_at) =
+                        publication_time(headline.published_at.as_deref(), now_ms)
+                    else {
+                        continue;
+                    };
                     collected.push(Candidate {
                         id: String::new(),
                         publisher: label.clone(),
@@ -383,7 +454,9 @@ fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: 
         if past_deadline(host, deadline_ms) {
             break;
         }
-        let Some(canonical) = article_domain(source.homepage_url) else { continue };
+        let Some(canonical) = article_domain(source.homepage_url) else {
+            continue;
+        };
         if excluded(&saved.exclusions, &canonical) {
             continue;
         }
@@ -394,9 +467,14 @@ fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: 
                 .topics
                 .iter()
                 .filter_map(|key| {
-                    source
-                        .topic_feed(key)
-                        .map(|url| (url, vec![catalog::Source::topic_label(key).unwrap_or_default().to_owned()]))
+                    source.topic_feed(key).map(|url| {
+                        (
+                            url,
+                            vec![catalog::Source::topic_label(key)
+                                .unwrap_or_default()
+                                .to_owned()],
+                        )
+                    })
                 })
                 .collect()
         };
@@ -429,7 +507,10 @@ fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: 
     for (index, candidate) in collected.iter_mut().enumerate() {
         candidate.id = format!("c{}", index + 1);
     }
-    Collection { candidates: collected, fetch_failures: failures }
+    Collection {
+        candidates: collected,
+        fetch_failures: failures,
+    }
 }
 
 /// The old canonical address. Only https survives, the fragment and tracking parameters go,
@@ -494,7 +575,11 @@ fn group_key(candidate: &Candidate) -> String {
 
 /// The deterministic filters, in the old order. Approved domains are the candidates' own, so
 /// the first check keeps what collection already gathered and the exclusions do the work.
-pub fn apply_filters(candidates: Vec<Candidate>, exclusions: &[String], now_ms: i64) -> Vec<Candidate> {
+pub fn apply_filters(
+    candidates: Vec<Candidate>,
+    exclusions: &[String],
+    now_ms: i64,
+) -> Vec<Candidate> {
     let eligible: Vec<Candidate> = candidates
         .into_iter()
         .filter_map(|candidate| {
@@ -510,10 +595,15 @@ pub fn apply_filters(candidates: Vec<Candidate>, exclusions: &[String], now_ms: 
             {
                 return None;
             }
-            Some(Candidate { url, published_at: iso_ms(published), ..candidate })
+            Some(Candidate {
+                url,
+                published_at: iso_ms(published),
+                ..candidate
+            })
         })
         .collect();
-    let mut recent_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut recent_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     for candidate in &eligible {
         if now_ms - parse_ms(&candidate.published_at).unwrap_or_default() <= PREFERRED_AGE_MS {
             *recent_counts.entry(group_key(candidate)).or_default() += 1;
@@ -523,7 +613,11 @@ pub fn apply_filters(candidates: Vec<Candidate>, exclusions: &[String], now_ms: 
         .into_iter()
         .filter(|candidate| {
             now_ms - parse_ms(&candidate.published_at).unwrap_or_default() <= PREFERRED_AGE_MS
-                || recent_counts.get(&group_key(candidate)).copied().unwrap_or(0) < 3
+                || recent_counts
+                    .get(&group_key(candidate))
+                    .copied()
+                    .unwrap_or(0)
+                    < 3
         })
         .collect();
     let mut by_url: Vec<Candidate> = Vec::new();
@@ -540,7 +634,10 @@ pub fn apply_filters(candidates: Vec<Candidate>, exclusions: &[String], now_ms: 
     let mut by_headline: Vec<Candidate> = Vec::new();
     for candidate in by_url {
         let key = normalized_headline(&candidate.headline);
-        match by_headline.iter_mut().find(|held| normalized_headline(&held.headline) == key) {
+        match by_headline
+            .iter_mut()
+            .find(|held| normalized_headline(&held.headline) == key)
+        {
             Some(held) => {
                 if priority(&candidate) > priority(held) {
                     *held = candidate;
@@ -582,7 +679,11 @@ fn reply_object(text: &str) -> Option<Value> {
 }
 
 /// The model ranking. Every failure shape returns None, and the caller uses the fixed order.
-fn rank<H: Host + ?Sized>(host: &H, candidates: &[Candidate], topics: &[Value]) -> Option<Vec<Ranked>> {
+fn rank<H: Host + ?Sized>(
+    host: &H,
+    candidates: &[Candidate],
+    topics: &[Value],
+) -> Option<Vec<Ranked>> {
     let mut ordered: Vec<&Candidate> = candidates.iter().collect();
     ordered.sort_by(|left, right| {
         parse_ms(&right.published_at)
@@ -599,7 +700,9 @@ fn rank<H: Host + ?Sized>(host: &H, candidates: &[Candidate], topics: &[Value]) 
             "id": candidate.id, "publisher": candidate.publisher, "headline": candidate.headline,
             "excerpt": candidate.excerpt, "publishedAt": candidate.published_at,
         });
-        let row_chars = serde_json::to_string(&row).map(|text| text.chars().count()).unwrap_or(usize::MAX);
+        let row_chars = serde_json::to_string(&row)
+            .map(|text| text.chars().count())
+            .unwrap_or(usize::MAX);
         let added = row_chars + usize::from(!rows.is_empty());
         if prompt_chars + added > MAX_PROMPT_CHARS {
             break;
@@ -629,7 +732,14 @@ fn rank<H: Host + ?Sized>(host: &H, candidates: &[Candidate], topics: &[Value]) 
         serde_json::to_string(&topic_data).unwrap_or_default(),
         serde_json::to_string(&rows).unwrap_or_default(),
     );
-    let answer = host.call("ai", "generate", "structured", json!({"prompt": prompt, "maxOutputTokens": 4000})).ok()?;
+    let answer = host
+        .call(
+            "ai",
+            "generate",
+            "structured",
+            json!({"prompt": prompt, "maxOutputTokens": 4000}),
+        )
+        .ok()?;
     let object = reply_object(answer["text"].as_str()?)?;
     let map = object.as_object()?;
     if map.len() != 1 {
@@ -639,10 +749,14 @@ fn rank<H: Host + ?Sized>(host: &H, candidates: &[Candidate], topics: &[Value]) 
     let mut seen: Vec<&str> = Vec::new();
     let mut ranked: Vec<Ranked> = Vec::new();
     for value in rankings {
-        let Some(row) = value.as_object() else { continue };
+        let Some(row) = value.as_object() else {
+            continue;
+        };
         let (Some(id), Some(relevance), Some(eligible)) = (
             row.get("id").and_then(Value::as_str),
-            row.get("relevance").and_then(Value::as_f64).filter(|n| n.is_finite()),
+            row.get("relevance")
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite()),
             row.get("eligible").and_then(Value::as_bool),
         ) else {
             continue;
@@ -651,7 +765,9 @@ fn rank<H: Host + ?Sized>(host: &H, candidates: &[Candidate], topics: &[Value]) 
             continue;
         }
         seen.push(id);
-        let Some(candidate) = included.iter().find(|held| held.id == id) else { continue };
+        let Some(candidate) = included.iter().find(|held| held.id == id) else {
+            continue;
+        };
         if !eligible {
             continue;
         }
@@ -687,24 +803,46 @@ fn snapshot_payload(ranked: &[Ranked]) -> Value {
 
 /// The stored-payload guard, matching the old limits. Nothing is written unless this passes.
 pub fn snapshot_valid(payload: &Value) -> bool {
-    let Some(map) = payload.as_object() else { return false };
+    let Some(map) = payload.as_object() else {
+        return false;
+    };
     if map.len() != 1 {
         return false;
     }
-    let Some(articles) = payload["articles"].as_array() else { return false };
+    let Some(articles) = payload["articles"].as_array() else {
+        return false;
+    };
     if articles.len() > SNAPSHOT_MAX_ARTICLES {
         return false;
     }
     let keys = [
-        "canonicalDomain", "excerpt", "headline", "id", "imageUrl", "preferred", "publishedAt",
-        "publisher", "rank", "topics", "url",
+        "canonicalDomain",
+        "excerpt",
+        "headline",
+        "id",
+        "imageUrl",
+        "preferred",
+        "publishedAt",
+        "publisher",
+        "rank",
+        "topics",
+        "url",
     ];
     for article in articles {
-        let Some(row) = article.as_object() else { return false };
+        let Some(row) = article.as_object() else {
+            return false;
+        };
         if row.len() != keys.len() || !keys.iter().all(|key| row.contains_key(*key)) {
             return false;
         }
-        for key in ["id", "publisher", "canonicalDomain", "headline", "url", "publishedAt"] {
+        for key in [
+            "id",
+            "publisher",
+            "canonicalDomain",
+            "headline",
+            "url",
+            "publishedAt",
+        ] {
             match row[key].as_str() {
                 Some(value) if !value.is_empty() && value.len() <= SNAPSHOT_MAX_STRING => {}
                 _ => return false,
@@ -720,12 +858,20 @@ pub fn snapshot_valid(payload: &Value) -> bool {
         if !row["preferred"].is_boolean() || !row["rank"].is_number() {
             return false;
         }
-        let Some(topics) = row["topics"].as_array() else { return false };
-        if topics.iter().any(|topic| topic.as_str().is_none_or(|value| value.len() > SNAPSHOT_MAX_STRING)) {
+        let Some(topics) = row["topics"].as_array() else {
+            return false;
+        };
+        if topics.iter().any(|topic| {
+            topic
+                .as_str()
+                .is_none_or(|value| value.len() > SNAPSHOT_MAX_STRING)
+        }) {
             return false;
         }
     }
-    serde_json::to_string(payload).map(|text| text.len() <= SNAPSHOT_MAX_BYTES).unwrap_or(false)
+    serde_json::to_string(payload)
+        .map(|text| text.len() <= SNAPSHOT_MAX_BYTES)
+        .unwrap_or(false)
 }
 
 /// Why a compile could not produce a page.
@@ -792,18 +938,30 @@ pub fn store<H: Host + ?Sized>(host: &H, at: DateTime<Utc>, payload: &Value) -> 
     let set = || {
         values(vec![
             ("compiled_at", json!(stamp(at))),
-            ("expires_at", json!(stamp(at + chrono::Duration::days(LIFETIME_DAYS)))),
+            (
+                "expires_at",
+                json!(stamp(at + chrono::Duration::days(LIFETIME_DAYS))),
+            ),
             ("payload", payload.clone()),
         ])
     };
     let mut insert = Query::insert(set());
-    insert.conflict = Conflict::Update { columns: vec!["owner_user_id".into()], values: set() };
+    insert.conflict = Conflict::Update {
+        columns: vec!["owner_user_id".into()],
+        values: set(),
+    };
     Client(host).query(SNAPSHOTS, &insert)?;
     Ok(())
 }
 
 fn headline(article: &Value) -> Value {
-    let topics: Vec<Value> = article["topics"].as_array().cloned().unwrap_or_default().into_iter().take(3).collect();
+    let topics: Vec<Value> = article["topics"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .take(3)
+        .collect();
     let domain = text(article, "canonicalDomain");
     let id = text(article, "id");
     json!({
@@ -828,7 +986,12 @@ fn compose(snapshot: &Value, saved: &Saved, now_ms: i64, degraded: bool) -> Valu
     for source in &effective.sources {
         if let Some(domain_found) = article_domain(source.homepage_url) {
             if !excluded(&saved.exclusions, &domain_found) {
-                configured.push((source.key.into(), source.label.into(), source.homepage_url.into(), domain_found));
+                configured.push((
+                    source.key.into(),
+                    source.label.into(),
+                    source.homepage_url.into(),
+                    domain_found,
+                ));
             }
         }
     }
@@ -852,7 +1015,10 @@ fn compose(snapshot: &Value, saved: &Saved, now_ms: i64, degraded: bool) -> Valu
                     let published = parse_ms(text(article, "publishedAt")).unwrap_or_default();
                     if published < cutoff
                         || excluded(&saved.exclusions, text(article, "canonicalDomain"))
-                        || saved.hidden.iter().any(|hidden| hidden == text(article, "id"))
+                        || saved
+                            .hidden
+                            .iter()
+                            .any(|hidden| hidden == text(article, "id"))
                     {
                         return false;
                     }
@@ -925,14 +1091,27 @@ pub fn stored_page<H: Host + ?Sized>(host: &H) -> Result<(Value, Freshness)> {
     let saved = read_saved(host)?;
     let rows = Client(host).query(SNAPSHOTS, &Query::select(Filter::All))?;
     let Some(row) = rows.into_iter().next() else {
-        return Ok((compose(&json!({"payload":{"articles":[]}}), &saved, now_ms, true), Freshness::Unknown));
+        return Ok((
+            compose(&json!({"payload":{"articles":[]}}), &saved, now_ms, true),
+            Freshness::Unknown,
+        ));
     };
     if !snapshot_valid(&row["payload"]) {
-        return Ok((compose(&json!({"payload":{"articles":[]}}), &saved, now_ms, true), Freshness::Stale));
+        return Ok((
+            compose(&json!({"payload":{"articles":[]}}), &saved, now_ms, true),
+            Freshness::Stale,
+        ));
     }
     let fresh = parse_ms(text(&row, "expires_at")).unwrap_or_default() > now_ms;
     let page = compose(&row, &saved, now_ms, !fresh);
-    Ok((page, if fresh { Freshness::Fresh } else { Freshness::Stale }))
+    Ok((
+        page,
+        if fresh {
+            Freshness::Fresh
+        } else {
+            Freshness::Stale
+        },
+    ))
 }
 
 /// `GET /overview`. Serves the stored page. A missing or out-of-date page is served as it
