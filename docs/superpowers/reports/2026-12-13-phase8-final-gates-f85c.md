@@ -1,6 +1,6 @@
 # F85c: final-commit named module gate receipts
 
-JS-646, 2026-12-13. **Partial evidence: 12 named commands passed, 3 returned nonzero, 2 were skipped and 33 remain Not run. The full-gates row remains open.** No ledger or runbook change is made here.
+JS-646, 2026-12-13. **Partial evidence: 11 named commands passed, 4 returned nonzero, 2 were skipped and 33 remain Not run. The full-gates row remains open.** No ledger or runbook change is made here.
 
 ## Source and isolation
 
@@ -21,7 +21,7 @@ JS-646, 2026-12-13. **Partial evidence: 12 named commands passed, 3 returned non
 
 ## Named command inventory
 
-The inventory uses the last completed full attempt for each named command. Earlier attempts and isolated tests are recorded below; an isolated pass alone does not qualify a named gate. Totals are **passed / failed / ignored** for Rust and **passed / failed / skipped** for Node TAP. They sum printed test binaries, including prerequisite runs and doctests; they are not unique-case totals. Ignored or filtered cases are not passes. A successful prerequisite does not qualify a later failed or unrun selection. Receipt suffixes identify the task-owned gate logs retained with local evidence.
+The inventory uses the last completed unmodified named attempt for each command. The saved-chat owner-seeding wrapper is supplemental evidence and does not qualify the original named gate. Earlier attempts and isolated tests are recorded below; an isolated pass alone does not qualify a named gate. Totals are **passed / failed / ignored** for Rust and **passed / failed / skipped** for Node TAP. They sum printed test binaries, including prerequisite runs and doctests; they are not unique-case totals. Ignored or filtered cases are not passes. A successful prerequisite does not qualify a later failed or unrun selection. Receipt suffixes identify the task-owned gate logs retained with local evidence.
 
 | Command                                  | Receipt  | Exit | Printed totals or disposition                                                                     |
 | ---------------------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------- |
@@ -47,7 +47,7 @@ The inventory uses the last completed full attempt for each named command. Earli
 | `pnpm test:rust-chat-bridge-live`        | —        | —    | **Not run:** session boundary; no exit or totals                                                  |
 | `pnpm test:rust-chat-followups-live`     | —        | —    | **Not run:** session boundary; no exit or totals                                                  |
 | `pnpm test:rust-chat-host`               | `dUNI3T` | 0    | Rust 335 / 0 / 91                                                                                 |
-| `pnpm test:rust-chat-saved`              | `eBtxI8` | 0    | Rust 7 / 0 / 0                                                                                    |
+| `pnpm test:rust-chat-saved`              | `9fwxCq` | 101  | Rust 6 / 1 / 0                                                                                    |
 | `pnpm test:rust-chat-saved-live`         | —        | —    | **Not run:** session boundary; no exit or totals                                                  |
 | `pnpm test:rust-chat-store`              | `a29C4q` | 0    | Rust 2 / 0 / 0                                                                                    |
 | `pnpm test:rust-chat-summary-live`       | —        | —    | **Not run:** session boundary; no exit or totals                                                  |
@@ -78,21 +78,21 @@ The inventory uses the last completed full attempt for each named command. Earli
 
 ## Earlier attempts and isolated reruns
 
-| Selection                                                               | Receipt  | Exit | Printed totals |
-| ----------------------------------------------------------------------- | -------- | ---- | -------------- |
-| `test:rust-app-runtime-routing` (initial attempt)                       | `3rydKL` | 101  | Rust 0 / 1 / 0 |
-| `test:rust-chat-saved` (initial attempt)                                | `9fwxCq` | 101  | Rust 6 / 1 / 0 |
-| `test:rust-chat-saved` (live_jobs_post_into_main with disposable owner) | `LDHny2` | 0    | Rust 1 / 0 / 0 |
-| `test:rust-browser-live` (initial attempt)                              | `SgJtJM` | 101  | Rust 0 / 1 / 0 |
+| Selection                                                                          | Receipt  | Exit | Printed totals |
+| ---------------------------------------------------------------------------------- | -------- | ---- | -------------- |
+| `test:rust-app-runtime-routing` (initial attempt)                                  | `3rydKL` | 101  | Rust 0 / 1 / 0 |
+| `test:rust-chat-saved` (supplemental full named command with scratch-seeded owner) | `eBtxI8` | 0    | Rust 7 / 0 / 0 |
+| `test:rust-chat-saved` (live_jobs_post_into_main with disposable owner)            | `LDHny2` | 0    | Rust 1 / 0 / 0 |
+| `test:rust-browser-live` (initial attempt)                                         | `SgJtJM` | 101  | Rust 0 / 1 / 0 |
 
 ## Nonzero results and limits
 
-1. **Runtime routing, exit 101 twice:** the single named test panicked at `rust-spike/shell/connect/src/runtime_proof.rs:10` with `staged install` because `MOSS_CLEAN_INSTALL` was absent. The isolated rerun selected that same single test on the same source and failed identically. The owning README also requires a new data folder, a claimed proof port and a staged Linux runtime/Postgres closure. That stage was not prepared here. This is missing setup, not a demonstrated runtime regression or a time-budget failure.
+1. **Runtime routing, exit 101 twice:** the single named test panicked at `rust-spike/shell/connect/src/runtime_proof.rs:10` with `staged install` because `MOSS_CLEAN_INSTALL` was absent. The full named rerun (the command selects only this test) failed identically on the same source. The owning README also requires a new data folder, a claimed proof port and a staged Linux runtime/Postgres closure. That stage was not prepared here. This is missing setup, not a demonstrated runtime regression or a time-budget failure.
 2. **Backtrack, exit 101:** its owning check completed 61 passed / 0 failed / 17 ignored. The next `package` selection in `modules/backtrack/tools/gate.ts` omits `--features package-tests`, required by `modules/backtrack/host/Cargo.toml`. Cargo refused before executing that selection; no assertion failed, so there was no failed test to rerun alone. The 17 installed cases were not qualified. Source was not repaired in this shard.
 
-3. **Saved chat setup, recovered:** the first named run returned 101 with 6 passed / 1 failed because its `live_jobs_post_into_main` helper requires `CHAT_SAVED_OWNER`. A scratch wrapper inserted one synthetic owner into each fresh disposable gate database. The failing test then passed alone (1 passed), and the full named command passed all 7 tests with that fixture. No source, assertion or timeout was changed. The owner seed is a prerequisite, not a real signed-in account. The proof artifact includes the exact scratch seed wrapper as `saved-owner-wrapper.txt`.
+3. **Saved chat, exit 101:** the unmodified named gate returned 6 passed / 1 failed. It runs the ignored `live_jobs_post_into_main` helper without supplying `CHAT_SAVED_OWNER`, which the helper requires; the real live-chat proof normally supplies that owner. A scratch wrapper inserted a synthetic owner into fresh disposable databases: the failing test passed alone (1 passed), and the full named command passed all 7 tests under that additional fixture. Those are supplemental results; they do not qualify the original named gate or establish the live-chat proof. No source, assertion or timeout was changed. The proof renders the exact owner-seeding wrapper in a code block.
 
-4. **Browser live, exit 101 twice:** the only selected test panicked at `rust-spike/module-host/tests/browser_live.rs:208` because `MOSS_BROWSER_DIR` was absent. The single-test rerun failed identically on the pin. The owning gate requires a provisioned pinned browser and bubblewrap. No new browser tool was installed; no rendered-page result is claimed.
+4. **Browser live, exit 101 twice:** the only selected test panicked at `rust-spike/module-host/tests/browser_live.rs:208` because `MOSS_BROWSER_DIR` was absent. The full named rerun (the command selects only this test) failed identically on the pin. The owning gate requires a provisioned pinned browser and bubblewrap. No new browser tool was installed; no rendered-page result is claimed.
 
 ## Skipped
 
