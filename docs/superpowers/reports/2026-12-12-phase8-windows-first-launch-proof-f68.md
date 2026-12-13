@@ -1,34 +1,136 @@
 # Phase 8 F68: Windows first-launch proof (JS-626)
 
-## Current result
+## Result
 
-**Partial: the exact old release creates a separate Moss console on a fresh
-Windows copy. The fixed-release installation and foreground/no-console result
-remain unproven.** No account was created. F67's ledger item stays open.
+**Visible-window and natural-foreground checks pass on a fresh installation of
+F67's actual release. The stricter helper/no-console-host requirement fails.**
+Four `conhost.exe` processes were already running under Moss helpers before the
+console attachment probe. F67's ledger item therefore stays open. Both old and
+fixed releases reached the real sign-in page; no account was created.
 
 The proof recipe is `rust-phase-8-follow-up-f-6bbb`, titled
 **Rust phase 8 follow-up F68: prove the Windows first-launch fix on a fresh install · Proof**.
-It contains new cropped screenshots and actual process, protection and host-check
-receipts from this task. Its initial version documents the old-release control,
-not a fixed-release pass.
+It pairs newly captured old-console and fixed-launch screenshots with actual
+focus, process, console-query, protection and host-check receipts. A missing
+visible window is not presented as absence of a console host.
 
-## Native fixed-build paths
+## Actual fixed release and native build
 
-The background watcher monitors the original
+Used the real release from the original
 [run 49052047922](https://github.com/motioneso/moss/actions/runs/49052047922),
-source `e2e1ff6d10b1704f7133cd0f9e9ff0ead64561d0`. It has not been cancelled.
+source `e2e1ff6d10b1704f7133cd0f9e9ff0ead64561d0`, the F67 product fix.
+That run was not cancelled. Its native Windows console/output regression passed
+at **2026-12-13 02:23:02 UTC**. The release build finished at **03:38:27 UTC**;
+the unsigned-installer upload finished at **03:38:30 UTC**. The background watcher
+downloaded artifact `16654935434`, `unsigned-windows-installers`. The actual
+`Moss-7.0.0-setup.exe` host, guest preflight and guest final SHA-256 all equal:
+
+```text
+01ab2f34875e7e37bac23d981b439aea078d44063cc8c4f62a068fc809214a52
+```
+
+This is the release installer, not `Moss-admin-control.exe` or a debug fixture.
+The native step and successful release upload do not assert a green whole
+workflow or downstream installer gate.
+
 After more than 20 minutes queued, this task also requested
 [F39's paired native release/debug path](2026-12-12-phase8-f39-windows-debug-adapters.md#native-pair-and-unchanged-release-output)
 as [run 49053866711](https://github.com/motioneso/moss/actions/runs/49053866711),
-source `03655b8d5c43df14d7571397b0832ab452e8d119`. Git ancestry confirms that
-source includes the fixed F67 commit. The fallback requests the real release
-first and a separate debug fixture afterward; an earlier F39 installer cannot
-stand in for a fixed release.
+source `03655b8d5c43df14d7571397b0832ab452e8d119`. Ancestry confirms that it
+includes F67. That fallback was not used for this installed proof; the original
+run supplied the release.
 
-At **2026-12-13 02:09:26 UTC**, both runs were queued with no artifacts. No fixed
-installer has been downloaded or installed. The coordinator subsequently freed
-runner capacity; this task continues watching in the background rather than
-closing the finding on that queue snapshot.
+## Fresh fixed-release copy
+
+Created another new disk from the same clean pre-Moss snapshot export, after
+shutting down and discarding the old control disk. Boot clearance recorded zero
+other VMs and **33.5 GiB available**. Only one Windows guest ran at a time; the
+12 GiB memory guard was active. The guest clock was resynchronized before proof.
+The **03:45:54 UTC** preflight recorded zero installed Moss files, enabled
+antivirus/real-time/behavior protection, zero exclusions, zero threat entries and
+signature `1.465.70.0`.
+
+Transported the unchanged installer on read-only ISO media, accepted the ordinary
+user's default per-user folder, Next and Install, and observed setup completion
+with **Open Moss** checked. Administrative prompts were for clock/protection
+observations, not installation. This proof does not repeat Edge download or
+unsigned-publisher friction and does not settle the separate signing/ship finding.
+
+### Untouched first launch: pass
+
+Armed a hidden metadata-only observer before clicking installer Finish. It never
+called a focus-setting API. There were no Moss clicks or keyboard actions before
+the initial screenshot and these three observations:
+
+| UTC          | Focused WebView PID | Focused top-window PID | Moss app PID |
+| ------------ | ------------------: | ---------------------: | -----------: |
+| 03:48:47.596 |                9476 |                   7988 |         7988 |
+| 03:48:52.915 |                9476 |                   7988 |         7988 |
+| 03:49:03.265 |                9476 |                   7988 |         7988 |
+
+The process-parent records link the WebView focus to `moss-app.exe` 7988. The
+window inventory names the Moss window and an offscreen diagnostic PowerShell
+window; no visible terminal was present. The cropped screenshot shows the real
+**Where does your Moss live?** page in front. This is the installed observation
+that F67's source focus request alone could not prove.
+
+### Local setup and sign-in boundary
+
+Selected **This computer**, cancelled the firewall permission prompt, and supplied
+the Windows recovery-key credential only through the approved private-file
+keyboard typer. Disk encryption displayed **Unknown**. An early accessibility
+Continue attempt found setup still running and changed no Moss control. A
+metadata-only wait then observed the disk screen's Continue button. The same
+one-shot accessibility helper as the control pressed it and filled the three
+requested recovery-word fields in memory only. Its receipt records 24 words,
+three requested, three filled and success; no words were exported or copied to
+the clipboard.
+
+At **03:56:35 UTC**, the UI receipt reported zero displayed words and the real
+**Sign in** button. The subsequent screenshot shows empty sign-in fields.
+**Create owner account** was never selected. No command agent or parity fixture
+configured the product before sign-in.
+
+### Running helpers: console-host criterion fails
+
+The normal-user (`elevated: false`) process/window query at **03:56:36 UTC**, before
+any console attachment query, recorded all six required process families:
+`moss-app` 7988, `moss-db` 10168, launchers 9992 and 3772, `moss-server` 9648,
+`moss-runner` 9564, and 13 PostgreSQL processes including root 1344.
+It also recorded these four product-owned console hosts:
+
+| Console host PID | Parent PID | Parent process    |
+| ---------------: | ---------: | ----------------- |
+|             7952 |      10168 | `moss-db.exe`     |
+|             2876 |       1344 | `postgres.exe`    |
+|             7340 |       9648 | `moss-server.exe` |
+|             7228 |       9564 | `moss-runner.exe` |
+
+The **03:57:14 UTC** native API query detached only its observer's own console,
+calibrated against that detached observer, then called `AttachConsole` for each
+of the 19 running product processes. The app and two launchers returned false
+with error 6. The other 16 processes attached successfully but returned a zero
+`GetConsoleWindow` handle. Accordingly, the query's `allNoConsole` result is
+**false**. Last-error values after successful attachment are undefined/stale and
+are not interpreted. [Microsoft's AttachConsole contract](https://learn.microsoft.com/en-us/windows/console/attachconsole)
+describes error 6 for a process without a console.
+
+The four console-host parent links were captured **before** the attachment
+query; they were not introduced by that probe. The observation scripts also had
+their own PowerShell/terminal/console processes, separately identified in the
+receipt. Those are not attributed to Moss. F67's native zero-window probe and
+these visible-window passes do not prove the stronger absence-of-hosts condition.
+
+### Final protection and shutdown
+
+The **04:00:01 UTC** final elevated query recorded enabled antivirus, real-time,
+behavior, downloaded-file and script protection; all four exclusion lists were
+empty. Signature remained `1.465.70.0`, both threat cmdlets returned zero entries,
+and the installer hash was unchanged. As with the old control, an empty event
+query is not a separately verified complete Defender event audit.
+
+Guest shutdown was confirmed at **04:02:27 UTC**. Its definition and fresh test
+disk were removed; the memory guard was stopped. No task-owned guest remains running.
 
 ## Fresh old-release control
 
@@ -99,25 +201,28 @@ but this task does not claim a separately verified complete Defender event audit
 or a finding about F23's historical detection cause.
 
 The control guest shut down cleanly at **02:10:10 UTC**, before waiting for the
-fixed package. It must not be reused as the fixed release's fresh copy.
+fixed package. Its disk was discarded before creating the fixed release's fresh copy.
 
 ## Checks and ledger
 
 - `pnpm test:rust-phase8-rehearsal-unit`: **78 passed**.
 - Windows package Python discovery, `test*package*.py`: **54 passed**.
 - Windows package guard-removal controls: **24 passed**.
+- The strict installed no-console predicate fails; the actual four product-owned
+  hosts above are retained as the failure evidence.
 - No local Cargo build or live development/production database was used.
 
-Only the F67 ledger row and runbook row 5 wording change. No item closes, so
-counts remain **177 tracked: 132 closed, 4 not needed, 41 open**; Windows remains
-**38 tracked: 27 closed, 11 open**. Row 7's separate **133 tracked: 105 closed,
-4 not needed, 24 open** remains unchanged.
+Only the F67 ledger row and runbook row 5 wording change. No item closes because
+the helper-host requirement fails. Counts remain **177 tracked: 132 closed,
+4 not needed, 41 open**; Windows remains **38 tracked: 27 closed, 11 open**.
+Row 7's separate **133 tracked: 105 closed, 4 not needed, 24 open** is unchanged.
 
 ## Not done
 
-- Download a release built from F67 or later and record its actual hash/provenance.
-- Install that release under a normal user on another fresh clean copy, protection on.
-- Observe its real sign-in path, running helpers without console hosts, zero
-  terminal windows and natural foreground placement; capture a cropped screenshot.
-- Compare that completed fixed result with this newly executed old-release control.
-- Physical Windows hardware, account creation and behavior beyond sign-in.
+- A first-launch run without the four helper console hosts. Removing them and
+  repeating the process proof is required before closing the full F67 item.
+- Individual console attachment/host-lifetime tracing for every transient helper
+  or later configured-agent/update path; the PID query covers the running set.
+- Reproducing F40's natural foreground failure: this task's old welcome was in front.
+- Physical Windows hardware, full Windows qualification, account creation and
+  behavior beyond sign-in, or attribution of historical Defender detections.
