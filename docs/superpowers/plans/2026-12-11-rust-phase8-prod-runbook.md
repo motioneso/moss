@@ -163,11 +163,14 @@ is running, the old app is still serving users until Step 1.1; never start it fo
   Place the matching `moss-docker-export` and first-party packages beside it.
 - Check: the installed package digest, source commit and all 20 module versions match the
   fresh-package rehearsal record. The older run 5 commit/package record alone is insufficient.
-  [F70](../reports/2026-12-12-phase8-final-installer-f70.md) rebuilt the 20 module packages
-  (including Calendar 0.35.2) and PostgreSQL from `898348c9dd31b6c608e9e47cf3118aaef073ea5a`,
-  but did not finish a Debian installer or repeat the move checks. Its ledger row remains open;
-  there is no F70 installer digest or qualified candidate to install. F69's warning also still
-  needs checking in the final rebuilt native app.
+  [F75](../reports/2026-12-12-phase8-final-installer-f75.md) completes the Debian installer from
+  `6ed0e2c742fbad800525c84f03e2cf509d767ffb`, reusing F70's unchanged rebuilt module/PostgreSQL
+  inputs. Its SHA-256 is `af925a50d25a45af7c19b25333962c0f7a80b80a296f72a7b14c9b192f2d712f`.
+  All 20 installed versions match source, and F69's warning is visible in the packaged native
+  app. Fixture move, refusal, source-integrity, reboot, local chat and backup checks are recorded;
+  second-desktop connection and an all-account pass remain unproven. This candidate predates
+  JS-631/JS-632. The ledger row stays open with unchanged counts; repeat the remaining checks
+  on the selected final build before production selection.
 - Undo: uninstall the package. Nothing else has changed.
 
 ### Step 0.3 Inventory and plan
