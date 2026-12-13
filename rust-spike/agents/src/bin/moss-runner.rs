@@ -664,10 +664,10 @@ mod tests {
                 "bob":{"kind":"codex","program":"/codex","sign_in_home":"/b"}
             }}))
             .unwrap();
-        assert_eq!(cfg.accounts.len(), 2);
+        assert_eq!(cfg._accounts.len(), 2);
         assert_ne!(
-            cfg.accounts["alice"].sign_in_home,
-            cfg.accounts["bob"].sign_in_home
+            cfg._accounts["alice"].sign_in_home,
+            cfg._accounts["bob"].sign_in_home
         );
     }
 }
