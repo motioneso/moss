@@ -29,6 +29,8 @@ class CachedImagesTest(unittest.TestCase):
                 if missing:
                     raise RuntimeError('cached fixture image is missing')
                 output = b'sha256:fixture'
+            elif args[:2] == ['docker', 'run'] and args[-2:] == ['-c', 'id -u; id -g']:
+                output = b'1000\n1000\n'
             else:
                 output = b''
             return subprocess.CompletedProcess(args, 0, output, b'')
@@ -47,6 +49,7 @@ class CachedImagesTest(unittest.TestCase):
         calls = self.run_setup('1')
         self.assertFalse(any(c[:2] == ['docker', 'pull'] for c in calls))
         self.assertEqual(sum(c[:3] == ['docker', 'image', 'inspect'] for c in calls), 2)
+        self.assertTrue(all('--pull=never' in c for c in calls if c[:2] == ['docker', 'run']))
 
     def test_missing_cached_image_fails_without_network_fallback(self):
         calls = self.run_setup('1', missing=True)
