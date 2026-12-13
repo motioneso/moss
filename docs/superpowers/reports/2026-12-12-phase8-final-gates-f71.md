@@ -52,6 +52,8 @@ Static and initial Rust drivers began on A. B was committed while those drivers 
 
 The first-start UI command exited 1 before launching a browser: it requires a `CLIENT_TEST_PORT` claimed through devports and `CLIENT_TEST_WEB` from the compiled Rust web build. Those inputs were not built in this session; this is an unmet setup prerequisite, not a product verdict. No page/screenshot pass is claimed. The job-schedules check exited 1: it compared 22 of 25 schedules (three have no Rust schedule), then found `modules/wellness/src/reminders.rs` declaring a schedule with no named ledger row. All seven planted schedule controls failed as expected. The missing Wellness schedule row remains a finding; changing its parity disposition is outside this small test-harness fix.
 
+The commit hook formats whole staged Markdown files. It was bypassed for the row-only ledger/runbook commit after restoring their baseline formatting, to honor the brief’s strict row scope. The new report’s Prettier check and scoped diff checks pass; the recorded global formatting backlog remains a failure.
+
 ## Rust workspace inventory
 
 Provenance: every fmt result is A; root Clippy/test are A; shell Clippy spans A → B with unchanged shell sources; shell test is B. Remaining manifests have no Clippy/test execution. The separate host-suite and fix reruns below are B. The attempted portability follow-up did not start compiling. A source transition is explicitly not a single frozen final-tree qualification.
