@@ -114,7 +114,8 @@ def psql(sql, role=None, actor=None):
     if role:
         pre = f"SET ROLE {role}; SELECT set_config('app.actor_user_id','{actor or ''}',false);"
     r = subprocess.run([str(psql_exe()), '-h', '127.0.0.1', '-p', str(db_port()), '-U', 'moss_admin', '-d', 'moss',
-                        '-Atq', '-c', pre + sql], capture_output=True, text=True)
+                        '-Atq', '-c', pre + sql], capture_output=True, text=True, encoding='utf-8',
+                       env={**os.environ, 'PGCLIENTENCODING': 'UTF8'})
     assert r.returncode == 0, f'psql failed: {r.stderr[-300:]}'
     lines = r.stdout.splitlines()
     return [x for x in (lines[1:] if role else lines) if x]
