@@ -66,6 +66,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   cleared; pending-job runners also need a scratch `PLATFORM_CARGO_TARGET_DIR`.
 - Windows mutation controls deliberately fail child tests. Judge them by whether the driver
   finishes every mutant build and check, not by each failed assertion.
+- The named saved-chat gate runs an ignored job helper without `CHAT_SAVED_OWNER`; browser-live
+  also needs a provisioned `MOSS_BROWSER_DIR`.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
