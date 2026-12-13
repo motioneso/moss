@@ -44,7 +44,7 @@ fn an_unsupported_invocation_leaks_no_request_text() {
 #[test]
 fn the_package_builds_and_the_manifest_validates() {
     let files = moss_wellness_host::package::files(&root(), &component()).unwrap();
-    assert_eq!(files.keys().filter(|k| k.starts_with("sql/")).count(), 16);
+    assert_eq!(files.keys().filter(|k| k.starts_with("sql/")).count(), 17);
     for needed in ["moss.module.json", "code/module.wasm", "LICENSE", "NOTICE", "CHANGELOG.md"] {
         assert!(files.contains_key(needed), "{needed} missing");
     }
@@ -53,7 +53,7 @@ fn the_package_builds_and_the_manifest_validates() {
     for entry in manifest.screens.values() {
         assert!(files.contains_key(entry.as_str()), "{entry} missing");
     }
-    for name in ["settings.html", "settings.mjs", "dom.mjs", "insights.mjs", "notes.mjs", "export.mjs", "guest-bridge.mjs"] {
+    for name in ["settings.html", "settings.mjs", "dom.mjs", "insights.mjs", "notes.mjs", "export.mjs", "guest-bridge.mjs", "today-rail.html", "today-rail.mjs", "today-rail.css"] {
         assert!(files.contains_key(&format!("ui/{name}")), "ui/{name} missing");
     }
     assert!(moss_wellness_host::package::pack(&root(), &component()).is_ok());
