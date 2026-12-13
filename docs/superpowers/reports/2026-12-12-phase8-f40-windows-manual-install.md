@@ -59,11 +59,11 @@ observation; duplicate launch is not a second installation qualification.
 
 ## Actual Defender records
 
-| Collection, UTC                                 | Signature     | Detections / threats | Detection/remediation events       |
-| ----------------------------------------------- | ------------- | -------------------- | ---------------------------------- |
-| 2026-12-13 00:46:01, before manual download     | `1.463.586.0` | 0 / 0                | Combined query limited; see audit  |
-| 2026-12-13 00:50:53, after setup and app launch | `1.465.69.0`  | 0 / 0                | Combined query limited; see audit  |
-| 2026-12-13 01:01:53, after the sign-in screen   | `1.465.69.0`  | 0 / 0                | Separate time-filtered audit below |
+| Collection, UTC                                 | Signature     | Detections / threats | Detection/remediation events               |
+| ----------------------------------------------- | ------------- | -------------------- | ------------------------------------------ |
+| 2026-12-13 00:46:01, before manual download     | `1.463.586.0` | 0 / 0                | Limited; [final audit](#final-event-audit) |
+| 2026-12-13 00:50:53, after setup and app launch | `1.465.69.0`  | 0 / 0                | Limited; [final audit](#final-event-audit) |
+| 2026-12-13 01:01:53, after the sign-in screen   | `1.465.69.0`  | 0 / 0                | Separate time-filtered audit below         |
 
 Both actual `Get-MpThreatDetection` and `Get-MpThreat` results were empty. The
 initial operational-log queries combined 1116–1119 and configuration event 5007,
@@ -80,6 +80,8 @@ Local receipts: `manual-before.json`, `manual-after.json`, `manual-final.log`,
 Keep-anyway menu, setup completion, Windows Security and real sign-in page. Raw guest paths
 and transport addresses stay in task scratch, outside this public repository.
 
+### Final event audit
+
 The final elevated audit at **2026-12-13 01:11:26 UTC** verified access to the
 enabled Defender operational log (470 records) with no collection errors. It queried
 **1116, 1117, 1118 and 1119 separately from 5007**. There were zero matching events
@@ -88,7 +90,9 @@ in the manual interval **00:46:01–01:02:00 UTC**, and zero in the later interv
 Real-time and behavior protection were true, all four exclusions remained empty,
 and downloaded-file/script protection remained enabled. The final signature was
 `1.465.69.0`. These results come from `audit.log`, not an inference from the
-configuration-event-limited batches.
+configuration-event-limited batches. The exact query source is retained as
+`iso/audit.ps1` in task scratch; it is not committed. The receipt records the
+results, errors and bounds but does not embed its queried event-ID list.
 
 ## Bounded F23/F37 reproduction attempt
 
