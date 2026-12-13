@@ -350,32 +350,6 @@ async fn rebind(
         .collect())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn sharing_on_an_ipv4_wildcard_keeps_the_ipv6_loopback() {
-        let binder = Binder {
-            shared: SocketAddr::from(([0, 0, 0, 0], 0)),
-        };
-        let listeners = binder.bind(true).await.unwrap();
-        let addrs: Vec<SocketAddr> = listeners.iter().map(|l| l.local_addr().unwrap()).collect();
-        assert!(
-            addrs
-                .iter()
-                .any(|a| a.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
-            "{addrs:?}"
-        );
-        assert!(
-            addrs
-                .iter()
-                .any(|a| a.ip() == IpAddr::V6(Ipv6Addr::LOCALHOST)),
-            "{addrs:?}"
-        );
-    }
-}
-
 /// Uses the operator's installed OpenSSL. Does not install software or machine trust roots.
 pub fn local_certificate(folder: &Path, origins: &[String]) -> Result<(), String> {
     local_certificate_with_command(folder, origins, Command::new("openssl"))
@@ -439,4 +413,30 @@ pub fn local_certificate_with_command(
     }
     acceptor(&cert, &key)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sharing_on_an_ipv4_wildcard_keeps_the_ipv6_loopback() {
+        let binder = Binder {
+            shared: SocketAddr::from(([0, 0, 0, 0], 0)),
+        };
+        let listeners = binder.bind(true).await.unwrap();
+        let addrs: Vec<SocketAddr> = listeners.iter().map(|l| l.local_addr().unwrap()).collect();
+        assert!(
+            addrs
+                .iter()
+                .any(|a| a.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+            "{addrs:?}"
+        );
+        assert!(
+            addrs
+                .iter()
+                .any(|a| a.ip() == IpAddr::V6(Ipv6Addr::LOCALHOST)),
+            "{addrs:?}"
+        );
+    }
 }
