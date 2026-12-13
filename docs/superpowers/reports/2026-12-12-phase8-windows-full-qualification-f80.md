@@ -193,15 +193,15 @@ The ship decision is inherited acceptance; physical/historical limits stay separ
 The fresh-full row includes earlier passes outside the ledger's remaining-gap
 list. Their current results on the selected package follow:
 
-| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                         |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered.     |
-| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                           |
-| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | Not run.                                                                           |
-| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                                                                           |
-| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | Not run.                                                                           |
-| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | **Pass** — saved reply, alternate-chat deferral and fresh saved reply.             |
-| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | Baseline: **44 pass / 16 fail / 58 incomplete**; job-specific repeats in progress. |
+| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                                       |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered.                   |
+| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                                         |
+| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | **Pass** — runtime-held pass; user lock fails; release recovers.                                 |
+| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                                                                                         |
+| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | **Pass** — off refusal, signed-in peer read, disabled refusal, same-session recovery, final off. |
+| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | **Pass** — saved reply, alternate-chat deferral and fresh saved reply.                           |
+| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | Baseline: **44 pass / 16 fail / 58 incomplete**; job-specific repeats in progress.               |
 
 ## First full baseline receipt
 
@@ -290,8 +290,33 @@ At **2026-12-13T11:52:50Z**, the reconciled matrix is **114 pass / 0 fail /
 The deterministic backup control initially aborted before any backup call because
 the server still held the zero-byte runtime lock while the test tried to seed it.
 A bounded guard now waits for native release, seeds one byte, and repeats F19's
-original held-runtime / held-user-file / released-user-file sequence. Its result
-remains pending.
+original held-runtime / held-user-file / released-user-file sequence. It **passed**: runtime-held create/verify pass; ordinary-file-held
+create refuses with HTTP 422 `app_backup_failed` and verify is incomplete;
+releasing the ordinary file restores create/verify while the runtime byte remains
+locked. Every phase observed native ReadFile error **33** before and after. The
+resulting verified backup is **701,877,762 bytes**, SHA-256
+`2b50f611035b008d9156d5253334c8d6ddda0e45a110e60bf961ee6013c8a72d`.
+
+## Sharing with an external peer
+
+Sharing repeats F12 on the same installed source copy, using one host HTTPS peer
+through QEMU NAT instead of a simultaneous second Windows guest. This respects
+the one-Windows-VM limit. The native authenticated settings route changed sharing;
+each change used its real administrator prompt. No file edit enabled sharing.
+
+The peer was refused while off, signed in as the fixture owner and read that same
+account with HTTP 200 while on, was refused after disable, and read HTTP 200 again
+after re-enable **using its original signed-in session**. Final disable returned
+HTTP 200 and the peer was refused again. The Python peer trusted the actual guest
+certificate and verified its hostname. The task browser separately loaded and
+snapshotted the real sign-in page; its screenshot uses a local self-signed-certificate
+exception, not an authentication bypass. This is not a phone or physical LAN
+discovery test.
+
+The reconciled matrix is now **115 pass / 0 fail / 3 incomplete**: fresh-copy
+restore and the two accepted limitations. The source copy was shut down with
+antivirus, real-time and behavior protection still enabled before starting the
+sequential clean restore copy.
 
 ## Native installer-owned lock timing
 
