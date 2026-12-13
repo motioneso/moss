@@ -27,6 +27,11 @@ CI and needs Visual Studio build tools, Rust, Python, Inno Setup, pinned databas
 and OpenSSL bundles, and the first-party bundle. The debug script additionally
 requires an MSVC Rust host and the same-commit release stage. No CI job was
 started or awaited, no older package was substituted, and no CI guard was bypassed.
+GitHub CI was stalled according to the task brief. A local equivalent of that
+disposable native build environment and its CI-only orchestration was not prepared
+in this session; this is the build execution limit. The guest probe below is
+separate evidence about the clean test copy, not proof that every local build
+option is unavailable.
 
 The existing local GNU cross-build script targets a different toolchain and cannot
 supply this native package path. No Cargo command or target folder was created.
@@ -60,7 +65,7 @@ approved private-file keyboard typer. At **2026-12-13T07:48:51.2936083Z**, the n
 | MSYS pacman at required builder path              | False                       |
 
 These are bounded prerequisite probes, not an exhaustive disk inventory or an
-installer pass. The missing native toolchain prevents a build in this session.
+installer pass. The clean test guest was not a provisioned native build environment.
 The proof artifact retains the actual receipt, cropped guest output and shutdown
 and scratch-disk cleanup evidence.
 
@@ -162,7 +167,11 @@ Windows stays **38 tracked, 31 closed, 7 open**; row 7 stays
 - Original F23 Defender events or an explanation of the historical detection difference.
 - Physical Windows hardware, real accounts/providers and production readiness.
 
-Recommended next: provision the declared native Windows builder, build the selected
-commit through the release/same-commit fixture stages, record the actual installer
-hash, then use a new clean protected test copy for the row matrix above. The two
-assigned ledger rows remain open until that evidence exists.
+Recommended next: prepare an isolated native Windows build environment and validate
+a disposable local equivalent of the CI-only packaging orchestration, as authorized
+by this task. Provisioning tools alone does not make the existing guarded wrappers
+run locally; do not merely spoof their CI environment. A working native CI run is
+also an option when available. Build the selected commit through the release and
+same-commit fixture stages, record the actual installer hash, then use a new clean
+protected test copy for the row matrix above. The two assigned ledger rows remain
+open until that evidence exists.
