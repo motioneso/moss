@@ -68,6 +68,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   finishes every mutant build and check, not by each failed assertion.
 - The named saved-chat gate runs an ignored job helper without `CHAT_SAVED_OWNER`; browser-live
   also needs a provisioned `MOSS_BROWSER_DIR`.
+- Disposable Linux restore fixtures need a fresh private keyring or a distinct destination name;
+  an existing master key for that name refuses restore before staging.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.

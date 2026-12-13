@@ -1,5 +1,9 @@
 # Tasks package changes
 
+## 0.1.11
+
+- Request the same execution budget as the other data-heavy shipped modules. Reading forty saved tasks exhausted the old default and returned an empty HTTP 400. Existing backups retain their installed Tasks version; update that package to receive the new budget.
+
 ## 0.1.10
 
 - Add the public `createCalendarTask` call. It makes one open task from a calendar signal and returns the existing one when the same signal asks again, so a repeated briefing never doubles the task.
