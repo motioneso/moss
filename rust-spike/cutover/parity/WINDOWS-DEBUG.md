@@ -59,14 +59,20 @@ runtime DLLs. Copy the selected package's `vcruntime*.dll` files beside the
 sealing helper as well, checking their hashes: its existing caller passes an
 explicit environment containing only the fixture key, so it does not inherit
 `PATH`. Keep these tooling copies outside the Defender exclusion.
-When a file-backed PowerShell wrapper starts a setup script that
-leaves the service running, wait on the returned process with `WaitForExit()`;
-`Start-Process -Wait` also waits for the service descendants. Keep the generated
-account, AI key and peer credentials out of results.
+Use file-backed native calls and explicit completion records for setup scripts
+that leave the service running. `Start-Process -Wait` also waits for service
+descendants; `WaitForExit()` avoids that wait, but its process object's `ExitCode`
+was null in this guest. Neither an empty exit-code property nor exit zero alone
+proves setup completed. Keep the generated account, AI key and peer credentials
+out of results.
 
 Copy F27A's Google/Outlook peers and F31's corrected-date mail/Plaid peers into the
 task scratch folder. Start them on the host, with the existing stand-in control
 protocol, plus the model and push peers from `cutover/fixtures/fixtures.py`.
+Use F31's `out/fake-mail-current-date`, not its original root `fake-mail`: the
+original peer stamps every APPEND with March 2, so a real recent-mail refresh
+correctly finds no newly appended mail. Before the VM run, append a fresh marker
+and prove that IMAP `SINCE` today finds it while `SINCE` tomorrow excludes it.
 Host-facing services/forwarders use claimed devports. Expose them only to this
 disposable guest using the established VM forwarding method. The Windows adapter
 uses raw TCP relays, so the same relay transports HTTP and TLS mail. No Windows
@@ -108,8 +114,8 @@ explicit service start, not a later Task Scheduler logon.
 Push planting reuses `guest_push.py`'s Node crypto helper and public RFC vectors.
 It requires an already available Node executable on the guest; this adapter never
 installs one. F39 verified native Node v22.22.2 and the signed-feed TLS/Ed25519
-controls on Windows; actual worker key compatibility still requires a successful
-sealed-credential delivery. The helper's sealed envelope key ID is set to the
+controls on Windows. F39's actual push deliveries also prove worker key
+compatibility. The helper's sealed envelope key ID is set to the
 persisted `modules.json` `ai_key_id` (or the worker's default `v1`); the worker
 must still successfully decrypt and deliver it.
 
@@ -127,9 +133,23 @@ after removing or changing that result on the disposable instance. The control
 must fail while the original job remains completed; rerun to show recovery.
 F31's adapters and `cutover/rehearsal/moved_job_controls.py` provide that pattern.
 Attribute outbound receipts to that row's own observation window and marker,
-excluding sign-in/discovery traffic. These per-row Windows control adapters and
-their guest executions remain unfinished; this runner does not manufacture them
-or promote a positive-only result to a qualified pass.
+excluding sign-in/discovery traffic. F39's task-owned batch adds these controls
+and recovery runs; the report records its actual qualifications. The standalone
+command above still runs a positive checker and needs this additional evidence.
+Before planting another Google case, wait for all prior sync chunks to finish:
+the first completed Calendar chunk can leave Email chunks that still save the
+account's status and cursor. Quiet automatic mail schedules as F31 does so they
+cannot consume a new marker before its observed refresh.
+For a combined refresh, wait for that refresh ID's terminal account results,
+including all Google pages, rather than treating the first completed page as the
+whole refresh. F39's native debug batch allows 300 seconds for this and retains
+the final completed job from each provider under that same refresh ID.
+
+Keep SQL output UTF-8 on both sides of the Windows `psql` subprocess. The driver
+sets `PGCLIENTENCODING=UTF8` and decodes UTF-8 explicitly. Its native reproduction
+otherwise turned Calendar's curly apostrophe into three CP1252 characters,
+changing the manifest hash and causing its queued job to be refused. The native
+package itself was unchanged; this fixes the proof driver's decoding.
 
 Host checks:
 

@@ -1,4 +1,4 @@
-"""Tests for the Windows guest driver. No Windows needed: commands are recorded, not run."""
+"""Windows driver tests: record OS commands; use a local Python child for SQL bytes."""
 import json
 import subprocess
 import sys
