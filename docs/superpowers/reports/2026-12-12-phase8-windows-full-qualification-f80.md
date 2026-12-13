@@ -224,7 +224,9 @@ The first dedicated local job invocation supplied SQL and fresh model/speech
 fixtures: **32 pass / 10 fail / 2 accepted incomplete of 44**. Its recovery
 recorded **41 pass / 1 fail / 2 accepted incomplete**. The remaining failure
 says the saved heartbeat-sweep schedule became due after restart but no sweep ran;
-it remains unresolved. All thirteen model-effect-removal controls failed with
+that failed observation is retained. A subsequent authenticated-readiness repeat
+passed, failed the missing-startup-schedule control, and passed recovery.
+All thirteen model-effect-removal controls failed with
 their expected missing saved effect. Speech stop, live capture grant, Notes and
 heartbeat unguarded reads, scheduled-read unguarded read/live lease, stopped model
 and alternate-chat voice deferral produced their targeted failures. Raw failures
@@ -236,7 +238,8 @@ restart for subsequent runners; no installed program bytes changed. This does
 not classify every earlier failure as a harness error: the remaining failed
 observations still require their own repeat and result. Notes now offers an
 existing account folder and its sync positive/control/recovery passes; the earlier
-setup attempts remain separate pending route-readiness repeats.
+setup attempts remain separate. The later Notes/Web positives, missing-folder
+and private-address controls, and paced recovery all passed.
 
 Fact extraction repeats F37's six observations: **pass, pass, fail, pass, fail,
 pass**, with `facts-unguarded` and `stop-model` as the two targeted controls.
@@ -275,7 +278,20 @@ startup were aborted by HTTP **429**, after the fixture runner exceeded the
 shipped five-sign-ins-per-peer-per-minute budget. Those errors are retained.
 A qualification-only wrapper waits **61 seconds** on 429 before one retry; it does
 not change the limiter, bypass authentication or alter installed program bytes.
-The paced recovery and backup control batch remains in progress.
+The paced local repeat passed **13/13** selected rows. Its final recovery passed
+12 and failed the task row: the `wrong-task` option had left its wrapper in the
+runner's module-level registry. The original checker in a fresh process then
+passed the task recovery and owner-isolation probe. This changes only the fixture
+runner process, not the installed program. Heartbeat passed both positive and
+recovery, with the missing-startup-schedule control failing between them.
+
+At **2026-12-13T11:52:50Z**, the reconciled matrix is **114 pass / 0 fail /
+4 incomplete**: sharing, fresh-copy restore and the two accepted limitations.
+The deterministic backup control initially aborted before any backup call because
+the server still held the zero-byte runtime lock while the test tried to seed it.
+A bounded guard now waits for native release, seeds one byte, and repeats F19's
+original held-runtime / held-user-file / released-user-file sequence. Its result
+remains pending.
 
 ## Native installer-owned lock timing
 
