@@ -114,6 +114,32 @@ pub fn install_all(
                 .unwrap();
         }
     });
+    // Worlds share only the disposable gate database. Old jobs and recurring schedules
+    // must not run through a replacement world's files, AI or Memory ports.
+    let queues: Vec<String> = [
+        moss_meetings_host::package::manifest().unwrap(),
+        moss_memory_host::package::manifest().unwrap(),
+    ]
+    .iter()
+    .flat_map(moss_module_host::jobs::specs)
+    .map(|spec| spec.name)
+    .collect();
+    f.rt.block_on(async {
+        f.root
+            .execute(
+                "DELETE FROM moss_queue.schedules WHERE queue=ANY($1)",
+                &[&queues],
+            )
+            .await
+            .unwrap();
+        f.root
+            .execute(
+                "DELETE FROM moss_queue.jobs WHERE queue=ANY($1)",
+                &[&queues],
+            )
+            .await
+            .unwrap();
+    });
     // An earlier test in this database may have installed the package into a folder that is gone.
     f.rt.block_on(f.root.execute("DELETE FROM moss_modules.catalog", &[]))
         .unwrap();
