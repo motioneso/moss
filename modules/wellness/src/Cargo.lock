@@ -123,9 +123,17 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "moss-module-sdk",
+ "moss-zone",
  "serde",
  "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "moss-zone"
+version = "0.1.0"
+dependencies = [
+ "chrono-tz",
 ]
 
 [[package]]

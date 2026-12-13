@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 
 const GONE: &str = "That message isn't in your inbox anymore — it may have been removed.";
 const UNSUPPORTED: &str = "Replies aren't supported for this account yet.";
-const NO_SCOPE: &str = "Your Google connection doesn't have send permission yet — reconnect in Settings to grant it.";
+const NO_SCOPE: &str =
+    "Your Google connection doesn't have send permission yet — reconnect in Settings to grant it.";
 const DISABLED: &str = "Email access is disabled for this account in Settings.";
 const NO_THREAD: &str = "Couldn't find the original conversation to reply to.";
 const CONNECT: &str = "Connect Google in Settings first.";
@@ -45,10 +46,17 @@ fn address(sender: &str) -> String {
 }
 
 fn bracket(id: &str) -> String {
-    format!("<{}>", id.trim().trim_start_matches('<').trim_end_matches('>'))
+    format!(
+        "<{}>",
+        id.trim().trim_start_matches('<').trim_end_matches('>')
+    )
 }
 
-fn derive(host: &impl Host, cache_id: &str, body: &str) -> Result<std::result::Result<Reply, &'static str>> {
+fn derive(
+    host: &impl Host,
+    cache_id: &str,
+    body: &str,
+) -> Result<std::result::Result<Reply, &'static str>> {
     let found = Client(host).api("email", "replyContext", json!({"cacheMessageId":cache_id}))?;
     let sender = clean(found["sender"].as_str().unwrap_or(""));
     if found.is_null() || address(&sender).is_empty() {
@@ -56,7 +64,11 @@ fn derive(host: &impl Host, cache_id: &str, body: &str) -> Result<std::result::R
     }
     let account_id = found["accountId"].as_str().unwrap_or("").to_string();
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
-    let account = setup["accounts"].as_array().into_iter().flatten().find(|a| a["id"] == account_id.as_str());
+    let account = setup["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["id"] == account_id.as_str());
     let Some(account) = account.filter(|a| a["status"] == "active") else {
         return Ok(Err(GONE));
     };
@@ -89,13 +101,20 @@ fn derive(host: &impl Host, cache_id: &str, body: &str) -> Result<std::result::R
     let thread = if google {
         clean(found["threadId"].as_str().unwrap_or(""))
     } else {
-        references.first().cloned().unwrap_or_else(|| message_id.clone())
+        references
+            .first()
+            .cloned()
+            .unwrap_or_else(|| message_id.clone())
     };
     if google && thread.is_empty() || !google && message_id.is_empty() {
         return Ok(Err(NO_THREAD));
     }
     let original = clean(found["subject"].as_str().unwrap_or(""));
-    let subject = if original.to_ascii_lowercase().starts_with("re:") { original } else { format!("Re: {original}") };
+    let subject = if original.to_ascii_lowercase().starts_with("re:") {
+        original
+    } else {
+        format!("Re: {original}")
+    };
     Ok(Ok(Reply {
         account: account_id,
         google,
@@ -112,7 +131,12 @@ fn derive(host: &impl Host, cache_id: &str, body: &str) -> Result<std::result::R
 /// The version of exactly what will be sent. The approval stores it and the send must match it.
 fn version(reply: &Reply) -> String {
     let mut hash = Sha256::new();
-    for part in [&reply.to_address, &reply.subject, &reply.thread, &reply.body] {
+    for part in [
+        &reply.to_address,
+        &reply.subject,
+        &reply.thread,
+        &reply.body,
+    ] {
         hash.update(part.as_bytes());
         hash.update([0]);
     }
@@ -123,7 +147,10 @@ fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -135,7 +162,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn subject_header(subject: &str) -> String {
+pub(crate) fn subject_header(subject: &str) -> String {
     if subject.is_ascii() {
         subject.to_string()
     } else {
@@ -159,7 +186,11 @@ fn mime(reply: &Reply) -> String {
     head.push("MIME-Version: 1.0".into());
     head.push("Content-Type: text/plain; charset=UTF-8".into());
     head.push("Content-Transfer-Encoding: 8bit".into());
-    let body = reply.body.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
+    let body = reply
+        .body
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n");
     format!("{}\r\n\r\n{}", head.join("\r\n"), body)
 }
 
@@ -178,7 +209,10 @@ fn input<'a>(parameters: &'a Value) -> std::result::Result<(&'a str, &'a str), E
         return Err(Error::new(400, "cacheMessageId is required"));
     }
     if body.trim().is_empty() || body.len() > BODY_MAX {
-        return Err(Error::new(400, "A reply body is required and must be under 100,000 characters"));
+        return Err(Error::new(
+            400,
+            "A reply body is required and must be under 100,000 characters",
+        ));
     }
     Ok((id, body))
 }
@@ -203,7 +237,12 @@ pub fn prepare(host: &impl Host, parameters: &Value) -> Result<Value> {
 }
 
 /// `send` needs the version the person approved. A draft never sends, so it needs none.
-pub fn run(host: &impl Host, send: bool, parameters: &Value, approved: Option<&str>) -> Result<Value> {
+pub fn run(
+    host: &impl Host,
+    send: bool,
+    parameters: &Value,
+    approved: Option<&str>,
+) -> Result<Value> {
     let mode = if send { "sent" } else { "drafted" };
     let (id, body) = input(parameters)?;
     let reply = match derive(host, id, body)? {
@@ -215,10 +254,22 @@ pub fn run(host: &impl Host, send: bool, parameters: &Value, approved: Option<&s
     }
     let text = mime(&reply);
     let (resource, params) = match (reply.google, send) {
-        (true, true) => ("connectors.write-gmail-send", json!({"accountId":reply.account,"mime":text,"threadId":reply.thread})),
-        (true, false) => ("connectors.write-gmail-draft", json!({"accountId":reply.account,"mime":text,"threadId":reply.thread})),
-        (false, true) => ("connectors.write-imap-send", json!({"accountId":reply.account,"mime":text,"to":reply.to_address})),
-        (false, false) => ("connectors.write-imap-draft", json!({"accountId":reply.account,"mime":text})),
+        (true, true) => (
+            "connectors.write-gmail-send",
+            json!({"accountId":reply.account,"mime":text,"threadId":reply.thread}),
+        ),
+        (true, false) => (
+            "connectors.write-gmail-draft",
+            json!({"accountId":reply.account,"mime":text,"threadId":reply.thread}),
+        ),
+        (false, true) => (
+            "connectors.write-imap-send",
+            json!({"accountId":reply.account,"mime":text,"to":reply.to_address}),
+        ),
+        (false, false) => (
+            "connectors.write-imap-draft",
+            json!({"accountId":reply.account,"mime":text}),
+        ),
     };
     let wrote = kv(host, "set", resource, params)?;
     Ok(match wrote["result"].as_str() {

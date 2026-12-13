@@ -4,7 +4,22 @@ use moss_shell_contract::catalog_view::CatalogView;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 pub async fn read() -> Result<CatalogView, String> {
-    crate::api::get_json("/api/modules/catalog-view").await
+    let response = Request::get("/api/modules/catalog-view")
+        .send()
+        .await
+        .map_err(|_| "Connection unavailable")?;
+    if !response.ok() {
+        return Err(response
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| "Modules could not be read".into()));
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "Reply could not be read".into())
 }
 pub async fn post<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, String> {
     let response = Request::post(path)

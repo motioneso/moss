@@ -14,7 +14,10 @@ pub struct Refusal {
     pub message: String,
 }
 pub fn refuse(code: &'static str, message: impl Into<String>) -> Refusal {
-    Refusal { code, message: message.into() }
+    Refusal {
+        code,
+        message: message.into(),
+    }
 }
 pub fn invalid(message: impl Into<String>) -> Refusal {
     refuse("invalid_input", message)
@@ -25,18 +28,29 @@ pub fn is_js_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
 }
 
-pub fn string(input: &Map<String, Value>, key: &str, required: bool, max_bytes: Option<usize>) -> Result<Option<String>, Refusal> {
+pub fn string(
+    input: &Map<String, Value>,
+    key: &str,
+    required: bool,
+    max_bytes: Option<usize>,
+) -> Result<Option<String>, Refusal> {
     match input.get(key) {
         None | Some(Value::Null) if required => Err(invalid(format!("{key} is required"))),
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => match max_bytes {
-            Some(max) if text.len() > max => Err(invalid(format!("{key} exceeds {max} bytes of UTF-8"))),
+            Some(max) if text.len() > max => {
+                Err(invalid(format!("{key} exceeds {max} bytes of UTF-8")))
+            }
             _ => Ok(Some(text.clone())),
         },
         Some(_) => Err(invalid(format!("{key} must be a string"))),
     }
 }
-pub fn required_string(input: &Map<String, Value>, key: &str, max_bytes: Option<usize>) -> Result<String, Refusal> {
+pub fn required_string(
+    input: &Map<String, Value>,
+    key: &str,
+    max_bytes: Option<usize>,
+) -> Result<String, Refusal> {
     Ok(string(input, key, true, max_bytes)?.unwrap_or_default())
 }
 
@@ -71,7 +85,11 @@ pub fn bool_(input: &Map<String, Value>, key: &str) -> Result<bool, Refusal> {
 pub fn operation_id(input: &Map<String, Value>, key: &str) -> Result<String, Refusal> {
     let value = required_string(input, key, None)?;
     let b = value.as_bytes();
-    let hex = |range: std::ops::Range<usize>| b[range].iter().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+    let hex = |range: std::ops::Range<usize>| {
+        b[range]
+            .iter()
+            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+    };
     let ok = b.len() == 36
         && [8, 13, 18, 23].iter().all(|&i| b[i] == b'-')
         && hex(0..8)
@@ -103,7 +121,20 @@ pub fn is_calendar_date(value: &str) -> bool {
     let month: u32 = value[5..7].parse().unwrap_or(0);
     let day: u32 = value[8..10].parse().unwrap_or(0);
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let days = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     (1..=12).contains(&month) && day >= 1 && day <= days[month as usize - 1]
 }
 
@@ -114,7 +145,10 @@ pub fn date(input: &Map<String, Value>, key: &str, today: &str) -> Result<String
         return Err(invalid(format!("{key} must be a valid calendar date")));
     }
     if value.as_str() > today {
-        return Err(refuse("future_date", "Posted entries cannot be in the future in your Moss timezone"));
+        return Err(refuse(
+            "future_date",
+            "Posted entries cannot be in the future in your Moss timezone",
+        ));
     }
     Ok(value)
 }
@@ -122,7 +156,10 @@ pub fn date(input: &Map<String, Value>, key: &str, today: &str) -> Result<String
 pub fn currency(input: &Map<String, Value>) -> Result<String, Refusal> {
     let value = required_string(input, "isoCurrency", None)?;
     if !CURRENCIES.contains(&value.as_str()) {
-        return Err(refuse("unsupported_currency", "Choose a supported two-decimal currency"));
+        return Err(refuse(
+            "unsupported_currency",
+            "Choose a supported two-decimal currency",
+        ));
     }
     Ok(value)
 }
@@ -141,7 +178,9 @@ pub fn account_kind(kind: &str) -> (&'static str, String) {
 pub fn ranged(input: &Map<String, Value>, key: &str, min: i64, max: i64) -> Result<i64, Refusal> {
     let value = int(input, key)?;
     if !(min..=max).contains(&value) {
-        return Err(invalid(format!("{key} must be an integer from {min} to {max}")));
+        return Err(invalid(format!(
+            "{key} must be an integer from {min} to {max}"
+        )));
     }
     Ok(value)
 }

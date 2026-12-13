@@ -29,7 +29,10 @@ fn keys(mut body: Value) -> Value {
 fn calls_without_the_right_keys_are_refused() {
     let p = fake();
     let (status, reply) = call(&p, "/link/token/create", json!({}));
-    assert_eq!((status, reply["error_code"].as_str()), (400, Some("INVALID_API_KEYS")));
+    assert_eq!(
+        (status, reply["error_code"].as_str()),
+        (400, Some("INVALID_API_KEYS"))
+    );
     let wrong = json!({"client_id":"cid","secret":"nope"});
     assert_eq!(call(&p, "/link/token/create", wrong).0, 400);
 }
@@ -39,21 +42,38 @@ fn a_public_token_works_once_and_the_access_token_carries_the_marker() {
     let p = fake();
     let (_, link) = call(&p, "/link/token/create", keys(json!({})));
     let public = p.complete_link(link["link_token"].as_str().unwrap());
-    let (status, first) = call(&p, "/item/public_token/exchange", keys(json!({"public_token":public})));
+    let (status, first) = call(
+        &p,
+        "/item/public_token/exchange",
+        keys(json!({"public_token":public})),
+    );
     assert_eq!(status, 200);
     let access = first["access_token"].as_str().unwrap();
     assert!(access.contains("TOK-MARK"));
     assert_eq!(p.minted_access_tokens(), vec![access.to_string()]);
-    assert!(!public.contains("TOK-MARK"), "only access tokens carry the marker");
-    let (status, again) = call(&p, "/item/public_token/exchange", keys(json!({"public_token":public})));
-    assert_eq!((status, again["error_code"].as_str()), (400, Some("INVALID_PUBLIC_TOKEN")));
+    assert!(
+        !public.contains("TOK-MARK"),
+        "only access tokens carry the marker"
+    );
+    let (status, again) = call(
+        &p,
+        "/item/public_token/exchange",
+        keys(json!({"public_token":public})),
+    );
+    assert_eq!(
+        (status, again["error_code"].as_str()),
+        (400, Some("INVALID_PUBLIC_TOKEN"))
+    );
 }
 
 #[test]
 fn an_unknown_access_token_and_unknown_path_fail_like_plaid() {
     let p = fake();
     let (status, reply) = call(&p, "/accounts/get", keys(json!({"access_token":"bogus"})));
-    assert_eq!((status, reply["error_code"].as_str()), (400, Some("INVALID_ACCESS_TOKEN")));
+    assert_eq!(
+        (status, reply["error_code"].as_str()),
+        (400, Some("INVALID_ACCESS_TOKEN"))
+    );
     assert_eq!(call(&p, "/nope", keys(json!({}))).0, 404);
 }
 
