@@ -59,8 +59,8 @@ this repo. Read those files only to fill the private file.
 
 | Ruling (Ben)                                                              | Effect                                                                                                                              |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| E1 (a), 2026-12-04: the move is one way                                   | Superseded by the 2026-12-12 no-rollback ruling below.                                                                              |
-| No rollback, 2026-12-12                                                   | If the move goes wrong, start over from the untouched original. No old-app restart or reconciled old-app recovery after acceptance. |
+| E1 (a), 2026-12-04: the move is one way                                   | Superseded by the 2026-12-12 no-rollback ruling below. |
+| No rollback, 2026-12-12 | If the move goes wrong, start over from the untouched original. No old-app restart or reconciled old-app recovery after acceptance. |
 | E2: prod moves to the same Linux computer, beside the kept Docker volumes | Activation checks live Docker state on the same host.                                                                               |
 | E3: keep the address                                                      | The moved server takes over the old port and addresses. Phones keep their link.                                                     |
 | E4: unsigned Mac and Windows runs count                                   | Ben's MacBook runs the unsigned app. Signing is raised again before the move.                                                       |
@@ -117,12 +117,12 @@ and what it costs, and Ben decides.
 
 Four places where the agent stops and Ben answers yes or no in plain words.
 
-| Go point | Before                        | Ben decides                                                                                |
-| -------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| G1       | Step 1.1 (fence)              | Readiness is met and the window starts.                                                    |
-| G2       | Step 3.3 (reconciliation)     | The import report is acceptable. Workshop and Food moved preserved and inactive, as ruled. |
-| G3       | Step 4.1 (activate)           | Activate. On failure, stop and start over from the untouched original (R2–R4).             |
-| G4       | Step 7.2 (keep or start over) | Keep the moved server, or stop and plan a fresh move from the untouched original.          |
+| Go point | Before                       | Ben decides                                                                                |
+| -------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
+| G1       | Step 1.1 (fence)             | Readiness is met and the window starts.                                                    |
+| G2       | Step 3.3 (reconciliation)    | The import report is acceptable. Workshop and Food moved preserved and inactive, as ruled. |
+| G3       | Step 4.1 (activate)          | Activate. On failure, stop and start over from the untouched original (R2–R4).                             |
+| G4       | Step 7.2 (keep or start over) | Keep the moved server, or stop and plan a fresh move from the untouched original.                                                       |
 
 ## Phase 0: before the window (no downtime)
 
@@ -466,12 +466,12 @@ Keep the original Docker data, export, receipt, images and volumes untouched.
 Images need a tag in the keep list or `keep-from-prune=true` so cleanup does not
 remove them. Never run old and new writers at once.
 
-| Case | When                                        | Response                                                                                                                                                                          |
-| ---- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1   | Export/import abandoned before activation   | Pre-acceptance abort only; see the fenced-source checks below.                                                                                                                    |
-| R2   | Activated, no Rust writes observed          | Stop the moved server and its automatic restart; keep old writers fenced and plan a fresh move from the original.                                                                 |
-| R3   | Rust accepted writes or outbound work       | Stop moved writers and automatic restart; retain moved data and private effect records for diagnosis, then plan a fresh move from the original. No merge back or old-app restart. |
-| R4   | Moved server fails at start or after reboot | Stop and record a fixed failure word/code; diagnose before any fresh attempt. Apply R2/R3 safety according to observed writes/effects.                                            |
+| Case | When | Response |
+| ---- | ---- | -------- |
+| R1 | Export/import abandoned before activation | Pre-acceptance abort only; see the fenced-source checks below. |
+| R2 | Activated, no Rust writes observed | Stop the moved server and its automatic restart; keep old writers fenced and plan a fresh move from the original. |
+| R3 | Rust accepted writes or outbound work | Stop moved writers and automatic restart; retain moved data and private effect records for diagnosis, then plan a fresh move from the original. No merge back or old-app restart. |
+| R4 | Moved server fails at start or after reboot | Stop and record a fixed failure word/code; diagnose before any fresh attempt. Apply R2/R3 safety according to observed writes/effects. |
 
 ### R1: pre-acceptance abort only
 
