@@ -31,7 +31,12 @@ impl CodexSession {
         // settings never start inside a Moss chat.
         let servers = match &spec.tools {
             Some(tools) => {
-                let list = tools.args.iter().map(|a| toml_str(a)).collect::<Vec<_>>().join(",");
+                let list = tools
+                    .args
+                    .iter()
+                    .map(|a| toml_str(a))
+                    .collect::<Vec<_>>()
+                    .join(",");
                 let env = tools
                     .env
                     .iter()
@@ -86,7 +91,11 @@ impl CodexSession {
         })
     }
 
-    pub async fn prompt(&mut self, text: &str, events: &EventSink) -> Result<TurnOutcome, AgentError> {
+    pub async fn prompt(
+        &mut self,
+        text: &str,
+        events: &EventSink,
+    ) -> Result<TurnOutcome, AgentError> {
         let turn_req = self
             .rpc
             .start_request(
@@ -99,6 +108,8 @@ impl CodexSession {
             .await?;
         let mut tools_used = Vec::new();
         let mut text_out = String::new();
+        // Each update reports the latest model call; the turn's count is their sum.
+        let (mut input, mut output): (Option<u64>, Option<u64>) = (None, None);
         loop {
             match self.rpc.next(TURN_QUIET).await? {
                 Inbound::Response { id, result: Err(e) } if id == turn_req => {
@@ -129,6 +140,15 @@ impl CodexSession {
                             });
                         }
                     }
+                    "thread/tokenUsage/updated" => {
+                        let last = &params["tokenUsage"]["last"];
+                        if let Some(n) = last["inputTokens"].as_u64() {
+                            input = Some(input.unwrap_or(0) + n);
+                        }
+                        if let Some(n) = last["outputTokens"].as_u64() {
+                            output = Some(output.unwrap_or(0) + n);
+                        }
+                    }
                     "turn/completed" => {
                         let turn = &params["turn"];
                         if turn["status"] == "failed" {
@@ -137,6 +157,13 @@ impl CodexSession {
                         return Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
+                            usage: (input.is_some() || output.is_some()).then_some(
+                                crate::driver::TurnUsage {
+                                    input_tokens: input,
+                                    output_tokens: output,
+                                },
+                            ),
+                            model: None,
                         });
                     }
                     "error" => {
@@ -146,22 +173,32 @@ impl CodexSession {
                     }
                     _ => {}
                 },
-                Inbound::Request { id, method, params } => self.answer(id, &method, &params).await?,
+                Inbound::Request { id, method, params } => {
+                    self.answer(id, &method, &params).await?
+                }
             }
         }
     }
 
     async fn answer(&mut self, id: Value, method: &str, params: &Value) -> Result<(), AgentError> {
         let (tool, input) = match method {
-            "item/commandExecution/requestApproval" => ("Bash", json!({"command": params["command"]})),
+            "item/commandExecution/requestApproval" => {
+                ("Bash", json!({"command": params["command"]}))
+            }
             "item/fileChange/requestApproval" => ("Edit", json!({"path": params["grantRoot"]})),
             // Moss's own tools: the gateway decides the real call, so the agent may make it.
             "mcpServer/elicitation/request" if params["serverName"] == "moss" => {
-                return self.rpc.respond(id, json!({"action": "accept", "content": null})).await;
+                return self
+                    .rpc
+                    .respond(id, json!({"action": "accept", "content": null}))
+                    .await;
             }
             _ => {
                 // Anything else (other permissions, user input, auth refresh) is refused.
-                return self.rpc.respond_error(id, -32601, "not supported by Moss").await;
+                return self
+                    .rpc
+                    .respond_error(id, -32601, "not supported by Moss")
+                    .await;
             }
         };
         let ask = PermissionAsk {

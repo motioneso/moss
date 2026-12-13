@@ -13,13 +13,18 @@ use serde_json::{json, Value};
 
 /// `POST /capture/connection`.
 pub fn register<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop> {
-    let map = input::object(body, &["connectionId", "verifierHash", "inventory"], &["connectionId", "verifierHash", "inventory"])?;
+    let map = input::object(
+        body,
+        &["connectionId", "verifierHash", "inventory"],
+        &["connectionId", "verifierHash", "inventory"],
+    )?;
     let connection_id = input::uuid(&map["connectionId"])?;
     let verifier_hash = input::hex64(&map["verifierHash"])?;
     input::inventory(&map["inventory"])?;
     let native = auth::native(host)?;
     store::lock(host, "device", &native.device_id)?;
-    let permission_ends = auth::require_recording(host, &native.device_id, native.capability_revision)?;
+    let permission_ends =
+        auth::require_recording(host, &native.device_id, native.capability_revision)?;
     let at = now(host)?;
     let saved = store::register(
         host,
@@ -43,7 +48,10 @@ pub fn register<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, St
 /// The connection with its inventory parsed, as the pure rules expect it.
 pub fn parsed(connection: &Value) -> Value {
     let mut out = connection.clone();
-    out["inventory_json"] = connection["inventory_json"].as_str().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_else(|| json!({}));
+    out["inventory_json"] = connection["inventory_json"]
+        .as_str()
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_else(|| json!({}));
     out
 }
 
@@ -55,14 +63,19 @@ pub fn with_state(grant: &Value) -> Value {
 }
 
 /// The live connections the Mac's permission check accepts.
-pub fn eligible<H: Host + ?Sized>(host: &H, page: &[Value], at: DateTime<Utc>) -> Result<Vec<Value>, Stop> {
+pub fn eligible<H: Host + ?Sized>(
+    host: &H,
+    page: &[Value],
+    at: DateTime<Utc>,
+) -> Result<Vec<Value>, Stop> {
     let mut out = Vec::new();
     for c in page {
         if !live(c, at) {
             continue;
         }
         let device = c["device_id"].as_str().unwrap_or_default();
-        if auth::recording(host, device, c["capability_revision"].as_i64().unwrap_or(0))?.is_some() {
+        if auth::recording(host, device, c["capability_revision"].as_i64().unwrap_or(0))?.is_some()
+        {
             out.push(c.clone());
         }
     }
@@ -80,42 +93,82 @@ pub fn devices<H: Host + ?Sized>(host: &H) -> Result<Response, Stop> {
         list.push(entry(&parsed(&c), held.as_ref(), at));
     }
     let ready = auth::processing_route(host)?.is_some();
-    Ok(Response::new(200, json!({"devices": list, "processingReady": ready})))
+    Ok(Response::new(
+        200,
+        json!({"devices": list, "processingReady": ready}),
+    ))
 }
 
 /// Checks that the stored connection is the caller's, current, fresh and proven by the secret.
-fn valid(connection: Option<Value>, native: &Native, connection_id: &str, verifier: &str, at: DateTime<Utc>) -> Result<Value, Stop> {
+fn valid(
+    connection: Option<Value>,
+    native: &Native,
+    connection_id: &str,
+    verifier: &str,
+    at: DateTime<Utc>,
+) -> Result<Value, Stop> {
     let c = connection.ok_or(denied())?;
     let ok = c["connection_id"] == json!(connection_id)
         && c["device_id"] == json!(native.device_id)
         && c["capability_revision"].as_i64() == Some(native.capability_revision)
         && live(&c, at)
         && auth::proof_matches(verifier, c["verifier_hash"].as_str().unwrap_or_default());
-    if ok { Ok(c) } else { Err(denied().into()) }
+    if ok {
+        Ok(c)
+    } else {
+        Err(denied().into())
+    }
 }
 
 /// `POST /capture/commands`. The answer is immediate. The Mac polls again after `retryAfterMs`.
 pub fn commands<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop> {
-    let map = input::object(body, &["connectionId", "verifier"], &["connectionId", "verifier", "revision", "waitMs"])?;
+    let map = input::object(
+        body,
+        &["connectionId", "verifier"],
+        &["connectionId", "verifier", "revision", "waitMs"],
+    )?;
     let connection_id = input::uuid(&map["connectionId"])?;
     let secret = input::verifier(&map["verifier"])?;
-    if map.get("revision").is_some_and(|r| r.as_str().is_none_or(|t| t.len() > 64)) {
+    if map
+        .get("revision")
+        .is_some_and(|r| r.as_str().is_none_or(|t| t.len() > 64))
+    {
         return Err(Failure::new(CaptureCode::InvalidInput).into());
     }
-    if map.get("waitMs").is_some_and(|w| w.as_i64().is_none_or(|n| !(0..=20_000).contains(&n))) {
+    if map
+        .get("waitMs")
+        .is_some_and(|w| w.as_i64().is_none_or(|n| !(0..=20_000).contains(&n)))
+    {
         return Err(Failure::new(CaptureCode::InvalidInput).into());
     }
     let native = auth::native(host)?;
     let at = now(host)?;
-    let connection = valid(store::connection(host, &native.device_id)?, &native, &connection_id, &secret, at)?;
+    let connection = valid(
+        store::connection(host, &native.device_id)?,
+        &native,
+        &connection_id,
+        &secret,
+        at,
+    )?;
     let Some(grant) = store::command(host, &connection, at)? else {
-        return Ok(Response::new(200, json!({"revision": "none", "retryAfterMs": 1000, "command": null})));
+        return Ok(Response::new(
+            200,
+            json!({"revision": "none", "retryAfterMs": 1000, "command": null}),
+        ));
     };
     let revision = grant["capability_revision"].as_i64().unwrap_or(0);
-    auth::require_recording(host, grant["device_id"].as_str().unwrap_or_default(), revision)?;
+    auth::require_recording(
+        host,
+        grant["device_id"].as_str().unwrap_or_default(),
+        revision,
+    )?;
     let saved = store::state(&grant);
     let claim_ms = parse(&grant["claim_expires_at"]).map_or(0, |t| t.timestamp_millis());
-    let epoch = saved["epochs"].as_array().and_then(|e| e.last()).cloned().unwrap_or(Value::Null);
+    let epoch = saved["epochs"]
+        .as_array()
+        .and_then(|e| e.last())
+        .cloned()
+        .unwrap_or(Value::Null);
     Ok(Response::new(
         200,
         json!({
@@ -145,9 +198,19 @@ pub fn claim<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop>
     let native = auth::native(host)?;
     store::lock(host, "device", &native.device_id)?;
     let at = now(host)?;
-    let connection = valid(store::connection(host, &native.device_id)?, &native, &connection_id, &secret, at)?;
+    let connection = valid(
+        store::connection(host, &native.device_id)?,
+        &native,
+        &connection_id,
+        &secret,
+        at,
+    )?;
     let initial = store::grant(host, &grant_id)?.ok_or(denied())?;
-    store::lock(host, "meeting", initial["meeting_id"].as_str().unwrap_or_default())?;
+    store::lock(
+        host,
+        "meeting",
+        initial["meeting_id"].as_str().unwrap_or_default(),
+    )?;
     let mut grant = store::grant(host, &grant_id)?.ok_or(denied())?;
     let theirs = grant["device_id"] == json!(native.device_id)
         && grant["connection_id"] == connection["connection_id"]
@@ -171,7 +234,11 @@ pub fn claim<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop>
         if saved["desired"] != json!("recording") {
             return Err(Failure::new(CaptureCode::Conflict).into());
         }
-        let epoch = saved["epochs"].as_array().and_then(|e| e.last()).cloned().ok_or(denied())?;
+        let epoch = saved["epochs"]
+            .as_array()
+            .and_then(|e| e.last())
+            .cloned()
+            .ok_or(denied())?;
         let inventory = parsed(&connection)["inventory_json"].clone();
         validate(&epoch["selection"], &inventory)?;
         let started = stamp(at);

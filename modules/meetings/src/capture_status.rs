@@ -34,7 +34,12 @@ pub fn native_status<H: Host + ?Sized>(host: &H, report: &Report) -> Result<Resp
     let grant_id = report.grant_id.as_str();
     let mut state = store::state(&grant);
     receipts::reconcile_expired(host, grant_id, &mut state, at)?;
-    expire_lease(&mut state, at, parse(&grant["expires_at"]), &[new_id(host)?, new_id(host)?]);
+    expire_lease(
+        &mut state,
+        at,
+        parse(&grant["expires_at"]),
+        &[new_id(host)?, new_id(host)?],
+    );
     let generation = state["generation"].as_i64().unwrap_or(0);
     let reported = report.observed["generation"].as_i64().unwrap_or(0);
     if reported > generation {
@@ -42,7 +47,10 @@ pub fn native_status<H: Host + ?Sized>(host: &H, report: &Report) -> Result<Resp
     }
     let mut observed = report.observed.clone();
     let phase = observed["phase"].as_str().unwrap_or_default().to_owned();
-    if reported == generation && matches!(phase.as_str(), "error" | "paused") && state["desired"] == "recording" {
+    if reported == generation
+        && matches!(phase.as_str(), "error" | "paused")
+        && state["desired"] == "recording"
+    {
         apply(&mut state, "pause", generation, None, at, "")?;
         // A paused report already confirms the pause it caused. An error alone does not.
         if phase == "paused" {
@@ -58,7 +66,9 @@ pub fn native_status<H: Host + ?Sized>(host: &H, report: &Report) -> Result<Resp
     if observed["generation"].as_i64().unwrap_or(0) >= seen {
         if state["gapLimitReached"] != json!(true) {
             state["observed"] = observed;
-        } else if observed["generation"].as_i64() == Some(current) && matches!(phase.as_str(), "paused" | "stopped") {
+        } else if observed["generation"].as_i64() == Some(current)
+            && matches!(phase.as_str(), "paused" | "stopped")
+        {
             // The loss warning stays, and a safe stop for the current generation still shows.
             let mut kept = observed;
             kept["errorCode"] = json!(CaptureCode::Limit.as_str());
@@ -67,12 +77,19 @@ pub fn native_status<H: Host + ?Sized>(host: &H, report: &Report) -> Result<Resp
     }
     if let Some(duration) = report.recorded_duration_ms.filter(|_| reported == current) {
         let origin = parse(&state["originAt"]).map_or(0, |t| t.timestamp_millis());
-        if duration < state["recordedDurationMs"].as_i64().unwrap_or(0) || duration > at.timestamp_millis() - origin {
+        if duration < state["recordedDurationMs"].as_i64().unwrap_or(0)
+            || duration > at.timestamp_millis() - origin
+        {
             return Err(invalid());
         }
         state["recordedDurationMs"] = json!(duration);
     }
-    if report.finalized && state["desired"] == "stopped" && phase == "stopped" && reported == current && !receipts::has_pending(host, grant_id)? {
+    if report.finalized
+        && state["desired"] == "stopped"
+        && phase == "stopped"
+        && reported == current
+        && !receipts::has_pending(host, grant_id)?
+    {
         state["finalized"] = json!(true);
     }
     state["lastSeenAt"] = json!(stamp(at));
@@ -88,22 +105,42 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
     store::lock(host, "meeting", meeting)?;
     let at = now(host)?;
     let grants = store::grants_for_meeting(host, meeting)?;
-    let grant = grants.iter().find(|g| g["status"] == "active").or_else(|| grants.iter().find(|g| !g["state_json"].is_null())).cloned();
+    let grant = grants
+        .iter()
+        .find(|g| g["status"] == "active")
+        .or_else(|| grants.iter().find(|g| !g["state_json"].is_null()))
+        .cloned();
     let mut capture = Value::Null;
     if let Some(grant) = grant.filter(|g| !g["state_json"].is_null()) {
         let id = grant["id"].as_str().unwrap_or_default();
         let mut state = store::state(&grant);
         receipts::reconcile_expired(host, id, &mut state, at)?;
         if grant["status"] == "approved" {
-            if state["desired"] != "paused" && !parse(&grant["claim_expires_at"]).is_some_and(|t| t > at) {
+            if state["desired"] != "paused"
+                && !parse(&grant["claim_expires_at"]).is_some_and(|t| t > at)
+            {
                 state["desired"] = json!("revoked");
             }
         } else {
-            expire_lease(&mut state, at, parse(&grant["expires_at"]), &[new_id(host)?, new_id(host)?]);
+            expire_lease(
+                &mut state,
+                at,
+                parse(&grant["expires_at"]),
+                &[new_id(host)?, new_id(host)?],
+            );
         }
-        if matches!(grant["status"].as_str(), Some("active" | "approved" | "finalizing")) {
+        if matches!(
+            grant["status"].as_str(),
+            Some("active" | "approved" | "finalizing")
+        ) {
             let device = grant["device_id"].as_str().unwrap_or_default();
-            if auth::recording(host, device, grant["capability_revision"].as_i64().unwrap_or(0))?.is_none() {
+            if auth::recording(
+                host,
+                device,
+                grant["capability_revision"].as_i64().unwrap_or(0),
+            )?
+            .is_none()
+            {
                 state["desired"] = json!("revoked");
                 state["revocationReason"] = json!("recording-permission-revoked");
             }
@@ -115,7 +152,9 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
                 state["revocationReason"] = json!("expired");
             }
         }
-        if state["desired"] == "stopped" && parse(&state["finalizationDeadline"]).is_some_and(|d| at >= d) {
+        if state["desired"] == "stopped"
+            && parse(&state["finalizationDeadline"]).is_some_and(|d| at >= d)
+        {
             state["finalized"] = json!(true);
         }
         if let Some((receipt, _)) = ingest::head(host, meeting)? {
@@ -125,8 +164,13 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
             store::save(host, &grant, &state)?;
         }
         if grant["status"] == "approved" {
-            if let Some(c) = store::connection(host, grant["device_id"].as_str().unwrap_or_default())?
-                .filter(|c| c["connection_id"] == grant["connection_id"] && c["capability_revision"] == grant["capability_revision"])
+            if let Some(c) =
+                store::connection(host, grant["device_id"].as_str().unwrap_or_default())?.filter(
+                    |c| {
+                        c["connection_id"] == grant["connection_id"]
+                            && c["capability_revision"] == grant["capability_revision"]
+                    },
+                )
             {
                 state["inventory"] = parsed(&c)["inventory_json"].clone();
                 state["lastSeenAt"] = c["last_seen_at"].clone();
@@ -141,4 +185,3 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
         json!({"capture": capture, "pendingLinks": [], "processingReady": ready, "revision": if capture.is_null() { json!("none") } else { capture["revision"].clone() }, "retryAfterMs": 1000}),
     ))
 }
-

@@ -41,14 +41,34 @@ fn recording() -> (Fake, String, String) {
         c.recording = Some(FAR.into());
         c.route = Some("route-1".into());
     }
-    let (_, made) = f.route("POST", "/records", &[], json!({"requestKey": K1, "title": "Weekly"}));
+    let (_, made) = f.route(
+        "POST",
+        "/records",
+        &[],
+        json!({"requestKey": K1, "title": "Weekly"}),
+    );
     let meeting = made["meeting"]["id"].as_str().unwrap().to_owned();
     let verifier_hash = hash(SECRET);
-    let (status, _) = f.route("POST", "/capture/connection", &[], json!({"connectionId": CONN, "verifierHash": verifier_hash, "inventory": inventory()}));
+    let (status, _) = f.route(
+        "POST",
+        "/capture/connection",
+        &[],
+        json!({"connectionId": CONN, "verifierHash": verifier_hash, "inventory": inventory()}),
+    );
     assert_eq!(status, 200);
-    let (status, started) = f.route("POST", "/records/:id/capture/start", &[("id", &meeting)], json!({"requestKey": key(1)}));
+    let (status, started) = f.route(
+        "POST",
+        "/records/:id/capture/start",
+        &[("id", &meeting)],
+        json!({"requestKey": key(1)}),
+    );
     assert_eq!(status, 200, "{started}");
-    let (_, polled) = f.route("POST", "/capture/commands", &[], json!({"connectionId": CONN, "verifier": SECRET}));
+    let (_, polled) = f.route(
+        "POST",
+        "/capture/commands",
+        &[],
+        json!({"connectionId": CONN, "verifier": SECRET}),
+    );
     let grant = polled["command"]["grantId"].as_str().unwrap().to_owned();
     let credential = format!("mm1_{A}.{grant}.{SECRET2}");
     let claim = json!({"connectionId": CONN, "verifier": SECRET, "grantId": grant, "credentialHash": hash(&credential)});
@@ -161,7 +181,11 @@ fn bad_clips_are_invalid_input() {
     cases.push(c);
     for c in cases {
         let (s, body) = send(&f, c);
-        assert_eq!((s, code(&body)), (400, "meeting_capture_invalid_input"), "{body}");
+        assert_eq!(
+            (s, code(&body)),
+            (400, "meeting_capture_invalid_input"),
+            "{body}"
+        );
     }
     assert_eq!(f.heard.borrow().len(), 0);
 }
@@ -181,7 +205,11 @@ fn a_clip_ending_in_the_future_conflicts() {
     let (f, meeting, grant) = live();
     let g = generation(&f);
     let (s, body) = send(&f, clip(&meeting, &grant, g, 0, 0, 9000));
-    assert_eq!((s, code(&body)), (409, "meeting_capture_conflict"), "{body}");
+    assert_eq!(
+        (s, code(&body)),
+        (409, "meeting_capture_conflict"),
+        "{body}"
+    );
 }
 
 #[test]
@@ -200,7 +228,11 @@ fn a_mac_that_reports_recovering_is_interrupted() {
     assert_eq!(status(&f, &meeting, &grant, "recovering").0, 200);
     let g = generation(&f);
     let (s, body) = send(&f, clip(&meeting, &grant, g, 0, 0, 1000));
-    assert_eq!((s, code(&body)), (409, "meeting_capture_interrupted"), "{body}");
+    assert_eq!(
+        (s, code(&body)),
+        (409, "meeting_capture_interrupted"),
+        "{body}"
+    );
 }
 
 #[test]
@@ -249,7 +281,11 @@ fn another_person_cannot_send_audio_into_the_meeting() {
     f.as_actor(B);
     // B holds A's stolen credential. Only the owner rule stands between B and the grant.
     let (s, body) = send(&f, clip(&meeting, &grant, g, 0, 0, 1000));
-    assert_eq!((s, code(&body)), (401, "meeting_capture_unavailable"), "{body}");
+    assert_eq!(
+        (s, code(&body)),
+        (401, "meeting_capture_unavailable"),
+        "{body}"
+    );
     assert_eq!(f.heard.borrow().len(), 0);
     assert_eq!(f.batches.borrow().len(), 0);
 }
@@ -275,7 +311,12 @@ fn status_from_the_mac_returns_the_capture_view() {
 #[test]
 fn the_browser_reads_status_and_pause_and_stop_work() {
     let (f, meeting, grant) = live();
-    let (s, view) = f.route("GET", "/records/:id/capture", &[("id", &meeting)], json!(null));
+    let (s, view) = f.route(
+        "GET",
+        "/records/:id/capture",
+        &[("id", &meeting)],
+        json!(null),
+    );
     assert_eq!(s, 200, "{view}");
     assert_eq!(view["retryAfterMs"], 1000);
     assert_eq!(view["processingReady"], true);
@@ -310,7 +351,11 @@ fn a_stale_generation_conflicts() {
         &[("id", &meeting)],
         json!({"grantId": grant, "requestKey": key(52), "expectedGeneration": 99, "command": "pause"}),
     );
-    assert_eq!((s, code(&body)), (409, "meeting_capture_conflict"), "{body}");
+    assert_eq!(
+        (s, code(&body)),
+        (409, "meeting_capture_conflict"),
+        "{body}"
+    );
 }
 
 #[test]
@@ -318,10 +363,23 @@ fn a_repeated_control_key_answers_the_same() {
     let (f, meeting, grant) = live();
     let g = generation(&f);
     let body = json!({"grantId": grant, "requestKey": key(53), "expectedGeneration": g, "command": "pause"});
-    let (_, first) = f.route("POST", "/records/:id/capture/control", &[("id", &meeting)], body.clone());
-    let (s, again) = f.route("POST", "/records/:id/capture/control", &[("id", &meeting)], body);
+    let (_, first) = f.route(
+        "POST",
+        "/records/:id/capture/control",
+        &[("id", &meeting)],
+        body.clone(),
+    );
+    let (s, again) = f.route(
+        "POST",
+        "/records/:id/capture/control",
+        &[("id", &meeting)],
+        body,
+    );
     assert_eq!(s, 200);
-    assert_eq!(first["capture"]["generation"], again["capture"]["generation"]);
+    assert_eq!(
+        first["capture"]["generation"],
+        again["capture"]["generation"]
+    );
     assert_eq!(first["capture"]["desired"], again["capture"]["desired"]);
     assert_eq!(f.rows("app.meeting_capture_receipts").len(), 1);
 }
@@ -353,9 +411,20 @@ fn a_stopped_recording_still_takes_the_final_clip_inside_the_window() {
 #[test]
 fn a_malformed_status_or_control_body_is_a_400() {
     let (f, _, _) = live();
-    assert_eq!(f.route("POST", "/capture/status", &[], json!({"nope": 1})).0, 400);
-    assert_eq!(f.route("POST", "/capture/control", &[], json!({"nope": 1})).0, 400);
-    assert_eq!(f.route("POST", "/capture/audio", &[], json!({"nope": 1})).0, 400);
+    assert_eq!(
+        f.route("POST", "/capture/status", &[], json!({"nope": 1}))
+            .0,
+        400
+    );
+    assert_eq!(
+        f.route("POST", "/capture/control", &[], json!({"nope": 1}))
+            .0,
+        400
+    );
+    assert_eq!(
+        f.route("POST", "/capture/audio", &[], json!({"nope": 1})).0,
+        400
+    );
 }
 
 const MARKER: &str = "PLANTED-MARKER-7f3a91";
@@ -368,7 +437,8 @@ fn spoken_text_stays_out_of_receipts_grants_jobs_and_answers() {
     let (s, answer) = send(&f, clip(&meeting, &grant, g, 0, 0, 1000));
     assert_eq!(s, 200, "{answer}");
     // A failing clip must not echo provider text either.
-    *f.speech.borrow_mut() = json!({"ok": false, "reason": MARKER, "stage": MARKER, "retryable": false});
+    *f.speech.borrow_mut() =
+        json!({"ok": false, "reason": MARKER, "stage": MARKER, "retryable": false});
     let (_, failed) = send(&f, clip(&meeting, &grant, g, 1, 1000, 2000));
     let (_, control) = f.route(
         "POST",
@@ -376,20 +446,37 @@ fn spoken_text_stays_out_of_receipts_grants_jobs_and_answers() {
         &[("id", &meeting)],
         json!({"grantId": grant, "requestKey": key(60), "expectedGeneration": g, "command": "stop"}),
     );
-    let (_, view) = f.route("GET", "/records/:id/capture", &[("id", &meeting)], json!(null));
+    let (_, view) = f.route(
+        "GET",
+        "/records/:id/capture",
+        &[("id", &meeting)],
+        json!(null),
+    );
     for (what, text) in [
         ("answer", answer.to_string()),
         ("control answer", control.to_string()),
         ("browser view", view.to_string()),
         ("failed answer", failed.to_string()),
         ("jobs", format!("{:?}", f.jobs.borrow())),
-        ("receipts", format!("{:?}", f.rows("app.meeting_capture_receipts"))),
-        ("grants", format!("{:?}", f.rows("app.meeting_capture_grants"))),
-        ("stop summaries", format!("{:?}", f.rows("app.meeting_stop_summaries"))),
+        (
+            "receipts",
+            format!("{:?}", f.rows("app.meeting_capture_receipts")),
+        ),
+        (
+            "grants",
+            format!("{:?}", f.rows("app.meeting_capture_grants")),
+        ),
+        (
+            "stop summaries",
+            format!("{:?}", f.rows("app.meeting_stop_summaries")),
+        ),
     ] {
         assert!(!text.contains(MARKER), "spoken text leaked into {what}");
     }
-    assert!(format!("{:?}", f.batches.borrow()).contains(MARKER), "the transcript must hold the text");
+    assert!(
+        format!("{:?}", f.batches.borrow()).contains(MARKER),
+        "the transcript must hold the text"
+    );
 }
 
 #[test]
@@ -406,8 +493,17 @@ fn the_status_view_reports_gaps_and_the_gap_limit() {
         json!({"meetingId": meeting, "grantId": grant, "inventory": inventory(), "observed": {"generation": g, "phase": "recording"}, "gaps": gaps}),
     );
     assert_eq!(s, 200, "{body}");
-    let (_, view) = f.route("GET", "/records/:id/capture", &[("id", &meeting)], json!(null));
-    assert_eq!(view["capture"]["gaps"].as_array().unwrap().len(), 32, "{view}");
+    let (_, view) = f.route(
+        "GET",
+        "/records/:id/capture",
+        &[("id", &meeting)],
+        json!(null),
+    );
+    assert_eq!(
+        view["capture"]["gaps"].as_array().unwrap().len(),
+        32,
+        "{view}"
+    );
     let too_many: Vec<Value> = (0..33).map(|n| json!({"id": key(300 + n), "sourceId": "mic", "epoch": 1, "startMs": 0, "endMs": 1, "reason": "paused"})).collect();
     let (s, _) = f.route(
         "POST",

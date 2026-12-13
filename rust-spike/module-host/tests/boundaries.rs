@@ -411,9 +411,18 @@ fn manifest_call_limit_defaults_grants_and_clamps() {
         ..Limits::default()
     };
     assert_eq!(limits.effective_deadline(None), Duration::from_secs(5));
-    assert_eq!(limits.effective_deadline(Some(20_000)), Duration::from_secs(20));
-    assert_eq!(limits.effective_deadline(Some(100_000)), Duration::from_secs(30));
-    assert_eq!(limits.effective_deadline(Some(1_000)), Duration::from_secs(5));
+    assert_eq!(
+        limits.effective_deadline(Some(20_000)),
+        Duration::from_secs(20)
+    );
+    assert_eq!(
+        limits.effective_deadline(Some(100_000)),
+        Duration::from_secs(30)
+    );
+    assert_eq!(
+        limits.effective_deadline(Some(1_000)),
+        Duration::from_secs(5)
+    );
     assert!(Host::new(Limits {
         deadline: Duration::from_secs(5),
         deadline_ceiling: Duration::from_secs(1),
@@ -513,5 +522,78 @@ fn manifest_job_retries_reach_the_queue_spec_and_are_bounded_with(
     assert!(manifest.validate(&moss).is_err());
     manifest.job_retries.clear();
     manifest.job_retries.insert("not-a-job".into(), 0);
+    assert!(manifest.validate(&moss).is_err());
+}
+
+#[test]
+fn manifest_retry_waits_reach_the_queue_spec_and_failure_notices_name_declared_jobs() {
+    let mut manifest = common::manifest("1.0.0");
+    manifest.jobs.entry("sweep".into()).or_default();
+    let wait = |m: &moss_module_host::manifest::Manifest| {
+        moss_module_host::jobs::specs(m)
+            .into_iter()
+            .find(|s| s.name.ends_with(".sweep"))
+            .unwrap()
+            .retry_delay_seconds
+    };
+    assert_eq!(wait(&manifest), 10);
+    let moss = "0.1.0".parse().unwrap();
+    manifest.job_retry_delays.insert("sweep".into(), 60);
+    assert_eq!(wait(&manifest), 60);
+    assert!(manifest.validate(&moss).is_ok());
+    manifest.job_retry_delays.insert("sweep".into(), 0);
+    assert!(manifest.validate(&moss).is_err());
+    manifest.job_retry_delays.insert(
+        "sweep".into(),
+        moss_module_host::manifest::MAX_JOB_RETRY_DELAY_SECONDS + 1,
+    );
+    assert!(manifest.validate(&moss).is_err());
+    manifest.job_retry_delays.clear();
+    manifest.job_retry_delays.insert("not-a-job".into(), 60);
+    assert!(manifest.validate(&moss).is_err());
+    manifest.job_retry_delays.clear();
+    manifest.job_failure_notices.insert("sweep".into());
+    assert!(manifest.validate(&moss).is_ok());
+    manifest.job_failure_notices.insert("not-a-job".into());
+    assert!(manifest.validate(&moss).is_err());
+    manifest.job_failure_notices.clear();
+    let backoff = |m: &moss_module_host::manifest::Manifest| {
+        moss_module_host::jobs::specs(m)
+            .into_iter()
+            .find(|s| s.name.ends_with(".sweep"))
+            .unwrap()
+            .retry_backoff
+    };
+    assert!(backoff(&manifest));
+    manifest.job_fixed_retry_delays.insert("sweep".into());
+    assert!(!backoff(&manifest));
+    assert!(manifest.validate(&moss).is_ok());
+    manifest.job_fixed_retry_delays.insert("not-a-job".into());
+    assert!(manifest.validate(&moss).is_err());
+}
+
+#[test]
+fn manifest_job_retentions_reach_the_queue_spec_and_are_bounded() {
+    let mut manifest = common::manifest("1.0.0");
+    manifest.jobs.entry("sweep".into()).or_default();
+    let keep = |m: &moss_module_host::manifest::Manifest| {
+        moss_module_host::jobs::specs(m)
+            .into_iter()
+            .find(|s| s.name.ends_with(".sweep"))
+            .unwrap()
+            .retention_seconds
+    };
+    let moss = "0.1.0".parse().unwrap();
+    assert_eq!(keep(&manifest), 604_800);
+    manifest.job_retentions.insert("sweep".into(), 300);
+    assert_eq!(keep(&manifest), 300);
+    assert!(manifest.validate(&moss).is_ok());
+    manifest.job_retentions.insert(
+        "sweep".into(),
+        moss_platform_contracts::MAX_RETENTION_SECONDS + 1,
+    );
+    assert!(manifest.validate(&moss).is_err());
+    manifest.job_retentions.clear();
+    manifest.job_retentions.insert("not-a-job".into(), 300);
     assert!(manifest.validate(&moss).is_err());
 }

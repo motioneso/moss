@@ -24,14 +24,22 @@ pub fn usable_candidate(url: &str, page_host: &str, confirmed: &[String]) -> Opt
     }
     let parsed = Url::parse(url)?;
     let host = parsed.hostname.to_lowercase();
-    if !parsed.https || !parsed.username.is_empty() || !parsed.password.is_empty() || publisher_identity(&host).is_none() {
+    if !parsed.https
+        || !parsed.username.is_empty()
+        || !parsed.password.is_empty()
+        || publisher_identity(&host).is_none()
+    {
         return None;
     }
     if !(same_publisher(&host, page_host) || confirmed.contains(&host)) {
         return None;
     }
     let path = format!("{}{}", parsed.pathname, parsed.search).to_lowercase();
-    if NON_PHOTO.iter().chain(PIXEL.iter()).any(|bad| path.contains(bad)) {
+    if NON_PHOTO
+        .iter()
+        .chain(PIXEL.iter())
+        .any(|bad| path.contains(bad))
+    {
         return None;
     }
     Some(parsed.href)
@@ -65,10 +73,22 @@ pub fn validate(value: &Value, confirmed: &[String]) -> Option<Rule> {
     if object.len() != 5 || value["version"] != 1 || value["kind"] != "html" {
         return None;
     }
-    let hosts: Vec<String> = value["fetchHosts"].as_array()?.iter().map(|h| h.as_str().map(str::to_lowercase)).collect::<Option<_>>()?;
+    let hosts: Vec<String> = value["fetchHosts"]
+        .as_array()?
+        .iter()
+        .map(|h| h.as_str().map(str::to_lowercase))
+        .collect::<Option<_>>()?;
     let first = hosts.first()?;
-    let unique = hosts.iter().enumerate().all(|(i, h)| !hosts[..i].contains(h));
-    if hosts.len() > 8 || !unique || !hosts.iter().all(|h| same_publisher(h, first) && confirmed.contains(h)) {
+    let unique = hosts
+        .iter()
+        .enumerate()
+        .all(|(i, h)| !hosts[..i].contains(h));
+    if hosts.len() > 8
+        || !unique
+        || !hosts
+            .iter()
+            .all(|h| same_publisher(h, first) && confirmed.contains(h))
+    {
         return None;
     }
     let photo = value["photo"].as_object()?;
@@ -77,7 +97,11 @@ pub fn validate(value: &Value, confirmed: &[String]) -> Option<Rule> {
     if photo.len() != 3 || photo.get("source")? != "attribute" || !ATTRIBUTES.contains(&attribute) {
         return None;
     }
-    if selector.is_empty() || selector.chars().count() > 120 || selector.contains("::") || Selector::parse(selector).is_err() {
+    if selector.is_empty()
+        || selector.chars().count() > 120
+        || selector.contains("::")
+        || Selector::parse(selector).is_err()
+    {
         return None;
     }
     let share_fallback = match value["fallback"].as_str()? {
@@ -85,7 +109,12 @@ pub fn validate(value: &Value, confirmed: &[String]) -> Option<Rule> {
         "none" => false,
         _ => return None,
     };
-    Some(Rule { fetch_hosts: hosts, selector: selector.to_owned(), attribute: attribute.to_owned(), share_fallback })
+    Some(Rule {
+        fetch_hosts: hosts,
+        selector: selector.to_owned(),
+        attribute: attribute.to_owned(),
+        share_fallback,
+    })
 }
 
 /// The address the rule points at, resolved against the page address.
@@ -93,7 +122,11 @@ pub fn apply(rule: &Rule, html: &str, page_url: &str) -> Option<String> {
     let base = Url::parse(page_url)?;
     let document = Html::parse_document(&lean_html(html));
     let selector = Selector::parse(&rule.selector).ok()?;
-    let raw = document.select(&selector).next()?.value().attr(&rule.attribute)?;
+    let raw = document
+        .select(&selector)
+        .next()?
+        .value()
+        .attr(&rule.attribute)?;
     resolve(raw, &base).map(|u| u.href)
 }
 
@@ -105,8 +138,14 @@ pub fn share_image(html: &str, page_url: &str) -> Option<String> {
     let found = |name: &str| {
         document.select(&meta).find_map(|el| {
             let value = el.value();
-            let key = value.attr("property").or_else(|| value.attr("name"))?.to_ascii_lowercase();
-            (key == name).then(|| value.attr("content")).flatten().map(str::to_owned)
+            let key = value
+                .attr("property")
+                .or_else(|| value.attr("name"))?
+                .to_ascii_lowercase();
+            (key == name)
+                .then(|| value.attr("content"))
+                .flatten()
+                .map(str::to_owned)
         })
     };
     ["og:image:secure_url", "og:image", "twitter:image"]
