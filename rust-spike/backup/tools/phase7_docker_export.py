@@ -29,6 +29,21 @@ def expect(condition, message):
     print("ok: " + message, flush=True)
 
 
+def expect_export(result, words, message):
+    if result.returncode:
+        # Only this fixed product reason is safe to project. Docker stderr and the
+        # recovery pipe may contain credentials; never attach either to an assertion.
+        try:
+            error = json.loads(result.stdout).get("error")
+        except (ValueError, AttributeError):
+            error = None
+        fence = "The old source is not fenced: a container is running or restartable with a source volume or folder mounted."
+        reason = ("the source fence found another running or restartable writable mount; use an isolated Docker host"
+                  if error == fence else "source export refused; private diagnostics withheld")
+        raise AssertionError(f"{message}: {reason}")
+    expect(bool(words), message)
+
+
 def command(args, *, data=None, env=None, check=True, pass_fds=(), timeout=600):
     # Never forward subprocess diagnostics: Docker/migrations may echo generated credentials.
     result = subprocess.run(list(map(str, args)), input=data, capture_output=True,
@@ -257,12 +272,8 @@ class Stack:
             command(["docker", "update", "--restart=always", container])
         output = self.scratch / "move.mossbak"
         result, words = self.run_export(plan, output)
-        # A failed run's diagnostics are safe structured exporter messages, but never echo them
-        # if an accidental change has put a generated secret in the result.
-        if result.returncode:
-            report = json.loads(result.stdout)
-            raise RuntimeError("export refused: " + report.get("error", "unknown error"))
-        expect(bool(words) and len(words.split()) == 24, "fresh move recovery words arrive once through a private pipe")
+        expect_export(result, words, "Docker source exports through the private recovery pipe")
+        expect(len(words.split()) == 24, "fresh move recovery words arrive once through a private pipe")
         content = output.read_bytes()
         expect(all(secret.encode() not in content for secret in [*self.secrets, words.decode().strip()]),
                "byte search finds no plaintext credential or recovery words in the archive")

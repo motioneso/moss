@@ -221,10 +221,10 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     };
     let log = || fs::read_to_string(root.join("server.log")).unwrap_or_default();
 
-    let schedules = |owner: Uuid| -> i64 {
+    let schedules = |owner: Uuid, source: &str| -> i64 {
         rt.block_on(bootstrap.query_one(
-            "SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue='proactive.scan-source'",
-            &[&owner],
+            "SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue='proactive.scan-source' AND payload->'params'->>'source'=$2",
+            &[&owner, &source],
         ))
         .unwrap()
         .get(0)
@@ -234,11 +234,12 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     // Signed out is refused.
     assert_eq!(call(None, Method::GET, settings, None).0, 401);
 
-    // A first read saves the default email choice; nothing is scheduled yet.
+    // A first read schedules automatic email alerts; Tasks stays off until enabled.
     let (status, body) = call(Some(&ada_cookie), Method::GET, settings, None);
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["settings"]["automaticEmailAlerts"], json!(true));
-    assert_eq!(schedules(ada), 0, "no source is on yet");
+    assert_eq!(schedules(ada, "tasks"), 0, "Tasks is off by default");
+    assert_eq!(schedules(ada, "email"), 1, "automatic email alerts are on");
 
     // Save one source on with quiet hours set. The schedule for that source then exists.
     let (status, body) = call(
@@ -254,7 +255,7 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         json!("21:30")
     );
     assert_eq!(
-        schedules(ada),
+        schedules(ada, "tasks"),
         1,
         "the schedule for the source that is on must exist\n{}",
         log()
@@ -268,7 +269,7 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         Some(json!({"sources":{"tasks":{"enabled":false}}})),
     );
     assert_eq!(status, 200);
-    assert_eq!(schedules(ada), 0);
+    assert_eq!(schedules(ada, "tasks"), 0);
 
     // Refusals keep the old messages.
     let (status, body) = call(
@@ -304,7 +305,7 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         ),
     );
     assert_eq!(status, 200);
-    assert_eq!(schedules(bob), 1);
+    assert_eq!(schedules(bob, "tasks"), 1);
     let (_, body) = call(Some(&ada_cookie), Method::GET, settings, None);
     assert_eq!(
         body["settings"]["quietHours"]["startLocalTime"],
@@ -316,7 +317,7 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
         json!(false),
         "{body}"
     );
-    assert_eq!(schedules(ada), 0);
+    assert_eq!(schedules(ada, "tasks"), 0);
 
     // Keys come back in the old route's order (the saved record, then the alert flag).
     let (_, body) = call(Some(&ada_cookie), Method::GET, settings, None);
