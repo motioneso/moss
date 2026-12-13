@@ -197,6 +197,9 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
             // A repeated fire only picks up the reservation the first fire left unfinished.
             let mut outcome = Outcome::of("duplicate", Some(existing.clone()));
             outcome.day_plan_auto = auto_plan::resume(host, &existing);
+            if let Some(record) = &outcome.day_plan_auto {
+                auto_plan::dispatch(host, record, &existing)?;
+            }
             return Ok(outcome);
         }
     }
@@ -237,19 +240,24 @@ pub fn run<H: Host + ?Sized, C: Composer>(host: &H, composer: &C, fire: &Fire) -
         deadline: &deadline,
     };
     let mut composed = composer.compose(host, &subject)?;
+    // An overrun fails here, before anything is stored, so the run rolls back.
+    deadline.check(host)?;
     // A succeeded run hands its calendar signals to Calendar, which places the day plan blocks.
-    let mut day_plan_auto = None;
+    // This runs before the insert, as the TypeScript briefing did, because the database role may
+    // insert a run but never update one. A refusal fails the job before anything is stored.
+    let mut planned = None;
     if composed.status == "succeeded" {
-        day_plan_auto = auto_plan::plan(host, &run_id, &fire.definition_id, &composed.source_metadata, &now)?;
-        if let (Some(record), Some(into)) = (&day_plan_auto, composed.source_metadata.as_object_mut()) {
+        planned = auto_plan::plan(host, &run_id, &fire.definition_id, &composed.source_metadata, &now)?;
+        if let (Some(record), Some(into)) = (&planned, composed.source_metadata.as_object_mut()) {
             into.insert("dayPlanAuto".into(), record.clone());
         }
     }
-    // An overrun fails here, before anything is stored, so the run rolls back.
-    deadline.check(host)?;
     persist(host, &definition, &run_id, kind, &composed, &now)?;
     let mut outcome = Outcome::of("created", Some(run_id.clone()));
-    outcome.day_plan_auto = day_plan_auto;
+    if let Some(record) = planned {
+        auto_plan::dispatch(host, &record, &run_id)?;
+        outcome.day_plan_auto = Some(record);
+    }
     if fire.scheduled && composed.status == "succeeded" {
         // Metadata only. The same key never makes a second notification.
         host.call(
