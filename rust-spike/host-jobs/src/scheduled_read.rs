@@ -85,6 +85,8 @@ pub async fn enqueue_scheduled_read(
         .map(|_| ())
 }
 
+// Queue payload fields stay explicit so retry identity is reviewed at each call.
+#[allow(clippy::too_many_arguments)]
 async fn enqueue_watchdog(
     queue: &Queue,
     actor: Uuid,
@@ -337,13 +339,9 @@ async fn dispatch_recovery(
     }
     let active = op.version == Some(due.version) && op.lease_until.is_some_and(|l| l > now);
     match failed {
-        Some(attempt) => {
-            if !valid_attempt(cx, due, reminder, attempt).await? {
-                return Ok(None);
-            }
-        }
+        Some(attempt) if !valid_attempt(cx, due, reminder, attempt).await? => return Ok(None),
         None if active => return Ok(None),
-        None => {}
+        _ => {}
     }
     enqueue_scheduled_read(
         queue,

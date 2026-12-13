@@ -187,9 +187,9 @@ impl HostJobs {
                 return port
                     .settle(actor, id, Settle::Interrupt)
                     .await
-                    .or_else(|why| {
+                    .map_err(|why| {
                         trouble(why);
-                        Err(Error::Unavailable)
+                        Error::Unavailable
                     });
             }
             // This run's turn is still going and its finish settles the request. A turn that
@@ -201,17 +201,17 @@ impl HostJobs {
                 return port
                     .settle(actor, id, Settle::Interrupt)
                     .await
-                    .or_else(|why| {
+                    .map_err(|why| {
                         trouble(why);
-                        Err(Error::Unavailable)
+                        Error::Unavailable
                     });
             }
             return again(WATCH_SECONDS).await;
         }
         if request.state == "queued" && voice::needs_confirmation(&request, now) {
-            return port.settle(actor, id, Settle::Hold).await.or_else(|why| {
+            return port.settle(actor, id, Settle::Hold).await.map_err(|why| {
                 trouble(why);
-                Err(Error::Unavailable)
+                Error::Unavailable
             });
         }
         if request.state != "queued" {

@@ -22,6 +22,10 @@ use crate::HostJobs;
 
 pub const DIGEST_COMPOSE: &str = "notifications.digest.compose";
 pub const PREFERENCE_KEY: &str = "notifications:digest";
+/// Importer-owned hold. Only a reconciled provider outcome or owner decision may remove it.
+pub const IMPORT_HOLD_KEY: &str = "notifications:digest-import-hold";
+/// A source receipt requires a usable saved watermark before future digests may send.
+pub const IMPORT_RECEIPT_KEY: &str = "notifications:digest-import-receipt";
 pub const REASONS: [&str; 1] = ["scheduled-digest"];
 
 /// Rows read per run. A full batch moves the watermark to the last row read.
@@ -53,6 +57,8 @@ pub type Port = Arc<dyn DigestPort>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preference {
     pub enabled: bool,
+    /// Stored separately from the setting, so an ordinary preference save cannot clear it.
+    pub import_hold: bool,
     pub weekly: bool,
     pub schedule: Map<String, Value>,
     pub last_sent_at: Option<DateTime<Utc>>,
@@ -72,6 +78,7 @@ impl Preference {
         let field = |name: &str| object.and_then(|o| o.get(name));
         Self {
             enabled: field("enabled") == Some(&Value::Bool(true)),
+            import_hold: false,
             weekly: field("cadence").and_then(Value::as_str) == Some("weekly"),
             schedule: field("scheduleMetadata")
                 .and_then(Value::as_object)
@@ -195,7 +202,7 @@ pub async fn reconcile_schedule(
 ) -> Result<(), Error> {
     let actor = Actor::from_authenticated_session(owner, Uuid::new_v4());
     let id = schedule_id(owner);
-    if !preference.enabled {
+    if !preference.enabled || preference.import_hold {
         queue.unschedule(actor, id).await?;
         return Ok(());
     }
@@ -247,9 +254,22 @@ pub async fn read_preference(
         )
         .await
         .map_err(db)?;
-    Ok(Preference::from_saved(
-        row.map(|r| r.get::<_, Value>(0)).as_ref(),
-    ))
+    let mut preference = Preference::from_saved(row.map(|r| r.get::<_, Value>(0)).as_ref());
+    let keys = if preference.last_sent_at.is_some() {
+        vec![IMPORT_HOLD_KEY]
+    } else {
+        vec![IMPORT_HOLD_KEY, IMPORT_RECEIPT_KEY]
+    };
+    preference.import_hold = cx
+        .db()
+        .query_opt(
+            "SELECT 1 FROM app.preferences WHERE owner_user_id=$1 AND key=ANY($2) LIMIT 1",
+            &[&owner, &keys],
+        )
+        .await
+        .map_err(db)?
+        .is_some();
+    Ok(preference)
 }
 
 struct Eligible {
@@ -323,6 +343,9 @@ impl HostJobs {
         let port = self.digest.clone().ok_or(Error::Unavailable)?;
         let cx = self.open_cx(actor).await?;
         let preference = read_preference(&cx, actor).await?;
+        if preference.import_hold {
+            return Err(Error::Unavailable);
+        }
         if !preference.enabled {
             return cx.commit().await.map_err(db);
         }

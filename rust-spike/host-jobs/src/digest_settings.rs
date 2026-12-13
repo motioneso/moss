@@ -204,6 +204,7 @@ impl Put {
     pub fn apply(self, existing: &Preference) -> Preference {
         Preference {
             enabled: self.enabled,
+            import_hold: existing.import_hold,
             weekly: self.weekly,
             schedule: self.schedule,
             last_sent_at: existing.last_sent_at,
@@ -284,6 +285,7 @@ mod tests {
     fn a_save_keeps_the_send_history() {
         let existing = Preference {
             enabled: false,
+            import_hold: true,
             weekly: false,
             schedule: Map::new(),
             last_sent_at: Some("2026-01-02T03:04:05.678Z".parse().unwrap()),
@@ -291,6 +293,10 @@ mod tests {
         };
         let next = parse_put(&body("daily", "07:00")).unwrap().apply(&existing);
         assert_eq!(next.last_sent_at, existing.last_sent_at);
+        assert!(
+            next.import_hold,
+            "a settings save cannot resolve an uncertain imported send"
+        );
         assert_eq!(next.last_sent_id.as_deref(), Some("x"));
     }
 

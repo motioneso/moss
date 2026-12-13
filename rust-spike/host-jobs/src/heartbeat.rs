@@ -1024,7 +1024,7 @@ mod tests {
             entity_key: None,
             topic: Some("  ".into()),
         };
-        assert!(is_muted(&[item_rule.clone()], "tasks", &i));
+        assert!(is_muted(std::slice::from_ref(&item_rule), "tasks", &i));
         assert!(!is_muted(&[item_rule], "calendar", &i));
         assert!(is_muted(&[topic_rule], "tasks", &i));
         assert!(!is_muted(&[blank], "tasks", &i));
@@ -1101,8 +1101,8 @@ mod tests {
         let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
         let today = d("2026-12-08");
         assert_eq!(next_attempt(&[], today, today), Some(1));
-        assert_eq!(next_attempt(&vec![today; 5], today, today), Some(6));
-        assert_eq!(next_attempt(&vec![today; 6], today, today), None);
+        assert_eq!(next_attempt(&[today; 5], today, today), Some(6));
+        assert_eq!(next_attempt(&[today; 6], today, today), None);
         // Eleven charges across the UTC window still leave one; twelve do not.
         let mut days = vec![d("2026-12-07"); 6];
         days.extend(vec![today; 5]);
@@ -1110,10 +1110,7 @@ mod tests {
         days.push(d("2026-12-07"));
         assert_eq!(next_attempt(&days, today, today), None);
         // A day two back is outside the UTC window.
-        assert_eq!(
-            next_attempt(&vec![d("2026-12-06"); 6], today, today),
-            Some(1)
-        );
+        assert_eq!(next_attempt(&[d("2026-12-06"); 6], today, today), Some(1));
     }
 
     #[test]
@@ -1136,7 +1133,10 @@ mod tests {
                 json!({"n": 2}),
             ),
         );
-        let p = build_prompt(&[c.clone()], "Tuesday, December 8, 2026 at 9:00 AM");
+        let p = build_prompt(
+            std::slice::from_ref(&c),
+            "Tuesday, December 8, 2026 at 9:00 AM",
+        );
         let lines: Vec<&str> = p.lines().collect();
         assert_eq!(lines.len(), 7);
         assert_eq!(lines[0], "Pick which of these items the owner should hear about now, and write one short note for each.");
@@ -1164,7 +1164,7 @@ mod tests {
                 "  Dentist at 3 PM, 45 minutes.  ",
                 json!("  Heads up. "),
             ),
-            &[c.clone()],
+            std::slice::from_ref(&c),
         )
         .unwrap();
         assert_eq!(
@@ -1205,7 +1205,11 @@ mod tests {
             (answer(&c, "Fine", json!("Top 3 items")), "intro number"),
         ];
         for (raw, reason) in cases {
-            assert_eq!(validate(&raw, &[c.clone()]).unwrap_err(), reason, "{raw}");
+            assert_eq!(
+                validate(&raw, std::slice::from_ref(&c)).unwrap_err(),
+                reason,
+                "{raw}"
+            );
         }
         let twice = json!({"selected":[{"findingId":c.finding_id.to_string(),"note":"a"},{"findingId":c.finding_id.to_string(),"note":"b"}],"intro":null});
         assert_eq!(validate(&twice, &[c]).unwrap_err(), "unknown finding");
@@ -1229,7 +1233,7 @@ mod tests {
             "4 and 5 and 2",
         ] {
             assert!(
-                validate(&answer(&c, note, json!(null)), &[c.clone()]).is_ok(),
+                validate(&answer(&c, note, json!(null)), std::slice::from_ref(&c)).is_ok(),
                 "{note}"
             );
         }

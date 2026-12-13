@@ -829,7 +829,7 @@ async fn a_repeating_read_is_quiet_until_something_changes() {
         "quiet"
     );
     assert!(f.bodies(a).await.is_empty());
-    assert_eq!(attempt_row(&f, &baseline).await.4.is_some(), true);
+    assert!(attempt_row(&f, &baseline).await.4.is_some());
     assert_eq!(reminder_state(&f, &baseline).await, ("queued".into(), 2));
     assert_eq!(f.queued(a, SCHEDULED_READ).await, 1);
 

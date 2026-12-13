@@ -4,6 +4,7 @@ pub mod archive_job;
 pub mod chat_jobs;
 pub mod digest_job;
 pub mod digest_settings;
+mod digest_startup;
 pub mod export;
 pub mod export_sql;
 pub mod export_vault;
@@ -623,6 +624,8 @@ pub async fn work(
 
 /// Opens the worker queue and database, starts the job loop, and returns the producer queue
 /// that `ensure_schedules` uses.
+// Keep the existing caller-facing port arguments stable during digest continuity work.
+#[allow(clippy::too_many_arguments)]
 pub async fn start(
     producer_url: &str,
     worker_url: &str,
@@ -662,6 +665,7 @@ pub async fn start(
     };
     let producer = Arc::new(producer);
     let jobs = Arc::new(jobs);
+    digest_startup::start(producer_url.to_owned(), producer.clone(), stop.clone()).await;
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
     // One try now. A failure is logged and retried in the background until it saves, so a slow or
     // briefly unavailable database cannot leave check-ins unscheduled until someone signs in.
