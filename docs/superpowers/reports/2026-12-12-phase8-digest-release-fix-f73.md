@@ -1,0 +1,101 @@
+# F73: moved digest schedules resume on server start
+
+JS-631, 2026-12-12. Implements the startup preference-reconciliation option from the
+brief. This report extends [F72's diagnosis](2026-12-12-phase8-digest-release-f72.md#digest-import-diagnosis);
+it does not repeat that investigation or qualify a production move.
+
+## Design and safety
+
+The production `moss-server` calls `moss_host_jobs::start`. That function now restores
+every account's digest schedule before starting the host worker. It reads account IDs
+through the existing identity-directory helper, then reads each saved preference in
+that account's ordinary RLS context. No new runtime database privileges are added.
+A failed account does not stop the other accounts; failed restoration retries in the
+background, with a pause growing from two seconds to one minute, without an app open.
+
+This is the smaller safe option because the app already owns a deterministic schedule
+ID per account, preference-to-cron/timezone conversion, and an `ensure_schedule` operation
+that preserves the next run when the saved time and zone match. Startup and app-open
+reconciliation use that same path. Disabled digests have their canonical schedule removed.
+A missing schedule starts at the next future slot; it does not catch up missed source jobs.
+
+Individual imported digest jobs and source schedule identities are **never released**
+by this design. Never-started jobs remain history with an explicit preference-rebuild
+reason; completed jobs and completion receipts are suppressed. Known digest work is
+carried forward as the account's saved recurring preference, rather than a second
+import-owned schedule or a replay of old mail commands. Existing send watermarks are
+preserved and the handler excludes notifications at or before them.
+
+For an active, retried or previously started source digest without a completion receipt,
+the importer records `needs-reconciliation` even though individual digest jobs remain
+unmapped. In the same import transaction it stores an owner-scoped
+`notifications:digest-import-hold` preference. Schedule reconciliation removes that
+account's schedule, and the handler independently refuses sending while the marker
+exists. A source completion receipt also records `notifications:digest-import-receipt`; if its saved watermark is missing or unreadable, the same schedule/handler hold applies. An ordinary digest preference save cannot remove either separate marker. This
+prevents a future recurring run from mailing the same uncertain content under a new
+job ID. Such an account stays paused until provider reconciliation or an owner decision;
+this fix does not add a resolution UI or infer the provider's outcome.
+
+## Fresh host fixture
+
+The named gate is `pnpm test:rust-digest-startup`, run through `scripts/run-gate.sh`
+with task-owned build folders. The runner builds the real import-mapping fixture and
+runs the digest integration tests in a fresh, disposable Postgres server. All owners,
+notifications and source queue rows are synthetic; the mail port records calls instead
+of contacting a provider. The production queue scheduler, host startup, RLS contexts
+and digest handler are real. No browser, VM, live dev database or production service is used.
+
+The original regression was committed before the runtime fix. On unchanged production
+startup it failed with **0 schedules, expected 4**, and Cargo exit 101. The two pre-existing
+digest tests completed successfully in that run. The final fixture strengthens that
+case by exercising the real importer and holding the uncertain owner.
+
+The final fixture passes with **three canonical schedules** (daily, weekly and the
+completed owner with a usable watermark), **two held accounts** (uncertain send and
+completed receipt without a watermark), and **two recorded mail calls**, each containing
+only its owner's new notification. A disabled owner has no schedule. It checks:
+
+- The real mapper runs twice: six source jobs become six records, then zero new records;
+  the source schedule stays unreleased and no source job is handed to the Rust queue.
+- Daily and weekly cadence, saved time zone, repeated startup and app reconciliation:
+  exactly one schedule per safe owner and unchanged next-run times.
+- The scheduler fires the restored schedules; the worker sends the two new digests,
+  completes the already-mailed owner's empty run, and preserves its watermark.
+- Both holds survive ordinary preference writes. A deliberately queued attempt for the
+  uncertain owner fails without a mail call, independently of the schedule barrier.
+- The negative `F73_DIGEST_CONTROL=drop-import-hold` gate deletes only the synthetic
+  uncertain owner's marker. The safety assertion then **fails as expected**, with
+  **one schedule where zero is required**, Cargo exit 101. This is an intentionally
+  failed control in its own disposable database, not a failing positive test.
+
+The importer decision test also failed before its fix: `VisibleHistory` instead of
+`NeedsReconciliation` for an active digest, Cargo exit 101. It now covers active,
+retry, started/retried-created, completed, receipt-bearing and never-started states.
+
+## Checks
+
+| Check                                                        | Result                                                                                                                                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Named fresh-database startup gate                            | **Pass: 2 tests**, gate exit 0; optional unrelated RLS-removal control excluded.                                                                                                   |
+| Deliberately removed import hold                             | **Expected fail**, 1 schedule instead of 0; separate gate exit 101.                                                                                                                |
+| Host-jobs crate tests                                        | **Pass: 94 library tests**; ordinary DB tests stay ignored, with the digest pair exercised by the named gate.                                                                      |
+| Backup crate tests                                           | **Pass: 65 tests**, 2 existing ignored tests; binary/doc harnesses also pass.                                                                                                      |
+| Clippy, both touched crates, all targets                     | **Pass with existing warnings**, exit 0 for both. No diagnostic points to the new digest logic or fixture.                                                                         |
+| Strict Clippy (`-D warnings`)                                | **Fail on existing code**: host scheduled-read/voice/start-signature/heartbeat warnings; backup stops at two untouched keystore warnings. These are not reported as strict passes. |
+| Rust 1.95.0 rustfmt                                          | **Pass**, all six changed Rust files, with child-module traversal disabled to avoid formatting other lanes.                                                                        |
+| `pnpm test:rust-phase8-rehearsal-unit`                       | **Pass: 78 tests.**                                                                                                                                                                |
+| TypeScript lint, app-map build, new-report/runner formatting | **Pass.**                                                                                                                                                                          |
+| Ledger scope and arithmetic                                  | **Pass**: only the assigned requirement row and recovery subtotal change; 177 = 140 closed + 4 not needed + 33 open. Row 7: 133 = 109 + 4 + 20.                                    |
+
+Existing ledger/runbook table formatting is preserved to keep every other requirement
+row byte-for-byte unchanged. No VM, browser or dev server was started. Each gate removes
+its disposable database container. Task-owned Cargo target folders are removed before
+handoff. Strict-Clippy cleanup, final-package proof and the other ledger rows remain
+outside this change.
+
+## Not proven
+
+- A fresh installed application or VM crossing through the full export/activation UI.
+- Real-provider delivery, provider reconciliation, or a new owner-decision interface.
+- Cross-attempt send suppression for every outbound handler; the separate ledger row stays open.
+- Final installer, Windows/macOS execution, production data or approval to move production.

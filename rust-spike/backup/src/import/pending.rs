@@ -12,6 +12,7 @@ use super::Error;
 
 const SQL: &str = include_str!("../../sql/phase8_pending_jobs.sql");
 const CLASSIFICATION: &str = include_str!("../../data/phase8-classification.json");
+const DIGEST: &str = "notifications.digest.compose";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Disposition {
@@ -95,6 +96,20 @@ pub fn decide(
         "created" | "retry" | "active" | "completed" | "cancelled" | "failed"
     ) {
         return Err(Error::Database("pending work state"));
+    }
+    // Digest continuity comes from the saved preference, never a replayed send or a second
+    // imported schedule. Still classify its outcomes before the unmapped-kind history path:
+    // otherwise a new recurring job could repeat the contents of an uncertain source send.
+    if facts.queue == DIGEST {
+        return Ok(match facts {
+            Facts { receipt: true, .. } | Facts { state: "completed", .. } =>
+                (Suppressed, "digest already completed; never replayed", None),
+            Facts { actor: false, .. } =>
+                (VisibleHistory, "no owner account for this digest; kept as history", None),
+            _ if facts.started || facts.retry_count > 0 || matches!(facts.state, "active" | "retry") =>
+                (NeedsReconciliation, "uncertain digest send; recurring digest held for owner decision", None),
+            _ => (VisibleHistory, "digest schedule rebuilt from saved preference at server start; old job never replayed", None),
+        });
     }
     if class
         .internal_prefixes
@@ -244,6 +259,27 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
             )
             .map_err(fail)?;
         created += inserted;
+        if inserted > 0
+            && queue == DIGEST
+            && facts.actor
+            && matches!(
+                disposition,
+                Disposition::NeedsReconciliation | Disposition::Suppressed
+            )
+        {
+            let marker = if disposition == Disposition::Suppressed {
+                "notifications:digest-import-receipt"
+            } else {
+                "notifications:digest-import-hold"
+            };
+            tx.execute(
+                "INSERT INTO app.preferences(owner_user_id, key, value_json) \
+                 SELECT actor_user_id, $3, 'true'::jsonb \
+                 FROM moss_import.pending_jobs WHERE source_installation=$1 AND source_job_id=$2::text::uuid \
+                 ON CONFLICT (owner_user_id, key) DO NOTHING",
+                &[&installation, &id, &marker],
+            ).map_err(fail)?;
+        }
         total += 1;
         *by_disposition.entry(disposition.as_str()).or_default() += 1;
         *by_state.entry(state).or_default() += 1;
@@ -259,6 +295,10 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
         let actor: bool = row.get(5);
         let kind = class.queues.get(&name).and_then(|k| k.rust.clone());
         let (disposition, reason) = match (&kind, actor) {
+            _ if name == DIGEST => (
+                "visible-history",
+                "digest schedule rebuilt from saved preference at server start; old schedule never released",
+            ),
             (Some(_), true) => (
                 "ready-on-activation",
                 "recurring schedule; recreated after activation",

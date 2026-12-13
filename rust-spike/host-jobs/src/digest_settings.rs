@@ -37,17 +37,29 @@ impl Unavailable {
 
 /// The reply body for a digest setting, shaped as `NotificationDigestPreferenceDto`.
 pub fn dto(preference: &Preference, unavailable: Option<Unavailable>) -> Value {
-    let text = |name: &str, fallback: &str| match preference.schedule.get(name).and_then(Value::as_str) {
-        Some(s) if !s.is_empty() => s.to_owned(),
-        _ => fallback.to_owned(),
-    };
+    let text =
+        |name: &str, fallback: &str| match preference.schedule.get(name).and_then(Value::as_str) {
+            Some(s) if !s.is_empty() => s.to_owned(),
+            _ => fallback.to_owned(),
+        };
     let mut schedule = Map::new();
-    schedule.insert("targetTime".into(), json!(match preference.schedule.get("targetTime").and_then(Value::as_str) {
-        Some(s) => s.to_owned(),
-        None => "07:00".to_owned(),
-    }));
+    schedule.insert(
+        "targetTime".into(),
+        json!(match preference
+            .schedule
+            .get("targetTime")
+            .and_then(Value::as_str)
+        {
+            Some(s) => s.to_owned(),
+            None => "07:00".to_owned(),
+        }),
+    );
     schedule.insert("timezone".into(), json!(text("timezone", "UTC")));
-    if let Some(day) = preference.schedule.get("dayOfWeek").filter(|v| v.is_number()) {
+    if let Some(day) = preference
+        .schedule
+        .get("dayOfWeek")
+        .filter(|v| v.is_number())
+    {
         schedule.insert("dayOfWeek".into(), day.clone());
     }
     json!({
@@ -79,7 +91,9 @@ fn time_ok(s: &str) -> bool {
 }
 
 fn object<'a>(value: &'a Value, at: &str) -> Result<&'a Map<String, Value>, String> {
-    value.as_object().ok_or_else(|| format!("{at} must be object"))
+    value
+        .as_object()
+        .ok_or_else(|| format!("{at} must be object"))
 }
 
 fn required(map: &Map<String, Value>, name: &str, at: &str) -> Result<(), String> {
@@ -154,22 +168,35 @@ pub fn parse_put(body: &Value) -> Result<Put, String> {
     }
     let time = coerce_string(&meta["targetTime"], &format!("{at}/targetTime"))?;
     if !time_ok(&time) {
-        return Err(format!("{at}/targetTime must match pattern \"{TIME_PATTERN}\""));
+        return Err(format!(
+            "{at}/targetTime must match pattern \"{TIME_PATTERN}\""
+        ));
     }
     let zone = coerce_string(&meta["timezone"], &format!("{at}/timezone"))?;
     if zone.is_empty() {
-        return Err(format!("{at}/timezone must NOT have fewer than 1 characters"));
+        return Err(format!(
+            "{at}/timezone must NOT have fewer than 1 characters"
+        ));
     }
     if zone.chars().count() > 100 {
-        return Err(format!("{at}/timezone must NOT have more than 100 characters"));
+        return Err(format!(
+            "{at}/timezone must NOT have more than 100 characters"
+        ));
     }
     let mut schedule = Map::new();
     schedule.insert("targetTime".into(), json!(time));
     schedule.insert("timezone".into(), json!(zone));
     if let Some(day) = meta.get("dayOfWeek") {
-        schedule.insert("dayOfWeek".into(), json!(coerce_day(day, &format!("{at}/dayOfWeek"))?));
+        schedule.insert(
+            "dayOfWeek".into(),
+            json!(coerce_day(day, &format!("{at}/dayOfWeek"))?),
+        );
     }
-    Ok(Put { enabled, weekly, schedule })
+    Ok(Put {
+        enabled,
+        weekly,
+        schedule,
+    })
 }
 
 impl Put {
@@ -177,6 +204,7 @@ impl Put {
     pub fn apply(self, existing: &Preference) -> Preference {
         Preference {
             enabled: self.enabled,
+            import_hold: existing.import_hold,
             weekly: self.weekly,
             schedule: self.schedule,
             last_sent_at: existing.last_sent_at,
@@ -223,15 +251,24 @@ mod tests {
 
     #[test]
     fn bad_requests_get_the_old_wording() {
-        assert_eq!(parse_put(&json!({})).unwrap_err(), "body must have required property 'digest'");
-        assert_eq!(parse_put(&body("monthly", "08:30")).unwrap_err(), "body/digest/cadence must be equal to one of the allowed values");
+        assert_eq!(
+            parse_put(&json!({})).unwrap_err(),
+            "body must have required property 'digest'"
+        );
+        assert_eq!(
+            parse_put(&body("monthly", "08:30")).unwrap_err(),
+            "body/digest/cadence must be equal to one of the allowed values"
+        );
         assert_eq!(
             parse_put(&body("daily", "25:00")).unwrap_err(),
             "body/digest/scheduleMetadata/targetTime must match pattern \"^([01]\\d|2[0-3]):[0-5]\\d$\""
         );
         let mut day = body("weekly", "08:30");
         day["digest"]["scheduleMetadata"]["dayOfWeek"] = json!(7);
-        assert_eq!(parse_put(&day).unwrap_err(), "body/digest/scheduleMetadata/dayOfWeek must be <= 6");
+        assert_eq!(
+            parse_put(&day).unwrap_err(),
+            "body/digest/scheduleMetadata/dayOfWeek must be <= 6"
+        );
     }
 
     #[test]
@@ -248,6 +285,7 @@ mod tests {
     fn a_save_keeps_the_send_history() {
         let existing = Preference {
             enabled: false,
+            import_hold: true,
             weekly: false,
             schedule: Map::new(),
             last_sent_at: Some("2026-01-02T03:04:05.678Z".parse().unwrap()),
@@ -255,6 +293,10 @@ mod tests {
         };
         let next = parse_put(&body("daily", "07:00")).unwrap().apply(&existing);
         assert_eq!(next.last_sent_at, existing.last_sent_at);
+        assert!(
+            next.import_hold,
+            "a settings save cannot resolve an uncertain imported send"
+        );
         assert_eq!(next.last_sent_id.as_deref(), Some("x"));
     }
 
@@ -264,6 +306,9 @@ mod tests {
         let v = dto(&p, Some(Unavailable::NoEmailConnector));
         assert_eq!(v["available"], false);
         assert_eq!(v["unavailableReason"], "no_email_connector");
-        assert_eq!(v["scheduleMetadata"], json!({"targetTime":"07:00","timezone":"UTC"}));
+        assert_eq!(
+            v["scheduleMetadata"],
+            json!({"targetTime":"07:00","timezone":"UTC"})
+        );
     }
 }

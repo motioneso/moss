@@ -341,7 +341,8 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     root.batch_execute(include_str!("../../backup/sql/phase8_pending_jobs.sql"))
         .await
         .unwrap();
-    let (daily, weekly, completed, uncertain, off) = (
+    let (daily, weekly, completed, uncertain, watermark_missing, off) = (
+        user(&root, Some(true)).await,
         user(&root, Some(true)).await,
         user(&root, Some(true)).await,
         user(&root, Some(true)).await,
@@ -360,14 +361,78 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         Some("calendar"),
     )
     .await;
-    let watermark = Utc::now().to_rfc3339();
+    let watermark = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     root.execute("UPDATE app.preferences SET value_json = value_json || $2 WHERE owner_user_id=$1 AND key=$3",
         &[&completed, &json!({"lastDigestSentAt":watermark}), &PREFERENCE_KEY]).await.unwrap();
-    // Source identities remain protected history. Starting the server must not release either
-    // a completed send or one whose outcome was uncertain.
-    for (owner, state) in [(completed, "completed"), (uncertain, "active")] {
-        root.execute("INSERT INTO moss_import.pending_jobs(source_installation,source_job_id,source_queue,source_state,disposition,reason,actor_user_id) VALUES('f73',$1,$2,$3,'visible-history','fixture history',$4)",
-            &[&Uuid::new_v4(), &DIGEST_COMPOSE, &state, &owner]).await.unwrap();
+    note(
+        &root,
+        uncertain,
+        "May already have been mailed",
+        None,
+        Some("calendar"),
+    )
+    .await;
+    note(
+        &root,
+        watermark_missing,
+        "Completed but missing watermark",
+        None,
+        Some("calendar"),
+    )
+    .await;
+    // Use the gate's real migrated pg-boss schema and the real import mapper.
+    for (owner, state) in [
+        (daily, "created"),
+        (weekly, "created"),
+        (completed, "completed"),
+        (uncertain, "active"),
+        (watermark_missing, "completed"),
+        (completed, "created"),
+    ] {
+        let sql = format!("INSERT INTO pgboss.job(id,name,state,data,started_on,singleton_key,start_after) VALUES($1,$2,'{state}',$3,CASE WHEN '{state}'='active' THEN now() END,$4,'2026-12-11T00:00:00Z')");
+        root.execute(
+            &sql,
+            &[
+                &Uuid::new_v4(),
+                &DIGEST_COMPOSE,
+                &json!({"actorUserId":owner}),
+                &owner.to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+    }
+    root.execute("INSERT INTO pgboss.schedule(name,key,cron,timezone,data) VALUES($1,$2,'0 7 * * *','UTC',$3)", &[&DIGEST_COMPOSE, &daily.to_string(), &json!({"actorUserId":daily})]).await.unwrap();
+    for pass in 0..2 {
+        let output = std::process::Command::new(env("F73_PENDING_FIXTURE"))
+            .arg("f73")
+            .env("FIXTURE_ADMIN_URL", env("JS48_BOOTSTRAP_URL"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "the real import mapping must succeed"
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["jobs"]["newRecords"], if pass == 0 { 6 } else { 0 });
+    }
+    assert_eq!(
+        root.query_one(
+            "SELECT count(*) FROM app.preferences WHERE owner_user_id=$1 AND key=$2",
+            &[&uncertain, &moss_host_jobs::digest_job::IMPORT_HOLD_KEY]
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0),
+        1
+    );
+    if std::env::var("F73_DIGEST_CONTROL").as_deref() == Ok("drop-import-hold") {
+        root.execute(
+            "DELETE FROM app.preferences WHERE owner_user_id=$1 AND key=$2",
+            &[&uncertain, &moss_host_jobs::digest_job::IMPORT_HOLD_KEY],
+        )
+        .await
+        .unwrap();
     }
     let fake = Arc::new(Fake {
         calls: Mutex::new(Vec::new()),
@@ -392,11 +457,11 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     )
     .await
     .unwrap();
-    let owners = vec![daily, weekly, completed, uncertain];
+    let owners = vec![daily, weekly, completed];
     let schedules = root.query("SELECT actor_user_id,cron,timezone,next_at FROM moss_queue.schedules WHERE queue=$1 AND actor_user_id=ANY($2) ORDER BY actor_user_id", &[&DIGEST_COMPOSE, &owners]).await.unwrap();
     assert_eq!(
         schedules.len(),
-        4,
+        3,
         "startup must restore every enabled owner's digest without app open"
     );
     for row in &schedules {
@@ -434,6 +499,29 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         "startup must not replay imported sends"
     );
     assert_eq!(root.query_one("SELECT count(*) FROM moss_import.pending_jobs WHERE source_installation='f73' AND released_job_id IS NOT NULL", &[]).await.unwrap().get::<_,i64>(0), 0);
+    assert_eq!(
+        root.query_one(
+            "SELECT count(*) FROM moss_queue.schedules WHERE queue=$1 AND actor_user_id=$2",
+            &[&DIGEST_COMPOSE, &uncertain]
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0),
+        0,
+        "uncertain sends stay held"
+    );
+    assert_eq!(
+        root.query_one(
+            "SELECT count(*) FROM moss_queue.schedules WHERE queue=$1 AND actor_user_id=$2",
+            &[&DIGEST_COMPOSE, &watermark_missing]
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0),
+        0,
+        "a completion receipt without a usable watermark must not repeat old contents"
+    );
+    assert_eq!(root.query_one("SELECT count(*) FROM moss_import.schedules WHERE source_installation='f73' AND source_name=$1 AND NOT released", &[&DIGEST_COMPOSE]).await.unwrap().get::<_, i64>(0), 1);
     stop.store(true, Ordering::Relaxed);
     tokio::time::sleep(Duration::from_millis(400)).await;
     drop(queue);
@@ -459,7 +547,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     let app = Database::connect(&producer_url, 4, RuntimeRole::App)
         .await
         .unwrap();
-    for owner in &owners {
+    for owner in owners.iter().chain([&uncertain, &watermark_missing]) {
         let cx = safety_core::db::DataContext::open(
             &app,
             &safety_core::access::AccessContext::new(*owner, Uuid::new_v4()),
@@ -467,6 +555,9 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         .await
         .unwrap();
         let p = moss_host_jobs::digest_job::read_preference(&cx, *owner)
+            .await
+            .unwrap();
+        moss_host_jobs::digest_settings::write_preference(&cx, &p)
             .await
             .unwrap();
         cx.commit().await.unwrap();
@@ -487,17 +578,25 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     root.execute("UPDATE moss_queue.schedules SET next_at=now()-interval '1 second' WHERE queue=$1 AND actor_user_id=ANY($2)", &[&DIGEST_COMPOSE, &owners]).await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if fake.calls.lock().unwrap().len() >= 2 {
-                break;
-            }
+            let completed_count: i64 = root.query_one("SELECT count(*) FROM moss_queue.jobs WHERE queue=$1 AND actor_user_id=ANY($2) AND state='completed'", &[&DIGEST_COMPOSE, &owners]).await.unwrap().get(0);
+            if completed_count == 3 { break; }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await
     .unwrap();
     tokio::time::sleep(Duration::from_millis(400)).await;
+    // A queued attempt cannot bypass the hold, even if a schedule/job predates it.
+    enqueue_digest(&queue, uncertain).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let failures: i64 = root.query_one("SELECT count(*) FROM moss_queue.jobs WHERE queue=$1 AND actor_user_id=$2 AND state='failed'", &[&DIGEST_COMPOSE, &uncertain]).await.unwrap().get(0);
+            if failures == 1 { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.unwrap();
     stop.store(true, Ordering::Relaxed);
-    let calls = fake.calls.lock().unwrap();
+    let calls = fake.calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 2);
     assert!(calls
         .iter()
@@ -505,6 +604,8 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     assert!(calls
         .iter()
         .any(|c| c.0 == weekly && c.3.contains("Moved weekly notice")));
-    assert!(!calls.iter().any(|c| c.0 == completed || c.0 == uncertain));
+    assert!(!calls
+        .iter()
+        .any(|c| c.0 == completed || c.0 == uncertain || c.0 == watermark_missing));
     assert_eq!(saved(&root, completed).await["lastDigestSentAt"], watermark);
 }

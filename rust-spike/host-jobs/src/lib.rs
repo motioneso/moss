@@ -4,6 +4,7 @@ pub mod archive_job;
 pub mod chat_jobs;
 pub mod digest_job;
 pub mod digest_settings;
+mod digest_startup;
 pub mod export;
 pub mod export_sql;
 pub mod export_vault;
@@ -23,8 +24,8 @@ pub mod voice_request;
 
 use std::{collections::HashMap, sync::Arc};
 
-use async_trait::async_trait;
 use access_context::AccessContext;
+use async_trait::async_trait;
 use chrono::Utc;
 use moss_platform_contracts::{Actor, Error, Metadata, ParamSchema, QueueSpec};
 use moss_platform_jobs::{JobHandler, Queue};
@@ -99,7 +100,12 @@ const PURGE: Kind = Kind {
     retention: moss_platform_contracts::DEFAULT_RETENTION_SECONDS,
 };
 
-const PUSH: Kind = Kind { retry_limit: 3, retry_delay: 30, lease: 60, ..PURGE };
+const PUSH: Kind = Kind {
+    retry_limit: 3,
+    retry_delay: 30,
+    lease: 60,
+    ..PURGE
+};
 
 pub const AI_PURGE_AUDIT_LOG: &str = "ai.purge-audit-log";
 pub const AI_PURGE_ACTIVITY_DETAIL: &str = "ai.purge-activity-detail";
@@ -155,28 +161,42 @@ pub const KINDS: &[Kind] = &[
         queue: push_jobs::PUSH_SUMMARY,
         old_queue: "notifications.push.summary",
         job: Job::PushSummary,
-        params: &[("releaseDay", Param::Int(0, 1_000_000)), ("releaseSecond", Param::Int(0, 86_399))],
+        params: &[
+            ("releaseDay", Param::Int(0, 1_000_000)),
+            ("releaseSecond", Param::Int(0, 86_399)),
+        ],
         ..PUSH
     },
     Kind {
         queue: chat_jobs::NOTIFY_REMINDER,
         old_queue: "chat.notify-reminder",
         job: Job::NotifyReminder,
-        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("version", Param::Int(0, 1_000_000)),
+            ("idempotencyKey", Param::Uuid),
+        ],
         ..PUSH
     },
     Kind {
         queue: chat_jobs::HEARTBEAT_NOTIFY,
         old_queue: "chat.heartbeat-notify",
         job: Job::HeartbeatNotify,
-        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("version", Param::Int(0, 1_000_000)),
+            ("idempotencyKey", Param::Uuid),
+        ],
         ..PUSH
     },
     Kind {
         queue: reminder_deliver::DELIVER_REMINDER,
         old_queue: "chat.deliver-reminder",
         job: Job::DeliverReminder,
-        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("version", Param::Int(0, 1_000_000)),
+        ],
         retry_limit: 8,
         retry_delay: 15,
         retention: 86400,
@@ -186,7 +206,11 @@ pub const KINDS: &[Kind] = &[
         queue: scheduled_read::SCHEDULED_READ,
         old_queue: "chat.scheduled-read",
         job: Job::ScheduledRead,
-        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000)), ("idempotencyKey", Param::Uuid)],
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("version", Param::Int(0, 1_000_000)),
+            ("idempotencyKey", Param::Uuid),
+        ],
         retry_limit: 1,
         retry_delay: 15,
         lease: 300,
@@ -239,7 +263,11 @@ pub const KINDS: &[Kind] = &[
         queue: extract_facts::EXTRACT_FACTS,
         old_queue: "chat.extract-facts",
         job: Job::ExtractFacts,
-        params: &[("threadId", Param::Uuid), ("userMessageId", Param::Uuid), ("assistantMessageId", Param::Uuid)],
+        params: &[
+            ("threadId", Param::Uuid),
+            ("userMessageId", Param::Uuid),
+            ("assistantMessageId", Param::Uuid),
+        ],
         retry_limit: 2,
         lease: 120,
         retention: 600,
@@ -309,7 +337,10 @@ pub const KINDS: &[Kind] = &[
         queue: voice_request::VOICE_REQUEST,
         old_queue: "chat.voice-request",
         job: Job::VoiceRequest,
-        params: &[("resourceId", Param::Uuid), ("waited", Param::Int(0, 80_640))],
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("waited", Param::Int(0, 80_640)),
+        ],
         retry_limit: voice_request::RETRY_LIMIT,
         retry_delay: voice_request::RETRY_DELAY_SECONDS,
         backoff: false,
@@ -322,7 +353,10 @@ pub const KINDS: &[Kind] = &[
         queue: heartbeat::HEARTBEAT_BEAT,
         old_queue: "chat.heartbeat-beat",
         job: Job::HeartbeatBeat,
-        params: &[("resourceId", Param::Uuid), ("version", Param::Int(0, 1_000_000))],
+        params: &[
+            ("resourceId", Param::Uuid),
+            ("version", Param::Int(0, 1_000_000)),
+        ],
         retry_limit: 1,
         retry_delay: 30,
         lease: 300,
@@ -375,7 +409,10 @@ impl Kind {
                 .map(|(name, p)| {
                     let schema = match p {
                         Param::Uuid => ParamSchema::Uuid,
-                        Param::Int(min, max) => ParamSchema::Integer { min: *min, max: *max },
+                        Param::Int(min, max) => ParamSchema::Integer {
+                            min: *min,
+                            max: *max,
+                        },
                         Param::Enum(values) => ParamSchema::Enum {
                             values: values.iter().map(|v| (*v).to_owned()).collect(),
                         },
@@ -422,7 +459,11 @@ fn payload(actor: Uuid, queue: &str) -> serde_json::Value {
     })
 }
 
-pub(crate) fn payload_with(actor: Uuid, queue: &str, params: serde_json::Value) -> serde_json::Value {
+pub(crate) fn payload_with(
+    actor: Uuid,
+    queue: &str,
+    params: serde_json::Value,
+) -> serde_json::Value {
     let mut p = payload(actor, queue);
     p["params"] = params;
     p
@@ -504,16 +545,28 @@ pub struct HostJobs {
 impl HostJobs {
     async fn purge(&self, actor: Uuid, statement: &str) -> Result<(), Error> {
         let access = AccessContext::new(actor, Uuid::new_v4());
-        let cx = DataContext::open(&self.db, &access).await.map_err(|_| Error::Database)?;
-        cx.db().query_one(statement, &[]).await.map_err(|_| Error::Database)?;
+        let cx = DataContext::open(&self.db, &access)
+            .await
+            .map_err(|_| Error::Database)?;
+        cx.db()
+            .query_one(statement, &[])
+            .await
+            .map_err(|_| Error::Database)?;
         cx.commit().await.map_err(|_| Error::Database)
     }
 }
 
 #[async_trait]
 impl JobHandler for HostJobs {
-    async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), Error> {
-        let kind = KINDS.iter().find(|k| k.queue == metadata.job_kind()).ok_or(Error::InvalidPayload)?;
+    async fn execute_in_data_context(
+        &self,
+        actor: Actor,
+        metadata: &Metadata,
+    ) -> Result<(), Error> {
+        let kind = KINDS
+            .iter()
+            .find(|k| k.queue == metadata.job_kind())
+            .ok_or(Error::InvalidPayload)?;
         let none = serde_json::Value::Null;
         let params = metadata.params().unwrap_or(&none);
         match kind.job {
@@ -526,11 +579,19 @@ impl JobHandler for HostJobs {
             Job::NotifyReminder => self.notify_reminder(actor.user_id(), params).await,
             Job::HeartbeatNotify => self.heartbeat_notify(actor.user_id(), params).await,
             Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
-            Job::ScheduledRead => self.scheduled_read(actor.user_id(), params).await.map(|_| ()),
-            Job::ScheduledReadBookkeeping => self.scheduled_read_bookkeeping(actor.user_id(), params).await.map(|_| ()),
+            Job::ScheduledRead => self
+                .scheduled_read(actor.user_id(), params)
+                .await
+                .map(|_| ()),
+            Job::ScheduledReadBookkeeping => self
+                .scheduled_read_bookkeeping(actor.user_id(), params)
+                .await
+                .map(|_| ()),
             Job::ExportBuild => self.export_build(actor.user_id(), params).await,
             Job::ExportCleanup => self.export_cleanup(actor.user_id()).await,
-            Job::SummarizeConversation => self.summarize_conversation(actor.user_id(), params).await,
+            Job::SummarizeConversation => {
+                self.summarize_conversation(actor.user_id(), params).await
+            }
             Job::EmbedTurn => self.embed_turn(actor.user_id(), params).await,
             Job::ExtractFacts => self.extract_facts(actor.user_id(), params).await,
             Job::UpgradeCheck => self.upgrade_check(actor.user_id()).await,
@@ -587,9 +648,22 @@ pub async fn start(
         .map_err(|_| "host jobs worker queue".to_owned())?;
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
     let worker = Arc::new(worker);
-    let jobs = HostJobs { db, ai_env, queue: Some(worker.clone()), export, model, release, proactive, archive, voice, reads, digest };
+    let jobs = HostJobs {
+        db,
+        ai_env,
+        queue: Some(worker.clone()),
+        export,
+        model,
+        release,
+        proactive,
+        archive,
+        voice,
+        reads,
+        digest,
+    };
     let producer = Arc::new(producer);
     let jobs = Arc::new(jobs);
+    digest_startup::start(producer_url.to_owned(), producer.clone(), stop.clone()).await;
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
     // One try now. A failure is logged and retried in the background until it saves, so a slow or
     // briefly unavailable database cannot leave check-ins unscheduled until someone signs in.
@@ -611,11 +685,19 @@ pub async fn start(
 }
 
 fn log_start_save_failure(error: Error) {
-    eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_start_save_failed", "error": error.to_string()}));
+    eprintln!(
+        "{}",
+        serde_json::json!({"level": "error", "event": "heartbeat_sweep_start_save_failed", "error": error.to_string()})
+    );
 }
 
 /// Repeats `attempt` with a doubling pause until it succeeds or `stop` is set. Returns whether it saved.
-pub(crate) async fn retry_until_saved<F, Fut>(mut attempt: F, stop: &std::sync::atomic::AtomicBool, first: std::time::Duration, max: std::time::Duration) -> bool
+pub(crate) async fn retry_until_saved<F, Fut>(
+    mut attempt: F,
+    stop: &std::sync::atomic::AtomicBool,
+    first: std::time::Duration,
+    max: std::time::Duration,
+) -> bool
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<(), Error>>,
@@ -640,19 +722,29 @@ impl HostJobs {
     /// owner function. A fresh install has no owner yet, so the sign-in path saves it then.
     pub async fn save_sweep_schedule_at_start(&self, producer: &Queue) -> Result<(), Error> {
         let cx = self.open_cx(Uuid::new_v4()).await?;
-        let owners = cx.db().query("SELECT id FROM app.upgrade_notify_owner_ids()", &[]).await;
+        let owners = cx
+            .db()
+            .query("SELECT id FROM app.upgrade_notify_owner_ids()", &[])
+            .await;
         cx.commit().await.ok();
-        let owner = first_owner(owners.map(|rows| rows.iter().map(|r| r.get::<_, Uuid>(0)).collect()))?;
+        let owner =
+            first_owner(owners.map(|rows| rows.iter().map(|r| r.get::<_, Uuid>(0)).collect()))?;
         match owner {
             Some(owner) => {
                 let saved = ensure_heartbeat_sweep_schedule(producer, owner).await;
                 if saved.is_ok() {
-                    eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save", "ok": true}));
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save", "ok": true})
+                    );
                 }
                 saved
             }
             None => {
-                eprintln!("{}", serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save_no_owner"}));
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"level": "info", "event": "heartbeat_sweep_start_save_no_owner"})
+                );
                 Ok(())
             }
         }
@@ -665,7 +757,10 @@ fn first_owner<E: std::fmt::Display>(lookup: Result<Vec<Uuid>, E>) -> Result<Opt
     match lookup {
         Ok(owners) => Ok(owners.first().copied()),
         Err(why) => {
-            eprintln!("{}", serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": why.to_string()}));
+            eprintln!(
+                "{}",
+                serde_json::json!({"level": "error", "event": "heartbeat_sweep_owner_lookup_failed", "error": why.to_string()})
+            );
             Err(Error::Database)
         }
     }
@@ -690,7 +785,10 @@ pub async fn ensure_heartbeat_sweep_schedule(queue: &Queue, owner: Uuid) -> Resu
 mod start_save_tests {
     #[test]
     fn a_failed_owner_lookup_is_an_error_not_no_owner() {
-        assert!(matches!(super::first_owner::<String>(Err("boom".into())), Err(super::Error::Database)));
+        assert!(matches!(
+            super::first_owner::<String>(Err("boom".into())),
+            Err(super::Error::Database)
+        ));
         assert!(matches!(super::first_owner::<String>(Ok(vec![])), Ok(None)));
         let id = uuid::Uuid::new_v4();
         assert!(matches!(super::first_owner::<String>(Ok(vec![id])), Ok(Some(x)) if x == id));
@@ -707,7 +805,13 @@ mod start_save_tests {
         let saved = retry_until_saved(
             || {
                 let n = calls.fetch_add(1, Ordering::SeqCst);
-                async move { if n < 2 { Err(Error::Database) } else { Ok(()) } }
+                async move {
+                    if n < 2 {
+                        Err(Error::Database)
+                    } else {
+                        Ok(())
+                    }
+                }
             },
             &stop,
             Duration::from_millis(1),
