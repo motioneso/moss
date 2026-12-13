@@ -34,7 +34,7 @@ nice -n 10 cargo +1.95.0 test --locked --offline --manifest-path <manifest> \
 
 Module UI adds `--features ssr` to Clippy and native tests. Backtrack host Clippy adds `--all-features` with the real component supplied. Backtrack native coverage is through `modules/backtrack/tools/check.sh`, which builds the component and enables `package-tests`; its receipt is below. Integrations host native tests use the real selftest-enabled guest artifact built from the same commit, with `INTEGRATIONS_CORE_WASM` pointing to the task-owned artifact.
 
-Native totals are **passed / failed / ignored**, summed over printed test binaries and doctests. Ignored cases are not passes. A dash in a totals cell means no numeric summary was printed.
+Native totals are **passed / failed / ignored**, summed over printed test binaries and doctests. Ignored cases are not passes.
 
 | Manifest                                          | Format exit | Strict Clippy exit | Native exit; passed / failed / ignored |
 | ------------------------------------------------- | ----------- | ------------------ | -------------------------------------- |
