@@ -55,6 +55,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   must stay byte-identical on all three.
 - WebKit exposes the native unsent-chat warning as an AT-SPI comment with an empty name. An exact
   accessibility probe must read its Text interface.
+- Build the app map before broad integration tests in a fresh worktree. News repository fixtures
+  need `dist/app-map.json`.
 - Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
