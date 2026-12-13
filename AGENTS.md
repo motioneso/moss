@@ -70,6 +70,10 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   also needs a provisioned `MOSS_BROWSER_DIR`.
 - Disposable Linux restore fixtures need a fresh private keyring or a distinct destination name;
   an existing master key for that name refuses restore before staging.
+- Connectors host native tests include a long sync_speed fuel search; `--nocapture` shows SPEED
+  progress, and the assertion checks fuel, not elapsed time.
+- Native Windows proof uses rust-phase7-windows-package.yml with `fixture_debug=true`; its
+  debug-windows-fixtures artifact has paired-build.json for checking source and installer hashes.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
