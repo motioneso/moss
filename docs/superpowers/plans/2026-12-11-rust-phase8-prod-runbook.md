@@ -175,6 +175,11 @@ is running, the old app is still serving users until Step 1.1; never start it fo
   The installer row closes in that scope; real accounts/providers, mail delivery, full static/live
   gates and production readiness remain separate. Sharing can pause after reboot when UFW's rule
   is unreadable without root; explicitly resume through authenticated settings and recheck clients.
+  [F81](../reports/2026-12-12-phase8-linux-attachment-workers-f81.md) qualifies packaged Linux
+  attachment admission/deadline controls, PDF/DOCX/image/text reads and saved replay into a fresh
+  local fixture model session on that exact Debian package, with observed worker paths/digests.
+  The cross-platform packaged-worker row stays open pending Windows JS-638 and Ben’s Mac proof;
+  external models and UI crossing remain separate qualifications.
 - Undo: uninstall the package. Nothing else has changed.
 
 ### Step 0.3 Inventory and plan
