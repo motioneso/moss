@@ -1,0 +1,59 @@
+# Phase 8 F88: native Windows restored Tasks (JS-654)
+
+**In progress; native restored Tasks is not yet proven.** This follow-up repeats
+F80's sequential clean-copy backup and native restore journey with the Tasks
+0.1.11 fuel declaration from F87. It requires a matched Tasks read immediately
+before backup and after restore, plus the restored Tasks screen.
+
+## Installer provenance
+
+The originally named [Windows package run 49124533261](https://github.com/motioneso/moss/actions/runs/49124533261)
+used product commit `d676cc26ff68fa7bd4557f07dba2c0c398f5c3d3`. It was cancelled
+at **2026-12-13T15:08:31Z**, before installer packaging, and its artifacts API
+returned **zero artifacts**. Its cancellation supplies no Windows result.
+
+The coordinator explicitly requested a replacement dispatch on this task's own
+branch. [Windows package run 49126014440](https://github.com/motioneso/moss/actions/runs/49126014440)
+started at **2026-12-13T15:10:42Z**, using
+`df020065b5cceab966ea10fdda1f0d6da5c05497`, the local-main merge of F87.
+Inputs match F80/F87: `fixture_debug=true`, `fixture_archive=false`, and an empty
+`native_run_id`. The selected fixture-enabled installer must come from this
+replacement run. A background watcher checks the exact source commit and will
+record installer digests when the artifacts become available.
+
+## Required native journey
+
+- Install the new package on a fresh copy of the unmodified pre-Moss snapshot.
+- Save at least forty ordinary Tasks through the signed-in native server route.
+- Read Tasks immediately before the actual backup; preserve the response for an
+  exact comparison with the restored response.
+- Shut down the source guest before starting a separate fresh destination copy.
+- Install the identical package and use its actual native restore window.
+- Require the damaged-archive and wrong-recovery-key controls to refuse without
+  publishing a restored instance, then complete a correct restore.
+- Sign in as the original owner, compare the restored Tasks response, read the
+  saved Scratchpad fixture and open the real restored Tasks screen.
+
+No earlier installer, fixture archive, catalog-only budget override or host
+backup-engine test substitutes for these observations.
+
+## Checks and ledger boundary
+
+- `pnpm test:rust-phase8-rehearsal-unit`: **78 passed** in this work.
+- Windows package host unit checks: **54 passed** in this work.
+
+The ledger remains **177 tracked, 143 closed, 4 not needed, 30 open**; Windows
+remains **38 tracked, 32 closed, 6 open**. Fresh full Windows qualification stays
+open. F80's historical **115 pass / 1 fail / 2 accepted incomplete of 118** is
+not a fresh result on this installer. Even a passing restore repeat cannot close
+that row unless its remaining required rows hold on this same selected package.
+
+## Not done / Not proven
+
+- A downloaded installer and its SHA-256 from the replacement run.
+- Immediate pre-backup and post-restore Windows Tasks reads and a restored screen.
+- Native damaged-archive, wrong-key and successful restore controls on this build.
+- F80's particular empty HTTP 400 being caused by fuel exhaustion. F87 reproduces
+  that cause on a host fixture, but does not establish F80's historical cause.
+- Fresh full qualification of either the release or fixture-enabled Windows
+  installer, older-backup module upgrades, real providers or physical hardware.
