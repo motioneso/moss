@@ -187,14 +187,15 @@ procedure above. Repeated invocations are separate runs.
 | `test:integration`                     |       143 |         1 | Stopped at session boundary; not complete                 | `1b5538b843d6` / `9532a71ea715`     |
 | `test:news-personalization-repository` |         0 |         0 | Pass: app map built; 26/26 tests                          | `1b5538b843d6` / `9532a71ea715`     |
 | `test:news-personalization-repository` |         1 |         1 | Fail: missing generated app map; secondary plugin timeout | `28f3f16dcc47` / `387abfd46f6b`     |
-| `test:integration`                     |       143 |         1 | Stopped: launched without generated app map               | `0bbc4d45997c` / `8aade81bee9b`     |
+| `test:integration`                     |       143 |         1 | Stopped deliberately after news setup error; no verdict   | `0bbc4d45997c` / `8aade81bee9b`     |
 | `test:rust-host-jobs`                  |         0 |         0 | Pass: 61 ignored database tests                           | `28f3f16dcc47` / `a7298eb2d8df`     |
 | `test:rust-module-host-database`       |         0 |         0 | Pass: 7 ignored database tests                            | `1b5538b843d6` / `9532a71ea715`     |
 | `test:rust-tasks`                      |       143 |         1 | Stopped at session boundary; not complete                 | `1b5538b843d6` / `9532a71ea715`     |
 | `test:uat-seed`                        |         0 |         0 | Pass: isolated seed gate                                  | `1b5538b843d6` / `9532a71ea715`     |
 
-The first integration launch and focused news attempt were a setup error,
-not a load flake: narrowing the foundation command bypassed its app-map build.
+The focused news failure was a setup error, not a load flake. The earlier
+integration launch was stopped after discovering that error; its log has no
+app-map failure or completed test verdict. The launch order explains the stop: narrowing the foundation command bypassed its app-map build.
 `run-gate.sh` migrates the throwaway database but does not create
 `dist/app-map.json`. After `pnpm build:app-map` exited 0, the exact focused news
 command passed all 26 tests. The prepared broad integration rerun is recorded
@@ -222,7 +223,10 @@ Strict root Clippy still exits 101 after the portability fix: existing
 `usefulness-rules/src/rule.rs:30` and `:44`. These are style diagnostics, not
 observed behavior defects; they remain unresolved in this partial audit,
 alongside the existing project/Rust formatting backlog. A green strict
-Clippy gate has not been demonstrated. No load-flake classification was used.
+Clippy gate has not been demonstrated. Clippy stopped at the first failing
+crate: these four diagnostics are a lower bound. It did not lint `backup`,
+`bundled-db`, `keystore`, `parity`, `safety-core` or `tasks`. No load-flake
+classification was used.
 
 ## Not done
 
@@ -252,15 +256,20 @@ This is not a full-suite or all-database pass. The remaining work includes:
 
 Repeat the independent static commands in their table, all 84 exact rustfmt
 commands above, and all Cargo test/Clippy commands above after fixes, using the
-same load rules and full toolchain. Repeat `pnpm test:unit` and the shell/host
-commands below even where a previous attempt stopped. For the root workspace
-and each of the 84 listed workspace manifests, final qualification also needs
-these exact manifest-substitution commands (with the owning gate's target
+same load rules and full toolchain. For each of the 84 listed workspace
+manifests (root included), final qualification also needs these exact
+manifest-substitution commands (with the owning gate's target
 where cross-compilation is required):
 
 ```sh
 nice -n 10 cargo +1.95.0 clippy --locked --offline --manifest-path "$manifest" --workspace --all-targets -j 4 -- -D warnings
 nice -n 10 cargo +1.95.0 test --locked --offline --manifest-path "$manifest" --workspace -j 4 -- --test-threads=1
+```
+
+Run these once, separately from the per-manifest commands, even where the
+previous attempt stopped:
+
+```sh
 pnpm test:unit
 bash rust-spike/module-host/tools/host-suite.sh
 ```
@@ -274,7 +283,7 @@ use their owning `tools/gate.sh` and attributes through verify-gate.
 Build the app map before narrowed API gates. Run `verify:foundation` itself
 through verify-gate, then repeat `test:integration`, `test:uat-seed` and
 `test:news-personalization-repository` separately if diagnosis is still needed.
-For each name in the following complete **123-name candidate inventory**, use
+For each name in the following **123-name database/matrix candidate inventory**, use
 the launch/wait procedure above. This inventory combines the repository's
 scheduled module/host matrix with `test:rust-*` scripts directly marked as
 using gate database URLs or the gate marker. It deliberately retains static
@@ -420,7 +429,7 @@ names. Connectors requires `CONNECTORS_SUITE` set in turn to `package`,
 five suites `db`, `dashboard`, `recording`, `reembed`, `account`, controls
 `MEMORY_CONTROLS=all`, plus its separate index/oracle gates. News includes `NEWS_SUITE=installed` and
 its reader gate. The remaining scheduled matrix rows are listed explicitly
-below so final execution need not infer which variants were intended.
+below to preserve the scheduled variant selection explicitly.
 
 | Module       | Suite                     | Script(s), each a separate launch                                         | Controls |
 | ------------ | ------------------------- | ------------------------------------------------------------------------- | -------- |
@@ -496,6 +505,69 @@ below so final execution need not infer which variants were intended.
 | host         | standins                  | `test:rust-standins`                                                      | default  |
 | host         | calendar-check            | `test:rust-calendar-check`                                                | default  |
 | live         | scratchpad                | `test:rust-scratchpad-live`                                               | default  |
+
+## Other Rust scripts: final disposition
+
+The 123 names above are not the entire Rust script inventory. The following
+39 scripts were also **not run in F64**. Together with the three explicitly
+excluded fixture writers below, these account for all **165** `test:rust-*`
+entries in this revision's `package.json`. Non-VM cutover tests, including
+the F38 source's rehearsal check, must not be skipped during the final rerun.
+
+“Repeat” names a required check on the selected final build; platform/package
+runners belong to their owning qualification lane with its documented inputs.
+This no-VM partial audit does not satisfy those lanes. Launch DB-touching
+registered scripts through verify-gate; keep offline-bundle guard mutation
+exclusive of other Cargo builds. Read each runner's artifact/receipt arguments
+before launch rather than inventing a database or installed fixture.
+
+| Script                                   | Final disposition                  | Prerequisites / reason                                                                                                                                 |
+| ---------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test:rust-phase8-address-takeover`      | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-update-rollback`       | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-linux-packages`        | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-app-screens`           | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-mac-package`           | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-windows-package`       | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-update-switch`         | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-os-trust`              | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-pg-bundle`             | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-instance-service`      | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-key-custody`           | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-docker-import`         | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-import-screen`         | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-docker-export`         | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase8-inventory`             | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase8-pending-jobs`          | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase8-pending-jobs-controls` | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase8-rollback`              | Excluded from this static/DB rerun | Historical rollback-only workflow; [F50 owner ruling](2026-12-12-phase8-no-rollback-f50.md). Fresh-attempt fencing/refusal remains required separately |
+| `test:rust-phase8-rollback-after-writes` | Excluded from this static/DB rerun | Historical rollback-only workflow; [F50 owner ruling](2026-12-12-phase8-no-rollback-f50.md). Fresh-attempt fencing/refusal remains required separately |
+| `test:rust-phase8-rollback-reconcile`    | Excluded from this static/DB rerun | Historical rollback-only workflow; [F50 owner ruling](2026-12-12-phase8-no-rollback-f50.md). Fresh-attempt fencing/refusal remains required separately |
+| `test:rust-phase8-parity`                | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase8-fixtures`              | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase8-rehearsal-copy-unit`   | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase8-rehearsal-unit`        | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase8-first-start-ui`        | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase8-job-dispositions`      | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase8-job-schedules`         | Repeat on final build              | Host cutover/static test; no VM. Use the registered package command                                                                                    |
+| `test:rust-phase7-backup`                | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-backup-screens`        | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-phase7-restore`               | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-app-runtime-routing`          | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-linux-runtime`                | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-linux-creation`               | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-linux-desktop`                | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-native-bundle`                | Repeat in owning final-build lane  | Owning runner supplies the selected platform/package, disposable system or source/receipt inputs; not qualified by F64                                 |
+| `test:rust-wellness-fixtures`            | Repeat on final build              | Integration fixture check; generated app map and verify-gate throwaway Postgres                                                                        |
+| `test:rust-phase6-offline-bundle`        | Repeat on final build              | Task-owned Cargo target and full rustup; mutates refusal guards, so run alone                                                                          |
+| `test:rust-phase6-registry-artifacts`    | Repeat on final build              | Publisher artifact/check runner; full toolchain and task-owned target                                                                                  |
+| `test:rust-module-publisher`             | Repeat on final build              | Publisher artifact/check runner; full toolchain and task-owned target                                                                                  |
+
+| Excluded script                    | Reason                              |
+| ---------------------------------- | ----------------------------------- |
+| `test:rust-meetings-oracle-write`  | Writes oracle fixtures; not a check |
+| `test:rust-memory-oracle-write`    | Writes oracle fixtures; not a check |
+| `test:rust-recording-oracle-write` | Writes oracle fixtures; not a check |
 
 Final-build evidence must record its actual revision/fingerprint, exact
 commands, terminal exit codes and any solo load-flake reruns anew. F64 closes
