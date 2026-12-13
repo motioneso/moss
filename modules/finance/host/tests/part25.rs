@@ -375,17 +375,16 @@ fn export_holds_only_the_callers_rows_and_sharing_leaves_no_private_text_in_logs
     );
     for table in &tables {
         for text in [NAME, NOTE, MERCHANT, OFFICIAL, OTHER, &AMOUNT.to_string()] {
-            let hits: i64 = w
-                .f
-                .rt
-                .block_on(w.f.root.query_one(
-                    &format!(
+            let hits: i64 =
+                w.f.rt
+                    .block_on(w.f.root.query_one(
+                        &format!(
                         "SELECT count(*) FROM {table} t WHERE to_jsonb(t)::text LIKE '%'||$1||'%'"
                     ),
-                    &[&text],
-                ))
-                .unwrap()
-                .get(0);
+                        &[&text],
+                    ))
+                    .unwrap()
+                    .get(0);
             assert_eq!(hits, 0, "{table} holds {text}");
         }
     }

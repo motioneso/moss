@@ -466,17 +466,16 @@ fn names_notes_and_amounts_never_reach_job_payloads_activity_rows_or_logs() {
             AMOUNT.to_string(),
             (AMOUNT / 2).to_string(),
         ] {
-            let hits: i64 = w
-                .f
-                .rt
-                .block_on(w.f.root.query_one(
-                    &format!(
+            let hits: i64 =
+                w.f.rt
+                    .block_on(w.f.root.query_one(
+                        &format!(
                         "SELECT count(*) FROM {table} t WHERE to_jsonb(t)::text LIKE '%'||$1||'%'"
                     ),
-                    &[&text],
-                ))
-                .unwrap()
-                .get(0);
+                        &[&text],
+                    ))
+                    .unwrap()
+                    .get(0);
             assert_eq!(hits, 0, "{table} holds {text}");
         }
     }
@@ -825,17 +824,16 @@ fn bank_tokens_and_private_text_never_reach_job_rows_activity_rows_or_finance_ta
             if text == "link-sandbox" && table.ends_with("finance_link_sessions") {
                 continue;
             }
-            let hits: i64 = w
-                .f
-                .rt
-                .block_on(w.f.root.query_one(
-                    &format!(
+            let hits: i64 =
+                w.f.rt
+                    .block_on(w.f.root.query_one(
+                        &format!(
                         "SELECT count(*) FROM {table} t WHERE to_jsonb(t)::text LIKE '%'||$1||'%'"
                     ),
-                    &[&text],
-                ))
-                .unwrap()
-                .get(0);
+                        &[&text],
+                    ))
+                    .unwrap()
+                    .get(0);
             assert_eq!(hits, 0, "{table} holds {text}");
         }
     }
@@ -1136,17 +1134,16 @@ fn the_budget_is_private_drafts_use_stored_records_and_an_uncertain_save_saves_n
             PLAN.to_string(),
             ASSIGNED.to_string(),
         ] {
-            let hits: i64 = w
-                .f
-                .rt
-                .block_on(w.f.root.query_one(
-                    &format!(
+            let hits: i64 =
+                w.f.rt
+                    .block_on(w.f.root.query_one(
+                        &format!(
                         "SELECT count(*) FROM {table} t WHERE to_jsonb(t)::text LIKE '%'||$1||'%'"
                     ),
-                    &[&text],
-                ))
-                .unwrap()
-                .get(0);
+                        &[&text],
+                    ))
+                    .unwrap()
+                    .get(0);
             assert_eq!(hits, 0, "{table} holds {text}");
         }
     }
@@ -1356,17 +1353,16 @@ fn bills_targets_flex_and_card_reserves_are_private_and_leave_no_private_text() 
     });
     for table in &tables {
         for text in [BILL.to_owned(), "4271828".to_owned()] {
-            let hits: i64 = w
-                .f
-                .rt
-                .block_on(w.f.root.query_one(
-                    &format!(
+            let hits: i64 =
+                w.f.rt
+                    .block_on(w.f.root.query_one(
+                        &format!(
                         "SELECT count(*) FROM {table} t WHERE to_jsonb(t)::text LIKE '%'||$1||'%'"
                     ),
-                    &[&text],
-                ))
-                .unwrap()
-                .get(0);
+                        &[&text],
+                    ))
+                    .unwrap()
+                    .get(0);
             assert_eq!(hits, 0, "{table} holds {text}");
         }
     }

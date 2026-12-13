@@ -782,17 +782,16 @@ fn manual_and_scheduled_runs_store_once_notify_once_and_keep_text_out_of_every_s
     );
     for table in &tables {
         for needle in [MARK, FALLBACK] {
-            let hits: i64 = w
-                .f
-                .rt
-                .block_on(w.f.root.query_one(
-                    &format!(
+            let hits: i64 =
+                w.f.rt
+                    .block_on(w.f.root.query_one(
+                        &format!(
                         "SELECT count(*) FROM {table} t WHERE to_jsonb(t)::text LIKE '%'||$1||'%'"
                     ),
-                    &[&needle],
-                ))
-                .unwrap()
-                .get(0);
+                        &[&needle],
+                    ))
+                    .unwrap()
+                    .get(0);
             assert_eq!(hits, 0, "{table} holds briefing text");
         }
     }
