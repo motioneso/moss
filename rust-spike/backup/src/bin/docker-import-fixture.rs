@@ -394,11 +394,13 @@ fn import_only(source: &Path, destination: &Path, pg: &Path, repo: &Path) -> Res
     let imported = import::stage(
         &archive,
         &words,
-        destination,
+        import::StageTarget {
+            destination,
+            bundle: &bundle,
+            repo,
+        },
         &plan,
         &facts,
-        &bundle,
-        repo,
         store.as_mut(),
         |_, _| Ok(()),
     )
@@ -419,7 +421,7 @@ fn activate_service(destination: &Path, install: &Path) -> Result<(), String> {
         destination,
         &digest,
         true,
-        |receipt| moss_backup::docker::check_fence(receipt),
+        moss_backup::docker::check_fence,
         |_| {
             let status = Command::new(install.join("moss-launcher"))
                 .arg("service-start")
@@ -696,11 +698,13 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
                     import::stage(
                         &path,
                         &words,
-                        &destination,
+                        import::StageTarget {
+                            destination: &destination,
+                            bundle: &bundle,
+                            repo
+                        },
                         &plan,
                         &check,
-                        &bundle,
-                        repo,
                         cleanup.store.as_mut(),
                         |_, _| Ok(())
                     ),
@@ -712,11 +716,13 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
             let result = import::stage(
                 &path,
                 &words,
-                &destination,
+                import::StageTarget {
+                    destination: &destination,
+                    bundle: &bundle,
+                    repo,
+                },
                 &plan,
                 &check,
-                &bundle,
-                repo,
                 cleanup.store.as_mut(),
                 |_, _| Ok(()),
             );
@@ -756,11 +762,13 @@ fn prove(source: &Path, scratch: &Path, pg: &Path, repo: &Path) -> Result<(), St
     let imported = import::stage(
         &archive,
         &words,
-        &destination,
+        import::StageTarget {
+            destination: &destination,
+            bundle: &bundle,
+            repo,
+        },
         &plan,
         &facts,
-        &bundle,
-        repo,
         cleanup.store.as_mut(),
         |_, _| Ok(()),
     )

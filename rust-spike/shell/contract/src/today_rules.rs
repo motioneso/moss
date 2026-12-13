@@ -539,7 +539,7 @@ mod tests {
             ends_at: "2027-01-16".into(),
             all_day: true,
         };
-        assert_eq!(run(&[], &[all_day.clone()]).events_today, 1);
+        assert_eq!(run(&[], std::slice::from_ref(&all_day)).events_today, 1);
         let ended = RawEvent {
             ends_at: "2027-01-15".into(),
             ..all_day

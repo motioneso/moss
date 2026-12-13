@@ -236,12 +236,13 @@ pub fn matching_anchor<'a>(text: &str, anchors: &'a [AnchorTerm]) -> Option<&'a 
         text[..at]
             .chars()
             .next_back()
-            .map_or(true, |c| c.is_whitespace() || c == '#')
+            .is_none_or(|c| c.is_whitespace() || c == '#')
     };
     let boundary_after = |at: usize| {
-        text[at..].chars().next().map_or(true, |c| {
-            c.is_whitespace() || matches!(c, ',' | ';' | '.' | '!' | '?')
-        })
+        text[at..]
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | ';' | '.' | '!' | '?'))
     };
     for anchor in anchors {
         for term in std::iter::once(&anchor.label).chain(&anchor.aliases) {
@@ -391,7 +392,7 @@ impl SignalProvider for EmailSignals {
         )
         .await?;
         let accounts = granted["accountIds"].clone();
-        if accounts.as_array().map_or(true, Vec::is_empty) {
+        if accounts.as_array().is_none_or(Vec::is_empty) {
             return Ok(ProviderOutput {
                 signals: Vec::new(),
                 next_cursor: input.since_cursor.clone(),

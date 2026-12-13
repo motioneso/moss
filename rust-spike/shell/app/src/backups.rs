@@ -70,6 +70,9 @@ fn failure(code: &str) -> Response {
     )
         .into_response()
 }
+fn operation_error(code: &str) -> Box<Response> {
+    Box::new(failure(code))
+}
 /// Sorts a failed backup into a plain cause. The raw error text can carry file names, so only
 /// the stage, the category and the operating system's error number are ever logged.
 pub(crate) fn backup_cause(error: &str) -> &'static str {
@@ -138,20 +141,20 @@ fn key_status(instance: &Path) -> Result<(), &'static str> {
             _ => "app_keystore_unavailable",
         })
 }
-fn key_ready(instance: &Path) -> Result<(), Response> {
-    key_status(instance).map_err(failure)
+fn key_ready(instance: &Path) -> Result<(), Box<Response>> {
+    key_status(instance).map_err(operation_error)
 }
-fn installation() -> Result<PathBuf, Response> {
+fn installation() -> Result<PathBuf, Box<Response>> {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
-        .ok_or_else(|| failure("app_backup_unavailable"))
+        .ok_or_else(|| operation_error("app_backup_unavailable"))
 }
-fn listing(instance: &Path) -> Result<Value, Response> {
-    let settings =
-        moss_backup::settings::read(instance).map_err(|_| failure("app_backup_unavailable"))?;
-    let mut entries =
-        moss_backup::ledger::list(instance).map_err(|_| failure("app_backup_unavailable"))?;
+fn listing(instance: &Path) -> Result<Value, Box<Response>> {
+    let settings = moss_backup::settings::read(instance)
+        .map_err(|_| operation_error("app_backup_unavailable"))?;
+    let mut entries = moss_backup::ledger::list(instance)
+        .map_err(|_| operation_error("app_backup_unavailable"))?;
     entries.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
     let backups = entries
         .iter()
@@ -173,7 +176,7 @@ async fn list(
     let instance = admin.instance.clone();
     match tokio::task::spawn_blocking(move || listing(&instance)).await {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
 }
@@ -204,29 +207,31 @@ async fn action(
         }
         let bundle = || {
             bundled_db::cluster::Bundle::new(&installation()?.join("postgres"))
-                .map_err(|_| failure("app_backup_unavailable"))
+                .map_err(|_| operation_error("app_backup_unavailable"))
         };
         match pick.action.as_str() {
-            "dismiss-restore" => crate::backup_restore::dismiss(&instance).map_err(failure)?,
+            "dismiss-restore" => {
+                crate::backup_restore::dismiss(&instance).map_err(operation_error)?
+            }
             "backup" => {
-                crate::backup_restore::dismiss(&instance).map_err(failure)?;
+                crate::backup_restore::dismiss(&instance).map_err(operation_error)?;
                 moss_backup::capture::backup(&instance, &bundle()?, None)
-                    .map_err(|e| failure(log_failure("capture", &e)))?;
+                    .map_err(|e| operation_error(log_failure("capture", &e)))?;
                 moss_backup::ledger::prune(&instance)
-                    .map_err(|e| failure(log_failure("prune", &e)))?;
+                    .map_err(|e| operation_error(log_failure("prune", &e)))?;
                 let mut saved = moss_backup::settings::read(&instance)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|_| operation_error("app_backup_unavailable"))?;
                 saved.problem = None;
                 saved
                     .save(&instance)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|_| operation_error("app_backup_unavailable"))?;
             }
             "verify" => {
                 let id = pick
                     .id
                     .as_deref()
                     .filter(|id| moss_backup::valid_id(id))
-                    .ok_or_else(|| failure("app_backup_damaged"))?;
+                    .ok_or_else(|| operation_error("app_backup_damaged"))?;
                 moss_backup::drill::verify(
                     &instance,
                     &bundle()?,
@@ -234,7 +239,7 @@ async fn action(
                     &moss_backup::drill::default_scratch(),
                     None,
                 )
-                .map_err(|_| failure("app_backup_verify_failed"))?;
+                .map_err(|_| operation_error("app_backup_verify_failed"))?;
             }
             "pin" | "unpin" => {
                 moss_backup::ledger::set_pinned(
@@ -242,20 +247,20 @@ async fn action(
                     pick.id.as_deref().unwrap_or(""),
                     pick.action == "pin",
                 )
-                .map_err(|_| failure("app_backup_unavailable"))?;
+                .map_err(|_| operation_error("app_backup_unavailable"))?;
             }
-            _ => return Err(failure("app_backup_damaged")),
+            _ => return Err(operation_error("app_backup_damaged")),
         }
         listing(&instance)
     })
     .await;
     match result {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
 }
-pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Response> {
+pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Box<Response>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -265,9 +270,9 @@ pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Response>
     }
     let file = options
         .open(instance.join("backup-operation.lock"))
-        .map_err(|_| failure("app_backup_unavailable"))?;
+        .map_err(|_| operation_error("app_backup_unavailable"))?;
     if !portability::file_lock::try_exclusive(&file).unwrap_or(false) {
-        return Err(failure("app_backup_busy"));
+        return Err(operation_error("app_backup_busy"));
     }
     Ok(file)
 }
@@ -289,25 +294,25 @@ async fn settings(
     match tokio::task::spawn_blocking(move || {
         let _lock = operation_lock(&instance)?;
         if pick.hour.is_some_and(|h| ![3, 23].contains(&h)) {
-            return Err(failure("app_backup_unavailable"));
+            return Err(operation_error("app_backup_unavailable"));
         }
         let mut saved = moss_backup::settings::read(&instance)
-            .map_err(|_| failure("app_backup_unavailable"))?;
+            .map_err(|_| operation_error("app_backup_unavailable"))?;
         if let Some(parent) = pick.folder {
             moss_backup::settings::relocate(&instance, &parent, &mut saved)
-                .map_err(|_| failure("app_backup_unavailable"))?;
+                .map_err(|_| operation_error("app_backup_unavailable"))?;
         } else {
             saved.hour = pick.hour;
         }
         saved
             .save(&instance)
-            .map_err(|_| failure("app_backup_unavailable"))?;
+            .map_err(|_| operation_error("app_backup_unavailable"))?;
         listing(&instance)
     })
     .await
     {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
 }
@@ -367,7 +372,7 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
                     let _ = settings.save(&instance);
                     return last_attempt;
                 }
-                if !settings.hour.is_some_and(|h| now.hour() >= h)
+                if settings.hour.is_none_or(|h| now.hour() < h)
                     || settings.last_day == Some(day)
                     || last_attempt == Some(attempt)
                 {
@@ -448,8 +453,10 @@ mod tests {
             "app_backup_database",
             "app_backup_failed",
         ] {
-            let mut settings = moss_backup::settings::Settings::default();
-            settings.problem = Some(code);
+            let settings = moss_backup::settings::Settings {
+                problem: Some(code),
+                ..Default::default()
+            };
             settings.save(&instance).unwrap();
             let read = moss_backup::settings::read(&instance).unwrap();
             assert_eq!(read.problem, Some(code));

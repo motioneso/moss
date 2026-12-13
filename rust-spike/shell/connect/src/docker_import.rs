@@ -284,11 +284,13 @@ impl Flow {
         match import::stage(
             &path,
             words,
-            &self.destination,
+            import::StageTarget {
+                destination: &self.destination,
+                bundle: &bundle,
+                repo: &self.install.join("schema"),
+            },
             &plan,
             &inspection,
-            &bundle,
-            &self.install.join("schema"),
             keystore::platform::restore_store(&self.install).as_mut(),
             |stage, _| {
                 prepare(stage, &install, &destination)?;

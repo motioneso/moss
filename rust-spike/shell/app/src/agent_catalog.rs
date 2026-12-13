@@ -107,45 +107,6 @@ pub fn authorization_url(output: &str, agent: &Agent) -> Option<String> {
     found
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn only_the_auth_surface_is_returned() {
-        let agent = super::list(std::path::Path::new("/absent")).remove(0);
-        assert!(
-            super::authorization_url("https://evil.example/oauth/authorize secret", &agent)
-                .is_none()
-        );
-        assert!(super::authorization_url("https://claude.com/unrelated", &agent).is_none());
-        assert_eq!(
-            super::authorization_url(
-                "banner https://claude.com/cai/oauth/authorize?state=x",
-                &agent
-            )
-            .as_deref(),
-            Some("https://claude.com/cai/oauth/authorize?state=x")
-        );
-    }
-
-    #[test]
-    fn a_codex_sign_in_surfaces_only_its_link_and_code_never_a_token() {
-        let agent = super::list(std::path::Path::new("/absent"))
-            .into_iter()
-            .find(|a| a.id == "codex-acp")
-            .unwrap();
-        let output = "access_token=eyJsecret.payload.sig\n\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\nrefresh_token rt_SECRET123\nEnter this one-time code ABCD-12345\nhttps://evil.example/codex/device\n";
-        let plain = crate::codex_login::plain(output);
-        let url = super::authorization_url(&plain, &agent);
-        let code = crate::codex_login::device_code(output);
-        assert_eq!(url.as_deref(), Some("https://auth.openai.com/codex/device"));
-        assert_eq!(code.as_deref(), Some("ABCD-12345"));
-        let shown = format!("{url:?}{code:?}");
-        assert!(!shown.contains("secret") && !shown.contains("SECRET"));
-        assert!(super::authorization_url("https://auth.openai.com/other", &agent).is_none());
-        assert!(super::authorization_url("https://chatgpt.com/codex/device", &agent).is_none());
-    }
-}
-
 /// The same reviewed, integrity-pinned native package used by the old installer catalog.
 /// Unknown architectures remain unavailable; no mutable download URL comes from a request.
 pub fn recipe(agent: &Agent) -> Option<(String, String, String)> {
@@ -374,4 +335,43 @@ pub async fn install_compatible(root: &Path) -> anyhow::Result<()> {
         auth_paths: vec![],
     };
     install(root, &agent).await
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_auth_surface_is_returned() {
+        let agent = super::list(std::path::Path::new("/absent")).remove(0);
+        assert!(
+            super::authorization_url("https://evil.example/oauth/authorize secret", &agent)
+                .is_none()
+        );
+        assert!(super::authorization_url("https://claude.com/unrelated", &agent).is_none());
+        assert_eq!(
+            super::authorization_url(
+                "banner https://claude.com/cai/oauth/authorize?state=x",
+                &agent
+            )
+            .as_deref(),
+            Some("https://claude.com/cai/oauth/authorize?state=x")
+        );
+    }
+
+    #[test]
+    fn a_codex_sign_in_surfaces_only_its_link_and_code_never_a_token() {
+        let agent = super::list(std::path::Path::new("/absent"))
+            .into_iter()
+            .find(|a| a.id == "codex-acp")
+            .unwrap();
+        let output = "access_token=eyJsecret.payload.sig\n\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\nrefresh_token rt_SECRET123\nEnter this one-time code ABCD-12345\nhttps://evil.example/codex/device\n";
+        let plain = crate::codex_login::plain(output);
+        let url = super::authorization_url(&plain, &agent);
+        let code = crate::codex_login::device_code(output);
+        assert_eq!(url.as_deref(), Some("https://auth.openai.com/codex/device"));
+        assert_eq!(code.as_deref(), Some("ABCD-12345"));
+        let shown = format!("{url:?}{code:?}");
+        assert!(!shown.contains("secret") && !shown.contains("SECRET"));
+        assert!(super::authorization_url("https://auth.openai.com/other", &agent).is_none());
+        assert!(super::authorization_url("https://chatgpt.com/codex/device", &agent).is_none());
+    }
 }

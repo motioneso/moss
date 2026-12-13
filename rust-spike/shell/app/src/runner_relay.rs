@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 const LIMIT: usize = 4 * 1024 * 1024;
 const LIFETIME: Duration = Duration::from_secs(15 * 60);
+#[derive(Clone)]
 struct Grant {
     access: AccessContext,
     provider: Uuid,
@@ -190,26 +191,12 @@ async fn forward(
     if let Err(status) = grant.authorize(&uri, &body) {
         return status.into_response();
     }
-    let access = grant.access.clone();
-    let provider = grant.provider;
-    let model = grant.model.clone();
-    let kind = grant.kind;
+    let grant = grant.clone();
     drop(grants);
     let Ok(_permit) = relay.requests.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
-    match request(
-        &relay,
-        &access,
-        provider,
-        &model,
-        kind,
-        uri.path(),
-        body,
-        &headers,
-    )
-    .await
-    {
+    match request(&relay, &grant, uri.path(), body, &headers).await {
         Ok((content_type, output)) => ([("content-type", content_type)], output).into_response(),
         Err(_) => failure(),
     }
@@ -224,14 +211,15 @@ fn allowed_path(kind: &str, path: &str) -> bool {
 }
 async fn request(
     relay: &Relay,
-    access: &AccessContext,
-    provider: Uuid,
-    model: &str,
-    kind: &str,
+    grant: &Grant,
     path: &str,
     body: Value,
     headers: &HeaderMap,
 ) -> anyhow::Result<(String, Vec<u8>)> {
+    let access = &grant.access;
+    let provider = grant.provider;
+    let model = grant.model.as_str();
+    let kind = grant.kind;
     let choice = crate::runner_config::read_choice(&relay.database, access)
         .await
         .ok_or_else(|| anyhow::anyhow!("Chat choice unavailable"))?;

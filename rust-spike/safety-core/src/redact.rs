@@ -48,7 +48,7 @@ fn find_marker(flat: &str) -> Option<(usize, &'static str)> {
             {
                 continue;
             }
-            if best.map_or(true, |(seen, _)| at < seen) {
+            if best.is_none_or(|(seen, _)| at < seen) {
                 best = Some((at, marker));
             }
             break;

@@ -544,16 +544,10 @@ fn phase8_activation_uses_the_live_one_writer_check() {
     )
     .unwrap();
     let started = std::cell::Cell::new(false);
-    let result = activate(
-        &dest,
-        &hash,
-        true,
-        |fence| crate::docker::check_fence(fence),
-        |_| {
-            started.set(true);
-            Ok(())
-        },
-    );
+    let result = activate(&dest, &hash, true, crate::docker::check_fence, |_| {
+        started.set(true);
+        Ok(())
+    });
     let state = reconciliation(&dest).unwrap()["state"].clone();
     match std::env::var("PHASE8_EXPECT").unwrap().as_str() {
         "refuse" => {
@@ -733,7 +727,7 @@ mod big_json {
 
         // A credential the carried keys cannot open still stops the import.
         let lost = dir.path().join("lost.json");
-        let (size, _) = write_big(&lost, 17 * 1024 * 1024, &[foreign.clone()]);
+        let (size, _) = write_big(&lost, 17 * 1024 * 1024, std::slice::from_ref(&foreign));
         let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
         database::audit_file(&lost, size, &mut audit).unwrap();
         assert!(matches!(outcome(&mut audit), Err(Error::Credentials)));

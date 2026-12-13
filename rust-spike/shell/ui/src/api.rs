@@ -122,13 +122,6 @@ pub async fn weather_today() -> Result<Option<WeatherToday>, String> {
         .map(|r| r.data)
 }
 
-/// True when the Briefings package is installed and answers for the signed-in person.
-pub async fn briefings_available() -> bool {
-    get::<serde_json::Value>("/api/m/briefings/definitions")
-        .await
-        .is_ok()
-}
-
 pub async fn chat_thread() -> Result<ChatThread, String> {
     get("/api/chat/thread").await
 }
@@ -191,42 +184,6 @@ pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<C
     response.json().await.map_err(|e| e.to_string())
 }
 
-#[derive(serde::Deserialize, Clone, PartialEq)]
-pub struct AvailableModule {
-    pub id: String,
-    pub version: String,
-    pub changelog: String,
-    pub installed: bool,
-}
-
-#[derive(serde::Deserialize, Clone, PartialEq)]
-pub struct ModuleList {
-    pub modules: Vec<AvailableModule>,
-}
-
-#[derive(serde::Deserialize, Clone, PartialEq)]
-pub struct PlannedPermission {
-    pub headline: String,
-    pub details: Vec<String>,
-}
-
-#[derive(serde::Deserialize, Clone, PartialEq)]
-pub struct ModulePlan {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    pub version: String,
-    pub permissions: Vec<PlannedPermission>,
-}
-
-#[derive(serde::Serialize)]
-struct Pick<'a> {
-    module: &'a str,
-    approve: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    version: Option<&'a str>,
-}
-
 /// The server's own sentence when it refuses, else a plain fallback.
 async fn failure(response: gloo_net::http::Response) -> String {
     if response.status() == 401 {
@@ -241,49 +198,6 @@ async fn failure(response: gloo_net::http::Response) -> String {
             .to_owned(),
         Err(_) => "The server could not do that".to_owned(),
     }
-}
-
-async fn post_pick<T: DeserializeOwned>(
-    path: &str,
-    module: &str,
-    approve: bool,
-    version: Option<&str>,
-) -> Result<T, String> {
-    let response = Request::post(path)
-        .json(&Pick {
-            module,
-            approve,
-            version,
-        })
-        .map_err(|e| e.to_string())?
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !response.ok() {
-        return Err(failure(response).await);
-    }
-    response.json().await.map_err(|e| e.to_string())
-}
-
-pub async fn available_modules() -> Result<ModuleList, String> {
-    let response = Request::get("/api/modules")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !response.ok() {
-        return Err(failure(response).await);
-    }
-    response.json().await.map_err(|e| e.to_string())
-}
-
-pub async fn module_plan(module: &str) -> Result<ModulePlan, String> {
-    post_pick("/api/modules/plan", module, false, None).await
-}
-
-pub async fn install_module(module: &str, version: &str) -> Result<(), String> {
-    post_pick::<serde_json::Value>("/api/modules/install", module, true, Some(version))
-        .await
-        .map(|_| ())
 }
 
 #[derive(serde::Deserialize, Clone, PartialEq)]

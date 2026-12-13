@@ -459,6 +459,69 @@ pub fn job_model<E: EmbeddingStore + 'static>(
     }))
 }
 
+/// Check a discovered owned model through the same transport used by module jobs. The checks
+/// return only success/failure, never the provider reply or its credential.
+pub async fn probe(
+    database: Database,
+    cipher: Arc<SecretCipher>,
+    access: &AccessContext,
+    id: Uuid,
+) -> Result<()> {
+    use moss_platform_routing::{CapabilityTransport, Turn};
+    let cx = DataContext::open(&database, access)
+        .await
+        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
+    anyhow::ensure!(
+        cx.db()
+            .query_one("SELECT app.current_actor_is_admin()", &[])
+            .await?
+            .get::<_, bool>(0),
+        "Administrator required"
+    );
+    anyhow::ensure!(
+        cx.db()
+            .query_opt(
+                "SELECT id FROM app.ai_configured_models WHERE id=$1 AND owner_user_id=$2",
+                &[&id, &access.actor_user_id()]
+            )
+            .await?
+            .is_some(),
+        "Model unavailable"
+    );
+    cx.commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
+    let store = AiStore { database, cipher };
+    let actor = Actor::from_authenticated_session(access.actor_user_id(), Uuid::new_v4());
+    let config = store.for_actor(actor).await?;
+    let model = config
+        .models
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| anyhow::anyhow!("Model unavailable"))?;
+    let transport = HttpAdapters::new(store)?;
+    for prompt in [
+        "Say OK in one short sentence.",
+        "Summarize in one sentence: A team agreed to meet next week.",
+    ] {
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(25),
+            transport.generate(
+                actor,
+                model,
+                &[Turn {
+                    role: moss_platform_routing::TurnRole::User,
+                    content: prompt.into(),
+                }],
+                64,
+            ),
+        )
+        .await??;
+        anyhow::ensure!(!result.trim().is_empty(), "Model unavailable");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod selection_tests {
     use super::*;
@@ -531,67 +594,4 @@ mod selection_tests {
             fallback
         );
     }
-}
-
-/// Check a discovered owned model through the same transport used by module jobs. The checks
-/// return only success/failure, never the provider reply or its credential.
-pub async fn probe(
-    database: Database,
-    cipher: Arc<SecretCipher>,
-    access: &AccessContext,
-    id: Uuid,
-) -> Result<()> {
-    use moss_platform_routing::{CapabilityTransport, Turn};
-    let cx = DataContext::open(&database, access)
-        .await
-        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
-    anyhow::ensure!(
-        cx.db()
-            .query_one("SELECT app.current_actor_is_admin()", &[])
-            .await?
-            .get::<_, bool>(0),
-        "Administrator required"
-    );
-    anyhow::ensure!(
-        cx.db()
-            .query_opt(
-                "SELECT id FROM app.ai_configured_models WHERE id=$1 AND owner_user_id=$2",
-                &[&id, &access.actor_user_id()]
-            )
-            .await?
-            .is_some(),
-        "Model unavailable"
-    );
-    cx.commit()
-        .await
-        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
-    let store = AiStore { database, cipher };
-    let actor = Actor::from_authenticated_session(access.actor_user_id(), Uuid::new_v4());
-    let config = store.for_actor(actor).await?;
-    let model = config
-        .models
-        .iter()
-        .find(|m| m.id == id)
-        .ok_or_else(|| anyhow::anyhow!("Model unavailable"))?;
-    let transport = HttpAdapters::new(store)?;
-    for prompt in [
-        "Say OK in one short sentence.",
-        "Summarize in one sentence: A team agreed to meet next week.",
-    ] {
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(25),
-            transport.generate(
-                actor,
-                model,
-                &[Turn {
-                    role: moss_platform_routing::TurnRole::User,
-                    content: prompt.into(),
-                }],
-                64,
-            ),
-        )
-        .await??;
-        anyhow::ensure!(!result.trim().is_empty(), "Model unavailable");
-    }
-    Ok(())
 }

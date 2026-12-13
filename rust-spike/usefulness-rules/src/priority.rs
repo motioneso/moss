@@ -264,7 +264,7 @@ fn score_of(c: &Candidate, model: &Model, readiness: f64) -> (i64, Vec<String>) 
         score -= 6;
     }
     if model.mode == "deadline_first"
-        && earliest.map_or(true, |d| d > 0)
+        && earliest.is_none_or(|d| d > 0)
         && readiness < 0.45
         && effort == "large"
     {

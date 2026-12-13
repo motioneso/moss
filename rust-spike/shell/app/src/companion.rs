@@ -424,7 +424,7 @@ pub async fn logout(
     if !allow("logout", peer.ip(), 20) {
         return Err(limited());
     }
-    let credential = read_credential(&headers).ok_or_else(|| companion_invalid())?;
+    let credential = read_credential(&headers).ok_or_else(companion_invalid)?;
     pairing(&data).logout(&credential).await.map_err(internal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

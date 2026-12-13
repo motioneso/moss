@@ -279,7 +279,7 @@ pub fn plan_refresh(
         .into_iter()
         .filter(|s| source_enabled(saved, s))
         .filter(|s| registered.iter().any(|r| r == s))
-        .filter(|s| age_ms(s).map_or(true, |age| age >= REFRESH_COOLDOWN_MS))
+        .filter(|s| age_ms(s).is_none_or(|age| age >= REFRESH_COOLDOWN_MS))
         .map(|source| Scan {
             source,
             idempotency_key: format!("manual-refresh:{actor}:{source}:{slot}"),

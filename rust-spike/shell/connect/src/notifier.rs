@@ -132,7 +132,10 @@ pub fn run(data: PathBuf, once: bool) -> i32 {
     };
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     // Held so a click on an alert reaches this process.
+    #[cfg(any(windows, target_os = "macos"))]
     let _session = crate::desktop::notifier_session(&data);
+    #[cfg(target_os = "linux")]
+    crate::desktop::notifier_session(&data);
     let mut seen: HashSet<(String, String)> = HashSet::new();
     loop {
         for entry in load(&data).entries {

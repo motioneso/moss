@@ -377,7 +377,7 @@ fn device_status(device: &OnDevice) -> Value {
             waiting,
         } => json!({
             "state": "downloading",
-            "percent": if total == 0 { 0 } else { done.saturating_mul(100) / total },
+            "percent": done.saturating_mul(100).checked_div(total).unwrap_or(0),
             "waiting": waiting,
         }),
         Status::Ready => json!({"state": "ready"}),

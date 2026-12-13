@@ -363,44 +363,6 @@ async fn choose(
     }
     read(State(settings), Extension(access)).await
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn provider_credential_is_sealed_before_storage() {
-        let cipher = SecretCipher::ai(&crate::modules::ai_keyring_env(&"ab".repeat(32))).unwrap();
-        let sealed = seal_credential(&cipher, Secret::new("disposable-proof-value"));
-        assert!(
-            !sealed.to_string().contains("disposable-proof-value"),
-            "plaintext storage refused"
-        );
-        let opened = cipher.open(&sealed).unwrap();
-        assert!(opened
-            .get("apiKey")
-            .unwrap()
-            .matches("disposable-proof-value"));
-    }
-    #[test]
-    fn discovery_url_rejects_credentials_and_plaintext_remote_addresses() {
-        for address in [
-            "http://remote.example",
-            "https://user:password@service.example",
-            "https://service.example?key=secret",
-            "https://service.example#secret",
-            "file:///tmp/file",
-        ] {
-            assert!(endpoint(address).is_none());
-        }
-        assert_eq!(
-            endpoint("https://service.example/v1/").unwrap().as_str(),
-            "https://service.example/v1/models"
-        );
-        assert_eq!(
-            endpoint("http://127.0.0.1:5180/prefix").unwrap().as_str(),
-            "http://127.0.0.1:5180/prefix/v1/models"
-        );
-    }
-}
 
 async fn refresh(
     State(settings): State<Arc<Settings>>,
@@ -457,4 +419,43 @@ async fn refresh(
         }
     }
     read(State(settings), Extension(access)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn provider_credential_is_sealed_before_storage() {
+        let cipher = SecretCipher::ai(&crate::modules::ai_keyring_env(&"ab".repeat(32))).unwrap();
+        let sealed = seal_credential(&cipher, Secret::new("disposable-proof-value"));
+        assert!(
+            !sealed.to_string().contains("disposable-proof-value"),
+            "plaintext storage refused"
+        );
+        let opened = cipher.open(&sealed).unwrap();
+        assert!(opened
+            .get("apiKey")
+            .unwrap()
+            .matches("disposable-proof-value"));
+    }
+    #[test]
+    fn discovery_url_rejects_credentials_and_plaintext_remote_addresses() {
+        for address in [
+            "http://remote.example",
+            "https://user:password@service.example",
+            "https://service.example?key=secret",
+            "https://service.example#secret",
+            "file:///tmp/file",
+        ] {
+            assert!(endpoint(address).is_none());
+        }
+        assert_eq!(
+            endpoint("https://service.example/v1/").unwrap().as_str(),
+            "https://service.example/v1/models"
+        );
+        assert_eq!(
+            endpoint("http://127.0.0.1:5180/prefix").unwrap().as_str(),
+            "http://127.0.0.1:5180/prefix/v1/models"
+        );
+    }
 }

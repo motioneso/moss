@@ -226,7 +226,7 @@ async fn save_settings(
         })
         .await
     } else {
-        axum::response::IntoResponse::into_response(ApiError::http(429, &verdict.message()))
+        axum::response::IntoResponse::into_response(ApiError::http(429, verdict.message()))
     };
     verdict.headers(response.headers_mut());
     response

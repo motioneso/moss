@@ -365,20 +365,26 @@ pub(super) fn digest(value: &Value) -> String {
     hex::encode(Sha256::digest(value.to_string().as_bytes()))
 }
 
+/// Native destination and tools used to stage an import.
+pub struct StageTarget<'a> {
+    pub destination: &'a Path,
+    pub bundle: &'a Bundle,
+    pub repo: &'a Path,
+}
+
 /// Restore offline into an unpublished generation, then publish it still fenced. `prepare`
 /// binds native machine settings and installed identity, without starting any application.
 /// It receives the private filesystem and native credential payload, never the recovery words.
 pub fn stage(
     path: &Path,
     words: &[String],
-    destination: &Path,
+    target: StageTarget<'_>,
     plan: &Plan,
     inspection: &Inspection,
-    bundle: &Bundle,
-    repo: &Path,
     store: &mut dyn OsKeyStore,
     prepare: impl FnOnce(&Path, &mut Value) -> Result<(), String>,
 ) -> Result<Value, Error> {
+    let destination = target.destination;
     absent(destination)?;
     let current = preflight(path, words, destination, plan)?;
     if current.report != inspection.report {
@@ -442,9 +448,7 @@ pub fn stage(
             &current.scan,
             plan,
             &stage,
-            destination,
-            bundle,
-            repo,
+            &target,
             &mut payload,
         )?;
         prepare(&stage, &mut payload).map_err(|_| Error::Database("filesystem"))?;

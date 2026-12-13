@@ -5,7 +5,7 @@ use std::io::{self};
 use std::path::Path;
 use std::time::Duration;
 
-use bundled_db::cluster::{self, Bundle, Listen, Running};
+use bundled_db::cluster::{self, Listen, Running};
 use bundled_db::dump::{self, Target};
 use bundled_db::layout::Layout;
 use bundled_db::{secrets, APP_DATABASE, SUPERUSER};
@@ -194,11 +194,12 @@ pub(super) fn restore(
     scan: &Scan,
     plan: &Plan,
     stage: &Path,
-    destination: &Path,
-    bundle: &Bundle,
-    repo: &Path,
+    target: &super::StageTarget<'_>,
     payload: &mut Value,
 ) -> Result<Value, Error> {
+    let destination = target.destination;
+    let bundle = target.bundle;
+    let repo = target.repo;
     let layout = Layout::create(&stage.join("database")).map_err(|_| Error::Database("layout"))?;
     let lock = cluster::lock(&layout).map_err(|_| Error::Database("cluster lock"))?;
     cluster::initialize(&layout, bundle).map_err(|_| Error::Database("initialize cluster"))?;

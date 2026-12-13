@@ -924,7 +924,7 @@ mod tests {
 
     #[test]
     fn focus_order_matches_the_typescript_comparator() {
-        let mut list = vec![
+        let mut list = [
             task(None, Some(5), Some("quick")),
             task(Some(3), None, None),
             task(Some(3), Some(10), Some("large")),
