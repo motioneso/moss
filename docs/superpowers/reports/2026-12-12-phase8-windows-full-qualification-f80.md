@@ -1,25 +1,24 @@
 # Phase 8 F80: fresh full Windows qualification attempt (JS-638)
 
-**Native packages built and verified; fresh installed qualification is in progress.**
+**Fresh matrix completed: 115 pass / 1 fail / 2 accepted incomplete of 118.**
 The product baseline is local main **`df0e59dea7d2caa6d83e6e861c51055b16a22b93`**.
 The dispatched branch commit **`a7bc7415e6bb343fd3da2744caca386d675c48d1`**
-adds only this task's three documentation files to that baseline. The native installer-owned lock row is now proven; fresh full qualification
-remains open, and runbook row 5 remains **Partly** while the remaining evidence is pending.
+adds only this task's three documentation files to that baseline. The native installer-owned lock row is proven. Fresh full qualification stays open because the restored Tasks screen cannot load; runbook row 5 remains **Partly**.
 
 Proof recipe: `rust-phase-8-follow-up-f-a61e`, titled **Rust phase 8 follow-up F80: fresh full Windows qualification on one build · Proof**. It contains this run's native receipt, cropped guest output, host checks and cleanup evidence.
 
 ## Package identity and build boundary
 
-| Field                                         | F80 observation                                             |
-| --------------------------------------------- | ----------------------------------------------------------- |
-| Product baseline                              | `df0e59dea7d2caa6d83e6e861c51055b16a22b93`                  |
-| Native build source                           | `a7bc7415e6bb343fd3da2744caca386d675c48d1`                  |
-| Required target                               | `x86_64-pc-windows-msvc`                                    |
-| Release path inspected                        | `rust-spike/shell/windows-packages/ci-build.ps1`            |
-| Same-commit fixture path inspected            | `rust-spike/shell/windows-packages/ci-debug.ps1`            |
-| New installer                                 | **Native release and debug installers downloaded**          |
-| Installer SHA-256                             | **Recorded below for both native installers**               |
-| Native compilation / installed runtime checks | **Normal installation verified; row execution in progress** |
+| Field                                         | F80 observation                                            |
+| --------------------------------------------- | ---------------------------------------------------------- |
+| Product baseline                              | `df0e59dea7d2caa6d83e6e861c51055b16a22b93`                 |
+| Native build source                           | `a7bc7415e6bb343fd3da2744caca386d675c48d1`                 |
+| Required target                               | `x86_64-pc-windows-msvc`                                   |
+| Release path inspected                        | `rust-spike/shell/windows-packages/ci-build.ps1`           |
+| Same-commit fixture path inspected            | `rust-spike/shell/windows-packages/ci-debug.ps1`           |
+| New installer                                 | **Native release and debug installers downloaded**         |
+| Installer SHA-256                             | **Recorded below for both native installers**              |
+| Native compilation / installed runtime checks | **Installed matrix executed; restore qualification fails** |
 
 [F39](2026-12-12-phase8-f39-windows-debug-adapters.md) and
 [F68](2026-12-12-phase8-windows-first-launch-proof-f68.md) obtained their native
@@ -32,11 +31,11 @@ On **2026-12-13T07:59:53Z**, F80 dispatched
 [`Rust phase7_windows_package`, run 49084673904](https://github.com/motioneso/moss/actions/runs/49084673904)
 on the source above, with `fixture_debug=true`. All 24 other queued or running
 runs returned by this branch's run listing accepted force-cancellation first.
-The native job started at **07:59:56Z**. Its background watcher validates the exact
-source commit, downloads `unsigned-windows-installers` and
-`debug-windows-fixtures` when available, and records their SHA-256 values. A
-separate background completion notification wakes this task; the VM remains off
-while compilation runs. Dispatch and fixture preparation are not qualification
+The native job started at **07:59:56Z**. Its background watcher validated the exact
+source commit and downloaded `unsigned-windows-installers` and
+`debug-windows-fixtures` when available, recording their SHA-256 values. A
+separate background completion notification woke this task; the VM was off
+while compilation ran. Dispatch and fixture preparation are not qualification
 passes.
 
 The artifacts were downloaded and hashed by **2026-12-13T09:49:19Z**.
@@ -53,8 +52,7 @@ The selected debug server hash is
 `648c7f93f78141e356bf21fe5c0b0ae46a30f6a576b2616c273620947c1154b2`;
 the paired release server is
 `5676abf6a22f0fc442e8d40119b8be78a0f8682a5dfb157bfd0c72500e145284`.
-F80 will not combine release baseline rows and debug job rows into a one-installer
-claim. This matrix qualifies the stated fixture-enabled native package; it does
+The matrix uses only the selected fixture-enabled installer. This matrix qualifies the stated fixture-enabled native package; it does
 not establish a fresh full qualification of the release-profile installer. No
 older package or extracted fixture archive substitutes for the new installation.
 No host Cargo command, target folder or new tool installation was needed.
@@ -141,10 +139,7 @@ prerequisites, not substitutes for the module job result/control rows.
 ## Every Windows ledger row
 
 All **38** rows in F43's Windows section are accounted for below. The references
-name the earlier proof methods this run repeats. The normal installation and
-untouched launch, fixture sign-in, first backup and native lock observations
-below are new; remaining rows are pending.
-Missing execution is not a product failure or a pass.
+name the earlier proof methods this run repeats. All required executable Windows rows ran on the selected package. The table distinguishes the fresh outcomes from inherited decisions and physical or historical limits.
 The ship decision is inherited acceptance; physical/historical limits stay separate.
 
 | Windows item                                             | Earlier report / method to repeat                                                                                                                                              | F80 result                                                                             |
@@ -182,26 +177,26 @@ The ship decision is inherited acceptance; physical/historical limits stay separ
 | Unsigned installer Defender ship finding                 | [F69](2026-12-12-phase8-http-draft-warning-f69.md#unsigned-windows-ship-ruling) — Owner unsigned-shipping decision; no new runtime pass.                                       | Earlier acceptance retained; no new run.                                               |
 | Normal user manual Windows install                       | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Normal-user install and real first-run controls with protection on.                                                   | **Pass** — normal install, 2,341 files and actual fixture sign-in.                     |
 | Windows first launch console windows / foreground (F67)  | [F68](2026-12-12-phase8-windows-first-launch-proof-f68.md) — Untouched focus, visible windows, process inventory and real sign-in page.                                        | **Pass** — three untouched focus samples and real sign-in page.                        |
-| Fresh full Windows qualification on one build            | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — All required installed rows on one selected package, with controls.                                                      | In progress; not a full pass.                                                          |
+| Fresh full Windows qualification on one build            | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — All required installed rows on one selected package, with controls.                                                      | **Fail** — 115/1/2; restored Tasks prevents full qualification.                        |
 | Physical Windows hardware                                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Physical device stays with Ben.                                                                                          | Outside VM scope; not run.                                                             |
 | Native installer-owned lock timing                       | [F19](2026-12-12-phase8-f19-windows-parity-gaps.md#live-host-lock-backup-proof) — Actual module-installer host-lock lifetime and failing contention; test holder insufficient. | **Pass** — real installer hold and failing contention, detailed below.                 |
 | Original F23 Defender event history                      | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Original disk gone; new observations cannot recover old events.                                                       | Historical limit unchanged.                                                            |
-| Why F23 installer detection differs from F37             | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Independent matched fresh installs to isolate the historical detection difference.                                    | Pending fresh execution.                                                               |
+| Why F23 installer detection differs from F37             | [F40](2026-12-12-phase8-f40-windows-manual-install.md) — Independent matched fresh installs to isolate the historical detection difference.                                    | Not proven — this run does not isolate the historical cause.                           |
 
 ## Additional required installed journeys
 
 The fresh-full row includes earlier passes outside the ledger's remaining-gap
 list. Their current results on the selected package follow:
 
-| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                                       |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered.                   |
-| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                                         |
-| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | **Pass** — runtime-held pass; user lock fails; release recovers.                                 |
-| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | Not run.                                                                                         |
-| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | **Pass** — off refusal, signed-in peer read, disabled refusal, same-session recovery, final off. |
-| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | **Pass** — saved reply, alternate-chat deferral and fresh saved reply.                           |
-| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | Baseline: **44 pass / 16 fail / 58 incomplete**; job-specific repeats in progress.               |
+| Journey                                                    | Earlier report / method to repeat                                                                                                                                 | F80 result                                                                                                 |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Fixture owner setup and sign-in                            | F37/F19: real setup, fixture owner, authenticated catalog and account isolation.                                                                                  | **Pass** — API controls and actual desktop sign-in; catalog startup recovered.                             |
+| Backup create and verify immediately after setup           | [F15](2026-12-11-phase8-f15-windows-backup-fresh-install.md): real first run, first backup and verify, native lock watcher.                                       | **Pass / pass** on the selected package.                                                                   |
+| Backup with runtime host-lock and ordinary-file contention | F19: runtime path held across backup; ordinary user-file lock fails; release user-file lock and recover.                                                          | **Pass** — runtime-held pass; user lock fails; release recovers.                                           |
+| Restore and corrupt/wrong-key refusals                     | [F12](2026-12-11-phase8-f12-windows-restore-sharing-voice.md): restored original owner; damaged archive and swapped words refuse.                                 | **Fail** — native controls, completion, owner and note pass; restored Tasks cannot load.                   |
+| Sharing enable/read/disable                                | F12: authenticated peer read succeeds only with sharing on; refusal and recovery. Earlier two-Windows-guest topology must be adapted to the one-Windows-VM limit. | **Pass** — off refusal, signed-in peer read, disabled refusal, same-session recovery, final off.           |
+| Voice reply and alternate-chat deferral                    | F12: stored transcript, saved Main reply; alternate chat defers without a reply.                                                                                  | **Pass** — saved reply, alternate-chat deferral and fresh saved reply.                                     |
+| Remaining 118-row baseline and two inherited diagnostics   | [F7](2026-12-10-phase8-f7-windows-msvc.md), F12, F19, F37 and F39 checkers, with their row-specific result/failure/recovery predicates.                           | Final required matrix: **115 pass / 1 fail / 2 accepted incomplete**; inherited diagnostics not refreshed. |
 
 ## First full baseline receipt
 
@@ -318,6 +313,56 @@ restore and the two accepted limitations. The source copy was shut down with
 antivirus, real-time and behavior protection still enabled before starting the
 sequential clean restore copy.
 
+## Sequential clean-copy restore and failed Tasks readback
+
+The source Windows copy was shut down before booting a second fresh overlay of
+the unmodified pre-Moss snapshot. Only one Windows VM ran at a time. The new copy
+had no Moss installation, zero exclusions and antivirus, real-time and behavior
+protection on. Its clock was resynchronized through the real administrator prompt;
+the sole approved `C:\mossagent` exclusion was then added. The same installer
+hash and all **2,341** installed files matched again. The transferred backup was
+**701,877,762 bytes**, SHA-256
+`2b50f611035b008d9156d5253334c8d6ddda0e45a110e60bf961ee6013c8a72d`.
+
+This repeats F12 through the **actual installed native restore window**, without
+its older `restore-dev` helper. The altered archive was refused as damaged;
+correct bytes with two swapped recovery words were refused as a wrong key.
+Each refusal left **zero published restored instances**. Correct words then
+published one instance and showed **Your Moss is ready** at **12:41:35Z**.
+The native fixture sign-in reached Today; API sign-in and `/api/me` both returned
+200 and matched the original owner. The saved Scratchpad fixture also read back.
+
+A first UI Automation attempt stalled after the second file-picker interaction;
+no wrong-key refusal was credited to that attempt. Restarting only the restore
+window released it. Mouse/keyboard selection of the intact archive followed by
+the original private-word helper produced the recorded wrong-key refusal and
+successful restore. No installed program or archive bytes changed. The Windows
+Firewall prompt for public/private access was cancelled.
+
+The restored module catalog initially returned 503. Its test-only mail setting
+referenced the source fixture's public CA outside the backup, and that file was
+absent on the clean copy. Restaging the same public CA (SHA-256
+`496006ad762e5dbad899bf3ad26f64c94a6b3d3dea3703f1608a22210d5044cc`)
+recovered catalog HTTP 200 with **20 installed modules**. The module settings,
+backup and installed program bytes were unchanged.
+
+**Restore qualification is withheld:** the restored Tasks read returned **HTTP
+400 with an empty body**, and the real desktop displayed **Tasks could not
+load**. The initial source baseline Tasks read passed, but there is no immediate
+pre-backup Tasks read after all fixture jobs and controls. This does not isolate
+restore corruption from later source fixture state. The first extra readback
+helper's assertion failure and the subsequent diagnostic receipt are retained;
+its owner and Scratchpad checks passed, while the Tasks check failed. F12's
+narrower controls and owner sign-in passed, but this visible failure keeps F80's
+restore row failed and the full Windows row open.
+
+At **13:01:16Z**, a final elevated audit confirmed antivirus, real-time and
+behavior protection enabled, only the approved `C:\mossagent` exclusion, zero
+other exclusions and zero active threats. The clock was resynchronized. That
+audit supersedes an unqualified standard-user exclusion probe. The guest was
+then gracefully shut down; task VM disks, services, fixture container and claimed
+ports were removed or released. Public evidence was retained in the proof recipe.
+
 ## Native installer-owned lock timing
 
 At **2026-12-13T10:38:02.461481Z**, the real consent/execute API installed
@@ -346,30 +391,32 @@ operation ID, image hash and all three transitions.
 These checks ran on the host; none qualifies Windows installation or native runtime behavior.
 No Rust, JavaScript, TypeScript, product or app-map behavior changed.
 
-The current cumulative Windows disposition is **116 pass / 0 fail / 2 accepted
-incomplete of 118**, or **118/0/2 of 120** with inherited diagnostics, after
-[F72](2026-12-12-phase8-digest-release-f72.md). The brief's **114/0/4** is the earlier
-F39 total. Neither rollup is a fresh F80 run. **The fresh full row is not yet a pass.**
-Closing only the native timing row changes ledger counts to **177 tracked,
-143 closed, 4 not needed, 30 open**; Windows becomes **38 tracked, 32 closed, 6 open**; row 7 stays
-**133 tracked, 111 closed, 4 not needed, 18 open**.
+The historical cumulative Windows disposition after
+[F72](2026-12-12-phase8-digest-release-f72.md) is **116/0/2 of 118**, or
+**118/0/2 of 120** with inherited diagnostics. The brief's **114/0/4** predates F72.
+F80's separate fresh matrix is **115 pass / 1 fail / 2 accepted incomplete of
+118**, with no unexecuted required rows. The failed row is restore qualification;
+the two accepted missing-effect rows remain Commitments and person-memory.
+Inherited diagnostics were not added to F80's count.
+
+Only native installer-owned lock timing closes. Ledger counts are **177 tracked,
+143 closed, 4 not needed, 30 open**; Windows is **38 tracked, 32 closed, 6 open**;
+row 7 stays **133 tracked, 111 closed, 4 not needed, 18 open**.
 
 ## Not done / Not proven
 
-- Fresh full qualification of the release-profile installer; the selected matrix uses the disclosed fixture-enabled package.
-- Fresh full Windows qualification on one installer, including every remaining
-  update metadata/notice check, backup/restore,
-  sharing and every required parity row with its own control and recovery.
-- Exact internal lock timestamps, the separate linked Notes lock qualification,
-  and the remaining full-matrix controls and recoveries.
+- Successful full Windows qualification: restored Tasks returns an empty HTTP 400
+  and visibly cannot load. Its cause and a matched immediate pre-backup/after-restore
+  Tasks comparison remain unproven.
 - Accepted-incomplete Commitments/person-memory implementation and scope.
-- Original F23 Defender events or an explanation of the historical detection difference.
+- Fresh full qualification of the release-profile installer; this matrix uses
+  the disclosed fixture-enabled native package.
+- Exact internal lock timestamps and the separate linked Notes lock qualification.
+- Original F23 Defender events and the historical detection difference.
+- Windows attachment/parser worker admission, deadline control, parsing and replay;
+  Linux is separate in JS-639 and Mac remains with Ben.
 - Physical Windows hardware, real accounts/providers and production readiness.
 
-Recommended next: finish the required matrix on this protected Windows copy
-with the selected installer. Repeat each named earlier
-proof method and retain its failing controls and recovery. The coordinator also
-requested the Windows part of the packaged attachment/parser worker row if it
-fits after the required Windows rows; Linux is handled separately by JS-639 and
-Mac remains with Ben. Neither that cross-platform row nor either assigned
-Windows row is closed by a dispatched build.
+Recommended next: diagnose the restored Tasks failure with a matched Tasks read
+immediately before backup and after restore, then repeat the restore qualification
+on the selected package. Keep the full Windows row open until that succeeds.
