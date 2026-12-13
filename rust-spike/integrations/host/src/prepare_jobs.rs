@@ -250,18 +250,10 @@ impl PrepareJobs {
             };
             match after_call(&reply, fingerprint, arguments) {
                 Ok(p) => {
-                    let saved = store::save_prepared_entry(
-                        cx.db(),
-                        connection_id,
-                        &name,
-                        &p.fingerprint,
-                        &p.description,
-                        &p.arguments,
-                        &p.reply_template,
-                        &now_iso(),
-                    )
-                    .await
-                    .map_err(db_err)?;
+                    let saved =
+                        store::save_prepared_entry(cx.db(), connection_id, &name, &p, &now_iso())
+                            .await
+                            .map_err(db_err)?;
                     match saved {
                         SavedEntry::Saved => written += 1,
                         SavedEntry::TooMany => {

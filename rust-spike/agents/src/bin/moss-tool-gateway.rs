@@ -118,15 +118,14 @@ fn read_replies(
             }
         } else if reply["event"] == "list_changed" {
             let mut out = output.lock().unwrap();
-            if initialized.load(Ordering::Acquire) {
-                if write_line(
+            if initialized.load(Ordering::Acquire)
+                && write_line(
                     &mut **out,
                     &json!({"jsonrpc":"2.0", "method":"notifications/tools/list_changed"}),
                 )
                 .is_err()
-                {
-                    break;
-                }
+            {
+                break;
             }
         }
     }

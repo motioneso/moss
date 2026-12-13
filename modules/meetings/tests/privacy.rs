@@ -11,7 +11,7 @@ const K1: &str = "11111111-1111-4111-8111-111111111111";
 struct Leaky;
 impl Host for Leaky {
     fn call(&self, _: &str, _: &str, _: &str, parameters: Value) -> Result<Value> {
-        Err(Error::new(&format!("database said no to {parameters}")))
+        Err(Error::new(format!("database said no to {parameters}")))
     }
 }
 

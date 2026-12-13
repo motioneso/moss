@@ -407,7 +407,7 @@ pub fn plan_calls(targets: &[Tool], matcher: &CredentialMatcher) -> Plan {
         let serialized = tool_payload(tool, &id).to_string();
         let fits = current.len() < MAX_TOOLS_PER_CALL
             && chars + js::len(&serialized) <= MAX_CALL_CHARS
-            && bytes + serialized.len() + 1 <= MAX_PROMPT_BYTES;
+            && bytes + serialized.len() < MAX_PROMPT_BYTES;
         if fits {
             chars += js::len(&serialized);
             bytes += serialized.len() + 1;

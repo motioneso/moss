@@ -180,7 +180,7 @@ impl SortJobs {
             };
             let current: std::collections::BTreeSet<String> = targets_for(&row, op)
                 .iter()
-                .map(|t| moss_integrations::tool::sort_fingerprint(t))
+                .map(moss_integrations::tool::sort_fingerprint)
                 .collect();
             let kept: Vec<CallTool> = planned
                 .iter()

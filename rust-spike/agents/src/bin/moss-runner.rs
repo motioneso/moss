@@ -52,7 +52,8 @@ struct Config {
     root: PathBuf,
     gateway_bin: PathBuf,
     confine_bin: Option<PathBuf>,
-    accounts: HashMap<String, AgentConfig>,
+    #[serde(rename = "accounts")]
+    _accounts: HashMap<String, AgentConfig>,
 }
 
 #[derive(Deserialize)]
@@ -259,7 +260,7 @@ async fn main() {
         let cfg = Config {
             gateway_bin: exe.join(format!("moss-tool-gateway{}", std::env::consts::EXE_SUFFIX)),
             confine_bin: confine.is_file().then_some(confine),
-            accounts: HashMap::new(),
+            _accounts: HashMap::new(),
             root: root.clone(),
         };
         (cfg, Accounts::from_file(root.join("accounts.json")))
@@ -435,9 +436,11 @@ async fn serve(
                             &text,
                             &events,
                             ask,
-                            tools,
-                            Some(bridge.clone()),
-                            fresh_conversation,
+                            TurnOptions {
+                                tools,
+                                bridge: Some(bridge.clone()),
+                                fresh_conversation,
+                            },
                         )
                         .await
                     {

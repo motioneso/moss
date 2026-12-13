@@ -45,6 +45,14 @@ pub struct RunnerConfig {
     pub confine_bin: Option<PathBuf>,
 }
 
+/// Tools and conversation lifecycle for one bridged turn.
+#[derive(Default)]
+pub struct TurnOptions {
+    pub tools: Vec<ToolDef>,
+    pub bridge: Option<Arc<dyn ToolHost>>,
+    pub fresh_conversation: bool,
+}
+
 /// One account's private folders.
 #[derive(Debug, Clone, Serialize)]
 pub struct AccountFolders {
@@ -520,8 +528,18 @@ impl Runner {
         ask: AskPerson,
         tools: Vec<ToolDef>,
     ) -> Result<TurnOutcome, RunnerError> {
-        self.chat_with_bridge(account, setup, text, events, ask, tools, None, false)
-            .await
+        self.chat_with_bridge(
+            account,
+            setup,
+            text,
+            events,
+            ask,
+            TurnOptions {
+                tools,
+                ..TurnOptions::default()
+            },
+        )
+        .await
     }
 
     /// A fresh conversation is explicit: Codex cannot adopt a changed list mid-conversation.
@@ -532,10 +550,13 @@ impl Runner {
         text: &str,
         events: &EventSink,
         ask: AskPerson,
-        tools: Vec<ToolDef>,
-        bridge: Option<Arc<dyn ToolHost>>,
-        fresh_conversation: bool,
+        options: TurnOptions,
     ) -> Result<TurnOutcome, RunnerError> {
+        let TurnOptions {
+            tools,
+            bridge,
+            fresh_conversation,
+        } = options;
         let turn_lock = self
             .turns
             .lock()

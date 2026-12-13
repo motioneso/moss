@@ -228,7 +228,7 @@ pub fn claim<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop>
             return Err(Failure::new(CaptureCode::Conflict).into());
         }
     } else {
-        if status != "approved" || !parse(&grant["claim_expires_at"]).is_some_and(|t| t > at) {
+        if status != "approved" || parse(&grant["claim_expires_at"]).is_none_or(|t| t <= at) {
             return Err(denied().into());
         }
         if saved["desired"] != json!("recording") {

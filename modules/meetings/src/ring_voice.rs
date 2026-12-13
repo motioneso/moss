@@ -107,7 +107,7 @@ pub fn hand_off_state(
         return State::NoSpeech;
     }
     let age = captured_at.map_or(-1, |c| now - c);
-    if !automatic || age < 0 || age > AUTOMATIC_MAX_AGE_MS {
+    if !automatic || !(0..=AUTOMATIC_MAX_AGE_MS).contains(&age) {
         State::ReadyToSend
     } else {
         State::Queued

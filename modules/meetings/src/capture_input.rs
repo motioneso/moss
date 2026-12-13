@@ -293,7 +293,7 @@ pub fn audio(body: &Value) -> Result<(), Failure> {
     for key in ["meetingId", "grantId", "requestKey"] {
         uuid(&map[key])?;
     }
-    if !text(&map["sourceId"]) || !map["pcmBase64"].as_str().is_some_and(|p| p.len() >= 4) {
+    if !text(&map["sourceId"]) || map["pcmBase64"].as_str().is_none_or(|p| p.len() < 4) {
         return Err(bad());
     }
     Ok(())

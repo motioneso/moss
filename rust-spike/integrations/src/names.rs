@@ -102,7 +102,7 @@ fn parts(tool: &Tool) -> Parts {
         let words = invoke
             .path
             .split('/')
-            .filter(|s| !s.is_empty() && !(s.starts_with('{') && s.ends_with('}')))
+            .filter(|s| !(s.is_empty() || s.starts_with('{') && s.ends_with('}')))
             .flat_map(split_words)
             .collect();
         return Parts {

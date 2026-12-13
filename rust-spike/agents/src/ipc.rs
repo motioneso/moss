@@ -192,9 +192,9 @@ impl StdStream {
         }
         #[cfg(unix)]
         {
-            return Ok(Self::Unix(std::os::unix::net::UnixStream::connect(
+            Ok(Self::Unix(std::os::unix::net::UnixStream::connect(
                 address,
-            )?));
+            )?))
         }
         #[cfg(not(unix))]
         Err(io::Error::new(

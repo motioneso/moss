@@ -117,7 +117,7 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
         receipts::reconcile_expired(host, id, &mut state, at)?;
         if grant["status"] == "approved" {
             if state["desired"] != "paused"
-                && !parse(&grant["claim_expires_at"]).is_some_and(|t| t > at)
+                && parse(&grant["claim_expires_at"]).is_none_or(|t| t <= at)
             {
                 state["desired"] = json!("revoked");
             }
@@ -145,7 +145,7 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
                 state["revocationReason"] = json!("recording-permission-revoked");
             }
         }
-        let expired = !parse(&grant["expires_at"]).is_some_and(|t| t > at);
+        let expired = parse(&grant["expires_at"]).is_none_or(|t| t <= at);
         if expired || grant["status"] == "revoked" {
             state["desired"] = json!("revoked");
             if expired && state["revocationReason"].is_null() {

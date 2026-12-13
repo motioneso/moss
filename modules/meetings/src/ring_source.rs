@@ -158,7 +158,7 @@ pub fn parse_upload(value: &Value) -> Result<Upload, Invalid> {
     let sidecar = file(input, "sidecar", SIDECAR_MAX)?;
     let wav = file(input, "wav", WAV_MAX)?;
     let body = wav.byte_length.checked_sub(44).ok_or(BAD)?;
-    if body % 32 != 0 || body == 0 {
+    if !body.is_multiple_of(32) || body == 0 {
         return Err(BAD);
     }
     let duration_ms = body / 32;
@@ -293,7 +293,7 @@ pub fn wav_duration(header: &[u8], byte_length: u64, max_ms: u64) -> Result<u64,
         || le16(header, 34) != 16
         || &header[36..40] != b"data"
         || le32(header, 40) != byte_length - 44
-        || (byte_length - 44) % 2 != 0
+        || !(byte_length - 44).is_multiple_of(2)
     {
         return Err(BAD);
     }
@@ -301,7 +301,7 @@ pub fn wav_duration(header: &[u8], byte_length: u64, max_ms: u64) -> Result<u64,
     if body > max_ms * 32 {
         return Err(TOO_BIG);
     }
-    if body % 32 != 0 || body == 0 {
+    if !body.is_multiple_of(32) || body == 0 {
         return Err(BAD);
     }
     Ok(body / 32)

@@ -72,12 +72,12 @@ fn replay<H: Host + ?Sized>(
     let saved = store::state(&previous);
     let stale_claim = previous["status"] == "approved"
         && saved["desired"] != json!("paused")
-        && !parse(&previous["claim_expires_at"]).is_some_and(|t| t > at);
+        && parse(&previous["claim_expires_at"]).is_none_or(|t| t <= at);
     if previous["start_fingerprint"] != json!(fingerprint)
         || previous["meeting_id"] != json!(meeting)
         || previous["status"] == "revoked"
         || stale_claim
-        || !parse(&previous["expires_at"]).is_some_and(|t| t > at)
+        || parse(&previous["expires_at"]).is_none_or(|t| t <= at)
     {
         return Err(conflict());
     }
