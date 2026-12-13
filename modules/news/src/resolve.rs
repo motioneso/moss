@@ -25,13 +25,13 @@ use serde_json::json;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Resolution {
-    Ok(Candidate),
+    Ok(Box<Candidate>),
     Rejected(&'static str),
     Unavailable,
 }
 
 enum Verified {
-    Candidate(Candidate),
+    Candidate(Box<Candidate>),
     Failed(Resolution),
 }
 
@@ -322,7 +322,7 @@ fn verify_publisher<H: Host + ?Sized>(
         Verdict::Rejected => return Ok(failed("policy")),
         Verdict::Approved => {}
     }
-    Ok(Verified::Candidate(Candidate {
+    Ok(Verified::Candidate(Box::new(Candidate {
         candidate_id: new_id(host)?,
         label: if metadata.title.is_empty() {
             domain_name.clone()
@@ -342,7 +342,7 @@ fn verify_publisher<H: Host + ?Sized>(
         validation_fingerprint: policy::FINGERPRINT.into(),
         redirect_note: note,
         icon_url: None,
-    }))
+    })))
 }
 
 /// Reads one subreddit's linked headlines for the page compiler. None means the read failed.
@@ -486,7 +486,7 @@ fn resolve_subreddit<H: Host + ?Sized>(
         Verdict::Rejected => return Ok(Resolution::Rejected("policy")),
         Verdict::Approved => {}
     }
-    Ok(Resolution::Ok(Candidate {
+    Ok(Resolution::Ok(Box::new(Candidate {
         candidate_id: new_id(host)?,
         label,
         canonical_domain: REDDIT_CANONICAL_DOMAIN.into(),
@@ -498,5 +498,5 @@ fn resolve_subreddit<H: Host + ?Sized>(
         redirect_note: None,
         confirmed_fetch_hosts: REDDIT_FETCH_HOSTS.iter().map(|h| (*h).to_owned()).collect(),
         icon_url: None,
-    }))
+    })))
 }

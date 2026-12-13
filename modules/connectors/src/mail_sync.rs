@@ -235,16 +235,25 @@ fn finish_claimed(host: &impl Host, account: &str, since: Option<u64>) {
     );
 }
 
+struct Counts {
+    upserted: u64,
+    failures: u64,
+    truncated: bool,
+}
+
 fn finish(
     host: &impl Host,
     account: &str,
     status: &str,
     error: Option<&str>,
-    upserted: u64,
-    failures: u64,
-    truncated: bool,
+    counts: Counts,
     refresh: Option<&str>,
 ) {
+    let Counts {
+        upserted,
+        failures,
+        truncated,
+    } = counts;
     let _ = kv(
         host,
         "set",
@@ -296,9 +305,11 @@ fn step(
                 account,
                 "failed",
                 Some("email-error"),
-                upserted,
-                failures,
-                false,
+                Counts {
+                    upserted,
+                    failures,
+                    truncated: false,
+                },
                 refresh,
             );
             "failed"
@@ -332,9 +343,11 @@ fn run_step(
                 account,
                 "failed",
                 Some("auth-error"),
-                upserted,
-                failures,
-                false,
+                Counts {
+                    upserted,
+                    failures,
+                    truncated: false,
+                },
                 refresh,
             );
             return Ok("auth-error");
@@ -345,9 +358,11 @@ fn run_step(
                 account,
                 "failed",
                 Some("email-error"),
-                upserted,
-                failures,
-                false,
+                Counts {
+                    upserted,
+                    failures,
+                    truncated: false,
+                },
                 refresh,
             );
             return Ok("failed");
@@ -384,7 +399,7 @@ fn run_step(
     };
     let todo: Vec<u32> = window
         .iter()
-        .filter(|(uid, size)| size_of(&key(*uid)).map_or(true, |known| known != Some(*size)))
+        .filter(|(uid, size)| size_of(&key(*uid)) != Some(Some(*size)))
         .map(|(uid, _)| *uid)
         .collect();
     for batch in todo.chunks(BATCH) {
@@ -448,7 +463,16 @@ fn run_step(
         ("partial", Some("email-message-error"))
     };
     finish(
-        host, account, status, error, upserted, failures, truncated, refresh,
+        host,
+        account,
+        status,
+        error,
+        Counts {
+            upserted,
+            failures,
+            truncated,
+        },
+        refresh,
     );
     Ok("done")
 }

@@ -173,7 +173,7 @@ fn replay(
             t.replace(&format!("{{{n}}}"), id)
         })
     };
-    let back = |text: &str| {
+    let _back = |text: &str| {
         names.iter().fold(text.to_owned(), |t, (n, id)| {
             t.replace(id.as_str(), &format!("{{{n}}}"))
         })

@@ -102,12 +102,6 @@ impl Seen {
     fn all(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }
-    fn text(&self) -> String {
-        self.all()
-            .iter()
-            .map(|c| format!("{} {} {}", c.resource, c.operation, c.params))
-            .collect()
-    }
 }
 
 struct Fixture {

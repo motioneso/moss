@@ -259,15 +259,15 @@ pub fn map(table: &Table, m: &Mapping, currency: &str) -> std::result::Result<Ma
                 })
             };
             let (inflow, outflow) = (
-                side(m.inflow).map_err(|e| fail(e))?,
-                side(m.outflow).map_err(|e| fail(e))?,
+                side(m.inflow).map_err(&fail)?,
+                side(m.outflow).map_err(&fail)?,
             );
             if inflow < 0 || outflow < 0 || (inflow != 0 && outflow != 0) {
                 return Err(fail("Use one nonnegative inflow or outflow per row."));
             }
             outflow - inflow
         } else {
-            let cents = money(cell(m.amount)).map_err(|e| fail(e))?;
+            let cents = money(cell(m.amount)).map_err(&fail)?;
             if m.amount_mode == "positive-out" {
                 cents
             } else {
@@ -277,7 +277,7 @@ pub fn map(table: &Table, m: &Mapping, currency: &str) -> std::result::Result<Ma
         if amount == 0 {
             return Err(fail("Zero-value rows cannot be imported."));
         }
-        let date = csv_date(cell(m.date), &m.date_format).map_err(|e| fail(e))?;
+        let date = csv_date(cell(m.date), &m.date_format).map_err(fail)?;
         rows.push(json!({"sourceRow":index + 1,"date":date,"name":name,"amountCents":amount,"notes":notes,"allowDuplicate":false}));
     }
     if byte_len(&Value::Array(rows.clone())) > MAX_ROW_BYTES {
@@ -527,7 +527,7 @@ fn apply_attempt<H: Host + ?Sized>(host: &H, body: &Value, retry: bool) -> Resul
         && account["ledger_revision"].as_i64() == Some(revision)
         && entries
             .iter()
-            .all(|r| r.date.as_str() >= opening && !last.is_some_and(|l| r.date.as_str() <= l));
+            .all(|r| r.date.as_str() >= opening && last.is_none_or(|l| r.date.as_str() > l));
     let moved = balance_after(balance, debt, &entries);
     let skipped: BTreeSet<i64> = duplicates(host, &account, &entries)?.into_iter().collect();
     let unwanted = entries

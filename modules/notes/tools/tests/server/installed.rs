@@ -598,11 +598,7 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
         }
         let bearer = format!("Bearer {SAVED_KEY}");
         assert!(
-            SEEN_AUTHORIZATION
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|h| *h == bearer),
+            SEEN_AUTHORIZATION.lock().unwrap().contains(&bearer),
             "the endpoint never received the saved credential"
         );
         let log = fs::read_to_string(root.join("server.log")).unwrap_or_default();

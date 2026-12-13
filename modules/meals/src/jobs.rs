@@ -207,13 +207,15 @@ fn write_meal<H: Host + ?Sized>(host: &H, c: &DayContext, meal: &Value) -> Resul
             };
             let saved = store::save_meal_ready(
                 host,
-                &day_id,
-                &meal_id,
-                c.generation,
-                attempts as i64,
-                &text(c.plan, "kitchen_id"),
-                &recipe,
-                &rows,
+                store::ReadyMeal {
+                    day_id: &day_id,
+                    meal_id: &meal_id,
+                    generation: c.generation,
+                    attempts: attempts as i64,
+                    kitchen_id: &text(c.plan, "kitchen_id"),
+                    recipe: &recipe,
+                    eaters: &rows,
+                },
             )?;
             Ok(if saved {
                 MealOutcome::Ready {

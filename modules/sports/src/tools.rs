@@ -2,7 +2,7 @@
 //! `source_tools`. Each tool calls the code its route calls.
 use crate::follow_tools::{FOLLOW, UNFOLLOW};
 use crate::teams::TeamList;
-use crate::{briefing, follow_tools, heartbeat, results, source_tools};
+use crate::{briefing, heartbeat, results, source_tools};
 use moss_module_sdk::{Host, Response, Result, RouteRequest};
 use serde_json::{json, Map, Value};
 

@@ -18,10 +18,7 @@ fn scan_fixtures() -> Vec<String> {
             let digits = token.chars().filter(|c| c.is_ascii_digit()).count();
             let starts_like_number =
                 token.starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '(');
-            if digits >= 10
-                && starts_like_number
-                && token.contains(|c| c == '-' || c == ' ' || c == '(')
-            {
+            if digits >= 10 && starts_like_number && token.contains(['-', ' ', '(']) {
                 found.push(format!("{name}: phone-like {token:?}"));
             }
         }

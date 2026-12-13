@@ -18,6 +18,12 @@ pub struct Fake {
     pub calls: RefCell<Vec<(String, String, Value)>>,
 }
 
+impl Default for Fake {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Fake {
     pub fn new() -> Self {
         Self {

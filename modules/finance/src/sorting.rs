@@ -59,7 +59,7 @@ pub fn decide_review(
     if source == Source::Rule {
         return "confirmed";
     }
-    if source == Source::Ai && confidence.map_or(true, |c| c < AI_CONFIDENCE_FLOOR) {
+    if source == Source::Ai && confidence.is_none_or(|c| c < AI_CONFIDENCE_FLOOR) {
         return "needs_look";
     }
     let tier = if seen {
@@ -121,12 +121,15 @@ pub struct Guess {
     pub category_id: String,
     pub confidence: f64,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuessFailed;
+
 pub trait Ai {
     fn guess(
         &self,
         batch: &[AiInput],
         category_ids: &[String],
-    ) -> Result<BTreeMap<String, Guess>, ()>;
+    ) -> Result<BTreeMap<String, Guess>, GuessFailed>;
 }
 
 pub struct Context<'a> {
@@ -255,12 +258,16 @@ mod tests {
     }
     struct Canned(RefCell<Vec<Vec<String>>>, BTreeMap<String, Guess>, bool);
     impl Ai for Canned {
-        fn guess(&self, batch: &[AiInput], _: &[String]) -> Result<BTreeMap<String, Guess>, ()> {
+        fn guess(
+            &self,
+            batch: &[AiInput],
+            _: &[String],
+        ) -> Result<BTreeMap<String, Guess>, GuessFailed> {
             self.0
                 .borrow_mut()
                 .push(batch.iter().map(|b| b.id.clone()).collect());
             if self.2 {
-                Err(())
+                Err(GuessFailed)
             } else {
                 Ok(self.1.clone())
             }

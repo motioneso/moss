@@ -142,8 +142,8 @@ fn weekdays(checkins: &[Checkin]) -> (Option<Value>, Option<Value>) {
         }
     }
     // Only weekdays with two or more check-ins count, and only at 80 percent or more.
-    let (mut hardest, mut strongest): (Option<(usize, i64, u32)>, Option<(usize, i64, u32)>) =
-        (None, None);
+    let mut hardest: Option<(usize, i64, u32)> = None;
+    let mut strongest: Option<(usize, i64, u32)> = None;
     for b in buckets.iter().filter(|b| b.total >= 2) {
         let (off, on) = (percent(b.off, b.total), percent(b.on, b.total));
         if off >= 80

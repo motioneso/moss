@@ -37,8 +37,8 @@ pub fn run(files: &Recordings, scope: &CallScope, operation: &str, p: &Params) -
         "prepare" => {
             files.prepare(
                 access,
-                &need(p.import_id.as_deref(), "Import id")?,
-                &need(p.manifest.as_deref(), "Manifest")?,
+                need(p.import_id.as_deref(), "Import id")?,
+                need(p.manifest.as_deref(), "Manifest")?,
             )?;
             Ok(json!({"prepared": true}))
         }
@@ -57,8 +57,8 @@ pub fn run(files: &Recordings, scope: &CallScope, operation: &str, p: &Params) -
             ensure!(actual == sha, "Staged hash differs");
             files.put(
                 access,
-                &need(p.import_id.as_deref(), "Import id")?,
-                &need(p.kind.as_deref(), "Kind")?,
+                need(p.import_id.as_deref(), "Import id")?,
+                need(p.kind.as_deref(), "Kind")?,
                 need(p.index, "Index")?,
                 &staged,
             )?;
@@ -66,18 +66,18 @@ pub fn run(files: &Recordings, scope: &CallScope, operation: &str, p: &Params) -
         }
         "validate" => files.validate(
             access,
-            &need(p.import_id.as_deref(), "Import id")?,
-            &need(p.manifest.as_deref(), "Manifest")?,
+            need(p.import_id.as_deref(), "Import id")?,
+            need(p.manifest.as_deref(), "Manifest")?,
         ),
         "window" => files.window(
             access,
-            &need(p.import_id.as_deref(), "Import id")?,
+            need(p.import_id.as_deref(), "Import id")?,
             need(p.start_ms, "Start")?,
             need(p.length_ms, "Length")?,
             need(p.total_ms, "Total")?,
         ),
         "purge" => {
-            files.purge(access, &need(p.import_id.as_deref(), "Import id")?)?;
+            files.purge(access, need(p.import_id.as_deref(), "Import id")?)?;
             Ok(json!({"purged": true}))
         }
         _ => anyhow::bail!("Unsupported Meetings file operation"),

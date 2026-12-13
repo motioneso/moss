@@ -175,9 +175,9 @@ fn the_reading_is_filed_and_only_a_doubtful_side_posts_a_notice() {
 
     // The notice is stored in no one else's name.
     assert_eq!(
-        w.count(&format!(
+        w.count(
             "SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE '%A hobby project%'"
-        )),
+        ),
         0
     );
 }

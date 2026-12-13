@@ -195,7 +195,7 @@ fn without_telephone_numbers(text: &str) -> Vec<char> {
     chars
 }
 
-fn blank_matches(chars: &mut Vec<char>, matcher: fn(&[char], usize) -> Option<usize>) {
+fn blank_matches(chars: &mut [char], matcher: fn(&[char], usize) -> Option<usize>) {
     let mut i = 0;
     while i < chars.len() {
         match matcher(chars, i) {
@@ -476,11 +476,7 @@ fn stands_alone_under_naming_line(chars: &[char], start: usize, candidate: &str)
         return false;
     }
     let before: String = chars[..line_from].iter().collect();
-    let above = before
-        .split('\n')
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last();
+    let above = before.split('\n').map(str::trim).rfind(|l| !l.is_empty());
     above.is_some_and(|l| has_any_word(l, CODE_WORDS) && names_a_sign_in_code(l))
 }
 

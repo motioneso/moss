@@ -340,7 +340,7 @@ fn build<H: Host + ?Sized>(
     let params = &record["params"];
     let from = params["from"].as_str().unwrap_or_default();
     let to = params["to"].as_str().unwrap_or_default();
-    let range = window(from, to).map_err(|m| Error::new(m))?;
+    let range = window(from, to).map_err(Error::new)?;
     let wants = |name: &str| {
         params["categories"]
             .as_array()

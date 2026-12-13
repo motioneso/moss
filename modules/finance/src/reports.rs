@@ -244,10 +244,9 @@ fn named<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
         .collect())
 }
 
-fn parse<H: Host + ?Sized>(
-    host: &H,
-    body: &Value,
-) -> Result<std::result::Result<(Params, String, Vec<String>), Refusal>> {
+type ParsedReport = std::result::Result<(Params, String, Vec<String>), Refusal>;
+
+fn parse<H: Host + ?Sized>(host: &H, body: &Value) -> Result<ParsedReport> {
     let Some(input) = body.as_object() else {
         return Ok(Err(input::invalid("Input must be an object")));
     };

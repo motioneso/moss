@@ -42,7 +42,7 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     if !people.contains_key(&member) {
         return Ok(invalid("There is no household member with that id"));
     }
-    let Some(recipe) = store::get_recipes(host, &[recipe_id.clone()])?
+    let Some(recipe) = store::get_recipes(host, std::slice::from_ref(&recipe_id))?
         .into_iter()
         .next()
     else {

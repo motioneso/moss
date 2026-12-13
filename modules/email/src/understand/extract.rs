@@ -265,18 +265,17 @@ pub fn safe_parse(text: &str, parsed: &Parsed) -> Extract {
         return empty_result();
     };
     let compact = obj.get("summary").is_none() && obj.get("category").is_some();
-    let importance = match obj["importance"].as_str() {
-        Some(i @ ("low" | "high")) => i,
-        _ => "normal",
-    };
+    let importance = obj["importance"]
+        .as_str()
+        .filter(|i| matches!(*i, "low" | "high"))
+        .unwrap_or("normal");
     let confidence = obj["confidence"]
         .as_f64()
         .filter(|c| (0.0..=1.0).contains(c))
         .unwrap_or(0.0);
-    let gate = match obj.get("gate") {
-        None => None,
-        Some(g) => Some(g.as_str().and_then(Gate::parse).unwrap_or(Gate::Nothing)),
-    };
+    let gate = obj
+        .get("gate")
+        .map(|g| g.as_str().and_then(Gate::parse).unwrap_or(Gate::Nothing));
     let mut signals = Map::new();
     let list = |compact: bool, make: &dyn Fn() -> Vec<Value>| if compact { vec![] } else { make() };
     signals.insert(

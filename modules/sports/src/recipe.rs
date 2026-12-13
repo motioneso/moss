@@ -61,7 +61,7 @@ fn only_keys(object: &serde_json::Map<String, Value>, allowed: &[&str]) -> bool 
     object.keys().all(|k| allowed.contains(&k.as_str()))
 }
 
-fn text<'a>(value: &'a Value, min: usize, max: usize) -> Option<&'a str> {
+fn text(value: &Value, min: usize, max: usize) -> Option<&str> {
     let s = value.as_str()?;
     let n = s.chars().count();
     (n >= min && n <= max).then_some(s)

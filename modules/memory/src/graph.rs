@@ -125,7 +125,7 @@ fn checked(schema: &Schema, value: &Value, data_var: &str) -> Result<Value> {
 /// `Math.max(1, Math.trunc(Number(limit)))` when the limit is a finite number.
 fn limit_from(value: &Value) -> Option<usize> {
     let n = value.as_f64().filter(|n| n.is_finite())?;
-    Some(n.trunc().max(1.0).min(1e9) as usize)
+    Some(n.trunc().clamp(1.0, 1e9) as usize)
 }
 
 /// A host answer that carries a refusal becomes that plain status.

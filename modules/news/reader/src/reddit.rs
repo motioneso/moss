@@ -109,11 +109,13 @@ pub struct RedditFetchFailure {
 
 pub type RedditFetchResult = Result<RedditFetched, RedditFetchFailure>;
 
+pub type PublisherDomain<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 #[derive(Default)]
 pub struct RedditReaderOptions<'a> {
     /// Maps a linked article's host to the publisher domain it is credited to. The default
     /// strips a leading `www.`.
-    pub publisher_domain: Option<&'a dyn Fn(&str) -> Option<String>>,
+    pub publisher_domain: Option<PublisherDomain<'a>>,
     pub limit: Option<usize>,
     pub timeout_ms: Option<u64>,
 }

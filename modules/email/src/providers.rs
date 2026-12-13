@@ -177,7 +177,7 @@ fn plus_days(time: &str, days: i64) -> Option<String> {
 /// as time sensitive. The caller names the accounts whose email feature is switched on.
 pub fn monitor_signals(host: &impl Host, input: &Value) -> Result<Value> {
     let accounts = input["accountIds"].clone();
-    if accounts.as_array().map_or(true, Vec::is_empty) {
+    if accounts.as_array().is_none_or(Vec::is_empty) {
         return Ok(json!({"signals":[]}));
     }
     let clock = host.call("context", "read", "call", json!({}))?;

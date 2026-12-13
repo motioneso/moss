@@ -398,7 +398,7 @@ fn first_text(bundles: &[&Bundle], pick: impl Fn(&Bundle) -> Option<String>) -> 
     bundles.iter().find_map(|b| pick(b))
 }
 
-fn schedule_side<'a>(bundle: &'a Bundle) -> Option<&'a Value> {
+fn schedule_side(bundle: &Bundle) -> Option<&Value> {
     bundle
         .schedule
         .iter()

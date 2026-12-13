@@ -202,7 +202,7 @@ fn outcome(ok: bool, mode: &str, message: Option<&str>) -> Value {
     json!({"data":data})
 }
 
-fn input<'a>(parameters: &'a Value) -> std::result::Result<(&'a str, &'a str), Error> {
+fn input(parameters: &Value) -> std::result::Result<(&str, &str), Error> {
     let id = parameters["cacheMessageId"].as_str().unwrap_or("").trim();
     let body = parameters["body"].as_str().unwrap_or("");
     if id.is_empty() {
