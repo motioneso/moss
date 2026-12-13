@@ -65,6 +65,8 @@ docs/superpowers/mockups/theme-editor-park-press/
 docs/superpowers/mockups/moss-extensions/
 # Remote access mockups: static pages, stylesheet and fonts, frozen for review.
 docs/superpowers/mockups/remote-access/
+# Rust phase 8 screens mockups: static pages, frozen for review.
+docs/superpowers/mockups/rust-phase8-screens/
 
 # Preserve the historical Meetings critique without reformatting its original review.
 docs/superpowers/mockups/meetings-minimal/critique.md

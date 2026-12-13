@@ -1,8 +1,8 @@
 //! Real installed-package proofs. Run only through scripts/run-gate.sh.
-#[path = "support/registry.rs"]
-mod registry;
 #[path = "support/receipts.rs"]
 mod receipts;
+#[path = "support/registry.rs"]
+mod registry;
 #[path = "support/replay.rs"]
 mod replay;
 mod support;
@@ -192,13 +192,13 @@ impl World {
     }
 }
 
-#[path = "support/tools.rs"]
-mod tools;
+#[path = "support/arrange.rs"]
+mod arrange;
+#[path = "support/cooking.rs"]
+mod cooking;
 #[path = "support/lists.rs"]
 mod lists;
 #[path = "support/log.rs"]
 mod log;
-#[path = "support/cooking.rs"]
-mod cooking;
-#[path = "support/arrange.rs"]
-mod arrange;
+#[path = "support/tools.rs"]
+mod tools;

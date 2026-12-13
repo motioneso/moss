@@ -31,14 +31,17 @@ pub async fn run(
     if request.resource == "connectors.context-setup" {
         return setup(cx).await;
     }
-    let id = Uuid::parse_str(store::text(p, "accountId")?).map_err(|_| anyhow!("Invalid account"))?;
+    let id =
+        Uuid::parse_str(store::text(p, "accountId")?).map_err(|_| anyhow!("Invalid account"))?;
     if !active_google(cx, id).await? {
         return Ok(json!({"result":"inactive"}));
     }
     let deadline = Instant::now() + BUDGET;
     let answer = match request.resource.as_str() {
         "connectors.live-calendar" => calendar(cx, cipher, config, p, deadline).await?,
-        "connectors.live-calendar-get" => calendar_event_get(cx, cipher, config, p, deadline).await?,
+        "connectors.live-calendar-get" => {
+            calendar_event_get(cx, cipher, config, p, deadline).await?
+        }
         "connectors.live-gmail-list" => gmail_list(cx, cipher, config, p, deadline).await?,
         "connectors.live-gmail-get" => gmail_get(cx, cipher, config, p, deadline).await?,
         _ => bail!("Unknown connectors resource"),
@@ -66,9 +69,15 @@ async fn setup(cx: &DataContext) -> Result<Value> {
     let (mut grants, mut outlook) = (Map::new(), Map::new());
     for account in &accounts {
         let id = account["id"].as_str().unwrap_or("");
-        grants.insert(id.into(), store::preference(cx, &moss_connectors::grants::key(id)).await?);
+        grants.insert(
+            id.into(),
+            store::preference(cx, &moss_connectors::grants::key(id)).await?,
+        );
         if account["providerId"] == moss_connectors::health::OUTLOOK_PROVIDER {
-            outlook.insert(id.into(), store::preference(cx, &moss_connectors::health::outlook_key(id)).await?);
+            outlook.insert(
+                id.into(),
+                store::preference(cx, &moss_connectors::health::outlook_key(id)).await?,
+            );
         }
     }
     let locale = store::preference(cx, "locale").await?;
@@ -87,8 +96,11 @@ async fn calendar(
     let mut token: Option<String> = None;
     for _ in 0..CALENDAR_PAGES {
         let mut query = vec![
-            ("timeMin", min), ("timeMax", max), ("singleEvents", "true"),
-            ("orderBy", "startTime"), ("maxResults", CALENDAR_PAGE),
+            ("timeMin", min),
+            ("timeMax", max),
+            ("singleEvents", "true"),
+            ("orderBy", "startTime"),
+            ("maxResults", CALENDAR_PAGE),
         ];
         if let Some(token) = token.as_deref() {
             query.push(("pageToken", token));
@@ -98,7 +110,13 @@ async fn calendar(
             Ok(page) => page,
             Err(failure) => return Ok(Err(failure)),
         };
-        events.extend(page["items"].as_array().into_iter().flatten().filter_map(calendar_event));
+        events.extend(
+            page["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(calendar_event),
+        );
         token = page["nextPageToken"].as_str().map(String::from);
         if token.is_none() {
             break;
@@ -121,12 +139,18 @@ async fn calendar_event_get(
     let id = store::text(p, "eventId")?;
     let url = list_url(
         config.calendar_base(),
-        &format!("calendars/{}/events/{}", urlencode("primary"), urlencode(&id)),
+        &format!(
+            "calendars/{}/events/{}",
+            urlencode("primary"),
+            urlencode(&id)
+        ),
         &[],
     )?;
     let event = match call(cx, cipher, config, url, "calendar.events.get", deadline).await? {
         Ok(event) => event,
-        Err(failure) if failure.status == Some(404) => return Ok(Ok(json!({"result":"ok","event":null}))),
+        Err(failure) if failure.status == Some(404) => {
+            return Ok(Ok(json!({"result":"ok","event":null})))
+        }
         Err(failure) => return Ok(Err(failure)),
     };
     Ok(Ok(json!({"result":"ok","event":lookup_event(&event)})))
@@ -155,7 +179,10 @@ fn lookup_event(event: &Value) -> Value {
     let mut provenance = Map::new();
     for (key, value) in private.into_iter().take(PROVENANCE_MAX) {
         if let Some(text) = value.as_str() {
-            provenance.insert(key.clone(), json!(text.chars().take(PROVENANCE_CHARS).collect::<String>()));
+            provenance.insert(
+                key.clone(),
+                json!(text.chars().take(PROVENANCE_CHARS).collect::<String>()),
+            );
         }
     }
     json!({
@@ -180,7 +207,11 @@ async fn one_message(
     if !full {
         query.extend(HEADERS.map(|h| ("metadataHeaders", h)));
     }
-    let url = list_url(config.gmail_base(), &format!("users/me/messages/{}", urlencode(id)), &query)?;
+    let url = list_url(
+        config.gmail_base(),
+        &format!("users/me/messages/{}", urlencode(id)),
+        &query,
+    )?;
     call(cx, cipher, config, url, "gmail.messages.get", deadline).await
 }
 
@@ -195,7 +226,10 @@ async fn gmail_list(
 ) -> Result<std::result::Result<Value, Failure>> {
     let limit = p["limit"].as_u64().unwrap_or(10).clamp(1, LIST_MAX as u64) as usize;
     let max = limit.to_string();
-    let query = [("q", p["query"].as_str().unwrap_or("newer_than:30d")), ("maxResults", max.as_str())];
+    let query = [
+        ("q", p["query"].as_str().unwrap_or("newer_than:30d")),
+        ("maxResults", max.as_str()),
+    ];
     let url = list_url(config.gmail_base(), "users/me/messages", &query)?;
     let page = match call(cx, cipher, config, url, "gmail.messages.list", deadline).await? {
         Ok(page) => page,
@@ -208,7 +242,9 @@ async fn gmail_list(
         .filter_map(|m| m["id"].as_str().map(String::from))
         .take(limit)
         .collect();
-    let reads = ids.iter().map(|id| one_message(cx, cipher, config, id, false, deadline));
+    let reads = ids
+        .iter()
+        .map(|id| one_message(cx, cipher, config, id, false, deadline));
     let (mut messages, mut skipped) = (Vec::new(), 0);
     for read in futures_util::future::join_all(reads).await {
         match read? {
@@ -220,8 +256,11 @@ async fn gmail_list(
             Err(_) => skipped += 1,
         }
     }
-    let more = !page["nextPageToken"].is_null() || page["messages"].as_array().is_some_and(|m| m.len() > limit);
-    Ok(Ok(json!({"messages":messages,"skipped":skipped,"more":more})))
+    let more = !page["nextPageToken"].is_null()
+        || page["messages"].as_array().is_some_and(|m| m.len() > limit);
+    Ok(Ok(
+        json!({"messages":messages,"skipped":skipped,"more":more}),
+    ))
 }
 
 async fn gmail_get(
@@ -296,7 +335,10 @@ fn strip_html(html: &str) -> String {
         }
         i += c.len_utf8();
     }
-    out.replace("&nbsp;", " ").split_whitespace().collect::<Vec<_>>().join(" ")
+    out.replace("&nbsp;", " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The plain text of a message, or its HTML with tags removed. Capped before it reaches the package.
@@ -305,7 +347,10 @@ fn body_text(payload: &Value) -> String {
         if text.len() >= BODY_CHARS && html.len() >= BODY_CHARS {
             return;
         }
-        let (mime, data) = (part["mimeType"].as_str().unwrap_or(""), part["body"]["data"].as_str());
+        let (mime, data) = (
+            part["mimeType"].as_str().unwrap_or(""),
+            part["body"]["data"].as_str(),
+        );
         match (mime, data) {
             ("text/plain", Some(data)) if text.len() < BODY_CHARS => text.push_str(&decode(data)),
             ("text/html", Some(data)) if html.len() < BODY_CHARS => html.push_str(&decode(data)),
@@ -317,7 +362,11 @@ fn body_text(payload: &Value) -> String {
     }
     let (mut text, mut html) = (String::new(), String::new());
     walk(payload, &mut text, &mut html);
-    let body = if text.trim().is_empty() { strip_html(&html) } else { text };
+    let body = if text.trim().is_empty() {
+        strip_html(&html)
+    } else {
+        text
+    };
     body.chars().take(BODY_CHARS).collect()
 }
 
@@ -344,7 +393,10 @@ mod tests {
 
     #[test]
     fn html_with_characters_whose_lowercase_is_longer_does_not_panic() {
-        assert_eq!(body_text(&part("text/html", "\u{130}<p>Hello</p>")).trim(), "\u{130} Hello");
+        assert_eq!(
+            body_text(&part("text/html", "\u{130}<p>Hello</p>")).trim(),
+            "\u{130} Hello"
+        );
     }
 
     #[test]
