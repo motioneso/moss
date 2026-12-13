@@ -158,7 +158,7 @@ try {
   const theirs = await note(otherPage, "other-no-run");
   console.log(`other person, own briefing, no run: ${JSON.stringify(theirs)}`);
   assert(
-    theirs !== null && /^It (runs|should have run) at /.test(theirs),
+    theirs !== null && /^Not ready yet\. It (runs|should have run) at /.test(theirs),
     "the other person's hero shows their own schedule, not the owner's run"
   );
 
@@ -167,7 +167,7 @@ try {
   assert.equal(off.status(), 200, "owner switches the briefing off");
   const offNote = await note(ownerPage, "owner-switched-off");
   console.log(`owner switched off: ${JSON.stringify(offNote)}`);
-  assert.equal(offNote, "Your morning briefing is switched off.");
+  assert.equal(offNote, "Not ready yet. Your morning briefing is switched off.");
 
   assert.deepEqual(failedCalls, [], "no server errors during the proof");
   console.log("HERO LIVE PASS");
