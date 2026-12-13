@@ -351,6 +351,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         empty,
         failed_old,
         unknown_old,
+        recovered,
     ) = (
         user(&root, Some(true)).await,
         user(&root, Some(true)).await,
@@ -358,6 +359,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         user(&root, Some(true)).await,
         user(&root, Some(true)).await,
         user(&root, Some(false)).await,
+        user(&root, Some(true)).await,
         user(&root, Some(true)).await,
         user(&root, Some(true)).await,
         user(&root, Some(true)).await,
@@ -415,6 +417,19 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         )
         .await;
     }
+    let recovered_watermark = (Utc::now() - chrono::Duration::minutes(1))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    root.execute(
+        "UPDATE app.preferences SET value_json=value_json || $2 WHERE owner_user_id=$1 AND key=$3",
+        &[
+            &recovered,
+            &json!({"lastDigestSentAt":recovered_watermark}),
+            &PREFERENCE_KEY,
+        ],
+    )
+    .await
+    .unwrap();
+    root.execute("INSERT INTO app.notifications(id,recipient_user_id,title,module_id,created_at,updated_at) VALUES($1,$2,'Already covered after a failed run','calendar',now()-interval '3 days',now()-interval '3 days')", &[&Uuid::new_v4(),&recovered]).await.unwrap();
     // The old worker persists the digest's result in pg-boss output. Completed is
     // not a send receipt by itself: empty runs and failed sends also complete.
     for (owner, state, output) in [
@@ -436,8 +451,11 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         (failed_old, "completed", json!({"status":"failed"})),
         (failed_old, "created", Value::Null),
         (unknown_old, "completed", Value::Null),
+        (recovered, "completed", json!({"status":"failed"})),
+        (recovered, "completed", json!({"status":"sent","count":1})),
+        (recovered, "created", Value::Null),
     ] {
-        let sql = format!("INSERT INTO pgboss.job(id,name,state,data,output,started_on,singleton_key,start_after) VALUES($1,$2,'{state}',$3,$5,CASE WHEN '{state}'='active' THEN now() END,$4,'2026-12-11T00:00:00Z')");
+        let sql = format!("INSERT INTO pgboss.job(id,name,state,data,output,started_on,singleton_key,start_after,completed_on) VALUES($1,$2,'{state}',$3,$5,CASE WHEN '{state}'='active' THEN now() END,$4,'2026-12-11T00:00:00Z',CASE WHEN '{state}'='completed' THEN CASE WHEN $3->>'actorUserId'=$6 AND $5->>'status'='failed' THEN now()-interval '2 days' ELSE now()-interval '30 seconds' END END)");
         root.execute(
             &sql,
             &[
@@ -446,6 +464,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
                 &json!({"actorUserId":owner}),
                 &owner.to_string(),
                 &output,
+                &recovered.to_string(),
             ],
         )
         .await
@@ -463,7 +482,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
             "the real import mapping must succeed"
         );
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["jobs"]["newRecords"], if pass == 0 { 10 } else { 0 });
+        assert_eq!(report["jobs"]["newRecords"], if pass == 0 { 13 } else { 0 });
     }
     assert_eq!(
         root.query_one(
@@ -506,11 +525,11 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     )
     .await
     .unwrap();
-    let owners = vec![daily, weekly, completed, empty];
+    let owners = vec![daily, weekly, completed, empty, recovered];
     let schedules = root.query("SELECT actor_user_id,cron,timezone,next_at FROM moss_queue.schedules WHERE queue=$1 AND actor_user_id=ANY($2) ORDER BY actor_user_id", &[&DIGEST_COMPOSE, &owners]).await.unwrap();
     assert_eq!(
         schedules.len(),
-        4,
+        5,
         "startup must restore every enabled owner's digest without app open"
     );
     for row in &schedules {
@@ -646,7 +665,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let completed_count: i64 = root.query_one("SELECT count(*) FROM moss_queue.jobs WHERE queue=$1 AND actor_user_id=ANY($2) AND state='completed'", &[&DIGEST_COMPOSE, &owners]).await.unwrap().get(0);
-            if completed_count == 4 { break; }
+            if completed_count == 5 { break; }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
@@ -677,9 +696,14 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         || c.0 == uncertain
         || c.0 == watermark_missing
         || c.0 == failed_old
-        || c.0 == unknown_old));
+        || c.0 == unknown_old
+        || c.0 == recovered));
     assert!(calls
         .iter()
         .any(|c| c.0 == empty && c.3.contains("First notice after an empty digest")));
     assert_eq!(saved(&root, completed).await["lastDigestSentAt"], watermark);
+    assert_eq!(
+        saved(&root, recovered).await["lastDigestSentAt"],
+        recovered_watermark
+    );
 }

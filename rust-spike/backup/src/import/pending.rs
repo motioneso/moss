@@ -83,6 +83,8 @@ pub struct Facts<'a> {
     pub receipt: bool,
     /// pg-boss preserves the old digest handler's sent/skipped/failed result.
     pub digest_result: Option<&'a str>,
+    /// A usable saved cursor lies strictly after the old attempt's terminal time.
+    pub digest_covered: bool,
     pub actor: bool,
 }
 
@@ -106,6 +108,8 @@ pub fn decide(
         return Ok(match facts {
             Facts { actor: false, .. } =>
                 (VisibleHistory, "no owner account for this digest; kept as history", None),
+            Facts { digest_covered: true, .. } =>
+                (Suppressed, "later saved watermark covers this old digest attempt; never replayed", None),
             _ if facts.state != "completed" && (facts.started || facts.retry_count > 0 || matches!(facts.state, "active" | "retry" | "failed")) =>
                 (NeedsReconciliation, "uncertain digest send; recurring digest held for owner decision", None),
             Facts { receipt: true, digest_result: Some("sent" | "skipped"), .. }
@@ -185,13 +189,24 @@ const JOBS: &str = "SELECT j.id::text, j.name, j.state::text, coalesce(j.data::t
        AND c.state = 'completed' AND c.id <> j.id)), \
     EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = j.data->>'actorUserId'), \
     CASE WHEN j.name <> 'notifications.digest.compose' THEN NULL \
-      WHEN j.state = 'completed' THEN j.output->>'status' ELSE \
-      (SELECT CASE WHEN bool_and(coalesce(c.output->>'status' IN ('sent','skipped'), false)) \
-         THEN CASE WHEN bool_or(c.output->>'status' = 'sent') THEN 'sent' ELSE 'skipped' END END \
-       FROM pgboss.job c WHERE j.singleton_key IS NOT NULL AND c.name = j.name \
-         AND c.singleton_key = j.singleton_key AND c.start_after = j.start_after AND c.data = j.data \
-         AND c.state = 'completed' AND c.id <> j.id) END \
-    FROM pgboss.job j ORDER BY j.id";
+      WHEN j.state = 'completed' THEN j.output->>'status' ELSE receipts.result END, \
+    coalesce(CASE WHEN pg_input_is_valid(p.value_json->>'lastDigestSentAt', 'timestamp with time zone') \
+      THEN (p.value_json->>'lastDigestSentAt')::timestamptz > \
+        CASE WHEN j.state IN ('completed','failed','cancelled') THEN j.completed_on \
+          WHEN j.state = 'created' AND j.started_on IS NULL AND j.retry_count = 0 THEN receipts.uncertain_end END \
+      ELSE false END, false) \
+    FROM pgboss.job j \
+    LEFT JOIN LATERAL (SELECT \
+      CASE WHEN bool_and(coalesce(c.output->>'status' IN ('sent','skipped'), false)) \
+        THEN CASE WHEN bool_or(c.output->>'status' = 'sent') THEN 'sent' ELSE 'skipped' END END AS result, \
+      CASE WHEN bool_and(c.completed_on IS NOT NULL OR coalesce(c.output->>'status' IN ('sent','skipped'), false)) \
+        THEN max(c.completed_on) FILTER (WHERE coalesce(c.output->>'status' NOT IN ('sent','skipped'), true)) END AS uncertain_end \
+      FROM pgboss.job c WHERE j.name = 'notifications.digest.compose' AND j.singleton_key IS NOT NULL AND c.name = j.name \
+        AND c.singleton_key = j.singleton_key AND c.start_after = j.start_after AND c.data = j.data \
+        AND c.state = 'completed' AND c.id <> j.id) receipts ON true \
+    LEFT JOIN app.preferences p ON j.name = 'notifications.digest.compose' \
+      AND p.owner_user_id::text = j.data->>'actorUserId' AND p.key = 'notifications:digest' \
+    ORDER BY j.id";
 
 const SCHEDULES: &str =
     "SELECT s.name, s.key, s.cron, s.timezone, coalesce(s.data::text, 'null'), \
@@ -253,6 +268,7 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
             started,
             receipt: row.get(11),
             digest_result: digest_result.as_deref(),
+            digest_covered: row.get(14),
             actor: row.get(12),
         };
         let (disposition, reason, rust) = decide(&class, &facts)?;
@@ -366,6 +382,7 @@ mod tests {
             started: false,
             receipt: false,
             digest_result: None,
+            digest_covered: false,
             actor: true,
         }
     }
@@ -404,6 +421,13 @@ mod tests {
         assert_eq!(disposition(&receipt), Disposition::Suppressed);
         receipt.digest_result = Some("failed");
         assert_eq!(disposition(&receipt), Disposition::NeedsReconciliation);
+        let mut covered = facts(DIGEST, "completed");
+        covered.digest_covered = true;
+        assert_eq!(disposition(&covered), Disposition::Suppressed);
+        covered.state = "created";
+        covered.receipt = true;
+        covered.digest_result = Some("failed");
+        assert_eq!(disposition(&covered), Disposition::Suppressed);
         for state in ["created", "cancelled"] {
             assert_eq!(
                 disposition(&facts("notifications.digest.compose", state)),
