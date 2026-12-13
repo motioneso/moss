@@ -20,6 +20,14 @@ No source, test budget, ledger or runbook is changed.
 | `pnpm build:app-map`                       | 0    | Built before disposable database gates                     |
 | `pnpm test:rust-phase8-rehearsal-unit`     | 0    | 78 tests passed                                            |
 
+### Chat live prerequisites
+
+`CARGO_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, `JARVIS_GATE_DIR` and all guest targets are task-owned scratch paths. `RUSTUP_HOME` uses the full installed toolchain; `PLAYWRIGHT_BROWSERS_PATH` is preserved and inherited `INVOCATION_ID` is cleared.
+
+Before the chat live commands, the pinned source builds `moss-server`, `moss-network`, all agents binaries (including `moss-tool-gateway`), release `ui-bindgen`, the release shell UI for `wasm32-unknown-unknown` in a separate target, and the Meetings component. The repository asset builders generate the web directory; the server and web files are copied into a scratch dist. Prerequisite build exit: **0**. This is a debug server with real web assets, not an installer qualification.
+
+`CHAT_SAVED_DIST` and `CHAT_ATTACHMENTS_DIST` point to that dist; output folders and `CHAT_SAVED_RUNNER_BASE` stay in scratch. `CHAT_SAVED_MEET_TARGET` defaults to the host target holding the real Meetings component at `module.wasm`. Fixtures use synthetic accounts and local model/agent stand-ins, never real account credentials.
+
 ## Commands
 
 | Command                                | Receipt  | Exit | Totals / result                                                                                                                                                                                      |
