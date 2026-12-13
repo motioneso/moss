@@ -76,6 +76,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   debug-windows-fixtures artifact has paired-build.json for checking source and installer hashes.
 - Notes component builds need the `wasm32-wasip2` target; without it, tell missing-artifact test
   failures apart from source defects.
+- Gates need `TASKS_COMPONENT` for tasks-privacy and `NOTIFICATIONS_OUT` for notifications-server;
+  isolate usefulness-rules targets and clean debug and release artifacts separately.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
