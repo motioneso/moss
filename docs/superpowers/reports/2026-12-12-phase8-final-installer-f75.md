@@ -6,10 +6,10 @@ JS-633, 2026-12-12. **Partial qualification; the installer ledger row remains op
 
 - Selected local main: `6ed0e2c742fbad800525c84f03e2cf509d767ffb`.
 - At pipeline completion, local main was `f67e8bc27d3f523b2755e3ed7dfe8021da0fe30a` (JS-632 merged); JS-631 was not merged. `origin/main` remained `c868911247cc3257a78cfcf7878c74680f2aa3ba`. The brief permits keeping the completed candidate in this case. The final local-main check was unchanged. This installer excludes both fixes; it is not a build of F74.
-- Reused F70's rebuilt 20 module packages and PostgreSQL 17.11. Their source inputs are unchanged between F70's `898348c9dd31b6c608e9e47cf3118aaef073ea5a` and the selected commit; the intervening native change is a supervisor test handshake. Manifest IDs, including `web` from the `web-search` folder, were audited against source.
+- Reused F70's rebuilt 20 module packages and PostgreSQL 17.11. Their source inputs are unchanged between F70's `898348c9dd31b6c608e9e47cf3118aaef073ea5a` and the selected commit; the intervening native change is a supervisor test handshake. Manifest IDs, including `web` from the `web-research` folder, were audited against source.
 - Rebuilt the shell server/app/launcher, runner, tool gateway, confinement helper, database helper, updater, `import-dev`, `moss-docker-export` and `docker-import-fixture`. No older native binary was substituted.
 - The project `shell/build.sh`, `stage-install.py` and Linux `build.py` completed. Cargo used Rust 1.95.0, `nice -n 10`, four jobs and an F75-owned target folder under scratch. The retained Rustup home has both Wasm targets; PostgreSQL was reused, so no new Bison invocation was needed.
-- Retained artifact: `/mnt/unity-nvme2/work/moss/js-f75/out/moss-launcher_7.0.0_amd64.deb` (unsigned Linux x86-64).
+- Retained artifact in F75 scratch: `out/moss-launcher_7.0.0_amd64.deb` (unsigned Linux x86-64).
 - SHA-256: `af925a50d25a45af7c19b25333962c0f7a80b80a296f72a7b14c9b192f2d712f`.
 
 ## Checks on this package
