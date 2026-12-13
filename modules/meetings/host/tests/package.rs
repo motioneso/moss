@@ -166,3 +166,13 @@ fn changing_one_byte_of_the_legacy_sql_stops_the_build() {
         "{err:#}"
     );
 }
+
+#[test]
+fn dependency_stand_ins_declare_only_their_own_jobs_and_retention() {
+    for id in ["calendar", "people", "tasks", "notes"] {
+        let (_, manifest) = moss_meetings_host::package::stand_in(id, b"fixture").unwrap();
+        manifest.validate(&"0.1.0".parse().unwrap()).unwrap();
+        assert!(manifest.jobs.is_empty());
+        assert!(manifest.job_retentions.is_empty());
+    }
+}

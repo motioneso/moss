@@ -129,7 +129,7 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
     );
     private(
         &root.join("network.json"),
-        &json!({"listen":format!("{}:{}",if public!=origin {"0.0.0.0"} else {"127.0.0.1"},port.0),"origins":origins,"sharing":public!=origin,"certificate":cert,"private_key":root.join("tls/key.pem"),"credentials":root.join("credentials.json")}),
+        &json!({"listen":format!("127.0.0.1:{}",port.0),"origins":origins,"sharing":false,"certificate":cert,"private_key":root.join("tls/key.pem"),"credentials":root.join("credentials.json")}),
     );
     let client = reqwest::blocking::Client::builder()
         .add_root_certificate(reqwest::Certificate::from_pem(&fs::read(&cert).unwrap()).unwrap())
@@ -485,6 +485,22 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             "test_only_mail":{"imap_port":mail_lines["imap-port"].parse::<u16>().unwrap(),"imap_tls":true,"smtp_port":mail_lines["smtp-port"].parse::<u16>().unwrap(),"smtp_security":"implicit_tls","trusted_certificate":mail_certificate}}),
     );
     let _server = start(true);
+    if public != origin {
+        let response = client
+            .put(format!("{origin}/api/network"))
+            .header("origin", &origin)
+            .header("cookie", &cookie)
+            .json(&json!({"sharing":true}))
+            .send()
+            .unwrap();
+        let status = response.status().as_u16();
+        let body: Value = response.json().unwrap();
+        assert_eq!(
+            (status, body["sharing"].as_bool()),
+            (200, Some(true)),
+            "owner enables Calendar review sharing: {body}"
+        );
+    }
     let log = || fs::read_to_string(root.join("server.log")).unwrap_or_default();
     let call = |method: reqwest::Method, path: &str, cookie: Option<&str>, body: Option<Value>| {
         let mut request = client

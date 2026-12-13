@@ -21,7 +21,7 @@ MAP = TARGET / "debug/pending-jobs-fixture"
 PLATFORM_TARGET = Path(os.environ.get("PLATFORM_CARGO_TARGET_DIR", REPO / "rust-spike/platform/target"))
 RELEASE = PLATFORM_TARGET / "debug/examples/pending_jobs_fixture"
 INSTALLATION = "docker-project:phase8-pending-proof"
-JOBS_SQL = REPO / "rust-spike/platform/jobs/sql/0001_queue.sql"
+JOBS_SQL = sorted((REPO / "rust-spike/platform/jobs/sql").glob("[0-9][0-9][0-9][0-9]_*.sql"))
 SECRET = "planted-secret-" + uuid.uuid4().hex
 PASSWORD = "scratch-" + uuid.uuid4().hex
 
@@ -97,7 +97,8 @@ class Proof:
         self.psql("postgres", f"CREATE DATABASE {self.db}")
         dump = command(["docker", "exec", self.stack.container("postgres"), "pg_dump", "-U", "postgres", "-d", "jarv1s"]).stdout
         self.psql(self.db, dump.decode())
-        self.psql(self.db, JOBS_SQL.read_text())
+        for migration in JOBS_SQL:
+            self.psql(self.db, migration.read_text())
         self.psql(self.db, f"ALTER ROLE jarvis_app_runtime LOGIN PASSWORD '{PASSWORD}'; ALTER ROLE jarvis_worker_runtime LOGIN PASSWORD '{PASSWORD}';")
 
     def ledger_digest(self):
