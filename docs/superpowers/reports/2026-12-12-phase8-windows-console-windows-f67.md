@@ -84,7 +84,7 @@ Current local results:
 
 - Windows package contracts: **54 passed**, including the six new policy tests.
 - Existing package guard-removal controls: **24 passed**.
-- Desktop and launcher Rust suites: **87 passed, 6 ignored**; native Windows-only
+- Desktop and launcher Rust suites: **77 passed, 6 ignored**; native Windows-only
   targets are not included in the Linux pass count.
 - Bundled database Rust suite: **61 passed**.
 - App-map integrity and CI workflow contracts: **71 passed**.
@@ -101,6 +101,26 @@ Build and test output, original-source control receipts and proof files live in
 task scratch, outside the repository. Builds use the task-owned target directory,
 the full Rust 1.95.0 toolchain, lowered priority and four compilation jobs. No live
 development or production database is used.
+
+## Review dispositions
+
+The first fresh Claude review found no blocker or major issue. Four minor notes
+remain below the task's must-fix threshold:
+
+- Source-policy checks and the native probe do not prove every descendant's window
+  behavior. The checks cover the listed first-run sites; later configured-agent
+  launches remain outside the claim. No hidden-console inheritance assumption is
+  used as evidence of a pass.
+- The desktop GUI subsystem means direct terminal use of `moss-app notifier` may
+  lose terminal diagnostics. Explicitly piped child output remains supported;
+  interactive notifier CLI behavior is not claimed verified. Adding parent-console
+  attachment is deferred until it can be checked on Windows without restoring
+  unwanted windows in the normal launch.
+- Rustfmt reflow remains within three touched Rust files. It keeps the changed
+  files formatted; shared ledger/runbook formatting was restored to preserve
+  other tasks' rows exactly.
+- Windows may refuse a foreground-focus request. No further focus mechanism is
+  added without the missing installed-window proof.
 
 ## Ledger and Not done
 
