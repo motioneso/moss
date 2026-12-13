@@ -21,20 +21,21 @@ A missing schedule starts at the next future slot; it does not catch up missed s
 
 Individual imported digest jobs and source schedule identities are **never released**
 by this design. Never-started jobs remain history with an explicit preference-rebuild
-reason; completed jobs and completion receipts are suppressed. Known digest work is
+reason; completed jobs with a proven sent or skipped result and matching completion receipts are suppressed. Known digest work is
 carried forward as the account's saved recurring preference, rather than a second
 import-owned schedule or a replay of old mail commands. Existing send watermarks are
 preserved and the handler excludes notifications at or before them.
 
-For an active, retried or previously started source digest without a completion receipt,
+For an active, failed, retried or previously started source digest,
 the importer records `needs-reconciliation` even though individual digest jobs remain
 unmapped. In the same import transaction it stores an owner-scoped
 `notifications:digest-import-hold` preference. Schedule reconciliation removes that
 account's schedule, and the handler independently refuses sending while the marker
 exists. A source completion receipt also records `notifications:digest-import-receipt`; if its saved watermark is missing or unreadable, the same schedule/handler hold applies. An ordinary digest preference save cannot remove either separate marker. This
 prevents a future recurring run from mailing the same uncertain content under a new
-job ID. Such an account stays paused until provider reconciliation or an owner decision;
-this fix does not add a resolution UI or infer the provider's outcome.
+job ID. The old worker saves its handler result in `pgboss.job.output`: `skipped` proves no send was attempted and adds no barrier, while `sent` requires the saved watermark. A `completed` queue state alone is not proof: the handler also returns `failed` without throwing, so failed, absent or unknown results create an unconditional hold even when an older watermark exists. Matching receipt results use the same rules; any unknown matching result prevents a safe-receipt inference.
+
+Held accounts remain paused until a later reconciliation feature. This change has no resolution screen, and the existing settings response can still show an enabled preference for a held digest. Import reports retain per-queue reconciliation counts; owner-specific held records and reasons remain in `moss_import.pending_jobs` and the separate preference markers. Operators must inspect those records before accepting a move with held work; a normal preference save is not a resolution. No provider outcome is inferred.
 
 ## Fresh host fixture
 
@@ -50,19 +51,17 @@ startup it failed with **0 schedules, expected 4**, and Cargo exit 101. The two 
 digest tests completed successfully in that run. The final fixture strengthens that
 case by exercising the real importer and holding the uncertain owner.
 
-The final fixture passes with **three canonical schedules** (daily, weekly and the
-completed owner with a usable watermark), **two held accounts** (uncertain send and
-completed receipt without a watermark), and **two recorded mail calls**, each containing
+The final fixture passes with **four canonical schedules** (daily, weekly, the completed owner with a usable watermark and an owner with a proven empty skipped run), **four held accounts** (active uncertain send, sent receipt without a watermark, failed result with an older watermark and missing result with an older watermark), and **three recorded mail calls**, each containing
 only its owner's new notification. A disabled owner has no schedule. It checks:
 
-- The real mapper runs twice: six source jobs become six records, then zero new records;
+- The real mapper runs twice: ten source jobs become ten records, then zero new records;
   the source schedule stays unreleased and no source job is handed to the Rust queue.
 - Daily and weekly cadence, saved time zone, repeated startup and app reconciliation:
   exactly one schedule per safe owner and unchanged next-run times.
-- The scheduler fires the restored schedules; the worker sends the two new digests,
+- The scheduler fires the restored schedules; the worker sends the three new digests,
   completes the already-mailed owner's empty run, and preserves its watermark.
-- Both holds survive ordinary preference writes. A deliberately queued attempt for the
-  uncertain owner fails without a mail call, independently of the schedule barrier.
+- The holds survive ordinary preference writes. A deliberately queued attempt for the active, failed-result and unknown-result
+  owners fail without a mail call, independently of the schedule barrier.
 - The negative `F73_DIGEST_CONTROL=drop-import-hold` gate deletes only the synthetic
   uncertain owner's marker. The safety assertion then **fails as expected**, with
   **one schedule where zero is required**, Cargo exit 101. This is an intentionally
@@ -70,7 +69,7 @@ only its owner's new notification. A disabled owner has no schedule. It checks:
 
 The importer decision test also failed before its fix: `VisibleHistory` instead of
 `NeedsReconciliation` for an active digest, Cargo exit 101. It now covers active,
-retry, started/retried-created, completed, receipt-bearing and never-started states.
+retry, started/retried-created, completed sent/skipped/failed/missing-result, receipt-bearing and never-started states.
 
 ## Checks
 
@@ -99,3 +98,7 @@ outside this change.
 - Real-provider delivery, provider reconciliation, or a new owner-decision interface.
 - Cross-attempt send suppression for every outbound handler; the separate ledger row stays open.
 - Final installer, Windows/macOS execution, production data or approval to move production.
+
+## Review correction
+
+The first fresh Claude review found that queue completion alone conflated empty skipped runs with failed sends, and that an older watermark could bypass the latter hold. The corrected importer reads the real stored handler result, permits proven skips, and holds failed or unknown results regardless of older watermarks. The expanded real-database fixture covers both cases and matching receipts. The settings/held-work limitation above addresses the review's visibility concern within this task's backend scope.

@@ -81,6 +81,8 @@ pub struct Facts<'a> {
     pub retry_count: i32,
     pub started: bool,
     pub receipt: bool,
+    /// pg-boss preserves the old digest handler's sent/skipped/failed result.
+    pub digest_result: Option<&'a str>,
     pub actor: bool,
 }
 
@@ -102,12 +104,15 @@ pub fn decide(
     // otherwise a new recurring job could repeat the contents of an uncertain source send.
     if facts.queue == DIGEST {
         return Ok(match facts {
-            Facts { receipt: true, .. } | Facts { state: "completed", .. } =>
-                (Suppressed, "digest already completed; never replayed", None),
             Facts { actor: false, .. } =>
                 (VisibleHistory, "no owner account for this digest; kept as history", None),
-            _ if facts.started || facts.retry_count > 0 || matches!(facts.state, "active" | "retry") =>
+            _ if facts.state != "completed" && (facts.started || facts.retry_count > 0 || matches!(facts.state, "active" | "retry" | "failed")) =>
                 (NeedsReconciliation, "uncertain digest send; recurring digest held for owner decision", None),
+            Facts { receipt: true, digest_result: Some("sent" | "skipped"), .. }
+            | Facts { state: "completed", digest_result: Some("sent" | "skipped"), .. } =>
+                (Suppressed, "digest already completed; never replayed", None),
+            Facts { receipt: true, .. } | Facts { state: "completed", .. } =>
+                (NeedsReconciliation, "digest result failed or unknown; recurring digest held for owner decision", None),
             _ => (VisibleHistory, "digest schedule rebuilt from saved preference at server start; old job never replayed", None),
         });
     }
@@ -178,7 +183,14 @@ const JOBS: &str = "SELECT j.id::text, j.name, j.state::text, coalesce(j.data::t
     (j.singleton_key IS NOT NULL AND EXISTS (SELECT 1 FROM pgboss.job c WHERE c.name = j.name \
        AND c.singleton_key = j.singleton_key AND c.start_after = j.start_after AND c.data = j.data \
        AND c.state = 'completed' AND c.id <> j.id)), \
-    EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = j.data->>'actorUserId') \
+    EXISTS (SELECT 1 FROM app.users u WHERE u.id::text = j.data->>'actorUserId'), \
+    CASE WHEN j.name <> 'notifications.digest.compose' THEN NULL \
+      WHEN j.state = 'completed' THEN j.output->>'status' ELSE \
+      (SELECT CASE WHEN bool_and(coalesce(c.output->>'status' IN ('sent','skipped'), false)) \
+         THEN CASE WHEN bool_or(c.output->>'status' = 'sent') THEN 'sent' ELSE 'skipped' END END \
+       FROM pgboss.job c WHERE j.singleton_key IS NOT NULL AND c.name = j.name \
+         AND c.singleton_key = j.singleton_key AND c.start_after = j.start_after AND c.data = j.data \
+         AND c.state = 'completed' AND c.id <> j.id) END \
     FROM pgboss.job j ORDER BY j.id";
 
 const SCHEDULES: &str =
@@ -233,12 +245,14 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
         let data: String = row.get(3);
         let retry_count: i32 = row.get(5);
         let started: bool = row.get(10);
+        let digest_result: Option<String> = row.get(13);
         let facts = Facts {
             queue: &queue,
             state: &state,
             retry_count,
             started,
             receipt: row.get(11),
+            digest_result: digest_result.as_deref(),
             actor: row.get(12),
         };
         let (disposition, reason, rust) = decide(&class, &facts)?;
@@ -262,6 +276,7 @@ pub fn map(client: &mut postgres::Client, installation: &str) -> Result<Value, E
         if inserted > 0
             && queue == DIGEST
             && facts.actor
+            && !(disposition == Disposition::Suppressed && facts.digest_result == Some("skipped"))
             && matches!(
                 disposition,
                 Disposition::NeedsReconciliation | Disposition::Suppressed
@@ -350,6 +365,7 @@ mod tests {
             retry_count: 0,
             started: false,
             receipt: false,
+            digest_result: None,
             actor: true,
         }
     }
@@ -360,7 +376,7 @@ mod tests {
 
     #[test]
     fn digest_history_never_replays_and_uncertain_mail_needs_reconciliation() {
-        for state in ["active", "retry"] {
+        for state in ["active", "retry", "failed"] {
             assert_eq!(
                 disposition(&facts("notifications.digest.compose", state)),
                 Disposition::NeedsReconciliation
@@ -372,14 +388,23 @@ mod tests {
         let mut retried = facts("notifications.digest.compose", "created");
         retried.retry_count = 1;
         assert_eq!(disposition(&retried), Disposition::NeedsReconciliation);
-        assert_eq!(
-            disposition(&facts("notifications.digest.compose", "completed")),
-            Disposition::Suppressed
-        );
+        for result in [Some("failed"), None, Some("unknown")] {
+            let mut completed = facts(DIGEST, "completed");
+            completed.digest_result = result;
+            assert_eq!(disposition(&completed), Disposition::NeedsReconciliation);
+        }
+        for result in ["sent", "skipped"] {
+            let mut completed = facts(DIGEST, "completed");
+            completed.digest_result = Some(result);
+            assert_eq!(disposition(&completed), Disposition::Suppressed);
+        }
         let mut receipt = facts("notifications.digest.compose", "created");
         receipt.receipt = true;
+        receipt.digest_result = Some("sent");
         assert_eq!(disposition(&receipt), Disposition::Suppressed);
-        for state in ["created", "cancelled", "failed"] {
+        receipt.digest_result = Some("failed");
+        assert_eq!(disposition(&receipt), Disposition::NeedsReconciliation);
+        for state in ["created", "cancelled"] {
             assert_eq!(
                 disposition(&facts("notifications.digest.compose", state)),
                 Disposition::VisibleHistory
