@@ -3,6 +3,7 @@ use reqwest::{blocking::Client, Method};
 use serde_json::{json, Value};
 use std::{io::Write, process::Command};
 
+#[allow(clippy::too_many_arguments)] // test helper; each argument is a distinct fixture value
 pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runtime::Runtime,
     bootstrap_url: &str, google_commands: &mut impl Write, log: impl Fn()->String,
     saved_events: impl Fn()->Vec<Value>) {
@@ -90,7 +91,7 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
     // seeded straight onto the block row the plan itself placed: the move
     // may only patch an event this plan created, provenance included.
     runtime.block_on(async {
-        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
+        let (db, connection) = tokio_postgres::connect(bootstrap_url, tokio_postgres::NoTls).await.unwrap();
         tokio::spawn(async move { let _ = connection.await; });
         let block_uuid = block.parse::<uuid::Uuid>().unwrap();
         db.execute(

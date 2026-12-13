@@ -9,7 +9,29 @@ use tokio_postgres::{Client, NoTls, Transaction};
 use uuid::Uuid;
 
 pub mod import;
-pub const MIGRATION: &str = include_str!("../sql/0001_queue.sql");
+/// Adds finished-job retention to a queue table made before it existed. Run it only on a table
+/// without the retention column, and always follow it with `CANCELLED_MIGRATION`.
+pub const RETENTION_MIGRATION: &str = include_str!("../sql/0002_retention.sql");
+/// Adds the cancelled state to a queue table that lacks it. Safe to repeat.
+pub const CANCELLED_MIGRATION: &str = include_str!("../sql/0003_cancelled.sql");
+/// Adds expiry of never-started rows to a queue table that lacks it. Safe to repeat.
+pub const EXPIRY_MIGRATION: &str = include_str!("../sql/0004_expiry.sql");
+/// The whole queue schema for a fresh database.
+pub const MIGRATION: &str = concat!(
+    include_str!("../sql/0001_queue.sql"),
+    "\n",
+    include_str!("../sql/0002_retention.sql"),
+    "\n",
+    include_str!("../sql/0003_cancelled.sql"),
+    "\n",
+    include_str!("../sql/0004_expiry.sql")
+);
+/// Rows deleted per statement, so a large backlog never holds the table for long.
+const PURGE_BATCH: i64 = 500;
+/// Batches one sweep may run before it yields to the next pass.
+const PURGE_BATCHES_PER_SWEEP: u32 = 20;
+/// Least time between sweeps on one queue handle.
+const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Producer,
@@ -19,6 +41,7 @@ pub struct Queue {
     client: Mutex<Client>,
     specs: BTreeMap<String, QueueSpec>,
     role: Role,
+    last_sweep: std::sync::Mutex<Option<std::time::Instant>>,
 }
 pub struct ClaimedJob {
     pub id: Uuid,
@@ -64,6 +87,7 @@ impl Queue {
             client: Mutex::new(client),
             specs: declared,
             role,
+            last_sweep: std::sync::Mutex::new(None),
         })
     }
     fn spec(&self, name: &str) -> Result<&QueueSpec, Error> {
@@ -143,6 +167,8 @@ impl Queue {
     }
     pub async fn run_one(&self, handler: &dyn JobHandler) -> Result<bool, Error> {
         let Some(job) = self.claim().await? else {
+            // Idle is the cheap moment to clear finished rows. A failed sweep never stops work.
+            let _ = self.sweep_finished().await;
             return Ok(false);
         };
         let execution = handler.execute_in_data_context(job.actor, &job.metadata);
@@ -159,6 +185,40 @@ impl Queue {
         };
         self.finish(&job, result.is_ok()).await?;
         Ok(true)
+    }
+    /// Deletes one bounded batch of rows that have outlived their keep time, for the queues this
+    /// handle declares. Finished rows (completed, failed for good or cancelled) go after their own
+    /// retention. Rows still waiting to start go 14 days after their first run time. Running rows
+    /// are never touched. Returns the number deleted. Safe to repeat.
+    pub async fn purge_finished(&self, batch: i64) -> Result<u64, Error> {
+        if self.role != Role::Worker {
+            return Err(Error::Unavailable);
+        }
+        let names: Vec<String> = self.specs.keys().cloned().collect();
+        self.client.lock().await.execute(
+            "DELETE FROM moss_queue.jobs WHERE id IN (SELECT id FROM moss_queue.jobs WHERE queue=ANY($1) AND ((state IN ('completed','failed','cancelled') AND finished_at IS NOT NULL AND finished_at + make_interval(secs=>retention_seconds) <= clock_timestamp()) OR (state='pending' AND expires_at <= clock_timestamp())) ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)",
+            &[&names, &batch],
+        ).await.map_err(database)
+    }
+    /// Runs `purge_finished` in batches, at most once a minute per handle. The first call
+    /// runs at once.
+    pub async fn sweep_finished(&self) -> Result<u64, Error> {
+        {
+            let mut last = self.last_sweep.lock().map_err(|_| Error::Unavailable)?;
+            if last.is_some_and(|at| at.elapsed() < SWEEP_EVERY) {
+                return Ok(0);
+            }
+            *last = Some(std::time::Instant::now());
+        }
+        let mut total = 0;
+        for _ in 0..PURGE_BATCHES_PER_SWEEP {
+            let n = self.purge_finished(PURGE_BATCH).await?;
+            total += n;
+            if n < PURGE_BATCH as u64 {
+                break;
+            }
+        }
+        Ok(total)
     }
     pub async fn schedule(
         &self,
@@ -181,6 +241,32 @@ impl Queue {
         let tx = client.transaction().await.map_err(database)?;
         scope(&tx, actor).await?;
         tx.execute("INSERT INTO moss_queue.schedules(id,actor_user_id,queue,payload,cron,timezone,next_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET queue=excluded.queue,payload=excluded.payload,cron=excluded.cron,timezone=excluded.timezone,next_at=excluded.next_at,disabled_reason=NULL",&[&id,&actor.user_id(),&name,&payload,&expression,&timezone,&at]).await.map_err(database)?;
+        tx.commit().await.map_err(database)?;
+        Ok(())
+    }
+    /// Like `schedule`, but a repeat with the same cron and timezone keeps the saved next run, so
+    /// reopening the app never pushes a pending run further out.
+    pub async fn ensure_schedule(
+        &self,
+        actor: Actor,
+        id: Uuid,
+        name: &str,
+        payload: Value,
+        expression: &str,
+        timezone: &str,
+        after: DateTime<Utc>,
+    ) -> Result<(), Error> {
+        let spec = self.spec(name)?;
+        let metadata = spec.parse_payload(payload)?;
+        if metadata.actor_user_id() != actor.user_id() {
+            return Err(Error::InvalidPayload);
+        }
+        let at = next_occurrence(expression, timezone, after)?;
+        let payload = serde_json::to_value(metadata).map_err(|_| Error::InvalidPayload)?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await.map_err(database)?;
+        scope(&tx, actor).await?;
+        tx.execute("INSERT INTO moss_queue.schedules(id,actor_user_id,queue,payload,cron,timezone,next_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET queue=excluded.queue,payload=excluded.payload,cron=excluded.cron,timezone=excluded.timezone,next_at=CASE WHEN moss_queue.schedules.cron=excluded.cron AND moss_queue.schedules.timezone=excluded.timezone AND moss_queue.schedules.disabled_reason IS NULL THEN moss_queue.schedules.next_at ELSE excluded.next_at END,disabled_reason=NULL",&[&id,&actor.user_id(),&name,&payload,&expression,&timezone,&at]).await.map_err(database)?;
         tx.commit().await.map_err(database)?;
         Ok(())
     }
@@ -271,7 +357,7 @@ async fn insert(
 ) -> Result<Option<Uuid>, Error> {
     let value = serde_json::to_value(payload).map_err(|_| Error::InvalidPayload)?;
     let id = Uuid::new_v4();
-    let row=tx.query_opt("INSERT INTO moss_queue.jobs(id,actor_user_id,queue,idempotency_key,payload,run_at,retry_limit,retry_delay_seconds,retry_backoff,lease_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(actor_user_id,queue,idempotency_key) DO NOTHING RETURNING id",&[&id,&payload.actor_user_id(),&spec.name,&key,&value,&at,&(spec.retry_limit as i32),&(spec.retry_delay_seconds as i32),&spec.retry_backoff,&(spec.lease_seconds as i32)]).await.map_err(database)?;
+    let row=tx.query_opt("INSERT INTO moss_queue.jobs(id,actor_user_id,queue,idempotency_key,payload,run_at,retry_limit,retry_delay_seconds,retry_backoff,lease_seconds,retention_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(actor_user_id,queue,idempotency_key) DO NOTHING RETURNING id",&[&id,&payload.actor_user_id(),&spec.name,&key,&value,&at,&(spec.retry_limit as i32),&(spec.retry_delay_seconds as i32),&spec.retry_backoff,&(spec.lease_seconds as i32),&(spec.retention_seconds as i32)]).await.map_err(database)?;
     Ok(row.map(|r| r.get(0)))
 }
 pub fn next_occurrence(

@@ -758,6 +758,42 @@ fn source_switches_read_the_saved_choices_and_default_to_on() {
 }
 
 #[test]
+fn briefing_settings_read_the_saved_choices_and_default_to_suggest() {
+    struct Saved(Value);
+    impl Host for Saved {
+        fn call(&self, port: &str, operation: &str, resource: &str, _: Value) -> Result<Value> {
+            assert_eq!((port, operation, resource), ("kv", "get", "calendar.briefing-settings"));
+            Ok(self.0.clone())
+        }
+    }
+    let ask = |saved: Value, parameters: Value| {
+        handle(&Saved(saved), "api", &json!({"name":"getBriefingSettings","parameters":parameters}).to_string())
+    };
+    let read = |saved: Value| -> Value { serde_json::from_str(&ask(saved, json!({})).unwrap()).unwrap() };
+    let defaults = read(json!({}));
+    assert_eq!(defaults["settings"]["prepTaskMode"], "suggest");
+    assert_eq!(defaults["settings"]["timeBlockMode"], "suggest");
+    assert_eq!(defaults["settings"]["lookaheadDays"], 2);
+    let saved = read(json!({"calendar.prep_task_mode":"auto","calendar.time_block_mode":"off","calendar.briefing_lookahead_days":1}));
+    assert_eq!(saved["settings"]["prepTaskMode"], "auto");
+    assert_eq!(saved["settings"]["timeBlockMode"], "off");
+    assert_eq!(saved["settings"]["lookaheadDays"], 1);
+    assert!(ask(json!({}), json!({"x":1})).is_err());
+}
+
+#[test]
+fn briefing_settings_answer_read_failed_when_the_saved_choices_cannot_be_read() {
+    struct Broken;
+    impl Host for Broken {
+        fn call(&self, _: &str, _: &str, _: &str, _: Value) -> Result<Value> {
+            Err(moss_module_sdk::Error::new("database down"))
+        }
+    }
+    let out = handle(&Broken, "api", &json!({"name":"getBriefingSettings","parameters":{}}).to_string()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"readFailed": true}));
+}
+
+#[test]
 fn set_source_switches_writes_only_valid_boolean_switches() {
     struct Writes(std::cell::RefCell<Vec<Value>>);
     impl Host for Writes {

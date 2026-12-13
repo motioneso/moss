@@ -423,7 +423,7 @@ fn installed_news_sports_weather_and_briefings_work_together() {
             println!("weather live: {} {}", today["data"]["location"], today["data"]["temp"]);
             let (status, text) = call("weather", Method::GET, "/forecast?startHour=8&endHour=20", None);
             assert_eq!(status, 200, "{text}");
-            assert!(!json_of(&text)["forecast"]["intervals"].as_array().map_or(true, |a| a.is_empty()), "{text}");
+            assert!(!json_of(&text)["forecast"]["intervals"].as_array().is_none_or(|a| a.is_empty()), "{text}");
             weather_ok = true;
             break;
         }
@@ -483,7 +483,7 @@ fn installed_news_sports_weather_and_briefings_work_together() {
         let (_, text) = call("news", Method::GET, "/overview", None);
         let page = json_of(&text);
         let (_, p) = call("news", Method::GET, "/personalization", None);
-        if json_of(&p)["refresh"]["state"] == json!("idle") && !page["rankedStories"].as_array().map_or(true, |s| s.is_empty()) {
+        if json_of(&p)["refresh"]["state"] == json!("idle") && !page["rankedStories"].as_array().is_none_or(|s| s.is_empty()) {
             break page;
         }
         assert!(waited.elapsed() < Duration::from_secs(240), "the news refresh never finished\n{}", log());
@@ -550,7 +550,7 @@ fn installed_news_sports_weather_and_briefings_work_together() {
         let queued = json_of(&text);
         let (job, run) = (queued["jobId"].as_str().unwrap_or_default().to_owned(), queued["runId"].as_str().unwrap_or_default().to_owned());
         let waited = Instant::now();
-        let mut poll_text = String::new();
+        let mut poll_text;
         loop {
             let (_, t) = call("briefings", Method::GET, &format!("/definitions/{id}/runs/{run}?jobId={job}"), None);
             poll_text = t.clone();

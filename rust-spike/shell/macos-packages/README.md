@@ -9,7 +9,8 @@ on a real Mac. That warning is expected for this part.
 
 `Moss.app` holds a small launcher as `Contents/MacOS/Moss`. The launcher reads
 `Contents/Resources/programs/current` and runs the program version named
-there from `Contents/Resources/programs/versions/<version>`. That version folder is the staged release:
+there from `Contents/Resources/programs/versions/<version>`. A copy of the launcher also sits at
+`Contents/Resources/programs/moss-launcher`, where the background service looks for it (as on Linux). That version folder is the staged release:
 the app, the server, the database supervisor, the pinned PostgreSQL bundle, the
 web pages and the schema. Program versions live inside the bundle apart from
 user data, which stays under the user's Application Support folder. An update
@@ -19,13 +20,20 @@ never moves the selector on reinstall.
 Every Mach-O file in the bundle is ad-hoc signed with the hardened runtime,
 libraries first, then the bundle. `codesign --verify --strict --deep` must pass.
 
+## JIT
+
+`moss-server` runs wasm modules through wasmtime, which writes machine code at run time. It is signed
+with the `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`
+entitlements (allow-jit alone still gets it killed, because wasmtime does not map code with MAP_JIT); without it macOS kills the server with
+"Code Signature Invalid" while it installs the first module (found by the JS-538 parity run).
+
 ## Library validation
 
 The phase 1 Mac proof found pgvector would not load under library validation
-with ad-hoc signatures. Only the PostgreSQL server program (`postgres`, the
-one that loads pgvector) therefore carries the
-`disable-library-validation` entitlement, as a precaution. No other bundled
-program gets it. The gate re-signs a copy without the entitlement and records
+with ad-hoc signatures, and the macOS 26.5 parity run found `initdb` refusing
+to load the bundled libpq (different Team IDs). Every program in the bundled
+PostgreSQL `bin` folder therefore carries the
+`disable-library-validation` entitlement. No other bundled program gets it. The gate re-signs a copy without the entitlement and records
 whether pgvector still loads (a failure counts only when its output names
 library validation or the code signature). On the current macOS runner it did load, so the
 record there said the entitlement was not needed on that system. It stays in

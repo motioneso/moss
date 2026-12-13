@@ -293,6 +293,8 @@ impl Fake {
                 self.runs.borrow_mut().push(row.clone());
                 vec![row]
             }
+            // The database role may insert and read runs but holds no UPDATE grant on them.
+            ("app.briefing_runs", Kind::Update) => panic!("permission denied for table briefing_runs"),
             ("app.briefing_runs", Kind::Select) => {
                 let mut rows: Vec<Value> = self
                     .runs
@@ -384,6 +386,7 @@ impl Host for Fake {
                     Some((_, _, _, Some(answer))) => Ok(answer),
                     // Calendar always reports the switches, on unless the person turned one off.
                     None if resource == "calendar" && name == "getSourceSwitches" => Ok(json!({"briefings": true, "planning": true})),
+                    None if resource == "calendar" && name == "dispatchDayPlanApply" => Ok(json!({"queued": true})),
                     _ => Err(moss_module_sdk::Error::new("Public call unavailable")),
                 }
             }
