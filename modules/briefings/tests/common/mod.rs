@@ -2,13 +2,13 @@
 //! An in-memory host that mimics the row rules the guest relies on. Definitions are visible to
 //! their owner and to a person they are shared with. Runs are visible to the owner only. The
 //! real-database tests in the host crate prove the same rules against Postgres.
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use moss_module_sdk::{
     query::{Compare, Filter, Kind, Query},
     Host, Result, RouteRequest,
 };
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
 
 pub const A: &str = "00000000-0000-4000-8000-00000000000a";
 pub const B: &str = "00000000-0000-4000-8000-00000000000b";
@@ -88,11 +88,23 @@ impl Fake {
     }
     /// Records an active rating for a person, as the feedback owner would store it.
     pub fn rate(&self, person: &str, target_kind: &str, kind: &str, target_ref: &str) {
-        self.ratings.borrow_mut().push((person.into(), target_kind.into(), kind.into(), target_ref.into()));
+        self.ratings.borrow_mut().push((
+            person.into(),
+            target_kind.into(),
+            kind.into(),
+            target_ref.into(),
+        ));
     }
     /// Takes the rating back, as Undo does.
     pub fn unrate(&self, person: &str, target_kind: &str, kind: &str, target_ref: &str) {
-        self.ratings.borrow_mut().retain(|r| r != &(person.into(), target_kind.into(), kind.into(), target_ref.into()));
+        self.ratings.borrow_mut().retain(|r| {
+            r != &(
+                person.into(),
+                target_kind.into(),
+                kind.into(),
+                target_ref.into(),
+            )
+        });
     }
     pub fn as_actor(&self, actor: &'static str) {
         self.actor.set(actor);
@@ -102,7 +114,9 @@ impl Fake {
     }
     /// Teaches a person's public-API answer. `None` makes that call fail.
     pub fn answer(&self, person: &str, module: &str, name: &str, answer: Option<Value>) {
-        self.answers.borrow_mut().push((person.into(), module.into(), name.into(), answer));
+        self.answers
+            .borrow_mut()
+            .push((person.into(), module.into(), name.into(), answer));
     }
     /// The Tasks rules the real module applies to these two calls.
     fn tasks_answer(&self, actor: &str, name: &str, p: &Value) -> Result<Value> {
@@ -112,9 +126,13 @@ impl Fake {
         match name {
             "listBriefingTasks" if p["ids"].is_array() => {
                 let wanted: Vec<&Value> = p["ids"].as_array().unwrap().iter().collect();
-                Ok(json!({"items": tasks.iter().filter(|t| mine(t) && wanted.contains(&&t["id"])).cloned().collect::<Vec<_>>()}))
+                Ok(
+                    json!({"items": tasks.iter().filter(|t| mine(t) && wanted.contains(&&t["id"])).cloned().collect::<Vec<_>>()}),
+                )
             }
-            "listBriefingTasks" => Ok(json!({"items": tasks.iter().filter(|t| mine(t) && t["status"] == p["status"]).cloned().collect::<Vec<_>>()})),
+            "listBriefingTasks" => Ok(
+                json!({"items": tasks.iter().filter(|t| mine(t) && t["status"] == p["status"]).cloned().collect::<Vec<_>>()}),
+            ),
             "createFollowUpTask" => {
                 let id = self.next_id();
                 tasks.push(json!({"id": id, "ownerUserId": actor, "title": p["title"], "description": p["description"], "status": "todo"}));
@@ -124,9 +142,14 @@ impl Fake {
                 if self.archive_fails.get() {
                     return Err(moss_module_sdk::Error::new("Archive refused"));
                 }
-                let Some(task) = tasks.iter_mut().find(|t| mine(t) && t["id"] == p["taskId"]) else { return Ok(json!({"task": null})) };
+                let Some(task) = tasks.iter_mut().find(|t| mine(t) && t["id"] == p["taskId"])
+                else {
+                    return Ok(json!({"task": null}));
+                };
                 if task["status"] == "done" {
-                    return Err(moss_module_sdk::Error::new("Task status change not allowed"));
+                    return Err(moss_module_sdk::Error::new(
+                        "Task status change not allowed",
+                    ));
                 }
                 task["status"] = p["status"].clone();
                 Ok(json!({"task": {"id": task["id"], "status": task["status"]}}))
@@ -135,20 +158,38 @@ impl Fake {
         }
     }
     pub fn share(&self, definition: &str, person: &str, level: &str) {
-        self.shares.borrow_mut().push((definition.into(), person.into(), level.into()));
+        self.shares
+            .borrow_mut()
+            .push((definition.into(), person.into(), level.into()));
     }
-    pub fn route(&self, method: &str, path: &str, params: &[(&str, &str)], body: Value) -> (u16, Value) {
+    pub fn route(
+        &self,
+        method: &str,
+        path: &str,
+        params: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
         let request = RouteRequest {
             method: method.into(),
             path: path.into(),
-            params: params.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             query: Default::default(),
             body,
         };
         let response = moss_briefings_module::route(self, request);
         (response.status, response.body)
     }
-    pub fn seed_run(&self, definition: &str, owner: &str, id: &str, created: &str, metadata: Value) {
+    pub fn seed_run(
+        &self,
+        definition: &str,
+        owner: &str,
+        id: &str,
+        created: &str,
+        metadata: Value,
+    ) {
         self.runs.borrow_mut().push(json!({
             "id": id, "definition_id": definition, "owner_user_id": owner, "status": "succeeded",
             "run_kind": "manual", "briefing_type": "morning", "summary_text": "Today you have two meetings.",
@@ -156,8 +197,11 @@ impl Fake {
         }));
     }
     pub fn advance(&self, milliseconds: i64) {
-        let now = DateTime::parse_from_rfc3339(&self.clock.borrow()).unwrap().with_timezone(&Utc);
-        *self.clock.borrow_mut() = (now + Duration::milliseconds(milliseconds)).to_rfc3339_opts(SecondsFormat::Millis, true);
+        let now = DateTime::parse_from_rfc3339(&self.clock.borrow())
+            .unwrap()
+            .with_timezone(&Utc);
+        *self.clock.borrow_mut() = (now + Duration::milliseconds(milliseconds))
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
     }
     pub fn set_clock(&self, at: &str) {
         *self.clock.borrow_mut() = at.into();
@@ -178,7 +222,11 @@ impl Fake {
         let payload = json!({"queue": queue, "parameters": parameters}).to_string();
         self.deliver_raw(composer, &payload)
     }
-    pub fn deliver_raw<C: moss_briefings_module::compose::Composer>(&self, composer: &C, payload: &str) -> Result<String> {
+    pub fn deliver_raw<C: moss_briefings_module::compose::Composer>(
+        &self,
+        composer: &C,
+        payload: &str,
+    ) -> Result<String> {
         let saved = (
             self.definitions.borrow().clone(),
             self.runs.borrow().clone(),
@@ -205,7 +253,12 @@ impl Fake {
     }
     /// Open tasks of one person.
     pub fn open_tasks(&self, person: &str) -> usize {
-        self.tasks.borrow().iter().flatten().filter(|t| t["ownerUserId"] == person && t["status"] == "todo").count()
+        self.tasks
+            .borrow()
+            .iter()
+            .flatten()
+            .filter(|t| t["ownerUserId"] == person && t["status"] == "todo")
+            .count()
     }
     fn next_id(&self) -> String {
         let n = self.ids.get();
@@ -236,8 +289,15 @@ fn matches(row: &Value, filter: &Filter) -> bool {
 fn order_by(rows: &mut [Value], query: &Query) {
     for order in query.order.iter().rev() {
         rows.sort_by(|a, b| {
-            let (x, y) = (a[order.column.as_str()].as_str().unwrap_or(""), b[order.column.as_str()].as_str().unwrap_or(""));
-            if order.descending { y.cmp(x) } else { x.cmp(y) }
+            let (x, y) = (
+                a[order.column.as_str()].as_str().unwrap_or(""),
+                b[order.column.as_str()].as_str().unwrap_or(""),
+            );
+            if order.descending {
+                y.cmp(x)
+            } else {
+                x.cmp(y)
+            }
         });
     }
 }
@@ -255,7 +315,9 @@ impl Fake {
                     .cloned()
                     .collect();
                 order_by(&mut rows, &query);
-                rows.into_iter().take(query.limit.unwrap_or(1000) as usize).collect()
+                rows.into_iter()
+                    .take(query.limit.unwrap_or(1000) as usize)
+                    .collect()
             }
             ("app.briefing_definitions", Kind::Insert) => {
                 let mut row = Map::new();
@@ -293,6 +355,10 @@ impl Fake {
                 self.runs.borrow_mut().push(row.clone());
                 vec![row]
             }
+            // The database role may insert and read runs but holds no UPDATE grant on them.
+            ("app.briefing_runs", Kind::Update) => {
+                panic!("permission denied for table briefing_runs")
+            }
             ("app.briefing_runs", Kind::Select) => {
                 let mut rows: Vec<Value> = self
                     .runs
@@ -302,7 +368,10 @@ impl Fake {
                     .cloned()
                     .collect();
                 order_by(&mut rows, &query);
-                rows.into_iter().skip(query.offset as usize).take(query.limit.unwrap_or(1000) as usize).collect()
+                rows.into_iter()
+                    .skip(query.offset as usize)
+                    .take(query.limit.unwrap_or(1000) as usize)
+                    .collect()
             }
             other => panic!("unexpected query {other:?}"),
         }
@@ -310,10 +379,20 @@ impl Fake {
 }
 
 impl Host for Fake {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push(format!("{port}.{operation}.{resource}"));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls
+            .borrow_mut()
+            .push(format!("{port}.{operation}.{resource}"));
         match (port, operation) {
-            ("context", "read") => Ok(json!({"now": self.clock.borrow().clone(), "actorUserId": self.actor.get()})),
+            ("context", "read") => {
+                Ok(json!({"now": self.clock.borrow().clone(), "actorUserId": self.actor.get()}))
+            }
             ("context", "uuid") => Ok(json!({"id": self.next_id()})),
             ("context", "local-date") => {
                 let actor = self.actor.get();
@@ -333,13 +412,19 @@ impl Host for Fake {
                     parameters["timezone"].as_str().unwrap_or("").into(),
                     parameters["cron"].as_str().unwrap_or("").into(),
                 ));
-                self.jobs.borrow_mut().push(("schedule".into(), resource.into(), parameters));
+                self.jobs
+                    .borrow_mut()
+                    .push(("schedule".into(), resource.into(), parameters));
                 Ok(json!({"id": format!("job-{key}")}))
             }
             ("jobs", "enqueue-options") => {
                 let actor = self.actor.get();
                 let key = parameters["idempotencyKey"].clone();
-                let taken = self.queue.borrow().iter().any(|j| j["actor"] == actor && j["queue"] == resource && j["key"] == key);
+                let taken = self
+                    .queue
+                    .borrow()
+                    .iter()
+                    .any(|j| j["actor"] == actor && j["queue"] == resource && j["key"] == key);
                 if taken {
                     return Ok(json!({"id": null}));
                 }
@@ -352,46 +437,89 @@ impl Host for Fake {
             }
             ("jobs", "read") => {
                 let actor = self.actor.get();
-                let found = self.queue.borrow().iter().find(|j| {
-                    j["actor"] == actor
-                        && j["queue"] == resource
-                        && (j["id"] == parameters["id"] || (!parameters["idempotencyKey"].is_null() && j["key"] == parameters["idempotencyKey"]))
-                }).cloned();
-                Ok(json!({"job": found.map(|j| json!({"id": j["id"], "state": j["state"], "params": j["params"]}))}))
+                let found = self
+                    .queue
+                    .borrow()
+                    .iter()
+                    .find(|j| {
+                        j["actor"] == actor
+                            && j["queue"] == resource
+                            && (j["id"] == parameters["id"]
+                                || (!parameters["idempotencyKey"].is_null()
+                                    && j["key"] == parameters["idempotencyKey"]))
+                    })
+                    .cloned();
+                Ok(
+                    json!({"job": found.map(|j| json!({"id": j["id"], "state": j["state"], "params": j["params"]}))}),
+                )
             }
             ("jobs", "list-open") => {
                 let actor = self.actor.get();
-                let jobs: Vec<Value> = self.queue.borrow().iter()
-                    .filter(|j| j["actor"] == actor && j["queue"] == resource && j["state"] == "pending")
+                let jobs: Vec<Value> = self
+                    .queue
+                    .borrow()
+                    .iter()
+                    .filter(|j| {
+                        j["actor"] == actor && j["queue"] == resource && j["state"] == "pending"
+                    })
                     .map(|j| json!({"id": j["id"], "state": j["state"], "params": j["params"]}))
                     .collect();
                 Ok(json!({"jobs": jobs}))
             }
             ("jobs", "read-schedule") => {
                 let key = parameters["key"].as_str().unwrap_or("");
-                let found = self.schedules.borrow().iter().find(|(k, _, _)| k == key).cloned();
-                Ok(json!({"schedule": found.map(|(_, zone, cron)| json!({"timezone": zone, "cron": cron}))}))
+                let found = self
+                    .schedules
+                    .borrow()
+                    .iter()
+                    .find(|(k, _, _)| k == key)
+                    .cloned();
+                Ok(
+                    json!({"schedule": found.map(|(_, zone, cron)| json!({"timezone": zone, "cron": cron}))}),
+                )
             }
             ("api", "call") => {
                 let actor = self.actor.get();
                 let name = parameters["name"].as_str().unwrap_or("").to_owned();
-                self.api_calls.borrow_mut().push((actor.into(), resource.into(), name.clone(), parameters["parameters"].clone()));
+                self.api_calls.borrow_mut().push((
+                    actor.into(),
+                    resource.into(),
+                    name.clone(),
+                    parameters["parameters"].clone(),
+                ));
                 if resource == "tasks" && self.tasks.borrow().is_some() {
                     return self.tasks_answer(actor, &name, &parameters["parameters"]);
                 }
-                let found = self.answers.borrow().iter().rev().find(|(p, m, n, _)| p == actor && m == resource && *n == name).cloned();
+                let found = self
+                    .answers
+                    .borrow()
+                    .iter()
+                    .rev()
+                    .find(|(p, m, n, _)| p == actor && m == resource && *n == name)
+                    .cloned();
                 match found {
                     Some((_, _, _, Some(answer))) => Ok(answer),
                     // Calendar always reports the switches, on unless the person turned one off.
-                    None if resource == "calendar" && name == "getSourceSwitches" => Ok(json!({"briefings": true, "planning": true})),
+                    None if resource == "calendar" && name == "getSourceSwitches" => {
+                        Ok(json!({"briefings": true, "planning": true}))
+                    }
+                    None if resource == "calendar" && name == "dispatchDayPlanApply" => {
+                        Ok(json!({"queued": true}))
+                    }
                     _ => Err(moss_module_sdk::Error::new("Public call unavailable")),
                 }
             }
             ("feedback", "active") => {
                 let actor = self.actor.get();
-                let (surface, kind) = (parameters["surface"].as_str().unwrap_or(""), parameters["kind"].as_str().unwrap_or(""));
+                let (surface, kind) = (
+                    parameters["surface"].as_str().unwrap_or(""),
+                    parameters["kind"].as_str().unwrap_or(""),
+                );
                 assert_eq!(surface, "briefing");
-                let refs: Vec<String> = self.ratings.borrow().iter()
+                let refs: Vec<String> = self
+                    .ratings
+                    .borrow()
+                    .iter()
                     .filter(|(p, t, k, _)| p == actor && t == resource && k == kind)
                     .map(|(_, _, _, r)| r.clone())
                     .collect();
@@ -403,41 +531,73 @@ impl Host for Fake {
                     return Err(moss_module_sdk::Error::new("Rating refused"));
                 }
                 let id = self.next_id();
-                let (kind, target) = (parameters["kind"].as_str().unwrap().to_owned(), parameters["targetRef"].as_str().unwrap().to_owned());
+                let (kind, target) = (
+                    parameters["kind"].as_str().unwrap().to_owned(),
+                    parameters["targetRef"].as_str().unwrap().to_owned(),
+                );
                 self.rate(actor, resource, &kind, &target);
-                self.rating_ids.borrow_mut().push((id.clone(), actor.into(), resource.into(), kind, target));
+                self.rating_ids.borrow_mut().push((
+                    id.clone(),
+                    actor.into(),
+                    resource.into(),
+                    kind,
+                    target,
+                ));
                 Ok(json!({"id": id}))
             }
             ("feedback", "undo") => {
                 let actor = self.actor.get();
-                let found = self.rating_ids.borrow().iter().find(|r| r.0 == parameters["id"].as_str().unwrap_or("") && r.1 == actor && r.2 == resource).cloned();
-                let Some((id, _, kind, rating, target)) = found else { return Err(moss_module_sdk::Error::new("Feedback not found")) };
+                let found = self
+                    .rating_ids
+                    .borrow()
+                    .iter()
+                    .find(|r| {
+                        r.0 == parameters["id"].as_str().unwrap_or("")
+                            && r.1 == actor
+                            && r.2 == resource
+                    })
+                    .cloned();
+                let Some((id, _, kind, rating, target)) = found else {
+                    return Err(moss_module_sdk::Error::new("Feedback not found"));
+                };
                 self.rating_ids.borrow_mut().retain(|r| r.0 != id);
                 self.unrate(actor, &kind, &rating, &target);
                 Ok(json!({"undone": true}))
             }
             ("ai", "generate") => {
-                self.ai_calls.borrow_mut().push((resource.into(), parameters));
+                self.ai_calls
+                    .borrow_mut()
+                    .push((resource.into(), parameters));
                 match self.ai_reply.borrow().clone() {
                     Some(Ok(text)) => Ok(json!({"text": text})),
                     Some(Err(message)) => Err(moss_module_sdk::Error::new(&message)),
-                    None => Err(moss_module_sdk::Error::new("Text generation is not set up on this server")),
+                    None => Err(moss_module_sdk::Error::new(
+                        "Text generation is not set up on this server",
+                    )),
                 }
             }
             ("notify", "post") => {
                 let mut sent = self.notifications.borrow_mut();
                 let key = parameters["eventKey"].clone();
-                match sent.iter_mut().find(|n| !key.is_null() && n["eventKey"] == key) {
+                match sent
+                    .iter_mut()
+                    .find(|n| !key.is_null() && n["eventKey"] == key)
+                {
                     Some(existing) => *existing = parameters,
                     None => sent.push(parameters),
                 }
                 Ok(json!({}))
             }
             ("jobs", "unschedule") => {
-                if let Some(key) = parameters["id"].as_str().and_then(|id| id.strip_prefix("job-")) {
+                if let Some(key) = parameters["id"]
+                    .as_str()
+                    .and_then(|id| id.strip_prefix("job-"))
+                {
                     self.schedules.borrow_mut().retain(|(k, _, _)| k != key);
                 }
-                self.jobs.borrow_mut().push(("unschedule".into(), resource.into(), parameters));
+                self.jobs
+                    .borrow_mut()
+                    .push(("unschedule".into(), resource.into(), parameters));
                 Ok(json!({}))
             }
             ("db", "query") => {

@@ -42,6 +42,8 @@ linked doc **in full** and follow it.
   `CARGO_TARGET_DIR`.
 - Guest module cargo tests build under their own `CARGO_TARGET_DIR` subfolder. Sharing the host's
   target folder makes rustc see two `moss_module_sdk` crates.
+- Use a separate host `CARGO_TARGET_DIR` for each source snapshot. A shared one mixes crate
+  builds and fails with type errors. Weather also needs `WEATHER_GUEST_TARGET_DIR=$CARGO_TARGET_DIR/guest`.
 - Calendar deadline fault fixtures set `deadline_ceiling` as well as `deadline`. A manifest call
   budget overrides the fixture default.
 - The module publisher CLI is `cargo run --bin moss --manifest-path
