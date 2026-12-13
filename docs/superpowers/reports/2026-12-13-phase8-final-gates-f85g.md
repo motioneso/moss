@@ -1,6 +1,6 @@
 # F85g: pinned module gate receipts
 
-JS-652, 2026-12-13. **In progress; this checkpoint is not a completed gate inventory.**
+JS-652, 2026-12-13. **Partial inventory: 13 of 17 named commands completed. Nine returned 0 (Today has limited browser proof), four returned nonzero and repeated in isolation, and four remain Not run. The full-suite ledger row is not green.**
 No source, test budget, ledger or runbook is changed.
 
 ## Source and execution
@@ -20,6 +20,8 @@ No source, test budget, ledger or runbook is changed.
 | `pnpm build:app-map`                       | 0    | Built before disposable database gates                     |
 | `pnpm test:rust-phase8-rehearsal-unit`     | 0    | 78 tests passed                                            |
 
+The required rehearsal unit command also reran after the gate attempts: exit **0**, **78 tests passed** again. These are repeated executions, not 156 unique cases.
+
 ### Partial chat live prerequisites
 
 `CARGO_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, `JARVIS_GATE_DIR` and all guest targets are task-owned scratch paths. `RUSTUP_HOME` uses the full installed toolchain; `PLAYWRIGHT_BROWSERS_PATH` is preserved and inherited `INVOCATION_ID` is cleared.
@@ -35,7 +37,7 @@ Before the chat live commands, the pinned source builds `moss-server`, `moss-net
 | `pnpm test:rust-approvals`             | `bq9Hdb` | 0    | 2 protected-suite PASS markers and 6 removal-control PASS markers; successful inner numeric test summaries are not printed by this driver                                                                                |
 | `pnpm test:rust-backtrack-live`        | `FeUo9C` | 0    | Rust: 1 passed / 0 failed / 0 ignored; installed Backtrack package over the real server, with the real Memory package                                                                                                    |
 | `pnpm test:rust-briefings-live`        | `ONrH9J` | 0    | Rust: 1 passed / 0 failed / 0 ignored; real server, two-account definitions/runs privacy and Briefings/Email/Calendar source switches; local model stand-in                                                              |
-| `pnpm test:rust-briefings-today-proof` | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                                            |
+| `pnpm test:rust-briefings-today-proof` | `nXiI9l` | 0    | Rust: 1 passed / 0 failed / 0 ignored; Tasks-enabled live fixture; two seeded suggested-task rows verified by API. Browser: catch-up email Add task and Dismiss persist across reload; seeded-task UI journey not proven |
 | `pnpm test:rust-calendar`              | `l6StAD` | 0    | Rust: 139 passed / 0 failed / 0 ignored; Vitest: 4 files and 4 tests passed; includes repeated check prerequisites, installed read/settings/operation comparisons and three tool cases                                   |
 | `pnpm test:rust-calendar-check`        | `SEGfci` | 0    | Rust: 132 passed / 0 failed / 0 ignored; Vitest: 4 files and 4 tests passed; comparisons: 12 duration, 90 event-range, 36 toolbar-range, 121 data and 242 settings cases                                                 |
 | `pnpm test:rust-calendar-review-live`  | `UF0JNt` | 101  | Rust: 0 passed / 1 failed / 0 ignored; installed Connectors/Calendar review fixture reaches API write-path checks, then browser sign-in gets connection refused on the public origin                                     |
@@ -43,12 +45,20 @@ Before the chat live commands, the pinned source builds `moss-server`, `moss-net
 | `pnpm test:rust-chat-archive-live`     | `1G1W1H` | 1    | Startup assertion fails: `module host never came up`; no browser-flow PASS markers or numeric test totals; scratch server lacks the compiled default-module bundle                                                       |
 | `pnpm test:rust-chat-attachments-live` | `9AlX4g` | 0    | One end-to-end PASS marker; PDF/DOCX upload, on-demand reads, invalid-document control, attachment-only send, PostgreSQL reload, fresh-runner replay, exact bytes, image/text retention; no numeric test counter printed |
 | `pnpm test:rust-chat-bridge`           | `yh8RdG` | 101  | Rust: 386 passed / 1 failed / 91 ignored before early exit; module-host checks pass, then the agents runner home-overlap unit test fails; shell workspace and final Scratchpad gate are not reached                      |
-| `pnpm test:rust-chat-bridge-live`      | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                                            |
-| `pnpm test:rust-chat-followups-live`   | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                                            |
-| `pnpm test:rust-chat-saved-live`       | `RAK1Hs` | 0    | Rust: 1 passed / 0 failed / 0 ignored / 6 filtered out, plus end-to-end PASS markers for persistence, side chats, two-account privacy, restart replay and job messages                                                   |
-| `pnpm test:rust-chat-summary-live`     | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                                            |
-| `pnpm test:rust-chat-voice-live`       | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                                            |
+| `pnpm test:rust-chat-bridge-live`      | —        | —    | Not run; manual runner/browser journey unfinished; see Not run                                                                                                                                                           |
+| `pnpm test:rust-chat-followups-live`   | —        | —    | Not run; unfinished native-bundle prerequisite; see Not run                                                                                                                                                              |
+| `pnpm test:rust-chat-saved-live`       | `RAK1Hs` | 0    | Rust: 1 passed / 0 failed / 0 ignored / 6 filtered out, plus 7 end-to-end PASS markers for persistence, side chats, two-account privacy, restart replay and job messages                                                 |
+| `pnpm test:rust-chat-summary-live`     | —        | —    | Not run; unfinished native-bundle prerequisite; see Not run                                                                                                                                                              |
+| `pnpm test:rust-chat-voice-live`       | —        | —    | Not run; unfinished native-bundle prerequisite; see Not run                                                                                                                                                              |
 | `pnpm test:rust-commitments`           | `20wS8E` | 0    | Rust: 41 passed / 0 failed / 0 ignored; Node TAP: 9 passed / 0 failed / 0 skipped                                                                                                                                        |
+
+## Today browser proof
+
+The Tasks-enabled fixture completes its normal real-server assertions and verifies two seeded suggested-task rows through `/today` before holding open. The task browser signs in as the disposable owner and opens the real Rust Today page.
+
+The visible Needs you section contains **three synthetic catch-up emails**, rather than the two seeded task suggestions. The browser clicks **Add task** for Sender 1 and **Dismiss** for Sender 2; after a real reload, the page shows **one remaining email**, Sender 3. Before/after screenshots are included in the proof artifact. This proves those visible catch-up actions persist; it does **not** prove that the two seeded task suggestions render or that their accept/dismiss journey works. No result is staged or mocked in the browser. The model and email inputs remain fixture stand-ins.
+
+The fixture receives its normal stop file only after those browser checks; its final Rust result is **1 passed**, command exit **0**. The task browser is then closed. Keep identical `AGENT_BROWSER_ARGS` on every Herdr browser command; switching arguments caused an `about:blank` tab during the initial probe, which is not used as product evidence.
 
 ## Isolated reruns
 
@@ -81,8 +91,25 @@ The repository's native-bundle builder creates separate reproducible guest/UI ta
 
 ## Skipped
 
-No assigned command has yet been classified as requiring real accounts, providers, the Mac, VMs or physical devices. The two held-open proof launchers need explicit browser work and completion markers; server readiness alone will not be reported as browser proof.
+No assigned command is skipped for requiring real accounts, providers, the Mac, VMs or physical devices. Completed live fixtures use synthetic accounts and stand-ins. Missing build prerequisites and unfinished manual proof are listed separately below.
 
-## Not run / not proven
+## Not run
 
-All commands without a final receipt above remain Not run or in progress. This checkpoint does not close the full-suite ledger row, qualify an installer, prove real providers or accounts, or establish GitHub CI status.
+| Command                              | Reason / result                                                                                                                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:rust-chat-followups-live` | Not run; requires a native dist with the compiled default-module bundle. Building that complete reproducible bundle is unfinished at the one-session boundary. No exit code or test total.                            |
+| `pnpm test:rust-chat-summary-live`   | Not run; same unfinished native-bundle prerequisite. No exit code or test total.                                                                                                                                      |
+| `pnpm test:rust-chat-voice-live`     | Not run; same unfinished native-bundle prerequisite. No exit code or test total.                                                                                                                                      |
+| `pnpm test:rust-chat-bridge-live`    | Not run; its held-open fixture also needs a configured runner and a real browser tool-use journey with an explicit completion marker. That journey is unfinished at the session boundary. No exit code or test total. |
+
+The four table entries are not passes and do not reuse the Archive result as their own result. Inside `test:rust-chat-bridge`, the remaining agents-workspace targets, shell-workspace tests and final Scratchpad gate are not reached after the failing agents library test.
+
+## Not proven
+
+This partial shard does not close the full-suite ledger row. The compiled native-bundle prerequisite and the four named commands above remain unfinished. The two seeded suggested tasks are not proven in Today’s UI. Calendar review UI and Calendar server sharing remain red, and the runner-home assertion repeats in the required scratch location. No installer, real provider/account, Mac/VM/device or GitHub CI qualification is claimed. No source, test deadline, ledger or runbook is changed.
+
+## Cleanup and report checks
+
+All **16** receipt-owned disposable database containers are absent after completion; the direct isolated runner unit test uses no database. No task-compiled process remains. Both task build target folders are deleted, the task browser is closed, and no VM was started. The final pinned source tree remains clean.
+
+Report formatting and `git diff --check` pass. The required rehearsal unit command passes again with 78 tests. Only this report changes on the task branch; the ledger and runbook remain untouched. The proof artifact retains selected real command output and the Today screenshots outside Git.
