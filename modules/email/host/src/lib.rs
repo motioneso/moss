@@ -32,9 +32,7 @@ impl EmailPorts {
 
 impl Ports for EmailPorts {
     fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> Result<Value> {
-        if port != "kv"
-            || scope.module().id != MODULE_ID
-            || !request.resource.starts_with("email.")
+        if port != "kv" || scope.module().id != MODULE_ID || !request.resource.starts_with("email.")
         {
             return self.next.invoke(scope, port, request);
         }
@@ -42,9 +40,10 @@ impl Ports for EmailPorts {
         ensure!(!scope.remaining().is_zero(), "Email deadline expired");
         self.runtime.block_on(async {
             tokio::time::timeout(scope.remaining(), async {
-                let cx = DataContext::open_bounded(&self.database, scope.access(), scope.remaining())
-                    .await
-                    .map_err(|_| anyhow::anyhow!("Email data unavailable"))?;
+                let cx =
+                    DataContext::open_bounded(&self.database, scope.access(), scope.remaining())
+                        .await
+                        .map_err(|_| anyhow::anyhow!("Email data unavailable"))?;
                 let result = if request.resource.starts_with("email.understand")
                     || request.resource == "email.suppression"
                     || request.resource == "email.triage-feedback"
