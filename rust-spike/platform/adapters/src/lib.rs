@@ -265,7 +265,9 @@ fn guarded_reply(endpoint: &Endpoint, value: &Value) -> Result<Generated, Error>
 mod usage_tests {
     use super::*;
 
-    fn counts(p: Protocol, v: Value) -> (String, Option<(Option<u32>, Option<u32>)>) {
+    type CountedReply = (String, Option<(Option<u32>, Option<u32>)>);
+
+    fn counts(p: Protocol, v: Value) -> CountedReply {
         let g = extract(p, &v).unwrap();
         (g.text, g.usage.map(|u| (u.input_tokens, u.output_tokens)))
     }
