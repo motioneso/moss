@@ -1,9 +1,11 @@
 # Phase 8 F80: fresh full Windows qualification attempt (JS-638)
 
-**Partial delivery: no installer was built and no fresh installed qualification ran.**
-The selected source is local main **`df0e59dea7d2caa6d83e6e861c51055b16a22b93`**,
-also this task's starting commit. Both assigned ledger rows stay open; runbook
-row 5 stays **Partly**. This uses the brief's one-session partial-delivery allowance.
+**Qualification resumed: the native build is running; no fresh installed result is claimed yet.**
+The product baseline is local main **`df0e59dea7d2caa6d83e6e861c51055b16a22b93`**.
+The dispatched branch commit **`a7bc7415e6bb343fd3da2744caca386d675c48d1`**
+adds only this task's three documentation files to that baseline. Both assigned
+ledger rows remain open, and runbook row 5 remains **Partly** while the new
+installer and qualification evidence are pending.
 
 Proof recipe: `rust-phase-8-follow-up-f-a61e`, titled **Rust phase 8 follow-up F80: fresh full Windows qualification on one build · Proof**. It contains this run's native receipt, cropped guest output, host checks and cleanup evidence.
 
@@ -11,33 +13,41 @@ Proof recipe: `rust-phase-8-follow-up-f-a61e`, titled **Rust phase 8 follow-up F
 
 | Field                                         | F80 observation                                  |
 | --------------------------------------------- | ------------------------------------------------ |
-| Selected source                               | `df0e59dea7d2caa6d83e6e861c51055b16a22b93`       |
+| Product baseline                              | `df0e59dea7d2caa6d83e6e861c51055b16a22b93`       |
+| Native build source                           | `a7bc7415e6bb343fd3da2744caca386d675c48d1`       |
 | Required target                               | `x86_64-pc-windows-msvc`                         |
 | Release path inspected                        | `rust-spike/shell/windows-packages/ci-build.ps1` |
 | Same-commit fixture path inspected            | `rust-spike/shell/windows-packages/ci-debug.ps1` |
-| New installer                                 | **Not built**                                    |
-| Installer SHA-256                             | **Unavailable: no F80 installer exists**         |
-| Native compilation / installed runtime checks | **Not started**                                  |
+| New installer                                 | **Pending native workflow**                      |
+| Installer SHA-256                             | **Pending artifact download**                    |
+| Native compilation / installed runtime checks | **Native job running; guest checks pending**     |
 
 [F39](2026-12-12-phase8-f39-windows-debug-adapters.md) and
 [F68](2026-12-12-phase8-windows-first-launch-proof-f68.md) obtained their native
-packages from GitHub Windows runners. Neither report supplies a ready local
-MSVC build environment. The release script explicitly refuses outside disposable
-CI and needs Visual Studio build tools, Rust, Python, Inno Setup, pinned database
-and OpenSSL bundles, and the first-party bundle. The debug script additionally
-requires an MSVC Rust host and the same-commit release stage. No CI job was
-started or awaited, no older package was substituted, and no CI guard was bypassed.
-GitHub CI was stalled according to the task brief. A local equivalent of that
-disposable native build environment and its CI-only orchestration was not prepared
-in this session; this is the build execution limit. The guest probe below is
-separate evidence about the clean test copy, not proof that every local build
-option is unavailable.
+packages from GitHub Windows runners. The initial F80 pass inspected the guarded
+native packaging scripts and the clean guest's prerequisites, then recorded a
+partial result without dispatching CI. The coordinator subsequently directed F80
+to repeat F68's working native workflow path rather than stop at that preflight.
 
-The existing local GNU cross-build script targets a different toolchain and cannot
-supply this native package path. No Cargo command or target folder was created.
-A native Windows build environment needs provisioning before the selected-source
-installer can be produced. Visual C++ build tools come from Microsoft; Inno Setup
-comes from its upstream project. No new tool was installed in this task.
+On **2026-12-13T07:59:53Z**, F80 dispatched
+[`Rust phase7_windows_package`, run 49084673904](https://github.com/motioneso/moss/actions/runs/49084673904)
+on the source above, with `fixture_debug=true`. All 24 other queued or running
+runs returned by this branch's run listing accepted force-cancellation first.
+The native job started at **07:59:56Z**. Its background watcher validates the exact
+source commit, downloads `unsigned-windows-installers` and
+`debug-windows-fixtures` when available, and records their SHA-256 values. A
+separate background completion notification wakes this task; the VM remains off
+while compilation runs. Dispatch and fixture preparation are not qualification
+passes.
+
+The fixture build produces a release installer and a separate same-commit debug
+installer, with a paired-build provenance record. F80 must identify one selected
+installer for its fresh matrix and disclose its profile; it must not combine
+release baseline rows and debug job rows into a one-installer claim. No older
+package or extracted fixture archive will substitute for a new native install.
+No host Cargo command, target folder or new tool installation was needed for
+this dispatch. The earlier clean-guest prerequisite receipt below remains useful
+preflight evidence; it does not establish that a local native build is impossible.
 
 ## Fresh protected Windows prerequisite observation
 
@@ -167,11 +177,11 @@ Windows stays **38 tracked, 31 closed, 7 open**; row 7 stays
 - Original F23 Defender events or an explanation of the historical detection difference.
 - Physical Windows hardware, real accounts/providers and production readiness.
 
-Recommended next: prepare an isolated native Windows build environment and validate
-a disposable local equivalent of the CI-only packaging orchestration, as authorized
-by this task. Provisioning tools alone does not make the existing guarded wrappers
-run locally; do not merely spoof their CI environment. A working native CI run is
-also an option when available. Build the selected commit through the release and
-same-commit fixture stages, record the actual installer hash, then use a new clean
-protected test copy for the row matrix above. The two assigned ledger rows remain
-open until that evidence exists.
+Recommended next: finish the dispatched native workflow, validate the paired
+provenance and both installer hashes, then run the required matrix on a new clean
+protected Windows copy with one selected installer. Repeat each named earlier
+proof method and retain its failing controls and recovery. The coordinator also
+requested the Windows part of the packaged attachment/parser worker row if it
+fits after the required Windows rows; Linux is handled separately by JS-639 and
+Mac remains with Ben. Neither that cross-platform row nor either assigned
+Windows row is closed by a dispatched build.
