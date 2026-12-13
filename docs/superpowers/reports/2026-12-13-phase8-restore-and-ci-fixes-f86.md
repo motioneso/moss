@@ -58,7 +58,23 @@ the requested targeted proof.
 
 A host preflight using the same literal source-target lookup found **9/11** targets
 before the fix (both old sharing targets missing) and **11/11** after it. This
-preflight proves the stale-target fix, not native Windows handle behavior.
+preflight proves only that mutation targets exist, not that mutants compile or
+that native Windows handle behavior is correct.
+
+The first rerun, [49121168700](https://github.com/motioneso/moss/actions/runs/49121168700),
+then exercised the repaired ancestor mutations and confirmed **10 expected test
+failures**, including the write-sharing and delete-sharing controls. It exposed a
+second **test bug** in the last state-file mutation: replacing every
+`Err(error) => return Err(error),` also changes the newer `read_bounded` match,
+whose success arm returns a `File`. The replacement returns `()`, so the mutant
+cannot compile. The driver correctly refuses to count a build failure as a
+successful negative control.
+
+Narrow the last mutation to the unique `match open_file(&target) {` in
+`replace_file`, mapping its errors to `NotFound`. That deliberately bypasses the
+target-validation refusal while preserving the unrelated bounded-read match.
+The original state mutation matches two locations; the corrected one matches
+exactly one. Production error handling and rejection tests are unchanged.
 
 ## Restored Tasks: not done
 
@@ -103,10 +119,10 @@ Dispatched these workflows on the branch containing the fixes:
 - [Backup-screen run 49121166202](https://github.com/motioneso/moss/actions/runs/49121166202).
 - [Lifecycle-lock run 49121168700](https://github.com/motioneso/moss/actions/runs/49121168700).
 
-At the recorded observation, all three targeted runs were still in progress. The
-Linux lifecycle-lock job had passed; Windows had reached its private-file negative
-controls. Restore jobs were still provisioning or building dependencies. A
-dispatch or an in-progress step is not a pass. Full CI completion is not this
+The first lifecycle-lock run **failed on Windows** at the final mutation's build,
+as described above; its Linux and macOS jobs passed. Restore and backup-screen
+runs were still provisioning or building dependencies at the recorded observation.
+A dispatch or an in-progress step is not a pass. Full CI completion is not this
 partial delivery's gate, as directed in the task brief.
 
 ## Not proven

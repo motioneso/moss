@@ -15,7 +15,7 @@ $mutations = @(
     @{ file = 'directory.rs'; before = '_parent: Some(self._pin.clone())'; after = '_parent: None'; test = 'ancestor_delete_handles_are_refused_even_after_parent_value_drops' },
     @{ file = 'directory.rs'; before = 'info.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0'; after = 'false'; test = 'refuses_junction_at_each_depth_without_touching_target' },
     @{ file = 'directory.rs'; before = 'check_name(name)?;'; after = 'let _ = name;'; test = 'refuses_aliases_and_child_path_escapes' },
-    @{ file = 'directory/state.rs'; before = 'Err(error) => return Err(error),'; after = 'Err(_) => (),'; test = 'state_replacement_preserves_old_state_on_failure_and_rejects_nonprivate_target' }
+    @{ file = 'directory/state.rs'; before = 'match open_file(&target) {'; after = 'match open_file(&target).map_err(|_| io::Error::from(io::ErrorKind::NotFound)) {'; test = 'state_replacement_preserves_old_state_on_failure_and_rejects_nonprivate_target' }
 )
 foreach ($mutation in $mutations) {
     $relative = if ($mutation.file) { 'windows_private/' + $mutation.file } else { 'windows_private.rs' }
