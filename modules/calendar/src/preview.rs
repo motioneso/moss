@@ -63,7 +63,7 @@ const BUSY_LIMIT: u64 = 200;
 
 fn local_day_start(day: &str, zone: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     use chrono::TimeZone;
-    let zone: chrono_tz::Tz = zone.parse().ok()?;
+    let zone: chrono_tz::Tz = moss_zone::parse(zone)?;
     let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
     let midnight = zone.from_local_datetime(&date.and_hms_opt(0, 0, 0)?).earliest()?;
     Some(midnight.with_timezone(&chrono::Utc))
@@ -311,4 +311,16 @@ pub fn preview(host: &impl Host, plan_id: &str, body: Value) -> Result<Value> {
         "eligibleBlockIds": eligible_ids,
         "conflicts": conflicts,
     }))
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::local_day_start;
+
+    #[test]
+    fn a_lower_case_saved_zone_gives_the_same_day_start() {
+        let proper = local_day_start("2026-12-08", "Asia/Tokyo").unwrap();
+        assert_eq!(local_day_start("2026-12-08", "asia/tokyo"), Some(proper));
+        assert_eq!(local_day_start("2026-12-08", "nowhere/land"), None);
+    }
 }

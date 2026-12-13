@@ -122,10 +122,44 @@ async fn catalog(
 }
 async fn review(
     State(admin): State<Arc<Admin>>,
+    Extension(slot): Extension<crate::modules::Slot>,
     Extension(access): Extension<AccessContext>,
     Json(pick): Json<ReviewModule>,
 ) -> Response {
+    if crate::module_bundled::names_cached_module(&admin.instance, &pick.source, &pick.module) {
+        return review_cached(admin, slot, access, pick).await;
+    }
     review_selected(admin, access, pick, false).await
+}
+/// A cached optional module on an install that has no registry configured.
+async fn review_cached(
+    admin: Arc<Admin>,
+    slot: crate::modules::Slot,
+    access: AccessContext,
+    pick: ReviewModule,
+) -> Response {
+    let _gate = admin.gate.lock().await;
+    if let Err(response) = module_admin::require_admin(&admin, &access).await {
+        return response;
+    }
+    let Some(host) = crate::modules::host(&slot) else {
+        return unavailable();
+    };
+    let instance = admin.instance.clone();
+    let actor = access.actor_user_id().to_string();
+    let result = tokio::task::spawn_blocking(move || {
+        let record = crate::module_bundled::review(&host, &access, &pick.module, actor)?;
+        record
+            .save(&instance)
+            .map_err(|_| "The review could not be saved".to_owned())?;
+        Ok::<_, String>(record)
+    })
+    .await;
+    match result {
+        Ok(Ok(record)) => Json(record.view).into_response(),
+        Ok(Err(reason)) => module_admin::say(StatusCode::UNPROCESSABLE_ENTITY, &reason),
+        Err(_) => unavailable(),
+    }
 }
 pub(crate) async fn review_selected(
     admin: Arc<Admin>,
@@ -299,6 +333,15 @@ pub(crate) async fn execute(
                     .review
                     .as_ref()
                     .ok_or_else(|| anyhow::anyhow!("Missing package review"))?;
+                if crate::module_bundled::is_binding(&saved.source_binding) {
+                    anyhow::ensure!(
+                        saved.source_binding == crate::module_bundled::binding(&review.digest),
+                        "Source changed"
+                    );
+                    module_admin::run_bundled(&instance, &task_id, &review.module, &actor)
+                        .map_err(anyhow::Error::msg)?;
+                    return Ok(());
+                }
                 let source = module_sources::select(&instance, Some(&review.source))?;
                 anyhow::ensure!(source.binding()? == saved.source_binding, "Source changed");
                 module_admin::run_json(
