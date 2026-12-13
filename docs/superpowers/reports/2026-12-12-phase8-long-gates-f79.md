@@ -8,7 +8,7 @@ No production move or final installed-package qualification is approved by this 
 - Local main at launch: **A = `49e0bf64aa5fec8566bf95ebe727edb6fb725bc0`**.
 - **B = `bc0894a3001c2673ec2de9ceb04220c2e7234c1e`** adds only a named reply type in the platform adapter's test helper.
 - **C = `db33a5f10ee2a6b2c2f32cd9ec1732a30904e06b`** suppresses unused shared fixture methods only in the Publisher release integration-test target.
-- **D = `2cf64f199c796dc14ff7747297731d44ccc5b2a9`** is the network-only lint repair. Runtime source is identical across A, B and C. A later network-only lint patch simplifies equivalent boolean expressions and reorders functions/test modules. Long commands overlap these edits and the app-map build. A launch fingerprint is recorded below; it does **not** establish immutable inputs for the whole command. This is not all gates passing on one final commit.
+- **D = `2cf64f199c796dc14ff7747297731d44ccc5b2a9`** is the network-only lint repair: equivalent boolean simplifications and function/test-module ordering. Runtime source is identical across A, B and C. Long commands overlap these edits and the app-map build. A launch fingerprint is recorded below; it does **not** establish immutable inputs for the whole command. This is not all gates passing on one final commit.
 - Work stayed in the task worktree. `$F79_SCRATCH` means the scratch folder assigned in JS-637. All targets, logs and helper scripts were task-owned; no target was shared with another source snapshot. Weather had a fresh host target and its own guest subfolder; other guest/native builds used separate target subfolders.
 - Every database-touching command was launched by `scripts/run-gate.sh start --no-sweep --gate <script-or-wrapper>`, then observed with `scripts/run-gate.sh wait --follow --log <returned-log>`. Each invocation owned a disposable database server; no live database or production container was used. Exit codes below come from `### FINAL rc=`, not a pipeline or process check.
 - Cargo used Rust 1.95.0 from the full toolchain, `nice -n 10`, `-j 4`, `--locked --offline`, and an explicit scratch `CARGO_TARGET_DIR`. A renamed wrapper checked at most two other exact `cargo` processes and at least 12 GiB available before starting a build; it serialized commands sharing a target. No new third-party tool was installed.
@@ -18,57 +18,59 @@ No production move or final installed-package qualification is approved by this 
 
 The command column names the real pnpm script, or a wrapper described below. The label disambiguates selector runs. Counts sum printed Rust test binaries, including doctests; they are not a count of every scenario inside aggregated cases. A zero exit without a numeric test summary is reported as such.
 
-| Selection / receipt suffix             | Command                                            | Launch source / tree / fingerprint prefix      | Exit         | Final totals                                                                                                                                                                                                 |
-| -------------------------------------- | -------------------------------------------------- | ---------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| unit / `B2uaIo`                        | `pnpm test:unit`                                   | `49e0bf64a` / clean / `83324f4fbaf2`           | 1            | Test Files 1 failed / 1748 passed (1749); Tests 1 failed / 21524 passed / 3 skipped (21528)                                                                                                                  |
-| integration / `e3mtQy`                 | `pnpm test:integration`                            | `49e0bf64a` / clean / `83324f4fbaf2`           | 143          | Partial output only; No final test totals                                                                                                                                                                    |
-| weather / `2igdzM`                     | `pnpm test:rust-weather`                           | `49e0bf64a` / clean / `83324f4fbaf2`           | 0            | 28 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                |
-| integrations-owning / `nYqTRc`         | `pnpm test:rust-integrations`                      | `49e0bf64a` / clean / `83324f4fbaf2`           | 0            | 10 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                |
-| foundation / `wbCmpb`                  | `pnpm verify:foundation`                           | `49e0bf64a` / clean / `83324f4fbaf2`           | 1            | Test Files 1 failed / 1748 passed (1749); Tests 4 failed / 21521 passed / 3 skipped (21528)                                                                                                                  |
-| news-repository-alone / `NTj1wh`       | `pnpm $F79_SCRATCH/news-repository-alone.sh`       | `49e0bf64a` / clean / `83324f4fbaf2`           | 1            | Test Files 1 failed (1); Tests 21 failed / 5 passed (26)                                                                                                                                                     |
-| module-host / `VyIeL2`                 | `pnpm test:rust-module-host-database`              | `49e0bf64a` / clean / `83324f4fbaf2`           | 0            | 7 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                 |
-| people / `0TDbkM`                      | `pnpm $F79_SCRATCH/people.sh`                      | `49e0bf64a` / dirty (1 files) / `6dbe152dceac` | 101          | No final test totals                                                                                                                                                                                         |
-| network / `jZK3ls`                     | `pnpm ~/Jarv1s/rust-spike/network/tools/gate.sh`   | `bc0894a30` / clean / `cbb7ae401fc1`           | 1            | No final test totals                                                                                                                                                                                         |
-| people-alone / `DFl4p7`                | `pnpm $F79_SCRATCH/people.sh`                      | `bc0894a30` / clean / `cbb7ae401fc1`           | 101          | No final test totals                                                                                                                                                                                         |
-| people-component / `8znA8m`            | `pnpm $F79_SCRATCH/people.sh`                      | `bc0894a30` / clean / `cbb7ae401fc1`           | 0            | 11 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                |
-| news-repository-after / `FWFj0v`       | `pnpm $F79_SCRATCH/news-repository-alone.sh`       | `bc0894a30` / clean / `cbb7ae401fc1`           | 0            | Test Files 1 passed (1); Tests 26 passed (26)                                                                                                                                                                |
-| integration-final / `YiVDk4`           | `pnpm test:integration`                            | `bc0894a30` / clean / `cbb7ae401fc1`           | Not finished | Partial output only; No final test totals                                                                                                                                                                    |
-| platform / `6vsTqz`                    | `pnpm ~/Jarv1s/rust-spike/platform/tools/gate.sh`  | `bc0894a30` / clean / `cbb7ae401fc1`           | 0            | 17 passed, 0 failed, 1 ignored (sum of printed test binaries)                                                                                                                                                |
-| network-alone / `rn5roa`               | `pnpm $F79_SCRATCH/network-alone.sh`               | `bc0894a30` / clean / `cbb7ae401fc1`           | 0            | 13 PASS markers printed; no numeric test-binary total                                                                                                                                                        |
-| test-rust-memory-index / `t4WUIi`      | `pnpm test:rust-memory-index`                      | `bc0894a30` / dirty (1 files) / `8c719e44cb50` | 0            | 4 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                 |
-| test-rust-memory-oracle / `hux5Yl`     | `pnpm test:rust-memory-oracle`                     | `db33a5f10` / clean / `1ced87061946`           | 0            | 37 lifecycle oracle cases matched                                                                                                                                                                            |
-| connectors-package / `ojI0m1`          | `pnpm test:rust-connectors`                        | `db33a5f10` / clean / `1ced87061946`           | 0            | 200 passed, 0 failed, 0 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
-| unit-isolated / `hW5P7t`               | `pnpm $F79_SCRATCH/unit-isolated.sh`               | `db33a5f10` / dirty (5 files) / `8e8e9b95eb17` | 0            | Test Files 1 passed (1); Tests 18 passed (18)                                                                                                                                                                |
-| foundation-validation-alone / `MDaun9` | `pnpm $F79_SCRATCH/foundation-validation-alone.sh` | `db33a5f10` / dirty (5 files) / `8e8e9b95eb17` | 0            | Test Files 1 passed (1); Tests 26 passed (26)                                                                                                                                                                |
-| news-installed-extra / `wAsWUi`        | `pnpm test:rust-news`                              | `2cf64f199` / dirty (3 files) / `fb37e5326e59` | Not finished | Partial output only; 92 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                           |
-| memory-extra-db / `RLTKCO`             | `pnpm test:rust-memory`                            | `2cf64f199` / dirty (3 files) / `fb37e5326e59` | Not finished | Partial output only; 37 lifecycle oracle cases matched                                                                                                                                                       |
-| connectors-registry / `P4xrbQ`         | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `1389b839bb0f` | 0            | 196 passed, 0 failed, 0 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
-| network-after / `4ILADm`               | `pnpm $F79_SCRATCH/network-alone.sh`               | `2cf64f199` / dirty (3 files) / `1389b839bb0f` | 0            | 13 PASS markers printed; no numeric test-binary total                                                                                                                                                        |
-| connectors-mail_probe / `1Vvsur`       | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `cde1ecbb357b` | 0            | 200 passed, 0 failed, 0 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
-| connectors-db / `64jnFT`               | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `8b205382c0b6` | 0            | 204 passed, 0 failed, 9 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
-| connectors-google_sync / `NKKqdg`      | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `8b205382c0b6` | Not finished | Partial output only; 195 passed, 0 failed, 6 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code |
+| Selection / receipt suffix             | Command                                            | Launch source / tree / fingerprint prefix      | Exit | Final totals                                                                                                                                                                                                 |
+| -------------------------------------- | -------------------------------------------------- | ---------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| unit / `B2uaIo`                        | `pnpm test:unit`                                   | `49e0bf64a` / clean / `83324f4fbaf2`           | 1    | Test Files 1 failed / 1748 passed (1749); Tests 1 failed / 21524 passed / 3 skipped (21528)                                                                                                                  |
+| integration / `e3mtQy`                 | `pnpm test:integration`                            | `49e0bf64a` / clean / `83324f4fbaf2`           | 143  | Partial output only; No final test totals                                                                                                                                                                    |
+| weather / `2igdzM`                     | `pnpm test:rust-weather`                           | `49e0bf64a` / clean / `83324f4fbaf2`           | 0    | 28 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                |
+| integrations-owning / `nYqTRc`         | `pnpm test:rust-integrations`                      | `49e0bf64a` / clean / `83324f4fbaf2`           | 0    | 10 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                |
+| foundation / `wbCmpb`                  | `pnpm verify:foundation`                           | `49e0bf64a` / clean / `83324f4fbaf2`           | 1    | Test Files 1 failed / 1748 passed (1749); Tests 4 failed / 21521 passed / 3 skipped (21528)                                                                                                                  |
+| news-repository-alone / `NTj1wh`       | `pnpm $F79_SCRATCH/news-repository-alone.sh`       | `49e0bf64a` / clean / `83324f4fbaf2`           | 1    | Test Files 1 failed (1); Tests 21 failed / 5 passed (26)                                                                                                                                                     |
+| module-host / `VyIeL2`                 | `pnpm test:rust-module-host-database`              | `49e0bf64a` / clean / `83324f4fbaf2`           | 0    | 7 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                 |
+| people / `0TDbkM`                      | `pnpm $F79_SCRATCH/people.sh`                      | `49e0bf64a` / dirty (1 files) / `6dbe152dceac` | 101  | No final test totals                                                                                                                                                                                         |
+| network / `jZK3ls`                     | `pnpm ~/Jarv1s/rust-spike/network/tools/gate.sh`   | `bc0894a30` / clean / `cbb7ae401fc1`           | 1    | No final test totals                                                                                                                                                                                         |
+| people-alone / `DFl4p7`                | `pnpm $F79_SCRATCH/people.sh`                      | `bc0894a30` / clean / `cbb7ae401fc1`           | 101  | No final test totals                                                                                                                                                                                         |
+| people-component / `8znA8m`            | `pnpm $F79_SCRATCH/people.sh`                      | `bc0894a30` / clean / `cbb7ae401fc1`           | 0    | 11 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                |
+| news-repository-after / `FWFj0v`       | `pnpm $F79_SCRATCH/news-repository-alone.sh`       | `bc0894a30` / clean / `cbb7ae401fc1`           | 0    | Test Files 1 passed (1); Tests 26 passed (26)                                                                                                                                                                |
+| integration-final / `YiVDk4`           | `pnpm test:integration`                            | `bc0894a30` / clean / `cbb7ae401fc1`           | 143  | Partial output only; No final test totals                                                                                                                                                                    |
+| platform / `6vsTqz`                    | `pnpm ~/Jarv1s/rust-spike/platform/tools/gate.sh`  | `bc0894a30` / clean / `cbb7ae401fc1`           | 0    | 17 passed, 0 failed, 1 ignored (sum of printed test binaries)                                                                                                                                                |
+| network-alone / `rn5roa`               | `pnpm $F79_SCRATCH/network-alone.sh`               | `bc0894a30` / clean / `cbb7ae401fc1`           | 0    | 13 PASS markers printed; no numeric test-binary total                                                                                                                                                        |
+| test-rust-memory-index / `t4WUIi`      | `pnpm test:rust-memory-index`                      | `bc0894a30` / dirty (1 files) / `8c719e44cb50` | 0    | 4 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                                                 |
+| test-rust-memory-oracle / `hux5Yl`     | `pnpm test:rust-memory-oracle`                     | `db33a5f10` / clean / `1ced87061946`           | 0    | 37 lifecycle oracle cases matched                                                                                                                                                                            |
+| connectors-package / `ojI0m1`          | `pnpm test:rust-connectors`                        | `db33a5f10` / clean / `1ced87061946`           | 0    | 200 passed, 0 failed, 0 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
+| unit-isolated / `hW5P7t`               | `pnpm $F79_SCRATCH/unit-isolated.sh`               | `db33a5f10` / dirty (5 files) / `8e8e9b95eb17` | 0    | Test Files 1 passed (1); Tests 18 passed (18)                                                                                                                                                                |
+| foundation-validation-alone / `MDaun9` | `pnpm $F79_SCRATCH/foundation-validation-alone.sh` | `db33a5f10` / dirty (5 files) / `8e8e9b95eb17` | 0    | Test Files 1 passed (1); Tests 26 passed (26)                                                                                                                                                                |
+| news-installed-extra / `wAsWUi`        | `pnpm test:rust-news`                              | `2cf64f199` / dirty (3 files) / `fb37e5326e59` | 143  | Partial output only; 92 passed, 0 failed, 0 ignored (sum of printed test binaries)                                                                                                                           |
+| memory-extra-db / `RLTKCO`             | `pnpm test:rust-memory`                            | `2cf64f199` / dirty (3 files) / `fb37e5326e59` | 143  | Partial output only; 37 lifecycle oracle cases matched                                                                                                                                                       |
+| connectors-registry / `P4xrbQ`         | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `1389b839bb0f` | 0    | 196 passed, 0 failed, 0 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
+| network-after / `4ILADm`               | `pnpm $F79_SCRATCH/network-alone.sh`               | `2cf64f199` / dirty (3 files) / `1389b839bb0f` | 0    | 13 PASS markers printed; no numeric test-binary total                                                                                                                                                        |
+| connectors-mail_probe / `1Vvsur`       | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `cde1ecbb357b` | 0    | 200 passed, 0 failed, 0 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
+| connectors-db / `64jnFT`               | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `8b205382c0b6` | 0    | 204 passed, 0 failed, 9 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code                      |
+| connectors-google_sync / `NKKqdg`      | `pnpm test:rust-connectors`                        | `2cf64f199` / dirty (3 files) / `8b205382c0b6` | 143  | Partial output only; 195 passed, 0 failed, 6 ignored (sum of printed test binaries); PASS 79 route comparisons against the old Connectors routes; PASS 192 grant and health comparisons against the old code |
+
+The corrected broad integration run (`YiVDk4`), installed News (`wAsWUi`), Memory db (`RLTKCO`) and Connector google_sync (`NKKqdg`) were explicitly stopped with `scripts/run-gate.sh stop --log <log>` at the one-session coverage boundary. Each ended with `### FINAL rc=143`; each gate log confirms its disposable container was removed. These are **Not done**, not reproduced test failures, and none has final whole-selection totals. No gate was left running.
 
 ### Required selector matrix
 
-| Script                      | Selector      | F79 result                   |
-| --------------------------- | ------------- | ---------------------------- |
-| `pnpm test:rust-connectors` | `package`     | exit 0 (`ojI0m1`)            |
-| `pnpm test:rust-connectors` | `registry`    | exit 0 (`P4xrbQ`)            |
-| `pnpm test:rust-connectors` | `mail_probe`  | exit 0 (`1Vvsur`)            |
-| `pnpm test:rust-connectors` | `db`          | exit 0 (`64jnFT`)            |
-| `pnpm test:rust-connectors` | `google_sync` | exit Not finished (`NKKqdg`) |
-| `pnpm test:rust-connectors` | `google`      | **Not run**                  |
-| `pnpm test:rust-connectors` | `imap`        | **Not run**                  |
-| `pnpm test:rust-connectors` | `refresh`     | **Not run**                  |
-| `pnpm test:rust-connectors` | `outlook`     | **Not run**                  |
-| `pnpm test:rust-connectors` | `writes`      | **Not run**                  |
-| `pnpm test:rust-connectors` | `sync_speed`  | **Not run**                  |
-| `pnpm test:rust-memory`     | `db`          | exit Not finished (`RLTKCO`) |
-| `pnpm test:rust-memory`     | `dashboard`   | **Not run**                  |
-| `pnpm test:rust-memory`     | `recording`   | **Not run**                  |
-| `pnpm test:rust-memory`     | `reembed`     | **Not run**                  |
-| `pnpm test:rust-memory`     | `account`     | **Not run**                  |
-| `pnpm test:rust-news`       | `installed`   | exit Not finished (`wAsWUi`) |
+| Script                      | Selector      | F79 result          |
+| --------------------------- | ------------- | ------------------- |
+| `pnpm test:rust-connectors` | `package`     | exit 0 (`ojI0m1`)   |
+| `pnpm test:rust-connectors` | `registry`    | exit 0 (`P4xrbQ`)   |
+| `pnpm test:rust-connectors` | `mail_probe`  | exit 0 (`1Vvsur`)   |
+| `pnpm test:rust-connectors` | `db`          | exit 0 (`64jnFT`)   |
+| `pnpm test:rust-connectors` | `google_sync` | exit 143 (`NKKqdg`) |
+| `pnpm test:rust-connectors` | `google`      | **Not run**         |
+| `pnpm test:rust-connectors` | `imap`        | **Not run**         |
+| `pnpm test:rust-connectors` | `refresh`     | **Not run**         |
+| `pnpm test:rust-connectors` | `outlook`     | **Not run**         |
+| `pnpm test:rust-connectors` | `writes`      | **Not run**         |
+| `pnpm test:rust-connectors` | `sync_speed`  | **Not run**         |
+| `pnpm test:rust-memory`     | `db`          | exit 143 (`RLTKCO`) |
+| `pnpm test:rust-memory`     | `dashboard`   | **Not run**         |
+| `pnpm test:rust-memory`     | `recording`   | **Not run**         |
+| `pnpm test:rust-memory`     | `reembed`     | **Not run**         |
+| `pnpm test:rust-memory`     | `account`     | **Not run**         |
+| `pnpm test:rust-news`       | `installed`   | exit 143 (`wAsWUi`) |
 
 For Connector selections the invocation is `CONNECTORS_SUITE=<selection> CONNECTORS_CONTROLS=all pnpm test:rust-connectors`; Memory selections use `MEMORY_SUITE=<selection> MEMORY_CONTROLS=all pnpm test:rust-memory`. Each selection gets a fresh gate database. Installed News uses `NEWS_SUITE=installed pnpm test:rust-news`. A scheduled selection without a receipt is not executed evidence.
 
@@ -203,7 +205,7 @@ The wrapper adds `-j 4` before `--` and launches Cargo at nice 10. Ordinary nati
 7. **Module UI native prerequisite:** the default native command and isolated `--test markup` both exited 101: `AnyAttribute` rendering requires `ssr`. The README explicitly requires `--features ssr` for native rendering. The corrected workspace rerun is recorded below; no source change was made.
 8. **Full unit run:** 1,748 files passed and one failed; 21,524 tests passed, one failed and three were skipped (21,528 total). The sole failure was the one-million-field logging sanitizer wall-clock budget: 1,035.65 ms against 1,000 ms. The same file rerun alone passed all 18 tests. This suggests load sensitivity but does not turn the red broad run into a pass; no timing threshold was loosened.
 9. **Foundation:** `verify:static` completed successfully, then the full unit stage finished with 1,748 passing files / one failing file and 21,521 passed / four failed / three skipped tests (21,528 total). All four failures were external-pattern validation time budgets. The same `tests/unit/mcp-gateway-validation.test.ts` selection passed all 26 tests alone. Foundation exited 1 at that unit stage, so its later `db:migrate`, `test:uat-seed` and `test:integration` stages did **not** run. The gate's initial disposable-database migrations are separate setup, not those skipped foundation stages.
-10. **Network strict lint:** the sweep and isolated retry both exited 101, on `nonminimal_bool`, `bool_comparison` and `items_after_test_module`. The narrow patch keeps the boolean truth conditions and moves the existing functions before tests. Its first intermediate lint invocation caught a stray documentation comment introduced during that move (101); the comment was moved with its function before the final corrected checks. This transient edit error is retained in the focused receipts.
+10. **Network strict lint:** the sweep and isolated retry both exited 101, on `nonminimal_bool`, `bool_comparison` and `items_after_test_module`. The narrow patch keeps the boolean truth conditions and moves the existing functions before tests. Its first intermediate lint invocation caught a stray documentation comment introduced during that move (101); the comment was moved with its function before the corrected checks. The early corrected lint/native receipts predate the final source write and are provisional. Fresh `network-clippy-final` and `network-native-final` checks ran on the committed D source after review and both passed; these are the final lint/native evidence. This transient edit error is retained in the focused receipts.
 11. **Other strict-lint findings:** the on-device workspace reports `manual_checked_ops` in download-percentage arithmetic (`rust-spike/on-device/src/lib.rs:246`); Platform reports `too_many_arguments` for the eight-argument `schedule` and `ensure_schedule` methods (`rust-spike/platform/jobs/src/lib.rs:223`, `:249`). The isolated all-target rerun results are below. These existing production API/arithmetic sites are reported for follow-up; no broad API refactor or blanket lint suppression was made.
 12. **Further isolated strict-lint findings:** Shell native-check's included desktop identity file exposes unused `install_id` and `Action` declarations (`rust-spike/shell/connect/src/desktop/identity.rs:2`, `:12`). Standins reports a large error return in `src/google.rs:321` and a useless format in `src/imap.rs:86`. Both all-target Clippy commands reproduce exit 101 alone. Their native commands pass; no API/enum redesign or broad dead-code suppression was made.
 13. **Backtrack prerequisites/lint:** the ordinary host package target reports a missing built component (`modules/backtrack/host/tests/package.rs:8` asks for `modules/backtrack/tools/check.sh`); the guest privacy-test fixture has an unnecessary borrow of `format!` (`modules/backtrack/tests/privacy.rs:15`). Isolated results are recorded below. The missing component is setup coverage, not an established product failure; the owning Backtrack package gate remains unrun.
@@ -229,6 +231,8 @@ Focused Cargo checks use the same locked/offline strict-lint or ordinary-native 
 | Network strict all-target lint after correcting move (`network-clippy-corrected`)                        | 0    | No numeric test total printed  |
 | Network full workspace native after lint patch (`network-native-after`)                                  | 0    | 62 passed; 0 failed; 0 ignored |
 | Network scoped cargo fmt --check (`network-format-after`)                                                | 0    | No numeric test total printed  |
+| Network strict all-target lint on committed D source (`network-clippy-final`)                            | 0    | No numeric test total printed  |
+| Network full workspace native tests on committed D source (`network-native-final`)                       | 0    | 62 passed; 0 failed; 0 ignored |
 | On-device strict all-target lint, isolated (`on-device-clippy-alone`)                                    | 101  | No numeric test total printed  |
 | Platform strict all-target lint, isolated (`platform-clippy-alone`)                                      | 101  | No numeric test total printed  |
 | Shell native-check strict all-target lint, isolated (`shell-native-check-clippy-alone`)                  | 101  | No numeric test total printed  |
@@ -255,157 +259,157 @@ These use the same exact workspace command template and target as the first atte
 
 This is every `pnpm test:rust-*` command F76 listed as Not done. **Executed** only means a receipt exists above; it is not a claim that all selectors, controls, ignored tests or provider flows passed. Other commands remain **Not run**, even if a related native workspace passed. Real accounts/providers, Mac-only execution and physical-device checks are intentionally excluded; other unrun agent-runnable commands still need a later session.
 
-| F76 command                                   | F79 disposition                                                                                          |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `pnpm test:rust-activity`                     | **Not run**                                                                                              |
-| `pnpm test:rust-app-runtime-routing`          | **Not run**                                                                                              |
-| `pnpm test:rust-approvals`                    | **Not run**                                                                                              |
-| `pnpm test:rust-backtrack`                    | **Not run**                                                                                              |
-| `pnpm test:rust-backtrack-live`               | **Not run**                                                                                              |
-| `pnpm test:rust-briefings`                    | **Not run**                                                                                              |
-| `pnpm test:rust-briefings-live`               | **Not run**                                                                                              |
-| `pnpm test:rust-briefings-today-proof`        | **Not run**                                                                                              |
-| `pnpm test:rust-browser-live`                 | **Not run**                                                                                              |
-| `pnpm test:rust-calendar`                     | **Not run**                                                                                              |
-| `pnpm test:rust-calendar-apply-security`      | **Not run**                                                                                              |
-| `pnpm test:rust-calendar-check`               | **Not run**                                                                                              |
-| `pnpm test:rust-calendar-review-live`         | **Not run**                                                                                              |
-| `pnpm test:rust-calendar-server`              | **Not run**                                                                                              |
-| `pnpm test:rust-chat-activity-live`           | **Not run**                                                                                              |
-| `pnpm test:rust-chat-archive-live`            | **Not run**                                                                                              |
-| `pnpm test:rust-chat-attachments-live`        | **Not run**                                                                                              |
-| `pnpm test:rust-chat-bridge`                  | **Not run**                                                                                              |
-| `pnpm test:rust-chat-bridge-live`             | **Not run**                                                                                              |
-| `pnpm test:rust-chat-followups-live`          | **Not run**                                                                                              |
-| `pnpm test:rust-chat-host`                    | **Not run**                                                                                              |
-| `pnpm test:rust-chat-saved`                   | **Not run**                                                                                              |
-| `pnpm test:rust-chat-saved-live`              | **Not run**                                                                                              |
-| `pnpm test:rust-chat-store`                   | **Not run**                                                                                              |
-| `pnpm test:rust-chat-summary-live`            | **Not run**                                                                                              |
-| `pnpm test:rust-chat-voice`                   | **Not run**                                                                                              |
-| `pnpm test:rust-chat-voice-live`              | **Not run**                                                                                              |
-| `pnpm test:rust-click-live`                   | **Not run**                                                                                              |
-| `pnpm test:rust-commitments`                  | **Not run**                                                                                              |
-| `pnpm test:rust-commitments-live`             | **Not run**                                                                                              |
-| `pnpm test:rust-commitments-screen`           | **Not run**                                                                                              |
-| `pnpm test:rust-connectors`                   | exit 0 (`ojI0m1`); exit 0 (`P4xrbQ`); exit 0 (`1Vvsur`); exit 0 (`64jnFT`); exit Not finished (`NKKqdg`) |
-| `pnpm test:rust-connectors-live`              | **Not run**                                                                                              |
-| `pnpm test:rust-digest-live`                  | **Not run**                                                                                              |
-| `pnpm test:rust-digest-live-release`          | **Not run**                                                                                              |
-| `pnpm test:rust-email`                        | **Not run**                                                                                              |
-| `pnpm test:rust-email-greenmail-live`         | **Not run**                                                                                              |
-| `pnpm test:rust-email-live`                   | **Not run**                                                                                              |
-| `pnpm test:rust-export`                       | **Not run**                                                                                              |
-| `pnpm test:rust-finance`                      | **Not run**                                                                                              |
-| `pnpm test:rust-finance-live`                 | **Not run**                                                                                              |
-| `pnpm test:rust-finance-plaid-live`           | **Not run**                                                                                              |
-| `pnpm test:rust-finance-ui`                   | **Not run**                                                                                              |
-| `pnpm test:rust-goals`                        | **Not run**                                                                                              |
-| `pnpm test:rust-goals-live`                   | **Not run**                                                                                              |
-| `pnpm test:rust-heartbeat-server`             | **Not run**                                                                                              |
-| `pnpm test:rust-heartbeat-settings`           | **Not run**                                                                                              |
-| `pnpm test:rust-install-endpoints`            | **Not run**                                                                                              |
-| `pnpm test:rust-integrations`                 | exit 0 (`nYqTRc`)                                                                                        |
-| `pnpm test:rust-integrations-live`            | **Not run**                                                                                              |
-| `pnpm test:rust-job-retention-live`           | **Not run**                                                                                              |
-| `pnpm test:rust-linux-creation`               | **Not run**                                                                                              |
-| `pnpm test:rust-linux-desktop`                | **Not run**                                                                                              |
-| `pnpm test:rust-linux-runtime`                | **Not run**                                                                                              |
-| `pnpm test:rust-meals`                        | **Not run**                                                                                              |
-| `pnpm test:rust-meals-live`                   | **Not run**                                                                                              |
-| `pnpm test:rust-meetings`                     | **Not run**                                                                                              |
-| `pnpm test:rust-meetings-companion`           | **Not run**                                                                                              |
-| `pnpm test:rust-meetings-companion-server`    | **Not run**                                                                                              |
-| `pnpm test:rust-meetings-live`                | **Not run**                                                                                              |
-| `pnpm test:rust-meetings-oracle`              | **Not run**                                                                                              |
-| `pnpm test:rust-memory`                       | exit Not finished (`RLTKCO`)                                                                             |
-| `pnpm test:rust-memory-index`                 | exit 0 (`t4WUIi`)                                                                                        |
-| `pnpm test:rust-memory-live`                  | **Not run**                                                                                              |
-| `pnpm test:rust-memory-oracle`                | exit 0 (`hux5Yl`)                                                                                        |
-| `pnpm test:rust-memory-recording`             | **Not run**                                                                                              |
-| `pnpm test:rust-module-ai`                    | **Not run**                                                                                              |
-| `pnpm test:rust-module-assembly`              | **Not run**                                                                                              |
-| `pnpm test:rust-module-bootstrap`             | **Not run**                                                                                              |
-| `pnpm test:rust-module-host`                  | **Not run**                                                                                              |
-| `pnpm test:rust-module-host-database`         | exit 0 (`VyIeL2`)                                                                                        |
-| `pnpm test:rust-module-publisher`             | **Not run**                                                                                              |
-| `pnpm test:rust-native-bundle`                | **Not run**                                                                                              |
-| `pnpm test:rust-news`                         | exit Not finished (`wAsWUi`)                                                                             |
-| `pnpm test:rust-news-live`                    | **Not run**                                                                                              |
-| `pnpm test:rust-news-reader`                  | **Not run**                                                                                              |
-| `pnpm test:rust-notes`                        | **Not run**                                                                                              |
-| `pnpm test:rust-notes-ingest`                 | **Not run**                                                                                              |
-| `pnpm test:rust-notes-server`                 | **Not run**                                                                                              |
-| `pnpm test:rust-notifications-server`         | **Not run**                                                                                              |
-| `pnpm test:rust-people-large`                 | **Not run**                                                                                              |
-| `pnpm test:rust-people-server`                | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-catalog-and-review`    | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-catalog-screens`       | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-exit-journey`          | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-install-requests`      | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-install-screens`       | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-lifecycle-api`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-lifecycle-screens`     | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-local-isolation`       | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-local-trust`           | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-module-policy`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-offline-bundle`        | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-registry-api`          | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-registry-artifacts`    | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-revocation-runtime`    | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-trust-screens`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase6-update-api`            | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-app-screens`           | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-backup`                | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-backup-screens`        | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-docker-export`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-docker-import`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-import-screen`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-instance-service`      | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-key-custody`           | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-linux-packages`        | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-mac-package`           | **Skipped: requires macOS** (`sys.platform == "darwin"` guard)                                           |
-| `pnpm test:rust-phase7-os-trust`              | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-pg-bundle`             | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-restore`               | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-update-feed`           | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-update-rollback`       | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-update-switch`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase7-windows-package`       | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-address-takeover`      | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-export-notes`          | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-export-screen`         | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-inventory`             | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-pending-jobs`          | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-pending-jobs-controls` | **Not run**                                                                                              |
-| `pnpm test:rust-phase8-worker-swap`           | **Not run**                                                                                              |
-| `pnpm test:rust-plaid-live`                   | **Not run**                                                                                              |
-| `pnpm test:rust-proactive-feedback`           | **Not run**                                                                                              |
-| `pnpm test:rust-proactive-server`             | **Not run**                                                                                              |
-| `pnpm test:rust-proactive-settings`           | **Not run**                                                                                              |
-| `pnpm test:rust-proactive-settings-server`    | **Not run**                                                                                              |
-| `pnpm test:rust-public-web`                   | **Not run**                                                                                              |
-| `pnpm test:rust-recording-oracle`             | **Not run**                                                                                              |
-| `pnpm test:rust-scratchpad`                   | **Not run**                                                                                              |
-| `pnpm test:rust-scratchpad-live`              | **Not run**                                                                                              |
-| `pnpm test:rust-sports`                       | **Not run**                                                                                              |
-| `pnpm test:rust-sports-live`                  | **Not run**                                                                                              |
-| `pnpm test:rust-standins`                     | **Not run**                                                                                              |
-| `pnpm test:rust-suite-live`                   | **Not run**                                                                                              |
-| `pnpm test:rust-tasks`                        | **Not run**                                                                                              |
-| `pnpm test:rust-tasks-jobs`                   | **Not run**                                                                                              |
-| `pnpm test:rust-tasks-privacy`                | **Not run**                                                                                              |
-| `pnpm test:rust-tasks-server`                 | **Not run**                                                                                              |
-| `pnpm test:rust-tasks-ui`                     | **Not run**                                                                                              |
-| `pnpm test:rust-today-hero-live`              | **Not run**                                                                                              |
-| `pnpm test:rust-weather-live`                 | **Not run**                                                                                              |
-| `pnpm test:rust-weather-preferences`          | **Not run**                                                                                              |
-| `pnpm test:rust-web-research`                 | **Not run**                                                                                              |
-| `pnpm test:rust-web-research-live`            | **Not run**                                                                                              |
-| `pnpm test:rust-wellness`                     | **Not run**                                                                                              |
-| `pnpm test:rust-wellness-fixtures`            | **Not run**                                                                                              |
-| `pnpm test:rust-wellness-live`                | **Not run**                                                                                              |
-| `pnpm test:rust-wellness-ui`                  | **Not run**                                                                                              |
+| F76 command                                   | F79 disposition                                                                                 |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm test:rust-activity`                     | **Not run**                                                                                     |
+| `pnpm test:rust-app-runtime-routing`          | **Not run**                                                                                     |
+| `pnpm test:rust-approvals`                    | **Not run**                                                                                     |
+| `pnpm test:rust-backtrack`                    | **Not run**                                                                                     |
+| `pnpm test:rust-backtrack-live`               | **Not run**                                                                                     |
+| `pnpm test:rust-briefings`                    | **Not run**                                                                                     |
+| `pnpm test:rust-briefings-live`               | **Not run**                                                                                     |
+| `pnpm test:rust-briefings-today-proof`        | **Not run**                                                                                     |
+| `pnpm test:rust-browser-live`                 | **Not run**                                                                                     |
+| `pnpm test:rust-calendar`                     | **Not run**                                                                                     |
+| `pnpm test:rust-calendar-apply-security`      | **Not run**                                                                                     |
+| `pnpm test:rust-calendar-check`               | **Not run**                                                                                     |
+| `pnpm test:rust-calendar-review-live`         | **Not run**                                                                                     |
+| `pnpm test:rust-calendar-server`              | **Not run**                                                                                     |
+| `pnpm test:rust-chat-activity-live`           | **Not run**                                                                                     |
+| `pnpm test:rust-chat-archive-live`            | **Not run**                                                                                     |
+| `pnpm test:rust-chat-attachments-live`        | **Not run**                                                                                     |
+| `pnpm test:rust-chat-bridge`                  | **Not run**                                                                                     |
+| `pnpm test:rust-chat-bridge-live`             | **Not run**                                                                                     |
+| `pnpm test:rust-chat-followups-live`          | **Not run**                                                                                     |
+| `pnpm test:rust-chat-host`                    | **Not run**                                                                                     |
+| `pnpm test:rust-chat-saved`                   | **Not run**                                                                                     |
+| `pnpm test:rust-chat-saved-live`              | **Not run**                                                                                     |
+| `pnpm test:rust-chat-store`                   | **Not run**                                                                                     |
+| `pnpm test:rust-chat-summary-live`            | **Not run**                                                                                     |
+| `pnpm test:rust-chat-voice`                   | **Not run**                                                                                     |
+| `pnpm test:rust-chat-voice-live`              | **Not run**                                                                                     |
+| `pnpm test:rust-click-live`                   | **Not run**                                                                                     |
+| `pnpm test:rust-commitments`                  | **Not run**                                                                                     |
+| `pnpm test:rust-commitments-live`             | **Not run**                                                                                     |
+| `pnpm test:rust-commitments-screen`           | **Not run**                                                                                     |
+| `pnpm test:rust-connectors`                   | exit 0 (`ojI0m1`); exit 0 (`P4xrbQ`); exit 0 (`1Vvsur`); exit 0 (`64jnFT`); exit 143 (`NKKqdg`) |
+| `pnpm test:rust-connectors-live`              | **Not run**                                                                                     |
+| `pnpm test:rust-digest-live`                  | **Not run**                                                                                     |
+| `pnpm test:rust-digest-live-release`          | **Not run**                                                                                     |
+| `pnpm test:rust-email`                        | **Not run**                                                                                     |
+| `pnpm test:rust-email-greenmail-live`         | **Not run**                                                                                     |
+| `pnpm test:rust-email-live`                   | **Not run**                                                                                     |
+| `pnpm test:rust-export`                       | **Not run**                                                                                     |
+| `pnpm test:rust-finance`                      | **Not run**                                                                                     |
+| `pnpm test:rust-finance-live`                 | **Not run**                                                                                     |
+| `pnpm test:rust-finance-plaid-live`           | **Not run**                                                                                     |
+| `pnpm test:rust-finance-ui`                   | **Not run**                                                                                     |
+| `pnpm test:rust-goals`                        | **Not run**                                                                                     |
+| `pnpm test:rust-goals-live`                   | **Not run**                                                                                     |
+| `pnpm test:rust-heartbeat-server`             | **Not run**                                                                                     |
+| `pnpm test:rust-heartbeat-settings`           | **Not run**                                                                                     |
+| `pnpm test:rust-install-endpoints`            | **Not run**                                                                                     |
+| `pnpm test:rust-integrations`                 | exit 0 (`nYqTRc`)                                                                               |
+| `pnpm test:rust-integrations-live`            | **Not run**                                                                                     |
+| `pnpm test:rust-job-retention-live`           | **Not run**                                                                                     |
+| `pnpm test:rust-linux-creation`               | **Not run**                                                                                     |
+| `pnpm test:rust-linux-desktop`                | **Not run**                                                                                     |
+| `pnpm test:rust-linux-runtime`                | **Not run**                                                                                     |
+| `pnpm test:rust-meals`                        | **Not run**                                                                                     |
+| `pnpm test:rust-meals-live`                   | **Not run**                                                                                     |
+| `pnpm test:rust-meetings`                     | **Not run**                                                                                     |
+| `pnpm test:rust-meetings-companion`           | **Not run**                                                                                     |
+| `pnpm test:rust-meetings-companion-server`    | **Not run**                                                                                     |
+| `pnpm test:rust-meetings-live`                | **Not run**                                                                                     |
+| `pnpm test:rust-meetings-oracle`              | **Not run**                                                                                     |
+| `pnpm test:rust-memory`                       | exit 143 (`RLTKCO`)                                                                             |
+| `pnpm test:rust-memory-index`                 | exit 0 (`t4WUIi`)                                                                               |
+| `pnpm test:rust-memory-live`                  | **Not run**                                                                                     |
+| `pnpm test:rust-memory-oracle`                | exit 0 (`hux5Yl`)                                                                               |
+| `pnpm test:rust-memory-recording`             | **Not run**                                                                                     |
+| `pnpm test:rust-module-ai`                    | **Not run**                                                                                     |
+| `pnpm test:rust-module-assembly`              | **Not run**                                                                                     |
+| `pnpm test:rust-module-bootstrap`             | **Not run**                                                                                     |
+| `pnpm test:rust-module-host`                  | **Not run**                                                                                     |
+| `pnpm test:rust-module-host-database`         | exit 0 (`VyIeL2`)                                                                               |
+| `pnpm test:rust-module-publisher`             | **Not run**                                                                                     |
+| `pnpm test:rust-native-bundle`                | **Not run**                                                                                     |
+| `pnpm test:rust-news`                         | exit 143 (`wAsWUi`)                                                                             |
+| `pnpm test:rust-news-live`                    | **Not run**                                                                                     |
+| `pnpm test:rust-news-reader`                  | **Not run**                                                                                     |
+| `pnpm test:rust-notes`                        | **Not run**                                                                                     |
+| `pnpm test:rust-notes-ingest`                 | **Not run**                                                                                     |
+| `pnpm test:rust-notes-server`                 | **Not run**                                                                                     |
+| `pnpm test:rust-notifications-server`         | **Not run**                                                                                     |
+| `pnpm test:rust-people-large`                 | **Not run**                                                                                     |
+| `pnpm test:rust-people-server`                | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-catalog-and-review`    | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-catalog-screens`       | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-exit-journey`          | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-install-requests`      | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-install-screens`       | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-lifecycle-api`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-lifecycle-screens`     | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-local-isolation`       | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-local-trust`           | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-module-policy`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-offline-bundle`        | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-registry-api`          | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-registry-artifacts`    | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-revocation-runtime`    | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-trust-screens`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase6-update-api`            | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-app-screens`           | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-backup`                | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-backup-screens`        | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-docker-export`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-docker-import`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-import-screen`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-instance-service`      | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-key-custody`           | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-linux-packages`        | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-mac-package`           | **Skipped: requires macOS** (`sys.platform == "darwin"` guard)                                  |
+| `pnpm test:rust-phase7-os-trust`              | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-pg-bundle`             | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-restore`               | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-update-feed`           | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-update-rollback`       | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-update-switch`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase7-windows-package`       | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-address-takeover`      | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-export-notes`          | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-export-screen`         | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-inventory`             | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-pending-jobs`          | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-pending-jobs-controls` | **Not run**                                                                                     |
+| `pnpm test:rust-phase8-worker-swap`           | **Not run**                                                                                     |
+| `pnpm test:rust-plaid-live`                   | **Not run**                                                                                     |
+| `pnpm test:rust-proactive-feedback`           | **Not run**                                                                                     |
+| `pnpm test:rust-proactive-server`             | **Not run**                                                                                     |
+| `pnpm test:rust-proactive-settings`           | **Not run**                                                                                     |
+| `pnpm test:rust-proactive-settings-server`    | **Not run**                                                                                     |
+| `pnpm test:rust-public-web`                   | **Not run**                                                                                     |
+| `pnpm test:rust-recording-oracle`             | **Not run**                                                                                     |
+| `pnpm test:rust-scratchpad`                   | **Not run**                                                                                     |
+| `pnpm test:rust-scratchpad-live`              | **Not run**                                                                                     |
+| `pnpm test:rust-sports`                       | **Not run**                                                                                     |
+| `pnpm test:rust-sports-live`                  | **Not run**                                                                                     |
+| `pnpm test:rust-standins`                     | **Not run**                                                                                     |
+| `pnpm test:rust-suite-live`                   | **Not run**                                                                                     |
+| `pnpm test:rust-tasks`                        | **Not run**                                                                                     |
+| `pnpm test:rust-tasks-jobs`                   | **Not run**                                                                                     |
+| `pnpm test:rust-tasks-privacy`                | **Not run**                                                                                     |
+| `pnpm test:rust-tasks-server`                 | **Not run**                                                                                     |
+| `pnpm test:rust-tasks-ui`                     | **Not run**                                                                                     |
+| `pnpm test:rust-today-hero-live`              | **Not run**                                                                                     |
+| `pnpm test:rust-weather-live`                 | **Not run**                                                                                     |
+| `pnpm test:rust-weather-preferences`          | **Not run**                                                                                     |
+| `pnpm test:rust-web-research`                 | **Not run**                                                                                     |
+| `pnpm test:rust-web-research-live`            | **Not run**                                                                                     |
+| `pnpm test:rust-wellness`                     | **Not run**                                                                                     |
+| `pnpm test:rust-wellness-fixtures`            | **Not run**                                                                                     |
+| `pnpm test:rust-wellness-live`                | **Not run**                                                                                     |
+| `pnpm test:rust-wellness-ui`                  | **Not run**                                                                                     |
 
 ## Intentionally skipped external and device proof
 
@@ -416,7 +420,7 @@ This is every `pnpm test:rust-*` command F76 listed as Not done. **Executed** on
 ## Not proven and ledger disposition
 
 - A complete green static/unit/integration/foundation plus all agent-runnable live database/package/selector inventory on one selected final commit. Launch fingerprints from different commits or changed build prerequisites cannot be combined into that claim.
-- Every **Not run** or **Not finished** cell above. These are unfinished work, not waived requirements. Linux/Windows VM and sealed/offline fixture gates were not exercised; no VM was booted. No account/provider/device/Mac proof is inferred from native compilation.
+- Every **Not run**, **Not finished** or deliberately stopped (143) cell above. These are unfinished work, not waived requirements. Linux/Windows VM and sealed/offline fixture gates were not exercised; no VM was booted. No account/provider/device/Mac proof is inferred from native compilation.
 - Real personal accounts, real external model/provider calls, real mail/calendar/drive services, the Mac, actual desktop permission prompts and physical camera/microphone or other devices. Fixture-driven Connector tests do not qualify those external services.
 - The generated People WASI component, browser UI and installed-package end-to-end qualification. Weather's package gate and the network API fixture prove their narrower named scopes only.
 - CI: the task explicitly authorizes local checks and review while GitHub CI is stuck; no CI pass is claimed.
