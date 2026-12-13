@@ -42,18 +42,32 @@ pub fn parse_query(input: &Value) -> Option<Query> {
         Some(Value::String(s)) if (2..=200).contains(&s.chars().count()) => Some(s.clone()),
         _ => return None,
     };
-    Some(Query { place, day_offset: number("dayOffset", 0)?, start: number("startHour", 18)?, end: number("endHour", 22)?, refresh })
+    Some(Query {
+        place,
+        day_offset: number("dayOffset", 0)?,
+        start: number("startHour", 18)?,
+        end: number("endHour", 22)?,
+        refresh,
+    })
 }
 
 fn valid(q: &Query) -> bool {
-    q.start >= 0 && q.end <= 24 && q.end > q.start && q.end - q.start <= 12 && (0..=4).contains(&q.day_offset)
+    q.start >= 0
+        && q.end <= 24
+        && q.end > q.start
+        && q.end - q.start <= 12
+        && (0..=4).contains(&q.day_offset)
 }
 
 fn local_midnight(date: NaiveDate, zone: Tz) -> Option<DateTime<Utc>> {
-    (0..4).find_map(|hour| match zone.from_local_datetime(&date.and_hms_opt(hour, 0, 0)?) {
-        chrono::LocalResult::Single(t) | chrono::LocalResult::Ambiguous(t, _) => Some(t.with_timezone(&Utc)),
-        chrono::LocalResult::None => None,
-    })
+    (0..4).find_map(
+        |hour| match zone.from_local_datetime(&date.and_hms_opt(hour, 0, 0)?) {
+            chrono::LocalResult::Single(t) | chrono::LocalResult::Ambiguous(t, _) => {
+                Some(t.with_timezone(&Utc))
+            }
+            chrono::LocalResult::None => None,
+        },
+    )
 }
 
 /// Each real hour of the local day inside the window. A repeated hour at the end of daylight
@@ -66,7 +80,8 @@ pub fn slots(date: NaiveDate, zone: Tz, start: i64, end: i64) -> Option<Vec<i64>
             .map(|k| first + k * HOUR)
             .take_while(|t| *t < next)
             .filter(|t| {
-                let hour = DateTime::from_timestamp(*t, 0).map(|d| d.with_timezone(&zone).hour() as i64);
+                let hour =
+                    DateTime::from_timestamp(*t, 0).map(|d| d.with_timezone(&zone).hour() as i64);
                 hour.is_some_and(|h| h >= start && h < end)
             })
             .collect(),
@@ -74,7 +89,12 @@ pub fn slots(date: NaiveDate, zone: Tz, start: i64, end: i64) -> Option<Vec<i64>
 }
 
 /// The source's hourly readings, as the shared cache keeps them.
-fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str, now: DateTime<Utc>) -> Result<Value, Down> {
+fn fetch<H: Host + ?Sized>(
+    host: &H,
+    place: &Place,
+    unit: &str,
+    now: DateTime<Utc>,
+) -> Result<Value, Down> {
     let imperial = unit == "imperial";
     let url = format!(
         "https://{OPEN_METEO}/v1/forecast?latitude={}&longitude={}\
@@ -89,7 +109,9 @@ fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str, now: DateTime<Ut
     let zone = data["timezone"].as_str().ok_or(Down)?;
     Tz::from_str(zone).map_err(|_| Down)?;
     let units = &data["hourly_units"];
-    if units["temperature_2m"] != if imperial { "\u{b0}F" } else { "\u{b0}C" } || units["time"] != "unixtime" {
+    if units["temperature_2m"] != if imperial { "\u{b0}F" } else { "\u{b0}C" }
+        || units["time"] != "unixtime"
+    {
         return Err(Down);
     }
     let list = |key: &str| data["hourly"][key].as_array().cloned().unwrap_or_default();
@@ -98,18 +120,32 @@ fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str, now: DateTime<Ut
         return Err(Down);
     }
     let (temps, codes) = (list("temperature_2m"), list("weather_code"));
-    let rains = if units["precipitation_probability"] == "%" { list("precipitation_probability") } else { vec![] };
-    let winds = if units["wind_speed_10m"] == if imperial { "mp/h" } else { "km/h" } { list("wind_speed_10m") } else { vec![] };
+    let rains = if units["precipitation_probability"] == "%" {
+        list("precipitation_probability")
+    } else {
+        vec![]
+    };
+    let winds = if units["wind_speed_10m"] == if imperial { "mp/h" } else { "km/h" } {
+        list("wind_speed_10m")
+    } else {
+        vec![]
+    };
     let stamp = |v: &Value| finite(v, 0.0, 4_102_444_800.0).map(|n| n as i64);
     let counts = |t: i64| times.iter().filter(|v| stamp(v) == Some(t)).count();
     let mut intervals = vec![];
     for (i, time) in times.iter().enumerate() {
         let Some(at) = stamp(time) else { continue };
-        let Some(temperature) = temps.get(i).and_then(|v| finite(v, -150.0, 200.0)) else { continue };
+        let Some(temperature) = temps.get(i).and_then(|v| finite(v, -150.0, 200.0)) else {
+            continue;
+        };
         if counts(at) > 1 {
             continue;
         }
-        let condition = codes.get(i).and_then(|v| finite(v, 0.0, 99.0)).map(|c| wmo::resolve(c as i64).0).unwrap_or("Unknown");
+        let condition = codes
+            .get(i)
+            .and_then(|v| finite(v, 0.0, 99.0))
+            .map(|c| wmo::resolve(c as i64).0)
+            .unwrap_or("Unknown");
         intervals.push(json!({
             "at": at,
             "temperature": temperature,
@@ -127,9 +163,18 @@ fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str, now: DateTime<Ut
     }))
 }
 
-fn window(source: &Value, resolved: &Resolved, unit: &str, q: &Query, now: DateTime<Utc>) -> Option<Value> {
+fn window(
+    source: &Value,
+    resolved: &Resolved,
+    unit: &str,
+    q: &Query,
+    now: DateTime<Utc>,
+) -> Option<Value> {
     let zone = Tz::from_str(source["timeZone"].as_str()?).ok()?;
-    let date = now.with_timezone(&zone).date_naive().checked_add_signed(Duration::days(q.day_offset))?;
+    let date = now
+        .with_timezone(&zone)
+        .date_naive()
+        .checked_add_signed(Duration::days(q.day_offset))?;
     let wanted = slots(date, zone, q.start, q.end)?;
     let (first, last) = (*wanted.first()?, *wanted.last()?);
     let mut seen = std::collections::BTreeSet::new();
@@ -187,16 +232,30 @@ enum Pick {
 fn named<H: Host + ?Sized>(host: &H, name: &str) -> moss_module_sdk::Result<Pick> {
     let parts: Vec<String> = name.split(',').map(|p| p.trim().to_lowercase()).collect();
     if let Some(saved) = saved_place(host)? {
-        let held: Vec<String> = saved.label.split(',').map(|p| p.trim().to_lowercase()).collect();
+        let held: Vec<String> = saved
+            .label
+            .split(',')
+            .map(|p| p.trim().to_lowercase())
+            .collect();
         if parts[0] == held[0] && parts[1..].iter().all(|p| held[1..].contains(p)) {
-            return Ok(Pick::Found(Resolved { place: saved, source: "stored-preference" }));
+            return Ok(Pick::Found(Resolved {
+                place: saved,
+                source: "stored-preference",
+            }));
         }
     }
-    let Ok(found) = search(host, &parts[0], 10) else { return Ok(Pick::Down) };
+    let Ok(found) = search(host, &parts[0], 10) else {
+        return Ok(Pick::Down);
+    };
     let mut matches: Vec<Place> = found
         .into_iter()
         .filter(|c| {
-            let words: Vec<String> = c.label.to_lowercase().split(',').map(|w| w.trim().to_owned()).collect();
+            let words: Vec<String> = c
+                .label
+                .to_lowercase()
+                .split(',')
+                .map(|w| w.trim().to_owned())
+                .collect();
             parts[1..].iter().all(|q| words.contains(q))
         })
         .collect();
@@ -207,7 +266,11 @@ fn named<H: Host + ?Sized>(host: &H, name: &str) -> moss_module_sdk::Result<Pick
     })
 }
 
-pub fn read<H: Host + ?Sized>(host: &H, q: &Query, client: Option<&str>) -> moss_module_sdk::Result<Value> {
+pub fn read<H: Host + ?Sized>(
+    host: &H,
+    q: &Query,
+    client: Option<&str>,
+) -> moss_module_sdk::Result<Value> {
     if !valid(q) {
         return Ok(json!({"status": "unavailable", "reason": BAD_WINDOW}));
     }
@@ -223,7 +286,9 @@ pub fn read<H: Host + ?Sized>(host: &H, q: &Query, client: Option<&str>) -> moss
     let resolved = match resolved {
         Pick::Found(found) => found,
         Pick::Ambiguous(candidates) => {
-            return Ok(json!({"status": "ambiguous", "candidates": candidates.iter().map(Place::json).collect::<Vec<_>>()}))
+            return Ok(
+                json!({"status": "ambiguous", "candidates": candidates.iter().map(Place::json).collect::<Vec<_>>()}),
+            )
         }
         Pick::None_(reason) => return Ok(json!({"status": "unresolved", "reason": reason})),
         Pick::Down => return Ok(json!({"status": "unavailable", "reason": DOWN})),
@@ -232,14 +297,18 @@ pub fn read<H: Host + ?Sized>(host: &H, q: &Query, client: Option<&str>) -> moss
     let cached = (!q.refresh).then(|| cache::read(host, &key, now)).flatten();
     let source = match cached {
         Some(hit) => Some(hit),
-        None => fetch(host, &resolved.place, unit, now).ok().inspect(|fresh| cache::write(host, &key, fresh.clone(), now)),
+        None => fetch(host, &resolved.place, unit, now)
+            .ok()
+            .inspect(|fresh| cache::write(host, &key, fresh.clone(), now)),
     };
     let outlook = || today::reading(host, &resolved.place, unit, now, false);
     let Some(source) = source else {
         return Ok(json!({"status": "unavailable", "outlook": outlook(), "reason": DOWN}));
     };
     let Some(forecast) = window(&source, &resolved, unit, q, now) else {
-        return Ok(json!({"status": "unavailable", "reason": "The requested local window cannot be resolved from this forecast."}));
+        return Ok(
+            json!({"status": "unavailable", "reason": "The requested local window cannot be resolved from this forecast."}),
+        );
     };
     let empty = forecast["intervals"].as_array().is_some_and(Vec::is_empty);
     let mut out = json!({"status": "forecast", "forecast": forecast});
