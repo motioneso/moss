@@ -57,6 +57,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   accessibility probe must read its Text interface.
 - Build the app map before broad integration tests in a fresh worktree. News repository fixtures
   need `dist/app-map.json`.
+- Module UI markup tests need `--features ssr`. Backtrack host package tests need
+  `--features package-tests` and `BACKTRACK_COMPONENT_WASM` pointing at a built component.
 - Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with

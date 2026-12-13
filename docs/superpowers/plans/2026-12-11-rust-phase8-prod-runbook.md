@@ -120,6 +120,14 @@ history checkpoint remain unproven. Ubuntu News refresh passed after a reboot re
 clock-related failure. The 116/0/2 totals are the latest evidenced row results, not proof of
 these additional diagnostics.
 
+For the remaining static/native pass, include Module UI's `--features ssr` markup test
+and Backtrack host's `--features package-tests --test package` with the component built
+and `BACKTRACK_COMPONENT_WASM` set. Bare native commands omit these declared feature
+targets. The owning Backtrack database gate builds its prerequisites and enables the
+package tests; run it only through `scripts/run-gate.sh`. See the
+[F82 setup and lint report](../reports/2026-12-13-phase8-remaining-lint-f82.md).
+The full static/live-database ledger row remains open for F83's final-commit pass.
+
 Gate rule: if any check fails, prod does not move. The report says what failed, what fixes it
 and what it costs, and Ben decides.
 

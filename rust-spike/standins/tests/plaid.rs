@@ -1,9 +1,6 @@
 //! Contract tests for the Plaid stand-in. Native only, no network.
 
-#[path = "../src/plaid.rs"]
-mod plaid;
-
-use plaid::{PlaidConfig, PlaidStandIn};
+use moss_standins::plaid::{PlaidConfig, PlaidStandIn};
 use serde_json::{json, Value};
 
 fn fake() -> PlaidStandIn {
