@@ -20,11 +20,11 @@ No source, test budget, ledger or runbook is changed.
 | `pnpm build:app-map`                       | 0    | Built before disposable database gates                     |
 | `pnpm test:rust-phase8-rehearsal-unit`     | 0    | 78 tests passed                                            |
 
-### Chat live prerequisites
+### Partial chat live prerequisites
 
 `CARGO_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, `JARVIS_GATE_DIR` and all guest targets are task-owned scratch paths. `RUSTUP_HOME` uses the full installed toolchain; `PLAYWRIGHT_BROWSERS_PATH` is preserved and inherited `INVOCATION_ID` is cleared.
 
-Before the chat live commands, the pinned source builds `moss-server`, `moss-network`, all agents binaries (including `moss-tool-gateway`), release `ui-bindgen`, the release shell UI for `wasm32-unknown-unknown` in a separate target, and the Meetings component. The repository asset builders generate the web directory; the server and web files are copied into a scratch dist. Prerequisite build exit: **0**. This is a debug server with real web assets, not an installer qualification.
+Before the chat live commands, the pinned source builds `moss-server`, `moss-network`, all agents binaries (including `moss-tool-gateway`), release `ui-bindgen`, the release shell UI for `wasm32-unknown-unknown` in a separate target, and the Meetings component. The repository asset builders generate the web directory; the server and web files are copied into a scratch dist. These direct build commands exit **0**, but omit the compiled default-module bundle required by the standard native dist. This is an incomplete debug dist with real web assets, not an installer qualification or a complete prerequisite pass.
 
 `CHAT_SAVED_DIST` and `CHAT_ATTACHMENTS_DIST` point to that dist; output folders and `CHAT_SAVED_RUNNER_BASE` stay in scratch. `CHAT_SAVED_MEET_TARGET` defaults to the host target holding the real Meetings component at `module.wasm`. Fixtures use synthetic accounts and local model/agent stand-ins, never real account credentials.
 
@@ -40,7 +40,7 @@ Before the chat live commands, the pinned source builds `moss-server`, `moss-net
 | `pnpm test:rust-calendar-check`        | `SEGfci` | 0    | Rust: 132 passed / 0 failed / 0 ignored; Vitest: 4 files and 4 tests passed; comparisons: 12 duration, 90 event-range, 36 toolbar-range, 121 data and 242 settings cases                             |
 | `pnpm test:rust-calendar-review-live`  | `UF0JNt` | 101  | Rust: 0 passed / 1 failed / 0 ignored; installed Connectors/Calendar review fixture reaches API write-path checks, then browser sign-in gets connection refused on the public origin                 |
 | `pnpm test:rust-calendar-server`       | `HP9M6J` | 101  | Rust: 2 passed / 1 failed / 0 ignored; two Tasks prerequisites pass, then installed Calendar server fixture fails when authenticated sharing setup returns `app_firewall_refused`, reason `declined` |
-| `pnpm test:rust-chat-archive-live`     | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
+| `pnpm test:rust-chat-archive-live`     | `1G1W1H` | 1    | Startup assertion fails: `module host never came up`; no browser-flow PASS markers or numeric test totals; scratch server lacks the compiled default-module bundle                                   |
 | `pnpm test:rust-chat-attachments-live` | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
 | `pnpm test:rust-chat-bridge`           | `yh8RdG` | 101  | Rust: 386 passed / 1 failed / 91 ignored before early exit; module-host checks pass, then the agents runner home-overlap unit test fails; shell workspace and final Scratchpad gate are not reached  |
 | `pnpm test:rust-chat-bridge-live`      | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                                                        |
@@ -72,6 +72,12 @@ Receipt `chat-runner-alone`: exit **101**, Rust **0 passed / 1 failed / 0 ignore
 The review fixture writes saved `sharing: true` without the authenticated `/api/network` setup. Server startup validates the owned firewall rule and falls back to loopback when no such rule exists. Its browser then attempts the public origin and gets connection refused (`review-write-browser.ts:215`, `connectors_calendar/mod.rs:275`). This is consistent with stale fixture setup; the Calendar write-path UI is not proven.
 
 The Calendar server fixture does call the authenticated sharing route. It fails at `calendar_server.rs:351` because local firewall authorization is declined. No OS permissions are granted, source changed or timeout loosened here.
+
+### Archive setup failure
+
+Archive's first run (`1G1W1H`, exit **1**) times out at `chat-archive-live.ts:128` before browser actions. Its server log says `waiting for owner setup or module installation`. The direct developer build has an empty release bundle (`module_bootstrap.rs:16`); the normal `rust-spike/shell/build.sh:16–25` generates all declared first-party packages and supplies `MOSS_COMPILED_BUNDLE` before building the server. That step was missing from this scratch dist. This is an incomplete prerequisite, not evidence of an archive product regression. The same flow is rerunning alone; no timeout is changed.
+
+The repository's native-bundle builder creates separate reproducible guest/UI targets for every declared package; it cannot reuse these module gate artifacts directly. That full prerequisite remains unfinished at this session boundary.
 
 ## Skipped
 
