@@ -54,8 +54,8 @@ impl Policy {
             let authority = canonical.trim_start_matches("https://").to_owned();
             let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
             let local = host == "localhost" || host.parse::<IpAddr>().is_ok_and(loopback);
-            let front = !local
-                && listener_port.is_some_and(|p| url.port_or_known_default() != Some(p));
+            let front =
+                !local && listener_port.is_some_and(|p| url.port_or_known_default() != Some(p));
             parsed.push((canonical, authority, local, front));
         }
         Ok(Self {

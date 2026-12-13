@@ -77,8 +77,19 @@ fn one_owner_never_sees_or_joins_another_owners_main() {
         assert_ne!(mine, theirs);
         // A message cannot be written into another owner's thread.
         let cx = DataContext::open(&f.db, &f.access(b)).await.unwrap();
-        let wrote = moss_chat_store::insert_assistant_message(cx.db(), mine, Uuid::new_v4(), "intrusion", None, None).await;
+        let wrote = moss_chat_store::insert_assistant_message(
+            cx.db(),
+            mine,
+            Uuid::new_v4(),
+            "intrusion",
+            None,
+            None,
+        )
+        .await;
         let refused = wrote.err().and_then(|e| e.code().cloned());
-        assert!(refused.is_some(), "wrote into another owner's thread, or failed without a database refusal");
+        assert!(
+            refused.is_some(),
+            "wrote into another owner's thread, or failed without a database refusal"
+        );
     });
 }

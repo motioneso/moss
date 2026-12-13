@@ -529,24 +529,6 @@ fn is_app_page(url: &str) -> bool {
         || (cfg!(windows) && url.starts_with("http://moss-app.localhost/"))
 }
 
-#[cfg(test)]
-mod app_page_tests {
-    use super::is_app_page;
-
-    #[test]
-    fn only_the_apps_own_pages_count() {
-        assert!(is_app_page("moss-app://localhost/index.html"));
-        assert_eq!(
-            is_app_page("http://moss-app.localhost/index.html"),
-            cfg!(windows)
-        );
-        assert!(!is_app_page(
-            "http://moss-app.localhost.example.com/index.html"
-        ));
-        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
-    }
-}
-
 /// The app's own pages come from this binary; the stylesheet, fonts and theme come from the
 /// installed web build, so the screens match the server's.
 fn asset(web: &std::path::Path, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
@@ -1808,4 +1790,22 @@ fn problem_screen(target: &Target, problem: &Problem) -> Value {
     };
     state["code"] = json!(problem.code());
     state
+}
+
+#[cfg(test)]
+mod app_page_tests {
+    use super::is_app_page;
+
+    #[test]
+    fn only_the_apps_own_pages_count() {
+        assert!(is_app_page("moss-app://localhost/index.html"));
+        assert_eq!(
+            is_app_page("http://moss-app.localhost/index.html"),
+            cfg!(windows)
+        );
+        assert!(!is_app_page(
+            "http://moss-app.localhost.example.com/index.html"
+        ));
+        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
+    }
 }

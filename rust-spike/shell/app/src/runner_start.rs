@@ -9,11 +9,11 @@ impl RunnerShellData {
             return Ok(Vec::new());
         }
         let Some((store, access)) = &self.inner.attachments else {
-            return Err(ChatError::Refused("Attachments are unavailable.".into()));
+            return Err(ChatError::Refused("Attachments are unavailable."));
         };
-        store.resolve(access, ids).map_err(|_| {
-            ChatError::Refused("Attachment not found. Please re-attach the file.".into())
-        })
+        store
+            .resolve(access, ids)
+            .map_err(|_| ChatError::Refused("Attachment not found. Please re-attach the file."))
     }
     pub(super) fn start_turn(
         &self,
@@ -60,9 +60,7 @@ impl RunnerShellData {
         };
         if message.text.trim().is_empty() && attachments.is_empty() {
             release(false);
-            return Err(ChatError::Refused(
-                "Write a message or attach a file.".into(),
-            ));
+            return Err(ChatError::Refused("Write a message or attach a file."));
         }
         let thread = match self.inner.store.current() {
             Ok(thread) => thread,

@@ -34,8 +34,13 @@ pub const MAX_SIGNALS: usize = 20;
 
 /// Failure classes that mean a source's module is absent or not answering. They do not start the
 /// 15-minute cooldown.
-pub const ABSENT_MODULE_CLASSES: [&str; 5] =
-    ["ModulesUnavailable", "TasksCallFailed", "CalendarCallFailed", "NotesCallFailed", "EmailCallFailed"];
+pub const ABSENT_MODULE_CLASSES: [&str; 5] = [
+    "ModulesUnavailable",
+    "TasksCallFailed",
+    "CalendarCallFailed",
+    "NotesCallFailed",
+    "EmailCallFailed",
+];
 
 /// What a provider is asked for.
 pub struct ProviderInput {
@@ -111,7 +116,10 @@ pub struct ScanResult {
 }
 
 fn skipped(reason: &'static str) -> ScanResult {
-    ScanResult { skipped: Some(reason), ..ScanResult::default() }
+    ScanResult {
+        skipped: Some(reason),
+        ..ScanResult::default()
+    }
 }
 
 /// Queues one scan. The same idempotency text always names the same job, so a repeat is dropped.
@@ -126,7 +134,11 @@ pub async fn enqueue_scan(
         .enqueue(
             Actor::from_authenticated_session(owner, Uuid::new_v4()),
             PROACTIVE_SCAN,
-            crate::payload_with(owner, PROACTIVE_SCAN, json!({ "source": source, "reason": reason })),
+            crate::payload_with(
+                owner,
+                PROACTIVE_SCAN,
+                json!({ "source": source, "reason": reason }),
+            ),
             Uuid::new_v5(&owner, idempotency.as_bytes()),
             Utc::now(),
         )
@@ -239,7 +251,9 @@ pub async fn scan(
     let cx = jobs.open_cx(owner).await?;
     let now_text = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
-    let saved = proactive_cards::saved_preference(&cx, owner).await.map_err(db)?;
+    let saved = proactive_cards::saved_preference(&cx, owner)
+        .await
+        .map_err(db)?;
     if !rules::source_enabled(&saved, source) {
         cx.commit().await.map_err(db)?;
         let pref = rules::effective(&saved);
@@ -303,7 +317,10 @@ pub async fn scan(
             .anchors
             .iter()
             .filter(|a| a.enabled)
-            .map(|a| AnchorTerm { label: a.label.clone(), aliases: a.aliases.clone() })
+            .map(|a| AnchorTerm {
+                label: a.label.clone(),
+                aliases: a.aliases.clone(),
+            })
             .collect(),
         max_signals: MAX_SIGNALS,
     };
@@ -344,7 +361,10 @@ pub async fn scan(
     let mut candidates = Vec::with_capacity(allowed.len());
     for (index, s) in allowed.iter().enumerate() {
         let h = &s.hints;
-        let time = [&h.due_at, &h.starts_at, &h.do_at, &s.occurred_at].into_iter().flatten().next();
+        let time = [&h.due_at, &h.starts_at, &h.do_at, &s.occurred_at]
+            .into_iter()
+            .flatten()
+            .next();
         candidates.push(priority::Candidate {
             source: source.to_owned(),
             title: s.title.clone(),
@@ -360,15 +380,24 @@ pub async fn scan(
         });
     }
 
-    let Some(ranked) = priority::rank_with(&model, &candidates, 1.0, &crate::locale::title_order()) else {
+    let Some(ranked) = priority::rank_with(&model, &candidates, 1.0, &crate::locale::title_order())
+    else {
         advance(&cx, owner, source, output.next_cursor).await?;
         cx.commit().await.map_err(db)?;
         return Ok(skipped("scorer_error"));
     };
 
-    let mut result = ScanResult { signals_received: output.signals.len(), ..ScanResult::default() };
-    for r in ranked.iter().filter(|r| r.band == "critical" || r.band == "high") {
-        let Some(s) = allowed.get(r.key) else { continue };
+    let mut result = ScanResult {
+        signals_received: output.signals.len(),
+        ..ScanResult::default()
+    };
+    for r in ranked
+        .iter()
+        .filter(|r| r.band == "critical" || r.band == "high")
+    {
+        let Some(s) = allowed.get(r.key) else {
+            continue;
+        };
         let card = Card {
             source: source.to_owned(),
             stable_key: s.stable_key.clone(),
@@ -383,7 +412,10 @@ pub async fn scan(
             expires_at: s.expires_at.clone(),
             metadata: json!({ "providerVersion": 1 }),
         };
-        match proactive_cards::place(&cx, &card, &now_text).await.map_err(db)? {
+        match proactive_cards::place(&cx, &card, &now_text)
+            .await
+            .map_err(db)?
+        {
             Placement::Refused(_) => result.cards_suppressed += 1,
             Placement::Placed { deferred: true, .. } => result.cards_deferred += 1,
             Placement::Placed { .. } => result.cards_placed += 1,
@@ -404,7 +436,11 @@ impl HostJobs {
     pub(crate) async fn proactive_scan(&self, owner: Uuid, params: &Value) -> Result<(), Error> {
         let source = params["source"].as_str().ok_or(Error::InvalidPayload)?;
         let reason = params["reason"].as_str().ok_or(Error::InvalidPayload)?;
-        let Some(provider) = self.proactive.get(source) else { return Ok(()) };
-        scan(self, owner, source, reason, provider.as_ref(), Utc::now()).await.map(|_| ())
+        let Some(provider) = self.proactive.get(source) else {
+            return Ok(());
+        };
+        scan(self, owner, source, reason, provider.as_ref(), Utc::now())
+            .await
+            .map(|_| ())
     }
 }

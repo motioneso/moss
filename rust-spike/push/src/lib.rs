@@ -7,7 +7,11 @@
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
-use ring::{aead, agreement, hkdf, rand::{SecureRandom, SystemRandom}, signature};
+use ring::{
+    aead, agreement, hkdf,
+    rand::{SecureRandom, SystemRandom},
+    signature,
+};
 use url::Url;
 
 /// What the push service needs to receive: where to post and what to send.
@@ -38,15 +42,29 @@ pub enum Refused {
 }
 
 /// A destination host that production sends refuse: IP literals, single-label and local names.
-const PRIVATE_SUFFIXES: [&str; 6] = [".localhost", ".local", ".internal", ".home.arpa", ".lan", ".arpa"];
+const PRIVATE_SUFFIXES: [&str; 6] = [
+    ".localhost",
+    ".local",
+    ".internal",
+    ".home.arpa",
+    ".lan",
+    ".arpa",
+];
 
 /// Accepts only public https endpoints, the same rule the old delivery worker applied.
 pub fn check_endpoint(endpoint: &str) -> Result<Url, Refused> {
     let url = Url::parse(endpoint).map_err(|_| Refused::Endpoint)?;
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || endpoint.len() > 2048 {
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || endpoint.len() > 2048
+    {
         return Err(Refused::Endpoint);
     }
-    let host = url.host_str().ok_or(Refused::Endpoint)?.to_ascii_lowercase();
+    let host = url
+        .host_str()
+        .ok_or(Refused::Endpoint)?
+        .to_ascii_lowercase();
     let host = host.trim_end_matches('.');
     let private = host.is_empty()
         || host.parse::<std::net::IpAddr>().is_ok()
@@ -71,9 +89,12 @@ fn sign_jwt(vapid: &Vapid, audience: &str, subject: &str, expires: u64) -> Resul
     )
     .map_err(|_| Refused::Keys)?;
     let header = B64.encode(br#"{"typ":"JWT","alg":"ES256"}"#);
-    let claims = B64.encode(serde_json::json!({"aud": audience, "exp": expires, "sub": subject}).to_string());
+    let claims = B64
+        .encode(serde_json::json!({"aud": audience, "exp": expires, "sub": subject}).to_string());
     let signing_input = format!("{header}.{claims}");
-    let signed = pair.sign(&rng, signing_input.as_bytes()).map_err(|_| Refused::Crypto)?;
+    let signed = pair
+        .sign(&rng, signing_input.as_bytes())
+        .map_err(|_| Refused::Crypto)?;
     Ok(format!("{signing_input}.{}", B64.encode(signed.as_ref())))
 }
 
@@ -85,7 +106,9 @@ impl hkdf::KeyType for Len {
 }
 
 fn expand(prk: &hkdf::Prk, info: &[&[u8]], out: &mut [u8]) -> Result<(), Refused> {
-    prk.expand(info, Len(out.len())).and_then(|o| o.fill(out)).map_err(|_| Refused::Crypto)
+    prk.expand(info, Len(out.len()))
+        .and_then(|o| o.fill(out))
+        .map_err(|_| Refused::Crypto)
 }
 
 /// RFC 8291 aes128gcm body for one message, with a record size that holds it.
@@ -96,14 +119,23 @@ pub fn encrypt(sub: &Subscription, message: &[u8]) -> Result<Vec<u8>, Refused> {
         return Err(Refused::Keys);
     }
     let rng = SystemRandom::new();
-    let ours = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &rng).map_err(|_| Refused::Crypto)?;
+    let ours = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &rng)
+        .map_err(|_| Refused::Crypto)?;
     let our_public = ours.compute_public_key().map_err(|_| Refused::Crypto)?;
-    let shared = agreement::agree_ephemeral(ours, &agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, &ua_public), |s| s.to_vec())
-        .map_err(|_| Refused::Keys)?;
+    let shared = agreement::agree_ephemeral(
+        ours,
+        &agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, &ua_public),
+        |s| s.to_vec(),
+    )
+    .map_err(|_| Refused::Keys)?;
 
     let mut ikm = [0u8; 32];
     let first = hkdf::Salt::new(hkdf::HKDF_SHA256, &auth).extract(&shared);
-    expand(&first, &[b"WebPush: info\0", &ua_public, our_public.as_ref()], &mut ikm)?;
+    expand(
+        &first,
+        &[b"WebPush: info\0", &ua_public, our_public.as_ref()],
+        &mut ikm,
+    )?;
 
     let mut salt = [0u8; 16];
     rng.fill(&mut salt).map_err(|_| Refused::Crypto)?;
@@ -114,9 +146,15 @@ pub fn encrypt(sub: &Subscription, message: &[u8]) -> Result<Vec<u8>, Refused> {
 
     let mut record = message.to_vec();
     record.push(2); // last-record delimiter, no padding
-    let sealing = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_128_GCM, &key).map_err(|_| Refused::Crypto)?);
+    let sealing = aead::LessSafeKey::new(
+        aead::UnboundKey::new(&aead::AES_128_GCM, &key).map_err(|_| Refused::Crypto)?,
+    );
     sealing
-        .seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::empty(), &mut record)
+        .seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::empty(),
+            &mut record,
+        )
         .map_err(|_| Refused::Crypto)?;
 
     let mut body = Vec::with_capacity(86 + record.len());
@@ -129,7 +167,13 @@ pub fn encrypt(sub: &Subscription, message: &[u8]) -> Result<Vec<u8>, Refused> {
 }
 
 /// Builds the signed, encrypted request for one subscription. `now` is unix seconds.
-pub fn request(vapid: &Vapid, subject: &str, sub: &Subscription, message: &[u8], now: u64) -> Result<Request, Refused> {
+pub fn request(
+    vapid: &Vapid,
+    subject: &str,
+    sub: &Subscription,
+    message: &[u8],
+    now: u64,
+) -> Result<Request, Refused> {
     let url = check_endpoint(&sub.endpoint)?;
     let audience = url.origin().ascii_serialization();
     let jwt = sign_jwt(vapid, &audience, subject, now + 12 * 3600)?;

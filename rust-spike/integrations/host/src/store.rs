@@ -1,11 +1,11 @@
 //! Reads and writes of `app.integration_connections`. Every call runs inside a `DataContext`,
 //! so row-level security keeps each person to their own rows.
 use moss_integrations::{
+    sort::ToolResult,
     sortmap::{
         parse_sort_map, sort_map_json, with_send_without_asking, with_tool_sort_results,
         without_stale_send_choices, SortMap,
     },
-    sort::ToolResult,
     tool::Tool,
 };
 use serde_json::Value;
@@ -51,7 +51,10 @@ pub struct Row {
 fn map(row: &PgRow) -> Row {
     let tools: Value = row.get::<_, Json<Value>>(16).0;
     let discovered = match tools {
-        Value::Array(items) => items.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect(),
+        Value::Array(items) => items
+            .into_iter()
+            .filter_map(|t| serde_json::from_value(t).ok())
+            .collect(),
         _ => Vec::new(),
     };
     Row {
@@ -79,7 +82,10 @@ fn map(row: &PgRow) -> Row {
 }
 
 pub async fn list(db: &Client) -> Result<Vec<Row>, Error> {
-    let sql = format!("SELECT {} FROM app.integration_connections ORDER BY created_at DESC", columns());
+    let sql = format!(
+        "SELECT {} FROM app.integration_connections ORDER BY created_at DESC",
+        columns()
+    );
     Ok(db.query(&sql, &[]).await?.iter().map(map).collect())
 }
 
@@ -112,7 +118,18 @@ pub async fn create(db: &Client, new: &NewConnection<'_>) -> Result<Row, Error> 
     let credential = new.credential.clone().map(Json);
     let placement = new.placement.clone().map(Json);
     let row = db
-        .query_one(&sql, &[&new.name, &new.kind, &new.url, &credential, &placement, &new.base_url, &new.spec_pasted])
+        .query_one(
+            &sql,
+            &[
+                &new.name,
+                &new.kind,
+                &new.url,
+                &credential,
+                &placement,
+                &new.base_url,
+                &new.spec_pasted,
+            ],
+        )
         .await?;
     Ok(map(&row))
 }
@@ -120,9 +137,14 @@ pub async fn create(db: &Client, new: &NewConnection<'_>) -> Result<Row, Error> 
 /// The only read of the `credential` column. The value goes to the caller and nowhere else.
 pub async fn credential_envelope(db: &Client, id: &str) -> Result<Option<Value>, Error> {
     let row = db
-        .query_opt("SELECT credential FROM app.integration_connections WHERE id = $1::text::uuid", &[&id])
+        .query_opt(
+            "SELECT credential FROM app.integration_connections WHERE id = $1::text::uuid",
+            &[&id],
+        )
         .await?;
-    Ok(row.and_then(|r| r.get::<_, Option<Json<Value>>>(0)).map(|j| j.0))
+    Ok(row
+        .and_then(|r| r.get::<_, Option<Json<Value>>>(0))
+        .map(|j| j.0))
 }
 
 /// Fields a PATCH may change. `None` leaves a column alone.
@@ -170,18 +192,30 @@ pub async fn update(db: &Client, id: &str, patch: &Patch) -> Result<Option<Row>,
             &sql,
             &[
                 &id,
-                &patch.name.is_some(), &patch.name.clone().unwrap_or_default(),
-                &patch.url.is_some(), &patch.url.clone().unwrap_or_default(),
-                &patch.enabled.is_some(), &patch.enabled.unwrap_or(true),
-                &patch.base_url.is_some(), &patch.base_url.clone().flatten(),
-                &patch.spec_pasted.is_some(), &patch.spec_pasted.unwrap_or(false),
-                &credential.is_some(), &credential.flatten(),
-                &placement.is_some(), &placement.flatten(),
-                &patch.enabled_groups.is_some(), patch.enabled_groups.as_ref().unwrap_or(&empty),
-                &patch.enabled_tools.is_some(), patch.enabled_tools.as_ref().unwrap_or(&empty),
-                &patch.muted_tools.is_some(), patch.muted_tools.as_ref().unwrap_or(&empty),
-                &patch.unsuppressed_tools.is_some(), patch.unsuppressed_tools.as_ref().unwrap_or(&empty),
-                &patch.classifier_enabled.is_some(), &patch.classifier_enabled.unwrap_or(false),
+                &patch.name.is_some(),
+                &patch.name.clone().unwrap_or_default(),
+                &patch.url.is_some(),
+                &patch.url.clone().unwrap_or_default(),
+                &patch.enabled.is_some(),
+                &patch.enabled.unwrap_or(true),
+                &patch.base_url.is_some(),
+                &patch.base_url.clone().flatten(),
+                &patch.spec_pasted.is_some(),
+                &patch.spec_pasted.unwrap_or(false),
+                &credential.is_some(),
+                &credential.flatten(),
+                &placement.is_some(),
+                &placement.flatten(),
+                &patch.enabled_groups.is_some(),
+                patch.enabled_groups.as_ref().unwrap_or(&empty),
+                &patch.enabled_tools.is_some(),
+                patch.enabled_tools.as_ref().unwrap_or(&empty),
+                &patch.muted_tools.is_some(),
+                patch.muted_tools.as_ref().unwrap_or(&empty),
+                &patch.unsuppressed_tools.is_some(),
+                patch.unsuppressed_tools.as_ref().unwrap_or(&empty),
+                &patch.classifier_enabled.is_some(),
+                &patch.classifier_enabled.unwrap_or(false),
             ],
         )
         .await?;
@@ -189,12 +223,23 @@ pub async fn update(db: &Client, id: &str, patch: &Patch) -> Result<Option<Row>,
 }
 
 pub async fn delete(db: &Client, id: &str) -> Result<bool, Error> {
-    Ok(db.execute("DELETE FROM app.integration_connections WHERE id = $1::text::uuid", &[&id]).await? > 0)
+    Ok(db
+        .execute(
+            "DELETE FROM app.integration_connections WHERE id = $1::text::uuid",
+            &[&id],
+        )
+        .await?
+        > 0)
 }
 
 /// Stores a discovery, or its failure when `tools` is `None`. A send-without-asking choice dies
 /// with the sort it was set on, so a tool whose risk inputs changed asks again.
-pub async fn save_discovery(db: &Client, id: &str, tools: Option<&[Tool]>, error: Option<&str>) -> Result<(), Error> {
+pub async fn save_discovery(
+    db: &Client,
+    id: &str,
+    tools: Option<&[Tool]>,
+    error: Option<&str>,
+) -> Result<(), Error> {
     let Some(tools) = tools else {
         db.execute(
             "UPDATE app.integration_connections SET last_error = $2, updated_at = now() WHERE id = $1::text::uuid",
@@ -203,7 +248,9 @@ pub async fn save_discovery(db: &Client, id: &str, tools: Option<&[Tool]>, error
         .await?;
         return Ok(());
     };
-    let Some(row) = get(db, id, true).await? else { return Ok(()) };
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(());
+    };
     let sort = without_stale_send_choices(&row.classifier_sort, tools);
     let tools_json = Json(serde_json::to_value(tools).unwrap_or(Value::Null));
     db.execute(
@@ -223,12 +270,25 @@ async fn write_sort(db: &Client, id: &str, sort: &SortMap) -> Result<Option<Row>
          WHERE id = $1::text::uuid RETURNING {}",
         columns()
     );
-    Ok(db.query_opt(&sql, &[&id, &Json(sort_map_json(sort))]).await?.as_ref().map(map))
+    Ok(db
+        .query_opt(&sql, &[&id, &Json(sort_map_json(sort))])
+        .await?
+        .as_ref()
+        .map(map))
 }
 
-pub async fn save_sorts(db: &Client, id: &str, results: &[ToolResult]) -> Result<Option<Row>, Error> {
-    let Some(row) = get(db, id, true).await? else { return Ok(None) };
-    let pairs: Vec<_> = results.iter().map(|r| (r.tool_name.clone(), r.result.clone())).collect();
+pub async fn save_sorts(
+    db: &Client,
+    id: &str,
+    results: &[ToolResult],
+) -> Result<Option<Row>, Error> {
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(None);
+    };
+    let pairs: Vec<_> = results
+        .iter()
+        .map(|r| (r.tool_name.clone(), r.result.clone()))
+        .collect();
     let sort = with_tool_sort_results(&row.classifier_sort, &row.discovered_tools, &pairs);
     write_sort(db, id, &sort).await
 }
@@ -239,8 +299,15 @@ pub enum SendOutcome {
     Refused,
 }
 
-pub async fn set_send_without_asking(db: &Client, id: &str, names: &[String], allow: bool) -> Result<SendOutcome, Error> {
-    let Some(row) = get(db, id, true).await? else { return Ok(SendOutcome::NotFound) };
+pub async fn set_send_without_asking(
+    db: &Client,
+    id: &str,
+    names: &[String],
+    allow: bool,
+) -> Result<SendOutcome, Error> {
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(SendOutcome::NotFound);
+    };
     let mut sort = row.classifier_sort.clone();
     for name in names {
         let tool = row.discovered_tools.iter().find(|t| &t.name == name);
@@ -254,7 +321,9 @@ pub async fn set_send_without_asking(db: &Client, id: &str, names: &[String], al
             None => return Ok(SendOutcome::Refused),
         }
     }
-    Ok(write_sort(db, id, &sort).await?.map_or(SendOutcome::NotFound, SendOutcome::Saved))
+    Ok(write_sort(db, id, &sort)
+        .await?
+        .map_or(SendOutcome::NotFound, SendOutcome::Saved))
 }
 
 pub enum KeptOutOutcome {
@@ -263,9 +332,19 @@ pub enum KeptOutOutcome {
     UnknownTool,
 }
 
-pub async fn set_kept_out(db: &Client, id: &str, names: &[String], kept_out: bool) -> Result<KeptOutOutcome, Error> {
-    let Some(row) = get(db, id, true).await? else { return Ok(KeptOutOutcome::NotFound) };
-    if names.iter().any(|n| !row.discovered_tools.iter().any(|t| &t.name == n)) {
+pub async fn set_kept_out(
+    db: &Client,
+    id: &str,
+    names: &[String],
+    kept_out: bool,
+) -> Result<KeptOutOutcome, Error> {
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(KeptOutOutcome::NotFound);
+    };
+    if names
+        .iter()
+        .any(|n| !row.discovered_tools.iter().any(|t| &t.name == n))
+    {
         return Ok(KeptOutOutcome::UnknownTool);
     }
     let next: Vec<String> = if kept_out {
@@ -277,7 +356,11 @@ pub async fn set_kept_out(db: &Client, id: &str, names: &[String], kept_out: boo
         }
         all
     } else {
-        row.classifier_kept_out_tools.iter().filter(|t| !names.contains(t)).cloned().collect()
+        row.classifier_kept_out_tools
+            .iter()
+            .filter(|t| !names.contains(t))
+            .cloned()
+            .collect()
     };
     let sql = format!(
         "UPDATE app.integration_connections SET classifier_kept_out_tools = $2, updated_at = now()
@@ -285,7 +368,9 @@ pub async fn set_kept_out(db: &Client, id: &str, names: &[String], kept_out: boo
         columns()
     );
     let updated = db.query_opt(&sql, &[&id, &next]).await?;
-    Ok(updated.as_ref().map_or(KeptOutOutcome::NotFound, |r| KeptOutOutcome::Saved(map(r))))
+    Ok(updated
+        .as_ref()
+        .map_or(KeptOutOutcome::NotFound, |r| KeptOutOutcome::Saved(map(r))))
 }
 
 /// Connections with a tool that has never been sorted. Ids only.
@@ -321,8 +406,12 @@ pub async fn save_prepared_entry(
     reply_template: &str,
     at: &str,
 ) -> Result<SavedEntry, Error> {
-    let Some(row) = get(db, id, true).await? else { return Ok(SavedEntry::NotFound) };
-    let Some(found) = row.discovered_tools.iter().find(|t| t.name == tool) else { return Ok(SavedEntry::Conflict) };
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(SavedEntry::NotFound);
+    };
+    let Some(found) = row.discovered_tools.iter().find(|t| t.name == tool) else {
+        return Ok(SavedEntry::Conflict);
+    };
     if crate::prepare::definition_fingerprint(found) != fingerprint {
         return Ok(SavedEntry::Conflict);
     }
@@ -346,7 +435,11 @@ pub async fn save_prepared_entry(
          WHERE id = $1::text::uuid"
     );
     let changed = db.execute(&sql, &[&id, &tool, &Json(entry)]).await?;
-    Ok(if changed > 0 { SavedEntry::Saved } else { SavedEntry::NotFound })
+    Ok(if changed > 0 {
+        SavedEntry::Saved
+    } else {
+        SavedEntry::NotFound
+    })
 }
 
 /// Records one failed preparation against the tool's present definition. `false` means nothing
@@ -357,12 +450,15 @@ pub async fn save_preparation_failure(
     tool: &str,
     failure: &crate::prepare::Failure,
 ) -> Result<bool, Error> {
-    let Some(row) = get(db, id, true).await? else { return Ok(false) };
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(false);
+    };
     if !row.discovered_tools.iter().any(|t| t.name == tool) {
         return Ok(false);
     }
     let map = crate::prepare::parse_map(&row.classifier_preparation);
-    let Some(failures) = crate::prepare::with_failure(&map, &row.discovered_tools, tool, failure) else {
+    let Some(failures) = crate::prepare::with_failure(&map, &row.discovered_tools, tool, failure)
+    else {
         return Ok(false);
     };
     let sql = format!(
@@ -374,5 +470,11 @@ pub async fn save_preparation_failure(
              updated_at = now()
          WHERE id = $1::text::uuid"
     );
-    Ok(db.execute(&sql, &[&id, &Json(crate::prepare::failures_json(&failures))]).await? > 0)
+    Ok(db
+        .execute(
+            &sql,
+            &[&id, &Json(crate::prepare::failures_json(&failures))],
+        )
+        .await?
+        > 0)
 }

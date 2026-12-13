@@ -6,7 +6,9 @@ use moss_module_host::{archive, manifest::Manifest};
 use std::{collections::BTreeMap, path::Path};
 
 pub fn manifest() -> Result<Manifest> {
-    Ok(serde_json::from_str(include_str!("../../moss.module.json"))?)
+    Ok(serde_json::from_str(include_str!(
+        "../../moss.module.json"
+    ))?)
 }
 pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     let manifest = manifest()?;
@@ -14,10 +16,16 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
     let mut files = BTreeMap::from([
         ("moss.module.json".into(), serde_json::to_vec(&manifest)?),
         ("code/module.wasm".into(), component.to_vec()),
-        ("icons/briefings.svg".into(), include_bytes!("../../icons/briefings.svg").to_vec()),
+        (
+            "icons/briefings.svg".into(),
+            include_bytes!("../../icons/briefings.svg").to_vec(),
+        ),
         ("LICENSE".into(), std::fs::read(root.join("LICENSE"))?),
         ("NOTICE".into(), include_bytes!("../../NOTICE").to_vec()),
-        ("CHANGELOG.md".into(), include_bytes!("../../CHANGELOG.md").to_vec()),
+        (
+            "CHANGELOG.md".into(),
+            include_bytes!("../../CHANGELOG.md").to_vec(),
+        ),
     ]);
     for path in &manifest.database.migrations {
         let frozen = moss_module_host::legacy::entry("briefings", path)
@@ -30,7 +38,10 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
         files.insert(path.clone(), bytes);
     }
     for (name, bytes) in [
-        ("index.html", include_bytes!("../../ui/index.html").as_slice()),
+        (
+            "index.html",
+            include_bytes!("../../ui/index.html").as_slice(),
+        ),
         ("briefing.html", include_bytes!("../../ui/briefing.html")),
         ("settings.mjs", include_bytes!("../../ui/settings.mjs")),
         ("checkins.mjs", include_bytes!("../../ui/checkins.mjs")),
@@ -39,7 +50,10 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
         ("api.mjs", include_bytes!("../../ui/api.mjs")),
         ("view.mjs", include_bytes!("../../ui/view.mjs")),
         ("markdown.mjs", include_bytes!("../../ui/markdown.mjs")),
-        ("guest-bridge.mjs", include_bytes!("../../ui/guest-bridge.mjs")),
+        (
+            "guest-bridge.mjs",
+            include_bytes!("../../ui/guest-bridge.mjs"),
+        ),
         ("briefings.css", include_bytes!("../../ui/briefings.css")),
         ("reader.css", include_bytes!("../../ui/reader.css")),
         ("today.html", include_bytes!("../../ui/today.html")),

@@ -89,14 +89,21 @@ impl ClaudeSession {
             let v = self.lines.recv(Duration::from_secs(60)).await?;
             if v["type"] == "control_response" && v["response"]["request_id"] == id.as_str() {
                 if v["response"]["subtype"] == "error" {
-                    return Err(AgentError::Rpc(format!("{subtype}: {}", v["response"]["error"])));
+                    return Err(AgentError::Rpc(format!(
+                        "{subtype}: {}",
+                        v["response"]["error"]
+                    )));
                 }
                 return Ok(());
             }
         }
     }
 
-    pub async fn prompt(&mut self, text: &str, events: &EventSink) -> Result<TurnOutcome, AgentError> {
+    pub async fn prompt(
+        &mut self,
+        text: &str,
+        events: &EventSink,
+    ) -> Result<TurnOutcome, AgentError> {
         self.lines
             .send(&json!({
                 "type": "user",
@@ -116,7 +123,9 @@ impl ClaudeSession {
                         match block["type"].as_str() {
                             Some("text") => {
                                 let t = block["text"].as_str().unwrap_or_default();
-                                events(AgentEvent::Text { delta: t.to_string() });
+                                events(AgentEvent::Text {
+                                    delta: t.to_string(),
+                                });
                                 text_out.push_str(t);
                             }
                             Some("tool_use") => {
@@ -178,7 +187,9 @@ impl ClaudeSession {
             };
             match (self.approver)(ask).await {
                 Answer::Allow => json!({"behavior": "allow", "updatedInput": input}),
-                Answer::Deny => json!({"behavior": "deny", "message": "Moss did not allow this tool here."}),
+                Answer::Deny => {
+                    json!({"behavior": "deny", "message": "Moss did not allow this tool here."})
+                }
             }
         } else {
             // Unknown control asks (hooks, dialogs) are refused; we registered none.
@@ -210,11 +221,15 @@ fn result_usage(v: &Value) -> (Option<crate::driver::TurnUsage>, Option<String>)
     let u = &v["usage"];
     let output = u["output_tokens"].as_u64();
     let input = u["input_tokens"].as_u64();
-    let usage = (input.is_some() || output.is_some())
-        .then_some(crate::driver::TurnUsage { input_tokens: input, output_tokens: output });
-    let model = v["modelUsage"]
-        .as_object()
-        .and_then(|m| m.iter().max_by_key(|(_, u)| u["outputTokens"].as_u64().unwrap_or(0)).map(|(k, _)| k.clone()));
+    let usage = (input.is_some() || output.is_some()).then_some(crate::driver::TurnUsage {
+        input_tokens: input,
+        output_tokens: output,
+    });
+    let model = v["modelUsage"].as_object().and_then(|m| {
+        m.iter()
+            .max_by_key(|(_, u)| u["outputTokens"].as_u64().unwrap_or(0))
+            .map(|(k, _)| k.clone())
+    });
     (usage, model)
 }
 
@@ -225,7 +240,9 @@ mod usage_tests {
     /// A real result event captured from `claude -p` in the runner's stream-json mode.
     #[test]
     fn a_real_result_event_gives_counts_and_model() {
-        let v: Value = serde_json::from_str(include_str!("../tests/fixtures/claude-result-event.json")).unwrap();
+        let v: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/claude-result-event.json"))
+                .unwrap();
         let (usage, model) = result_usage(&v);
         let usage = usage.unwrap();
         assert_eq!(usage.input_tokens, Some(2));

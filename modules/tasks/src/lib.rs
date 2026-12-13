@@ -1,9 +1,9 @@
 //! Tasks package data core. All effects cross the guest-safe SDK Host interface.
 pub mod account;
 mod approval;
-mod chat;
-mod briefing_api;
 mod breakdown;
+mod briefing_api;
+mod chat;
 pub mod dates;
 mod delete_list;
 mod drift;
@@ -143,7 +143,12 @@ pub fn handle<H: moss_module_sdk::Host + ?Sized>(
             }
             if let Api::MeetingTask(m) = api {
                 let task = repository::Repository::new(host)
-                    .create_meeting_task(&m.title, m.due_at.as_deref(), &m.source_ref, &m.external_key)
+                    .create_meeting_task(
+                        &m.title,
+                        m.due_at.as_deref(),
+                        &m.source_ref,
+                        &m.external_key,
+                    )
                     .map_err(|_| moss_module_sdk::Error::new("Meeting task unavailable"))?;
                 return Ok(serde_json::json!({"task":{"id":task.id}}).to_string());
             }

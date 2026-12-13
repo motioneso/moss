@@ -13,10 +13,10 @@ row has no saved effect to prove; Windows execution remains open.
 
 ## Results
 
-| Positive runs | Pass | Fail | Incomplete |
-| --- | --- | --- | --- |
-| JS-552's original fifteen F3 rows | 14 | 1 | 0 |
-| Negative controls | 0 | 14 expected failures | 1 |
+| Positive runs                     | Pass | Fail                 | Incomplete |
+| --------------------------------- | ---- | -------------------- | ---------- |
+| JS-552's original fifteen F3 rows | 14   | 1                    | 0          |
+| Negative controls                 | 0    | 14 expected failures | 1          |
 
 Every negative first requires a passing baseline, removes its saved effect, and repeats
 the identical read and judge. The fourteen expected failures contain `effect removed;`.
@@ -27,23 +27,23 @@ incomplete; it does not claim a new VM run or a fifteenth passing effect.
 With that correction, the existing Linux evidence covers fourteen passing effects and
 fourteen expected control failures; one row and its control remain incomplete.
 
-| Job (prefix `job:`) | Saved effect checked | Positive | Control |
-| --- | --- | --- | --- |
-| backtrack:backtrack.index | This segment's screen passage and non-null vector | pass | expected fail |
-| briefings:briefings-run | This definition's successful scheduled briefing | pass | expected fail |
-| briefings:briefings-run-now | This definition's successful manual briefing | pass | expected fail |
-| commitments:commitments-email-judgement | This cached thread's owed candidate and item judgement | pass | expected fail |
-| commitments:commitments-extraction | No candidate in either app: legacy Notes provider is a stub | **incomplete (JS-553); originally fail: zero candidates** | **incomplete: no effect to remove** |
-| host:chat.voice-request | This request's replied state and reserved assistant reply | pass | expected fail |
-| host:integrations.classifier-sort | This connection's saved tool risk | pass | expected fail |
-| meals:meals-log-estimate | This entry's estimated oatmeal item and calories | pass | expected fail |
-| meals:meals-meal-job | This meal's quick replacement recipe | pass | expected fail |
-| meals:meals-plan-day | This plan's ready day and saved recipe | pass | expected fail |
-| meetings:meetings.recording-memory | This recording's applied receipt and active idea fact | pass | expected fail |
-| meetings:meetings.stop-summary | This meeting's automatic summary artifact | pass | expected fail |
-| memory:memory.reembed-step | Completed re-embed with a non-null vector under the new model | pass | expected fail |
-| memory:memory.vault-ingest-nudge | This private note's passage and non-null vector | pass | expected fail |
-| memory:memory.vault-ingest-sweep | This private note's passage and non-null vector | pass | expected fail |
+| Job (prefix `job:`)                     | Saved effect checked                                          | Positive                                                  | Control                             |
+| --------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------- |
+| backtrack:backtrack.index               | This segment's screen passage and non-null vector             | pass                                                      | expected fail                       |
+| briefings:briefings-run                 | This definition's successful scheduled briefing               | pass                                                      | expected fail                       |
+| briefings:briefings-run-now             | This definition's successful manual briefing                  | pass                                                      | expected fail                       |
+| commitments:commitments-email-judgement | This cached thread's owed candidate and item judgement        | pass                                                      | expected fail                       |
+| commitments:commitments-extraction      | No candidate in either app: legacy Notes provider is a stub   | **incomplete (JS-553); originally fail: zero candidates** | **incomplete: no effect to remove** |
+| host:chat.voice-request                 | This request's replied state and reserved assistant reply     | pass                                                      | expected fail                       |
+| host:integrations.classifier-sort       | This connection's saved tool risk                             | pass                                                      | expected fail                       |
+| meals:meals-log-estimate                | This entry's estimated oatmeal item and calories              | pass                                                      | expected fail                       |
+| meals:meals-meal-job                    | This meal's quick replacement recipe                          | pass                                                      | expected fail                       |
+| meals:meals-plan-day                    | This plan's ready day and saved recipe                        | pass                                                      | expected fail                       |
+| meetings:meetings.recording-memory      | This recording's applied receipt and active idea fact         | pass                                                      | expected fail                       |
+| meetings:meetings.stop-summary          | This meeting's automatic summary artifact                     | pass                                                      | expected fail                       |
+| memory:memory.reembed-step              | Completed re-embed with a non-null vector under the new model | pass                                                      | expected fail                       |
+| memory:memory.vault-ingest-nudge        | This private note's passage and non-null vector               | pass                                                      | expected fail                       |
+| memory:memory.vault-ingest-sweep        | This private note's passage and non-null vector               | pass                                                      | expected fail                       |
 
 ## JS-553: legacy provider finding
 

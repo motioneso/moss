@@ -32,7 +32,8 @@ pub fn TodayPage() -> impl IntoView {
         spawn_local(async move {
             if let Ok(fresh) = today_data::load().await {
                 // An unchanged answer must not rebuild the hero.
-                if data.with_untracked(|d| d.as_ref().and_then(|r| r.as_ref().ok()) != Some(&fresh)) {
+                if data.with_untracked(|d| d.as_ref().and_then(|r| r.as_ref().ok()) != Some(&fresh))
+                {
                     data.set(Some(Ok(fresh)));
                 }
             }

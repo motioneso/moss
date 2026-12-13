@@ -43,9 +43,13 @@ pub fn handle(host: &impl Host, payload: &str) -> Result<Value> {
 /// Executes one reserved automatic batch. A denied batch is a finished job whose report says
 /// why. Only an error retries.
 fn apply(host: &impl Host, parameters: ApplyParameters) -> Result<Value> {
-    if ![&parameters.plan_id, &parameters.operation_id, &parameters.briefing_run_id]
-        .iter()
-        .all(|id| operations::uuid(id))
+    if ![
+        &parameters.plan_id,
+        &parameters.operation_id,
+        &parameters.briefing_run_id,
+    ]
+    .iter()
+    .all(|id| operations::uuid(id))
     {
         return Err(Error::new(400, "Invalid day plan apply job"));
     }
@@ -121,10 +125,6 @@ pub fn evict(host: &impl Host, id: &str) -> Result<Value> {
     if crate::query(host, events::TABLE, &q)?.is_empty() {
         return Ok(json!({"evicted":false}));
     }
-    crate::query(
-        host,
-        events::TABLE,
-        &Query::delete(Filter::eq("id", id)),
-    )?;
+    crate::query(host, events::TABLE, &Query::delete(Filter::eq("id", id)))?;
     Ok(json!({"evicted":true}))
 }

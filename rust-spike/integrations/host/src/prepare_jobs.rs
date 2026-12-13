@@ -3,12 +3,12 @@
 //! call as started, then a call transaction that asks the model and saves the result.
 use std::sync::Arc;
 
+use access_context::AccessContext;
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
 use moss_integrations::{sort::CredentialMatcher, tool::Tool};
 use moss_platform_contracts::{Actor, Error as QueueError, Metadata};
 use moss_platform_jobs::{JobHandler, Queue};
-use access_context::AccessContext;
 use safety_core::{
     db::{DataContext, Database},
     secret::SecretCipher,
@@ -21,8 +21,8 @@ use crate::{
     manifest::{manifest_hash, MODULE_ID, PREPARE_QUEUE},
     ports::{parse_json_reply, ModelFailure, SortModel},
     prepare::{
-        after_call, before_call, failure_has_room, has_room, parse_map, targets, Failure, Reason, TargetsInput,
-        MAX_OUTPUT_TOKENS,
+        after_call, before_call, failure_has_room, has_room, parse_map, targets, Failure, Reason,
+        TargetsInput, MAX_OUTPUT_TOKENS,
     },
     store::{self, SavedEntry},
 };
@@ -53,7 +53,12 @@ impl PrepareOp {
 }
 
 /// Queues one preparation run for a connection. Fails only when the queue refuses.
-pub async fn enqueue_prepare(queue: &Queue, actor: Uuid, connection_id: &str, op: PrepareOp) -> Result<(), QueueError> {
+pub async fn enqueue_prepare(
+    queue: &Queue,
+    actor: Uuid,
+    connection_id: &str,
+    op: PrepareOp,
+) -> Result<(), QueueError> {
     let payload = json!({
         "actorUserId": actor,
         "moduleId": MODULE_ID,
@@ -115,7 +120,11 @@ fn targets_for(row: &store::Row, op: PrepareOp) -> Vec<Tool> {
 }
 
 fn failure(reason: Reason, tool: &Tool) -> Failure {
-    Failure { reason, fingerprint: crate::prepare::definition_fingerprint(tool), failed_at: now_iso() }
+    Failure {
+        reason,
+        fingerprint: crate::prepare::definition_fingerprint(tool),
+        failed_at: now_iso(),
+    }
 }
 
 /// The classifier runs only while the connection is enabled, switched on and error free.
@@ -128,7 +137,12 @@ impl PrepareJobs {
         AccessContext::new(actor, Uuid::new_v4())
     }
 
-    pub async fn run(&self, actor: Uuid, connection_id: &str, op: PrepareOp) -> Result<PrepareOutcome, QueueError> {
+    pub async fn run(
+        &self,
+        actor: Uuid,
+        connection_id: &str,
+        op: PrepareOp,
+    ) -> Result<PrepareOutcome, QueueError> {
         let access = Self::access(actor);
 
         let cx = DataContext::open(&self.db, &access).await.map_err(db_err)?;
@@ -151,7 +165,10 @@ impl PrepareJobs {
         while let Some(name) = remaining.pop_front() {
             // Claim: lock the row, re-read the target, then record the started call.
             let cx = DataContext::open(&self.db, &access).await.map_err(db_err)?;
-            let Some(row) = store::get(cx.db(), connection_id, true).await.map_err(db_err)? else {
+            let Some(row) = store::get(cx.db(), connection_id, true)
+                .await
+                .map_err(db_err)?
+            else {
                 cx.commit().await.map_err(db_err)?;
                 continue;
             };
@@ -168,9 +185,15 @@ impl PrepareJobs {
                 cx.commit().await.map_err(db_err)?;
                 return Ok(PrepareOutcome::FailureHistoryFull);
             }
-            let reason = if !has_room(&map, &name) { Some(Reason::TooManyTools) } else { None };
+            let reason = if !has_room(&map, &name) {
+                Some(Reason::TooManyTools)
+            } else {
+                None
+            };
             let mark = failure(reason.unwrap_or(Reason::Interrupted), &tool);
-            store::save_preparation_failure(cx.db(), connection_id, &name, &mark).await.map_err(db_err)?;
+            store::save_preparation_failure(cx.db(), connection_id, &name, &mark)
+                .await
+                .map_err(db_err)?;
             cx.commit().await.map_err(db_err)?;
             if reason.is_some() {
                 continue;
@@ -181,7 +204,14 @@ impl PrepareJobs {
             let (prompt, arguments, fingerprint) = match before_call(&tool, &matcher) {
                 Ok(parts) => parts,
                 Err(reason) => {
-                    store::save_preparation_failure(cx.db(), connection_id, &name, &failure(reason, &tool)).await.map_err(db_err)?;
+                    store::save_preparation_failure(
+                        cx.db(),
+                        connection_id,
+                        &name,
+                        &failure(reason, &tool),
+                    )
+                    .await
+                    .map_err(db_err)?;
                     cx.commit().await.map_err(db_err)?;
                     continue;
                 }
@@ -193,14 +223,24 @@ impl PrepareJobs {
                     return Ok(PrepareOutcome::Stopped { calls, written });
                 }
                 Err(ModelFailure::Error) => {
-                    store::save_preparation_failure(cx.db(), connection_id, &name, &failure(Reason::ProviderError, &tool))
-                        .await
-                        .map_err(db_err)?;
+                    store::save_preparation_failure(
+                        cx.db(),
+                        connection_id,
+                        &name,
+                        &failure(Reason::ProviderError, &tool),
+                    )
+                    .await
+                    .map_err(db_err)?;
                     for rest in remaining.drain(..) {
                         if let Some(t) = row.discovered_tools.iter().find(|t| t.name == rest) {
-                            store::save_preparation_failure(cx.db(), connection_id, &rest, &failure(Reason::ProviderError, t))
-                                .await
-                                .map_err(db_err)?;
+                            store::save_preparation_failure(
+                                cx.db(),
+                                connection_id,
+                                &rest,
+                                &failure(Reason::ProviderError, t),
+                            )
+                            .await
+                            .map_err(db_err)?;
                         }
                     }
                     cx.commit().await.map_err(db_err)?;
@@ -225,15 +265,27 @@ impl PrepareJobs {
                     match saved {
                         SavedEntry::Saved => written += 1,
                         SavedEntry::TooMany => {
-                            store::save_preparation_failure(cx.db(), connection_id, &name, &failure(Reason::TooManyTools, &tool))
-                                .await
-                                .map_err(db_err)?;
+                            store::save_preparation_failure(
+                                cx.db(),
+                                connection_id,
+                                &name,
+                                &failure(Reason::TooManyTools, &tool),
+                            )
+                            .await
+                            .map_err(db_err)?;
                         }
                         SavedEntry::NotFound | SavedEntry::Conflict => {}
                     }
                 }
                 Err(reason) => {
-                    store::save_preparation_failure(cx.db(), connection_id, &name, &failure(reason, &tool)).await.map_err(db_err)?;
+                    store::save_preparation_failure(
+                        cx.db(),
+                        connection_id,
+                        &name,
+                        &failure(reason, &tool),
+                    )
+                    .await
+                    .map_err(db_err)?;
                 }
             }
             cx.commit().await.map_err(db_err)?;
@@ -262,7 +314,14 @@ impl PrepareJobs {
         if self.model.select(actor).await.is_none() {
             if op != PrepareOp::ModelReady {
                 for tool in &targets {
-                    store::save_preparation_failure(cx.db(), id, &tool.name, &failure(Reason::NoModel, tool)).await.map_err(db_err)?;
+                    store::save_preparation_failure(
+                        cx.db(),
+                        id,
+                        &tool.name,
+                        &failure(Reason::NoModel, tool),
+                    )
+                    .await
+                    .map_err(db_err)?;
                 }
             }
             return Ok(Err(PrepareOutcome::NoModel));
@@ -271,15 +330,24 @@ impl PrepareJobs {
             Ok(value) => value,
             Err(()) => return Ok(Err(PrepareOutcome::CredentialsPaused)),
         };
-        Ok(Ok((targets.into_iter().map(|t| t.name).collect(), credential)))
+        Ok(Ok((
+            targets.into_iter().map(|t| t.name).collect(),
+            credential,
+        )))
     }
 }
 
 #[async_trait]
 impl JobHandler for PrepareJobs {
-    async fn execute_in_data_context(&self, actor: Actor, metadata: &Metadata) -> Result<(), QueueError> {
+    async fn execute_in_data_context(
+        &self,
+        actor: Actor,
+        metadata: &Metadata,
+    ) -> Result<(), QueueError> {
         let params = metadata.params().ok_or(QueueError::InvalidPayload)?;
-        let id = params["connectionId"].as_str().ok_or(QueueError::InvalidPayload)?;
+        let id = params["connectionId"]
+            .as_str()
+            .ok_or(QueueError::InvalidPayload)?;
         let op = PrepareOp::parse(params["op"].as_str().unwrap_or("prepare"));
         self.run(actor.user_id(), id, op).await.map(|_| ())
     }

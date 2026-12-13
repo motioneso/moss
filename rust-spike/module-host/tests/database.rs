@@ -666,8 +666,10 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
     .unwrap();
     let stale_id = stale["id"].as_str().unwrap().to_string();
     let stale_sql: &'static str = Box::leak(
-        format!("SELECT 1 FROM moss_queue.jobs WHERE id='{stale_id}'::uuid AND $1::text IS NOT NULL")
-            .into_boxed_str(),
+        format!(
+            "SELECT 1 FROM moss_queue.jobs WHERE id='{stale_id}'::uuid AND $1::text IS NOT NULL"
+        )
+        .into_boxed_str(),
     );
     let stale_age: &'static str = Box::leak(
         format!("UPDATE moss_queue.jobs SET expires_at=now()-interval '1 minute' WHERE id='{stale_id}'::uuid AND $1::text IS NOT NULL")
@@ -684,9 +686,20 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
     );
     assert!(
         rt.block_on(async {
-            let (db, c) = tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls).await.unwrap();
-            tokio::spawn(async move { let _ = c.await; });
-            db.query_one("SELECT EXISTS(SELECT 1 FROM moss_queue.jobs WHERE id=$1)", &[&id]).await.unwrap().get::<_, bool>(0)
+            let (db, c) =
+                tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = c.await;
+            });
+            db.query_one(
+                "SELECT EXISTS(SELECT 1 FROM moss_queue.jobs WHERE id=$1)",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get::<_, bool>(0)
         }),
         "a waiting row that has not expired stays"
     );
@@ -698,9 +711,17 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
     // access-loss sweep did, so they cannot run on switching back on.
     assert_eq!(
         rt.block_on(async {
-            let (db, c) = tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls).await.unwrap();
-            tokio::spawn(async move { let _ = c.await; });
-            db.query_one("SELECT state FROM moss_queue.jobs WHERE id=$1", &[&id]).await.unwrap().get::<_, String>(0)
+            let (db, c) =
+                tokio_postgres::connect(&std::env::var("JS43_BOOTSTRAP_URL").unwrap(), NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = c.await;
+            });
+            db.query_one("SELECT state FROM moss_queue.jobs WHERE id=$1", &[&id])
+                .await
+                .unwrap()
+                .get::<_, String>(0)
         }),
         "cancelled"
     );
@@ -822,7 +843,10 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
                 let _ = c.await;
             });
             let row = db
-                .query_one("SELECT state, finished_at IS NOT NULL FROM moss_queue.jobs WHERE id=$1", &[&cancelled_id])
+                .query_one(
+                    "SELECT state, finished_at IS NOT NULL FROM moss_queue.jobs WHERE id=$1",
+                    &[&cancelled_id],
+                )
                 .await
                 .unwrap();
             (row.get::<_, String>(0), row.get::<_, bool>(1))
@@ -847,7 +871,11 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
     installer
         .set_server_enabled(&access, "sample.jobs", false)
         .unwrap();
-    assert_eq!(rows(waiting, key.clone()), 0, "an administrator switch-off cancels waiting jobs");
+    assert_eq!(
+        rows(waiting, key.clone()),
+        0,
+        "an administrator switch-off cancels waiting jobs"
+    );
     // A paused module's finished rows still age out. Move their finish time back, then sweep.
     let finished = "SELECT 1 FROM moss_queue.jobs WHERE payload->>'moduleId'=$1 AND state IN ('completed','failed','cancelled')";
     assert!(rows(finished, key.clone()) >= 1);
@@ -860,14 +888,26 @@ fn c_real_queue_pauses_rebinds_upgrades_and_runs_with_actor() {
         rows(finished, key.clone())
     );
     lifecycle.sweep_paused_now().unwrap();
-    assert_eq!(rows(owned_jobs, key.clone()), 0, "a paused module's expired finished rows are deleted");
+    assert_eq!(
+        rows(owned_jobs, key.clone()),
+        0,
+        "a paused module's expired finished rows are deleted"
+    );
     installer
         .set_server_enabled(&access, "sample.jobs", true)
         .unwrap();
     installer.remove(&access, "sample.jobs", None).unwrap();
     // Removal deletes every row of the module's queues, finished or not, and its schedules.
-    assert_eq!(rows(owned_jobs, key.clone()), 0, "an uninstalled module leaves no job rows");
-    assert_eq!(rows(owned_schedules, key.clone()), 0, "an uninstalled module leaves no schedules");
+    assert_eq!(
+        rows(owned_jobs, key.clone()),
+        0,
+        "an uninstalled module leaves no job rows"
+    );
+    assert_eq!(
+        rows(owned_schedules, key.clone()),
+        0,
+        "an uninstalled module leaves no schedules"
+    );
     assert!(!installer.run_job(&worker).unwrap());
     database_regressions::schedule_only_jobs_survive_execution_and_upgrade(
         &installer, &access, &m, &files, &install, &worker,

@@ -177,7 +177,10 @@ impl Accounts {
                 Ok(map) => map,
                 Err(e) => {
                     // The detail can echo file text, so only the kind of failure is logged.
-                    eprintln!("moss-runner: accounts file not used: {}", e.split(':').next().unwrap_or("error"));
+                    eprintln!(
+                        "moss-runner: accounts file not used: {}",
+                        e.split(':').next().unwrap_or("error")
+                    );
                     state.stamp = stamp;
                     return Vec::new();
                 }
@@ -188,8 +191,19 @@ impl Accounts {
             .iter()
             .filter(|(account, old)| {
                 fresh.get(*account).map(|new| {
-                    (new.kind, &new.program, &new.sign_in_home, new.person_home, &new.model)
-                        != (old.kind, &old.program, &old.sign_in_home, old.person_home, &old.model)
+                    (
+                        new.kind,
+                        &new.program,
+                        &new.sign_in_home,
+                        new.person_home,
+                        &new.model,
+                    ) != (
+                        old.kind,
+                        &old.program,
+                        &old.sign_in_home,
+                        old.person_home,
+                        &old.model,
+                    )
                 }) != Some(false)
             })
             .map(|(account, _)| account.clone())
@@ -204,7 +218,12 @@ impl Accounts {
     }
 
     fn any_person_home(&self) -> bool {
-        self.state.lock().unwrap().map.values().any(|s| s.person_home)
+        self.state
+            .lock()
+            .unwrap()
+            .map
+            .values()
+            .any(|s| s.person_home)
     }
 }
 
@@ -287,7 +306,10 @@ async fn main() {
             .unwrap_or_else(|e| die(&format!("socket: {e}")));
     if address.starts_with(moss_agents::ipc::TCP_PREFIX) {
         // Written after the listener exists, so a reader never finds an address nobody serves.
-        write_private(&cfg.root.join(moss_agents::ipc::RUNNER_ADDRESS_FILE), &address);
+        write_private(
+            &cfg.root.join(moss_agents::ipc::RUNNER_ADDRESS_FILE),
+            &address,
+        );
     }
     eprintln!("moss-runner: listening on {address}");
 
@@ -344,7 +366,10 @@ async fn serve(
             }
         }
         match op {
-            Ok(Op::Configure { account, credential }) => {
+            Ok(Op::Configure {
+                account,
+                credential,
+            }) => {
                 let ok = runner.configure(&account, credential).await.is_ok();
                 let _ = out_tx.send(json!({"event":"configured", "ok":ok}));
             }
@@ -573,17 +598,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("accounts.json");
         let accounts = Accounts::from_file(path.clone());
-        assert!(accounts.get("alice").is_none(), "a missing file means no accounts");
+        assert!(
+            accounts.get("alice").is_none(),
+            "a missing file means no accounts"
+        );
         std::fs::write(&path, entry("m1")).unwrap();
-        assert!(accounts.refresh().is_empty(), "a new account has no running agent to stop");
+        assert!(
+            accounts.refresh().is_empty(),
+            "a new account has no running agent to stop"
+        );
         assert_eq!(accounts.get("alice").unwrap().model.as_deref(), Some("m1"));
-        assert!(accounts.refresh().is_empty(), "an unchanged file reports nothing");
+        assert!(
+            accounts.refresh().is_empty(),
+            "an unchanged file reports nothing"
+        );
         std::fs::write(&path, entry("m22")).unwrap();
         assert_eq!(accounts.refresh(), vec!["alice".to_string()]);
         assert_eq!(accounts.get("alice").unwrap().model.as_deref(), Some("m22"));
         std::fs::write(&path, "not json at all, longer than before").unwrap();
         assert!(accounts.refresh().is_empty());
-        assert!(accounts.get("alice").is_some(), "a bad file keeps the last good set");
+        assert!(
+            accounts.get("alice").is_some(),
+            "a bad file keeps the last good set"
+        );
         std::fs::remove_file(&path).unwrap();
         assert_eq!(accounts.refresh(), vec!["alice".to_string()]);
         assert!(accounts.get("alice").is_none());

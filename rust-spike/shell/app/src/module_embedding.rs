@@ -80,7 +80,7 @@ impl EmbeddingConfig {
             server_endpoint,
             database,
             cipher: SecretCipher::connectors(&crate::modules::connector_keyring_env(connector_key))
-            .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?,
+                .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?,
             file: data.join(CREDENTIAL_FILE),
         })
     }
@@ -377,7 +377,7 @@ fn device_status(device: &OnDevice) -> Value {
             waiting,
         } => json!({
             "state": "downloading",
-            "percent": if total == 0 { 0 } else { done.saturating_mul(100) / total },
+            "percent": done.saturating_mul(100).checked_div(total).unwrap_or(0),
             "waiting": waiting,
         }),
         Status::Ready => json!({"state": "ready"}),
@@ -542,8 +542,13 @@ mod tests {
     }
 
     /// Rows one person can read back through their own row-security view.
-    async fn visible(database: &Database, who: uuid::Uuid) -> Vec<(String, String, Option<i32>, Option<i32>, Option<String>)> {
-        let cx = DataContext::open(database, &AccessContext::new(who, "activity-proof")).await.unwrap();
+    async fn visible(
+        database: &Database,
+        who: uuid::Uuid,
+    ) -> Vec<(String, String, Option<i32>, Option<i32>, Option<String>)> {
+        let cx = DataContext::open(database, &AccessContext::new(who, "activity-proof"))
+            .await
+            .unwrap();
         let rows = cx
             .db()
             .query(
@@ -552,7 +557,9 @@ mod tests {
             )
             .await
             .unwrap();
-        rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))).collect()
+        rows.iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
+            .collect()
     }
 
     /// Run only through the gate (needs the throwaway database).
@@ -560,7 +567,9 @@ mod tests {
     #[ignore]
     async fn answer_rows_hold_counts_and_stay_with_their_owner() {
         assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-        let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+        let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+            .await
+            .unwrap();
         tokio::spawn(async move {
             let _ = c.await;
         });
@@ -573,8 +582,12 @@ mod tests {
             .await
             .unwrap();
         }
-        let database = Database::connect(&env("JS48_APP_URL"), 2, RuntimeRole::App).await.unwrap();
-        let rows = ActivityRows { database: database.clone() };
+        let database = Database::connect(&env("JS48_APP_URL"), 2, RuntimeRole::App)
+            .await
+            .unwrap();
+        let rows = ActivityRows {
+            database: database.clone(),
+        };
         let answer = |input_tokens, output_tokens, model: &str| EmbeddingCall {
             actor: me,
             model: model.into(),
@@ -588,9 +601,17 @@ mod tests {
             output_tokens,
             ..Default::default()
         };
-        rows.record(answer(Some(12), Some(5), "counted-model")).await;
+        rows.record(answer(Some(12), Some(5), "counted-model"))
+            .await;
         rows.record(answer(None, None, "no-usage-model")).await;
-        rows.record(EmbeddingCall { actor: me, model: "e".into(), action: "embed query", outcome: "ok", ..Default::default() }).await;
+        rows.record(EmbeddingCall {
+            actor: me,
+            model: "e".into(),
+            action: "embed query",
+            outcome: "ok",
+            ..Default::default()
+        })
+        .await;
 
         // A saved chat turn: counts, tool count, and an owner-only detail with the question.
         rows.record(EmbeddingCall {
@@ -622,20 +643,54 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            (chat.get::<_, Option<i32>>(0), chat.get::<_, Option<i32>>(1), chat.get::<_, Option<String>>(2), chat.get::<_, Option<String>>(3)),
-            (Some(40), Some(9), Some("2".into()), Some("what is on today".into()))
+            (
+                chat.get::<_, Option<i32>>(0),
+                chat.get::<_, Option<i32>>(1),
+                chat.get::<_, Option<String>>(2),
+                chat.get::<_, Option<String>>(3)
+            ),
+            (
+                Some(40),
+                Some(9),
+                Some("2".into()),
+                Some("what is on today".into())
+            )
         );
         let other_detail: i64 = {
-            let cx = DataContext::open(&database, &AccessContext::new(other, "activity-proof")).await.unwrap();
-            cx.db().query_one("SELECT count(*) FROM app.moss_activity_detail", &[]).await.unwrap().get(0)
+            let cx = DataContext::open(&database, &AccessContext::new(other, "activity-proof"))
+                .await
+                .unwrap();
+            cx.db()
+                .query_one("SELECT count(*) FROM app.moss_activity_detail", &[])
+                .await
+                .unwrap()
+                .get(0)
         };
         assert_eq!(other_detail, 0);
 
         let mine = visible(&database, me).await;
         let mine: Vec<_> = mine.into_iter().filter(|r| r.0 != "chat").collect();
         assert_eq!(mine.len(), 3);
-        assert_eq!(mine[0], ("structured".into(), "counted-model".into(), Some(12), Some(5), Some("structured.task".into())));
-        assert_eq!(mine[1], ("structured".into(), "no-usage-model".into(), None, None, Some("structured.task".into())));
+        assert_eq!(
+            mine[0],
+            (
+                "structured".into(),
+                "counted-model".into(),
+                Some(12),
+                Some(5),
+                Some("structured.task".into())
+            )
+        );
+        assert_eq!(
+            mine[1],
+            (
+                "structured".into(),
+                "no-usage-model".into(),
+                None,
+                None,
+                Some("structured.task".into())
+            )
+        );
         // Embedding rows still land as before.
         assert_eq!(mine[2].0, "embedding");
         // Control: another person sees none of it.

@@ -52,7 +52,9 @@ impl PrivateDirectory {
             || file.metadata()?.len() > limit
             || !owned_by_current_user(&file)?
         {
-            return Err(refused("not a plain, single-link file of this user within the size limit"));
+            return Err(refused(
+                "not a plain, single-link file of this user within the size limit",
+            ));
         }
         let mut bytes = Vec::new();
         file.take(limit + 1).read_to_end(&mut bytes)?;

@@ -41,16 +41,16 @@ proxies kept method, path, status and body digest, not authorization headers.
 
 ## New proof
 
-| Kind | Saved result | Own wrong-result control | Local receipt count | Completed run |
-| --- | --- | --- | --- | --- |
-| `calendar:calendar-cache-evict-event` | Removed the planted cached event. | Restore that same event; count changes from 0 to 1. | Local only | `1438c3b4-23bc-44d2-9d80-98e678ca4349` |
-| `connectors:calendar-monitor` | Saved this account’s fresh ok monitor result after a live calendar read. | Delete that preference; count changes from 1 to 0. | 1 | `e95286e7-5a31-4714-a040-f8a16fa0d4c2` |
-| `connectors:email-refresh-google` | Imported the peer’s unique message subject. | Delete that message; count changes from 1 to 0. | 2 | `78cc3780-464b-45cb-b9db-cef3feed06ca` |
-| `connectors:email-refresh-sweep` | Dispatched the exact refresh/account job and imported the peer’s unique message. | Delete that dispatch; the same combined predicate changes from 1 to 0. | 4 | `12240c09-50b8-494e-8bbe-9a14567caef4` |
-| `connectors:google-sync` | Imported the peer’s unique calendar event. | Delete that event; count changes from 1 to 0. | 4 | `164c0786-4255-4e07-9e28-21856c73605a` |
-| `connectors:google-sync-sweep` | Imported the peer’s unique event after the sweep ran for the failed account. | Delete that event; count changes from 1 to 0. | 5 | `f03eca78-cb18-498b-b9a7-62061d6828ed` |
-| `connectors:outlook-calendar` | Imported the peer’s unique Outlook event. | Delete that event; count changes from 1 to 0. | 37 | `ed3bfa0c-e8c6-4776-aaf7-d1e16ccce6dc` |
-| `host:chat.heartbeat-beat` | Saved the model-assisted check-in naming the planted due task. | Replace that body; marker count changes from 1 to 0. | 1 | `8cbd1e93-40a2-48e3-8617-5da2c07483cb` |
+| Kind                                  | Saved result                                                                     | Own wrong-result control                                               | Local receipt count | Completed run                          |
+| ------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------- | -------------------------------------- |
+| `calendar:calendar-cache-evict-event` | Removed the planted cached event.                                                | Restore that same event; count changes from 0 to 1.                    | Local only          | `1438c3b4-23bc-44d2-9d80-98e678ca4349` |
+| `connectors:calendar-monitor`         | Saved this account’s fresh ok monitor result after a live calendar read.         | Delete that preference; count changes from 1 to 0.                     | 1                   | `e95286e7-5a31-4714-a040-f8a16fa0d4c2` |
+| `connectors:email-refresh-google`     | Imported the peer’s unique message subject.                                      | Delete that message; count changes from 1 to 0.                        | 2                   | `78cc3780-464b-45cb-b9db-cef3feed06ca` |
+| `connectors:email-refresh-sweep`      | Dispatched the exact refresh/account job and imported the peer’s unique message. | Delete that dispatch; the same combined predicate changes from 1 to 0. | 4                   | `12240c09-50b8-494e-8bbe-9a14567caef4` |
+| `connectors:google-sync`              | Imported the peer’s unique calendar event.                                       | Delete that event; count changes from 1 to 0.                          | 4                   | `164c0786-4255-4e07-9e28-21856c73605a` |
+| `connectors:google-sync-sweep`        | Imported the peer’s unique event after the sweep ran for the failed account.     | Delete that event; count changes from 1 to 0.                          | 5                   | `f03eca78-cb18-498b-b9a7-62061d6828ed` |
+| `connectors:outlook-calendar`         | Imported the peer’s unique Outlook event.                                        | Delete that event; count changes from 1 to 0.                          | 37                  | `ed3bfa0c-e8c6-4776-aaf7-d1e16ccce6dc` |
+| `host:chat.heartbeat-beat`            | Saved the model-assisted check-in naming the planted due task.                   | Replace that body; marker count changes from 1 to 0.                   | 1                   | `8cbd1e93-40a2-48e3-8617-5da2c07483cb` |
 
 Heartbeat coverage is the due-task, model-assisted message path; it does not
 prove push delivery, every source, mutes, or every allowance branch. Calendar
@@ -66,17 +66,17 @@ does not apply to these new passes.
 
 ## Not done
 
-| Kind | Why unproven / what Ben would need to decide |
-| --- | --- |
-| `calendar:calendar-day-plan-apply` | The first completed apply left its item pending with no peer write, and the Google-only retry timed out without reserving a plan; Ben would need to choose a focused apply diagnosis before this kind can count. |
-| `commitments:commitments-extraction` | Both legacy text providers still return no boundaries, so there is no saved candidate to remove; Ben would need to approve a text-extraction feature specification. |
-| `connectors:email-refresh-imap` | The shell refuses the existing mail stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local mail test path. |
-| `connectors:imap-sync` | The shell refuses the existing mail stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local mail test path. |
-| `finance:finance.connect-poll` | The shell refuses the existing Plaid stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local bank test path. |
-| `finance:finance.sync-run` | The shell refuses the existing Plaid stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local bank test path. |
-| `host:chat.deliver-reminder` | The release push sender ignores its local test-peer redirect, so no sealed local push receipt is available through that path; Ben would need to choose a fixture-enabled build or a supported local push test path. |
-| `host:chat.heartbeat-notify` | The release push sender ignores its local test-peer redirect, so no sealed local push receipt is available through that path; Ben would need to choose a fixture-enabled build or a supported local push test path. |
-| `host:chat.notify-reminder` | A saved notification alone cannot establish push delivery and the release sender ignores its local test-peer redirect; Ben would need to choose a fixture-enabled build or a supported local push test path. |
+| Kind                                 | Why unproven / what Ben would need to decide                                                                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `calendar:calendar-day-plan-apply`   | The first completed apply left its item pending with no peer write, and the Google-only retry timed out without reserving a plan; Ben would need to choose a focused apply diagnosis before this kind can count.    |
+| `commitments:commitments-extraction` | Both legacy text providers still return no boundaries, so there is no saved candidate to remove; Ben would need to approve a text-extraction feature specification.                                                 |
+| `connectors:email-refresh-imap`      | The shell refuses the existing mail stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local mail test path.                                                       |
+| `connectors:imap-sync`               | The shell refuses the existing mail stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local mail test path.                                                       |
+| `finance:finance.connect-poll`       | The shell refuses the existing Plaid stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local bank test path.                                                      |
+| `finance:finance.sync-run`           | The shell refuses the existing Plaid stand-in setting in release builds; Ben would need to choose a fixture-enabled build or a supported local bank test path.                                                      |
+| `host:chat.deliver-reminder`         | The release push sender ignores its local test-peer redirect, so no sealed local push receipt is available through that path; Ben would need to choose a fixture-enabled build or a supported local push test path. |
+| `host:chat.heartbeat-notify`         | The release push sender ignores its local test-peer redirect, so no sealed local push receipt is available through that path; Ben would need to choose a fixture-enabled build or a supported local push test path. |
+| `host:chat.notify-reminder`          | A saved notification alone cannot establish push delivery and the release sender ignores its local test-peer redirect; Ben would need to choose a fixture-enabled build or a supported local push test path.        |
 
 Mail and Plaid restrictions are source findings in
 `rust-spike/shell/app/src/modules.rs`, whose local redirects require debug

@@ -38,11 +38,19 @@ impl Phase {
         }
     }
     fn parse(name: &str) -> Option<Self> {
-        [Phase::Calendar, Phase::EmailDay, Phase::Email].into_iter().find(|p| p.name() == name)
+        [Phase::Calendar, Phase::EmailDay, Phase::Email]
+            .into_iter()
+            .find(|p| p.name() == name)
     }
 }
 
-const ERRORS: [&str; 5] = ["none", "auth-error", "calendar-error", "email-error", "email-message-error"];
+const ERRORS: [&str; 5] = [
+    "none",
+    "auth-error",
+    "calendar-error",
+    "email-error",
+    "email-message-error",
+];
 
 /// Everything a sync run carries between chunks.
 struct Job {
@@ -142,7 +150,9 @@ impl Job {
             email_failures: count("email-failures")?,
             trigger: p["trigger"].as_str()?.into(),
             recent_only: p["recent-only"].as_bool()?,
-            error: ERRORS.into_iter().find(|e| Some(*e) == p["error"].as_str())?,
+            error: ERRORS
+                .into_iter()
+                .find(|e| Some(*e) == p["error"].as_str())?,
             email_on: p["email-on"].as_bool()?,
             calendar_on: p["calendar-on"].as_bool()?,
             begun: p["begun"].as_bool().unwrap_or(false),
@@ -172,13 +182,30 @@ impl Job {
 /// Keeps one fifteen-minute sync schedule and one half-hour sweep per Google account. The
 /// account id is the key, so a repeat call replaces the row. Scheduling never fails the caller.
 pub fn reconcile_schedule(host: &impl Host, account: &str) {
-    let _ = schedule(host, QUEUE, CRON, &Job::new(account, "schedule", false).params(), account);
-    let _ = schedule(host, SWEEP, SWEEP_CRON, &json!({"account-id":account}), account);
+    let _ = schedule(
+        host,
+        QUEUE,
+        CRON,
+        &Job::new(account, "schedule", false).params(),
+        account,
+    );
+    let _ = schedule(
+        host,
+        SWEEP,
+        SWEEP_CRON,
+        &json!({"account-id":account}),
+        account,
+    );
     crate::monitors::reconcile(host, account, true);
 }
 
 fn schedule(host: &impl Host, queue: &str, cron: &str, params: &Value, key: &str) -> Result<Value> {
-    Ok(host.call("jobs", "schedule", queue, json!({"cron":cron,"timezone":"UTC","key":key,"params":params}))?)
+    Ok(host.call(
+        "jobs",
+        "schedule",
+        queue,
+        json!({"cron":cron,"timezone":"UTC","key":key,"params":params}),
+    )?)
 }
 
 /// Stops both schedules of the account. The keyed schedule call is idempotent and returns the
@@ -189,7 +216,9 @@ pub fn cancel_schedule(host: &impl Host, account: &str) {
         (QUEUE, CRON, Job::new(account, "schedule", false).params()),
         (SWEEP, SWEEP_CRON, json!({"account-id":account})),
     ] {
-        let Ok(saved) = schedule(host, queue, cron, &params, account) else { continue };
+        let Ok(saved) = schedule(host, queue, cron, &params, account) else {
+            continue;
+        };
         if let Some(id) = saved["id"].as_str() {
             let _ = host.call("jobs", "unschedule", queue, json!({"id":id}));
         }
@@ -213,8 +242,17 @@ pub fn refresh_first(account: &str, refresh: &str) -> Value {
 }
 
 /// Starts a sync now. Used after connecting and by the manual route.
-pub fn sync_soon(host: &impl Host, account: &str, trigger: &str, recent_only: bool) -> Result<Value> {
-    enqueue(host, QUEUE, Job::new(account, trigger, recent_only).params())
+pub fn sync_soon(
+    host: &impl Host,
+    account: &str,
+    trigger: &str,
+    recent_only: bool,
+) -> Result<Value> {
+    enqueue(
+        host,
+        QUEUE,
+        Job::new(account, trigger, recent_only).params(),
+    )
 }
 
 /// The manual sync route. It queues one run for the person's connected Google account.
@@ -231,7 +269,10 @@ pub fn sync_route(host: &impl Host, body: &Value) -> Result<(u16, Value)> {
     };
     let recent_only = body["recentOnly"].as_bool().unwrap_or(false);
     let queued = sync_soon(host, account, "manual", recent_only)?;
-    Ok((202, json!({"enqueued":true,"deduped":false,"jobId":queued["id"]})))
+    Ok((
+        202,
+        json!({"enqueued":true,"deduped":false,"jobId":queued["id"]}),
+    ))
 }
 
 pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
@@ -244,8 +285,12 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
         }
         Some(REFRESH_QUEUE) => {
             let mut run = Job::from_params(p).ok_or("Invalid Google sync job")?;
-            let Some(refresh) = run.refresh.clone() else { return Err("Invalid Google sync job".into()) };
-            if !run.begun && !refresh::begin(host, &refresh, &run.account, "google").map_err(|e| e.message)? {
+            let Some(refresh) = run.refresh.clone() else {
+                return Err("Invalid Google sync job".into());
+            };
+            if !run.begun
+                && !refresh::begin(host, &refresh, &run.account, "google").map_err(|e| e.message)?
+            {
                 return Ok(json!({"outcome":"skipped"}).to_string());
             }
             match run_job(host, &mut run) {
@@ -253,13 +298,24 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
                 // row is failed by the refresh sweep.
                 "busy" | "failed" => return Err("Google sync is not ready".into()),
                 "inactive" => {
-                    refresh::finish(host, &refresh, &run.account, "failed", Some("no-active-connection"), 0, 0);
+                    refresh::finish(
+                        host,
+                        &refresh,
+                        &run.account,
+                        "failed",
+                        Some("no-active-connection"),
+                        0,
+                        0,
+                    );
                     "inactive"
                 }
                 outcome => outcome,
             }
         }
-        Some(SWEEP) => sweep(host, p["account-id"].as_str().ok_or("Invalid Google sync job")?),
+        Some(SWEEP) => sweep(
+            host,
+            p["account-id"].as_str().ok_or("Invalid Google sync job")?,
+        ),
         _ => return Err("Connectors job is unavailable".into()),
     };
     Ok(json!({"outcome":outcome}).to_string())
@@ -268,7 +324,9 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
 /// Restarts a sync for an account whose last run did not succeed. A healthy account keeps its
 /// own fifteen-minute schedule, and a revoked one loses both schedules.
 fn sweep(host: &impl Host, account: &str) -> &'static str {
-    let Ok(found) = kv(host, "get", "connectors.accounts", json!({"id":account})) else { return "failed" };
+    let Ok(found) = kv(host, "get", "connectors.accounts", json!({"id":account})) else {
+        return "failed";
+    };
     let row = found.as_array().and_then(|rows| rows.first());
     match row {
         Some(row) if row["status"] == "active" => {
@@ -320,7 +378,15 @@ fn finish(host: &impl Host, run: &mut Job) -> &'static str {
     }
     if let Some(id) = &run.refresh {
         let (status, error) = refresh::outcome(run.error);
-        refresh::finish(host, id, &run.account, status, error, run.email_upserted, run.email_failures);
+        refresh::finish(
+            host,
+            id,
+            &run.account,
+            status,
+            error,
+            run.email_upserted,
+            run.email_failures,
+        );
     }
     if run.error == "auth-error" {
         cancel_schedule(host, &run.account);
@@ -332,12 +398,18 @@ fn finish(host: &impl Host, run: &mut Job) -> &'static str {
 /// service is not hit again at once.
 fn run_job(host: &impl Host, run: &mut Job) -> &'static str {
     if (run.phase == Phase::Calendar || run.refresh.is_some()) && run.cursor == 0 && !run.begun {
-        match kv(host, "set", "connectors.sync-google-start", json!({"accountId":run.account,"trigger":run.trigger})) {
+        match kv(
+            host,
+            "set",
+            "connectors.sync-google-start",
+            json!({"accountId":run.account,"trigger":run.trigger}),
+        ) {
             Ok(started) => match started["state"].as_str() {
                 Some("started") => {
                     run.email_on = started["email"].as_bool().unwrap_or(false);
                     // A refresh reads mail only.
-                    run.calendar_on = run.refresh.is_none() && started["calendar"].as_bool().unwrap_or(false);
+                    run.calendar_on =
+                        run.refresh.is_none() && started["calendar"].as_bool().unwrap_or(false);
                     reconcile_schedule(host, &run.account);
                     run.begun = true;
                     // The first chunk runs in its own job, so a retry of it finds the run already started.
@@ -368,7 +440,11 @@ fn run_job(host: &impl Host, run: &mut Job) -> &'static str {
             Ok(Step::Stopped(word)) => return word,
             Err(_) => {
                 if run.error != "auth-error" {
-                    run.error = if run.phase == Phase::Calendar { "calendar-error" } else { "email-error" };
+                    run.error = if run.phase == Phase::Calendar {
+                        "calendar-error"
+                    } else {
+                        "email-error"
+                    };
                 }
                 return finish(host, run);
             }
@@ -444,7 +520,8 @@ fn calendar_chunk(host: &impl Host, run: &mut Job) -> Result<Step> {
 fn settled(cached: Option<&Value>, message: &Value) -> bool {
     let Some(known) = cached else { return false };
     let same = !message["historyId"].is_null() && known["historyId"] == message["historyId"];
-    same && (known["finished"] == true || known["analysisAttempts"].as_u64().unwrap_or(0) >= GIVE_UP_AFTER)
+    same && (known["finished"] == true
+        || known["analysisAttempts"].as_u64().unwrap_or(0) >= GIVE_UP_AFTER)
 }
 
 fn mail_chunk(host: &impl Host, run: &mut Job) -> Result<Step> {
@@ -471,7 +548,11 @@ fn mail_chunk(host: &impl Host, run: &mut Job) -> Result<Step> {
     }
     let ids = listed["ids"].as_array().cloned().unwrap_or_default();
     let before = run.cursor;
-    let processed = if ids.is_empty() { 0 } else { write_messages(host, run, &ids)? };
+    let processed = if ids.is_empty() {
+        0
+    } else {
+        write_messages(host, run, &ids)?
+    };
     if run.error == "auth-error" {
         return Ok(Step::Finished);
     }
@@ -507,7 +588,9 @@ fn write_messages(host: &impl Host, run: &mut Job, ids: &[Value]) -> Result<usiz
             return Ok(ids.len());
         }
     }
-    let processed = fetched["processed"].as_u64().map_or(ids.len(), |n| (n as usize).clamp(1, ids.len()));
+    let processed = fetched["processed"]
+        .as_u64()
+        .map_or(ids.len(), |n| (n as usize).clamp(1, ids.len()));
     let failures = fetched["failures"].as_u64().unwrap_or(0);
     if failures > 0 {
         run.email_failures += failures;
@@ -520,7 +603,13 @@ fn write_messages(host: &impl Host, run: &mut Job, ids: &[Value]) -> Result<usiz
         "listCachedMessageKeys",
         json!({"connectorAccountId":run.account,"externalIds":external}),
     )?;
-    let find = |id: &Value| cached["keys"].as_array().into_iter().flatten().find(|k| &k["externalId"] == id);
+    let find = |id: &Value| {
+        cached["keys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|k| &k["externalId"] == id)
+    };
     for message in &messages {
         if settled(find(&message["externalId"]), message) {
             continue;

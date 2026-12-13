@@ -16,9 +16,11 @@ const MAX_SIGNALS: usize = 100;
 
 /// The bare, lower-cased address of a sender header such as `Sarah Kim <Sarah@Kim.Example>`.
 pub fn sender_address(from: &str) -> String {
-    let inner = from
-        .find('<')
-        .and_then(|open| from[open + 1..].find('>').map(|close| &from[open + 1..open + 1 + close]));
+    let inner = from.find('<').and_then(|open| {
+        from[open + 1..]
+            .find('>')
+            .map(|close| &from[open + 1..open + 1 + close])
+    });
     inner.unwrap_or(from).trim().to_lowercase()
 }
 
@@ -46,14 +48,29 @@ pub fn thread_messages(host: &impl Host, input: &Value) -> Result<Value> {
         return Err(Error::new(400, "threadRef is required"));
     };
     let mine = user_addresses(input);
-    let rows = kv(host, "get", "email.thread", json!({"mode":"thread","threadRef":reference}))?;
-    let messages: Vec<Value> = rows.as_array().into_iter().flatten().map(|r| shape(r, &mine)).collect();
+    let rows = kv(
+        host,
+        "get",
+        "email.thread",
+        json!({"mode":"thread","threadRef":reference}),
+    )?;
+    let messages: Vec<Value> = rows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| shape(r, &mine))
+        .collect();
     Ok(json!({"messages":messages}))
 }
 
 pub fn newer_threads(host: &impl Host, input: &Value) -> Result<Value> {
     let mine = user_addresses(input);
-    let rows = kv(host, "get", "email.thread", json!({"mode":"newer","threads":input["threads"]}))?;
+    let rows = kv(
+        host,
+        "get",
+        "email.thread",
+        json!({"mode":"newer","threads":input["threads"]}),
+    )?;
     let threads: Vec<Value> = rows
         .as_array()
         .into_iter()
@@ -63,7 +80,15 @@ pub fn newer_threads(host: &impl Host, input: &Value) -> Result<Value> {
     Ok(json!({"threads":threads}))
 }
 
-const REPLY: [&str; 7] = ["reply", "respond", "let me know", "can you", "please review", "follow up", "question"];
+const REPLY: [&str; 7] = [
+    "reply",
+    "respond",
+    "let me know",
+    "can you",
+    "please review",
+    "follow up",
+    "question",
+];
 
 fn has_by_date(text: &str) -> bool {
     // Matches the old pattern "by [a-z]+ [0-9]" anywhere in the text, for example "by friday 5".
@@ -71,9 +96,15 @@ fn has_by_date(text: &str) -> bool {
     let mut from = 0;
     while let Some(i) = text[from..].find("by ") {
         let mut j = from + i + 3;
-        let letters = bytes[j..].iter().take_while(|b| b.is_ascii_lowercase()).count();
+        let letters = bytes[j..]
+            .iter()
+            .take_while(|b| b.is_ascii_lowercase())
+            .count();
         j += letters;
-        if letters > 0 && bytes.get(j) == Some(&b' ') && bytes.get(j + 1).is_some_and(u8::is_ascii_digit) {
+        if letters > 0
+            && bytes.get(j) == Some(&b' ')
+            && bytes.get(j + 1).is_some_and(u8::is_ascii_digit)
+        {
             return true;
         }
         from += i + 1;
@@ -91,7 +122,11 @@ fn is_urgent(lower: &str) -> bool {
         let mut rest = lower[i + 4..].chars();
         rest.next().is_some() && rest.as_str().starts_with("sensitive")
     });
-    lower.contains("urgent") || lower.contains("asap") || lower.contains("deadline") || timed || has_by_date(lower)
+    lower.contains("urgent")
+        || lower.contains("asap")
+        || lower.contains("deadline")
+        || timed
+        || has_by_date(lower)
 }
 
 /// JavaScript treats U+FEFF as white space and ends a line at CR, LF, U+2028 and U+2029. The
@@ -148,16 +183,33 @@ pub fn monitor_signals(host: &impl Host, input: &Value) -> Result<Value> {
     let clock = host.call("context", "read", "call", json!({}))?;
     let now = chrono::DateTime::parse_from_rfc3339(clock["now"].as_str().unwrap_or(""))
         .map_err(|_| Error::new(503, "Email clock is unavailable"))?;
-    let since = (now - chrono::Duration::hours(RECENT_HOURS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let max = input["maxSignals"].as_u64().map_or(DEFAULT_SIGNALS, |m| (m as usize).min(MAX_SIGNALS));
-    let rows = kv(host, "get", "email.recent", json!({"mode":"recent","accountIds":accounts,"since":since}))?;
+    let since = (now - chrono::Duration::hours(RECENT_HOURS))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let max = input["maxSignals"]
+        .as_u64()
+        .map_or(DEFAULT_SIGNALS, |m| (m as usize).min(MAX_SIGNALS));
+    let rows = kv(
+        host,
+        "get",
+        "email.recent",
+        json!({"mode":"recent","accountIds":accounts,"since":since}),
+    )?;
     let mut signals = Vec::new();
     for row in rows.as_array().into_iter().flatten() {
         if signals.len() >= max {
             break;
         }
-        let (subject, snippet) = (row["subject"].as_str().unwrap_or(""), row["snippet"].as_str());
-        let text = [subject, snippet.unwrap_or(""), row["summary"].as_str().unwrap_or("")].join(" ").to_lowercase();
+        let (subject, snippet) = (
+            row["subject"].as_str().unwrap_or(""),
+            row["snippet"].as_str(),
+        );
+        let text = [
+            subject,
+            snippet.unwrap_or(""),
+            row["summary"].as_str().unwrap_or(""),
+        ]
+        .join(" ")
+        .to_lowercase();
         let (reply, urgent) = (needs_reply(&text), is_urgent(&text));
         if !reply && !urgent {
             continue;
@@ -177,5 +229,7 @@ pub fn monitor_signals(host: &impl Host, input: &Value) -> Result<Value> {
             "priorityCandidate": {},
         }));
     }
-    Ok(json!({"signals":signals,"checkedAt":now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}))
+    Ok(
+        json!({"signals":signals,"checkedAt":now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}),
+    )
 }

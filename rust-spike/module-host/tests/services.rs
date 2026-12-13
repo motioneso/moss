@@ -811,7 +811,10 @@ impl moss_platform_routing::CapabilityTransport for CountingAi {
     ) -> std::result::Result<moss_platform_routing::Generated, moss_platform_contracts::Error> {
         Ok(moss_platform_routing::Generated {
             text: "counted".into(),
-            usage: Some(moss_platform_routing::Usage { input_tokens: Some(12), output_tokens: Some(5) }),
+            usage: Some(moss_platform_routing::Usage {
+                input_tokens: Some(12),
+                output_tokens: Some(5),
+            }),
         })
     }
 }
@@ -861,7 +864,15 @@ fn wasm_ai_uses_phase2b_router_and_host_actor_model_selection() {
         );
     }
     // Control: a transport that reports no counts leaves the reply without a usage field.
-    let none = call(&host, services.clone(), &m, uuid::Uuid::new_v4(), "ai", r.clone()).unwrap();
+    let none = call(
+        &host,
+        services.clone(),
+        &m,
+        uuid::Uuid::new_v4(),
+        "ai",
+        r.clone(),
+    )
+    .unwrap();
     assert!(none.get("usage").is_none());
     println!("PASS real Wasm + Phase2b Router: authenticated actor chooses account model, guest model name refused; AI transport is a test stand-in");
 }
@@ -1027,7 +1038,8 @@ fn chat_capabilities_reports_search_ability_and_nothing_else() {
 fn wasm_ai_reply_carries_the_counts_the_provider_reported() {
     let data = tempfile::tempdir().unwrap();
     let intelligence =
-        moss_module_host::ai::RouterIntelligence::new(ActorModels, CountingAi, NoEmbeddings).unwrap();
+        moss_module_host::ai::RouterIntelligence::new(ActorModels, CountingAi, NoEmbeddings)
+            .unwrap();
     let services = services_for(data.path(), Arc::new(intelligence));
     let mut m = common::manifest("1.0.0");
     m.capabilities.push(Capability {
@@ -1050,7 +1062,14 @@ impl moss_module_host::ai::EmbeddingActivity for ActivityLog {
     async fn record(&self, call: moss_module_host::ai::EmbeddingCall) {
         self.0.lock().unwrap().push(format!(
             "{}|{}|{}|{}|{}|{:?}|{:?}|{:?}",
-            call.actor, call.kind, call.action, call.outcome, call.model, call.action_code, call.input_tokens, call.output_tokens
+            call.actor,
+            call.kind,
+            call.action,
+            call.outcome,
+            call.model,
+            call.action_code,
+            call.input_tokens,
+            call.output_tokens
         ));
     }
 }
@@ -1061,9 +1080,10 @@ fn answer_rows<T: moss_platform_routing::CapabilityTransport + 'static>(
 ) -> Vec<String> {
     let data = tempfile::tempdir().unwrap();
     let log = Arc::new(ActivityLog::default());
-    let intelligence = moss_module_host::ai::RouterIntelligence::new(ActorModels, transport, NoEmbeddings)
-        .unwrap()
-        .with_activity(log.clone());
+    let intelligence =
+        moss_module_host::ai::RouterIntelligence::new(ActorModels, transport, NoEmbeddings)
+            .unwrap()
+            .with_activity(log.clone());
     let services = services_for(data.path(), Arc::new(intelligence));
     let mut m = common::manifest("1.0.0");
     m.capabilities.push(Capability {
@@ -1122,5 +1142,9 @@ impl moss_platform_routing::CapabilityTransport for FailingAi {
 fn wasm_ai_generate_failure_leaves_an_error_row_without_counts() {
     let rows = answer_rows(FailingAi, uuid::Uuid::new_v4());
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].contains("|error|host-selected|") && rows[0].ends_with("|None|None"), "{}", rows[0]);
+    assert!(
+        rows[0].contains("|error|host-selected|") && rows[0].ends_with("|None|None"),
+        "{}",
+        rows[0]
+    );
 }

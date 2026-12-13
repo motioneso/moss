@@ -31,13 +31,21 @@ fn the_component_loads_with_the_real_host() {
 
 #[test]
 fn an_unknown_route_is_a_plain_404() {
-    let out = call("route", r#"{"method":"GET","path":"/nope","params":{},"query":{},"body":null}"#).unwrap();
+    let out = call(
+        "route",
+        r#"{"method":"GET","path":"/nope","params":{},"query":{},"body":null}"#,
+    )
+    .unwrap();
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["status"], 404);
 }
 
 #[test]
 fn a_job_is_refused_with_fixed_text() {
-    let err = call("job", &json!({"queue":"briefings-run","payload":{"title":"SECRET-TITLE"}}).to_string()).unwrap_err();
+    let err = call(
+        "job",
+        &json!({"queue":"briefings-run","payload":{"title":"SECRET-TITLE"}}).to_string(),
+    )
+    .unwrap_err();
     assert!(!format!("{err:#}").contains("SECRET-TITLE"));
 }
 
@@ -45,7 +53,13 @@ fn a_job_is_refused_with_fixed_text() {
 fn the_package_builds_and_the_manifest_validates() {
     let files = moss_briefings_host::package::files(&root(), &component()).unwrap();
     assert_eq!(files.keys().filter(|k| k.starts_with("sql/")).count(), 6);
-    for needed in ["moss.module.json", "code/module.wasm", "LICENSE", "NOTICE", "CHANGELOG.md"] {
+    for needed in [
+        "moss.module.json",
+        "code/module.wasm",
+        "LICENSE",
+        "NOTICE",
+        "CHANGELOG.md",
+    ] {
         assert!(files.contains_key(needed), "{needed} missing");
     }
     for screen in [
@@ -63,7 +77,10 @@ fn the_package_builds_and_the_manifest_validates() {
     }
     let manifest = moss_briefings_host::package::manifest().unwrap();
     for path in manifest.screens.values() {
-        assert!(files.contains_key(path.as_str()), "{path} is declared but not packaged");
+        assert!(
+            files.contains_key(path.as_str()),
+            "{path} is declared but not packaged"
+        );
     }
     assert!(moss_briefings_host::package::pack(&root(), &component()).is_ok());
 }
@@ -72,11 +89,15 @@ fn the_package_builds_and_the_manifest_validates() {
 fn the_package_asks_only_for_its_own_resources() {
     let manifest = moss_briefings_host::package::manifest().unwrap();
     let ask = |port: &str, operation: &str, resource: &str, parameters: Value| {
-        authorize(&manifest, port, &Request {
-            operation: operation.into(),
-            resource: resource.into(),
-            parameters,
-        })
+        authorize(
+            &manifest,
+            port,
+            &Request {
+                operation: operation.into(),
+                resource: resource.into(),
+                parameters,
+            },
+        )
     };
     let select = || json!({"kind":"select"});
     let schedule = json!({
@@ -107,23 +128,37 @@ fn changing_one_byte_of_the_legacy_sql_stops_the_build() {
         let entry = entry.unwrap();
         std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
     }
-    assert!(moss_briefings_host::package::files(copy, &component()).is_ok(), "untouched copy builds");
+    assert!(
+        moss_briefings_host::package::files(copy, &component()).is_ok(),
+        "untouched copy builds"
+    );
     let target = to.join("0015_briefings_module.sql");
     let mut bytes = std::fs::read(&target).unwrap();
     bytes.push(b' ');
     std::fs::write(&target, bytes).unwrap();
     let err = moss_briefings_host::package::files(copy, &component()).unwrap_err();
-    assert!(format!("{err:#}").contains("Legacy Briefings SQL changed"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("Legacy Briefings SQL changed"),
+        "{err:#}"
+    );
 }
 
 #[test]
 fn the_chat_tools_are_declared_so_the_host_asks_before_a_rerun_and_not_before_a_read() {
     let m = moss_briefings_host::package::manifest().unwrap();
     let rerun = &m.tools["briefings.rerun"];
-    assert_eq!((rerun.risk.as_str(), rerun.approval_version), ("write", true));
+    assert_eq!(
+        (rerun.risk.as_str(), rerun.approval_version),
+        ("write", true)
+    );
     assert_eq!(m.tools["briefings.getRunStatus"].risk, "read");
     assert_eq!(
         m.capability("tools").unwrap().resources,
-        ["briefings.rerun".to_owned(), "briefings.getRunStatus".to_owned()].into_iter().collect()
+        [
+            "briefings.rerun".to_owned(),
+            "briefings.getRunStatus".to_owned()
+        ]
+        .into_iter()
+        .collect()
     );
 }

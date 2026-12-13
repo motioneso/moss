@@ -4,7 +4,12 @@ use moss_integrations_host::{manifest, store::Row, view};
 use serde_json::Value;
 
 fn strings(value: &Value) -> Vec<String> {
-    value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn row_from(v: &Value) -> Row {
@@ -37,15 +42,35 @@ fn detail_matches_the_old_view() {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("../../fixtures/view-cases.json")).unwrap();
     assert!(cases.len() >= 10);
-    let now_ms = chrono::DateTime::parse_from_rfc3339("2026-11-17T12:00:00.000Z").unwrap().timestamp_millis();
+    let now_ms = chrono::DateTime::parse_from_rfc3339("2026-11-17T12:00:00.000Z")
+        .unwrap()
+        .timestamp_millis();
     for case in &cases {
         let row = row_from(&case["row"]);
-        let options = view::ViewOptions { model_ready: case["modelReady"].as_bool().unwrap(), now_ms };
+        let options = view::ViewOptions {
+            model_ready: case["modelReady"].as_bool().unwrap(),
+            now_ms,
+        };
         let got = view::detail(&row, options);
         assert_eq!(got, case["expected"], "case {}", case["name"]);
         let summary = view::summary(&row);
-        for key in ["id", "name", "kind", "url", "enabled", "hasCredential", "toolCount", "enabledToolCount", "lastDiscoveryAt", "lastError"] {
-            assert_eq!(summary[key], case["expected"][key], "summary {key} in {}", case["name"]);
+        for key in [
+            "id",
+            "name",
+            "kind",
+            "url",
+            "enabled",
+            "hasCredential",
+            "toolCount",
+            "enabledToolCount",
+            "lastDiscoveryAt",
+            "lastError",
+        ] {
+            assert_eq!(
+                summary[key], case["expected"][key],
+                "summary {key} in {}",
+                case["name"]
+            );
         }
         assert_eq!(summary.as_object().unwrap().len(), 10);
     }
@@ -63,7 +88,15 @@ fn manifest_matches_the_old_manifest() {
     for spec in manifest::queue_specs() {
         spec.validate().unwrap();
     }
-    let queues: Vec<_> = want["jobs"].as_array().unwrap().iter().map(|j| j["queueName"].as_str().unwrap().to_owned()).collect();
-    let ours: Vec<_> = manifest::queue_specs().into_iter().map(|s| s.name).collect();
+    let queues: Vec<_> = want["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| j["queueName"].as_str().unwrap().to_owned())
+        .collect();
+    let ours: Vec<_> = manifest::queue_specs()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
     assert_eq!(queues, ours);
 }

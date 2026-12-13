@@ -544,16 +544,10 @@ fn phase8_activation_uses_the_live_one_writer_check() {
     )
     .unwrap();
     let started = std::cell::Cell::new(false);
-    let result = activate(
-        &dest,
-        &hash,
-        true,
-        |fence| crate::docker::check_fence(fence),
-        |_| {
-            started.set(true);
-            Ok(())
-        },
-    );
+    let result = activate(&dest, &hash, true, crate::docker::check_fence, |_| {
+        started.set(true);
+        Ok(())
+    });
     let state = reconciliation(&dest).unwrap()["state"].clone();
     match std::env::var("PHASE8_EXPECT").unwrap().as_str() {
         "refuse" => {
@@ -733,7 +727,7 @@ mod big_json {
 
         // A credential the carried keys cannot open still stops the import.
         let lost = dir.path().join("lost.json");
-        let (size, _) = write_big(&lost, 17 * 1024 * 1024, &[foreign.clone()]);
+        let (size, _) = write_big(&lost, 17 * 1024 * 1024, std::slice::from_ref(&foreign));
         let mut audit = credentials::Audit::new(&bundle(&env)).unwrap();
         database::audit_file(&lost, size, &mut audit).unwrap();
         assert!(matches!(outcome(&mut audit), Err(Error::Credentials)));
@@ -769,7 +763,11 @@ mod big_json {
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
-            assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{text}{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
             for line in text.lines().filter(|l| l.starts_with("BIGJSON")) {
                 println!("{line}");
             }
@@ -795,7 +793,11 @@ mod big_json {
             after >> 10,
             (after - before) >> 10
         );
-        assert!(after - before < 16 * 1024, "audit grew peak memory by {} KiB", after - before);
+        assert!(
+            after - before < 16 * 1024,
+            "audit grew peak memory by {} KiB",
+            after - before
+        );
     }
 }
 
@@ -845,11 +847,27 @@ fn carried_sessions_end_and_no_lookup_finds_them() {
     let cookie = "SELECT count(*) FROM app.better_auth_sessions WHERE token = 'old-cookie' AND expires_at > now()";
     let bearer = "SELECT count(*) FROM app.auth_sessions WHERE id = '34da8cd7-d1ef-4d4a-a7a0-595ace14f001' AND expires_at > now()";
     let count = |db: &mut postgres::Client, q: &str| db.query_one(q, &[]).unwrap().get::<_, i64>(0);
-    assert_eq!((count(&mut db, cookie), count(&mut db, bearer)), (1, 1), "tokens sign in before the step");
+    assert_eq!(
+        (count(&mut db, cookie), count(&mut db, bearer)),
+        (1, 1),
+        "tokens sign in before the step"
+    );
 
     assert_eq!(database::end_carried_sessions(&mut db).unwrap(), 2);
 
-    assert_eq!((count(&mut db, cookie), count(&mut db, bearer)), (0, 0), "tokens are refused after");
-    assert_eq!(count(&mut db, "SELECT count(*) FROM app.companion_devices"), 1, "device tokens are not revoked");
-    assert_eq!(count(&mut db, "SELECT count(*) FROM app.users"), 1, "accounts stay");
+    assert_eq!(
+        (count(&mut db, cookie), count(&mut db, bearer)),
+        (0, 0),
+        "tokens are refused after"
+    );
+    assert_eq!(
+        count(&mut db, "SELECT count(*) FROM app.companion_devices"),
+        1,
+        "device tokens are not revoked"
+    );
+    assert_eq!(
+        count(&mut db, "SELECT count(*) FROM app.users"),
+        1,
+        "accounts stay"
+    );
 }

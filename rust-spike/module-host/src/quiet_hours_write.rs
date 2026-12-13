@@ -40,7 +40,12 @@ impl Read {
     }
 
     pub fn authority(&self) -> Authority {
-        authority(self.profile.as_ref(), self.alerts.as_ref(), self.locale.as_ref(), &|z| self.zone_ok(z))
+        authority(
+            self.profile.as_ref(),
+            self.alerts.as_ref(),
+            self.locale.as_ref(),
+            &|z| self.zone_ok(z),
+        )
     }
 }
 
@@ -64,9 +69,11 @@ pub async fn read(cx: &DataContext) -> Result<Read, ApiError> {
     }
     let known: Vec<String> = cx
         .db()
-        .query("SELECT name FROM pg_timezone_names
+        .query(
+            "SELECT name FROM pg_timezone_names
               WHERE lower(name)=ANY($1) AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'",
-            &[&zones])
+            &[&zones],
+        )
         .await?
         .iter()
         .map(|r| r.get(0))
@@ -83,7 +90,10 @@ pub async fn read(cx: &DataContext) -> Result<Read, ApiError> {
 /// Serialises every writer of the actor's quiet-hours inputs for the rest of the transaction.
 pub async fn lock(cx: &DataContext) -> Result<(), ApiError> {
     cx.db()
-        .execute("SELECT pg_advisory_xact_lock(hashtext('quiet-hours:' || app.current_actor_user_id()))", &[])
+        .execute(
+            "SELECT pg_advisory_xact_lock(hashtext('quiet-hours:' || app.current_actor_user_id()))",
+            &[],
+        )
         .await?;
     Ok(())
 }
@@ -126,10 +136,15 @@ fn next_marker(before: &Read, next: &Map<String, Value>) -> Option<&'static str>
 
 /// A schedule as the old server's normaliser reads a raw Profile value.
 fn normalize(value: Option<&Value>) -> Schedule {
-    let Some(m) = record(value) else { return default_schedule() };
+    let Some(m) = record(value) else {
+        return default_schedule();
+    };
     let d = default_schedule();
     Schedule {
-        enabled: m.get("enabled").and_then(Value::as_bool).unwrap_or(d.enabled),
+        enabled: m
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(d.enabled),
         start: local_time(m.get("start")).unwrap_or(d.start),
         end: local_time(m.get("end")).unwrap_or(d.end),
         zone: m
@@ -146,7 +161,10 @@ fn schedule_json(s: &Schedule) -> Value {
 
 /// What the Profile screen shows: the canonical schedule, or Profile's own while unresolved.
 fn displayed(before: &Read) -> Schedule {
-    before.authority().effective.unwrap_or_else(|| normalize(before.profile.as_ref()))
+    before
+        .authority()
+        .effective
+        .unwrap_or_else(|| normalize(before.profile.as_ref()))
 }
 
 /// Applies a full schedule to the stored raw value. Fields that match the current value keep their
@@ -158,8 +176,17 @@ fn apply_edit(
     zone_ok: &dyn Fn(&str) -> bool,
 ) -> Result<Map<String, Value>, ApiError> {
     let current = normalize(current_raw);
-    let mut base = if has_row { record(current_raw).cloned().unwrap_or_default() } else { Map::new() };
-    let zone = submitted.zone.as_deref().map(str::trim).filter(|z| !z.is_empty()).map(str::to_owned);
+    let mut base = if has_row {
+        record(current_raw).cloned().unwrap_or_default()
+    } else {
+        Map::new()
+    };
+    let zone = submitted
+        .zone
+        .as_deref()
+        .map(str::trim)
+        .filter(|z| !z.is_empty())
+        .map(str::to_owned);
     let supplied_enabled = !has_row || submitted.enabled != current.enabled;
     let supplied_start = !has_row || submitted.start != current.start;
     let supplied_end = !has_row || submitted.end != current.end;
@@ -171,10 +198,16 @@ fn apply_edit(
         return Err(ApiError::http(400, "end must be HH:MM (00:00-23:59)"));
     }
     if supplied_zone && zone.as_deref().is_some_and(|z| !zone_ok(z)) {
-        return Err(ApiError::http(400, "timezone must be a valid IANA time zone"));
+        return Err(ApiError::http(
+            400,
+            "timezone must be a valid IANA time zone",
+        ));
     }
     if (supplied_start || supplied_end) && submitted.start == submitted.end {
-        return Err(ApiError::http(400, "Quiet hours must start and end at different times"));
+        return Err(ApiError::http(
+            400,
+            "Quiet hours must start and end at different times",
+        ));
     }
     if supplied_enabled {
         base.insert("enabled".into(), json!(submitted.enabled));
@@ -235,13 +268,22 @@ pub fn assert_new_times_valid(
     let start_changed = start.as_str() != Some(effective_start);
     let end_changed = end.as_str() != Some(effective_end);
     if start_changed && local_time(Some(start)).is_none() {
-        return Err(ApiError::http(400, "quietHours.startLocalTime must be HH:MM (00:00-23:59)"));
+        return Err(ApiError::http(
+            400,
+            "quietHours.startLocalTime must be HH:MM (00:00-23:59)",
+        ));
     }
     if end_changed && local_time(Some(end)).is_none() {
-        return Err(ApiError::http(400, "quietHours.endLocalTime must be HH:MM (00:00-23:59)"));
+        return Err(ApiError::http(
+            400,
+            "quietHours.endLocalTime must be HH:MM (00:00-23:59)",
+        ));
     }
     if (start_changed || end_changed) && start == end {
-        return Err(ApiError::http(400, "Quiet hours must start and end at different times"));
+        return Err(ApiError::http(
+            400,
+            "Quiet hours must start and end at different times",
+        ));
     }
     Ok(())
 }
@@ -254,7 +296,9 @@ pub async fn apply_legacy_patch(cx: &DataContext, patch: &Value) -> Result<Targe
     match auth.status {
         Status::Malformed => return Ok(Target::Nested),
         Status::Conflict => {
-            if let (Some(row), Some(revision)) = (record(before.profile.as_ref()), before.profile_revision) {
+            if let (Some(row), Some(revision)) =
+                (record(before.profile.as_ref()), before.profile_revision)
+            {
                 let frozen = with_marker(row, Some("unresolved"));
                 if Some(&frozen) != before.profile.as_ref() {
                     upsert_with_revision(cx, PROFILE_KEY, &frozen, Some(revision)).await?;
@@ -268,13 +312,25 @@ pub async fn apply_legacy_patch(cx: &DataContext, patch: &Value) -> Result<Targe
     let current = displayed(&before);
     let submitted = patch.as_object().cloned().unwrap_or_default();
     if submitted.get("enabled").is_some_and(|v| !v.is_boolean()) {
-        return Err(ApiError::http(400, "quietHours.enabled must be true or false"));
+        return Err(ApiError::http(
+            400,
+            "quietHours.enabled must be true or false",
+        ));
     }
-    let start = submitted.get("startLocalTime").cloned().unwrap_or_else(|| json!(current.start));
-    let end = submitted.get("endLocalTime").cloned().unwrap_or_else(|| json!(current.end));
+    let start = submitted
+        .get("startLocalTime")
+        .cloned()
+        .unwrap_or_else(|| json!(current.start));
+    let end = submitted
+        .get("endLocalTime")
+        .cloned()
+        .unwrap_or_else(|| json!(current.end));
     assert_new_times_valid(&current.start, &current.end, &start, &end)?;
     let next = Schedule {
-        enabled: submitted.get("enabled").and_then(Value::as_bool).unwrap_or(current.enabled),
+        enabled: submitted
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(current.enabled),
         start: start.as_str().unwrap_or_default().to_owned(),
         end: end.as_str().unwrap_or_default().to_owned(),
         zone: current.zone.clone(),
@@ -284,8 +340,17 @@ pub async fn apply_legacy_patch(cx: &DataContext, patch: &Value) -> Result<Targe
     // changes are checked and a legacy equal-time window survives an unrelated edit.
     let carried = before.profile.is_none() && auth.status == Status::Carried;
     let carried_raw = auth.effective.as_ref().map(schedule_json);
-    let current_raw = if carried { carried_raw.as_ref() } else { before.profile.as_ref() };
-    let edit = apply_edit(current_raw, &next, before.profile.is_some() || carried, &|z| before.zone_ok(z))?;
+    let current_raw = if carried {
+        carried_raw.as_ref()
+    } else {
+        before.profile.as_ref()
+    };
+    let edit = apply_edit(
+        current_raw,
+        &next,
+        before.profile.is_some() || carried,
+        &|z| before.zone_ok(z),
+    )?;
     let marker = next_marker(&before, &edit);
     let value = with_marker(&edit, marker);
     if before.profile.is_some() && Some(&value) == before.profile.as_ref() {
@@ -303,13 +368,21 @@ mod tests {
         true
     }
     fn sched(enabled: bool, start: &str, end: &str) -> Schedule {
-        Schedule { enabled, start: start.into(), end: end.into(), zone: None }
+        Schedule {
+            enabled,
+            start: start.into(),
+            end: end.into(),
+            zone: None,
+        }
     }
 
     #[test]
     fn a_first_edit_writes_every_field() {
         let m = apply_edit(None, &sched(true, "22:30", "06:00"), false, &all).unwrap();
-        assert_eq!(Value::Object(m), json!({"enabled":true,"start":"22:30","end":"06:00","timezone":null}));
+        assert_eq!(
+            Value::Object(m),
+            json!({"enabled":true,"start":"22:30","end":"06:00","timezone":null})
+        );
     }
 
     #[test]
@@ -341,14 +414,21 @@ mod tests {
         assert_eq!(next_marker(&before(None, None), next), Some("canonical"));
         let profile = json!({"enabled":true,"start":"21:00","end":"07:00"});
         let alerts = json!({"version":1,"quietHours":{"enabled":true,"startLocalTime":"22:00","endLocalTime":"06:00"}});
-        assert_eq!(next_marker(&before(Some(profile), Some(alerts)), next), Some("unresolved"));
+        assert_eq!(
+            next_marker(&before(Some(profile), Some(alerts)), next),
+            Some("unresolved")
+        );
     }
 
     #[test]
     fn times_are_checked_only_when_changed() {
         assert!(assert_new_times_valid("22:00", "22:00", &json!("22:00"), &json!("22:00")).is_ok());
-        assert!(assert_new_times_valid("22:00", "07:00", &json!("25:00"), &json!("07:00")).is_err());
+        assert!(
+            assert_new_times_valid("22:00", "07:00", &json!("25:00"), &json!("07:00")).is_err()
+        );
         assert!(assert_new_times_valid("22:00", "07:00", &json!(null), &json!("07:00")).is_err());
-        assert!(assert_new_times_valid("22:00", "07:00", &json!("08:00"), &json!("08:00")).is_err());
+        assert!(
+            assert_new_times_valid("22:00", "07:00", &json!("08:00"), &json!("08:00")).is_err()
+        );
     }
 }

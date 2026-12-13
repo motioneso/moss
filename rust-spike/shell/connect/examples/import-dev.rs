@@ -134,8 +134,12 @@ async fn action(
                 // Same start step as the desktop's activation.
                 flow.activate(&digest, |_| {
                     mark(&app2, "import-started");
-                    moss_launcher::database::ensure_database(&app2.install, &flow.destination, false)
-                        .map_err(|_| "database start failed".to_string())
+                    moss_launcher::database::ensure_database(
+                        &app2.install,
+                        &flow.destination,
+                        false,
+                    )
+                    .map_err(|_| "database start failed".to_string())
                 })
             })
             .await
@@ -217,18 +221,19 @@ async fn main() {
         origin,
         pick: args.get(5).map(|p| std::path::absolute(p).unwrap()),
     });
-    let html = include_str!("../assets/index.html").replace(
-        "<script src=\"/restore.js\"",
-        "<script src=\"/dev.js\"></script><script src=\"/restore.js\"",
-    )
-    .replace(
-        "<script src=\"/dev.js\"",
-        if args.len() == 6 {
-            "<script>window.mossDevPick = true;</script><script src=\"/dev.js\""
-        } else {
-            "<script src=\"/dev.js\""
-        },
-    );
+    let html = include_str!("../assets/index.html")
+        .replace(
+            "<script src=\"/restore.js\"",
+            "<script src=\"/dev.js\"></script><script src=\"/restore.js\"",
+        )
+        .replace(
+            "<script src=\"/dev.js\"",
+            if args.len() == 6 {
+                "<script>window.mossDevPick = true;</script><script src=\"/dev.js\""
+            } else {
+                "<script src=\"/dev.js\""
+            },
+        );
     let router = Router::new()
         .route("/", get(move || async { Html(html) }))
         .route("/choose", post(choose))

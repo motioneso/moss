@@ -125,13 +125,20 @@ async fn wrong_gateway_lease_cannot_list_tools() {
 #[tokio::test]
 async fn loopback_gateway_serves_a_list_only_after_the_right_lease() {
     let dir = tempfile::tempdir().unwrap();
-    let host = Arc::new(TurnTools::new("alice", vec![current_time()], Arc::new(BuiltinTools)));
+    let host = Arc::new(TurnTools::new(
+        "alice",
+        vec![current_time()],
+        Arc::new(BuiltinTools),
+    ));
     let gateway =
         GatewayHost::start_on("alice", dir.path(), host, deny(), plain_facts(), true).unwrap();
     let address = gateway.socket.to_string_lossy().into_owned();
     assert!(address.starts_with(crate::ipc::TCP_PREFIX), "{address}");
     let lease = std::fs::read_to_string(&gateway.lease_file).unwrap();
-    assert!(!address.contains(&lease[..12]), "the lease must not be derivable from the address");
+    assert!(
+        !address.contains(&lease[..12]),
+        "the lease must not be derivable from the address"
+    );
 
     // A wrong lease is closed with nothing said, even though the port accepts anyone local.
     let wrong = crate::ipc::Stream::connect(&address).await.unwrap();
@@ -141,12 +148,21 @@ async fn loopback_gateway_serves_a_list_only_after_the_right_lease() {
         .await
         .unwrap();
     let mut lines = BufReader::new(read).lines();
-    assert!(lines.next_line().await.unwrap().is_none(), "a wrong lease opened the gateway");
+    assert!(
+        lines.next_line().await.unwrap().is_none(),
+        "a wrong lease opened the gateway"
+    );
 
     let right = crate::ipc::Stream::connect(&address).await.unwrap();
     let (read, mut write) = tokio::io::split(right);
     write
-        .write_all(format!("{}\n{{\"op\":\"list\",\"id\":5}}\n", json!({"op":"hello","lease":lease})).as_bytes())
+        .write_all(
+            format!(
+                "{}\n{{\"op\":\"list\",\"id\":5}}\n",
+                json!({"op":"hello","lease":lease})
+            )
+            .as_bytes(),
+        )
         .await
         .unwrap();
     let mut lines = BufReader::new(read).lines();

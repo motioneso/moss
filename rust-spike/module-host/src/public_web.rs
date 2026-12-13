@@ -155,7 +155,10 @@ mod fixture {
     impl Resolve for One {
         fn resolve(&self, host: &str, remaining: Duration) -> Result<Resolved> {
             if host == self.name {
-                return Ok(Resolved { checked: vec![STAND_IN.parse()?], dial: vec![self.dial] });
+                return Ok(Resolved {
+                    checked: vec![STAND_IN.parse()?],
+                    dial: vec![self.dial],
+                });
             }
             System.resolve(host, remaining)
         }
@@ -167,8 +170,15 @@ mod fixture {
         let site = std::env::var("MOSS_PROOF_WEB_SITE").ok()?;
         let (name, dial) = site.split_once('=')?;
         let pem = std::fs::read_to_string(std::env::var("MOSS_PROOF_WEB_CERT").ok()?).ok()?;
-        let resolver = One { name: name.to_owned(), dial: dial.parse().ok()? };
-        Some(PublicWeb::new(Arc::new(resolver), Some(pem), Duration::from_secs(1)))
+        let resolver = One {
+            name: name.to_owned(),
+            dial: dial.parse().ok()?,
+        };
+        Some(PublicWeb::new(
+            Arc::new(resolver),
+            Some(pem),
+            Duration::from_secs(1),
+        ))
     }
 }
 impl PublicWeb {
@@ -692,7 +702,11 @@ mod tests {
         std::env::set_var("MOSS_PROOF_WEB_SITE", "feed.test=127.0.0.1:9");
         std::env::set_var("MOSS_PROOF_WEB_CERT", &cert);
         let web = PublicWeb::default();
-        let answer = web.fetch("get", &json!({"url": "https://feed.test/rss"}), Duration::from_secs(5));
+        let answer = web.fetch(
+            "get",
+            &json!({"url": "https://feed.test/rss"}),
+            Duration::from_secs(5),
+        );
         assert_eq!(answer["ok"], false, "{answer}");
         assert_eq!(answer["reason"], "blocked", "{answer}");
     }

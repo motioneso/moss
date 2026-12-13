@@ -49,10 +49,12 @@ async fn call(
         .ok_or("ModulesUnavailable")?;
     let access = AccessContext::new(owner, Uuid::new_v4());
     let request = json!({ "name": name, "parameters": parameters }).to_string();
-    let reply = tokio::task::spawn_blocking(move || application.installer.call(module, access, "api", &request))
-        .await
-        .map_err(|_| "JoinError")?
-        .map_err(|_| class)?;
+    let reply = tokio::task::spawn_blocking(move || {
+        application.installer.call(module, access, "api", &request)
+    })
+    .await
+    .map_err(|_| "JoinError")?
+    .map_err(|_| class)?;
     serde_json::from_str(&reply).map_err(|_| "ReplyInvalid".to_owned())
 }
 
@@ -61,7 +63,9 @@ fn millis(at: DateTime<Utc>) -> String {
 }
 
 fn instant(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// The first `count` UTF-16 units, as `String.prototype.slice(0, count)` takes them.
@@ -121,7 +125,9 @@ pub struct CalendarSignals {
 /// Turns the Calendar module's event list into signals: one dense-schedule card per local day
 /// when three or more events start within 24 hours, then one signal per event starting soon.
 pub fn calendar_signals(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
-    let Some(now) = instant(&input.now) else { return Vec::new() };
+    let Some(now) = instant(&input.now) else {
+        return Vec::new();
+    };
     let cutoff = now + Duration::hours(SOON_HOURS);
     let upcoming: Vec<(&Value, DateTime<Utc>)> = reply["events"]
         .as_array()
@@ -151,7 +157,10 @@ pub fn calendar_signals(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
         if signals.len() >= input.max_signals {
             break;
         }
-        let reference = event["externalId"].as_str().or(event["id"].as_str()).unwrap_or("");
+        let reference = event["externalId"]
+            .as_str()
+            .or(event["id"].as_str())
+            .unwrap_or("");
         let hours_until = (starts - now).num_milliseconds() as f64 / 3_600_000.0;
         let soon = hours_until <= 2.0;
         let place = at_location(event["location"].as_str());
@@ -159,18 +168,42 @@ pub fn calendar_signals(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
         signals.push(Signal {
             stable_key: format!("event-soon:{}", hash(reference)),
             source_ref_hash: hash(reference),
-            signal_type: if soon { "prep_needed" } else { "event_changed_soon" }.into(),
-            title: slice_units(&sanitize_snippet(event["title"].as_str().unwrap_or("")), 200),
-            summary: if soon {
-                format!("Upcoming in {} min{place}", round_half_up(hours_until * 60.0))
+            signal_type: if soon {
+                "prep_needed"
             } else {
-                let when = locale::format_date_time(&starts_text, &input.time_zone, &input.region, input.hour12);
+                "event_changed_soon"
+            }
+            .into(),
+            title: slice_units(
+                &sanitize_snippet(event["title"].as_str().unwrap_or("")),
+                200,
+            ),
+            summary: if soon {
+                format!(
+                    "Upcoming in {} min{place}",
+                    round_half_up(hours_until * 60.0)
+                )
+            } else {
+                let when = locale::format_date_time(
+                    &starts_text,
+                    &input.time_zone,
+                    &input.region,
+                    input.hour12,
+                );
                 format!("Starts {when}{place}")
             },
-            occurred_at: Some(event["updatedAt"].as_str().and_then(instant).map_or_else(|| input.now.clone(), millis)),
+            occurred_at: Some(
+                event["updatedAt"]
+                    .as_str()
+                    .and_then(instant)
+                    .map_or_else(|| input.now.clone(), millis),
+            ),
             target_at: Some(starts_text.clone()),
             expires_at: None,
-            hints: Hints { starts_at: Some(starts_text), ..Hints::default() },
+            hints: Hints {
+                starts_at: Some(starts_text),
+                ..Hints::default()
+            },
         });
     }
     signals
@@ -179,8 +212,19 @@ pub fn calendar_signals(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
 #[async_trait]
 impl SignalProvider for CalendarSignals {
     async fn collect(&self, input: &ProviderInput) -> Result<ProviderOutput, String> {
-        let reply = call(&self.modules, input.owner, "calendar", "CalendarCallFailed", "listEvents", json!({})).await?;
-        Ok(ProviderOutput { signals: calendar_signals(&reply, input), next_cursor: json!({ "checkedAt": input.now }) })
+        let reply = call(
+            &self.modules,
+            input.owner,
+            "calendar",
+            "CalendarCallFailed",
+            "listEvents",
+            json!({}),
+        )
+        .await?;
+        Ok(ProviderOutput {
+            signals: calendar_signals(&reply, input),
+            next_cursor: json!({ "checkedAt": input.now }),
+        })
     }
 }
 
@@ -188,9 +232,17 @@ impl SignalProvider for CalendarSignals {
 /// Returns the label of the first anchor that matches.
 pub fn matching_anchor<'a>(text: &str, anchors: &'a [AnchorTerm]) -> Option<&'a str> {
     let text = text.to_lowercase();
-    let boundary_before = |at: usize| text[..at].chars().next_back().map_or(true, |c| c.is_whitespace() || c == '#');
+    let boundary_before = |at: usize| {
+        text[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || c == '#')
+    };
     let boundary_after = |at: usize| {
-        text[at..].chars().next().map_or(true, |c| c.is_whitespace() || matches!(c, ',' | ';' | '.' | '!' | '?'))
+        text[at..]
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | ';' | '.' | '!' | '?'))
     };
     for anchor in anchors {
         for term in std::iter::once(&anchor.label).chain(&anchor.aliases) {
@@ -199,7 +251,9 @@ pub fn matching_anchor<'a>(text: &str, anchors: &'a [AnchorTerm]) -> Option<&'a 
                 continue;
             }
             let found = text.char_indices().any(|(at, _)| {
-                text[at..].starts_with(&term) && boundary_before(at) && boundary_after(at + term.len())
+                text[at..].starts_with(&term)
+                    && boundary_before(at)
+                    && boundary_after(at + term.len())
             });
             if found {
                 return Some(&anchor.label);
@@ -216,19 +270,38 @@ pub struct NotesSignals {
 /// Turns Memory's recently indexed note files into signals for notes that mention an anchor.
 pub fn notes_signals(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
     let mut signals = Vec::new();
-    for file in reply["files"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for file in reply["files"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         if signals.len() >= input.max_signals {
             break;
         }
-        let Some(path) = file["sourcePath"].as_str() else { continue };
-        let chunks = file["chunks"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let Some(path) = file["sourcePath"].as_str() else {
+            continue;
+        };
+        let chunks = file["chunks"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         if chunks.is_empty() {
             continue;
         }
-        let text = chunks.iter().map(|c| c["text"].as_str().unwrap_or("")).collect::<Vec<_>>().join(" ");
-        let Some(label) = matching_anchor(&text, &input.anchors) else { continue };
+        let text = chunks
+            .iter()
+            .map(|c| c["text"].as_str().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let Some(label) = matching_anchor(&text, &input.anchors) else {
+            continue;
+        };
         let name = path.rsplit('/').next().unwrap_or(path);
-        let title = match name.len().checked_sub(3).filter(|&at| name.is_char_boundary(at)) {
+        let title = match name
+            .len()
+            .checked_sub(3)
+            .filter(|&at| name.is_char_boundary(at))
+        {
             Some(at) if name[at..].eq_ignore_ascii_case(".md") => &name[..at],
             _ => name,
         };
@@ -252,7 +325,10 @@ impl SignalProvider for NotesSignals {
     async fn collect(&self, input: &ProviderInput) -> Result<ProviderOutput, String> {
         let next_cursor = json!({ "checkedAt": input.now });
         if input.anchors.is_empty() {
-            return Ok(ProviderOutput { signals: Vec::new(), next_cursor });
+            return Ok(ProviderOutput {
+                signals: Vec::new(),
+                next_cursor,
+            });
         }
         let now = instant(&input.now).ok_or("NowInvalid")?;
         let since = millis(now - Duration::hours(NOTES_LOOKBACK_HOURS));
@@ -268,7 +344,10 @@ impl SignalProvider for NotesSignals {
         if !reply["error"].is_null() {
             return Err("NotesCallFailed".into());
         }
-        Ok(ProviderOutput { signals: notes_signals(&reply["ok"], input), next_cursor })
+        Ok(ProviderOutput {
+            signals: notes_signals(&reply["ok"], input),
+            next_cursor,
+        })
     }
 }
 
@@ -313,8 +392,11 @@ impl SignalProvider for EmailSignals {
         )
         .await?;
         let accounts = granted["accountIds"].clone();
-        if accounts.as_array().map_or(true, Vec::is_empty) {
-            return Ok(ProviderOutput { signals: Vec::new(), next_cursor: input.since_cursor.clone() });
+        if accounts.as_array().is_none_or(Vec::is_empty) {
+            return Ok(ProviderOutput {
+                signals: Vec::new(),
+                next_cursor: input.since_cursor.clone(),
+            });
         }
         let reply = call(
             &self.modules,
@@ -325,7 +407,10 @@ impl SignalProvider for EmailSignals {
             json!({ "accountIds": accounts, "maxSignals": input.max_signals }),
         )
         .await?;
-        Ok(ProviderOutput { signals: email_signals(&reply), next_cursor: json!({ "checkedAt": input.now }) })
+        Ok(ProviderOutput {
+            signals: email_signals(&reply),
+            next_cursor: json!({ "checkedAt": input.now }),
+        })
     }
 }
 
@@ -335,10 +420,19 @@ mod tests {
 
     #[test]
     fn a_secret_line_is_redacted_where_javascript_ends_lines() {
-        assert_eq!(sanitize_snippet("title\r\npassword: x"), "title\r\n[redacted]");
+        assert_eq!(
+            sanitize_snippet("title\r\npassword: x"),
+            "title\r\n[redacted]"
+        );
         assert_eq!(sanitize_snippet("a\rpassword: x\rb"), "a\r[redacted]\rb");
-        assert_eq!(sanitize_snippet("a\u{2028}api key=1\u{2029}b"), "a\u{2028}[redacted]\u{2029}b");
-        assert_eq!(sanitize_snippet("meeting about passwords"), "meeting about passwords");
+        assert_eq!(
+            sanitize_snippet("a\u{2028}api key=1\u{2029}b"),
+            "a\u{2028}[redacted]\u{2029}b"
+        );
+        assert_eq!(
+            sanitize_snippet("meeting about passwords"),
+            "meeting about passwords"
+        );
     }
 
     fn input(region: &str, hour12: bool) -> ProviderInput {
@@ -349,7 +443,10 @@ mod tests {
             time_zone: "America/Los_Angeles".into(),
             region: region.into(),
             hour12,
-            anchors: vec![AnchorTerm { label: "Atlas".into(), aliases: vec!["proj-a".into()] }],
+            anchors: vec![AnchorTerm {
+                label: "Atlas".into(),
+                aliases: vec!["proj-a".into()],
+            }],
             max_signals: 20,
         }
     }
@@ -366,8 +463,14 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].signal_type, "prep_needed");
         assert_eq!(s[0].summary, "Upcoming in 90 min \u{2014} Room 4");
-        assert_eq!(s[0].hints.starts_at.as_deref(), Some("2026-12-07T13:30:00.000Z"));
-        assert_eq!(s[0].occurred_at.as_deref(), Some("2026-12-06T08:00:00.000Z"));
+        assert_eq!(
+            s[0].hints.starts_at.as_deref(),
+            Some("2026-12-07T13:30:00.000Z")
+        );
+        assert_eq!(
+            s[0].occurred_at.as_deref(),
+            Some("2026-12-06T08:00:00.000Z")
+        );
         assert_eq!(s[0].stable_key, format!("event-soon:{}", hash("a")));
     }
 
@@ -375,18 +478,31 @@ mod tests {
     fn a_later_event_says_when_it_starts_in_the_owners_clock() {
         // Expected strings come from Intl.DateTimeFormat in the owner's zone, region and clock.
         let reply = json!({ "events": [event("b", "2026-12-08T03:30:00.000Z", None)] });
-        let at = |region: &str, hour12: bool| calendar_signals(&reply, &input(region, hour12))[0].summary.clone();
+        let at = |region: &str, hour12: bool| {
+            calendar_signals(&reply, &input(region, hour12))[0]
+                .summary
+                .clone()
+        };
         assert_eq!(at("en-US", true), "Starts Dec 7, 2026, 7:30 PM");
         assert_eq!(at("en-US", false), "Starts Dec 7, 2026, 19:30");
         assert_eq!(at("en-GB", false), "Starts 7 Dec 2026, 19:30");
-        assert_eq!(calendar_signals(&reply, &input("en-US", true))[0].signal_type, "event_changed_soon");
+        assert_eq!(
+            calendar_signals(&reply, &input("en-US", true))[0].signal_type,
+            "event_changed_soon"
+        );
     }
 
     #[test]
     fn midnight_reads_as_twelve_am_or_zero_hundred_hours() {
         let reply = json!({ "events": [event("c", "2026-12-08T08:00:00.000Z", None)] });
-        assert_eq!(calendar_signals(&reply, &input("en-US", true))[0].summary, "Starts Dec 8, 2026, 12:00 AM");
-        assert_eq!(calendar_signals(&reply, &input("en-GB", false))[0].summary, "Starts 8 Dec 2026, 0:00");
+        assert_eq!(
+            calendar_signals(&reply, &input("en-US", true))[0].summary,
+            "Starts Dec 8, 2026, 12:00 AM"
+        );
+        assert_eq!(
+            calendar_signals(&reply, &input("en-GB", false))[0].summary,
+            "Starts 8 Dec 2026, 0:00"
+        );
     }
 
     #[test]
@@ -403,37 +519,63 @@ mod tests {
 
     #[test]
     fn three_events_add_one_dense_schedule_signal_first() {
-        let events: Vec<Value> = (0..3).map(|i| event(&format!("e{i}"), "2026-12-07T20:00:00.000Z", None)).collect();
+        let events: Vec<Value> = (0..3)
+            .map(|i| event(&format!("e{i}"), "2026-12-07T20:00:00.000Z", None))
+            .collect();
         let s = calendar_signals(&json!({ "events": events }), &input("en-US", false));
         assert_eq!(s.len(), 4);
         assert_eq!(s[0].signal_type, "dense_schedule");
         assert_eq!(s[0].title, "Dense schedule ahead");
         assert_eq!(s[0].summary, "3 events in the next 24 hours");
-        assert_eq!(s[0].occurred_at.as_deref(), Some("2026-12-07T12:00:00.000Z"));
-        assert_eq!(s[0].stable_key, format!("dense-schedule:{}", hash("2026-12-07")));
+        assert_eq!(
+            s[0].occurred_at.as_deref(),
+            Some("2026-12-07T12:00:00.000Z")
+        );
+        assert_eq!(
+            s[0].stable_key,
+            format!("dense-schedule:{}", hash("2026-12-07"))
+        );
         assert_eq!(s[0].source_ref_hash, hash("dense:3:2026-12-07"));
     }
 
     #[test]
     fn the_cap_counts_the_dense_signal() {
-        let events: Vec<Value> = (0..30).map(|i| event(&format!("e{i}"), "2026-12-07T20:00:00.000Z", None)).collect();
-        assert_eq!(calendar_signals(&json!({ "events": events }), &input("en-US", false)).len(), 20);
+        let events: Vec<Value> = (0..30)
+            .map(|i| event(&format!("e{i}"), "2026-12-07T20:00:00.000Z", None))
+            .collect();
+        assert_eq!(
+            calendar_signals(&json!({ "events": events }), &input("en-US", false)).len(),
+            20
+        );
     }
 
     #[test]
     fn credentials_in_a_title_or_place_are_removed() {
-        let mut e = event("d", "2026-12-07T13:00:00.000Z", Some("Call https://x.test/j?token=abc now"));
+        let mut e = event(
+            "d",
+            "2026-12-07T13:00:00.000Z",
+            Some("Call https://x.test/j?token=abc now"),
+        );
         e["title"] = json!("Review\npassword: hunter2");
         let s = calendar_signals(&json!({ "events": [e] }), &input("en-US", false));
         assert_eq!(s[0].title, "Review\n[redacted]");
-        assert!(s[0].summary.ends_with("Call [link removed] now"), "{}", s[0].summary);
+        assert!(
+            s[0].summary.ends_with("Call [link removed] now"),
+            "{}",
+            s[0].summary
+        );
     }
 
     #[test]
     fn a_title_is_cut_at_two_hundred_units() {
         let mut e = event("e", "2026-12-07T13:00:00.000Z", None);
         e["title"] = json!("x".repeat(250));
-        assert_eq!(calendar_signals(&json!({ "events": [e] }), &input("en-US", false))[0].title.len(), 200);
+        assert_eq!(
+            calendar_signals(&json!({ "events": [e] }), &input("en-US", false))[0]
+                .title
+                .len(),
+            200
+        );
     }
 
     #[test]
@@ -446,7 +588,10 @@ mod tests {
     #[test]
     fn anchors_match_whole_words_and_tags_only() {
         let anchors = input("en-US", false).anchors;
-        assert_eq!(matching_anchor("Kickoff for ATLAS, next week", &anchors), Some("Atlas"));
+        assert_eq!(
+            matching_anchor("Kickoff for ATLAS, next week", &anchors),
+            Some("Atlas")
+        );
         assert_eq!(matching_anchor("tagged #atlas.", &anchors), Some("Atlas"));
         assert_eq!(matching_anchor("see proj-a!", &anchors), Some("Atlas"));
         assert_eq!(matching_anchor("atlases and xatlas", &anchors), None);
@@ -466,8 +611,14 @@ mod tests {
         assert_eq!(s[0].title, "Plan");
         assert_eq!(s[0].summary, "Note matching \"Atlas\" was recently updated");
         assert_eq!(s[0].signal_type, "priority_anchor_changed");
-        assert_eq!(s[0].occurred_at.as_deref(), Some("2026-12-07T10:00:00.000Z"));
-        assert_eq!(s[0].stable_key, format!("note-changed:{}", hash("work/Plan.MD")));
+        assert_eq!(
+            s[0].occurred_at.as_deref(),
+            Some("2026-12-07T10:00:00.000Z")
+        );
+        assert_eq!(
+            s[0].stable_key,
+            format!("note-changed:{}", hash("work/Plan.MD"))
+        );
     }
 
     #[test]

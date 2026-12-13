@@ -171,7 +171,10 @@ mod tests {
             run.tick();
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(starts() >= 2, "the runner was not started again after it exited");
+        assert!(
+            starts() >= 2,
+            "the runner was not started again after it exited"
+        );
         run.stop();
         let seen = starts();
         std::thread::sleep(Duration::from_millis(300));

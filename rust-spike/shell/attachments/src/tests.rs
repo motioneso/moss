@@ -76,7 +76,9 @@ fn another_actor_cannot_read_or_attach_an_owners_file() {
         .unwrap();
     let cross_user_access = (
         rig.store.meta(&rig.other, &meta.id).is_some(),
-        rig.store.resolve(&rig.other, &[meta.id.clone()]).is_ok(),
+        rig.store
+            .resolve(&rig.other, std::slice::from_ref(&meta.id))
+            .is_ok(),
         rig.store
             .read(&rig.other, &json!({"attachmentId":meta.id}))
             .is_ok(),
@@ -106,7 +108,7 @@ fn manifest_contains_only_sanitized_metadata_and_reads_page_through_text() {
         )
         .unwrap();
     assert_eq!(meta.file_name, "../attachmentsreport.txt");
-    let block = manifest(&[meta.clone()]);
+    let block = manifest(std::slice::from_ref(&meta));
     assert!(block.contains(&meta.id));
     assert!(!block.contains("needle"));
     let page = rig
@@ -275,7 +277,9 @@ fn stale_unsent_and_partial_files_are_reaped_without_reaping_sent_files() {
         .store
         .save(&rig.owner, "sent.txt", "text/plain", b"kept")
         .unwrap();
-    rig.store.mark_sent(&rig.owner, &[sent.clone()]).unwrap();
+    rig.store
+        .mark_sent(&rig.owner, std::slice::from_ref(&sent))
+        .unwrap();
     let ctx = vault::VaultContext::for_access(&rig.store.vaults, &rig.owner).unwrap();
     let mut stale = pending.clone();
     stale.created_at = "2000-01-01T00:00:00Z".into();

@@ -129,11 +129,6 @@ pub struct RunnerShellData {
 
 impl RunnerShellData {
     #[cfg(test)]
-    pub fn new(root: PathBuf, account: String, tools: crate::chat_tools::Source) -> Self {
-        Self::with_limits(root, account, tools, Limits::default())
-    }
-
-    #[cfg(test)]
     pub fn with_limits(
         root: PathBuf,
         account: String,
@@ -346,7 +341,7 @@ impl Inner {
                         match turn.dispatch_with(&m, &*self.tools, |module, tool, parameters| {
                             self.state.lock().expect("chat lock").book.consume(
                                 &self.account,
-                                &turn_id,
+                                turn_id,
                                 module,
                                 tool,
                                 parameters,
@@ -670,10 +665,6 @@ impl RunnerShellData {
         )
         .map_err(|e| format!("{e:?}"))
     }
-
-    /// Starts a turn on a background thread, as the drawer does. A voice request takes the same
-    /// path: it waits behind a running turn, replays the saved conversation to a fresh agent and
-    /// saves and queues its follow-ups through the same store.
 
     /// Changes the conversation the drawer shows. Never while a turn is running, because the
     /// turn's reply belongs to the conversation it started in.

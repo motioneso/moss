@@ -7,16 +7,16 @@ and verified refresh promotion from 6j are unchanged.
 
 ## Old behaviour and where it lands
 
-| Old step | Old code | Rust |
-| --- | --- | --- |
-| Run `codex login --device-auth`, poll mode | `packages/cli-runner/src/login-adapters.ts` (codex adapter) | `agent_catalog.rs` Codex agent (`mode: poll`); `agent_signin.rs` `begin` |
-| Only `auth.openai.com` paths `/codex/device`, `/authorize`, `/oauth` and a code shaped `XXXX-XXXXX` are surfaced | `login-adapters.ts` | `agent_catalog::authorization_url` (per-agent paths), `codex_login::device_code` |
-| A still-working login settles ready without opening a flow | `login-service.ts` `start()` | `agent_signin::short_circuit` |
-| A finished login is re-checked before it is ready | `login-service.ts` `deriveStatus` | `agent_signin::advance_device` |
-| Ready login replaces the shared one, whatever account | `main.ts` `onLoginReady`, `codex-shared-login.ts:312` `promoteCodexLogin` | `codex_shared::promote` under the `SYNC` lock |
-| Vendor check: models request with bearer and account id; 401 refused; `visibility == "list"` slugs | `provider-probe.ts`, `model-list-adapters.ts` | `codex_login::check` |
-| Provider row `openai-compatible`, `cli`, `codex-acp` | `settings-ai-provider-catalog.ts:54` | `agent_signin::persist` |
-| Pinned `@openai/codex` 0.157.1 and `check_for_update_on_startup = false` | `recipes/openai-compatible/npm-shrinkwrap.json`, `catalog.ts:122-155` | `agent_catalog::recipe`, `begin` writes the config |
+| Old step                                                                                                         | Old code                                                                  | Rust                                                                             |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Run `codex login --device-auth`, poll mode                                                                       | `packages/cli-runner/src/login-adapters.ts` (codex adapter)               | `agent_catalog.rs` Codex agent (`mode: poll`); `agent_signin.rs` `begin`         |
+| Only `auth.openai.com` paths `/codex/device`, `/authorize`, `/oauth` and a code shaped `XXXX-XXXXX` are surfaced | `login-adapters.ts`                                                       | `agent_catalog::authorization_url` (per-agent paths), `codex_login::device_code` |
+| A still-working login settles ready without opening a flow                                                       | `login-service.ts` `start()`                                              | `agent_signin::short_circuit`                                                    |
+| A finished login is re-checked before it is ready                                                                | `login-service.ts` `deriveStatus`                                         | `agent_signin::advance_device`                                                   |
+| Ready login replaces the shared one, whatever account                                                            | `main.ts` `onLoginReady`, `codex-shared-login.ts:312` `promoteCodexLogin` | `codex_shared::promote` under the `SYNC` lock                                    |
+| Vendor check: models request with bearer and account id; 401 refused; `visibility == "list"` slugs               | `provider-probe.ts`, `model-list-adapters.ts`                             | `codex_login::check`                                                             |
+| Provider row `openai-compatible`, `cli`, `codex-acp`                                                             | `settings-ai-provider-catalog.ts:54`                                      | `agent_signin::persist`                                                          |
+| Pinned `@openai/codex` 0.157.1 and `check_for_update_on_startup = false`                                         | `recipes/openai-compatible/npm-shrinkwrap.json`, `catalog.ts:122-155`     | `agent_catalog::recipe`, `begin` writes the config                               |
 
 ## Deliberate differences
 

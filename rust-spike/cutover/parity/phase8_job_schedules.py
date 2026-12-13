@@ -4,7 +4,7 @@
 Each TypeScript schedule is read from its source and compared with the Rust schedule for the same
 kind. The check fails when a Rust schedule is removed or changed while its kind stays, when a
 TypeScript schedule changes, and when either side has a schedule no row names. Rows with no Rust
-schedule are listed, not failed: each belongs to a missing port in the job dispositions.
+schedule must explain their exclusion. Approved Rust-only schedules are checked separately.
 Then it plants each fault in a scratch copy and requires the check to fail.
 """
 import json
@@ -59,7 +59,8 @@ def rust_files(root):
 
 def check(root):
     bad = []
-    rows = json.loads((root / DATA).read_text())['schedules']
+    data = json.loads((root / DATA).read_text())
+    rows = data['schedules']
     for r in rows:
         q = r['queue']
         ts = pull(root, r['ts'])
@@ -68,25 +69,38 @@ def check(root):
         elif ts != r['cron']:
             bad.append(f'{q}: TypeScript schedule is now {ts}, the list says {r["cron"]}')
         if r['rust']:
-            rs = pull(root, r['rust'])
-            if rs is None:
-                bad.append(f'{q}: the Rust schedule is gone from {r["rust"]["file"]} but the kind stays')
-            elif rs != r['cron']:
-                bad.append(f'{q}: Rust schedule is {rs}, TypeScript is {r["cron"]}')
+            check_rust(root, r, bad)
+        elif not r.get('note'):
+            bad.append(f'{q}: excluded schedule needs a reason')
+    native = data.get('rustOnlySchedules', [])
+    for r in native:
+        if not r.get('note'):
+            bad.append(f'{r["queue"]}: Rust-only schedule needs a reason')
+        check_rust(root, r, bad)
     named = {r['queue'] for r in rows}
     for alias in ts_scheduled(root):
         if not alias & named:
             bad.append(f'TypeScript schedule for {sorted(alias)[0]} has no row')
-    mapped = {r['rust']['file'] for r in rows if r['rust']}
+    mapped = {r['rust']['file'] for r in rows + native if r['rust']}
     for f in sorted(rust_files(root) - mapped):
         bad.append(f'Rust file {f} declares a schedule that no row names')
     return bad
 
 
+def check_rust(root, row, bad):
+    rs = pull(root, row['rust'])
+    if rs is None:
+        bad.append(f'{row["queue"]}: the Rust schedule is gone from {row["rust"]["file"]} but the kind stays')
+    elif rs != row['cron']:
+        bad.append(f'{row["queue"]}: Rust schedule is {rs}, expected {row["cron"]}')
+
+
 def stage(tmp):
     keep = {DATA}
-    for r in json.loads((ROOT / DATA).read_text())['schedules']:
-        keep.add(r['ts']['file'])
+    data = json.loads((ROOT / DATA).read_text())
+    for r in data['schedules'] + data.get('rustOnlySchedules', []):
+        if 'ts' in r:
+            keep.add(r['ts']['file'])
         if r['rust']:
             keep.add(r['rust']['file'])
     keep |= rust_files(ROOT)
@@ -134,6 +148,15 @@ def controls():
     expect('host purge schedule changed, kind stays',
            lambda t: sub(t / 'rust-spike/host-jobs/src/lib.rs', 'DIAGNOSTICS_LOG_PURGE_CRON: &str = "43 * * * *"', 'DIAGNOSTICS_LOG_PURGE_CRON: &str = "44 * * * *"'),
            'diagnostics.log_purge: Rust schedule is 44')
+    expect('heartbeat schedule removed, kind stays',
+           lambda t: sub(t / 'rust-spike/host-jobs/src/heartbeat.rs', 'pub const SWEEP_CRON: &str = "*/5 * * * *";', ''),
+           'chat.heartbeat-sweep: the Rust schedule is gone')
+    expect('Rust-only Wellness maintenance schedule changed',
+           lambda t: sub(t / 'modules/wellness/src/reminders.rs', '"cron":"0 0 * * *"', '"cron":"0 1 * * *"'),
+           'wellness-medication-reminder: Rust schedule is 0 1')
+    expect('archived schedule exclusion loses its reason',
+           lambda t: sub(t / DATA, '"note": "Archived module; E8-8."', '"note": null'),
+           'excluded schedule needs a reason')
     expect('TypeScript schedule changed',
            lambda t: sub(t / 'packages/notes/src/schedule.ts', 'NOTES_SYNC_CRON = "*/15 * * * *"', 'NOTES_SYNC_CRON = "*/10 * * * *"'),
            'TypeScript schedule is now */10')
@@ -155,9 +178,14 @@ def controls():
 
 def main():
     bad = check(ROOT)
-    rows = json.loads((ROOT / DATA).read_text())['schedules']
-    none = [r['queue'] for r in rows if not r['rust']]
-    print(f'real tree: {len(rows)} schedules, {len(rows) - len(none)} compared, {len(none)} with no Rust schedule yet, {len(bad)} problem(s)')
+    data = json.loads((ROOT / DATA).read_text())
+    rows = data['schedules']
+    none = [r for r in rows if not r['rust']]
+    print(f'real tree: {len(rows)} legacy schedules, {len(rows) - len(none)} compared, {len(none)} excluded, {len(data.get("rustOnlySchedules", []))} Rust-only, {len(bad)} problem(s)')
+    for r in none:
+        print(f'  excluded {r["queue"]}: {r["note"]}')
+    for r in data.get('rustOnlySchedules', []):
+        print(f'  Rust-only {r["queue"]}: {r["note"]}')
     for b in bad:
         print('  -', b)
     missed = controls()

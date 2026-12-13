@@ -10,7 +10,6 @@ use std::{
 };
 use uuid::Uuid;
 
-
 struct Server(Child);
 impl Drop for Server {
     fn drop(&mut self) {
@@ -35,7 +34,6 @@ fn private(path: &Path, value: &Value) {
         .unwrap();
     file.write_all(value.to_string().as_bytes()).unwrap();
 }
-
 
 #[test]
 #[ignore = "Only through the proactive settings gate"]
@@ -223,7 +221,6 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     };
     let log = || fs::read_to_string(root.join("server.log")).unwrap_or_default();
 
-
     let schedules = |owner: Uuid| -> i64 {
         rt.block_on(bootstrap.query_one(
             "SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue='proactive.scan-source'",
@@ -252,8 +249,16 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
                     "quietHours":{"enabled":true,"startLocalTime":"21:30","endLocalTime":"06:45"}})),
     );
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["settings"]["quietHours"]["startLocalTime"], json!("21:30"));
-    assert_eq!(schedules(ada), 1, "the schedule for the source that is on must exist\n{}", log());
+    assert_eq!(
+        body["settings"]["quietHours"]["startLocalTime"],
+        json!("21:30")
+    );
+    assert_eq!(
+        schedules(ada),
+        1,
+        "the schedule for the source that is on must exist\n{}",
+        log()
+    );
 
     // Turning it off removes the schedule again.
     let (status, _) = call(
@@ -266,33 +271,72 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     assert_eq!(schedules(ada), 0);
 
     // Refusals keep the old messages.
-    let (status, body) = call(Some(&ada_cookie), Method::PATCH, settings, Some(json!({"bogus":1})));
-    assert_eq!((status, body["error"].as_str().unwrap_or_default()), (400, "Unknown fields: bogus"), "{body}");
-    assert_eq!(call(Some(&ada_cookie), Method::PATCH, settings, Some(json!([1]))).0, 400);
+    let (status, body) = call(
+        Some(&ada_cookie),
+        Method::PATCH,
+        settings,
+        Some(json!({"bogus":1})),
+    );
+    assert_eq!(
+        (status, body["error"].as_str().unwrap_or_default()),
+        (400, "Unknown fields: bogus"),
+        "{body}"
+    );
+    assert_eq!(
+        call(Some(&ada_cookie), Method::PATCH, settings, Some(json!([1]))).0,
+        400
+    );
 
     // A second account sees its own settings only and cannot change the first account's.
     let (status, body) = call(Some(&bob_cookie), Method::GET, settings, None);
     assert_eq!(status, 200);
-    assert_eq!(body["settings"]["quietHours"]["startLocalTime"], json!("22:00"), "{body}");
+    assert_eq!(
+        body["settings"]["quietHours"]["startLocalTime"],
+        json!("22:00"),
+        "{body}"
+    );
     let (status, _) = call(
         Some(&bob_cookie),
         Method::PATCH,
         settings,
-        Some(json!({"enabled":true,"sources":{"tasks":{"enabled":true}},"quietHours":{"startLocalTime":"01:00"}})),
+        Some(
+            json!({"enabled":true,"sources":{"tasks":{"enabled":true}},"quietHours":{"startLocalTime":"01:00"}}),
+        ),
     );
     assert_eq!(status, 200);
     assert_eq!(schedules(bob), 1);
     let (_, body) = call(Some(&ada_cookie), Method::GET, settings, None);
-    assert_eq!(body["settings"]["quietHours"]["startLocalTime"], json!("21:30"), "{body}");
-    assert_eq!(body["settings"]["sources"]["tasks"]["enabled"], json!(false), "{body}");
+    assert_eq!(
+        body["settings"]["quietHours"]["startLocalTime"],
+        json!("21:30"),
+        "{body}"
+    );
+    assert_eq!(
+        body["settings"]["sources"]["tasks"]["enabled"],
+        json!(false),
+        "{body}"
+    );
     assert_eq!(schedules(ada), 0);
 
     // Keys come back in the old route's order (the saved record, then the alert flag).
     let (_, body) = call(Some(&ada_cookie), Method::GET, settings, None);
-    let keys: Vec<&str> = body["settings"].as_object().unwrap().keys().map(String::as_str).collect();
+    let keys: Vec<&str> = body["settings"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
         keys,
-        ["version", "enabled", "sources", "dailyCardCap", "quietHours", "updatedAt", "automaticEmailAlerts"]
+        [
+            "version",
+            "enabled",
+            "sources",
+            "dailyCardCap",
+            "quietHours",
+            "updatedAt",
+            "automaticEmailAlerts"
+        ]
     );
 
     // Saving is limited per session (20 a minute). The first account hits the limit and the
@@ -314,10 +358,18 @@ fn settings_save_builds_the_schedule_and_stays_private_on_the_real_server() {
     let (n, body) = limited.expect("the limit never applied");
     assert!(n <= 20, "limited too late: {n}");
     assert!(
-        body["error"].as_str().unwrap_or_default().starts_with("Rate limit exceeded, retry in "),
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Rate limit exceeded, retry in "),
         "{body}"
     );
     assert_eq!(call(Some(&ada_cookie), Method::GET, settings, None).0, 200);
-    let (status, _) = call(Some(&bob_cookie), Method::PATCH, settings, Some(json!({"sources":{"tasks":{"enabled":true}}})));
+    let (status, _) = call(
+        Some(&bob_cookie),
+        Method::PATCH,
+        settings,
+        Some(json!({"sources":{"tasks":{"enabled":true}}})),
+    );
     assert_eq!(status, 200);
 }

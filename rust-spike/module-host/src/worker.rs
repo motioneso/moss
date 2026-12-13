@@ -2,8 +2,7 @@
 use crate::store::Installer;
 use anyhow::Result;
 use safety_core::secret::Secret;
-use std::{
-    sync::mpsc, sync::Arc, thread, time::Duration};
+use std::{sync::mpsc, sync::Arc, thread, time::Duration};
 
 pub struct Worker {
     stop: mpsc::Sender<()>,

@@ -21,7 +21,9 @@ fn iso(at: DateTime<Utc>) -> String {
 }
 
 fn instant(value: &Value) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// The active Google account that may write the calendar, or the refusal text.
@@ -52,7 +54,10 @@ fn target(host: &impl Host) -> Result<std::result::Result<Target, &'static str>>
     if !crate::grants::is_granted(&setup["grants"][id.as_str()], "calendar") {
         return Ok(Err(DISABLED));
     }
-    let timezone = setup["timezone"].as_str().and_then(moss_zone::parse).unwrap_or(chrono_tz::UTC);
+    let timezone = setup["timezone"]
+        .as_str()
+        .and_then(moss_zone::parse)
+        .unwrap_or(chrono_tz::UTC);
     Ok(Ok(Target { id, timezone }))
 }
 
@@ -60,15 +65,28 @@ fn local_midnight(zone: chrono_tz::Tz, day: NaiveDate) -> DateTime<Utc> {
     let wall = day.and_hms_opt(0, 0, 0).expect("midnight");
     zone.from_local_datetime(&wall)
         .earliest()
-        .or_else(|| zone.from_local_datetime(&(wall + Duration::hours(1))).earliest())
+        .or_else(|| {
+            zone.from_local_datetime(&(wall + Duration::hours(1)))
+                .earliest()
+        })
         .map_or_else(|| Utc.from_utc_datetime(&wall), |t| t.with_timezone(&Utc))
 }
 
 /// Whole local days around the window, so busy blocks keep their real ends.
-fn query_window(zone: chrono_tz::Tz, start: DateTime<Utc>, end: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
+fn query_window(
+    zone: chrono_tz::Tz,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> (DateTime<Utc>, DateTime<Utc>) {
     let first = start.with_timezone(&zone).date_naive();
-    let last = (end - Duration::milliseconds(1)).max(start).with_timezone(&zone).date_naive();
-    (local_midnight(zone, first), local_midnight(zone, last.succ_opt().unwrap_or(last)))
+    let last = (end - Duration::milliseconds(1))
+        .max(start)
+        .with_timezone(&zone)
+        .date_naive();
+    (
+        local_midnight(zone, first),
+        local_midnight(zone, last.succ_opt().unwrap_or(last)),
+    )
 }
 
 /// An all-day event comes back from freeBusy as whole local days from midnight to midnight.
@@ -101,7 +119,13 @@ fn choose_slot(
 
 /// The id Google gets for a new block. The same request always makes the same id, so a repeat
 /// is refused by Google instead of creating a second block.
-fn block_id(account: &str, start: DateTime<Utc>, end: DateTime<Utc>, minutes: i64, title: &str) -> String {
+fn block_id(
+    account: &str,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    minutes: i64,
+    title: &str,
+) -> String {
     let canonical = format!("{account}|{}|{}|{minutes}|{title}", iso(start), iso(end));
     tagged_id("jfb", &canonical)
 }
@@ -112,8 +136,11 @@ fn block_id(account: &str, start: DateTime<Utc>, end: DateTime<Utc>, minutes: i6
 fn apply_id(provenance: &Provenance) -> String {
     let canonical = format!(
         "{}|{}|{}|{}|{}",
-        provenance.actor_user_id, provenance.plan_id, provenance.block_id,
-        provenance.plan_revision, provenance.operation_id
+        provenance.actor_user_id,
+        provenance.plan_id,
+        provenance.block_id,
+        provenance.plan_revision,
+        provenance.operation_id
     );
     tagged_id("jap", &canonical)
 }
@@ -121,7 +148,10 @@ fn apply_id(provenance: &Provenance) -> String {
 /// `jfb`/`jap` ids: the base32-shaped sha256 tail both writers share.
 fn tagged_id(prefix: &str, canonical: &str) -> String {
     let alphabet = b"0123456789abcdefghijklmnopqrstuv";
-    let tail: String = Sha256::digest(canonical.as_bytes()).iter().map(|b| alphabet[(b & 0x1f) as usize] as char).collect();
+    let tail: String = Sha256::digest(canonical.as_bytes())
+        .iter()
+        .map(|b| alphabet[(b & 0x1f) as usize] as char)
+        .collect();
     format!("{prefix}{tail}")
 }
 
@@ -200,10 +230,14 @@ fn provenance_of(input: &Value) -> Result<Option<Operation>> {
             "provenance names the actor itself; the signed-in person is the actor, so pass only jarvisPlanId, jarvisBlockId, jarvisPlanRevision and jarvisOperationId",
         ));
     }
-    if let Some(unknown) = given
-        .as_object()
-        .and_then(|fields| fields.keys().find(|key| !matches!(key.as_str(), "jarvisPlanId" | "jarvisBlockId" | "jarvisPlanRevision" | "jarvisOperationId")))
-    {
+    if let Some(unknown) = given.as_object().and_then(|fields| {
+        fields.keys().find(|key| {
+            !matches!(
+                key.as_str(),
+                "jarvisPlanId" | "jarvisBlockId" | "jarvisPlanRevision" | "jarvisOperationId"
+            )
+        })
+    }) {
         // A caller porting the TypeScript shape sends an actor field; both names are refused
         // here rather than ignored, so the contract fails loudly instead of silently.
         return Err(Error::new(
@@ -255,11 +289,20 @@ fn google_failed(write: &Value, fallback: &'static str) -> (&'static str, Option
 }
 
 pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
-    let (Some(start), Some(mut end)) = (instant(&input["windowStart"]), instant(&input["windowEnd"])) else {
+    let (Some(start), Some(mut end)) =
+        (instant(&input["windowStart"]), instant(&input["windowEnd"]))
+    else {
         return Err(Error::new(400, "windowStart and windowEnd are required"));
     };
-    let minutes = input["durationMinutes"].as_i64().filter(|m| *m > 0).ok_or_else(|| Error::new(400, "durationMinutes is required"))?;
-    let title = input["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| Error::new(400, "title is required"))?;
+    let minutes = input["durationMinutes"]
+        .as_i64()
+        .filter(|m| *m > 0)
+        .ok_or_else(|| Error::new(400, "durationMinutes is required"))?;
+    let title = input["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| Error::new(400, "title is required"))?;
     let operation = provenance_of(input)?;
     if operation.is_some() {
         // The TypeScript apply writer pins the block to its start and reads only the length:
@@ -270,7 +313,13 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
     let shown = json!({"created":false,"resolvedStart":iso(start),"resolvedEnd":iso(end),"shifted":false,"conflict":"none"});
     let account = match target(host)? {
         Ok(account) => account,
-        Err(text) => return Ok(refusal(text, {let mut o = shown; o["calendarMirror"] = json!("skipped-error"); o})),
+        Err(text) => {
+            return Ok(refusal(text, {
+                let mut o = shown;
+                o["calendarMirror"] = json!("skipped-error");
+                o
+            }))
+        }
     };
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
     let clock = host.call("context", "read", "call", json!({}))?;
@@ -284,7 +333,11 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
         (None, _) => None,
     };
     if let Some(text) = crate::outlook_availability::issue(&setup, start, end, now) {
-        return Ok(refusal(text, {let mut o = shown; o["calendarMirror"] = json!("skipped-error"); o}));
+        return Ok(refusal(text, {
+            let mut o = shown;
+            o["calendarMirror"] = json!("skipped-error");
+            o
+        }));
     }
     let (min, max) = query_window(account.timezone, start, end);
     let free = kv(
@@ -296,7 +349,10 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
     if free["result"] != "ok" {
         let mut out = shown;
         out["calendarMirror"] = json!("skipped-error");
-        return Ok(refusal("Couldn't check your calendar availability — try again.", out));
+        return Ok(refusal(
+            "Couldn't check your calendar availability — try again.",
+            out,
+        ));
     }
     let mut busy: Vec<(DateTime<Utc>, DateTime<Utc>)> = free["busy"]
         .as_array()
@@ -338,7 +394,12 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
         "end": {"dateTime": iso(to), "timeZone": "UTC"},
         "extendedProperties": {"private": private},
     });
-    let write = kv(host, "set", "connectors.write-calendar-insert", json!({"accountId":account.id,"event":event}))?;
+    let write = kv(
+        host,
+        "set",
+        "connectors.write-calendar-insert",
+        json!({"accountId":account.id,"event":event}),
+    )?;
     let mut out = json!({
         "created": false, "resolvedStart": iso(from), "resolvedEnd": iso(to),
         "shifted": at != start, "conflict": if at != start { "shifted" } else { "none" },
@@ -347,7 +408,10 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
         out["shifted"] = json!(false);
         out["conflict"] = json!("none");
         out["calendarMirror"] = json!("skipped-error");
-        return Ok(refusal(google_failed(&write, "Couldn't create the calendar event — try again.").0, out));
+        return Ok(refusal(
+            google_failed(&write, "Couldn't create the calendar event — try again.").0,
+            out,
+        ));
     }
     if write["created"] == false && provenance.is_some() {
         // This exact reservation is already on the calendar: idempotent success with the known
@@ -366,7 +430,11 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
     }
     // Only a newly created attendee-free request establishes zero; an existing event stays unknown.
     let metadata = if write["created"] == true {
-        if provenance.is_some() { mirror_metadata } else { json!({"attendeeCount":0}) }
+        if provenance.is_some() {
+            mirror_metadata
+        } else {
+            json!({"attendeeCount":0})
+        }
     } else {
         json!({})
     };
@@ -383,7 +451,11 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
 }
 
 /// Outlook mirror events already in Calendar block time too. A read failure adds nothing.
-fn mirrored_busy(host: &impl Host, min: DateTime<Utc>, max: DateTime<Utc>) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+fn mirrored_busy(
+    host: &impl Host,
+    min: DateTime<Utc>,
+    max: DateTime<Utc>,
+) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
     let Ok(reply) = Client(host).api("calendar", "listEvents", json!({})) else {
         return vec![];
     };
@@ -442,12 +514,27 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
     };
     let account = match target(host)? {
         Ok(account) => account,
-        Err(text) => return Ok(skipped(text, if text == NO_SCOPE { "skipped-no-scope" } else { "skipped-error" })),
+        Err(text) => {
+            return Ok(skipped(
+                text,
+                if text == NO_SCOPE {
+                    "skipped-no-scope"
+                } else {
+                    "skipped-error"
+                },
+            ))
+        }
     };
     let Some(event) = find(host, &account.id, reference) else {
         // An Outlook mirror event belongs to another account, so it is refused by name.
-        let outlook = Client(host).api("calendar", "getEvent", json!({"id":reference})).ok().is_some_and(|r| r["event"]["readOnly"] == true);
-        return Ok(skipped(if outlook { OUTLOOK } else { GONE }, "skipped-error"));
+        let outlook = Client(host)
+            .api("calendar", "getEvent", json!({"id":reference}))
+            .ok()
+            .is_some_and(|r| r["event"]["readOnly"] == true);
+        return Ok(skipped(
+            if outlook { OUTLOOK } else { GONE },
+            "skipped-error",
+        ));
     };
     if event["readOnly"] == true {
         return Ok(skipped(OUTLOOK, "skipped-error"));
@@ -460,10 +547,16 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
     )?;
     if write["result"] != "ok" {
         let (text, why) = google_failed(&write, "Couldn't delete the event — try again.");
-        let text = if why == Some("denied") { "You don't have permission to delete events on that calendar." } else { text };
+        let text = if why == Some("denied") {
+            "You don't have permission to delete events on that calendar."
+        } else {
+            text
+        };
         return Ok(skipped(text, "skipped-error"));
     }
-    let evicted = Client(host).api("calendar", "evictCachedEvent", json!({"id":event["id"]})).is_ok();
+    let evicted = Client(host)
+        .api("calendar", "evictCachedEvent", json!({"id":event["id"]}))
+        .is_ok();
     Ok(json!({
         "deleted": true, "googleDeleted": write["deleted"],
         "cacheMirror": if evicted { "evicted" } else { "skipped-error" },
@@ -473,27 +566,54 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
 
 pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
     let fail = |reason: &str, text: &str| json!({"ok":false,"reason":reason,"message":text});
-    let (Some(reference), Some(start), Some(end)) =
-        (input["eventRef"].as_str().filter(|r| !r.is_empty()), instant(&input["newStart"]), instant(&input["newEnd"]))
-    else {
-        return Ok(fail("not_found", "eventRef, newStart and newEnd are required"));
+    let (Some(reference), Some(start), Some(end)) = (
+        input["eventRef"].as_str().filter(|r| !r.is_empty()),
+        instant(&input["newStart"]),
+        instant(&input["newEnd"]),
+    ) else {
+        return Ok(fail(
+            "not_found",
+            "eventRef, newStart and newEnd are required",
+        ));
     };
     if end <= start {
-        return Ok(fail("provider_error", "The new end must be after the new start."));
+        return Ok(fail(
+            "provider_error",
+            "The new end must be after the new start.",
+        ));
     }
     let account = match target(host)? {
         Ok(account) => account,
-        Err(text) => return Ok(fail(if text == NO_SCOPE { "no_scope" } else { "provider_error" }, text)),
+        Err(text) => {
+            return Ok(fail(
+                if text == NO_SCOPE {
+                    "no_scope"
+                } else {
+                    "provider_error"
+                },
+                text,
+            ))
+        }
     };
     let Some(event) = find(host, &account.id, reference) else {
-        let outlook = Client(host).api("calendar", "getEvent", json!({"id":reference})).ok().is_some_and(|r| r["event"]["readOnly"] == true);
-        return Ok(if outlook { fail("provider_error", OUTLOOK) } else { fail("not_found", GONE) });
+        let outlook = Client(host)
+            .api("calendar", "getEvent", json!({"id":reference}))
+            .ok()
+            .is_some_and(|r| r["event"]["readOnly"] == true);
+        return Ok(if outlook {
+            fail("provider_error", OUTLOOK)
+        } else {
+            fail("not_found", GONE)
+        });
     };
     if event["readOnly"] == true {
         return Ok(fail("provider_error", OUTLOOK));
     }
     let Some(attendee_count) = event["attendeeCount"].as_u64() else {
-        return Ok(fail("provider_error", "Couldn't verify this event's guest count. Change it in Google Calendar."));
+        return Ok(fail(
+            "provider_error",
+            "Couldn't verify this event's guest count. Change it in Google Calendar.",
+        ));
     };
     if attendee_count > 0 {
         return Ok(fail("has_attendees", "This event has other attendees, so Moss will not move it. Change it in Google Calendar."));
@@ -513,17 +633,31 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
         Some("gone") => return Ok(fail("not_found", GONE)),
         _ => {
             let (text, why) = google_failed(&write, "Couldn't reschedule the event — try again.");
-            let text = if why == Some("denied") { "You don't have permission to reschedule events on that calendar." } else { text };
+            let text = if why == Some("denied") {
+                "You don't have permission to reschedule events on that calendar."
+            } else {
+                text
+            };
             return Ok(fail("provider_error", text));
         }
     }
     let title = event["title"].as_str().unwrap_or("");
-    let (_, row) = mirror(host, &account.id, event["externalId"].as_str().unwrap_or(""), title, start, end, json!({"attendeeCount":attendee_count}));
-    Ok(json!({"ok":true,"calendarEventId":if row.is_null() { event["id"].clone() } else { row },
+    let (_, row) = mirror(
+        host,
+        &account.id,
+        event["externalId"].as_str().unwrap_or(""),
+        title,
+        start,
+        end,
+        json!({"attendeeCount":attendee_count}),
+    );
+    Ok(
+        json!({"ok":true,"calendarEventId":if row.is_null() { event["id"].clone() } else { row },
         "changed":[
             {"label":"Event start","before":event["startsAt"].as_str().unwrap_or(""),"after":iso(start)},
             {"label":"Event end","before":event["endsAt"].as_str().unwrap_or(""),"after":iso(end)}
-        ]}))
+        ]}),
+    )
 }
 
 /// Reads one provider event by id on the signed-in person's active Google account, exactly as
@@ -532,7 +666,11 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
 /// outcome instead of trusting absence. The answer carries the private provenance our own
 /// writes recorded and the attendee count the move and removal path refuses guests by.
 pub fn lookup(host: &impl Host, input: &Value) -> Result<Value> {
-    let Some(event_id) = input["eventId"].as_str().map(str::trim).filter(|id| !id.is_empty()) else {
+    let Some(event_id) = input["eventId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    else {
         return Err(Error::new(400, "eventId is required"));
     };
     let account = target(host)?.map_err(|text| Error::new(409, text))?;
@@ -546,8 +684,15 @@ pub fn lookup(host: &impl Host, input: &Value) -> Result<Value> {
         Some("ok") => {}
         // A sign-in problem or an unreachable provider is an error, never a miss: the caller
         // must not mistake a failed read for a proven absence.
-        Some("inactive") | Some("auth_failed") => return Err(Error::new(409, "Connect Google in Settings first.")),
-        _ => return Err(Error::new(502, "Google could not be reached. Try again shortly.")),
+        Some("inactive") | Some("auth_failed") => {
+            return Err(Error::new(409, "Connect Google in Settings first."))
+        }
+        _ => {
+            return Err(Error::new(
+                502,
+                "Google could not be reached. Try again shortly.",
+            ))
+        }
     }
     let event = &read["event"];
     if event.is_null() || event["status"] == "cancelled" {
@@ -574,13 +719,21 @@ mod tests {
         effects: RefCell<Vec<(String, Value)>>,
     }
     impl Host for EventHost {
-        fn call(&self, port: &str, operation: &str, resource: &str, params: Value) -> moss_module_sdk::Result<Value> {
+        fn call(
+            &self,
+            port: &str,
+            operation: &str,
+            resource: &str,
+            params: Value,
+        ) -> moss_module_sdk::Result<Value> {
             Ok(match (port, operation, resource) {
                 ("kv", "get", "connectors.context-setup") => json!({
                     "accounts":[{"id":"g1","providerId":"google","status":"active","scopes":["calendar"]}],
                     "grants":{"g1":{"calendar":true}},"timezone":"UTC"
                 }),
-                ("api", "call", "calendar") if params["name"] == "getEvent" => json!({"event":self.event}),
+                ("api", "call", "calendar") if params["name"] == "getEvent" => {
+                    json!({"event":self.event})
+                }
                 ("kv", "set", "connectors.write-calendar-patch") => {
                     self.effects.borrow_mut().push((resource.into(), params));
                     json!({"result":"ok"})
@@ -596,8 +749,13 @@ mod tests {
     fn host(count: Option<Value>) -> EventHost {
         let mut event = json!({"id":"cached","connectorAccountId":"g1","externalId":"provider-id",
             "title":"Saved title","startsAt":"2026-11-20T10:00:00.000Z","endsAt":"2026-11-20T11:00:00.000Z"});
-        if let Some(count) = count { event["attendeeCount"] = count; }
-        EventHost { event, effects: RefCell::default() }
+        if let Some(count) = count {
+            event["attendeeCount"] = count;
+        }
+        EventHost {
+            event,
+            effects: RefCell::default(),
+        }
     }
     fn input() -> Value {
         json!({"eventRef":"cached","newStart":"2026-11-21T10:00:00Z","newEnd":"2026-11-21T11:00:00Z"})
@@ -605,8 +763,17 @@ mod tests {
 
     struct ZoneHost(&'static str);
     impl Host for ZoneHost {
-        fn call(&self, port: &str, operation: &str, resource: &str, _params: Value) -> moss_module_sdk::Result<Value> {
-            assert_eq!((port, operation, resource), ("kv", "get", "connectors.context-setup"));
+        fn call(
+            &self,
+            port: &str,
+            operation: &str,
+            resource: &str,
+            _params: Value,
+        ) -> moss_module_sdk::Result<Value> {
+            assert_eq!(
+                (port, operation, resource),
+                ("kv", "get", "connectors.context-setup")
+            );
             Ok(json!({
                 "accounts":[{"id":"g1","providerId":"google","status":"active","scopes":["calendar"]}],
                 "grants":{"g1":{"calendar":true}},"timezone":self.0
@@ -624,13 +791,28 @@ mod tests {
     #[test]
     fn reschedule_refuses_unverified_attendee_counts() {
         // Float zero reproduces Calendar's old serializer and the old default-to-zero bypass.
-        for count in [Some(json!(0.0)), Some(json!(1.0)), None, Some(Value::Null), Some(json!(-1)),
-            Some(json!("0")), Some(json!(false)), Some(json!({})), Some(json!([]))] {
+        for count in [
+            Some(json!(0.0)),
+            Some(json!(1.0)),
+            None,
+            Some(Value::Null),
+            Some(json!(-1)),
+            Some(json!("0")),
+            Some(json!(false)),
+            Some(json!({})),
+            Some(json!([])),
+        ] {
             let h = host(count.clone());
             let reply = reschedule(&h, &input()).unwrap();
-            assert_eq!(reply["ok"], false, "Unverified count {count:?} was accepted: {reply}");
+            assert_eq!(
+                reply["ok"], false,
+                "Unverified count {count:?} was accepted: {reply}"
+            );
             assert_eq!(reply["reason"], "provider_error");
-            assert!(h.effects.borrow().is_empty(), "Unverified count caused a provider or cache write");
+            assert!(
+                h.effects.borrow().is_empty(),
+                "Unverified count caused a provider or cache write"
+            );
         }
     }
 
@@ -648,19 +830,31 @@ mod tests {
     fn reschedule_zero_guests_returns_saved_before_and_after() {
         let h = host(Some(json!(0)));
         let reply = reschedule(&h, &input()).unwrap();
-        assert_eq!(reply, json!({"ok":true,"calendarEventId":"cached","changed":[
-            {"label":"Event start","before":"2026-11-20T10:00:00.000Z","after":"2026-11-21T10:00:00.000Z"},
-            {"label":"Event end","before":"2026-11-20T11:00:00.000Z","after":"2026-11-21T11:00:00.000Z"}
-        ]}));
+        assert_eq!(
+            reply,
+            json!({"ok":true,"calendarEventId":"cached","changed":[
+                {"label":"Event start","before":"2026-11-20T10:00:00.000Z","after":"2026-11-21T10:00:00.000Z"},
+                {"label":"Event end","before":"2026-11-20T11:00:00.000Z","after":"2026-11-21T11:00:00.000Z"}
+            ]})
+        );
         let effects = h.effects.borrow();
         assert_eq!(effects.len(), 2);
-        assert_eq!(effects[0], ("connectors.write-calendar-patch".into(), json!({
-            "accountId":"g1","eventId":"provider-id",
-            "start":{"dateTime":"2026-11-21T10:00:00.000Z","timeZone":"UTC"},
-            "end":{"dateTime":"2026-11-21T11:00:00.000Z","timeZone":"UTC"}
-        })));
+        assert_eq!(
+            effects[0],
+            (
+                "connectors.write-calendar-patch".into(),
+                json!({
+                    "accountId":"g1","eventId":"provider-id",
+                    "start":{"dateTime":"2026-11-21T10:00:00.000Z","timeZone":"UTC"},
+                    "end":{"dateTime":"2026-11-21T11:00:00.000Z","timeZone":"UTC"}
+                })
+            )
+        );
         assert_eq!(effects[1].0, "mirror");
-        assert_eq!(effects[1].1["parameters"]["externalMetadata"]["attendeeCount"].as_u64(), Some(0));
+        assert_eq!(
+            effects[1].1["parameters"]["externalMetadata"]["attendeeCount"].as_u64(),
+            Some(0)
+        );
     }
 
     /// Everything the apply create and lookup paths say to the host, in order, with scripted
@@ -686,22 +880,44 @@ mod tests {
         }
     }
     impl Host for ApplyHost {
-        fn call(&self, port: &str, operation: &str, resource: &str, params: Value) -> moss_module_sdk::Result<Value> {
-            self.effects.borrow_mut().push((resource.into(), params.clone()));
+        fn call(
+            &self,
+            port: &str,
+            operation: &str,
+            resource: &str,
+            params: Value,
+        ) -> moss_module_sdk::Result<Value> {
+            self.effects
+                .borrow_mut()
+                .push((resource.into(), params.clone()));
             Ok(match (port, operation, resource) {
-                ("context", "read", "call") => json!({"actorUserId":"actor-1","now":"2026-11-20T08:00:00.000Z"}),
+                ("context", "read", "call") => {
+                    json!({"actorUserId":"actor-1","now":"2026-11-20T08:00:00.000Z"})
+                }
                 ("kv", "get", "connectors.context-setup") => json!({
                     "accounts":[{"id":"g1","providerId":"google","status":"active","scopes":["calendar"]}],
                     "grants":{"g1":{"calendar":true}},"timezone":"UTC"
                 }),
-                ("kv", "set", "connectors.write-calendar-freebusy") => json!({"result":"ok","busy":self.busy}),
-                ("kv", "set", "connectors.write-calendar-insert") if self.insert_created => json!({"result":"ok","created":true}),
-                ("kv", "set", "connectors.write-calendar-insert") => json!({"result":"ok","created":false}),
-                ("api", "call", "calendar") if params["name"] == "listEvents" => json!({"events":[]}),
-                ("api", "call", "calendar") if params["name"] == "getEvent" => {
-                    self.cached.clone().map(|row| json!({"event":row})).unwrap_or(json!({}))
+                ("kv", "set", "connectors.write-calendar-freebusy") => {
+                    json!({"result":"ok","busy":self.busy})
                 }
-                ("api", "call", "calendar") if params["name"] == "upsertCachedEvent" => json!({"event":{"id":"cal-1"}}),
+                ("kv", "set", "connectors.write-calendar-insert") if self.insert_created => {
+                    json!({"result":"ok","created":true})
+                }
+                ("kv", "set", "connectors.write-calendar-insert") => {
+                    json!({"result":"ok","created":false})
+                }
+                ("api", "call", "calendar") if params["name"] == "listEvents" => {
+                    json!({"events":[]})
+                }
+                ("api", "call", "calendar") if params["name"] == "getEvent" => self
+                    .cached
+                    .clone()
+                    .map(|row| json!({"event":row}))
+                    .unwrap_or(json!({})),
+                ("api", "call", "calendar") if params["name"] == "upsertCachedEvent" => {
+                    json!({"event":{"id":"cal-1"}})
+                }
                 ("kv", "get", "connectors.live-calendar-get") => {
                     if self.failing_provider {
                         json!({"result":"failed","error":{"status":500}})
@@ -750,14 +966,49 @@ mod tests {
             operation_id: "op-1".into(),
         });
         assert_eq!(base, same);
-        assert!(base.starts_with("jap") && base.len() == 35, "jap plus 32 tail chars: {base}");
-        assert!(base[3..].chars().all(|c| "0123456789abcdefghijklmnopqrstuv".contains(c)));
+        assert!(
+            base.starts_with("jap") && base.len() == 35,
+            "jap plus 32 tail chars: {base}"
+        );
+        assert!(base[3..]
+            .chars()
+            .all(|c| "0123456789abcdefghijklmnopqrstuv".contains(c)));
         let changed = |p: Provenance| apply_id(&p) != base;
-        assert!(changed(Provenance { actor_user_id: "actor-2".into(), plan_id: "plan-1".into(), block_id: "block-1".into(), plan_revision: 2, operation_id: "op-1".into() }));
-        assert!(changed(Provenance { actor_user_id: "actor-1".into(), plan_id: "plan-9".into(), block_id: "block-1".into(), plan_revision: 2, operation_id: "op-1".into() }));
-        assert!(changed(Provenance { actor_user_id: "actor-1".into(), plan_id: "plan-1".into(), block_id: "block-2".into(), plan_revision: 2, operation_id: "op-1".into() }));
-        assert!(changed(Provenance { actor_user_id: "actor-1".into(), plan_id: "plan-1".into(), block_id: "block-1".into(), plan_revision: 3, operation_id: "op-1".into() }));
-        assert!(changed(Provenance { actor_user_id: "actor-1".into(), plan_id: "plan-1".into(), block_id: "block-1".into(), plan_revision: 2, operation_id: "op-2".into() }));
+        assert!(changed(Provenance {
+            actor_user_id: "actor-2".into(),
+            plan_id: "plan-1".into(),
+            block_id: "block-1".into(),
+            plan_revision: 2,
+            operation_id: "op-1".into()
+        }));
+        assert!(changed(Provenance {
+            actor_user_id: "actor-1".into(),
+            plan_id: "plan-9".into(),
+            block_id: "block-1".into(),
+            plan_revision: 2,
+            operation_id: "op-1".into()
+        }));
+        assert!(changed(Provenance {
+            actor_user_id: "actor-1".into(),
+            plan_id: "plan-1".into(),
+            block_id: "block-2".into(),
+            plan_revision: 2,
+            operation_id: "op-1".into()
+        }));
+        assert!(changed(Provenance {
+            actor_user_id: "actor-1".into(),
+            plan_id: "plan-1".into(),
+            block_id: "block-1".into(),
+            plan_revision: 3,
+            operation_id: "op-1".into()
+        }));
+        assert!(changed(Provenance {
+            actor_user_id: "actor-1".into(),
+            plan_id: "plan-1".into(),
+            block_id: "block-1".into(),
+            plan_revision: 2,
+            operation_id: "op-2".into()
+        }));
     }
 
     #[test]
@@ -771,11 +1022,14 @@ mod tests {
         assert!(id.starts_with("jap"), "{reply}");
         let event = inserted_event(&h);
         assert_eq!(event["id"], json!(id));
-        assert_eq!(event["extendedProperties"]["private"], json!({
-            "jarvisCreated":"true","jarvisTool":"applyAddition",
-            "jarvisActorUserId":"actor-1","jarvisPlanId":"plan-1","jarvisBlockId":"block-1",
-            "jarvisPlanRevision":"2","jarvisOperationId":"op-1",
-        }));
+        assert_eq!(
+            event["extendedProperties"]["private"],
+            json!({
+                "jarvisCreated":"true","jarvisTool":"applyAddition",
+                "jarvisActorUserId":"actor-1","jarvisPlanId":"plan-1","jarvisBlockId":"block-1",
+                "jarvisPlanRevision":"2","jarvisOperationId":"op-1",
+            })
+        );
         let mirror = h
             .effects
             .borrow()
@@ -783,11 +1037,14 @@ mod tests {
             .find(|(_, p)| p["name"] == "upsertCachedEvent")
             .map(|(_, p)| p["parameters"].clone())
             .expect("a mirror was written");
-        assert_eq!(mirror["externalMetadata"], json!({
-            "attendeeCount":0,"source":"applyAddition",
-            "provenance":{"jarvisActorUserId":"actor-1","jarvisPlanId":"plan-1",
-                "jarvisBlockId":"block-1","jarvisPlanRevision":"2","jarvisOperationId":"op-1"},
-        }));
+        assert_eq!(
+            mirror["externalMetadata"],
+            json!({
+                "attendeeCount":0,"source":"applyAddition",
+                "provenance":{"jarvisActorUserId":"actor-1","jarvisPlanId":"plan-1",
+                    "jarvisBlockId":"block-1","jarvisPlanRevision":"2","jarvisOperationId":"op-1"},
+            })
+        );
     }
 
     #[test]
@@ -796,13 +1053,22 @@ mod tests {
         let mut h = ApplyHost::default();
         h.insert_created = false;
         let reply = create(&h, &provenance_input()).unwrap();
-        assert_eq!(reply["created"], true, "a retried insert is not a failure: {reply}");
+        assert_eq!(
+            reply["created"], true,
+            "a retried insert is not a failure: {reply}"
+        );
         assert_eq!(reply["conflict"], "none");
         assert!(reply["googleEventId"].as_str().unwrap().starts_with("jap"));
         assert_eq!(reply["calendarMirror"], "not-cached");
-        assert_eq!(reply["message"], "This addition is already on your calendar.");
+        assert_eq!(
+            reply["message"],
+            "This addition is already on your calendar."
+        );
         assert!(
-            !h.effects.borrow().iter().any(|(_, p)| p["name"] == "upsertCachedEvent"),
+            !h.effects
+                .borrow()
+                .iter()
+                .any(|(_, p)| p["name"] == "upsertCachedEvent"),
             "the retry only reads the cache, it never mirrors"
         );
         // With the event already cached, the same retry reports the cached row.
@@ -813,7 +1079,10 @@ mod tests {
         assert_eq!(reply["created"], true);
         assert_eq!(reply["calendarMirror"], "written");
         assert_eq!(reply["calendarEventId"], "cal-9");
-        assert_eq!(reply["message"], "This addition is already on your calendar.");
+        assert_eq!(
+            reply["message"],
+            "This addition is already on your calendar."
+        );
     }
 
     #[test]
@@ -824,9 +1093,14 @@ mod tests {
         assert_eq!(reply["created"], false, "{reply}");
         assert_eq!(reply["conflict"], "no-clear-slot");
         assert_eq!(
-            reply["message"], "That time just filled on your calendar — the addition was not created."
+            reply["message"],
+            "That time just filled on your calendar — the addition was not created."
         );
-        assert!(!h.effects.borrow().iter().any(|(r, _)| r == "connectors.write-calendar-insert"));
+        assert!(!h
+            .effects
+            .borrow()
+            .iter()
+            .any(|(r, _)| r == "connectors.write-calendar-insert"));
     }
 
     #[test]
@@ -845,11 +1119,18 @@ mod tests {
         let mut h = ApplyHost::default();
         h.busy = json!([{"start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T09:30:00.000Z"}]);
         let reply = create(&h, &input).unwrap();
-        assert_eq!(reply["created"], false, "a busy block is refused, not shifted: {reply}");
+        assert_eq!(
+            reply["created"], false,
+            "a busy block is refused, not shifted: {reply}"
+        );
         assert_eq!(reply["conflict"], "no-clear-slot");
         assert_eq!(reply["resolvedStart"], "2026-11-21T09:00:00.000Z");
         assert_eq!(reply["resolvedEnd"], "2026-11-21T10:00:00.000Z");
-        assert!(!h.effects.borrow().iter().any(|(r, _)| r == "connectors.write-calendar-insert"));
+        assert!(!h
+            .effects
+            .borrow()
+            .iter()
+            .any(|(r, _)| r == "connectors.write-calendar-insert"));
     }
 
     #[test]
@@ -871,7 +1152,10 @@ mod tests {
             let h = ApplyHost::default();
             let reply = create(&h, &input);
             assert!(reply.is_err(), "broken provenance {broken:?} was accepted");
-            assert!(h.effects.borrow().is_empty(), "a broken provenance still called the host");
+            assert!(
+                h.effects.borrow().is_empty(),
+                "a broken provenance still called the host"
+            );
         }
     }
 
@@ -884,13 +1168,19 @@ mod tests {
         assert_eq!(reply["created"], true, "{reply}");
         let event = inserted_event(&h);
         assert!(event["id"].as_str().unwrap().starts_with("jfb"));
-        assert_eq!(event["extendedProperties"]["private"], json!({"jarvisCreated":"true","jarvisTool":"createEvent"}));
+        assert_eq!(
+            event["extendedProperties"]["private"],
+            json!({"jarvisCreated":"true","jarvisTool":"createEvent"})
+        );
         // A collided ordinary block keeps today's answer: not created, still mirrored.
         let mut h = ApplyHost::default();
         h.insert_created = false;
         let reply = create(&h, &input).unwrap();
         assert_eq!(reply["created"], false, "{reply}");
-        assert_eq!(reply["message"], "This focus block is already on your calendar.");
+        assert_eq!(
+            reply["message"],
+            "This focus block is already on your calendar."
+        );
         assert_eq!(reply["calendarMirror"], "written");
     }
 
@@ -905,15 +1195,22 @@ mod tests {
                 "jarvisPlanId":"plan-1","jarvisBlockId":"block-1","jarvisPlanRevision":"2",
                 "jarvisOperationId":"op-1"},
         });
-        let reply = lookup(&h, &json!({"eventId":"jap00000000000000000000000000000000"})).unwrap();
-        assert_eq!(reply, json!({
-            "found":true,"id":"jap00000000000000000000000000000000","summary":"Write the chapter",
-            "start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T10:00:00.000Z",
-            "provenance":{"jarvisTool":"applyAddition","jarvisActorUserId":"actor-1",
-                "jarvisPlanId":"plan-1","jarvisBlockId":"block-1","jarvisPlanRevision":"2",
-                "jarvisOperationId":"op-1"},
-            "attendeeCount":0,
-        }));
+        let reply = lookup(
+            &h,
+            &json!({"eventId":"jap00000000000000000000000000000000"}),
+        )
+        .unwrap();
+        assert_eq!(
+            reply,
+            json!({
+                "found":true,"id":"jap00000000000000000000000000000000","summary":"Write the chapter",
+                "start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T10:00:00.000Z",
+                "provenance":{"jarvisTool":"applyAddition","jarvisActorUserId":"actor-1",
+                    "jarvisPlanId":"plan-1","jarvisBlockId":"block-1","jarvisPlanRevision":"2",
+                    "jarvisOperationId":"op-1"},
+                "attendeeCount":0,
+            })
+        );
     }
 
     #[test]
@@ -931,8 +1228,14 @@ mod tests {
         let mut h = ApplyHost::default();
         h.failing_provider = true;
         let reply = lookup(&h, &json!({"eventId":"jap-x"}));
-        assert!(reply.is_err(), "a failed provider read must surface as an error");
-        assert!(reply.unwrap_err().message.contains("Google could not be reached"));
+        assert!(
+            reply.is_err(),
+            "a failed provider read must surface as an error"
+        );
+        assert!(reply
+            .unwrap_err()
+            .message
+            .contains("Google could not be reached"));
         // A missing id is the only bad input that stays a plain 400.
         assert!(lookup(&ApplyHost::default(), &json!({"eventId":" "})).is_err());
     }

@@ -83,7 +83,9 @@ pub fn needs_confirmation(request: &Request, now: DateTime<Utc>) -> bool {
     if request.auto_send || request.confirmed_at.is_some() {
         return false;
     }
-    let age = request.captured_at.map_or(-1, |at| (now - at).num_milliseconds());
+    let age = request
+        .captured_at
+        .map_or(-1, |at| (now - at).num_milliseconds());
     !request.automatic || age < 0 || age > AUTOMATIC_MAX_AGE_MS
 }
 
@@ -110,7 +112,10 @@ fn canonical(input: &Input<'_>, transcript: &str) -> String {
 }
 
 fn fingerprint(input: &Input<'_>, transcript: &str) -> String {
-    Sha256::digest(canonical(input, transcript).as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(canonical(input, transcript).as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn valid(input: &Input<'_>) -> bool {
@@ -118,7 +123,10 @@ fn valid(input: &Input<'_>) -> bool {
     id_ok(input.source_device_id)
         && id_ok(input.recording_id)
         && input.source_fingerprint.len() == 64
-        && input.source_fingerprint.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && input
+            .source_fingerprint
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         && input.transcript_revision > 0
         && input.transcript.chars().count() <= 32_768
 }
@@ -126,13 +134,22 @@ fn valid(input: &Input<'_>) -> bool {
 /// Writes the request for a recording in the owner's Main thread. A repeat of the same recording
 /// returns the stored row and `false`. A new row starts `queued`, or `no-speech` when the
 /// transcript holds no words. Every new row auto-sends, as the old app admits them.
-pub async fn admit(db: &Client, thread: Uuid, input: &Input<'_>, now: DateTime<Utc>) -> Result<Result<(Request, bool), Refused>, Error> {
+pub async fn admit(
+    db: &Client,
+    thread: Uuid,
+    input: &Input<'_>,
+    now: DateTime<Utc>,
+) -> Result<Result<(Request, bool), Refused>, Error> {
     if !valid(input) {
         return Ok(Err(Refused::Invalid));
     }
     let transcript = input.transcript.trim();
     let fingerprint = fingerprint(input, transcript);
-    let state = if has_spoken_text(transcript) { "queued" } else { "no-speech" };
+    let state = if has_spoken_text(transcript) {
+        "queued"
+    } else {
+        "no-speech"
+    };
     // The table needs an empty transcript on a no-speech row, and the fingerprint keeps the source.
     let stored = if state == "no-speech" { "" } else { transcript };
     let sql = format!(
@@ -147,9 +164,20 @@ pub async fn admit(db: &Client, thread: Uuid, input: &Input<'_>, now: DateTime<U
         .query_opt(
             &sql,
             &[
-                &Uuid::new_v4(), &thread, &input.source_device_id, &input.recording_id, &fingerprint,
-                &input.transcript_revision, &stored, &input.captured_at, &input.automatic,
-                &Uuid::new_v4(), &Uuid::new_v4(), &Uuid::new_v4(), &state, &now,
+                &Uuid::new_v4(),
+                &thread,
+                &input.source_device_id,
+                &input.recording_id,
+                &fingerprint,
+                &input.transcript_revision,
+                &stored,
+                &input.captured_at,
+                &input.automatic,
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                &state,
+                &now,
             ],
         )
         .await?;
@@ -161,7 +189,10 @@ pub async fn admit(db: &Client, thread: Uuid, input: &Input<'_>, now: DateTime<U
                 "SELECT {COLUMNS} FROM app.chat_voice_requests
                   WHERE owner_user_id = app.current_actor_user_id() AND source_device_id = $1 AND recording_id = $2"
             );
-            request(&db.query_one(&sql, &[&input.source_device_id, &input.recording_id]).await?)
+            request(
+                &db.query_one(&sql, &[&input.source_device_id, &input.recording_id])
+                    .await?,
+            )
         }
     };
     if row.fingerprint != fingerprint {
@@ -172,7 +203,10 @@ pub async fn admit(db: &Client, thread: Uuid, input: &Input<'_>, now: DateTime<U
 
 /// Reads one request, locking it when `lock` is set. `None` when it is not the owner's.
 pub async fn get(db: &Client, id: Uuid, lock: bool) -> Result<Option<Request>, Error> {
-    let sql = format!("SELECT {COLUMNS} FROM app.chat_voice_requests WHERE id = $1{}", if lock { " FOR UPDATE" } else { "" });
+    let sql = format!(
+        "SELECT {COLUMNS} FROM app.chat_voice_requests WHERE id = $1{}",
+        if lock { " FOR UPDATE" } else { "" }
+    );
     Ok(db.query_opt(&sql, &[&id]).await?.map(|r| request(&r)))
 }
 
@@ -180,19 +214,33 @@ pub async fn get(db: &Client, id: Uuid, lock: bool) -> Result<Option<Request>, E
 /// a voice turn lands on its reserved messages whichever writer saves it.
 pub async fn by_turn(db: &Client, thread: Uuid, turn: Uuid) -> Result<Option<Request>, Error> {
     let sql = format!("SELECT {COLUMNS} FROM app.chat_voice_requests WHERE thread_id = $1 AND turn_id = $2 FOR UPDATE");
-    Ok(db.query_opt(&sql, &[&thread, &turn]).await?.map(|r| request(&r)))
+    Ok(db
+        .query_opt(&sql, &[&thread, &turn])
+        .await?
+        .map(|r| request(&r)))
 }
 
 /// Moves a queued request that now needs the person's word to `ready-to-send`.
 pub async fn hold_for_confirmation(db: &Client, id: Uuid, now: DateTime<Utc>) -> Result<(), Error> {
-    db.execute("UPDATE app.chat_voice_requests SET state = 'ready-to-send', updated_at = $2 WHERE id = $1", &[&id, &now]).await?;
+    db.execute(
+        "UPDATE app.chat_voice_requests SET state = 'ready-to-send', updated_at = $2 WHERE id = $1",
+        &[&id, &now],
+    )
+    .await?;
     Ok(())
 }
 
 /// Commits the dispatch before any effect. `None` when the request is no longer queued, or when
 /// it was moved to `ready-to-send` because it needs confirmation.
-pub async fn claim(db: &Client, id: Uuid, boot: Uuid, now: DateTime<Utc>) -> Result<Option<Request>, Error> {
-    let Some(row) = get(db, id, true).await? else { return Ok(None) };
+pub async fn claim(
+    db: &Client,
+    id: Uuid,
+    boot: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Option<Request>, Error> {
+    let Some(row) = get(db, id, true).await? else {
+        return Ok(None);
+    };
     if row.state != "queued" {
         return Ok(None);
     }
@@ -204,7 +252,9 @@ pub async fn claim(db: &Client, id: Uuid, boot: Uuid, now: DateTime<Utc>) -> Res
         "UPDATE app.chat_voice_requests SET state = 'dispatching', dispatch_boot_id = $2, dispatched_at = $3, updated_at = $3
           WHERE id = $1 RETURNING {COLUMNS}"
     );
-    Ok(Some(request(&db.query_one(&sql, &[&id, &boot, &now]).await?)))
+    Ok(Some(request(
+        &db.query_one(&sql, &[&id, &boot, &now]).await?,
+    )))
 }
 
 /// Marks work of uncertain outcome interrupted. Never replayed automatically.
@@ -215,7 +265,11 @@ pub async fn interrupt(db: &Client, id: Uuid, now: DateTime<Utc>) -> Result<(), 
 
 /// Records the saved reply, in the same transaction that wrote it.
 pub async fn replied(db: &Client, id: Uuid, now: DateTime<Utc>) -> Result<(), Error> {
-    db.execute("UPDATE app.chat_voice_requests SET state = 'replied', updated_at = $2 WHERE id = $1", &[&id, &now]).await?;
+    db.execute(
+        "UPDATE app.chat_voice_requests SET state = 'replied', updated_at = $2 WHERE id = $1",
+        &[&id, &now],
+    )
+    .await?;
     Ok(())
 }
 
@@ -237,11 +291,28 @@ mod tests {
         }
     }
 
-    fn row(auto_send: bool, automatic: bool, captured: Option<DateTime<Utc>>, confirmed: Option<DateTime<Utc>>) -> Request {
+    fn row(
+        auto_send: bool,
+        automatic: bool,
+        captured: Option<DateTime<Utc>>,
+        confirmed: Option<DateTime<Utc>>,
+    ) -> Request {
         Request {
-            id: Uuid::nil(), thread: Uuid::nil(), transcript: "hi".into(), captured_at: captured, automatic, auto_send,
-            confirmed_at: confirmed, turn_id: Uuid::nil(), user_message: Uuid::nil(), assistant_message: Uuid::nil(),
-            state: "queued".into(), dispatch_boot: None, created_at: Utc::now(), dispatched_at: None, fingerprint: String::new(),
+            id: Uuid::nil(),
+            thread: Uuid::nil(),
+            transcript: "hi".into(),
+            captured_at: captured,
+            automatic,
+            auto_send,
+            confirmed_at: confirmed,
+            turn_id: Uuid::nil(),
+            user_message: Uuid::nil(),
+            assistant_message: Uuid::nil(),
+            state: "queued".into(),
+            dispatch_boot: None,
+            created_at: Utc::now(),
+            dispatched_at: None,
+            fingerprint: String::new(),
         }
     }
 
@@ -275,7 +346,10 @@ mod tests {
         let fresh = Some(now - chrono::Duration::minutes(1));
         let stale = Some(now - chrono::Duration::minutes(30));
         assert!(!needs_confirmation(&row(true, false, stale, None), now));
-        assert!(!needs_confirmation(&row(false, false, stale, Some(now)), now));
+        assert!(!needs_confirmation(
+            &row(false, false, stale, Some(now)),
+            now
+        ));
         assert!(!needs_confirmation(&row(false, true, fresh, None), now));
         assert!(needs_confirmation(&row(false, true, stale, None), now));
         assert!(needs_confirmation(&row(false, true, None, None), now));

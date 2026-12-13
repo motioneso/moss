@@ -41,7 +41,13 @@ pub const SYSTEM_READ: &[&str] = &[
 /// every terminal of the same OS user. So a confined agent cannot make new pseudo-terminals. One
 /// started in a pseudo-terminal keeps its own through the inherited descriptor, which Landlock
 /// does not recheck.
-pub const SYSTEM_WRITE: &[&str] = &["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom"];
+pub const SYSTEM_WRITE: &[&str] = &[
+    "/dev/null",
+    "/dev/zero",
+    "/dev/full",
+    "/dev/random",
+    "/dev/urandom",
+];
 
 impl Confinement {
     /// Rewrites a launch so the launcher confines itself first, then runs the agent.
@@ -110,7 +116,8 @@ pub mod linux {
     use std::path::Path;
 
     use landlock::{
-        Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus, ABI,
+        Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
+        RulesetStatus, ABI,
     };
 
     const ABI_TARGET: ABI = ABI::V3;
@@ -131,7 +138,12 @@ pub mod linux {
         }
         const SYS_LANDLOCK_CREATE_RULESET: i64 = 444;
         const VERSION_FLAG: u32 = 1;
-        syscall(SYS_LANDLOCK_CREATE_RULESET, std::ptr::null::<u8>(), 0usize, VERSION_FLAG) as i32
+        syscall(
+            SYS_LANDLOCK_CREATE_RULESET,
+            std::ptr::null::<u8>(),
+            0usize,
+            VERSION_FLAG,
+        ) as i32
     }
 
     /// Confines the calling process for good. Missing folders are skipped, not fatal.
@@ -144,7 +156,11 @@ pub mod linux {
             .create()
             .map_err(|e| e.to_string())?;
         for p in read {
-            let access = if p.is_dir() { read_access } else { read_access & AccessFs::from_file(ABI_TARGET) };
+            let access = if p.is_dir() {
+                read_access
+            } else {
+                read_access & AccessFs::from_file(ABI_TARGET)
+            };
             if let Ok(fd) = PathFd::new(p) {
                 ruleset = ruleset
                     .add_rule(PathBeneath::new(fd, access))
@@ -153,7 +169,11 @@ pub mod linux {
         }
         for p in write {
             // A rule on a file or device may carry only file rights.
-            let access = if p.is_dir() { all } else { all & AccessFs::from_file(ABI_TARGET) };
+            let access = if p.is_dir() {
+                all
+            } else {
+                all & AccessFs::from_file(ABI_TARGET)
+            };
             if let Ok(fd) = PathFd::new(p) {
                 ruleset = ruleset
                     .add_rule(PathBeneath::new(fd, access))

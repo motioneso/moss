@@ -38,7 +38,13 @@ pub enum ArchiveFailure {
 #[async_trait]
 pub trait ArchivePort: Send + Sync {
     /// Returns the writer's reply: `{"written":true,"path":..}` or `{"written":false,"reason":..}`.
-    async fn write(&self, actor: Uuid, local_date: &str, folder: &str, sessions: Value) -> Result<Value, ArchiveFailure>;
+    async fn write(
+        &self,
+        actor: Uuid,
+        local_date: &str,
+        folder: &str,
+        sessions: Value,
+    ) -> Result<Value, ArchiveFailure>;
 }
 
 /// The day as a count of days since 1970-01-01, because job parameters carry no text and
@@ -49,7 +55,11 @@ pub fn day_number(local_date: &str) -> Option<i64> {
 }
 
 fn day_text(number: i64) -> Option<String> {
-    let day = NaiveDate::from_num_days_from_ce_opt(i32::try_from(number).ok()?.checked_add(EPOCH_DAYS_FROM_CE)?)?;
+    let day = NaiveDate::from_num_days_from_ce_opt(
+        i32::try_from(number)
+            .ok()?
+            .checked_add(EPOCH_DAYS_FROM_CE)?,
+    )?;
     Some(day.format("%Y-%m-%d").to_string())
 }
 
@@ -58,7 +68,11 @@ const EPOCH_DAYS_FROM_CE: i32 = 719_163;
 
 /// An assistant body followed by its visual reply's plain fallback text, as the old archive did.
 fn with_visual_text(body: String, visual: Option<&Value>) -> String {
-    match visual.and_then(|v| v.get("fallbackText")).and_then(Value::as_str).filter(|t| !t.is_empty()) {
+    match visual
+        .and_then(|v| v.get("fallbackText"))
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+    {
         Some(fallback) => format!("{body}\n\n{fallback}"),
         None => body,
     }
@@ -77,9 +91,16 @@ impl OwnerLocale {
         let zone = field("timezone")
             .filter(|z| z.len() <= 100 && crate::locale::parse_zone(z.trim()).is_some())
             .map_or(DEFAULT_ZONE, str::trim);
-        let region = field("region").map(str::trim).filter(|r| !r.is_empty() && r.len() <= 35).unwrap_or(DEFAULT_REGION);
+        let region = field("region")
+            .map(str::trim)
+            .filter(|r| !r.is_empty() && r.len() <= 35)
+            .unwrap_or(DEFAULT_REGION);
         // The old default clock is 24 hour.
-        Self { zone: zone.to_owned(), region: region.to_owned(), twelve_hour: field("dateFormat") == Some("12") }
+        Self {
+            zone: zone.to_owned(),
+            region: region.to_owned(),
+            twelve_hour: field("dateFormat") == Some("12"),
+        }
     }
 
     fn tz(&self) -> chrono_tz::Tz {
@@ -88,24 +109,42 @@ impl OwnerLocale {
 }
 
 /// The owner's local day for `now` when their archive setting is on, else `None`.
-pub async fn local_day_if_enabled(db: &tokio_postgres::Client, owner: Uuid, now: DateTime<Utc>) -> Result<Option<String>, tokio_postgres::Error> {
+pub async fn local_day_if_enabled(
+    db: &tokio_postgres::Client,
+    owner: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, tokio_postgres::Error> {
     let rows = db
         .query(
             "SELECT key, value_json FROM app.preferences WHERE owner_user_id=$1 AND key IN ($2,'locale')",
             &[&owner, &ENABLED_KEY],
         )
         .await?;
-    let saved = |key: &str| rows.iter().find(|r| r.get::<_, String>(0) == key).map(|r| r.get::<_, Value>(1));
+    let saved = |key: &str| {
+        rows.iter()
+            .find(|r| r.get::<_, String>(0) == key)
+            .map(|r| r.get::<_, Value>(1))
+    };
     if saved(ENABLED_KEY) != Some(Value::Bool(true)) {
         return Ok(None);
     }
     let locale = OwnerLocale::from_saved(saved("locale").as_ref());
-    Ok(Some(now.with_timezone(&locale.tz()).date_naive().format("%Y-%m-%d").to_string()))
+    Ok(Some(
+        now.with_timezone(&locale.tz())
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string(),
+    ))
 }
 
 /// Queues one archive run for a saved reply. Each reply has its own key, so a later turn the same
 /// day queues a run that rewrites the file.
-pub async fn enqueue_archive_day(queue: &moss_platform_jobs::Queue, actor: Uuid, local_date: &str, reply: Uuid) -> Result<(), Error> {
+pub async fn enqueue_archive_day(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    local_date: &str,
+    reply: Uuid,
+) -> Result<(), Error> {
     let day = day_number(local_date).ok_or(Error::InvalidPayload)?;
     queue
         .enqueue(
@@ -135,18 +174,39 @@ pub fn build_sessions(rows: &[Row], local_date: &str, locale: &OwnerLocale) -> V
     let tz = locale.tz();
     let mut order: Vec<(Uuid, String, String, Vec<Value>, String)> = Vec::new();
     for row in rows {
-        if row.created.with_timezone(&tz).date_naive().format("%Y-%m-%d").to_string() != local_date {
+        if row
+            .created
+            .with_timezone(&tz)
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string()
+            != local_date
+        {
             continue;
         }
         let at = match order.iter().position(|s| s.0 == row.thread) {
             Some(i) => i,
             None => {
-                let label = format_time(&row.created.to_rfc3339_opts(SecondsFormat::Millis, true), &locale.zone, &locale.region, locale.twelve_hour);
-                order.push((row.thread, row.title.clone(), row.thread_first.to_rfc3339_opts(SecondsFormat::Millis, true), Vec::new(), label));
+                let label = format_time(
+                    &row.created.to_rfc3339_opts(SecondsFormat::Millis, true),
+                    &locale.zone,
+                    &locale.region,
+                    locale.twelve_hour,
+                );
+                order.push((
+                    row.thread,
+                    row.title.clone(),
+                    row.thread_first
+                        .to_rfc3339_opts(SecondsFormat::Millis, true),
+                    Vec::new(),
+                    label,
+                ));
                 order.len() - 1
             }
         };
-        order[at].3.push(json!({ "role": row.role, "body": row.body }));
+        order[at]
+            .3
+            .push(json!({ "role": row.role, "body": row.body }));
     }
     order.sort_by(|a, b| a.2.cmp(&b.2));
     order
@@ -183,7 +243,11 @@ impl HostJobs {
 
     /// Writes the day's archive. A day with nothing saved, or a setting that is off, does nothing.
     pub(crate) async fn archive_day(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
-        let local_date = params.get("localDate").and_then(Value::as_i64).and_then(day_text).ok_or(Error::InvalidPayload)?;
+        let local_date = params
+            .get("localDate")
+            .and_then(Value::as_i64)
+            .and_then(day_text)
+            .ok_or(Error::InvalidPayload)?;
         let port = self.archive.clone().ok_or(Error::Unavailable)?;
 
         let cx = self.open_cx(actor).await?;
@@ -195,7 +259,12 @@ impl HostJobs {
             )
             .await
             .map_err(db)?;
-        let saved = |key: &str| prefs.iter().find(|r| r.get::<_, String>(0) == key).map(|r| r.get::<_, Value>(1));
+        let saved = |key: &str| {
+            prefs
+                .iter()
+                .find(|r| r.get::<_, String>(0) == key)
+                .map(|r| r.get::<_, Value>(1))
+        };
         if saved(ENABLED_KEY) != Some(Value::Bool(true)) {
             return cx.commit().await.map_err(db);
         }
@@ -206,8 +275,15 @@ impl HostJobs {
         let locale = OwnerLocale::from_saved(saved("locale").as_ref());
 
         // The old query widens the day by a day before and two after, then filters in the zone.
-        let midnight = NaiveDate::parse_from_str(&local_date, "%Y-%m-%d").map_err(|_| Error::InvalidPayload)?.and_hms_opt(0, 0, 0).ok_or(Error::InvalidPayload)?.and_utc();
-        let (from, to) = (midnight - chrono::Duration::hours(24), midnight + chrono::Duration::hours(48));
+        let midnight = NaiveDate::parse_from_str(&local_date, "%Y-%m-%d")
+            .map_err(|_| Error::InvalidPayload)?
+            .and_hms_opt(0, 0, 0)
+            .ok_or(Error::InvalidPayload)?
+            .and_utc();
+        let (from, to) = (
+            midnight - chrono::Duration::hours(24),
+            midnight + chrono::Duration::hours(48),
+        );
         let found = cx
             .db()
             .query(
@@ -233,8 +309,19 @@ impl HostJobs {
                 let role: String = r.get(3);
                 let body: String = r.get(4);
                 let visual: Option<Value> = r.get(6);
-                let body = if role == "assistant" { with_visual_text(body, visual.as_ref()) } else { body };
-                Row { thread: r.get(0), title: r.get(1), thread_first: r.get(2), role, body, created: r.get(5) }
+                let body = if role == "assistant" {
+                    with_visual_text(body, visual.as_ref())
+                } else {
+                    body
+                };
+                Row {
+                    thread: r.get(0),
+                    title: r.get(1),
+                    thread_first: r.get(2),
+                    role,
+                    body,
+                    created: r.get(5),
+                }
             })
             .collect();
         let sessions = build_sessions(&rows, &local_date, &locale);
@@ -243,9 +330,16 @@ impl HostJobs {
         }
 
         // No transaction stays open across the Notes call.
-        let status = match port.write(actor, &local_date, &folder, Value::Array(sessions)).await {
-            Err(ArchiveFailure::Conflict) => Some(failed("Today's note already exists and wasn't written by chat archiving.")),
-            Err(ArchiveFailure::Other) => Some(failed("Something went wrong while saving today's chat archive.")),
+        let status = match port
+            .write(actor, &local_date, &folder, Value::Array(sessions))
+            .await
+        {
+            Err(ArchiveFailure::Conflict) => Some(failed(
+                "Today's note already exists and wasn't written by chat archiving.",
+            )),
+            Err(ArchiveFailure::Other) => Some(failed(
+                "Something went wrong while saving today's chat archive.",
+            )),
             Ok(reply) if reply["written"] == true => Some(Value::Null),
             Ok(reply) => match reply["reason"].as_str() {
                 Some("no-notes-source") => Some(paused("No notes folder is connected.")),
@@ -271,18 +365,33 @@ mod tests {
     }
 
     fn row(thread: u128, first: &str, role: &str, body: &str, created: &str) -> Row {
-        Row { thread: Uuid::from_u128(thread), title: format!("T{thread}"), thread_first: at(first), role: role.into(), body: body.into(), created: at(created) }
+        Row {
+            thread: Uuid::from_u128(thread),
+            title: format!("T{thread}"),
+            thread_first: at(first),
+            role: role.into(),
+            body: body.into(),
+            created: at(created),
+        }
     }
 
     fn us() -> OwnerLocale {
-        OwnerLocale::from_saved(Some(&json!({"timezone": "America/New_York", "region": "en-US", "dateFormat": "12"})))
+        OwnerLocale::from_saved(Some(
+            &json!({"timezone": "America/New_York", "region": "en-US", "dateFormat": "12"}),
+        ))
     }
 
     #[test]
     fn a_visual_reply_adds_its_fallback_text() {
         let visual = json!({"fallbackText": "A chart of sales"});
-        assert_eq!(with_visual_text("Here".into(), Some(&visual)), "Here\n\nA chart of sales");
-        assert_eq!(with_visual_text("Here".into(), Some(&json!({"fallbackText": ""}))), "Here");
+        assert_eq!(
+            with_visual_text("Here".into(), Some(&visual)),
+            "Here\n\nA chart of sales"
+        );
+        assert_eq!(
+            with_visual_text("Here".into(), Some(&json!({"fallbackText": ""}))),
+            "Here"
+        );
         assert_eq!(with_visual_text("Here".into(), None), "Here");
     }
 
@@ -297,8 +406,13 @@ mod tests {
 
     #[test]
     fn a_missing_or_bad_locale_reads_as_the_old_default() {
-        let l = OwnerLocale::from_saved(Some(&json!({"timezone": "Not/AZone", "region": " ", "dateFormat": "9"})));
-        assert_eq!((l.zone.as_str(), l.region.as_str(), l.twelve_hour), ("America/Los_Angeles", "en-US", false));
+        let l = OwnerLocale::from_saved(Some(
+            &json!({"timezone": "Not/AZone", "region": " ", "dateFormat": "9"}),
+        ));
+        assert_eq!(
+            (l.zone.as_str(), l.region.as_str(), l.twelve_hour),
+            ("America/Los_Angeles", "en-US", false)
+        );
         assert_eq!(OwnerLocale::from_saved(None).zone, "America/Los_Angeles");
     }
 
@@ -306,16 +420,43 @@ mod tests {
     fn sessions_keep_the_owners_local_day_and_order() {
         // 03:00 UTC on the 8th is 22:00 on the 7th in New York.
         let rows = [
-            row(2, "2026-12-07T15:00:00Z", "user", "later chat", "2026-12-07T15:00:00Z"),
-            row(1, "2026-12-07T14:00:00Z", "user", "first", "2026-12-07T14:00:00Z"),
-            row(1, "2026-12-07T14:00:00Z", "assistant", "reply", "2026-12-08T03:00:00Z"),
-            row(1, "2026-12-07T14:00:00Z", "user", "next day", "2026-12-08T06:00:00Z"),
+            row(
+                2,
+                "2026-12-07T15:00:00Z",
+                "user",
+                "later chat",
+                "2026-12-07T15:00:00Z",
+            ),
+            row(
+                1,
+                "2026-12-07T14:00:00Z",
+                "user",
+                "first",
+                "2026-12-07T14:00:00Z",
+            ),
+            row(
+                1,
+                "2026-12-07T14:00:00Z",
+                "assistant",
+                "reply",
+                "2026-12-08T03:00:00Z",
+            ),
+            row(
+                1,
+                "2026-12-07T14:00:00Z",
+                "user",
+                "next day",
+                "2026-12-08T06:00:00Z",
+            ),
         ];
         let sessions = build_sessions(&rows, "2026-12-07", &us());
         assert_eq!(sessions.len(), 2);
         assert_eq!(sessions[0]["threadId"], Uuid::from_u128(1).to_string());
         assert_eq!(sessions[0]["timeLabel"], "9:00 AM");
-        assert_eq!(sessions[0]["messages"], json!([{"role":"user","body":"first"},{"role":"assistant","body":"reply"}]));
+        assert_eq!(
+            sessions[0]["messages"],
+            json!([{"role":"user","body":"first"},{"role":"assistant","body":"reply"}])
+        );
         assert_eq!(sessions[1]["timeLabel"], "10:00 AM");
         assert!(build_sessions(&rows, "2026-12-09", &us()).is_empty());
     }

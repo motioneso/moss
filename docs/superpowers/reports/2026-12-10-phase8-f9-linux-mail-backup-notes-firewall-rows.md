@@ -4,13 +4,13 @@ Three of the five items were test-harness faults, one was a real installer gap, 
 
 ## Results
 
-| Row | Cause | Fix | Before | After |
-|---|---|---|---|---|
-| `email-refresh-imap` | Harness. One mail account exists per provider, so a later run reuses it. The sync that connecting queued then fetched the planted mail first, so the refresh counted 0. | The row waits for that sync to finish before planting mail. The failure text now reports count, marker, refresh status and account separately. | Fail on Ubuntu release (0 messages counted, marker not read back) | Pass |
-| `proactive-scan-source` | Harness. Each run planted a task and never removed it. Later runs found older tasks and the card went to one of them, so the new task got no card. | The scenario clears earlier scan-proof tasks first. | Fail, 0 cards for the tasks source, with old and new harness alike on a reused instance | Pass |
-| `notes.sync` | Harness. An earlier row leaves an embedding model set, so the "no model" stage did not run without one. | The row clears the embedding setting before linking the notes folder. | Not reproduced on the rerun VM (passed both times) | Pass |
-| `backup-create` | Not reproduced. On a fresh Ubuntu release install of the unfixed package the row passes. The F6 failure was HTTP 422 `app_backup_failed`, and its server log line was not kept. | Backup capture now skips a file that disappears while the backup runs and records it in the manifest's `skipped` list. Verify and restore already read that list. | Pass on fresh install | Not rerun. No new package was built. |
-| Firewall, installed but stopped | Real product gap. `firewall-cmd` exits 252 when firewalld is installed but not running, and the installer treated that as fatal. | The installer finishes setup, prints a warning and writes no rule. Restore does the same. | Fedora 45: `RuntimeError: Installer command failed: firewall-cmd (252)`, exit 1 | Fedora 45: warning, exit 0 |
+| Row                             | Cause                                                                                                                                                                           | Fix                                                                                                                                                               | Before                                                                                  | After                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------ |
+| `email-refresh-imap`            | Harness. One mail account exists per provider, so a later run reuses it. The sync that connecting queued then fetched the planted mail first, so the refresh counted 0.         | The row waits for that sync to finish before planting mail. The failure text now reports count, marker, refresh status and account separately.                    | Fail on Ubuntu release (0 messages counted, marker not read back)                       | Pass                                 |
+| `proactive-scan-source`         | Harness. Each run planted a task and never removed it. Later runs found older tasks and the card went to one of them, so the new task got no card.                              | The scenario clears earlier scan-proof tasks first.                                                                                                               | Fail, 0 cards for the tasks source, with old and new harness alike on a reused instance | Pass                                 |
+| `notes.sync`                    | Harness. An earlier row leaves an embedding model set, so the "no model" stage did not run without one.                                                                         | The row clears the embedding setting before linking the notes folder.                                                                                             | Not reproduced on the rerun VM (passed both times)                                      | Pass                                 |
+| `backup-create`                 | Not reproduced. On a fresh Ubuntu release install of the unfixed package the row passes. The F6 failure was HTTP 422 `app_backup_failed`, and its server log line was not kept. | Backup capture now skips a file that disappears while the backup runs and records it in the manifest's `skipped` list. Verify and restore already read that list. | Pass on fresh install                                                                   | Not rerun. No new package was built. |
+| Firewall, installed but stopped | Real product gap. `firewall-cmd` exits 252 when firewalld is installed but not running, and the installer treated that as fatal.                                                | The installer finishes setup, prints a warning and writes no rule. Restore does the same.                                                                         | Fedora 45: `RuntimeError: Installer command failed: firewall-cmd (252)`, exit 1         | Fedora 45: warning, exit 0           |
 
 Receipts are in the F9 scratch folder under `receipts/` and `run/`.
 
@@ -18,13 +18,13 @@ Receipts are in the F9 scratch folder under `receipts/` and `run/`.
 
 Each fix has a test that fails without it.
 
-| Test | Without fix | With fix |
-|---|---|---|
-| Notes row clears the embedding setting first | fails | passes |
-| Mail row waits out the reused account's sync (3 tests) | 4 errors | passes |
-| Proactive scenario clears old scan-proof tasks | fails | passes |
-| Stopped firewalld, 3 installer tests | 1 failure, 2 errors | passes |
-| Backup skips a vanished file | fails (`gone.tmp: No such file`) | passes |
+| Test                                                   | Without fix                      | With fix |
+| ------------------------------------------------------ | -------------------------------- | -------- |
+| Notes row clears the embedding setting first           | fails                            | passes   |
+| Mail row waits out the reused account's sync (3 tests) | 4 errors                         | passes   |
+| Proactive scenario clears old scan-proof tasks         | fails                            | passes   |
+| Stopped firewalld, 3 installer tests                   | 1 failure, 2 errors              | passes   |
+| Backup skips a vanished file                           | fails (`gone.tmp: No such file`) | passes   |
 
 ## Not proven
 

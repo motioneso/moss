@@ -77,9 +77,9 @@ async fn context(admin: &Admin, access: &AccessContext) -> anyhow::Result<DataCo
         .await??;
         crate::module_install::prepare_host_schema(&url).await?;
     }
-    Ok(DataContext::open(&admin.platform.app, access)
+    DataContext::open(&admin.platform.app, access)
         .await
-        .map_err(|_| anyhow::anyhow!("Cannot open install request context"))?)
+        .map_err(|_| anyhow::anyhow!("Cannot open install request context"))
 }
 
 fn view(admin: &Admin, row: &tokio_postgres::Row) -> InstallRequest {
@@ -306,7 +306,7 @@ async fn approve(
     };
     let record = match module_management::owned(&admin, &access, &decision.operation) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let Some(review) = &record.view.review else {
         return module_admin::say(
@@ -352,7 +352,7 @@ async fn approve(
         let same_operation = saved.operation_id.as_deref() == Some(decision.operation.as_str());
         let fresh_review = !record.approved && record.view.stage == ModuleOperationStage::Reviewed;
         let retryable = saved.operation_id.is_none() || saved.status == "failed";
-        if !same_operation && !(retryable && fresh_review) {
+        if !(same_operation || retryable && fresh_review) {
             return module_admin::say(
                 StatusCode::CONFLICT,
                 "Use the request's saved operation, or obtain a fresh review before approval",

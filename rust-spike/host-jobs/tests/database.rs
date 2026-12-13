@@ -20,16 +20,28 @@ struct Fixture {
 
 async fn fixture() -> Fixture {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
     tokio::spawn(async move {
         let _ = c.await;
     });
-    root.batch_execute("SELECT pg_advisory_lock(246248)").await.unwrap();
-    let queue: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    root.batch_execute("SELECT pg_advisory_lock(246248)")
+        .await
+        .unwrap();
+    let queue: bool = root
+        .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
     if !queue {
-        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+        root.batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
     }
-    root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_unlock(246248)")
+        .await
+        .unwrap();
     let owner = Uuid::new_v4();
     root.execute(
         "INSERT INTO app.users(id,email,name,is_instance_admin) VALUES($1,$2,'Host Jobs',false)",
@@ -37,10 +49,34 @@ async fn fixture() -> Fixture {
     )
     .await
     .unwrap();
-    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap();
-    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap();
-    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
-    Fixture { root, producer, worker, jobs: HostJobs { db, ai_env: None, queue: None, export: None, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: None }, owner }
+    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs())
+        .await
+        .unwrap();
+    let worker = Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs())
+        .await
+        .unwrap();
+    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker)
+        .await
+        .unwrap();
+    Fixture {
+        root,
+        producer,
+        worker,
+        jobs: HostJobs {
+            db,
+            ai_env: None,
+            queue: None,
+            export: None,
+            model: None,
+            release: None,
+            proactive: Default::default(),
+            archive: None,
+            voice: None,
+            reads: None,
+            digest: None,
+        },
+        owner,
+    }
 }
 
 impl Fixture {
@@ -133,15 +169,45 @@ async fn purges_old_rows_and_keeps_newer_ones() {
         assert_eq!(f.run(k.queue).await, "completed", "{}", k.queue);
     }
 
-    let gone = |table: &str, col: &str, val: &str| format!("SELECT count(*) FROM app.{table} WHERE {col}='{val}' AND owner_user_id='{o}'");
-    assert_eq!(f.count(&gone("moss_action_audit_log", "tool_name", "old")).await, 0);
-    assert_eq!(f.count(&gone("moss_action_audit_log", "tool_name", "new")).await, 1);
-    assert_eq!(f.count(&gone("moss_activity_detail", "quote", "old")).await, 0);
-    assert_eq!(f.count(&gone("moss_activity_detail", "quote", "new")).await, 1);
-    assert_eq!(f.count(&gone("diagnostic_log_records", "message", "old")).await, 0);
-    assert_eq!(f.count(&gone("diagnostic_log_records", "message", "new")).await, 1);
-    assert_eq!(f.count(&gone("focus_judgments", "block_ref", "old")).await, 0);
-    assert_eq!(f.count(&gone("focus_judgments", "block_ref", "new")).await, 1);
+    let gone = |table: &str, col: &str, val: &str| {
+        format!("SELECT count(*) FROM app.{table} WHERE {col}='{val}' AND owner_user_id='{o}'")
+    };
+    assert_eq!(
+        f.count(&gone("moss_action_audit_log", "tool_name", "old"))
+            .await,
+        0
+    );
+    assert_eq!(
+        f.count(&gone("moss_action_audit_log", "tool_name", "new"))
+            .await,
+        1
+    );
+    assert_eq!(
+        f.count(&gone("moss_activity_detail", "quote", "old")).await,
+        0
+    );
+    assert_eq!(
+        f.count(&gone("moss_activity_detail", "quote", "new")).await,
+        1
+    );
+    assert_eq!(
+        f.count(&gone("diagnostic_log_records", "message", "old"))
+            .await,
+        0
+    );
+    assert_eq!(
+        f.count(&gone("diagnostic_log_records", "message", "new"))
+            .await,
+        1
+    );
+    assert_eq!(
+        f.count(&gone("focus_judgments", "block_ref", "old")).await,
+        0
+    );
+    assert_eq!(
+        f.count(&gone("focus_judgments", "block_ref", "new")).await,
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -152,17 +218,27 @@ async fn schedules_are_saved_once_and_fire_when_due() {
 
     // A repeat (the app reopening) must keep the saved next run, not push it out.
     f.root
-        .execute("UPDATE moss_queue.schedules SET next_at='2030-01-01T00:00:00Z' WHERE actor_user_id=$1", &[&f.owner])
+        .execute(
+            "UPDATE moss_queue.schedules SET next_at='2030-01-01T00:00:00Z' WHERE actor_user_id=$1",
+            &[&f.owner],
+        )
         .await
         .unwrap();
     ensure_schedules(&f.producer, f.owner).await.unwrap();
     let kept = f
         .count(&format!("SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id='{}' AND next_at='2030-01-01T00:00:00Z'", f.owner))
         .await;
-    assert_eq!(kept, KINDS.iter().filter(|k| k.cron.is_some()).count() as i64, "repeat moved next_at");
+    assert_eq!(
+        kept,
+        KINDS.iter().filter(|k| k.cron.is_some()).count() as i64,
+        "repeat moved next_at"
+    );
     let scheduled = KINDS.iter().filter(|k| k.cron.is_some()).count() as i64;
     let rows = f
-        .count(&format!("SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id='{}'", f.owner))
+        .count(&format!(
+            "SELECT count(*) FROM moss_queue.schedules WHERE actor_user_id='{}'",
+            f.owner
+        ))
         .await;
     assert_eq!(rows, scheduled);
 
@@ -172,11 +248,31 @@ async fn schedules_are_saved_once_and_fire_when_due() {
         .await
         .unwrap();
     let stop = Arc::new(AtomicBool::new(false));
-    let worker = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
-    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth).await.unwrap();
+    let worker = Arc::new(
+        Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs())
+            .await
+            .unwrap(),
+    );
+    let auth = Database::connect(&env("JS48_AUTH_URL"), 1, RuntimeRole::Auth)
+        .await
+        .unwrap();
     let vaults_dir = std::env::temp_dir().join(format!("js484-sched-{}", Uuid::new_v4()));
     let export = Some(moss_host_jobs::export::ExportEnv { auth, vaults_dir });
-    let jobs = Arc::new(HostJobs { db: Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap(), ai_env: None, queue: None, export, model: None, release: None, proactive: Default::default(), archive: None, voice: None, reads: None, digest: None });
+    let jobs = Arc::new(HostJobs {
+        db: Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker)
+            .await
+            .unwrap(),
+        ai_env: None,
+        queue: None,
+        export,
+        model: None,
+        release: None,
+        proactive: Default::default(),
+        archive: None,
+        voice: None,
+        reads: None,
+        digest: None,
+    });
     let handle = tokio::spawn(work(worker, jobs, stop.clone()));
     let mut done = 0;
     for _ in 0..40 {

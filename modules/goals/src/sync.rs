@@ -37,8 +37,18 @@ fn job_key(goal_id: &str, updated_at: &str) -> String {
         Sha256::digest(format!("goals-memory-sync:{goal_id}:{updated_at}").as_bytes()).into();
     digest[6] = (digest[6] & 0x0f) | 0x50;
     digest[8] = (digest[8] & 0x3f) | 0x80;
-    let hex: String = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+    let hex: String = digest[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
 }
 
 /// Queues a sync after the invocation commits. `goal` is the saved row.
@@ -47,7 +57,9 @@ pub fn enqueue<H: Host + ?Sized>(host: &H, goal: &Value) -> Result<()> {
     let id = goal["id"].as_str().ok_or_else(bad)?;
     let updated_at = crate::util::iso(&goal["updated_at"])?;
     let context = host.call("context", "read", "call", json!({}))?;
-    let now = context["now"].as_str().ok_or_else(|| Error::new("Host clock unavailable"))?;
+    let now = context["now"]
+        .as_str()
+        .ok_or_else(|| Error::new("Host clock unavailable"))?;
     host.call(
         "jobs",
         "enqueue-after-commit",
@@ -121,15 +133,24 @@ fn write<H: Host + ?Sized>(
 ) -> std::result::Result<(), (&'static str, Error)> {
     let id = goal["id"].as_str().unwrap_or_default();
     let mut query = Query::select(Filter::eq("goal_id", id));
-    query.order = vec![Order { column: "created_at".into(), descending: true }];
+    query.order = vec![Order {
+        column: "created_at".into(),
+        descending: true,
+    }];
     query.limit = Some(10);
-    let evidence = Client(host).query(EVIDENCE, &query).map_err(|e| (DATABASE, e))?;
+    let evidence = Client(host)
+        .query(EVIDENCE, &query)
+        .map_err(|e| (DATABASE, e))?;
     let summary = briefing(goal, &evidence).map_err(|e| (DATABASE, e))?;
     let title = goal["title"].as_str().unwrap_or_default();
     match alias_entity(host, alias).map_err(|e| (MEMORY, e))? {
         Some(entity) => {
-            memory(host, "updateEntity", json!({"id": entity, "name": title, "summary": summary}))
-                .map_err(|e| (MEMORY, e))?;
+            memory(
+                host,
+                "updateEntity",
+                json!({"id": entity, "name": title, "summary": summary}),
+            )
+            .map_err(|e| (MEMORY, e))?;
         }
         None => {
             let created = memory(
@@ -147,8 +168,12 @@ fn write<H: Host + ?Sized>(
             let entity = created["entity"]["id"]
                 .as_str()
                 .ok_or((MEMORY, Error::new("Memory entity missing")))?;
-            memory(host, "addAlias", json!({"entityId": entity, "alias": alias, "ambiguous": false}))
-                .map_err(|e| (MEMORY, e))?;
+            memory(
+                host,
+                "addAlias",
+                json!({"entityId": entity, "alias": alias, "ambiguous": false}),
+            )
+            .map_err(|e| (MEMORY, e))?;
         }
     }
     // The job reads the goal's current version, so that version is what it stamps.
@@ -232,13 +257,17 @@ mod tests {
 
     #[test]
     fn the_briefing_has_the_old_shape() {
-        assert_eq!(briefing(&goal(), &[]).unwrap(), "Desired Outcome: Run\nStatus: active\nPriority: 4");
+        assert_eq!(
+            briefing(&goal(), &[]).unwrap(),
+            "Desired Outcome: Run\nStatus: active\nPriority: 4"
+        );
         let mut full = goal();
         full["target_at"] = json!("2026-12-31T10:00:00+00:00");
         full["last_progress_summary"] = json!("Half");
         full["blocker_summary"] = json!("Knee");
         full["next_suggested_action"] = json!("Rest");
-        let evidence = [json!({"evidence_kind":"progress","summary":"Ran 5k","source_label":"Watch"})];
+        let evidence =
+            [json!({"evidence_kind":"progress","summary":"Ran 5k","source_label":"Watch"})];
         assert_eq!(
             briefing(&full, &evidence).unwrap(),
             "Desired Outcome: Run\nStatus: active\nPriority: 4\nTarget: 2026-12-31T10:00:00.000Z\n\
@@ -249,7 +278,9 @@ mod tests {
     #[test]
     fn only_ten_evidence_lines_are_written() {
         let rows: Vec<Value> = (0..12)
-            .map(|n| json!({"evidence_kind":"context","summary":format!("e{n}"),"source_label":"S"}))
+            .map(
+                |n| json!({"evidence_kind":"context","summary":format!("e{n}"),"source_label":"S"}),
+            )
             .collect();
         let text = briefing(&goal(), &rows).unwrap();
         assert!(text.contains("e9") && !text.contains("e10"));

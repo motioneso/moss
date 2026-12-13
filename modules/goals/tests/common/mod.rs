@@ -55,11 +55,20 @@ impl Fake {
     pub fn as_actor(&self, actor: &'static str) {
         self.actor.set(actor);
     }
-    pub fn route(&self, method: &str, path: &str, params: &[(&str, &str)], body: Value) -> (u16, Value) {
+    pub fn route(
+        &self,
+        method: &str,
+        path: &str,
+        params: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
         let request = RouteRequest {
             method: method.into(),
             path: path.into(),
-            params: params.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             query: Default::default(),
             body,
         };
@@ -77,8 +86,16 @@ impl Fake {
         row["id"] = json!(id);
         row["owner_user_id"] = json!(owner);
         let n = self.ids.get();
-        row["created_at"] = json!(format!("2026-11-11T10:{:02}:{:02}.000+00:00", n / 60, n % 60));
-        self.tables.borrow_mut().entry(table.into()).or_default().push(row);
+        row["created_at"] = json!(format!(
+            "2026-11-11T10:{:02}:{:02}.000+00:00",
+            n / 60,
+            n % 60
+        ));
+        self.tables
+            .borrow_mut()
+            .entry(table.into())
+            .or_default()
+            .push(row);
         id
     }
     pub fn page(&self, url: &str, status: u16, content_type: &str, body: &str) {
@@ -95,13 +112,19 @@ impl Fake {
         );
     }
     pub fn fails(&self, url: &str, reason: &str) {
-        self.pages.borrow_mut().insert(url.into(), json!({"ok":false,"reason":reason}));
+        self.pages
+            .borrow_mut()
+            .insert(url.into(), json!({"ok":false,"reason":reason}));
     }
     pub fn model_says(&self, text: &str) {
         self.model.borrow_mut().push(Ok(text.into()));
     }
     pub fn model_calls(&self) -> usize {
-        self.calls.borrow().iter().filter(|(p, _, _, _)| p == "ai").count()
+        self.calls
+            .borrow()
+            .iter()
+            .filter(|(p, _, _, _)| p == "ai")
+            .count()
     }
     pub fn fetched(&self) -> Vec<String> {
         self.calls
@@ -126,7 +149,9 @@ fn matches(row: &Value, filter: &Filter) -> bool {
         Filter::Compare { column, op, value } => match op {
             Compare::Eq => &row[column.as_str()] == value,
             Compare::Ne => &row[column.as_str()] != value,
-            Compare::Gt => row[column.as_str()].as_str().unwrap_or("") > value.as_str().unwrap_or(""),
+            Compare::Gt => {
+                row[column.as_str()].as_str().unwrap_or("") > value.as_str().unwrap_or("")
+            }
             _ => panic!("fake host does not model this comparison"),
         },
     }
@@ -145,7 +170,13 @@ fn clash(table: &str, a: &Value, b: &Value) -> bool {
 impl Fake {
     /// A small stand-in for the Memory module's public calls.
     fn memory(&self, call: &Value) -> Result<Value> {
-        self.memory_inner(call).map(|ok| if ok.get("error").is_some() { ok } else { json!({"ok": ok}) })
+        self.memory_inner(call).map(|ok| {
+            if ok.get("error").is_some() {
+                ok
+            } else {
+                json!({"ok": ok})
+            }
+        })
     }
 
     fn memory_inner(&self, call: &Value) -> Result<Value> {
@@ -156,7 +187,11 @@ impl Fake {
         let mut entities = self.entities.borrow_mut();
         match call["name"].as_str().unwrap_or("") {
             "findEntityByAlias" => {
-                let found = self.aliases.borrow().get(p["alias"].as_str().unwrap_or("")).cloned();
+                let found = self
+                    .aliases
+                    .borrow()
+                    .get(p["alias"].as_str().unwrap_or(""))
+                    .cloned();
                 Ok(json!({"entityId": found}))
             }
             "createEntity" => {
@@ -167,13 +202,18 @@ impl Fake {
                 Ok(json!({"entity": entity}))
             }
             "updateEntity" => {
-                let e = entities.get_mut(p["id"].as_str().unwrap_or("")).ok_or_else(|| Error::new("No entity"))?;
+                let e = entities
+                    .get_mut(p["id"].as_str().unwrap_or(""))
+                    .ok_or_else(|| Error::new("No entity"))?;
                 e["name"] = p["name"].clone();
                 e["summary"] = p["summary"].clone();
                 Ok(json!({}))
             }
             "addAlias" => {
-                self.aliases.borrow_mut().insert(p["alias"].as_str().unwrap_or("").into(), p["entityId"].as_str().unwrap_or("").into());
+                self.aliases.borrow_mut().insert(
+                    p["alias"].as_str().unwrap_or("").into(),
+                    p["entityId"].as_str().unwrap_or("").into(),
+                );
                 Ok(json!({"id": "alias"}))
             }
             "forgetEntity" => {
@@ -188,28 +228,53 @@ impl Fake {
 }
 
 impl Host for Fake {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            parameters.clone(),
+        ));
         let actor = self.actor.get();
         match (port, operation) {
             ("db", "query") => {}
             ("context", "read") => {
                 let at = chrono::DateTime::from_timestamp_millis(self.clock.get()).unwrap();
-                return Ok(json!({"actorUserId": actor, "now": at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}));
+                return Ok(
+                    json!({"actorUserId": actor, "now": at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}),
+                );
             }
             ("jobs", "enqueue-after-commit") => return Ok(json!({})),
             ("api", "call") => return self.memory(&parameters),
             ("context", "uuid") => return Ok(json!({"id": self.next_id()})),
             ("kv", "get") => {
-                return Ok(self.files.borrow().get(&(actor.to_owned(), resource.to_owned())).cloned().unwrap_or(Value::Null))
+                return Ok(self
+                    .files
+                    .borrow()
+                    .get(&(actor.to_owned(), resource.to_owned()))
+                    .cloned()
+                    .unwrap_or(Value::Null))
             }
             ("kv", "set") => {
-                self.files.borrow_mut().insert((actor.to_owned(), resource.to_owned()), parameters);
+                self.files
+                    .borrow_mut()
+                    .insert((actor.to_owned(), resource.to_owned()), parameters);
                 return Ok(json!({}));
             }
             ("fetch", "get") => {
                 let url = parameters["url"].as_str().unwrap_or("");
-                return Ok(self.pages.borrow().get(url).cloned().unwrap_or_else(|| json!({"ok":false,"reason":"network"})));
+                return Ok(self
+                    .pages
+                    .borrow()
+                    .get(url)
+                    .cloned()
+                    .unwrap_or_else(|| json!({"ok":false,"reason":"network"})));
             }
             ("ai", "generate") => {
                 let mut queue = self.model.borrow_mut();
@@ -240,10 +305,17 @@ impl Host for Fake {
                             (Some(x), Some(y)) => x.cmp(&y),
                             _ => x.as_str().unwrap_or("").cmp(y.as_str().unwrap_or("")),
                         };
-                        if order.descending { ord.reverse() } else { ord }
+                        if order.descending {
+                            ord.reverse()
+                        } else {
+                            ord
+                        }
                     });
                 }
-                Ok(json!(found.into_iter().take(query.limit.unwrap_or(1000) as usize).collect::<Vec<_>>()))
+                Ok(json!(found
+                    .into_iter()
+                    .take(query.limit.unwrap_or(1000) as usize)
+                    .collect::<Vec<_>>()))
             }
             Kind::Insert => {
                 drop(tables);
@@ -255,11 +327,19 @@ impl Host for Fake {
                     row[k.as_str()] = v.clone();
                 }
                 if resource == "app.moss_goals" {
-                    for (k, v) in [("status", json!("active")), ("next_review_at", Value::Null),
-                        ("last_progress_summary", Value::Null), ("last_progress_at", Value::Null),
-                        ("blocker_summary", Value::Null), ("next_suggested_action", Value::Null),
-                        ("completed_at", Value::Null), ("archived_at", Value::Null)] {
-                        if row.get(k).is_none() { row[k] = v; }
+                    for (k, v) in [
+                        ("status", json!("active")),
+                        ("next_review_at", Value::Null),
+                        ("last_progress_summary", Value::Null),
+                        ("last_progress_at", Value::Null),
+                        ("blocker_summary", Value::Null),
+                        ("next_suggested_action", Value::Null),
+                        ("completed_at", Value::Null),
+                        ("archived_at", Value::Null),
+                    ] {
+                        if row.get(k).is_none() {
+                            row[k] = v;
+                        }
                     }
                     row["updated_at"] = row["created_at"].clone();
                 }
@@ -275,7 +355,11 @@ impl Host for Fake {
                         }
                         return Ok(json!([rows[at].clone()]));
                     }
-                    assert_eq!(query.conflict, Conflict::Ignore, "a clash needs the ignore or update rule");
+                    assert_eq!(
+                        query.conflict,
+                        Conflict::Ignore,
+                        "a clash needs the ignore or update rule"
+                    );
                     return Ok(json!([]));
                 }
                 rows.push(row.clone());
@@ -283,7 +367,10 @@ impl Host for Fake {
             }
             Kind::Update => {
                 let mut changed = vec![];
-                for row in rows.iter_mut().filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter)) {
+                for row in rows
+                    .iter_mut()
+                    .filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter))
+                {
                     for (k, v) in &query.values {
                         row[k.as_str()] = v.clone();
                     }
@@ -292,8 +379,9 @@ impl Host for Fake {
                 Ok(json!(changed))
             }
             Kind::Delete => {
-                let (gone, kept): (Vec<Value>, Vec<Value>) =
-                    rows.drain(..).partition(|r| r["owner_user_id"] == actor && matches(r, &query.filter));
+                let (gone, kept): (Vec<Value>, Vec<Value>) = rows
+                    .drain(..)
+                    .partition(|r| r["owner_user_id"] == actor && matches(r, &query.filter));
                 *rows = kept;
                 Ok(json!(gone))
             }

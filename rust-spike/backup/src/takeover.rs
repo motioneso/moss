@@ -21,7 +21,11 @@ const ORIGIN_SETTINGS: [&str; 4] = [
 pub fn record(containers: &[Value]) -> Value {
     let (mut ports, mut origins, mut shared) = (BTreeSet::new(), BTreeSet::new(), false);
     for c in containers {
-        for bindings in c["HostConfig"]["PortBindings"].as_object().into_iter().flat_map(|m| m.values()) {
+        for bindings in c["HostConfig"]["PortBindings"]
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.values())
+        {
             for b in bindings.as_array().into_iter().flatten() {
                 let host = b["HostIp"].as_str().unwrap_or_default();
                 shared |= !matches!(host, "127.0.0.1" | "::1");
@@ -30,10 +34,22 @@ pub fn record(containers: &[Value]) -> Value {
                 }
             }
         }
-        for entry in c["Config"]["Env"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            let Some((name, value)) = entry.split_once('=') else { continue };
+        for entry in c["Config"]["Env"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let Some((name, value)) = entry.split_once('=') else {
+                continue;
+            };
             if ORIGIN_SETTINGS.contains(&name) {
-                origins.extend(value.split(',').map(|o| o.trim().trim_end_matches('/').to_owned()).filter(|o| !o.is_empty()));
+                origins.extend(
+                    value
+                        .split(',')
+                        .map(|o| o.trim().trim_end_matches('/').to_owned())
+                        .filter(|o| !o.is_empty()),
+                );
             }
         }
     }
@@ -70,18 +86,31 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
     let address = &receipt["address"];
     let ports: Vec<u16> = address["ports"]
         .as_array()
-        .ok_or("The source receipt does not record the old address; export again with this exporter")?
+        .ok_or(
+            "The source receipt does not record the old address; export again with this exporter",
+        )?
         .iter()
         .filter_map(|p| p.as_u64().and_then(|p| u16::try_from(p).ok()))
         .collect();
     let port = match ports.as_slice() {
         [one] => *one,
-        [] => return Err("The old install published no port, so there is no address to keep".into()),
-        _ => return Err("The old install published several ports; choose the one phones use".into()),
+        [] => {
+            return Err("The old install published no port, so there is no address to keep".into())
+        }
+        _ => {
+            return Err("The old install published several ports; choose the one phones use".into())
+        }
     };
     let (mut origins, mut plain, mut fronted) = (BTreeSet::new(), Vec::new(), Vec::new());
-    for origin in address["origins"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        let Some((scheme, host, explicit)) = split(origin) else { continue };
+    for origin in address["origins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let Some((scheme, host, explicit)) = split(origin) else {
+            continue;
+        };
         match scheme {
             "http" => {
                 // An http origin without a port is reached on the published port.
@@ -95,7 +124,11 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
                     .unwrap_or_else(|_| origin.to_owned());
                 origins.insert(canonical.clone());
                 // Only an address on another port is reached through a front.
-                if url::Url::parse(&canonical).ok().and_then(|u| u.port_or_known_default()) != Some(port) {
+                if url::Url::parse(&canonical)
+                    .ok()
+                    .and_then(|u| u.port_or_known_default())
+                    != Some(port)
+                {
                     fronted.push(canonical);
                 }
             }
@@ -109,7 +142,13 @@ pub fn plan(receipt: &Value) -> Result<Plan, String> {
     // The first origin becomes the sign-in base address, so a loopback one leads.
     let mut origins: Vec<String> = origins.into_iter().collect();
     origins.sort_by_key(|o| !o.contains("127.0.0.1"));
-    Ok(Plan { port, origins, plain, fronted, was_shared: address["shared"].as_bool().unwrap_or(false) })
+    Ok(Plan {
+        port,
+        origins,
+        plain,
+        fronted,
+        was_shared: address["shared"].as_bool().unwrap_or(false),
+    })
 }
 
 #[cfg(test)]
@@ -123,8 +162,14 @@ mod tests {
 
     #[test]
     fn records_ports_and_origins_but_no_other_settings() {
-        let found = record(&[app(), json!({"HostConfig":{"PortBindings":{}},"Config":{"Env":["POSTGRES_PASSWORD=x"]}})]);
-        assert_eq!(found, json!({"ports":[1533],"origins":["http://moss.lan:1533","https://moss.example.org"],"shared":true}));
+        let found = record(&[
+            app(),
+            json!({"HostConfig":{"PortBindings":{}},"Config":{"Env":["POSTGRES_PASSWORD=x"]}}),
+        ]);
+        assert_eq!(
+            found,
+            json!({"ports":[1533],"origins":["http://moss.lan:1533","https://moss.example.org"],"shared":true})
+        );
         assert!(!found.to_string().contains("never-recorded"));
     }
 
@@ -136,14 +181,22 @@ mod tests {
         assert_eq!(plan.fronted, ["https://moss.example.org"]);
         assert_eq!(
             plan.origins,
-            ["https://127.0.0.1:1533", "https://localhost:1533", "https://moss.example.org", "https://moss.lan:1533"]
+            [
+                "https://127.0.0.1:1533",
+                "https://localhost:1533",
+                "https://moss.example.org",
+                "https://moss.lan:1533"
+            ]
         );
     }
 
     #[test]
     fn an_https_front_with_its_default_port_is_kept_in_canonical_form() {
         let receipt = json!({"address":{"ports":[1533],"origins":["https://moss.example.org:443"],"shared":false}});
-        assert_eq!(plan(&receipt).unwrap().fronted, ["https://moss.example.org"]);
+        assert_eq!(
+            plan(&receipt).unwrap().fronted,
+            ["https://moss.example.org"]
+        );
     }
 
     #[test]

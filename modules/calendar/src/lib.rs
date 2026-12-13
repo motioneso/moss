@@ -105,7 +105,10 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
     }
     let response = match serde_json::from_str::<RouteRequest>(payload) {
         Ok(request) => route(host, request),
-        Err(_) => Ok(Response::new(400, json!({"error":"Invalid calendar request"}))),
+        Err(_) => Ok(Response::new(
+            400,
+            json!({"error":"Invalid calendar request"}),
+        )),
     };
     let response = match response {
         Ok(data) => data,
@@ -138,7 +141,9 @@ fn api(host: &impl Host, name: &str, input: Value) -> Result<Value> {
         "getPlan" => plans::get_for_day(host, serde_json::from_value(input)?),
         "createPlan" => plans::create(host, serde_json::from_value(input)?),
         "saveDraft" => plans::save(host, serde_json::from_value(input)?),
-        "reserveAutoPlan" => Ok(json!({"reservation":auto_plan::reserve(host, serde_json::from_value(input)?)?})),
+        "reserveAutoPlan" => {
+            Ok(json!({"reservation":auto_plan::reserve(host, serde_json::from_value(input)?)?}))
+        }
         "findUnfinishedBatch" => auto_plan::find_unfinished(host, serde_json::from_value(input)?),
         "dispatchDayPlanApply" => jobs::dispatch(host, input),
         "getSourceSwitches" => source_switches(host, &input),
@@ -239,7 +244,11 @@ fn original_day(host: &impl Host, mut value: Value, timezone_required: bool) -> 
 }
 
 fn operation_param(request: &RouteRequest) -> String {
-    request.params.get("operation_id").cloned().unwrap_or_default()
+    request
+        .params
+        .get("operation_id")
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn route(host: &impl Host, request: RouteRequest) -> Result<Response> {
@@ -263,8 +272,9 @@ fn route(host: &impl Host, request: RouteRequest) -> Result<Response> {
             answer(plans::save(host, input))
         }
         ("POST", "/day-plans/:id/preview") => answer(preview::preview(host, &id, request.body)),
-        ("POST", "/day-plans/:id/apply") => apply::route(host, &id, request.body)
-            .map(|(status, body)| Response::new(status, body)),
+        ("POST", "/day-plans/:id/apply") => {
+            apply::route(host, &id, request.body).map(|(status, body)| Response::new(status, body))
+        }
         ("GET", "/day-plans/:id/operations/:operation_id") => answer(operations::read(
             host,
             &id,
@@ -280,18 +290,12 @@ fn route(host: &impl Host, request: RouteRequest) -> Result<Response> {
             &operation_param(&request),
             request.body,
         )),
-        ("POST", "/day-plans/:id/operations/:operation_id/recover") => answer(apply::recover_route(
-            host,
-            &id,
-            &operation_param(&request),
-            request.body,
-        )),
-        ("POST", "/day-plans/:id/operations/:operation_id/confirm") => answer(apply::confirm_route(
-            host,
-            &id,
-            &operation_param(&request),
-            request.body,
-        )),
+        ("POST", "/day-plans/:id/operations/:operation_id/recover") => answer(
+            apply::recover_route(host, &id, &operation_param(&request), request.body),
+        ),
+        ("POST", "/day-plans/:id/operations/:operation_id/confirm") => answer(
+            apply::confirm_route(host, &id, &operation_param(&request), request.body),
+        ),
         ("GET", "/briefing-settings") => answer(settings::read(host)),
         ("PATCH", "/briefing-settings") => answer(settings::save(
             host,
@@ -337,6 +341,9 @@ mod zone_tests {
     #[test]
     fn a_lower_case_saved_zone_reaches_chat_in_its_proper_spelling() {
         assert_eq!(chat_zone(&json!({"timezone": "asia/tokyo"})), "Asia/Tokyo");
-        assert_eq!(chat_zone(&json!({"timezone": "Not/AZone"})), "America/Los_Angeles");
+        assert_eq!(
+            chat_zone(&json!({"timezone": "Not/AZone"})),
+            "America/Los_Angeles"
+        );
     }
 }

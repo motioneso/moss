@@ -51,7 +51,11 @@ impl Installer {
     }
 
     /// Whether a cached optional module could be installed now. A module whose requirements cannot be met is skipped.
-    pub fn bundled_offer(&self, access: &AccessContext, entry: &BundledPackage<'_>) -> Result<bool> {
+    pub fn bundled_offer(
+        &self,
+        access: &AccessContext,
+        entry: &BundledPackage<'_>,
+    ) -> Result<bool> {
         if !self.bundled_install_open(access)? {
             return Ok(false);
         }
@@ -190,7 +194,9 @@ impl Bundle<'_> {
 
     /// Whether `id` is a bundled module that is not installed by default.
     pub fn is_optional(&self, id: &str) -> bool {
-        self.packages.iter().any(|item| !item.default && item.package.id == id)
+        self.packages
+            .iter()
+            .any(|item| !item.default && item.package.id == id)
     }
 
     /// Installs the cached optional modules named in `wanted` that are not installed yet, for a

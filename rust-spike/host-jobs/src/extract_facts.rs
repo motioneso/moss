@@ -20,9 +20,17 @@ pub const EXTRACT_FACTS: &str = "chat.extract-facts";
 
 /// The payload and key for one saved turn's extraction run. Ids only. The key comes from the
 /// reply's id, so one reply queues at most one run.
-pub fn extract_facts_job(actor: Uuid, thread: Uuid, user_message: Uuid, assistant_message: Uuid) -> (Value, Uuid) {
+pub fn extract_facts_job(
+    actor: Uuid,
+    thread: Uuid,
+    user_message: Uuid,
+    assistant_message: Uuid,
+) -> (Value, Uuid) {
     let params = json!({ "threadId": thread, "userMessageId": user_message, "assistantMessageId": assistant_message });
-    (crate::payload_with(actor, EXTRACT_FACTS, params), Uuid::new_v5(&assistant_message, b"extract-facts"))
+    (
+        crate::payload_with(actor, EXTRACT_FACTS, params),
+        Uuid::new_v5(&assistant_message, b"extract-facts"),
+    )
 }
 
 /// Queues one extraction run for a saved turn.
@@ -35,7 +43,13 @@ pub async fn enqueue_extract_facts(
 ) -> Result<(), Error> {
     let (payload, key) = extract_facts_job(actor, thread, user_message, assistant_message);
     queue
-        .enqueue(moss_platform_contracts::Actor::from_authenticated_session(actor, Uuid::new_v4()), EXTRACT_FACTS, payload, key, Utc::now())
+        .enqueue(
+            moss_platform_contracts::Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            EXTRACT_FACTS,
+            payload,
+            key,
+            Utc::now(),
+        )
         .await
         .map(|_| ())
 }
@@ -51,8 +65,30 @@ const NAMED_SUBJECT: &str = r"\y(project|person|client|team|ben|jarvis|rfa-\d+|#
 const MEMORY_COMMAND: &str = r"\y(remember|don't forget|note that|save this)\y";
 const CORRECTION: &str = r"\y(actually|correction|correcting|that's wrong|that is wrong|instead|rather than)\y|(^|\W)no,\s|not\s+[^.?!\n]{1,80}\y(?:but|use|prefer|go with)\y";
 
-const ENTITY_KINDS: &[&str] = &["person", "project", "preference", "goal", "constraint", "decision", "topic", "place", "organization", "self"];
-const FACT_PREDICATES: &[&str] = &["prefers", "works_on", "has_goal", "has_constraint", "decided", "related_to", "owes", "waiting_on", "mentioned_in", "alias_of"];
+const ENTITY_KINDS: &[&str] = &[
+    "person",
+    "project",
+    "preference",
+    "goal",
+    "constraint",
+    "decision",
+    "topic",
+    "place",
+    "organization",
+    "self",
+];
+const FACT_PREDICATES: &[&str] = &[
+    "prefers",
+    "works_on",
+    "has_goal",
+    "has_constraint",
+    "decided",
+    "related_to",
+    "owes",
+    "waiting_on",
+    "mentioned_in",
+    "alias_of",
+];
 const KINDS: &[&str] = &["entity", "fact", "alias", "supersession", "conflict"];
 const ACTIONS: &[&str] = &["create", "update", "link", "supersede", "reject"];
 const SELF_SUBJECTS: &[&str] = &["self", "user", "me", "myself", "i", "the user"];
@@ -132,9 +168,19 @@ impl Candidate {
             m.insert("fact".into(), Value::Object(o));
         }
         if let Some((alias, target)) = &self.alias {
-            m.insert("alias".into(), json!({"alias": alias, "targetName": target}));
+            m.insert(
+                "alias".into(),
+                json!({"alias": alias, "targetName": target}),
+            );
         }
-        m.insert("provenance".into(), json!(if self.volunteered { "volunteered" } else { "inferred" }));
+        m.insert(
+            "provenance".into(),
+            json!(if self.volunteered {
+                "volunteered"
+            } else {
+                "inferred"
+            }),
+        );
         m.insert("confidence".into(), json!(self.confidence));
         m.insert("importance".into(), json!(self.importance));
         m.insert("sourceExcerpt".into(), json!(self.source_excerpt));
@@ -148,14 +194,23 @@ impl Candidate {
 
     /// Dedupe key. The same tuple the old app hashed, so filed candidates keep matching.
     fn signature(&self) -> String {
-        let part = |s: &str| s.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+        let part = |s: &str| {
+            s.trim()
+                .to_lowercase()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         let fact = self.fact.as_ref();
         let tuple = [
             self.kind.clone(),
             self.action.clone(),
-            fact.map(|f| f.subject.clone()).or_else(|| self.entity.as_ref().map(|e| e.1.clone())).unwrap_or_default(),
+            fact.map(|f| f.subject.clone())
+                .or_else(|| self.entity.as_ref().map(|e| e.1.clone()))
+                .unwrap_or_default(),
             fact.map(|f| f.predicate.clone()).unwrap_or_default(),
-            fact.and_then(|f| f.object_name.clone().or_else(|| f.object_text.clone())).unwrap_or_default(),
+            fact.and_then(|f| f.object_name.clone().or_else(|| f.object_text.clone()))
+                .unwrap_or_default(),
             self.alias.as_ref().map(|a| a.0.clone()).unwrap_or_default(),
             self.alias.as_ref().map(|a| a.1.clone()).unwrap_or_default(),
         ]
@@ -201,7 +256,12 @@ fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-pub(crate) fn build_prompt(user: &str, assistant: &str, title: &str, active: &[(Uuid, String)]) -> String {
+pub(crate) fn build_prompt(
+    user: &str,
+    assistant: &str,
+    title: &str,
+    active: &[(Uuid, String)],
+) -> String {
     let active = active
         .iter()
         .take(30)
@@ -228,7 +288,9 @@ pub(crate) fn build_prompt(user: &str, assistant: &str, title: &str, active: &[(
 }
 
 fn text_of(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(Value::as_str).map(|s| s.trim().to_owned())
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_owned())
 }
 
 fn object_of(v: Option<&Value>) -> Option<&Value> {
@@ -258,9 +320,19 @@ fn parse_fact(v: Option<&Value>) -> Option<Fact> {
         return None;
     }
     Some(if text.is_empty() {
-        Fact { subject, predicate: predicate.to_owned(), object_text: None, object_name: Some(name) }
+        Fact {
+            subject,
+            predicate: predicate.to_owned(),
+            object_text: None,
+            object_name: Some(name),
+        }
     } else {
-        Fact { subject, predicate: predicate.to_owned(), object_text: Some(text), object_name: None }
+        Fact {
+            subject,
+            predicate: predicate.to_owned(),
+            object_text: Some(text),
+            object_name: None,
+        }
     })
 }
 
@@ -288,7 +360,12 @@ fn parse_candidate(v: &Value) -> Option<Candidate> {
     if source_excerpt.is_empty() || rationale.is_empty() {
         return None;
     }
-    let number = |key: &str, default: f64| v.get(key).and_then(Value::as_f64).unwrap_or(default).clamp(0.0, 1.0);
+    let number = |key: &str, default: f64| {
+        v.get(key)
+            .and_then(Value::as_f64)
+            .unwrap_or(default)
+            .clamp(0.0, 1.0)
+    };
     Some(Candidate {
         kind: kind.to_owned(),
         action: action.to_owned(),
@@ -301,10 +378,11 @@ fn parse_candidate(v: &Value) -> Option<Candidate> {
         source_excerpt: utf16_prefix(&source_excerpt, 1200),
         rationale: utf16_prefix(&rationale, 500),
         is_sensitive: v.get("isSensitive") == Some(&Value::Bool(true)),
-        supersedes_ids: v
-            .get("supersedesIds")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect()),
+        supersedes_ids: v.get("supersedesIds").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(|i| i.as_str().map(str::to_owned))
+                .collect()
+        }),
     })
 }
 
@@ -323,7 +401,12 @@ pub(crate) enum Decision {
     Pending(&'static str),
 }
 
-pub(crate) fn decide(c: &Candidate, explicit_command: bool, explicit_correction: bool, grounded: bool) -> Decision {
+pub(crate) fn decide(
+    c: &Candidate,
+    explicit_command: bool,
+    explicit_correction: bool,
+    grounded: bool,
+) -> Decision {
     use Decision::*;
     if !c.volunteered {
         return Pending("inferred");
@@ -331,19 +414,34 @@ pub(crate) fn decide(c: &Candidate, explicit_command: bool, explicit_correction:
     if c.is_sensitive {
         return Pending("sensitive");
     }
-    if matches!(c.fact.as_ref().map(|f| f.predicate.as_str()), Some("owes" | "waiting_on")) {
+    if matches!(
+        c.fact.as_ref().map(|f| f.predicate.as_str()),
+        Some("owes" | "waiting_on")
+    ) {
         return Pending("commitment_pending_537");
     }
     if c.kind == "supersession" {
-        return if grounded && explicit_correction && c.confidence >= 0.85 { Promote("grounded_correction") } else { Pending("ungrounded_correction") };
+        return if grounded && explicit_correction && c.confidence >= 0.85 {
+            Promote("grounded_correction")
+        } else {
+            Pending("ungrounded_correction")
+        };
     }
     if c.kind == "alias" {
-        return if c.confidence >= 0.9 { Promote("existing_entity_alias") } else { Pending("low_confidence") };
+        return if c.confidence >= 0.9 {
+            Promote("existing_entity_alias")
+        } else {
+            Pending("low_confidence")
+        };
     }
     if explicit_command && c.confidence >= 0.7 {
         return Promote("explicit_memory_command");
     }
-    let profile = c.kind == "entity" || matches!(c.fact.as_ref().map(|f| f.predicate.as_str()), Some("prefers" | "has_goal" | "has_constraint" | "decided"));
+    let profile = c.kind == "entity"
+        || matches!(
+            c.fact.as_ref().map(|f| f.predicate.as_str()),
+            Some("prefers" | "has_goal" | "has_constraint" | "decided")
+        );
     if profile && c.confidence >= 0.8 {
         return Promote("explicit_profile");
     }
@@ -354,14 +452,21 @@ struct Pg<'a>(&'a tokio_postgres::Client);
 
 impl Pg<'_> {
     async fn matches(&self, text: &str, pattern: &str) -> Result<bool, Error> {
-        let row = self.0.query_one("SELECT $1::text ~* $2::text", &[&text, &pattern]).await.map_err(db)?;
+        let row = self
+            .0
+            .query_one("SELECT $1::text ~* $2::text", &[&text, &pattern])
+            .await
+            .map_err(db)?;
         Ok(row.get(0))
     }
 
     async fn any_sensitive(&self, texts: &[String]) -> Result<bool, Error> {
         let row = self
             .0
-            .query_one("SELECT COALESCE(bool_or(t ~* $2::text), false) FROM unnest($1::text[]) t", &[&texts, &SENSITIVE])
+            .query_one(
+                "SELECT COALESCE(bool_or(t ~* $2::text), false) FROM unnest($1::text[]) t",
+                &[&texts, &SENSITIVE],
+            )
             .await
             .map_err(db)?;
         Ok(row.get(0))
@@ -369,7 +474,9 @@ impl Pg<'_> {
 
     async fn should_distill(&self, user: &str, assistant: &str) -> Result<bool, Error> {
         let user = user.trim();
-        if format!("{user}\n{assistant}").trim().is_empty() || self.matches(user, SOCIAL_CHATTER).await? {
+        if format!("{user}\n{assistant}").trim().is_empty()
+            || self.matches(user, SOCIAL_CHATTER).await?
+        {
             return Ok(false);
         }
         if self.matches(user, EXPLICIT_TRIGGER).await? {
@@ -415,7 +522,13 @@ impl Pg<'_> {
         Ok(rows.iter().map(|r| r.get(0)).collect())
     }
 
-    async fn create_entity(&self, kind: &str, name: &str, summary: &str, importance: f64) -> Result<Uuid, Error> {
+    async fn create_entity(
+        &self,
+        kind: &str,
+        name: &str,
+        summary: &str,
+        importance: f64,
+    ) -> Result<Uuid, Error> {
         let row = self
             .0
             .query_one(
@@ -426,12 +539,8 @@ impl Pg<'_> {
             .await
             .map_err(db)?;
         let id: Uuid = row.get(0);
-        self.upsert_search(
-            "entity",
-            id,
-            format!("{name} {summary}").trim(),
-        )
-        .await?;
+        self.upsert_search("entity", id, format!("{name} {summary}").trim())
+            .await?;
         Ok(id)
     }
 
@@ -508,7 +617,11 @@ impl Pg<'_> {
     async fn create_fact(&self, episode: Uuid, subject: Uuid, c: &Candidate) -> Result<(), Error> {
         let f = c.fact.as_ref().ok_or(Error::InvalidPayload)?;
         let object = f.object_text.clone().or_else(|| f.object_name.clone());
-        let provenance = if c.volunteered { "volunteered" } else { "inferred" };
+        let provenance = if c.volunteered {
+            "volunteered"
+        } else {
+            "inferred"
+        };
         let row = self
             .0
             .query_one(
@@ -544,7 +657,14 @@ impl Pg<'_> {
         self.upsert_search("fact", id, &text).await
     }
 
-    async fn promote(&self, episode: Uuid, c: &Candidate, record: Uuid, command: bool, correction: bool) -> Result<(), Error> {
+    async fn promote(
+        &self,
+        episode: Uuid,
+        c: &Candidate,
+        record: Uuid,
+        command: bool,
+        correction: bool,
+    ) -> Result<(), Error> {
         let allows_supersession = correction && c.kind == "supersession" && c.action == "supersede";
         let mut grounded = None;
         if allows_supersession {
@@ -557,18 +677,23 @@ impl Pg<'_> {
             }
         }
         let decision = decide(c, command, correction, grounded.is_some());
-        let Decision::Promote(reason) = decision else { return Ok(()) };
+        let Decision::Promote(reason) = decision else {
+            return Ok(());
+        };
         if let (true, Some(id)) = (allows_supersession, grounded) {
             self.supersede(id).await?;
         }
         if let (Some((kind, name, summary)), "entity") = (&c.entity, c.kind.as_str()) {
             if self.find_entities(name).await?.is_empty() {
-                self.create_entity(kind, name, summary.as_deref().unwrap_or(""), c.importance).await?;
+                self.create_entity(kind, name, summary.as_deref().unwrap_or(""), c.importance)
+                    .await?;
             }
             return self.mark_promoted(record, reason).await;
         }
         if let Some(f) = &c.fact {
-            let Some(subject) = self.subject(&f.subject).await? else { return Ok(()) };
+            let Some(subject) = self.subject(&f.subject).await? else {
+                return Ok(());
+            };
             self.create_fact(episode, subject, c).await?;
             self.mark_promoted(record, reason).await?;
         }
@@ -597,15 +722,27 @@ struct Read {
 
 impl HostJobs {
     /// Never fails the job, because a flaky extraction must not look like a chat failure.
-    pub(crate) async fn extract_facts(&self, actor: Uuid, params: &serde_json::Value) -> Result<(), Error> {
+    pub(crate) async fn extract_facts(
+        &self,
+        actor: Uuid,
+        params: &serde_json::Value,
+    ) -> Result<(), Error> {
         let thread = uuid_param(params, "threadId")?;
         let user = uuid_param(params, "userMessageId")?;
         let assistant = uuid_param(params, "assistantMessageId")?;
-        let _ = self.extract_facts_inner(actor, thread, user, assistant).await;
+        let _ = self
+            .extract_facts_inner(actor, thread, user, assistant)
+            .await;
         Ok(())
     }
 
-    async fn extract_facts_inner(&self, actor: Uuid, thread: Uuid, user: Uuid, assistant: Uuid) -> Result<(), Error> {
+    async fn extract_facts_inner(
+        &self,
+        actor: Uuid,
+        thread: Uuid,
+        user: Uuid,
+        assistant: Uuid,
+    ) -> Result<(), Error> {
         let model = self.model_port()?;
         let cx = self.open_cx(actor).await?;
         let rows = cx
@@ -618,7 +755,12 @@ impl HostJobs {
             )
             .await
             .map_err(db)?;
-        let mut read = Read { user: String::new(), assistant: String::new(), title: String::new(), occurred: Utc::now() };
+        let mut read = Read {
+            user: String::new(),
+            assistant: String::new(),
+            title: String::new(),
+            occurred: Utc::now(),
+        };
         let (mut have_user, mut have_assistant) = (false, false);
         for r in &rows {
             if r.get::<_, bool>(4) {
@@ -642,7 +784,10 @@ impl HostJobs {
             return cx.commit().await.map_err(db);
         }
         let pg = Pg(cx.db());
-        if pg.any_sensitive(&[read.user.clone(), read.assistant.clone()]).await? {
+        if pg
+            .any_sensitive(&[read.user.clone(), read.assistant.clone()])
+            .await?
+        {
             return cx.commit().await.map_err(db);
         }
         let title: Option<String> = cx
@@ -652,8 +797,15 @@ impl HostJobs {
             .map_err(db)?
             .map(|r| r.get(0));
         let title = title.unwrap_or_default();
-        read.title = if pg.any_sensitive(std::slice::from_ref(&title)).await? { "[redacted]".to_owned() } else { title };
-        let excerpt = utf16_prefix(&format!("User: {}\nAssistant: {}", read.user, read.assistant), 2000);
+        read.title = if pg.any_sensitive(std::slice::from_ref(&title)).await? {
+            "[redacted]".to_owned()
+        } else {
+            title
+        };
+        let excerpt = utf16_prefix(
+            &format!("User: {}\nAssistant: {}", read.user, read.assistant),
+            2000,
+        );
         let episode: Uuid = cx
             .db()
             .query_one(
@@ -681,13 +833,25 @@ impl HostJobs {
             )
             .await
             .map_err(db)?;
-        let active: Vec<(Uuid, String)> = core.iter().map(|r| (r.get(0), format!("{} {}", r.get::<_, String>(1), r.get::<_, String>(2)).trim().to_owned())).collect();
+        let active: Vec<(Uuid, String)> = core
+            .iter()
+            .map(|r| {
+                (
+                    r.get(0),
+                    format!("{} {}", r.get::<_, String>(1), r.get::<_, String>(2))
+                        .trim()
+                        .to_owned(),
+                )
+            })
+            .collect();
         let explicit_command = pg.matches(&read.user, MEMORY_COMMAND).await?;
         let explicit_correction = pg.matches(&read.user, CORRECTION).await?;
         let prompt = build_prompt(&read.user, &read.assistant, &read.title, &active);
         cx.commit().await.map_err(db)?;
 
-        let text = model.generate(actor, Ability::Summarization, &prompt, MAX_OUTPUT_TOKENS).await?;
+        let text = model
+            .generate(actor, Ability::Summarization, &prompt, MAX_OUTPUT_TOKENS)
+            .await?;
         let mut candidates = parse_candidates(&text);
         candidates.truncate(MAX_CANDIDATES_PER_TURN);
 
@@ -715,7 +879,8 @@ impl HostJobs {
             if status != "pending" {
                 continue;
             }
-            pg.promote(episode, &c, record, explicit_command, explicit_correction).await?;
+            pg.promote(episode, &c, record, explicit_command, explicit_correction)
+                .await?;
         }
         cx.commit().await.map_err(db)
     }
@@ -730,7 +895,12 @@ mod tests {
             kind: kind.into(),
             action: "create".into(),
             entity: None,
-            fact: Some(Fact { subject: "self".into(), predicate: predicate.into(), object_text: Some("tea".into()), object_name: None }),
+            fact: Some(Fact {
+                subject: "self".into(),
+                predicate: predicate.into(),
+                object_text: Some("tea".into()),
+                object_name: None,
+            }),
             alias: None,
             volunteered,
             confidence,
@@ -763,22 +933,65 @@ mod tests {
         // Hash taken from the old createMemoryCandidateSignature for the same input.
         let mut c = cand("fact", "prefers", true, 0.9);
         c.fact.as_mut().unwrap().object_text = Some("  Dark   Mode ".into());
-        assert_eq!(c.signature(), "9b2cec00f9ea2821a664dc8201a521a7d8f4c2b2dc169e31a56ee64f8c207c87");
+        assert_eq!(
+            c.signature(),
+            "9b2cec00f9ea2821a664dc8201a521a7d8f4c2b2dc169e31a56ee64f8c207c87"
+        );
     }
 
     #[test]
     fn promotion_follows_the_old_rules() {
         use Decision::*;
-        assert_eq!(decide(&cand("fact", "prefers", false, 0.99), true, false, false), Pending("inferred"));
-        assert_eq!(decide(&cand("fact", "owes", true, 0.99), true, false, false), Pending("commitment_pending_537"));
-        assert_eq!(decide(&cand("fact", "works_on", true, 0.7), true, false, false), Promote("explicit_memory_command"));
-        assert_eq!(decide(&cand("fact", "works_on", true, 0.69), true, false, false), Pending("low_confidence"));
-        assert_eq!(decide(&cand("fact", "prefers", true, 0.8), false, false, false), Promote("explicit_profile"));
-        assert_eq!(decide(&cand("fact", "prefers", true, 0.79), false, false, false), Pending("low_confidence"));
-        assert_eq!(decide(&cand("fact", "works_on", true, 0.99), false, false, false), Pending("low_confidence"));
-        assert_eq!(decide(&cand("alias", "alias_of", true, 0.9), false, false, false), Promote("existing_entity_alias"));
-        assert_eq!(decide(&cand("supersession", "prefers", true, 0.85), false, true, true), Promote("grounded_correction"));
-        assert_eq!(decide(&cand("supersession", "prefers", true, 0.85), false, true, false), Pending("ungrounded_correction"));
+        assert_eq!(
+            decide(&cand("fact", "prefers", false, 0.99), true, false, false),
+            Pending("inferred")
+        );
+        assert_eq!(
+            decide(&cand("fact", "owes", true, 0.99), true, false, false),
+            Pending("commitment_pending_537")
+        );
+        assert_eq!(
+            decide(&cand("fact", "works_on", true, 0.7), true, false, false),
+            Promote("explicit_memory_command")
+        );
+        assert_eq!(
+            decide(&cand("fact", "works_on", true, 0.69), true, false, false),
+            Pending("low_confidence")
+        );
+        assert_eq!(
+            decide(&cand("fact", "prefers", true, 0.8), false, false, false),
+            Promote("explicit_profile")
+        );
+        assert_eq!(
+            decide(&cand("fact", "prefers", true, 0.79), false, false, false),
+            Pending("low_confidence")
+        );
+        assert_eq!(
+            decide(&cand("fact", "works_on", true, 0.99), false, false, false),
+            Pending("low_confidence")
+        );
+        assert_eq!(
+            decide(&cand("alias", "alias_of", true, 0.9), false, false, false),
+            Promote("existing_entity_alias")
+        );
+        assert_eq!(
+            decide(
+                &cand("supersession", "prefers", true, 0.85),
+                false,
+                true,
+                true
+            ),
+            Promote("grounded_correction")
+        );
+        assert_eq!(
+            decide(
+                &cand("supersession", "prefers", true, 0.85),
+                false,
+                true,
+                false
+            ),
+            Pending("ungrounded_correction")
+        );
         let mut s = cand("fact", "prefers", true, 0.99);
         s.is_sensitive = true;
         assert_eq!(decide(&s, true, false, false), Pending("sensitive"));
@@ -786,10 +999,19 @@ mod tests {
 
     #[test]
     fn record_kinds_follow_the_predicate() {
-        assert_eq!(cand("fact", "prefers", true, 1.0).record_kind(), "preference");
-        assert_eq!(cand("fact", "related_to", true, 1.0).record_kind(), "relationship");
+        assert_eq!(
+            cand("fact", "prefers", true, 1.0).record_kind(),
+            "preference"
+        );
+        assert_eq!(
+            cand("fact", "related_to", true, 1.0).record_kind(),
+            "relationship"
+        );
         assert_eq!(cand("fact", "works_on", true, 1.0).record_kind(), "fact");
-        assert_eq!(cand("fact", "works_on", false, 1.0).record_kind(), "inference");
+        assert_eq!(
+            cand("fact", "works_on", false, 1.0).record_kind(),
+            "inference"
+        );
         assert_eq!(cand("alias", "works_on", true, 1.0).record_kind(), "alias");
     }
 

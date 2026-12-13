@@ -89,7 +89,11 @@ async fn status(State(s): State<Arc<Service>>, Extension(a): Extension<AccessCon
         return unavailable();
     };
     let Ok(rows) = cx.db().query("SELECT acp_agent_id,encrypted_credential FROM app.ai_provider_configs WHERE owner_user_id=$1 AND auth_method='cli' AND status='active'", &[&a.actor_user_id()]).await else { return unavailable(); };
-    let connected: Vec<Option<String>> = rows.iter().filter(|r| connected_row(&s, root, a.actor_user_id(), r.get(0), &r.get(1))).map(|r| r.get(0)).collect();
+    let connected: Vec<Option<String>> = rows
+        .iter()
+        .filter(|r| connected_row(&s, root, a.actor_user_id(), r.get(0), &r.get(1)))
+        .map(|r| r.get(0))
+        .collect();
     let can_manage = cx
         .db()
         .query_one("SELECT app.current_actor_is_admin()", &[])
@@ -222,7 +226,10 @@ async fn begin(
         {
             return unavailable();
         }
-        extra.push(("CODEX_HOME".to_string(), codex.to_string_lossy().to_string()));
+        extra.push((
+            "CODEX_HOME".to_string(),
+            codex.to_string_lossy().to_string(),
+        ));
         dir
     } else {
         let home = root

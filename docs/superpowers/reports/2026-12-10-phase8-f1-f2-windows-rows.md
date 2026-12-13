@@ -2,11 +2,11 @@
 
 ## Status
 
-| Item | State |
-|---|---|
-| F2, module rows on Windows | Code and host test done. No Windows VM run. |
-| F1, job rows on Windows | Plain-row driver written and host-tested. Not run on Windows. |
-| Windows parity run with module and job rows | Not done. |
+| Item                                        | State                                                         |
+| ------------------------------------------- | ------------------------------------------------------------- |
+| F2, module rows on Windows                  | Code and host test done. No Windows VM run.                   |
+| F1, job rows on Windows                     | Plain-row driver written and host-tested. Not run on Windows. |
+| Windows parity run with module and job rows | Not done.                                                     |
 
 Pass, fail and incomplete counts: none produced, because no Windows run happened in this task.
 

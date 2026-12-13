@@ -26,7 +26,10 @@ pub fn routes() -> Router<Arc<Admin>> {
 }
 fn unavailable() -> Response {
     match crate::module_bootstrap::failure() {
-        Some(_) => module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &modules::starting_message()),
+        Some(_) => module_admin::say(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &modules::starting_message(),
+        ),
         None => module_admin::say(
             StatusCode::SERVICE_UNAVAILABLE,
             "Modules could not be read; try again",
@@ -48,11 +51,8 @@ async fn read(
     }
     let source_config = module_sources::read(&admin.instance);
     // No registry file is a normal state; only an unreadable one is an error.
-    let source_error = source_config.is_err()
-        && admin
-            .instance
-            .join(module_admin::REGISTRY_FILE)
-            .exists();
+    let source_error =
+        source_config.is_err() && admin.instance.join(module_admin::REGISTRY_FILE).exists();
     let sources = source_config.unwrap_or_default();
     let failures: Vec<String> = {
         let report = admin

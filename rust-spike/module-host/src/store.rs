@@ -213,7 +213,11 @@ impl Installer {
     }
     fn compile_all(&self) -> Result<()> {
         let state = self.catalog.load()?;
-        let active: Vec<_> = state.installed.values().filter(|m| !m.is_blocked()).collect();
+        let active: Vec<_> = state
+            .installed
+            .values()
+            .filter(|m| !m.is_blocked())
+            .collect();
         let deps: crate::warmup::Dependencies = active
             .iter()
             .map(|m| {

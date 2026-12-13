@@ -110,8 +110,13 @@ fn request(
         Protocol::Anthropic | Protocol::AnthropicSubscription => {
             if matches!(endpoint.protocol, Protocol::AnthropicSubscription) {
                 set_secret(AUTHORIZATION.as_str(), format!("Bearer {key}"))?;
-                headers.insert("anthropic-beta", HeaderValue::from_static("oauth-2025-04-20"));
-            } else { set_secret("x-api-key", key.to_owned())?; }
+                headers.insert(
+                    "anthropic-beta",
+                    HeaderValue::from_static("oauth-2025-04-20"),
+                );
+            } else {
+                set_secret("x-api-key", key.to_owned())?;
+            }
             headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
             (
                 "v1/messages".to_owned(),
@@ -154,12 +159,14 @@ pub fn extract(protocol: Protocol, value: &Value) -> Result<Generated, Error> {
             .pointer("/choices/0/message/content")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        Protocol::Anthropic | Protocol::AnthropicSubscription => value.get("content").and_then(Value::as_array).map(|a| {
-            a.iter()
-                .filter(|v| v["type"] == "text")
-                .filter_map(|v| v["text"].as_str())
-                .collect::<String>()
-        }),
+        Protocol::Anthropic | Protocol::AnthropicSubscription => {
+            value.get("content").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter(|v| v["type"] == "text")
+                    .filter_map(|v| v["text"].as_str())
+                    .collect::<String>()
+            })
+        }
         Protocol::Google => value
             .pointer("/candidates/0/content/parts/0/text")
             .and_then(Value::as_str)
@@ -170,20 +177,34 @@ pub fn extract(protocol: Protocol, value: &Value) -> Result<Generated, Error> {
             .map(str::to_owned),
     };
     let text = text.filter(|s| !s.is_empty()).ok_or(Error::Transport)?;
-    Ok(Generated { text, usage: usage_of(protocol, value) })
+    Ok(Generated {
+        text,
+        usage: usage_of(protocol, value),
+    })
 }
 fn count(value: &Value, pointer: &str) -> Option<u32> {
-    value.pointer(pointer).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+    value
+        .pointer(pointer)
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
 }
 /// Counts as the provider reported them. A reply with neither side present has no usage.
 fn usage_of(protocol: Protocol, value: &Value) -> Option<Usage> {
     let (input, output) = match protocol {
         Protocol::OpenaiCompatible => ("/usage/prompt_tokens", "/usage/completion_tokens"),
-        Protocol::Anthropic | Protocol::AnthropicSubscription => ("/usage/input_tokens", "/usage/output_tokens"),
-        Protocol::Google => ("/usageMetadata/promptTokenCount", "/usageMetadata/candidatesTokenCount"),
+        Protocol::Anthropic | Protocol::AnthropicSubscription => {
+            ("/usage/input_tokens", "/usage/output_tokens")
+        }
+        Protocol::Google => (
+            "/usageMetadata/promptTokenCount",
+            "/usageMetadata/candidatesTokenCount",
+        ),
         Protocol::Ollama => ("/prompt_eval_count", "/eval_count"),
     };
-    let usage = Usage { input_tokens: count(value, input), output_tokens: count(value, output) };
+    let usage = Usage {
+        input_tokens: count(value, input),
+        output_tokens: count(value, output),
+    };
     (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage)
 }
 #[async_trait]
@@ -195,7 +216,9 @@ impl<S: EndpointStore> CapabilityTransport for HttpAdapters<S> {
         messages: &[Turn],
         max: u32,
     ) -> Result<String, Error> {
-        self.generate_counted(actor, model, messages, max).await.map(|g| g.text)
+        self.generate_counted(actor, model, messages, max)
+            .await
+            .map(|g| g.text)
     }
     async fn generate_counted(
         &self,
@@ -255,11 +278,20 @@ mod usage_tests {
             credential: Secret::from_cipher_plaintext("provider-echo-sentinel".into()),
         };
         assert!(
-            guarded_reply(&endpoint, &json!({"choices":[{"message":{"content":"provider-echo-sentinel"}}]})).is_err(),
+            guarded_reply(
+                &endpoint,
+                &json!({"choices":[{"message":{"content":"provider-echo-sentinel"}}]})
+            )
+            .is_err(),
             "provider credential escaped into a module result"
         );
         assert_eq!(
-            guarded_reply(&endpoint, &json!({"choices":[{"message":{"content":"hello"}}]})).unwrap().text,
+            guarded_reply(
+                &endpoint,
+                &json!({"choices":[{"message":{"content":"hello"}}]})
+            )
+            .unwrap()
+            .text,
             "hello"
         );
     }
@@ -271,7 +303,10 @@ mod usage_tests {
             credential: Secret::from_cipher_plaintext("subscription-sentinel".into()),
         };
         let request = request(&endpoint, "discovered-model", &[], 64).unwrap();
-        assert_eq!(request.headers[AUTHORIZATION], "Bearer subscription-sentinel");
+        assert_eq!(
+            request.headers[AUTHORIZATION],
+            "Bearer subscription-sentinel"
+        );
         assert!(request.headers[AUTHORIZATION].is_sensitive());
         assert!(!request.headers.contains_key("x-api-key"));
         assert!(!request.body.to_string().contains("subscription-sentinel"));
@@ -279,34 +314,49 @@ mod usage_tests {
     #[test]
     fn openai_reply_carries_counts() {
         let v = json!({"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":11,"completion_tokens":4}});
-        assert_eq!(counts(Protocol::OpenaiCompatible, v), ("hi".into(), Some((Some(11), Some(4)))));
+        assert_eq!(
+            counts(Protocol::OpenaiCompatible, v),
+            ("hi".into(), Some((Some(11), Some(4))))
+        );
         let v = json!({"choices":[{"message":{"content":"hi"}}]});
         assert_eq!(counts(Protocol::OpenaiCompatible, v), ("hi".into(), None));
     }
     #[test]
     fn anthropic_reply_carries_counts() {
         let v = json!({"content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":7,"output_tokens":2}});
-        assert_eq!(counts(Protocol::Anthropic, v), ("hi".into(), Some((Some(7), Some(2)))));
+        assert_eq!(
+            counts(Protocol::Anthropic, v),
+            ("hi".into(), Some((Some(7), Some(2))))
+        );
         let v = json!({"content":[{"type":"text","text":"hi"}]});
         assert_eq!(counts(Protocol::Anthropic, v), ("hi".into(), None));
     }
     #[test]
     fn google_reply_carries_counts() {
         let v = json!({"candidates":[{"content":{"parts":[{"text":"hi"}]}}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":3}});
-        assert_eq!(counts(Protocol::Google, v), ("hi".into(), Some((Some(9), Some(3)))));
+        assert_eq!(
+            counts(Protocol::Google, v),
+            ("hi".into(), Some((Some(9), Some(3))))
+        );
         let v = json!({"candidates":[{"content":{"parts":[{"text":"hi"}]}}]});
         assert_eq!(counts(Protocol::Google, v), ("hi".into(), None));
     }
     #[test]
     fn ollama_reply_carries_counts() {
         let v = json!({"message":{"content":"hi"},"prompt_eval_count":5,"eval_count":6});
-        assert_eq!(counts(Protocol::Ollama, v), ("hi".into(), Some((Some(5), Some(6)))));
+        assert_eq!(
+            counts(Protocol::Ollama, v),
+            ("hi".into(), Some((Some(5), Some(6))))
+        );
         let v = json!({"message":{"content":"hi"}});
         assert_eq!(counts(Protocol::Ollama, v), ("hi".into(), None));
     }
     #[test]
     fn one_side_only_keeps_the_other_none() {
         let v = json!({"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":3}});
-        assert_eq!(counts(Protocol::OpenaiCompatible, v), ("hi".into(), Some((Some(3), None))));
+        assert_eq!(
+            counts(Protocol::OpenaiCompatible, v),
+            ("hi".into(), Some((Some(3), None)))
+        );
     }
 }

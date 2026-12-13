@@ -3,9 +3,9 @@
 The full 118-row checklist was attempted on fresh Ubuntu and Fedora using one release/debug package set from the same product commit. Eight distinct rows still fail; their observed errors and candidate code locations are listed below.
 
 | Distro | Pass | Fail | Incomplete | Total |
-| --- | ---: | ---: | ---: | ---: |
-| Ubuntu | 107 | 8 | 3 | 118 |
-| Fedora | 110 | 6 | 2 | 118 |
+| ------ | ---: | ---: | ---------: | ----: |
+| Ubuntu |  107 |    8 |          3 |   118 |
+| Fedora |  110 |    6 |          2 |   118 |
 
 All 40 module read/write rows passed on each distro. The non-pass table below accounts for every remaining row. Stand-in and targeted repeat results are reported separately from checklist totals.
 
@@ -29,10 +29,10 @@ Fedora's fixture accommodation is explicit: SELinux logged `sshd_session_t` `nam
 
 ## The two unknown 6q failures
 
-| Target | Ubuntu baseline + repeats | Fedora baseline + repeats |
-| --- | --- | --- |
-| `email-monitor` | pass, pass, pass, pass | pass, pass, pass, pass |
-| `calendar-monitor` | pass, pass, pass, pass | pass, pass, pass, pass |
+| Target             | Ubuntu baseline + repeats | Fedora baseline + repeats |
+| ------------------ | ------------------------- | ------------------------- |
+| `email-monitor`    | pass, pass, pass, pass    | pass, pass, pass, pass    |
+| `calendar-monitor` | pass, pass, pass, pass    | pass, pass, pass, pass    |
 
 Email-monitor was repeated three times after the release baseline on each distro. Calendar-monitor was repeated three times on separate fresh debug instances after each distro's debug baseline. The table above is generated from those named receipts; supplementary runs do not add checklist rows.
 
@@ -52,15 +52,15 @@ Both targets passed their baseline and all three targeted repeats on each distro
 
 These are observed row failures and one possible package-setup gap, with code-location guesses rather than confirmed root causes unless stated. No product fixes were made by JS-555.
 
-| Row | Error / evidence | Candidate and qualification |
-| --- | --- | --- |
-| `backup-create` (Ubuntu) | HTTP 422 `app_backup_failed`; verification then has no archive | `rust-spike/shell/app/src/backups.rs` capture boundary and `rust-spike/backup/src/capture.rs`. A later fresh-debug diagnostic created an archive (HTTP 200), and Fedora release backup passed. State/profile-dependent; original cause line was not retained. |
-| `job:goals:goals-memory-sync` (both) | Completed sync, but failed-sync error classes remained `[]` | `modules/goals/src/sync.rs` failure-envelope parsing. Fixed on later main by JS-554; this baseline remains failed. |
-| `job:notes:notes.sync` (both) | Expected no-model error; observed errors=0 (Ubuntu ingested=0/skipped=1; Fedora ingested=1/skipped=0) | `job_rows_fixtures.py:job_notes_sync` assumes no configured embedding model although earlier model rows configure one. Likely harness ordering/precondition; isolate before treating it as a product bug. |
-| `job:host:chat.heartbeat-beat` (both) | 2 owner check-ins and 2 notification jobs, expected 1 each; other-account leak counters both 0 | `job_rows_fixtures.py:job_chat_heartbeat_beat` global counts and `rust-spike/host-jobs/src/heartbeat.rs` scheduling. An earlier/scheduled effect may contribute; isolate the extra occurrence. |
-| `job:host:chat.voice-request` (both) | Job completed, but reserved reply plus replied-state predicate was 0, expected 1 | `rust-spike/host-jobs/src/voice_request.rs` and the voice-agent fixture/runner. Request-state cause not established. |
-| `job:host:proactive-scan-source` (Ubuntu) | No completed `connectors:imap-sync` within 180 seconds | `job_rows_proactive.py` mail setup/wait and connectors IMAP worker. Fedora passed; this is distinct from the old email-monitor timeout. |
-| `job:connectors:email-refresh-imap` (both release runs) | Refresh counted 0 messages and its planted marker was absent through Email | `job_rows_standins.py:_refresh` and connectors refresh/IMAP flow. Fresh-debug passes do not erase these release failures. |
+| Row                                                         | Error / evidence                                                                                         | Candidate and qualification                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backup-create` (Ubuntu)                                    | HTTP 422 `app_backup_failed`; verification then has no archive                                           | `rust-spike/shell/app/src/backups.rs` capture boundary and `rust-spike/backup/src/capture.rs`. A later fresh-debug diagnostic created an archive (HTTP 200), and Fedora release backup passed. State/profile-dependent; original cause line was not retained.                  |
+| `job:goals:goals-memory-sync` (both)                        | Completed sync, but failed-sync error classes remained `[]`                                              | `modules/goals/src/sync.rs` failure-envelope parsing. Fixed on later main by JS-554; this baseline remains failed.                                                                                                                                                             |
+| `job:notes:notes.sync` (both)                               | Expected no-model error; observed errors=0 (Ubuntu ingested=0/skipped=1; Fedora ingested=1/skipped=0)    | `job_rows_fixtures.py:job_notes_sync` assumes no configured embedding model although earlier model rows configure one. Likely harness ordering/precondition; isolate before treating it as a product bug.                                                                      |
+| `job:host:chat.heartbeat-beat` (both)                       | 2 owner check-ins and 2 notification jobs, expected 1 each; other-account leak counters both 0           | `job_rows_fixtures.py:job_chat_heartbeat_beat` global counts and `rust-spike/host-jobs/src/heartbeat.rs` scheduling. An earlier/scheduled effect may contribute; isolate the extra occurrence.                                                                                 |
+| `job:host:chat.voice-request` (both)                        | Job completed, but reserved reply plus replied-state predicate was 0, expected 1                         | `rust-spike/host-jobs/src/voice_request.rs` and the voice-agent fixture/runner. Request-state cause not established.                                                                                                                                                           |
+| `job:host:proactive-scan-source` (Ubuntu)                   | No completed `connectors:imap-sync` within 180 seconds                                                   | `job_rows_proactive.py` mail setup/wait and connectors IMAP worker. Fedora passed; this is distinct from the old email-monitor timeout.                                                                                                                                        |
+| `job:connectors:email-refresh-imap` (both release runs)     | Refresh counted 0 messages and its planted marker was absent through Email                               | `job_rows_standins.py:_refresh` and connectors refresh/IMAP flow. Fresh-debug passes do not erase these release failures.                                                                                                                                                      |
 | Restore/setup with installed but stopped firewalld (Fedora) | Root package helper calls `firewall-cmd --get-default-zone`, which exits 252 while the daemon is stopped | `rust-spike/shell/linux-packages/firewalld_install.py:382`. Preloading the daemon matches CI and qualifies the test setup, but a real user can have the tool installed with the daemon stopped. Triage as a possible product setup/recovery gap; no product repair is claimed. |
 
 Fresh diagnostic backup calls returned HTTP 200 on Ubuntu debug (one archive) and Fedora release (two archives). Bounded, filtered server and PostgreSQL logs showed no matching permission-denied entries. These diagnostics do not explain the earlier failure or replace its checklist verdict.
@@ -86,59 +86,59 @@ All scripts, logs, package hashes and named receipts are under `$F6_SCRATCH`, th
 
 ## Every non-pass row
 
-| Distro | Row | Result | Cause |
-| --- | --- | --- | --- |
-| Ubuntu | `backup-create` | fail | HTTP 422 `app_backup_failed`; original capture cause not retained. Fresh debug diagnostic passed; release failure remains. |
-| Ubuntu | `backup-verify` | incomplete | No archive from the failed core backup-create row. |
-| Ubuntu | `job:commitments:commitments-extraction` | incomplete | Accepted: old Notes/Chat providers return `[]` (JS-553). |
-| Ubuntu | `job:connectors:email-refresh-imap` | fail | Release refresh counted 0 and marker was absent through Email; fresh debug pass does not override. |
-| Ubuntu | `job:goals:goals-memory-sync` | fail | Failed-sync error class remained `[]`; later-main Goals fix not in this package. |
-| Ubuntu | `job:notes:notes.sync` | fail | Expected no-model error but status reports errors=0; likely model fixture ordering/precondition. See follow-up list. |
-| Ubuntu | `job:people:sync-person-memory` | incomplete | Accepted: neither handler writes a result and no source provider ships (Ben 2026-12-10). |
-| Ubuntu | `job:host:chat.deliver-reminder` | fail | Harness timing fault: job queued before the 60-second relative reminder is due; handler refusal is expected. Actual product delivery result is unknown. |
-| Ubuntu | `job:host:chat.heartbeat-beat` | fail | Two owner check-ins and notifications instead of one; other-account checks showed no leak. |
-| Ubuntu | `job:host:chat.voice-request` | fail | Completed job but reserved reply/replied-state predicate was 0 instead of 1. |
-| Ubuntu | `job:host:proactive-scan-source` | fail | No completed IMAP sync within 180 seconds in the Ubuntu full release run. |
-| Fedora | `job:commitments:commitments-extraction` | incomplete | Accepted: old Notes/Chat providers return `[]` (JS-553). |
-| Fedora | `job:connectors:email-refresh-imap` | fail | Release refresh counted 0 and marker was absent through Email; fresh debug pass does not override. |
-| Fedora | `job:goals:goals-memory-sync` | fail | Failed-sync error class remained `[]`; later-main Goals fix not in this package. |
-| Fedora | `job:notes:notes.sync` | fail | Expected no-model error but status reports errors=0; likely model fixture ordering/precondition. See follow-up list. |
-| Fedora | `job:people:sync-person-memory` | incomplete | Accepted: neither handler writes a result and no source provider ships (Ben 2026-12-10). |
-| Fedora | `job:host:chat.deliver-reminder` | fail | Harness timing fault: job queued before the 60-second relative reminder is due; handler refusal is expected. Actual product delivery result is unknown. |
-| Fedora | `job:host:chat.heartbeat-beat` | fail | Two owner check-ins and notifications instead of one; other-account checks showed no leak. |
-| Fedora | `job:host:chat.voice-request` | fail | Completed job but reserved reply/replied-state predicate was 0 instead of 1. |
+| Distro | Row                                      | Result     | Cause                                                                                                                                                   |
+| ------ | ---------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ubuntu | `backup-create`                          | fail       | HTTP 422 `app_backup_failed`; original capture cause not retained. Fresh debug diagnostic passed; release failure remains.                              |
+| Ubuntu | `backup-verify`                          | incomplete | No archive from the failed core backup-create row.                                                                                                      |
+| Ubuntu | `job:commitments:commitments-extraction` | incomplete | Accepted: old Notes/Chat providers return `[]` (JS-553).                                                                                                |
+| Ubuntu | `job:connectors:email-refresh-imap`      | fail       | Release refresh counted 0 and marker was absent through Email; fresh debug pass does not override.                                                      |
+| Ubuntu | `job:goals:goals-memory-sync`            | fail       | Failed-sync error class remained `[]`; later-main Goals fix not in this package.                                                                        |
+| Ubuntu | `job:notes:notes.sync`                   | fail       | Expected no-model error but status reports errors=0; likely model fixture ordering/precondition. See follow-up list.                                    |
+| Ubuntu | `job:people:sync-person-memory`          | incomplete | Accepted: neither handler writes a result and no source provider ships (Ben 2026-12-10).                                                                |
+| Ubuntu | `job:host:chat.deliver-reminder`         | fail       | Harness timing fault: job queued before the 60-second relative reminder is due; handler refusal is expected. Actual product delivery result is unknown. |
+| Ubuntu | `job:host:chat.heartbeat-beat`           | fail       | Two owner check-ins and notifications instead of one; other-account checks showed no leak.                                                              |
+| Ubuntu | `job:host:chat.voice-request`            | fail       | Completed job but reserved reply/replied-state predicate was 0 instead of 1.                                                                            |
+| Ubuntu | `job:host:proactive-scan-source`         | fail       | No completed IMAP sync within 180 seconds in the Ubuntu full release run.                                                                               |
+| Fedora | `job:commitments:commitments-extraction` | incomplete | Accepted: old Notes/Chat providers return `[]` (JS-553).                                                                                                |
+| Fedora | `job:connectors:email-refresh-imap`      | fail       | Release refresh counted 0 and marker was absent through Email; fresh debug pass does not override.                                                      |
+| Fedora | `job:goals:goals-memory-sync`            | fail       | Failed-sync error class remained `[]`; later-main Goals fix not in this package.                                                                        |
+| Fedora | `job:notes:notes.sync`                   | fail       | Expected no-model error but status reports errors=0; likely model fixture ordering/precondition. See follow-up list.                                    |
+| Fedora | `job:people:sync-person-memory`          | incomplete | Accepted: neither handler writes a result and no source provider ships (Ben 2026-12-10).                                                                |
+| Fedora | `job:host:chat.deliver-reminder`         | fail       | Harness timing fault: job queued before the 60-second relative reminder is due; handler refusal is expected. Actual product delivery result is unknown. |
+| Fedora | `job:host:chat.heartbeat-beat`           | fail       | Two owner check-ins and notifications instead of one; other-account checks showed no leak.                                                              |
+| Fedora | `job:host:chat.voice-request`            | fail       | Completed job but reserved reply/replied-state predicate was 0 instead of 1.                                                                            |
 
 ## Restore and sharing pair receipts
 
 | Owner → second guest | Restore | Sharing | Driver exit |
-| --- | --- | --- | ---: |
-| Ubuntu → Fedora | pass | pass | 0 |
-| Fedora → Ubuntu | pass | pass | 0 |
+| -------------------- | ------- | ------- | ----------: |
+| Ubuntu → Fedora      | pass    | pass    |           0 |
+| Fedora → Ubuntu      | pass    | pass    |           0 |
 
 ## Package SHA-256
 
-| Mode / format | SHA-256 |
-| --- | --- |
+| Mode / format | SHA-256                                                            |
+| ------------- | ------------------------------------------------------------------ |
 | release / RPM | `d16a98e7d7a0563a8276686f2bc76b60b30043a38f08dd9e1e7c8b3683210542` |
 | release / DEB | `63294a1d562c13636eadb27f36141fb5e1cc12f58804fb7bb21f5cb972fdd6d9` |
-| debug / RPM | `e9bfcba0c222da4d3aae6f13439a8234f0b2fc8fd98ef79e9d833b3c18acc988` |
-| debug / DEB | `b5a6d160c0b93d9b4f4f5c768ddf380a705f1492dd6c06a511e78abaff9bc8de` |
+| debug / RPM   | `e9bfcba0c222da4d3aae6f13439a8234f0b2fc8fd98ef79e9d833b3c18acc988` |
+| debug / DEB   | `b5a6d160c0b93d9b4f4f5c768ddf380a705f1492dd6c06a511e78abaff9bc8de` |
 
 ## Named receipt index
 
 Paths below are relative to `$F6_SCRATCH`. Combined receipts retain each source file hash.
 
-| Purpose | Receipt |
-| --- | --- |
-| Baseline/core, Today, module rows | `<distro>/runs/core/results.json` |
-| Model/plain job rows and email-monitor baseline | `<distro>/runs/jobs/jobs.json` |
-| Email-monitor repeats | `<distro>/runs/email-monitor-{1,2,3}/jobs.json` |
-| Release mail rows | `<distro>/runs/mail-standins/results.json` |
-| Debug stand-ins, recording notice, calendar day-plan apply | `<distro>/runs/debug-standins/results.json` |
-| Fresh calendar-monitor repeats | `<distro>/runs/calendar-monitor-{1,2,3}/results.json` |
-| Corrected Ubuntu recording-notice rerun | `ubuntu/runs/debug-recording-notice/results.json`, `resolutions.json` |
-| Push and no-subscription control | `ubuntu/runs/push-fixed{,-no-subscription}/`, `fedora/runs/push{,-no-subscription}/` |
-| Restore/sharing | `fedora/runs/restore-share/results.json`, `ubuntu/runs/restore-share-fixed/results.json` (original Ubuntu failure retained in `restore-share/`) |
-| Setup writes and upgrade rows | `<distro>/runs/{setup-writes,upgrade}/results.json` |
-| Full per-row accounting | `<distro>/runs/combined.json` |
-| Wrong-mode Fedora setup, excluded from qualification | `fedora/attempts/debug-wrong-mode/` |
+| Purpose                                                    | Receipt                                                                                                                                         |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Baseline/core, Today, module rows                          | `<distro>/runs/core/results.json`                                                                                                               |
+| Model/plain job rows and email-monitor baseline            | `<distro>/runs/jobs/jobs.json`                                                                                                                  |
+| Email-monitor repeats                                      | `<distro>/runs/email-monitor-{1,2,3}/jobs.json`                                                                                                 |
+| Release mail rows                                          | `<distro>/runs/mail-standins/results.json`                                                                                                      |
+| Debug stand-ins, recording notice, calendar day-plan apply | `<distro>/runs/debug-standins/results.json`                                                                                                     |
+| Fresh calendar-monitor repeats                             | `<distro>/runs/calendar-monitor-{1,2,3}/results.json`                                                                                           |
+| Corrected Ubuntu recording-notice rerun                    | `ubuntu/runs/debug-recording-notice/results.json`, `resolutions.json`                                                                           |
+| Push and no-subscription control                           | `ubuntu/runs/push-fixed{,-no-subscription}/`, `fedora/runs/push{,-no-subscription}/`                                                            |
+| Restore/sharing                                            | `fedora/runs/restore-share/results.json`, `ubuntu/runs/restore-share-fixed/results.json` (original Ubuntu failure retained in `restore-share/`) |
+| Setup writes and upgrade rows                              | `<distro>/runs/{setup-writes,upgrade}/results.json`                                                                                             |
+| Full per-row accounting                                    | `<distro>/runs/combined.json`                                                                                                                   |
+| Wrong-mode Fedora setup, excluded from qualification       | `fedora/attempts/debug-wrong-mode/`                                                                                                             |

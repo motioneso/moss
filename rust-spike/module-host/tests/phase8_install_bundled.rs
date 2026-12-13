@@ -69,25 +69,48 @@ fn fixture() -> Fixture {
     let public = common::Keys::public(&keys.publisher);
     let items = [
         BundleItem {
-            package: BundledPackage { id: "tasks", digest: &tasks.0, signature: &tasks.1 },
+            package: BundledPackage {
+                id: "tasks",
+                digest: &tasks.0,
+                signature: &tasks.1,
+            },
             bytes: &tasks.2,
             default: true,
         },
         BundleItem {
-            package: BundledPackage { id: "finance", digest: &finance.0, signature: &finance.1 },
+            package: BundledPackage {
+                id: "finance",
+                digest: &finance.0,
+                signature: &finance.1,
+            },
             bytes: &finance.2,
             default: false,
         },
     ];
-    Bundle { registry: "moss", first_party_key: &public, packages: &items }
-        .bootstrap(&installer, &AccessContext::new(actor, "bundle"))
-        .unwrap();
-    Fixture { data, keys, actor, installer, state, finance }
+    Bundle {
+        registry: "moss",
+        first_party_key: &public,
+        packages: &items,
+    }
+    .bootstrap(&installer, &AccessContext::new(actor, "bundle"))
+    .unwrap();
+    Fixture {
+        data,
+        keys,
+        actor,
+        installer,
+        state,
+        finance,
+    }
 }
 
 impl Fixture {
     fn entry(&self) -> BundledPackage<'_> {
-        BundledPackage { id: "finance", digest: &self.finance.0, signature: &self.finance.1 }
+        BundledPackage {
+            id: "finance",
+            digest: &self.finance.0,
+            signature: &self.finance.1,
+        }
     }
     fn public(&self) -> String {
         common::Keys::public(&self.keys.publisher)
@@ -174,7 +197,9 @@ fn registry_history_closes_the_door_even_after_the_registry_is_removed() {
         .unwrap();
     assert!(!f.installer.bundled_offer(&f.access(), &f.entry()).unwrap());
     assert!(refusal(f.install()).contains("Use the registry after its first refresh"));
-    f.installer.remove_registry(&f.access(), "sample-registry").unwrap();
+    f.installer
+        .remove_registry(&f.access(), "sample-registry")
+        .unwrap();
     assert!(!f.installer.bundled_install_open(&f.access()).unwrap());
     assert!(!f.installer.bundled_offer(&f.access(), &f.entry()).unwrap());
     assert!(refusal(f.install()).contains("Use the registry after its first refresh"));
@@ -185,13 +210,9 @@ fn registry_history_closes_the_door_even_after_the_registry_is_removed() {
 fn only_an_admin_installs_a_cached_module() {
     let f = fixture();
     let stranger = AccessContext::new(uuid::Uuid::new_v4(), "stranger");
-    let result = f.installer.install_cached_bundled(
-        &stranger,
-        "moss",
-        &f.public(),
-        &f.entry(),
-        &|_| Ok(()),
-    );
+    let result =
+        f.installer
+            .install_cached_bundled(&stranger, "moss", &f.public(), &f.entry(), &|_| Ok(()));
     assert!(!refusal(result).is_empty());
     assert!(f.installer.bundled_offer(&stranger, &f.entry()).is_err());
     assert!(!f.state.load().unwrap().installed.contains_key("finance"));
@@ -216,18 +237,37 @@ fn a_wrong_key_refuses() {
 fn a_moved_install_gets_its_listed_optional_modules_once() {
     let f = fixture();
     let public = f.public();
-    let items = [BundleItem { package: f.entry(), bytes: &f.finance.2, default: false }];
-    let bundle = Bundle { registry: "moss", first_party_key: &public, packages: &items };
+    let items = [BundleItem {
+        package: f.entry(),
+        bytes: &f.finance.2,
+        default: false,
+    }];
+    let bundle = Bundle {
+        registry: "moss",
+        first_party_key: &public,
+        packages: &items,
+    };
     // Names that are not bundled optional modules are ignored.
-    let wanted = vec!["finance".to_owned(), "workshop".to_owned(), "tasks".to_owned()];
-    let done = bundle.install_optional(&f.installer, &f.access(), &wanted).unwrap();
+    let wanted = vec![
+        "finance".to_owned(),
+        "workshop".to_owned(),
+        "tasks".to_owned(),
+    ];
+    let done = bundle
+        .install_optional(&f.installer, &f.access(), &wanted)
+        .unwrap();
     assert_eq!(done, vec!["finance".to_owned()]);
     assert!(f.state.load().unwrap().installed.contains_key("finance"));
     // A second start finds it installed and does nothing.
-    assert!(bundle.install_optional(&f.installer, &f.access(), &wanted).unwrap().is_empty());
+    assert!(bundle
+        .install_optional(&f.installer, &f.access(), &wanted)
+        .unwrap()
+        .is_empty());
     // Only an admin can do it.
     let stranger = AccessContext::new(uuid::Uuid::new_v4(), "stranger");
-    assert!(bundle.install_optional(&f.installer, &stranger, &wanted).is_err());
+    assert!(bundle
+        .install_optional(&f.installer, &stranger, &wanted)
+        .is_err());
 }
 
 #[test]
@@ -245,8 +285,16 @@ fn a_moved_install_that_has_seen_a_registry_installs_no_optional_module() {
         )
         .unwrap();
     let public = f.public();
-    let items = [BundleItem { package: f.entry(), bytes: &f.finance.2, default: false }];
-    let bundle = Bundle { registry: "moss", first_party_key: &public, packages: &items };
+    let items = [BundleItem {
+        package: f.entry(),
+        bytes: &f.finance.2,
+        default: false,
+    }];
+    let bundle = Bundle {
+        registry: "moss",
+        first_party_key: &public,
+        packages: &items,
+    };
     let done = bundle
         .install_optional(&f.installer, &f.access(), &["finance".to_owned()])
         .unwrap();

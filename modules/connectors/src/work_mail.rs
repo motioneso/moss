@@ -19,9 +19,17 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     } else {
         block[..key.len()].copy_from_slice(key);
     }
-    let inner: Vec<u8> = block.iter().map(|b| b ^ 0x36).chain(message.iter().copied()).collect();
+    let inner: Vec<u8> = block
+        .iter()
+        .map(|b| b ^ 0x36)
+        .chain(message.iter().copied())
+        .collect();
     let inner_hash = Sha256::digest(&inner);
-    let outer: Vec<u8> = block.iter().map(|b| b ^ 0x5c).chain(inner_hash.iter().copied()).collect();
+    let outer: Vec<u8> = block
+        .iter()
+        .map(|b| b ^ 0x5c)
+        .chain(inner_hash.iter().copied())
+        .collect();
     Sha256::digest(&outer).into()
 }
 
@@ -38,7 +46,10 @@ fn base64url(bytes: &[u8]) -> String {
 }
 
 fn valid_key(value: &str) -> bool {
-    value.len() == 43 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 #[derive(Clone)]
@@ -49,18 +60,32 @@ pub struct Cursor {
 }
 
 pub fn parse_cursor(value: &Value, fresh_salt: &str) -> Cursor {
-    let fresh = Cursor { marker: None, seen: Vec::new(), salt: fresh_salt.to_string() };
-    let Some(salt) = value["salt"].as_str().filter(|s| valid_key(s)) else { return fresh };
-    let Some(seen) = value["seen"].as_array() else { return fresh };
+    let fresh = Cursor {
+        marker: None,
+        seen: Vec::new(),
+        salt: fresh_salt.to_string(),
+    };
+    let Some(salt) = value["salt"].as_str().filter(|s| valid_key(s)) else {
+        return fresh;
+    };
+    let Some(seen) = value["seen"].as_array() else {
+        return fresh;
+    };
     if seen.iter().any(|k| !k.as_str().is_some_and(valid_key)) {
         return fresh;
     }
-    let mut seen: Vec<String> = seen.iter().filter_map(|k| k.as_str().map(String::from)).collect();
+    let mut seen: Vec<String> = seen
+        .iter()
+        .filter_map(|k| k.as_str().map(String::from))
+        .collect();
     seen.truncate(SEEN_MAX);
     let marker = match &value["marker"] {
         Value::Null => None,
         marker => {
-            let (Some(at), Some(key)) = (marker["receivedAt"].as_str(), marker["key"].as_str().filter(|k| valid_key(k))) else {
+            let (Some(at), Some(key)) = (
+                marker["receivedAt"].as_str(),
+                marker["key"].as_str().filter(|k| valid_key(k)),
+            ) else {
                 return fresh;
             };
             if chrono::DateTime::parse_from_rfc3339(at).is_err() {
@@ -69,7 +94,11 @@ pub fn parse_cursor(value: &Value, fresh_salt: &str) -> Cursor {
             Some((at.to_string(), key.to_string()))
         }
     };
-    Cursor { marker, seen, salt: salt.to_string() }
+    Cursor {
+        marker,
+        seen,
+        salt: salt.to_string(),
+    }
 }
 
 pub fn cursor_json(cursor: &Cursor) -> Value {
@@ -86,7 +115,9 @@ pub fn mail_key(cursor: &Cursor, sender: &str, subject: &str, received_at: &str)
 }
 
 pub fn is_newer(cursor: &Cursor, sender: &str, subject: &str, received_at: &str) -> bool {
-    let Ok(when) = chrono::DateTime::parse_from_rfc3339(received_at) else { return false };
+    let Ok(when) = chrono::DateTime::parse_from_rfc3339(received_at) else {
+        return false;
+    };
     let key = mail_key(cursor, sender, subject, received_at);
     if cursor.seen.contains(&key) {
         return false;
@@ -94,8 +125,7 @@ pub fn is_newer(cursor: &Cursor, sender: &str, subject: &str, received_at: &str)
     match &cursor.marker {
         None => true,
         Some((at, marker_key)) => {
-            key != *marker_key
-                && chrono::DateTime::parse_from_rfc3339(at).is_ok_and(|m| when >= m)
+            key != *marker_key && chrono::DateTime::parse_from_rfc3339(at).is_ok_and(|m| when >= m)
         }
     }
 }
@@ -104,7 +134,9 @@ pub fn advance(mut cursor: Cursor, sender: &str, subject: &str, received_at: &st
     let key = mail_key(&cursor, sender, subject, received_at);
     cursor.seen.retain(|seen| seen != &key);
     cursor.seen.push(key.clone());
-    cursor.seen = cursor.seen.split_off(cursor.seen.len().saturating_sub(SEEN_MAX));
+    cursor.seen = cursor
+        .seen
+        .split_off(cursor.seen.len().saturating_sub(SEEN_MAX));
     cursor.marker = Some((received_at.to_string(), key));
     cursor
 }
@@ -114,10 +146,15 @@ pub fn advance(mut cursor: Cursor, sender: &str, subject: &str, received_at: &st
 /// unreadable header counts as private, so a doubtful note is never written to.
 pub fn is_private_note(content: &str) -> bool {
     let text = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else {
+    let Some(rest) = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+    else {
         return false;
     };
-    let Some(end) = rest.find("\n---").or_else(|| rest.find("\n...")) else { return true };
+    let Some(end) = rest.find("\n---").or_else(|| rest.find("\n...")) else {
+        return true;
+    };
     let front = &rest[..end];
     if front.len() > 64_000 {
         return true;
@@ -140,12 +177,22 @@ fn source_text(value: &str) -> String {
         .take(500)
         .map(|c| {
             let point = c as u32;
-            if point < 32 || point == 127 || point == 0x2028 || point == 0x2029 { ' ' } else { c }
+            if point < 32 || point == 127 || point == 0x2028 || point == 0x2029 {
+                ' '
+            } else {
+                c
+            }
         })
         .collect()
 }
 
-pub fn format_entry(sender: &str, subject: &str, received_at: &str, entry: &str, today: &str) -> String {
+pub fn format_entry(
+    sender: &str,
+    subject: &str,
+    received_at: &str,
+    entry: &str,
+    today: &str,
+) -> String {
     format!(
         "\n\n## {today} \u{2014} Work mail\n\nFrom: {}\nSubject: {}\nReceived: {received_at}\n\n{}\n",
         source_text(sender),
@@ -165,7 +212,12 @@ fn bounded(value: &str, bytes: usize) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub fn build_prompt(message: &Value, preferences: &[String], sender_context: Option<&str>, candidates: &[Value]) -> String {
+pub fn build_prompt(
+    message: &Value,
+    preferences: &[String],
+    sender_context: Option<&str>,
+    candidates: &[Value],
+) -> String {
     let body_full = message["body"].as_str().unwrap_or("");
     let mut body: String = body_full.chars().take(BODY_MAX).collect();
     let mut data = json!({
@@ -196,16 +248,26 @@ pub fn build_prompt(message: &Value, preferences: &[String], sender_context: Opt
 
 /// Returns Ok(Some((target, entry))) for a note, Ok(None) for nothing, and
 /// Err for a reply the code must not act on.
-pub fn validate_judgement(value: &Value, body: &str, candidates: &[Value]) -> std::result::Result<Option<(Value, String)>, ()> {
+pub fn validate_judgement(
+    value: &Value,
+    body: &str,
+    candidates: &[Value],
+) -> std::result::Result<Option<(Value, String)>, ()> {
     let object = value.as_object().ok_or(())?;
-    if object.keys().any(|k| !["decision", "target", "entry", "reason"].contains(&k.as_str())) {
+    if object
+        .keys()
+        .any(|k| !["decision", "target", "entry", "reason"].contains(&k.as_str()))
+    {
         return Err(());
     }
     let reason = value["reason"].as_str().ok_or(())?;
     if reason.chars().count() > 200 {
         return Err(());
     }
-    if value["decision"] == "nothing" && value.get("target").is_none() && value.get("entry").is_none() {
+    if value["decision"] == "nothing"
+        && value.get("target").is_none()
+        && value.get("entry").is_none()
+    {
         return Ok(None);
     }
     if value["decision"] != "note" {
@@ -230,16 +292,26 @@ pub fn validate_judgement(value: &Value, body: &str, candidates: &[Value]) -> st
     if target["kind"] == "candidate"
         && target.as_object().is_some_and(|o| o.len() == 2)
         && index >= 0
-        && candidates.iter().take(5).any(|c| c["index"].as_i64() == Some(index))
+        && candidates
+            .iter()
+            .take(5)
+            .any(|c| c["index"].as_i64() == Some(index))
     {
-        return Ok(Some((json!({"kind":"candidate","index":index}), entry.to_string())));
+        return Ok(Some((
+            json!({"kind":"candidate","index":index}),
+            entry.to_string(),
+        )));
     }
     Err(())
 }
 
 fn identity(owner: &str, sender: &str, subject: &str, received_at: &str) -> String {
-    let payload = serde_json::to_string(&json!([owner, sender, subject, received_at])).unwrap_or_default();
-    Sha256::digest(payload.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    let payload =
+        serde_json::to_string(&json!([owner, sender, subject, received_at])).unwrap_or_default();
+    Sha256::digest(payload.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Runs one capture pass over captured messages supplied by the caller. The
@@ -249,12 +321,18 @@ pub fn capture(host: &impl Host, input: &Value) -> Result<Value> {
     let owner = input["ownerUserId"].as_str().unwrap_or("");
     let today = input["today"].as_str().unwrap_or("1970-01-01");
     let stored = kv(host, "get", "connectors.work-mail-cursor", json!({}))?;
-    let fresh_raw = host.call("context", "uuid", "new", json!({})).map_err(|_| Error::new(500, "Internal server error"))?;
-    let fresh = base64url(&Sha256::digest(fresh_raw["id"].as_str().unwrap_or("work-mail").as_bytes()));
+    let fresh_raw = host
+        .call("context", "uuid", "new", json!({}))
+        .map_err(|_| Error::new(500, "Internal server error"))?;
+    let fresh = base64url(&Sha256::digest(
+        fresh_raw["id"].as_str().unwrap_or("work-mail").as_bytes(),
+    ));
     let mut cursor = parse_cursor(&stored, &fresh);
     let mut messages: Vec<Value> = input["messages"].as_array().cloned().unwrap_or_default();
     messages.sort_by(|a, b| {
-        let parse = |m: &Value| chrono::DateTime::parse_from_rfc3339(m["receivedAt"].as_str().unwrap_or("")).ok();
+        let parse = |m: &Value| {
+            chrono::DateTime::parse_from_rfc3339(m["receivedAt"].as_str().unwrap_or("")).ok()
+        };
         parse(a).cmp(&parse(b))
     });
     let mut processed = 0usize;
@@ -280,13 +358,23 @@ pub fn capture(host: &impl Host, input: &Value) -> Result<Value> {
             }
         }
         cursor = advance(cursor, sender, subject, received_at);
-        kv(host, "set", "connectors.work-mail-cursor", cursor_json(&cursor))?;
+        kv(
+            host,
+            "set",
+            "connectors.work-mail-cursor",
+            cursor_json(&cursor),
+        )?;
         processed += 1;
     }
     Ok(json!({"processed": processed, "stoppedAt": stopped_at}))
 }
 
-fn judge_one(host: &impl Host, owner: &str, message: &Value, today: &str) -> std::result::Result<(), ()> {
+fn judge_one(
+    host: &impl Host,
+    owner: &str,
+    message: &Value,
+    today: &str,
+) -> std::result::Result<(), ()> {
     let preferences: Vec<String> = Vec::new();
     let candidates = Client(host)
         .api(
@@ -295,11 +383,19 @@ fn judge_one(host: &impl Host, owner: &str, message: &Value, today: &str) -> std
             json!({"query": format!("{} {}", message["sender"].as_str().unwrap_or(""), message["subject"].as_str().unwrap_or("")), "limit": 5}),
         )
         .map_err(|_| ())?;
-    let candidate_rows: Vec<Value> = candidates["candidates"].as_array().cloned().unwrap_or_default();
+    let candidate_rows: Vec<Value> = candidates["candidates"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let body_full = message["body"].as_str().unwrap_or("");
     let prompt = build_prompt(message, &preferences, None, &candidate_rows);
     let reply = host
-        .call("ai", "generate", "structured", json!({"prompt": prompt, "maxOutputTokens": 600}))
+        .call(
+            "ai",
+            "generate",
+            "structured",
+            json!({"prompt": prompt, "maxOutputTokens": 600}),
+        )
         .map_err(|_| ())?;
     let text = reply["text"].as_str().ok_or(())?;
     let parsed: Value = serde_json::from_str(text).map_err(|_| ())?;
@@ -333,11 +429,19 @@ fn judge_one(host: &impl Host, owner: &str, message: &Value, today: &str) -> std
         )
     );
     let mut written = Client(host)
-        .api("notes", "appendWorkMailNote", json!({"path": path, "entry": text_entry}))
+        .api(
+            "notes",
+            "appendWorkMailNote",
+            json!({"path": path, "entry": text_entry}),
+        )
         .map_err(|_| ())?;
     if written["result"] == "changed" {
         written = Client(host)
-            .api("notes", "appendWorkMailNote", json!({"path": path, "entry": text_entry}))
+            .api(
+                "notes",
+                "appendWorkMailNote",
+                json!({"path": path, "entry": text_entry}),
+            )
             .map_err(|_| ())?;
     }
     if written["result"] != "written" {

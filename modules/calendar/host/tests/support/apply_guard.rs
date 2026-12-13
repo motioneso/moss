@@ -45,8 +45,13 @@ impl Ports for Guard {
             // The Briefings public lookup Calendar uses in a real install. The answer is scoped
             // to the calling account, so another account's run is absent.
             authorize(scope.module(), port, request)?;
-            anyhow::ensure!(request.parameters["name"] == "getBriefingRunReference", "unknown call");
-            let id = request.parameters["parameters"]["id"].as_str().unwrap_or_default();
+            anyhow::ensure!(
+                request.parameters["name"] == "getBriefingRunReference",
+                "unknown call"
+            );
+            let id = request.parameters["parameters"]["id"]
+                .as_str()
+                .unwrap_or_default();
             let actor = scope.access().actor_user_id().to_string();
             let owner = self.stand_in.briefing_runs.lock().unwrap().get(id).cloned();
             return Ok(match owner {
@@ -58,11 +63,16 @@ impl Ports for Guard {
             return self.next.invoke(scope, port, request);
         }
         authorize(scope.module(), port, request)?;
-        let name = request.parameters["name"].as_str().unwrap_or_default().to_owned();
+        let name = request.parameters["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         let params = request.parameters["parameters"].clone();
         let actor = scope.access().actor_user_id().to_string();
         if name == "listCalendarContext" {
-            self.stand_in.context_probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.stand_in
+                .context_probes
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         let reply = match name.as_str() {
             "listCalendarContext" => json!({
@@ -91,7 +101,11 @@ impl Ports for Guard {
                     &provenance["jarvisPlanRevision"],
                     provenance["jarvisOperationId"].as_str().unwrap_or_default(),
                 );
-                self.stand_in.writes.lock().unwrap().push(("create", params.clone()));
+                self.stand_in
+                    .writes
+                    .lock()
+                    .unwrap()
+                    .push(("create", params.clone()));
                 self.stand_in.events.lock().unwrap().insert(
                     id.clone(),
                     json!({"start": params["windowStart"], "end": params["windowEnd"],
@@ -115,13 +129,21 @@ impl Ports for Guard {
                     event["start"] = params["newStart"].clone();
                     event["end"] = params["newEnd"].clone();
                 }
-                self.stand_in.writes.lock().unwrap().push(("reschedule", params.clone()));
+                self.stand_in
+                    .writes
+                    .lock()
+                    .unwrap()
+                    .push(("reschedule", params.clone()));
                 json!({"ok": true})
             }
             "deleteCalendarEvent" => {
                 let id = params["eventId"].as_str().unwrap_or_default().to_owned();
                 self.stand_in.events.lock().unwrap().remove(&id);
-                self.stand_in.writes.lock().unwrap().push(("delete", params.clone()));
+                self.stand_in
+                    .writes
+                    .lock()
+                    .unwrap()
+                    .push(("delete", params.clone()));
                 json!({"deleted": true, "googleDeleted": true, "cacheMirror": "evicted"})
             }
             _ => anyhow::bail!("The stand-in does not serve {name}"),

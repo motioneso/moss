@@ -50,7 +50,13 @@ impl Store {
     }
 }
 impl Approvals for Store {
-    fn create(&self, access: &AccessContext, module: &str, resource: &str, summary: &Value) -> Result<Record> {
+    fn create(
+        &self,
+        access: &AccessContext,
+        module: &str,
+        resource: &str,
+        summary: &Value,
+    ) -> Result<Record> {
         self.note(access, module, resource, "create", summary.clone());
         Ok(Record {
             id: "approval-1".into(),
@@ -64,7 +70,13 @@ impl Approvals for Store {
         self.note(access, module, resource, "get", json!({}));
         Ok(Self::record("approval-1", "pending"))
     }
-    fn confirm(&self, access: &AccessContext, module: &str, resource: &str, _: &str) -> Result<Record> {
+    fn confirm(
+        &self,
+        access: &AccessContext,
+        module: &str,
+        resource: &str,
+        _: &str,
+    ) -> Result<Record> {
         self.note(access, module, resource, "confirm", json!({}));
         Ok(Self::record("approval-1", "confirmed"))
     }
@@ -91,16 +103,10 @@ fn manifest(resources: &[&str]) -> Manifest {
     let mut m = common::manifest("1.0.0");
     m.capabilities = vec![Capability {
         port: "approvals".into(),
-        operations: [
-            "create",
-            "get",
-            "confirm",
-            "find-pending",
-            "find-confirmed",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect(),
+        operations: ["create", "get", "confirm", "find-pending", "find-confirmed"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
         resources: resources.iter().map(|r| r.to_string()).collect(),
         allow_private: false,
     }];
@@ -201,7 +207,9 @@ fn a_resource_or_operation_the_permission_does_not_list_is_refused() {
 #[test]
 fn a_manifest_declares_only_known_operations_and_families() {
     let mut unknown_operation = manifest(&["day-plan-change"]);
-    unknown_operation.capabilities[0].operations.insert("reject".into());
+    unknown_operation.capabilities[0]
+        .operations
+        .insert("reject".into());
     assert!(unknown_operation
         .validate(&"0.1.0".parse().unwrap())
         .is_err());
@@ -236,7 +244,14 @@ fn the_owner_module_and_family_come_from_the_call_never_the_request() {
         })
     );
     // No request field can name a user or module: every other spelling is refused.
-    for field in ["ownerUserId", "actorUserId", "owner_user_id", "userId", "moduleId", "module"] {
+    for field in [
+        "ownerUserId",
+        "actorUserId",
+        "owner_user_id",
+        "userId",
+        "moduleId",
+        "module",
+    ] {
         let mut body = json!({"inputSummary": summary()});
         body[field] = json!(other.to_string());
         assert!(
@@ -246,9 +261,18 @@ fn the_owner_module_and_family_come_from_the_call_never_the_request() {
     }
     let calls = store.calls.lock().unwrap();
     assert_eq!(calls.len(), 1, "only the clean call reached the store");
-    assert_eq!(calls[0].0, caller, "the host pinned the caller as the owner");
-    assert_eq!(calls[0].1, "sample.counter", "the host pinned the calling module");
-    assert_eq!(calls[0].2, "day-plan-change", "the host pinned the declared family");
+    assert_eq!(
+        calls[0].0, caller,
+        "the host pinned the caller as the owner"
+    );
+    assert_eq!(
+        calls[0].1, "sample.counter",
+        "the host pinned the calling module"
+    );
+    assert_eq!(
+        calls[0].2, "day-plan-change",
+        "the host pinned the declared family"
+    );
 }
 
 #[test]
@@ -268,7 +292,15 @@ fn every_operation_accepts_only_its_documented_fields() {
     )
     .is_err());
     assert!(run(&store, &m, who, "confirm", "day-plan-change", json!({})).is_err());
-    assert!(run(&store, &m, who, "find-pending", "day-plan-change", json!({})).is_err());
+    assert!(run(
+        &store,
+        &m,
+        who,
+        "find-pending",
+        "day-plan-change",
+        json!({})
+    )
+    .is_err());
     // Unknown fields.
     for body in [
         json!({"inputSummary": summary(), "id": "00000000-0000-4000-8000-000000000009"}),
@@ -330,7 +362,15 @@ fn a_binding_may_restate_the_actor_but_never_select_it() {
     // The other operations keep the full refusal.
     for op in ["get", "confirm", "find-pending", "find-confirmed"] {
         assert!(
-            run(&store, &m, who, op, "day-plan-change", json!({"actorUserId": who.to_string()})).is_err(),
+            run(
+                &store,
+                &m,
+                who,
+                op,
+                "day-plan-change",
+                json!({"actorUserId": who.to_string()})
+            )
+            .is_err(),
             "{op}"
         );
     }
@@ -343,7 +383,15 @@ fn find_pins_the_status_to_the_operation_and_returns_the_record() {
     let m = manifest(&["day-plan-change"]);
     let who = uuid::Uuid::new_v4();
     assert_eq!(
-        run(&found, &m, who, "find-confirmed", "day-plan-change", json!({"operationId": "operation-1"})).unwrap(),
+        run(
+            &found,
+            &m,
+            who,
+            "find-confirmed",
+            "day-plan-change",
+            json!({"operationId": "operation-1"})
+        )
+        .unwrap(),
         json!({"approval": {
             "id": "approval-1",
             "ownerUserId": "owner-1",
@@ -352,7 +400,10 @@ fn find_pins_the_status_to_the_operation_and_returns_the_record() {
         }})
     );
     let calls = found.calls.lock().unwrap();
-    assert_eq!(calls[0].4["status"], "confirmed", "find-confirmed searches only confirmed");
+    assert_eq!(
+        calls[0].4["status"], "confirmed",
+        "find-confirmed searches only confirmed"
+    );
     assert_eq!(calls[0].4["operationId"], "operation-1");
 }
 

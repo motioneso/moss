@@ -213,7 +213,8 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     };
     use reqwest::Method;
     // The provider the owner configures. Its address is this process; the key is fake.
-    let requests: std::sync::Arc<std::sync::Mutex<Vec<(String, String, Value)>>> = Default::default();
+    let requests: std::sync::Arc<std::sync::Mutex<Vec<(String, String, Value)>>> =
+        Default::default();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let provider_port = listener.local_addr().unwrap().port();
     {
@@ -279,17 +280,38 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
             Some(json!({"query":"finished stretch tasks"})),
         )
     };
-    assert_eq!(call(Method::POST, "/tasks/search/interpret", None, Some(json!({"query":"x"}))).0, 401);
+    assert_eq!(
+        call(
+            Method::POST,
+            "/tasks/search/interpret",
+            None,
+            Some(json!({"query":"x"}))
+        )
+        .0,
+        401
+    );
     let (status, body) = interpret();
     assert_eq!(status, 503, "no provider yet must fail closed: {body}");
-    assert!(requests.lock().unwrap().is_empty(), "nothing may be sent before a provider exists");
-    let sealed = safety_core::secret::SecretCipher::ai(&[("JARVIS_AI_SECRET_KEY".into(), ai_key.clone())].into())
-        .unwrap()
-        .seal(&safety_core::secret::SecretFields::new().with("apiKey", safety_core::secret::Secret::new("TEST-NOT-A-REAL-KEY-189")));
+    assert!(
+        requests.lock().unwrap().is_empty(),
+        "nothing may be sent before a provider exists"
+    );
+    let sealed = safety_core::secret::SecretCipher::ai(
+        &[("JARVIS_AI_SECRET_KEY".into(), ai_key.clone())].into(),
+    )
+    .unwrap()
+    .seal(&safety_core::secret::SecretFields::new().with(
+        "apiKey",
+        safety_core::secret::Secret::new("TEST-NOT-A-REAL-KEY-189"),
+    ));
     let seed = |sql: &'static str| {
         runtime.block_on(async {
-            let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
-            tokio::spawn(async move { let _ = connection.await; });
+            let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
+                .await
+                .unwrap();
+            tokio::spawn(async move {
+                let _ = connection.await;
+            });
             db.batch_execute(sql).await.unwrap();
         })
     };
@@ -314,10 +336,16 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
         println!("slow provider: status {status} after {took:?}");
         if expected == "refused" {
             assert!(status >= 400, "no longer call limit asked for: {body}");
-            assert!(took < Duration::from_secs(8), "refused at the 5 second limit: {took:?}");
+            assert!(
+                took < Duration::from_secs(8),
+                "refused at the 5 second limit: {took:?}"
+            );
         } else {
             assert_eq!(status, 200, "a longer call limit was granted: {body}");
-            assert!(took >= Duration::from_secs(6), "the call really was slow: {took:?}");
+            assert!(
+                took >= Duration::from_secs(6),
+                "the call really was slow: {took:?}"
+            );
             assert_eq!(body["intent"]["status"], "done", "{body}");
         }
         let log = fs::read_to_string(root.join("server.log")).unwrap_or_default();
@@ -327,15 +355,26 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
         return;
     }
     let (status, body) = interpret();
-    assert_eq!(status, 200, "{body}\n{}", fs::read_to_string(root.join("server.log")).unwrap_or_default());
+    assert_eq!(
+        status,
+        200,
+        "{body}\n{}",
+        fs::read_to_string(root.join("server.log")).unwrap_or_default()
+    );
     assert_eq!(body["intent"]["status"], "done", "{body}");
     {
         let seen = requests.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].0, "/v1/chat/completions");
-        assert_eq!(seen[0].1, "Bearer TEST-NOT-A-REAL-KEY-189", "the stored key must be opened and sent");
+        assert_eq!(
+            seen[0].1, "Bearer TEST-NOT-A-REAL-KEY-189",
+            "the stored key must be opened and sent"
+        );
         assert_eq!(seen[0].2["model"], "test-model-189");
-        assert!(seen[0].2["messages"][0]["content"].as_str().unwrap().contains("finished stretch tasks"));
+        assert!(seen[0].2["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("finished stretch tasks"));
     }
     // A second call whose provider reports no counts.
     let (status, body) = interpret();
@@ -364,11 +403,28 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     };
     let mine = rows_for(owner);
     println!("ACTIVITY owner rows: {mine:?}");
-    assert_eq!(mine.len(), 3, "one row per model call, including the refused one: {mine:?}");
-    assert_eq!((mine[0].2.as_str(), mine[0].3, mine[0].4), ("error", None, None), "a refused call leaves an error row with no counts");
+    assert_eq!(
+        mine.len(),
+        3,
+        "one row per model call, including the refused one: {mine:?}"
+    );
+    assert_eq!(
+        (mine[0].2.as_str(), mine[0].3, mine[0].4),
+        ("error", None, None),
+        "a refused call leaves an error row with no counts"
+    );
     assert_eq!((mine[1].3, mine[1].4), (Some(21), Some(6)));
-    assert_eq!((mine[2].3, mine[2].4), (None, None), "no counts reported means empty counts");
-    assert!(mine[1..].iter().all(|r| r.2 == "ok" && r.5 == "test-model-189"), "{mine:?}");
+    assert_eq!(
+        (mine[2].3, mine[2].4),
+        (None, None),
+        "no counts reported means empty counts"
+    );
+    assert!(
+        mine[1..]
+            .iter()
+            .all(|r| r.2 == "ok" && r.5 == "test-model-189"),
+        "{mine:?}"
+    );
     let theirs = rows_for(second);
     println!("ACTIVITY second account rows: {theirs:?}");
     assert!(theirs.is_empty(), "a second account must see none of it");
@@ -393,7 +449,10 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
         ).await.unwrap();
     });
     let (status, body) = interpret();
-    assert_eq!(status, 503, "a disabled default must not fall back to another provider: {body}");
+    assert_eq!(
+        status, 503,
+        "a disabled default must not fall back to another provider: {body}"
+    );
     assert_eq!(requests.lock().unwrap().len(), 2);
     let log = fs::read_to_string(root.join("server.log")).unwrap_or_default();
     assert!(!log.contains("TEST-NOT-A-REAL-KEY-189"));

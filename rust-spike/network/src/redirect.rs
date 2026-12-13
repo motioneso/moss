@@ -34,12 +34,10 @@ pub fn target(head: &str, origins: &[String]) -> Option<String> {
     if path.bytes().any(|b| b <= 0x20 || b == 0x7f) {
         return None;
     }
-    let host = lines
-        .take_while(|line| !line.is_empty())
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("host").then(|| value.trim())
-        })?;
+    let host = lines.take_while(|line| !line.is_empty()).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("host").then(|| value.trim())
+    })?;
     let host = host_without_port(host).to_ascii_lowercase();
     let origin = origins.iter().find(|origin| {
         origin
@@ -73,7 +71,9 @@ pub async fn answer(mut stream: TcpStream, origins: &[String]) {
     if !matches!(timeout(Duration::from_secs(5), read).await, Ok(true)) {
         return;
     }
-    let Ok(text) = std::str::from_utf8(&head) else { return };
+    let Ok(text) = std::str::from_utf8(&head) else {
+        return;
+    };
     let reply = match target(text, origins) {
         Some(location) => format!(
             "HTTP/1.1 308 Permanent Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
@@ -89,15 +89,26 @@ mod tests {
     use super::*;
 
     fn origins() -> Vec<String> {
-        vec!["https://moss.lan:1533".into(), "https://localhost:1533".into(), "https://[::1]:1533".into()]
+        vec![
+            "https://moss.lan:1533".into(),
+            "https://localhost:1533".into(),
+            "https://[::1]:1533".into(),
+        ]
     }
 
     #[test]
     fn a_known_host_gets_its_own_https_origin_and_path() {
-        let head = "GET /settings/sharing?a=1 HTTP/1.1\r\nHost: Moss.LAN:1533\r\nAccept: */*\r\n\r\n";
-        assert_eq!(target(head, &origins()).as_deref(), Some("https://moss.lan:1533/settings/sharing?a=1"));
+        let head =
+            "GET /settings/sharing?a=1 HTTP/1.1\r\nHost: Moss.LAN:1533\r\nAccept: */*\r\n\r\n";
+        assert_eq!(
+            target(head, &origins()).as_deref(),
+            Some("https://moss.lan:1533/settings/sharing?a=1")
+        );
         let head = "GET / HTTP/1.1\r\nhost: [::1]:1533\r\n\r\n";
-        assert_eq!(target(head, &origins()).as_deref(), Some("https://[::1]:1533/"));
+        assert_eq!(
+            target(head, &origins()).as_deref(),
+            Some("https://[::1]:1533/")
+        );
     }
 
     #[test]

@@ -29,7 +29,10 @@ pub fn deletion_tables() -> Vec<String> {
     manifest()["dataLifecycle"]["deletion"]["tables"]
         .as_array()
         .map(|tables| {
-            tables.iter().filter_map(|t| t["table"].as_str().map(str::to_owned)).collect()
+            tables
+                .iter()
+                .filter_map(|t| t["table"].as_str().map(str::to_owned))
+                .collect()
         })
         .unwrap_or_default()
 }
@@ -41,7 +44,12 @@ pub fn declared_routes() -> Vec<(String, String)> {
         .map(|routes| {
             routes
                 .iter()
-                .filter_map(|r| Some((r["method"].as_str()?.to_owned(), r["path"].as_str()?.to_owned())))
+                .filter_map(|r| {
+                    Some((
+                        r["method"].as_str()?.to_owned(),
+                        r["path"].as_str()?.to_owned(),
+                    ))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -70,15 +78,22 @@ pub fn queue_specs() -> Vec<QueueSpec> {
         ("connectionId".to_owned(), ParamSchema::Uuid),
         (
             "op".to_owned(),
-            ParamSchema::Enum { values: vec!["sort".into(), "retry".into(), "model_ready".into()] },
+            ParamSchema::Enum {
+                values: vec!["sort".into(), "retry".into(), "model_ready".into()],
+            },
         ),
     ]);
     let prepare_fields = BTreeMap::from([
         ("connectionId".to_owned(), ParamSchema::Uuid),
         (
             "op".to_owned(),
-            ParamSchema::Enum { values: vec!["prepare".into(), "retry".into(), "model_ready".into()] },
+            ParamSchema::Enum {
+                values: vec!["prepare".into(), "retry".into(), "model_ready".into()],
+            },
         ),
     ]);
-    vec![spec(SORT_QUEUE, sort_fields), spec(PREPARE_QUEUE, prepare_fields)]
+    vec![
+        spec(SORT_QUEUE, sort_fields),
+        spec(PREPARE_QUEUE, prepare_fields),
+    ]
 }

@@ -45,7 +45,9 @@ fn truncate(s: &str, max: usize) -> String {
 
 /// A link that could leave the app is dropped, not sent.
 fn app_path(href: Option<&str>) -> Option<&str> {
-    href.filter(|h| h.starts_with('/') && !h.starts_with("//") && !h.contains('\\') && !h.contains(['\r', '\n']))
+    href.filter(|h| {
+        h.starts_with('/') && !h.starts_with("//") && !h.contains('\\') && !h.contains(['\r', '\n'])
+    })
 }
 
 fn payload_json(id: &str, title: &str, body: &str, href: Option<&str>) -> Vec<u8> {
@@ -75,8 +77,16 @@ fn release_from(params: &Value) -> Option<DateTime<Utc>> {
 }
 
 /// Queues one push for a saved notification, now or at its quiet-hours release.
-pub async fn enqueue_deliver(queue: &Queue, actor: Uuid, notification: Uuid, at: Option<DateTime<Utc>>) -> Result<(), Error> {
-    let key = Uuid::new_v5(&notification, at.map(|t| t.to_rfc3339()).unwrap_or_default().as_bytes());
+pub async fn enqueue_deliver(
+    queue: &Queue,
+    actor: Uuid,
+    notification: Uuid,
+    at: Option<DateTime<Utc>>,
+) -> Result<(), Error> {
+    let key = Uuid::new_v5(
+        &notification,
+        at.map(|t| t.to_rfc3339()).unwrap_or_default().as_bytes(),
+    );
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
@@ -90,8 +100,15 @@ pub async fn enqueue_deliver(queue: &Queue, actor: Uuid, notification: Uuid, at:
 }
 
 /// Queues the summary push for everything deferred to `release`.
-pub async fn enqueue_summary(queue: &Queue, actor: Uuid, release: DateTime<Utc>) -> Result<(), Error> {
-    let key = Uuid::new_v5(&actor, format!("summary:{}", release.timestamp()).as_bytes());
+pub async fn enqueue_summary(
+    queue: &Queue,
+    actor: Uuid,
+    release: DateTime<Utc>,
+) -> Result<(), Error> {
+    let key = Uuid::new_v5(
+        &actor,
+        format!("summary:{}", release.timestamp()).as_bytes(),
+    );
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
@@ -105,11 +122,17 @@ pub async fn enqueue_summary(queue: &Queue, actor: Uuid, release: DateTime<Utc>)
 }
 
 /// The release time when `urgency` is quiet-hours deferrable and the window is open now.
-pub(crate) async fn quiet_release(cx: &DataContext, actor: Uuid, urgency: &str) -> Result<Option<DateTime<Utc>>, Error> {
+pub(crate) async fn quiet_release(
+    cx: &DataContext,
+    actor: Uuid,
+    urgency: &str,
+) -> Result<Option<DateTime<Utc>>, Error> {
     if urgency == "urgent" {
         return Ok(None);
     }
-    let Some(w) = quiet_hours::window(cx, actor).await.map_err(db)? else { return Ok(None) };
+    let Some(w) = quiet_hours::window(cx, actor).await.map_err(db)? else {
+        return Ok(None);
+    };
     let row = cx
         .db()
         .query_one(
@@ -133,15 +156,27 @@ pub(crate) async fn sensitivity_of(cx: &DataContext, actor: Uuid) -> Result<Stri
         .await
         .map_err(db)?;
     Ok(row
-        .and_then(|r| r.get::<_, Value>(0).get("sensitivity").and_then(Value::as_str).map(str::to_string))
+        .and_then(|r| {
+            r.get::<_, Value>(0)
+                .get("sensitivity")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .filter(|s| matches!(s.as_str(), "quiet" | "balanced" | "proactive"))
         .unwrap_or_else(|| "balanced".into()))
 }
 
-pub(crate) async fn module_enabled(cx: &DataContext, actor: Uuid, module: &str) -> Result<bool, Error> {
+pub(crate) async fn module_enabled(
+    cx: &DataContext,
+    actor: Uuid,
+    module: &str,
+) -> Result<bool, Error> {
     let row = cx
         .db()
-        .query_opt("SELECT value_json FROM app.preferences WHERE owner_user_id=$1 AND key=$2", &[&actor, &format!("notifications:{module}")])
+        .query_opt(
+            "SELECT value_json FROM app.preferences WHERE owner_user_id=$1 AND key=$2",
+            &[&actor, &format!("notifications:{module}")],
+        )
         .await
         .map_err(db)?;
     Ok(!row.is_some_and(|r| r.get::<_, Value>(0)["enabled"] == false))
@@ -152,15 +187,26 @@ async fn still_wanted(cx: &DataContext, actor: Uuid, n: &Notice) -> Result<bool,
     if n.module_id.as_deref() != Some("chat") {
         return Ok(true);
     }
-    let id = |name: &str| n.metadata.get(name).and_then(Value::as_str).and_then(|s| s.parse::<Uuid>().ok());
+    let id = |name: &str| {
+        n.metadata
+            .get(name)
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<Uuid>().ok())
+    };
     match n.metadata.get("kind").and_then(Value::as_str) {
         Some("chat_heartbeat") => match id("messageId") {
-            Some(message) => Ok(crate::chat_jobs::heartbeat_remaining(cx, actor, message).await?.is_some()),
+            Some(message) => Ok(crate::chat_jobs::heartbeat_remaining(cx, actor, message)
+                .await?
+                .is_some()),
             None => Ok(false),
         },
         Some("chat_reminder") => match (id("reminderId"), id("messageId")) {
             (Some(reminder), Some(message)) => {
-                Ok(crate::chat_jobs::reminder_result(cx, actor, reminder, Some(message)).await?.is_some_and(|r| r.message == message))
+                Ok(
+                    crate::chat_jobs::reminder_result(cx, actor, reminder, Some(message))
+                        .await?
+                        .is_some_and(|r| r.message == message),
+                )
             }
             _ => Ok(false),
         },
@@ -169,7 +215,10 @@ async fn still_wanted(cx: &DataContext, actor: Uuid, n: &Notice) -> Result<bool,
 }
 
 /// True when the owner saved a quiet-hours allowance for the reminder this notification announces.
-async fn reminder_allowed_in_quiet_hours(cx: &DataContext, notification: Uuid) -> Result<bool, Error> {
+async fn reminder_allowed_in_quiet_hours(
+    cx: &DataContext,
+    notification: Uuid,
+) -> Result<bool, Error> {
     let row = cx
         .db()
         .query_opt(
@@ -226,7 +275,11 @@ struct Prepared {
 }
 
 /// Takes the lease, reads the devices and the signing key. `None` means there is nothing to send.
-async fn prepare(cx: &DataContext, actor: Uuid, key: &str) -> Result<Result<Prepared, Busy>, Error> {
+async fn prepare(
+    cx: &DataContext,
+    actor: Uuid,
+    key: &str,
+) -> Result<Result<Prepared, Busy>, Error> {
     let token = Uuid::new_v4();
     let claimed = cx
         .db()
@@ -263,7 +316,14 @@ async fn prepare(cx: &DataContext, actor: Uuid, key: &str) -> Result<Result<Prep
         key: key.to_string(),
         public_key: signing.get(0),
         sealed_key: signing.get(1),
-        devices: rows.iter().map(|r| Device { id: r.get(0), sealed: r.get(1), last_key: r.get(2) }).collect(),
+        devices: rows
+            .iter()
+            .map(|r| Device {
+                id: r.get(0),
+                sealed: r.get(1),
+                last_key: r.get(2),
+            })
+            .collect(),
     }))
 }
 
@@ -283,10 +343,16 @@ async fn release(cx: &DataContext, actor: Uuid, key: &str, token: Uuid) -> Resul
 
 impl HostJobs {
     pub(crate) async fn open_cx(&self, actor: Uuid) -> Result<DataContext, Error> {
-        DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)
+        DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4()))
+            .await
+            .map_err(db)
     }
 
-    async fn send_all(&self, prepared: &Prepared, per_device: &impl Fn(Option<&str>) -> Option<Vec<u8>>) -> Result<Vec<(Uuid, Option<Outcome>)>, Error> {
+    async fn send_all(
+        &self,
+        prepared: &Prepared,
+        per_device: &impl Fn(Option<&str>) -> Option<Vec<u8>>,
+    ) -> Result<Vec<(Uuid, Option<Outcome>)>, Error> {
         let ai_env = self.ai_env.as_ref().ok_or(Error::Unavailable)?;
         let mut results = Vec::new();
         for d in &prepared.devices {
@@ -294,9 +360,15 @@ impl HostJobs {
                 results.push((d.id, None));
                 continue;
             };
-            let out = send(ai_env, &prepared.public_key, &prepared.sealed_key, std::slice::from_ref(&d.sealed), &message)
-                .await
-                .map_err(|_| Error::Unavailable)?;
+            let out = send(
+                ai_env,
+                &prepared.public_key,
+                &prepared.sealed_key,
+                std::slice::from_ref(&d.sealed),
+                &message,
+            )
+            .await
+            .map_err(|_| Error::Unavailable)?;
             results.push((d.id, out.first().copied()));
         }
         Ok(results)
@@ -335,7 +407,13 @@ impl HostJobs {
                         .map_err(db)?;
                 }
                 Some(Outcome::Gone) => {
-                    cx.db().execute("DELETE FROM app.push_subscriptions WHERE id=$1 AND owner_user_id=$2", &[id, &actor]).await.map_err(db)?;
+                    cx.db()
+                        .execute(
+                            "DELETE FROM app.push_subscriptions WHERE id=$1 AND owner_user_id=$2",
+                            &[id, &actor],
+                        )
+                        .await
+                        .map_err(db)?;
                 }
                 Some(Outcome::Permanent) | Some(Outcome::Unreadable) => {
                     cx.db()
@@ -358,7 +436,11 @@ impl HostJobs {
     }
 
     pub(crate) async fn push_deliver(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
-        let id: Uuid = params.get("notificationId").and_then(Value::as_str).and_then(|s| s.parse().ok()).ok_or(Error::InvalidPayload)?;
+        let id: Uuid = params
+            .get("notificationId")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+            .ok_or(Error::InvalidPayload)?;
         let cx = self.open_cx(actor).await?;
         let row = cx
             .db()
@@ -366,7 +448,15 @@ impl HostJobs {
             .await
             .map_err(db)?;
         let Some(row) = row else { return Ok(()) };
-        let n = Notice { id: row.get(0), title: row.get(1), body: row.get(2), href: row.get(3), module_id: row.get(4), urgency: row.get(5), metadata: row.get(6) };
+        let n = Notice {
+            id: row.get(0),
+            title: row.get(1),
+            body: row.get(2),
+            href: row.get(3),
+            module_id: row.get(4),
+            urgency: row.get(5),
+            metadata: row.get(6),
+        };
         match verdict(&cx, actor, &n).await? {
             Verdict::Skip => return Ok(()),
             Verdict::Wait(at) => {
@@ -386,8 +476,16 @@ impl HostJobs {
             }
         };
         cx.commit().await.map_err(db)?;
-        let message = payload_json(&key, &n.title, n.body.as_deref().unwrap_or(""), n.href.as_deref());
-        self.push(actor, prepared, |last| (last != Some(key.as_str())).then(|| message.clone())).await
+        let message = payload_json(
+            &key,
+            &n.title,
+            n.body.as_deref().unwrap_or(""),
+            n.href.as_deref(),
+        );
+        self.push(actor, prepared, |last| {
+            (last != Some(key.as_str())).then(|| message.clone())
+        })
+        .await
     }
 
     pub(crate) async fn push_summary(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
@@ -407,12 +505,26 @@ impl HostJobs {
         let mut ids: Vec<String> = Vec::new();
         let mut waiting: Option<DateTime<Utc>> = None;
         for r in &rows {
-            let n = Notice { id: r.get(0), title: r.get(1), body: r.get(2), href: r.get(3), module_id: r.get(4), urgency: r.get(5), metadata: r.get(6) };
+            let n = Notice {
+                id: r.get(0),
+                title: r.get(1),
+                body: r.get(2),
+                href: r.get(3),
+                module_id: r.get(4),
+                urgency: r.get(5),
+                metadata: r.get(6),
+            };
             match verdict(&cx, actor, &n).await? {
                 Verdict::Send => ids.push(n.id.to_string()),
                 Verdict::Skip => {}
                 Verdict::Wait(at) => {
-                    cx.db().execute("UPDATE app.notifications SET deferred_until=$2 WHERE id=$1", &[&n.id, &at]).await.map_err(db)?;
+                    cx.db()
+                        .execute(
+                            "UPDATE app.notifications SET deferred_until=$2 WHERE id=$1",
+                            &[&n.id, &at],
+                        )
+                        .await
+                        .map_err(db)?;
                     waiting = Some(at);
                 }
             }
@@ -435,13 +547,24 @@ impl HostJobs {
             let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
             enqueue_summary(queue, actor, at).await?;
         }
-        let Some(prepared) = prepared else { return Ok(()) };
+        let Some(prepared) = prepared else {
+            return Ok(());
+        };
         let ids = &ids;
         let key_for_body = key.clone();
         self.push(actor, prepared, move |last| {
             let count = ids.iter().filter(|i| Some(i.as_str()) != last).count();
-            (last != Some(key_for_body.as_str()) && count > 0)
-                .then(|| payload_json(&key_for_body, "Moss", &format!("{count} notification{} while you were away", if count == 1 { "" } else { "s" }), Some("/notifications")))
+            (last != Some(key_for_body.as_str()) && count > 0).then(|| {
+                payload_json(
+                    &key_for_body,
+                    "Moss",
+                    &format!(
+                        "{count} notification{} while you were away",
+                        if count == 1 { "" } else { "s" }
+                    ),
+                    Some("/notifications"),
+                )
+            })
         })
         .await
     }

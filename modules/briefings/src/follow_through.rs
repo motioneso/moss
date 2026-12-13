@@ -15,11 +15,15 @@ use serde_json::{json, Value};
 pub fn read_settings<H: Host + ?Sized>(host: &H) -> Result<CalendarSettings> {
     let reply = api(host, "calendar", "getBriefingSettings", json!({})).ok();
     if reply.as_ref().is_some_and(|r| r["readFailed"] == true) {
-        return Err(Error::new("Calendar could not read the saved briefing choices"));
+        return Err(Error::new(
+            "Calendar could not read the saved briefing choices",
+        ));
     }
     let saved = reply.map(|r| r["settings"].clone());
     let mut settings = CalendarSettings::default();
-    let Some(saved) = saved else { return Ok(settings) };
+    let Some(saved) = saved else {
+        return Ok(settings);
+    };
     let mode = |value: &Value, fallback: &'static str| match value.as_str() {
         Some("off") => "off",
         Some("suggest") => "suggest",
@@ -35,7 +39,9 @@ pub fn read_settings<H: Host + ?Sized>(host: &H) -> Result<CalendarSettings> {
 }
 
 fn instant(value: &Value) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn iso(at: DateTime<Utc>) -> String {
@@ -47,7 +53,9 @@ fn iso(at: DateTime<Utc>) -> String {
 fn window(signal: &Value) -> Option<Value> {
     let start = instant(&signal["startsAt"])?;
     if signal["type"] == "prep_needed" {
-        return Some(json!({"start": iso(start - Duration::minutes(60)), "end": iso(start), "durationMinutes": 60}));
+        return Some(
+            json!({"start": iso(start - Duration::minutes(60)), "end": iso(start), "durationMinutes": 60}),
+        );
     }
     let end = instant(&signal["endsAt"]).filter(|e| *e > start)?;
     let minutes = ((end - start).num_milliseconds() / 60_000).clamp(15, 120);
@@ -55,7 +63,9 @@ fn window(signal: &Value) -> Option<Value> {
 }
 
 fn wants(signal: &Value, action: &str) -> bool {
-    signal["suggestedActions"].as_array().is_some_and(|a| a.iter().any(|v| v == action))
+    signal["suggestedActions"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|v| v == action))
 }
 
 /// Attaches `followThrough` to every signal that asks for a task or a time block. One signal at

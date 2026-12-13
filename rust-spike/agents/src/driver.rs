@@ -89,10 +89,21 @@ pub type Approver = Arc<dyn Fn(PermissionAsk) -> ApproveFuture + Send + Sync>;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
-    Text { delta: String },
-    ToolStarted { id: String, name: String },
-    ToolFinished { id: String, ok: bool },
-    Permission { tool: Option<String>, answer: Answer },
+    Text {
+        delta: String,
+    },
+    ToolStarted {
+        id: String,
+        name: String,
+    },
+    ToolFinished {
+        id: String,
+        ok: bool,
+    },
+    Permission {
+        tool: Option<String>,
+        answer: Answer,
+    },
 }
 
 pub type EventSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
@@ -132,7 +143,12 @@ pub enum AgentError {
 }
 
 impl std::fmt::Debug for LaunchSpec {
-    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
-        f.debug_struct("LaunchSpec").field("kind",&self.kind).field("program",&self.program).field("cwd",&self.cwd).field("model",&self.model).finish_non_exhaustive()
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LaunchSpec")
+            .field("kind", &self.kind)
+            .field("program", &self.program)
+            .field("cwd", &self.cwd)
+            .field("model", &self.model)
+            .finish_non_exhaustive()
     }
 }

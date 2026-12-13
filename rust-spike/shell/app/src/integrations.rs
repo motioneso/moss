@@ -13,10 +13,10 @@ use moss_host_jobs::model_jobs::{Ability, ModelPort};
 use moss_integrations::sortmap::SortedBy;
 use moss_integrations_host::{
     jobs::{IntegrationJobs, SortJobs},
-    prepare_jobs::PrepareJobs,
     manifest::queue_specs,
     mcp::McpDiscoverer,
     ports::{ModelFailure, SortModel},
+    prepare_jobs::PrepareJobs,
     routes::{router, Integrations},
 };
 use moss_platform_jobs::{Queue, Role};
@@ -46,10 +46,22 @@ struct RouterModel(Arc<dyn ModelPort>);
 impl SortModel for RouterModel {
     async fn select(&self, actor: Uuid) -> Option<SortedBy> {
         let model = self.0.json_model(actor).await?;
-        Some(SortedBy { model, provider: "router".to_owned() })
+        Some(SortedBy {
+            model,
+            provider: "router".to_owned(),
+        })
     }
-    async fn run(&self, actor: Uuid, prompt: &str, max_output_tokens: u32) -> Result<String, ModelFailure> {
-        match self.0.generate(actor, Ability::Json, prompt, max_output_tokens).await {
+    async fn run(
+        &self,
+        actor: Uuid,
+        prompt: &str,
+        max_output_tokens: u32,
+    ) -> Result<String, ModelFailure> {
+        match self
+            .0
+            .generate(actor, Ability::Json, prompt, max_output_tokens)
+            .await
+        {
             Ok(text) => Ok(text),
             Err(moss_platform_contracts::Error::Unavailable) => Err(ModelFailure::NotReady),
             Err(_) => Err(ModelFailure::Error),
@@ -103,7 +115,11 @@ pub async fn routes(
             model: model.clone(),
             queue: Some(producer.clone()),
         },
-        prepare: PrepareJobs { db: worker_db, cipher: cipher.clone(), model: model.clone() },
+        prepare: PrepareJobs {
+            db: worker_db,
+            cipher: cipher.clone(),
+            model: model.clone(),
+        },
     };
     tokio::spawn(async move {
         while !stop.load(Ordering::Relaxed) {
