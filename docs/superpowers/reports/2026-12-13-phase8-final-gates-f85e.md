@@ -77,7 +77,7 @@ Component builders use `CARGO_TARGET_DIR=$F85E_SCRATCH/target-guest`; each outpu
 
 ## Failures and isolated reruns
 
-All nonzero strict-Clippy exits below are source diagnostics from the pinned snapshot, not timing failures. Locations are relative to the diagnosed crate unless noted. No lint was loosened or repaired.
+All nonzero strict-Clippy exits below are source diagnostics from the pinned snapshot, not timing failures. Locations are relative to the diagnosed crate unless noted. No lint was loosened or repaired. Failed all-target invocations can stop before later targets are linted. These lists contain the diagnostics emitted in this run; additional findings may surface after they are fixed.
 
 - `modules/calendar/src/Cargo.toml`, `00-clippy`, exit **101**: this block may be rewritten with the `?` operator (`change_approval.rs:165:13`); this `map_or` can be simplified (`preview.rs:115:12`).
 - `modules/connectors/src/Cargo.toml`, `06-clippy`, exit **101**: this `map_or` can be simplified (`calendar_context.rs:112:12`); the borrowed expression implements the required traits (`calendar_writes.rs:245:13`); the following explicit lifetimes could be elided: 'a (`email_writes.rs:205:10`); this function has too many arguments (8/7) (`mail_sync.rs:238:1`); this `map_or` can be simplified (`mail_sync.rs:387:31`); this returns a `Result<_, ()>` (`work_mail.rs:251:1`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1054:9`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1076:9`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1091:9`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1120:9`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1177:9`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1190:9`); field assignment outside of initializer for an instance created with Default::default() (`calendar_writes.rs:1229:9`).
@@ -106,7 +106,7 @@ No native test failed. No isolated native rerun or load-only budget failure occu
 ## Required rehearsal and report validation
 
 - `pnpm test:rust-phase8-rehearsal-unit`: exit 0; 78 tests passed.
-- Report formatting (`pnpm exec prettier --check`) and `git diff --check` passed. Independent read-only Claude review is recorded on the report commit before ready.
+- Report formatting (`pnpm exec prettier --check`) and `git diff --check` passed. The report commit requires a recorded read-only Claude review before ready.
 
 ## Skipped, Not run and proof limits
 
