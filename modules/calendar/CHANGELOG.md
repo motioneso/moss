@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.35.2
+
+- Give Calendar an explicit, bounded execution budget so repeated morning briefings can reserve time blocks as the day's plan grows, instead of failing before the briefing is saved.
+
 ## 0.35.1
 
 - The `getBriefingSettings` call answers `readFailed` when the saved choices cannot be read, so Briefings can fail its run and retry instead of treating Calendar as not installed.

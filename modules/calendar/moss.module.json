@@ -4,10 +4,11 @@
   "name": "Calendar",
   "description": "Calendar cached-event screens and draft tools; signed-in HTTPS Calendar pages; provider execution and full shell composition remain incomplete.",
   "publisher": "Moss",
-  "version": "0.35.1",
+  "version": "0.35.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "callLimitMs": 30000,
+  "fuelLimit": 200000000,
   "capabilities": [
     {
       "port": "db",
@@ -356,7 +357,7 @@
     },
     {
       "id": "calendar.day_plan_apply_job",
-      "description": "After a scheduled briefing reserves automatic time blocks, a background job writes them to the calendar for the account that owns the plan. It writes only when calendar writeback is set to auto, so a plan the person has not allowed to write on its own is denied and nothing reaches the calendar. A denied plan finishes with its reason saved on each block, and a temporary failure is tried again. One account's plan never writes to another account's calendar.",
+      "description": "Morning briefings can reserve automatic time blocks on an existing day plan, including when run again by hand. A background job writes the reserved blocks to the calendar for the account that owns the plan. It writes only when calendar writeback is set to auto, so a plan the person has not allowed to write on its own is denied and nothing reaches the calendar. A denied plan finishes with its reason saved on each block, and a temporary failure is tried again. One account's plan never writes to another account's calendar.",
       "errors": []
     },
     {
