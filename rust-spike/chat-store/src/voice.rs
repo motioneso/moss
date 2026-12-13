@@ -86,7 +86,7 @@ pub fn needs_confirmation(request: &Request, now: DateTime<Utc>) -> bool {
     let age = request
         .captured_at
         .map_or(-1, |at| (now - at).num_milliseconds());
-    !request.automatic || age < 0 || age > AUTOMATIC_MAX_AGE_MS
+    !request.automatic || !(0..=AUTOMATIC_MAX_AGE_MS).contains(&age)
 }
 
 fn iso(at: DateTime<Utc>) -> String {
