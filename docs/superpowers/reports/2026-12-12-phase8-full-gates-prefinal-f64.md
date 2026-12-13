@@ -58,7 +58,9 @@ The initial formatting failures include historical reports, the runbook/ledger
 and two rehearsal scripts. This branch does not mass-format unrelated files;
 the task limits changes in the ledger and runbook to one row each. The new F64
 report is checked separately. Rust formatting below is also a read-only audit:
-**20 of 84 workspace commands passed; 64 failed** before the local fixes.
+**20 of 84 workspace commands passed; 64 failed** at the starting revision.
+The workspace-wide formatting sweep was not rerun after the fixes; only the
+changed `secrets.rs` was checked again.
 
 ## Rust formatting baseline
 
@@ -245,14 +247,14 @@ This is not a full-suite or all-database pass. The remaining work includes:
   and is outside this no-VM run. `child_lock_probe` is a subprocess helper
   exercised by its ordinary parent test, not an independent database gate.
 - Unregistered database scripts `rust-spike/network/tools/gate.sh` and
-  `rust-spike/platform/tools/gate.sh`; these also require the verify-gate
-  marker and must first be exposed through a supported wrapper, never run
-  against a shared database.
+  `rust-spike/platform/tools/gate.sh`; both must be launched through
+  verify-gate with their script paths as the `--gate` argument, never against
+  a shared database.
 - Installed/OS trust/service/receipt prerequisites for ignored shell tests.
   No ignored attribute is silently treated as passed.
 - CI, browser/e2e, Windows/macOS or selected-final-package qualification.
 
-## Exact final-rerun command inventory
+## Final-rerun command inventory and remaining coverage audit
 
 Repeat the independent static commands in their table, all 84 exact rustfmt
 commands above, and all Cargo test/Clippy commands above after fixes, using the
@@ -568,6 +570,43 @@ before launch rather than inventing a database or installed fixture.
 | `test:rust-meetings-oracle-write`  | Writes oracle fixtures; not a check |
 | `test:rust-memory-oracle-write`    | Writes oracle fixtures; not a check |
 | `test:rust-recording-oracle-write` | Writes oracle fixtures; not a check |
+
+## Additional ignored-test database gates: not run
+
+The package-script and CI inventories above are **not an exhaustive mapping
+of ignored test attributes to runners**. The saved attribute inventory has
+529 ignored tests; that coverage audit remains unfinished. These four
+additional database gates were identified during review and must be repeated
+on the final build. Merely repeating the 165 Rust package scripts cannot
+qualify every ignored database test.
+
+Each command below uses the same exported scratch target/full toolchain and
+load rules as the other runs, followed by
+`scripts/run-gate.sh wait --follow --log <printed-log>`. File-path gates use
+the owning README's documented verify-gate entry point. None has a passing
+F64 receipt.
+
+| Exact launch command                                                                                 | Prerequisites / coverage                                                                                                                                                                                        | F64 result |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `scripts/run-gate.sh start --no-sweep --gate test:module-enqueue-options`                            | Registered enqueue-options database fixture; full toolchain and own throwaway database                                                                                                                          | Not run    |
+| `scripts/run-gate.sh start --no-sweep --gate rust-spike/module-host/tools/account-contracts-gate.sh` | Real-component account contracts, account isolation and DST checks; full toolchain and own throwaway database                                                                                                   | Not run    |
+| `scripts/run-gate.sh start --no-sweep --gate rust-spike/module-host/tools/transaction-gate.sh`       | Transactional guest commit/rollback fixtures; full toolchain and own throwaway database                                                                                                                         | Not run    |
+| `scripts/run-gate.sh start --no-sweep --gate rust-spike/module-host/tools/people-gate.sh`            | Build the People component and set `JS50_PEOPLE_COMPONENT`; **unset `JS50_PEOPLE_SUITE`** to run every suite. `test:rust-people-large` selects only `people_guest_database` and does not replace this full gate | Not run    |
+
+The already-listed network/platform gate paths and root session-invalidation
+test also remain unrun. Complete the attribute-to-runner mapping before
+calling any final run “all ignored database gates.”
+
+## Other static and non-Rust scope
+
+`pnpm check:external-modules` is a registered type check outside
+`verify:static` and CI. It was **not run** in F64 and must be repeated on the
+final build; the 13-component static table does not cover it.
+
+The plain foundation/integration command does not exercise opt-in
+`MOSS_FINANCE_LIVE=1` or negative-control variants, `test:memory:local`, or
+`test:spike*`. Those non-Rust variants are outside this brief's named full-gate
+command scope; no pass for them is implied.
 
 Final-build evidence must record its actual revision/fingerprint, exact
 commands, terminal exit codes and any solo load-flake reruns anew. F64 closes
