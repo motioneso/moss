@@ -245,7 +245,7 @@ async fn granted(
             &[&key],
         )
         .await?;
-    let on = row.map_or(true, |row| row.get::<_, Value>(0)[feature] != false);
+    let on = row.is_none_or(|row| row.get::<_, Value>(0)[feature] != false);
     Ok(on && scopes.iter().any(|s| s == scope))
 }
 

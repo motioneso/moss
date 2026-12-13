@@ -101,7 +101,7 @@ pub fn occurrences(schedule: &Schedule, from: &str, to: &str) -> Option<Vec<Stri
     let (year, month, _) = parts(schedule.anchor);
     let (from_year, from_month, _) = parts(from);
     let days = day_number(from) - day_number(schedule.anchor);
-    let mut index = match schedule.cadence {
+    let first_index = match schedule.cadence {
         Cadence::Monthly => (from_year - year) * 12 + from_month - month,
         Cadence::Yearly => from_year - year,
         Cadence::Once => 0,
@@ -110,7 +110,7 @@ pub fn occurrences(schedule: &Schedule, from: &str, to: &str) -> Option<Vec<Stri
     }
     .max(0);
     let mut out = Vec::new();
-    for _ in 0..55 {
+    for index in first_index..first_index + 55 {
         let Some(date) = occurrence(schedule, index) else {
             break;
         };
@@ -120,7 +120,6 @@ pub fn occurrences(schedule: &Schedule, from: &str, to: &str) -> Option<Vec<Stri
         if date.as_str() >= from {
             out.push(date);
         }
-        index += 1;
     }
     Some(out)
 }

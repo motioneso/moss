@@ -331,7 +331,7 @@ fn tokens_refresh_near_expiry_share_one_request_and_a_revoked_grant_needs_sign_i
         .as_str()
         .unwrap()
         .to_string();
-    let now = Arc::new(|| Utc::now());
+    let now = Arc::new(Utc::now);
     let soon = Arc::new(|| Utc::now() + Span::seconds(3600 - 30));
     let live = || config(&f.fake.token_url()).with_clock(now.clone());
     // Plenty of time left: the stored token is used and Google is not asked.

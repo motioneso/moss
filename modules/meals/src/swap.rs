@@ -797,7 +797,7 @@ fn safety_recheck<H: Host + ?Sized>(
     let Some(recipe_id) = meal["recipe_id"].as_str().map(str::to_owned) else {
         return Ok(MealJobOutcome::Missing);
     };
-    let Some(recipe) = store::get_recipes(host, &[recipe_id.clone()])?
+    let Some(recipe) = store::get_recipes(host, std::slice::from_ref(&recipe_id))?
         .into_iter()
         .next()
     else {

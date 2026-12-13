@@ -173,11 +173,6 @@ fn replay(
             t.replace(&format!("{{{n}}}"), id)
         })
     };
-    let back = |text: &str| {
-        names.iter().fold(text.to_owned(), |t, (n, id)| {
-            t.replace(id.as_str(), &format!("{{{n}}}"))
-        })
-    };
     let actor = if step["as"] == "b" { who.1 } else { who.0 };
     let path = fill(step["path"].as_str().unwrap()).replacen("/api/meetings", "", 1);
     let query: Vec<String> = step["query"]

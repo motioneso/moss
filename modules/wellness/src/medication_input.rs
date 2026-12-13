@@ -205,7 +205,7 @@ fn clock_ok(text: &str) -> bool {
             && p.chars().all(|c| c.is_ascii_digit())
             && p.parse::<u32>().is_ok_and(|n| n <= max)
     };
-    number(parts[0], 23) && number(parts[1], 59) && parts.get(2).map_or(true, |s| number(s, 59))
+    number(parts[0], 23) && number(parts[1], 59) && parts.get(2).is_none_or(|s| number(s, 59))
 }
 
 /// A calendar date in `YYYY-MM-DD` form that exists.
@@ -230,16 +230,18 @@ fn date_key(value: &Option<String>, field: &str) -> Result<(), String> {
 }
 
 fn schedule_fields(map: &Fields) -> Result<Schedule, String> {
-    let mut s = Schedule::default();
     // The route schema reads each field in this order and reports the first failure.
-    s.frequency_type =
-        crate::input::choice(map, "frequencyType", &FREQUENCIES)?.unwrap_or_default();
-    s.times_per_day = int(map, "timesPerDay", 1, 24)?;
-    s.interval_hours = int(map, "intervalHours", 1, 24)?;
-    s.weekdays = weekdays(map)?;
-    s.schedule_times = times(map)?;
-    s.cycle_days_on = int(map, "cycleDaysOn", 1, i64::MAX)?;
-    s.cycle_days_off = int(map, "cycleDaysOff", 0, i64::MAX)?;
+    let mut s = Schedule {
+        frequency_type: crate::input::choice(map, "frequencyType", &FREQUENCIES)?
+            .unwrap_or_default(),
+        times_per_day: int(map, "timesPerDay", 1, 24)?,
+        interval_hours: int(map, "intervalHours", 1, 24)?,
+        weekdays: weekdays(map)?,
+        schedule_times: times(map)?,
+        cycle_days_on: int(map, "cycleDaysOn", 1, i64::MAX)?,
+        cycle_days_off: int(map, "cycleDaysOff", 0, i64::MAX)?,
+        ..Default::default()
+    };
     let anchor = nullable_text(map, "cycleAnchorDate")?;
     s.interval_unit = choice_or_null(map, "intervalUnit", &["days", "weeks", "months"])?;
     s.interval_count = int(map, "intervalCount", 1, i64::MAX)?;
@@ -370,13 +372,10 @@ fn check_schedule(s: &Schedule) -> Result<(), String> {
     date_key(&s.start_date, "startDate")?;
     date_key(&s.end_date, "endDate")?;
     date_key(&s.cycle_anchor_date, "cycleAnchorDate")?;
-    if f == "every_interval" || f == "monthly" {
-        if s.start_date
-            .as_deref()
-            .map_or(true, |d| d.trim().is_empty())
-        {
-            return Err(format!("startDate is required for {f}"));
-        }
+    if (f == "every_interval" || f == "monthly")
+        && s.start_date.as_deref().is_none_or(|d| d.trim().is_empty())
+    {
+        return Err(format!("startDate is required for {f}"));
     }
     if let (Some(end), Some(start)) = (&s.end_date, &s.start_date) {
         if end < start {

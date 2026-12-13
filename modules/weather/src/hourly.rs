@@ -214,7 +214,7 @@ fn window(
         "coveredStart": intervals.first().map(|(t, _)| at(*t)),
         "coveredEnd": intervals.last().map(|(t, _)| at(*t + HOUR)),
         "coverage": if intervals.len() == wanted.len() { "complete" } else if intervals.is_empty() { "missing" } else { "partial" },
-        "observedAt": observed.map(|o| at(o)),
+        "observedAt": observed.map(&at),
         "retrievedAt": at(retrieved),
         "stale": stale,
         "intervals": rows,

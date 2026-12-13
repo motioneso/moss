@@ -187,3 +187,23 @@ fn a_reply_that_copies_the_body_is_not_kept_as_the_summary() {
     let r = sanitize(&p, safe_parse(&reply, &p), true);
     assert_ne!(r.summary.as_deref(), Some(body));
 }
+
+#[test]
+fn importance_keeps_only_the_supported_values() {
+    let p = parsed(
+        "Hello",
+        "A plain message body with enough text for the parser.",
+    );
+    for (input, expected) in [
+        (json!("low"), "low"),
+        (json!("high"), "high"),
+        (json!("normal"), "normal"),
+        (json!("unexpected"), "normal"),
+        (json!(7), "normal"),
+        (Value::Null, "normal"),
+    ] {
+        let reply = json!({"importance":input}).to_string();
+        let out = safe_parse(&reply, &p);
+        assert_eq!(out.signals.get("importance"), Some(&json!(expected)));
+    }
+}

@@ -14,8 +14,8 @@ fn leaks(f: &Fake, responses: &[Value]) -> Vec<String> {
         }
     }
     for (port, operation, resource, parameters) in f.calls.borrow().iter() {
-        let sink = !(port == "db" && operation == "query")
-            && !(port == "kv" && operation == "preference.write");
+        let sink = !(port == "db" && operation == "query"
+            || port == "kv" && operation == "preference.write");
         if sink && parameters.to_string().contains(MARK) {
             found.push(format!("{port}.{operation}.{resource}"));
         }

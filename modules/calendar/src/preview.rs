@@ -112,7 +112,7 @@ fn busy(
     };
     let accounts = context["accounts"].as_array().cloned().unwrap_or_default();
     let complete = !accounts.is_empty()
-        && context["gaps"].as_array().map_or(true, |g| g.is_empty())
+        && context["gaps"].as_array().is_none_or(|g| g.is_empty())
         && context["truncated"] != true;
     let availability = if !complete {
         "unavailable"

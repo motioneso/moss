@@ -266,8 +266,7 @@ fn a_run_walks_one_view_per_step_then_imports_and_marks_current() {
     let next = host
         .calls("outlook-calendar")
         .into_iter()
-        .filter(|c| c["operation"] == "enqueue-options")
-        .last()
+        .rfind(|c| c["operation"] == "enqueue-options")
         .unwrap();
     assert_eq!(
         next["parameters"]["params"],

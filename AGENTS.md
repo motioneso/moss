@@ -82,6 +82,10 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   host greenmail reply helper hardcodes ports 3143 and 3025.
 - Chat module-worker live gates need a native dist with `MOSS_COMPILED_BUNDLE`; the chat-bridge
   runner-home unit test also assumes its checkout is under HOME.
+- Run host native suites serially per `CARGO_TARGET_DIR`, including doctests; use separate task-owned
+  targets for overlapping host builds even on the same source snapshot.
+- People native UI tests need an executor and SSR; lifecycle fixtures must join startup refresh; WIT
+  imports must match declared capabilities; run gates that share module.wasm in sequence.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.

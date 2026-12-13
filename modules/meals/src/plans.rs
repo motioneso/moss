@@ -256,7 +256,7 @@ pub fn get<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
 
 /// The plan the Plan tab shows. `plan` is null when nothing has been planned yet.
 pub fn current<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
-    let day = match (|| date(input, "date"))() {
+    let day = match date(input, "date") {
         Ok(day) => day,
         Err(error) => return Ok(Err(error)),
     };

@@ -366,8 +366,8 @@ fn rust_answers_match_the_old_routes_step_for_step() {
 
     // Steps that use a created check-in's id, run on each side with its own id.
     let seed = json!({"method":"POST","url":"/api/wellness/checkins","body":{"feelingCore":"happy","feelingSecondary":"Joy","note":"keep","energy":2}});
-    let old_id = replay::old_routes(old_actor, &[seed.clone()], &json!({}))[0]["body"]["checkin"]
-        ["id"]
+    let old_id = replay::old_routes(old_actor, std::slice::from_ref(&seed), &json!({}))[0]["body"]
+        ["checkin"]["id"]
         .as_str()
         .unwrap()
         .to_owned();

@@ -87,7 +87,7 @@ pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
 pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = match id_param(request) {
         Ok(id) => id,
-        Err(refusal) => return Ok(refusal),
+        Err(refusal) => return Ok(*refusal),
     };
     match find(host, id)? {
         Some(row) => Ok(Response::new(200, goal_dto(&row)?)),
@@ -129,7 +129,7 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
 pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = match id_param(request) {
         Ok(id) => id.to_owned(),
-        Err(refusal) => return Ok(refusal),
+        Err(refusal) => return Ok(*refusal),
     };
     let data = match input::goal_change(&request.body) {
         Ok(parsed) => parsed,
@@ -188,7 +188,7 @@ pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
 pub fn add_evidence<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = match id_param(request) {
         Ok(id) => id.to_owned(),
-        Err(refusal) => return Ok(refusal),
+        Err(refusal) => return Ok(*refusal),
     };
     let data = match input::new_evidence(&request.body) {
         Ok(parsed) => parsed,

@@ -72,7 +72,7 @@ pub fn preview<H: Host + ?Sized>(
         let Some(target) = saved_target(assignment) else {
             return Ok(rejected("stale_source"));
         };
-        let Some(one) = wanted::<H>(teams, &target, &rows, &mut cache) else {
+        let Some(one) = wanted(teams, &target, &rows, &mut cache) else {
             return Ok(rejected("stale_source"));
         };
         asked.push(one);

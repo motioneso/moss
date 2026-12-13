@@ -73,11 +73,9 @@ impl DeviceStore {
     }
 
     async fn open(&self, owner: Uuid) -> Result<DataContext> {
-        Ok(
-            DataContext::open(&self.app, &AccessContext::new(owner, "meetings-devices"))
-                .await
-                .map_err(|e| anyhow::anyhow!("{e:?}"))?,
-        )
+        DataContext::open(&self.app, &AccessContext::new(owner, "meetings-devices"))
+            .await
+            .map_err(|e| anyhow::anyhow!("{e:?}"))
     }
 
     pub async fn list(&self, owner: Uuid) -> Result<Vec<Device>> {

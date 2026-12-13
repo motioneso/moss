@@ -47,7 +47,7 @@ pub fn preview<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
                 json!({"status":"rejected","reason":reason}),
             ))
         }
-        Resolution::Ok(candidate) => candidate,
+        Resolution::Ok(candidate) => *candidate,
     };
     let confirmation_id = new_id(host)?;
     previews::put(

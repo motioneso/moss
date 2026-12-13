@@ -99,12 +99,12 @@ impl Host for Script {
     fn call(&self, port: &str, op: &str, resource: &str, body: Value) -> Result<Value> {
         match (port, op, resource) {
             ("context", "read", "call") => {
-                return Ok(json!({"actorUserId":"actor-1","now":"2026-11-10T08:00:00.000Z"}));
+                Ok(json!({"actorUserId":"actor-1","now":"2026-11-10T08:00:00.000Z"}))
             }
             ("context", "uuid", "new") => {
                 let mut n = self.next.borrow_mut();
                 *n += 1;
-                return Ok(json!({"id": format!("00000000-0000-4000-8000-{:012}", *n)}));
+                Ok(json!({"id": format!("00000000-0000-4000-8000-{:012}", *n)}))
             }
             ("approvals", "create", "calendar.day-plan-changes") => {
                 let n = self.approvals.borrow().len() + 1;
@@ -113,9 +113,9 @@ impl Host for Script {
                 self.approvals.borrow_mut().push(json!({
                     "id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary,
                 }));
-                return Ok(
+                Ok(
                     json!({"id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary}),
-                );
+                )
             }
             ("approvals", "get", "calendar.day-plan-changes") => {
                 let id = body["id"].as_str().unwrap_or_default();
@@ -125,10 +125,10 @@ impl Host for Script {
                     .iter()
                     .find(|record| record["id"] == id && record["ownerUserId"] == "actor-1")
                     .cloned();
-                return found.map_or_else(
+                found.map_or_else(
                     || Err(moss_module_sdk::Error::new("Approval not found")),
-                    |record| Ok(record),
-                );
+                    Ok,
+                )
             }
             ("approvals", "confirm", "calendar.day-plan-changes") => {
                 let id = body["id"].as_str().unwrap_or_default();
@@ -136,13 +136,13 @@ impl Host for Script {
                 let found = approvals
                     .iter_mut()
                     .find(|record| record["id"] == id && record["status"] == "pending");
-                return match found {
+                match found {
                     None => Err(moss_module_sdk::Error::new("The approval is not pending")),
                     Some(record) => {
                         record["status"] = json!("confirmed");
                         Ok(record.clone())
                     }
-                };
+                }
             }
             ("approvals", operation, "calendar.day-plan-changes") => {
                 let status = if operation == "find-pending" {
@@ -160,7 +160,7 @@ impl Host for Script {
                         record["inputSummary"]["operationId"].as_str() == Some(operation_id)
                     })
                     .cloned();
-                return Ok(json!({"approval": found.unwrap_or(Value::Null)}));
+                Ok(json!({"approval": found.unwrap_or(Value::Null)}))
             }
             ("action-policy", "route-read", family) => {
                 let tier = self
@@ -169,14 +169,14 @@ impl Host for Script {
                     .get(family)
                     .cloned()
                     .unwrap_or_else(|| "always_confirm".into());
-                return Ok(json!({"tier": tier}));
+                Ok(json!({"tier": tier}))
             }
             ("action-policy", "route-write", family) => {
                 let tier = body["tier"].as_str().unwrap_or("ask_each_time").to_owned();
                 self.policy
                     .borrow_mut()
                     .insert(family.to_string(), tier.clone());
-                return Ok(json!({"tier": tier}));
+                Ok(json!({"tier": tier}))
             }
             ("jobs", "enqueue-options", queue) => {
                 let key = body["idempotencyKey"]
@@ -191,14 +191,14 @@ impl Host for Script {
                     return Ok(json!({"id": null}));
                 }
                 queued.push((queue.to_owned(), body.clone()));
-                return Ok(json!({"id": format!("job-{}", queued.len())}));
+                Ok(json!({"id": format!("job-{}", queued.len())}))
             }
             ("kv", "get", key) => {
                 return Ok(self.kv.borrow().get(key).cloned().unwrap_or(json!({})));
             }
             ("kv", "set", key) => {
                 self.kv.borrow_mut().insert(key.to_string(), body.clone());
-                return Ok(body);
+                Ok(body)
             }
             ("api", "call", "connectors") => {
                 let name = body["name"].as_str().unwrap_or_default().to_owned();
@@ -214,7 +214,7 @@ impl Host for Script {
                     },
                     params.clone(),
                 ));
-                return Ok(match name.as_str() {
+                Ok(match name.as_str() {
                     "listCalendarContext" => json!({
                         "items": self.provider.busy,
                         "accounts": [{"source": if self.provider.cached_facts.get() { "cache" } else { "live" }}],
@@ -279,7 +279,7 @@ impl Host for Script {
                         json!({"deleted": true, "googleDeleted": true, "cacheMirror": "evicted"})
                     }
                     _ => return Err(moss_module_sdk::Error::new("Unknown api")),
-                });
+                })
             }
             ("db", "query", table) => {
                 let q: Query = serde_json::from_value(body).unwrap();

@@ -161,11 +161,7 @@ pub fn read_binding(summary: &Value) -> Option<Binding> {
         if !matches!(kind, "add" | "move" | "remove") {
             return None;
         }
-        for key in ["blockId"] {
-            if entry[key].as_str().is_none() {
-                return None;
-            }
-        }
+        entry["blockId"].as_str()?;
         for key in ["calendarEventRef", "startsAt"] {
             if !entry[key].is_null() && entry[key].as_str().is_none() {
                 return None;

@@ -29,10 +29,10 @@ fn pattern_ok(text: &str, max: usize, allowed: impl Fn(char) -> bool) -> bool {
     (1..=max).contains(&text.chars().count()) && text.chars().all(allowed)
 }
 
+type ResultQuery = (Option<String>, Option<String>, Option<String>);
+
 /// The query, checked the way the old route's schema checked it. Unknown parameters are dropped.
-fn read_query(
-    request: &RouteRequest,
-) -> std::result::Result<(Option<String>, Option<String>, Option<String>), Response> {
+fn read_query(request: &RouteRequest) -> std::result::Result<ResultQuery, Response> {
     let get = |name: &str| match request.query.get(name) {
         None => Ok(None),
         Some(Value::String(t)) => Ok(Some(t.clone())),

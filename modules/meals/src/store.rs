@@ -531,19 +531,29 @@ pub(crate) fn write_eaters<H: Host + ?Sized>(
     Ok(())
 }
 
+pub struct ReadyMeal<'a> {
+    pub day_id: &'a str,
+    pub meal_id: &'a str,
+    pub generation: i64,
+    pub attempts: i64,
+    pub kitchen_id: &'a str,
+    pub recipe: &'a NewRecipe,
+    pub eaters: &'a [EaterRow],
+}
+
 /// Saves the recipe, its ingredients, the eaters and the ready meal. The meal row flips last,
 /// guarded by the day's generation and the writing status, so a stale job saves nothing that
 /// the meal points to. The recipe rows a stale job stored are orphans and are deleted.
-pub fn save_meal_ready<H: Host + ?Sized>(
-    host: &H,
-    day_id: &str,
-    meal_id: &str,
-    generation: i64,
-    attempts: i64,
-    kitchen_id: &str,
-    recipe: &NewRecipe,
-    eaters: &[EaterRow],
-) -> Result<bool> {
+pub fn save_meal_ready<H: Host + ?Sized>(host: &H, ready: ReadyMeal<'_>) -> Result<bool> {
+    let ReadyMeal {
+        day_id,
+        meal_id,
+        generation,
+        attempts,
+        kitchen_id,
+        recipe,
+        eaters,
+    } = ready;
     let current = get_day(host, day_id)?.and_then(|d| d["generation"].as_i64());
     if current != Some(generation) {
         return Ok(false);

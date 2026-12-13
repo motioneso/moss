@@ -160,7 +160,8 @@ fn the_wrong_account_stops_the_scan_before_any_week_is_read() {
 
 #[test]
 fn a_changed_page_fails_closed() {
-    let cases: [(&str, fn(&mut Page)); 4] = [
+    type PageChange = fn(&mut Page);
+    let cases: [(&str, PageChange); 4] = [
         ("source-changed", |p| p.language = "fr-FR".into()),
         ("source-changed", |p| p.primary = false),
         ("source-changed", |p| p.zone = "Somewhere".into()),

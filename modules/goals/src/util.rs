@@ -43,7 +43,9 @@ pub fn is_uuid(text: &str) -> bool {
             .all(|(g, n)| g.len() == n && g.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-pub fn id_param(request: &moss_module_sdk::RouteRequest) -> std::result::Result<&str, Response> {
+pub fn id_param(
+    request: &moss_module_sdk::RouteRequest,
+) -> std::result::Result<&str, Box<Response>> {
     let id = request
         .params
         .get("id")
@@ -52,6 +54,8 @@ pub fn id_param(request: &moss_module_sdk::RouteRequest) -> std::result::Result<
     if is_uuid(id) {
         Ok(id)
     } else {
-        Err(bad_request("params/id must match format \"uuid\""))
+        Err(Box::new(bad_request(
+            "params/id must match format \"uuid\"",
+        )))
     }
 }

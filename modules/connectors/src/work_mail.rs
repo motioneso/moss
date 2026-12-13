@@ -246,23 +246,26 @@ pub fn build_prompt(
     prompt
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidJudgement;
+
 /// Returns Ok(Some((target, entry))) for a note, Ok(None) for nothing, and
 /// Err for a reply the code must not act on.
 pub fn validate_judgement(
     value: &Value,
     body: &str,
     candidates: &[Value],
-) -> std::result::Result<Option<(Value, String)>, ()> {
-    let object = value.as_object().ok_or(())?;
+) -> std::result::Result<Option<(Value, String)>, InvalidJudgement> {
+    let object = value.as_object().ok_or(InvalidJudgement)?;
     if object
         .keys()
         .any(|k| !["decision", "target", "entry", "reason"].contains(&k.as_str()))
     {
-        return Err(());
+        return Err(InvalidJudgement);
     }
-    let reason = value["reason"].as_str().ok_or(())?;
+    let reason = value["reason"].as_str().ok_or(InvalidJudgement)?;
     if reason.chars().count() > 200 {
-        return Err(());
+        return Err(InvalidJudgement);
     }
     if value["decision"] == "nothing"
         && value.get("target").is_none()
@@ -271,24 +274,24 @@ pub fn validate_judgement(
         return Ok(None);
     }
     if value["decision"] != "note" {
-        return Err(());
+        return Err(InvalidJudgement);
     }
-    let entry = value["entry"].as_str().ok_or(())?;
+    let entry = value["entry"].as_str().ok_or(InvalidJudgement)?;
     if entry.trim().is_empty() || entry.chars().count() > 600 {
-        return Err(());
+        return Err(InvalidJudgement);
     }
     let chars: Vec<char> = entry.chars().collect();
     for start in 0..chars.len().saturating_sub(200) {
         let window: String = chars[start..start + 201].iter().collect();
         if body.contains(&window) {
-            return Err(());
+            return Err(InvalidJudgement);
         }
     }
     let target = &value["target"];
     if target["kind"] == "default" && target.as_object().is_some_and(|o| o.len() == 1) {
         return Ok(Some((json!({"kind":"default"}), entry.to_string())));
     }
-    let index = target["index"].as_i64().ok_or(())?;
+    let index = target["index"].as_i64().ok_or(InvalidJudgement)?;
     if target["kind"] == "candidate"
         && target.as_object().is_some_and(|o| o.len() == 2)
         && index >= 0
@@ -302,7 +305,7 @@ pub fn validate_judgement(
             entry.to_string(),
         )));
     }
-    Err(())
+    Err(InvalidJudgement)
 }
 
 fn identity(owner: &str, sender: &str, subject: &str, received_at: &str) -> String {
@@ -399,7 +402,9 @@ fn judge_one(
         .map_err(|_| ())?;
     let text = reply["text"].as_str().ok_or(())?;
     let parsed: Value = serde_json::from_str(text).map_err(|_| ())?;
-    let Some((target, entry)) = validate_judgement(&parsed, body_full, &candidate_rows)? else {
+    let Some((target, entry)) =
+        validate_judgement(&parsed, body_full, &candidate_rows).map_err(|_| ())?
+    else {
         return Ok(());
     };
     let path = if target["kind"] == "default" {

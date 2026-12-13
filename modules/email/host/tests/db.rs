@@ -195,8 +195,8 @@ fn foreign_reach(f: &Fixture, id: &str) -> Result<(), String> {
         "email.cache-write",
         json!({"action":"update","id":id,"fields":{"subject":"hijacked"}}),
     );
-    if seen.as_array().map_or(true, |rows| !rows.is_empty())
-        || listed.as_array().map_or(true, |rows| !rows.is_empty())
+    if seen.as_array().is_none_or(|rows| !rows.is_empty())
+        || listed.as_array().is_none_or(|rows| !rows.is_empty())
         || !updated.is_null()
     {
         return Err("foreign person reached the message".into());

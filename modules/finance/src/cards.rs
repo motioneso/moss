@@ -4,7 +4,7 @@
 //! spending. The derivation reads the posted ledger and the ordinary envelopes and never writes.
 //! Activity rows hold the account id and month only.
 use crate::budget::{
-    self, check, gate, read_month, read_review, stale, Context, CARD_ASSIGNMENTS, CARD_POLICIES,
+    self, check, gate, read_month, read_review, stale, CARD_ASSIGNMENTS, CARD_POLICIES,
 };
 use crate::envelope::{allocations, safe, Month};
 use crate::flex::{self, Policy as FlexPolicy, FLEX_POOL};
@@ -368,7 +368,6 @@ pub fn card_error(message: &str) -> Refusal {
 }
 
 struct Plan {
-    before: Context,
     change: Change,
     view: Value,
 }
@@ -471,11 +470,7 @@ fn prepare<H: Host + ?Sized>(
         "status":"ok","month":month,"accountId":account_id,"action":action,"isoCurrency":iso,"revision":reviewed.policy.revision,
         "fingerprint":reviewed.fingerprint,"readyBeforeCents":ready_before,"readyAfterCents":ready_after,"payment":payment,"effectiveMonth":effective,
     });
-    Ok(Ok(Plan {
-        before,
-        change,
-        view,
-    }))
+    Ok(Ok(Plan { change, view }))
 }
 
 /// `finance.card-reserve.preview`.

@@ -49,7 +49,7 @@ pub(crate) fn follow_rows<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
 }
 
 /// The target as the screen names it, or nothing when the person no longer has the follow.
-pub(crate) fn wanted<H: Host + ?Sized>(
+pub(crate) fn wanted(
     host_teams: &dyn TeamList,
     target: &Target,
     follows: &[Value],
@@ -155,7 +155,7 @@ pub fn preview_new<H: Host + ?Sized>(
     let mut cache = HashMap::new();
     let mut asked = Vec::new();
     for item in &items {
-        let Some(mut one) = wanted::<H>(teams, &item.target, &rows, &mut cache) else {
+        let Some(mut one) = wanted(teams, &item.target, &rows, &mut cache) else {
             return Ok(rejected("invalid_input"));
         };
         one.exact_target_url = item.exact_target_url.clone();
@@ -306,7 +306,7 @@ pub fn preview_assignments<H: Host + ?Sized>(
     let mut requested = Vec::new();
     let mut reused: Vec<(String, &Value)> = Vec::new();
     for item in &items {
-        let Some(mut one) = wanted::<H>(teams, &item.target, &rows, &mut cache) else {
+        let Some(mut one) = wanted(teams, &item.target, &rows, &mut cache) else {
             return Ok(rejected("invalid_input"));
         };
         let key = item.target.key();
@@ -477,7 +477,7 @@ fn wanted_in_order<H: Host + ?Sized>(
 ) -> Vec<Option<Wanted>> {
     items
         .iter()
-        .map(|a| wanted::<H>(teams, &a.target, rows, cache))
+        .map(|a| wanted(teams, &a.target, rows, cache))
         .collect()
 }
 

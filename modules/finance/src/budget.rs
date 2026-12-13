@@ -758,9 +758,7 @@ pub fn context_full<H: Host + ?Sized>(
     };
     let ready = match (unavailable, &card_error) {
         (Some(_), _) | (_, Some(_)) => None,
-        _ => Some(
-            cards::ready(&signed_by, &state, &cards, future_reserved).map_err(|m| Error::new(m))?,
-        ),
+        _ => Some(cards::ready(&signed_by, &state, &cards, future_reserved).map_err(Error::new)?),
     };
     let card_payments: Vec<Value> = cards
         .iter()

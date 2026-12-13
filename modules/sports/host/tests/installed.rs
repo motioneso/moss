@@ -1302,5 +1302,5 @@ fn stopping_photos_clears_the_rule_and_the_installed_routes_match_the_old_routes
     );
 }
 
-#[path = "chat.rs"]
+#[path = "support/chat.rs"]
 mod chat;

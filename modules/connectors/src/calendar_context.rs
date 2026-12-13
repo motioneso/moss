@@ -111,7 +111,7 @@ fn in_window(item: &Value, now: DateTime<Utc>, window: &Window) -> bool {
         && ends >= iso(window.end).as_str()
         && item["location"]
             .as_str()
-            .map_or(true, |l| l.trim().is_empty())
+            .is_none_or(|l| l.trim().is_empty())
         && item["attendeeCount"].as_u64().unwrap_or(0) == 0;
     !routine
 }

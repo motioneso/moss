@@ -8,10 +8,10 @@ use std::{
 /// Times differ between two runs, so both sides are compared with them masked.
 pub fn mask(value: &mut Value) {
     match value {
-        Value::String(text) => {
-            if text.len() >= 20 && text.as_bytes()[10] == b'T' && text.ends_with('Z') {
-                *text = "<time>".into();
-            }
+        Value::String(text)
+            if text.len() >= 20 && text.as_bytes()[10] == b'T' && text.ends_with('Z') =>
+        {
+            *text = "<time>".into();
         }
         Value::Number(number) => {
             *number = serde_json::Number::from_f64(number.as_f64().unwrap()).unwrap()

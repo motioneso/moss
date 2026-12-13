@@ -99,17 +99,27 @@ fn article_domain(url: &str) -> Option<String> {
     domain::normalize(url).ok()
 }
 
+struct FeedSource<'a> {
+    publisher: &'a str,
+    canonical_domain: &'a str,
+    origin: &'static str,
+    matched_topics: &'a [String],
+}
+
 /// One feed body into candidates, following the old feed branch rule for rule.
 fn feed_candidates(
     body: &str,
-    publisher: &str,
-    canonical_domain: &str,
-    origin: &'static str,
-    matched_topics: &[String],
+    source: FeedSource<'_>,
     now_ms: i64,
     exclusions: &[String],
     body_image_hosts: &[&str],
 ) -> Vec<Candidate> {
+    let FeedSource {
+        publisher,
+        canonical_domain,
+        origin,
+        matched_topics,
+    } = source;
     let mut out = Vec::new();
     for raw in parse_feed_xml(body) {
         if out.len() >= PER_SOURCE_CAP {
@@ -310,10 +320,12 @@ fn collect_custom<H: Host + ?Sized>(
         }
         out.extend(feed_candidates(
             &fetched.body,
-            label,
-            canonical,
-            "preferred_source",
-            &[],
+            FeedSource {
+                publisher: label,
+                canonical_domain: canonical,
+                origin: "preferred_source",
+                matched_topics: &[],
+            },
             now_ms,
             exclusions,
             &[],
@@ -490,10 +502,12 @@ fn collect<H: Host + ?Sized>(host: &H, saved: &Saved, now_ms: i64, deadline_ms: 
             let room = PER_SOURCE_CAP - source_items.len();
             let mut items = feed_candidates(
                 &fetched.body,
-                source.label,
-                &canonical,
-                "curated",
-                &topics,
+                FeedSource {
+                    publisher: source.label,
+                    canonical_domain: &canonical,
+                    origin: "curated",
+                    matched_topics: &topics,
+                },
                 now_ms,
                 &saved.exclusions,
                 source.image_hosts,

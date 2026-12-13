@@ -128,7 +128,7 @@ fn api(db: &Database, actor: Uuid, parameters: Value) -> Value {
 #[ignore = "Only against a copy"]
 fn an_existing_installs_rows_all_read_back() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (mut root, db) = rt.block_on(async {
+    let (root, db) = rt.block_on(async {
         let (mut root, c) = tokio_postgres::connect(
             &std::env::var("MEMORY_UPGRADE_BOOTSTRAP_URL").unwrap(),
             NoTls,

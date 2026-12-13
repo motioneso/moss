@@ -36,7 +36,7 @@ pub fn SettingsForm(
         .iter()
         .map(|(value, label, _)| {
             view! {
-                <option value=*value selected=(*value == mode)>{*label}</option>
+                <option value=*value selected=*value == mode>{*label}</option>
             }
         })
         .collect_view();
@@ -73,7 +73,7 @@ pub fn SettingsForm(
             <Switch label="Suggest sending replies" checked=flag("autoSend") busy
                 on_toggle=toggle("autoSend")/>
             <Switch label="Let your assistant draft email replies without asking"
-                checked=(settings["tier"] == "trusted_auto") busy
+                checked=settings["tier"] == "trusted_auto" busy
                 on_toggle=Callback::new(move |on: bool| on_change.run(("tier".into(), json!(model::tier_for(on)))))/>
         </section>
     }

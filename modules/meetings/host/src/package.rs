@@ -99,7 +99,14 @@ pub fn stand_in(id: &str, wasm: &[u8]) -> Result<(Vec<u8>, Manifest)> {
     let fields = value
         .as_object_mut()
         .ok_or_else(|| anyhow::anyhow!("Manifest is not an object"))?;
-    for key in ["requires", "provides", "jobs", "screens", "database"] {
+    for key in [
+        "requires",
+        "provides",
+        "jobs",
+        "jobRetentions",
+        "screens",
+        "database",
+    ] {
         fields.insert(key.into(), serde_json::json!({}));
     }
     for key in ["routes", "navigation", "settings", "features"] {
@@ -114,6 +121,7 @@ pub fn stand_in(id: &str, wasm: &[u8]) -> Result<(Vec<u8>, Manifest)> {
         serde_json::json!([format!("icons/{id}.svg")]),
     );
     let manifest: Manifest = serde_json::from_value(value)?;
+    manifest.validate(&"0.1.0".parse()?)?;
     let files = BTreeMap::from([
         (
             "moss.module.json".to_owned(),

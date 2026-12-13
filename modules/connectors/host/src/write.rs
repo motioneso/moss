@@ -87,18 +87,28 @@ struct Reply {
 type Sent = std::result::Result<Reply, Failure>;
 type Answer = std::result::Result<Value, Failure>;
 
+struct GoogleWrite {
+    method: Method,
+    url: url::Url,
+    body: Option<Value>,
+    operation: &'static str,
+}
+
 /// One Google write, refreshed once on a 401 and never retried otherwise. Any HTTP answer comes
 /// back as a reply, so the caller decides which statuses count.
 async fn write(
     cx: &DataContext,
     cipher: &JsonSecretCipher,
     config: &GoogleConfig,
-    method: Method,
-    url: url::Url,
-    body: Option<Value>,
-    operation: &'static str,
+    request: GoogleWrite,
     deadline: Instant,
 ) -> Result<Sent> {
+    let GoogleWrite {
+        method,
+        url,
+        body,
+        operation,
+    } = request;
     let fail = |status, reason, sign_in| {
         Err(Failure {
             status,
@@ -175,7 +185,7 @@ fn calendar_id(p: &Value) -> &str {
         .unwrap_or("primary")
 }
 
-fn mime<'a>(p: &'a Value) -> Result<&'a str> {
+fn mime(p: &Value) -> Result<&str> {
     let text = store::text(p, "mime")?;
     if text.len() > MIME_MAX {
         bail!("The message is too large");
@@ -208,10 +218,12 @@ async fn gmail(
         cx,
         cipher,
         config,
-        Method::POST,
-        url,
-        Some(body),
-        operation,
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(body),
+            operation,
+        },
         deadline,
     )
     .await?;
@@ -241,10 +253,12 @@ async fn freebusy(
         cx,
         cipher,
         config,
-        Method::POST,
-        url,
-        Some(body),
-        "calendar-freebusy",
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(body),
+            operation: "calendar-freebusy",
+        },
         deadline,
     )
     .await?;
@@ -272,10 +286,12 @@ async fn insert(
         cx,
         cipher,
         config,
-        Method::POST,
-        url,
-        Some(p["event"].clone()),
-        "calendar-insert",
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(p["event"].clone()),
+            operation: "calendar-insert",
+        },
         deadline,
     )
     .await?;
@@ -305,10 +321,12 @@ async fn patch(
         cx,
         cipher,
         config,
-        Method::PATCH,
-        url,
-        Some(body),
-        "calendar-patch",
+        GoogleWrite {
+            method: Method::PATCH,
+            url,
+            body: Some(body),
+            operation: "calendar-patch",
+        },
         deadline,
     )
     .await?;
@@ -336,10 +354,12 @@ async fn delete(
         cx,
         cipher,
         config,
-        Method::DELETE,
-        url,
-        None,
-        "calendar-delete",
+        GoogleWrite {
+            method: Method::DELETE,
+            url,
+            body: None,
+            operation: "calendar-delete",
+        },
         deadline,
     )
     .await?;
