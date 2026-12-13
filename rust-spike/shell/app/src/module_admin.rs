@@ -8,6 +8,7 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
+use moss_launcher::runtime::quiet_command;
 use safety_core::{access::AccessContext, db::DataContext, http::Platform};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -131,11 +132,11 @@ fn program(name: &str) -> Command {
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     if cfg!(target_os = "linux") && dir.join("runtime").exists() {
-        let mut command = Command::new(dir.join("moss-run"));
+        let mut command = quiet_command(dir.join("moss-run"));
         command.arg(name);
         command
     } else {
-        Command::new(dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        quiet_command(dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
     }
 }
 
@@ -143,7 +144,7 @@ fn program(name: &str) -> Command {
 pub(crate) fn elevated_url(instance: &Path) -> Result<String, &'static str> {
     // A gate points this at a stand-in; a real install always uses the bundled program.
     let mut supervisor = match std::env::var_os("MOSS_DB_PROGRAM") {
-        Some(path) => Command::new(path),
+        Some(path) => quiet_command(path),
         None => program("moss-db"),
     };
     let output = supervisor
@@ -172,7 +173,7 @@ fn run(
 ) -> Result<String, String> {
     let url = elevated_url(instance).map_err(str::to_owned)?;
     let exe = std::env::current_exe().map_err(|_| "Cannot find the installer".to_owned())?;
-    let mut command = Command::new(exe);
+    let mut command = quiet_command(exe);
     command
         .arg("install-module")
         .arg("--instance")
@@ -203,7 +204,7 @@ pub(crate) fn run_bundled(
 ) -> Result<String, String> {
     let url = elevated_url(instance).map_err(str::to_owned)?;
     let exe = std::env::current_exe().map_err(|_| "Cannot find the installer".to_owned())?;
-    let mut command = Command::new(exe);
+    let mut command = quiet_command(exe);
     command
         .arg("install-module")
         .arg("--bundled")

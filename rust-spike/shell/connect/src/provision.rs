@@ -152,7 +152,7 @@ fn make_private_folder(path: &Path) -> Result<(), Failure> {
 #[cfg(windows)]
 fn owner_only_acl(path: &Path) -> Result<(), Failure> {
     // The environment can name a different account than the one running, so ask Windows.
-    let who = std::process::Command::new("whoami")
+    let who = moss_launcher::runtime::quiet_command("whoami")
         .args(["/user", "/fo", "csv", "/nh"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -167,7 +167,7 @@ fn owner_only_acl(path: &Path) -> Result<(), Failure> {
         .filter(|s| s.starts_with("S-1-"))
         .ok_or(Failure::Other)?;
     let user = format!("*{sid}");
-    let status = std::process::Command::new("icacls")
+    let status = moss_launcher::runtime::quiet_command("icacls")
         .arg(path)
         .args(["/inheritance:r", "/grant:r"])
         .arg(format!("{user}:(OI)(CI)F"))

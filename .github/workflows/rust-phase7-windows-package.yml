@@ -168,6 +168,8 @@ jobs:
         run: cargo test --locked --manifest-path rust-spike/update-switch/Cargo.toml --bin moss-update process_tests::updater_capture_finishes_while_a_restarted_child_is_alive -j 1 -- --test-threads=1
       - name: Canonical Windows backup instance path regression
         run: cargo test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib resolves_canonical_windows_instance_to_an_ordinary_drive_path
+      - name: Windows background helpers keep output without a console
+        run: cargo test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-launcher --test windows_console -j 2
       - name: Build the programs, bundles and installers
         shell: pwsh
         run: ./rust-spike/shell/windows-packages/ci-build.ps1 -Work "$env:RUNNER_TEMP/win-package" -Version 7.0.0

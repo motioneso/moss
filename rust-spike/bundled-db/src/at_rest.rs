@@ -1028,6 +1028,11 @@ fn output_within(mut command: std::process::Command, limit: std::time::Duration)
     use std::io::Read;
     use std::process::Stdio;
 
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::cluster::CREATE_NO_WINDOW);
+    }
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {

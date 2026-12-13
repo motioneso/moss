@@ -1,12 +1,13 @@
 //! One login registration per canonical instance folder; independent of the desktop app.
+use crate::runtime::quiet_command;
 use moss_network::config::private_write;
 use moss_network::instance::{Running, RUNNING_FILE};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+mod chat_runner;
 #[cfg(windows)]
 mod windows;
-mod chat_runner;
 
 pub const STOPPED: &str = "service-stopped";
 const REMEDY: &str =
@@ -80,7 +81,7 @@ fn unit_arg(value: &Path) -> String {
 }
 #[cfg(target_os = "macos")]
 fn domain() -> Result<String, String> {
-    let output = Command::new("id").arg("-u").output().map_err(|_| REMEDY)?;
+    let output = quiet_command("id").arg("-u").output().map_err(|_| REMEDY)?;
     if !output.status.success() {
         return Err(REMEDY.into());
     }
@@ -107,8 +108,8 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
     private_write(&path, &contents)?;
     #[cfg(target_os = "linux")]
     {
-        checked(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
-        checked(Command::new("systemctl").args([
+        checked(quiet_command("systemctl").args(["--user", "daemon-reload"]))?;
+        checked(quiet_command("systemctl").args([
             "--user",
             "enable",
             "--now",
@@ -118,15 +119,15 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let target = format!("{}/{}", domain()?, name(folder));
-        if Command::new("launchctl")
+        if quiet_command("launchctl")
             .args(["print", &target])
             .output()
             .is_ok_and(|o| o.status.success())
         {
-            checked(Command::new("launchctl").args(["kickstart", &target]))
+            checked(quiet_command("launchctl").args(["kickstart", &target]))
         } else {
             checked(
-                Command::new("launchctl")
+                quiet_command("launchctl")
                     .arg("bootstrap")
                     .arg(domain()?)
                     .arg(path),
@@ -136,15 +137,15 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         checked(
-            Command::new("schtasks.exe")
+            quiet_command("schtasks.exe")
                 .args(["/Create", "/TN", &name(folder), "/XML"])
                 .arg(path)
                 .arg("/F"),
         )?;
         // Start now even outside an interactive session. Future logons use the saved task.
-        let mut command = Command::new(launcher);
+        let mut command = quiet_command(launcher);
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+        command.creation_flags(0x0000_0200 | 0x0800_0000);
         // A detached child inherits every inheritable handle, including a caller's output pipe,
         // and would hold that pipe open for as long as the server runs.
         stop_inheriting_std_handles();
@@ -208,20 +209,20 @@ pub fn stop(_install: &Path, folder: &Path) -> Result<(), String> {
     private_write(&folder.join(STOPPED), b"Stopped by the owner\n")
         .map_err(|_| "Moss could not save Stop. Check write permission for this server's folder, then press Stop again.")?;
     #[cfg(target_os = "linux")]
-    checked_remedy(Command::new("systemctl").args([
+    checked_remedy(quiet_command("systemctl").args([
         "--user", "disable", &format!("{}.service", name(&folder)),
     ]), "Moss could not disable this server's sign-in service. Check your sign-in services, then press Stop again.")?;
     #[cfg(windows)]
     {
-        let query = Command::new("schtasks.exe").args(["/Query", "/TN", &name(&folder)])
+        let query = quiet_command("schtasks.exe").args(["/Query", "/TN", &name(&folder)])
             .output().map_err(|_| "Moss could not check its sign-in task. Open Task Scheduler, check your account's Moss task, then press Stop again.")?;
         if query.status.success() {
-            checked_remedy(Command::new("schtasks.exe").args(["/Change", "/TN", &name(&folder), "/Disable"]),
+            checked_remedy(quiet_command("schtasks.exe").args(["/Change", "/TN", &name(&folder), "/Disable"]),
                 "Moss could not disable its sign-in task. Disable this server's task in Task Scheduler, then press Stop again.")?;
         } else {
             // A failed query is not proof that the task is absent. Listing all tasks must
             // succeed and confirm absence before Stop may continue.
-            let listing = Command::new("schtasks.exe").args(["/Query", "/FO", "CSV", "/NH"])
+            let listing = quiet_command("schtasks.exe").args(["/Query", "/FO", "CSV", "/NH"])
                 .output().map_err(|_| "Moss could not check its sign-in task. Open Task Scheduler and disable this server's task, then press Stop again.")?;
             if !listing.status.success()
                 || String::from_utf8_lossy(&listing.stdout).contains(&name(&folder))
@@ -251,7 +252,7 @@ pub fn stop(_install: &Path, folder: &Path) -> Result<(), String> {
 }
 fn unload(folder: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
-    return checked_remedy(Command::new("systemctl").args([
+    return checked_remedy(quiet_command("systemctl").args([
         "--user", "stop", &format!("{}.service", name(folder)),
     ]), "Moss could not stop its sign-in service. Check your sign-in services, then press Stop again.");
     #[cfg(target_os = "macos")]
@@ -260,7 +261,7 @@ fn unload(folder: &Path) -> Result<(), String> {
             "Moss cannot find your login session. Sign out and back in, then press Stop again."
         })?;
         let target = format!("{}/{}", domain, name(folder));
-        let output = Command::new("launchctl").args(["bootout", &target]).output()
+        let output = quiet_command("launchctl").args(["bootout", &target]).output()
             .map_err(|_| "Moss could not unload its sign-in service. Sign out and back in, then press Stop again.")?;
         // launchctl returns ESRCH (3) for an already unloaded service. Other errors
         // must remain visible; never discard the saved registration after a refusal.
@@ -290,7 +291,7 @@ fn remove_registration(path: &Path) -> Result<(), String> {
 pub fn reset_failure(folder: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if state(folder)? != State::Unregistered {
-        let reset = checked(Command::new("systemctl").args([
+        let reset = checked(quiet_command("systemctl").args([
             "--user",
             "reset-failed",
             &format!("{}.service", name(&canonical(folder)?)),
@@ -317,7 +318,7 @@ pub enum State {
 pub fn state(folder: &Path) -> Result<State, String> {
     #[cfg(target_os = "linux")]
     {
-        let output = Command::new("systemctl")
+        let output = quiet_command("systemctl")
             .args([
                 "--user",
                 "show",
@@ -363,10 +364,10 @@ pub fn remove(install: &Path, folder: &Path) -> Result<(), String> {
         folder.as_os_str(),
     ]))?;
     #[cfg(windows)]
-    checked(Command::new("schtasks.exe").args(["/Delete", "/TN", &name(&folder), "/F"]))?;
+    checked(quiet_command("schtasks.exe").args(["/Delete", "/TN", &name(&folder), "/F"]))?;
     remove_registration(&registration(&folder)?)?;
     #[cfg(target_os = "linux")]
-    checked(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
+    checked(quiet_command("systemctl").args(["--user", "daemon-reload"]))?;
     Ok(())
 }
 fn service_lock(folder: &Path) -> Result<std::fs::File, String> {

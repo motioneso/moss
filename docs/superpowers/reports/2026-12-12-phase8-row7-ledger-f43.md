@@ -2,7 +2,7 @@
 
 JS-600, 2026-12-12. **Row 7 stays Partly; this is not approval to move production.**
 Audited the report text, not the accumulated runbook cell, at base `e77a38c1e`.
-There are **176 distinct tracked items: 132 closed in the stated scope, 4 not needed and 40 still open**,
+There are **177 distinct tracked items: 132 closed in the stated scope, 4 not needed and 41 still open**,
 including Windows and adjacent Ben prerequisites. **Row 7 alone: 133 tracked, 105 closed, 4 not needed, 24 open**
 (the first four areas below). Closed means the linked report actually
 contains the narrower observation/control; it does not mean a fresh F43 execution.
@@ -68,7 +68,7 @@ new move blockers. The runbook/Ben decides which explicit dispositions satisfy r
 | Recovery and coverage       |      23 |     15 |          3 |          5 |
 | Clients and attachments     |      25 |     15 |          0 |         10 |
 | Additional proof limits     |      17 |     10 |          1 |          6 |
-| Windows (outside JS-600)    |      37 |     27 |          0 |         10 |
+| Windows (outside JS-600)    |      38 |     27 |          0 |         11 |
 | Ben-only adjacent readiness |       6 |      0 |          0 |          6 |
 
 ## Report index and audit boundary
@@ -303,6 +303,7 @@ Ben prerequisites are shown separately and do not change their runbook cells.
 | `job:people:sync-person-memory` (Windows)                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md)               | **Still open** — Ben scope                                                                | Accepted incomplete; a pass needs Ben-approved feature scope, implementation and Windows result/control.                                                             |
 | Unsigned installer Defender ship finding                 | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md)               | **Still open** — Ben ship decision                                                        | Ben decides signing/ship response. [F40](2026-12-12-phase8-f40-windows-manual-install.md#what-a-normal-user-sees) records Edge Unknown-publisher/Keep-anyway friction and a clean manual install to sign-in; that does not dismiss F23/F39 installer detections. |
 | Normal user manual Windows install                       | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md) | Closed with disclosed UI assistance — [F40](2026-12-12-phase8-f40-windows-manual-install.md#what-a-normal-user-sees) | Real Edge/installer/first-run/sign-in UI, real-time and behavior protection on, no exclusions. Recovery-key input used a disclosed one-shot accessibility helper; no parity setup or command agent before sign-in. VM and cumulative-build limits remain. |
+| Windows first launch console windows / foreground (F67) | [F40](2026-12-12-phase8-f40-windows-manual-install.md#what-a-normal-user-sees) | **Still open** — [F67](2026-12-12-phase8-windows-console-windows-f67.md) | Spawn-policy fix and host regression checks are present. Closure needs a fresh-VM install from the fixed release, a cropped foreground/no-terminal screenshot and a newly run old-package control with protection enabled. Native release build is queued. |
 | Fresh full Windows qualification on one build            | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md)               | **Still open** — Windows lane / historical limit                                          | Complete all required Windows rows on one selected package; cumulative 114/0/4 is not that run.                                                                      |
 | Physical Windows hardware                                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md)               | **Still open** — Windows lane / historical limit                                          | Run required hardware checks on a physical device; guest results are narrower.                                                                                       |
 | Native installer-owned lock timing                       | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md)               | **Still open** — Windows lane / historical limit                                          | Observe actual installer lock lifetime and failing contention control; inherited host-lock hold is not native installer timing.                                      |
