@@ -74,6 +74,14 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
     remediationRef: "rust-update-wait",
     description:
       "Moss is updating this server. Writes and consumer starts are refused until activation is recorded."
+  },
+  {
+    code: "app_import_rolled_back",
+    runtime: "rust",
+    class: "prerequisite",
+    remediationRef: "rust-import-rolled-back",
+    description:
+      "This copy of Moss was rolled back to the old app after an import, so it refuses to start again. Use the old app, or import again into a new folder."
   }
 ];
 
@@ -109,6 +117,12 @@ export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     id: "rust-update-wait",
     description:
       "Wait for this server's update to finish. If it stops, keep both copies and ask the server owner to inspect the update journal before starting it again.",
+    scope: "user"
+  },
+  {
+    id: "rust-import-rolled-back",
+    description:
+      "Keep using the old app. This copy was rolled back and will not start again. To move to Moss later, export from the old app and import into a new folder.",
     scope: "user"
   }
 ];

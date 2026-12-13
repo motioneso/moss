@@ -83,7 +83,12 @@ pub async fn list(
         .collect();
     let versions: serde_json::Map<String, serde_json::Value> = rows
         .iter()
-        .map(|row| (row.get::<_, String>(0), serde_json::json!(row.get::<_, i64>(5))))
+        .map(|row| {
+            (
+                row.get::<_, String>(0),
+                serde_json::json!(row.get::<_, i64>(5)),
+            )
+        })
         .collect();
     cx.commit().await?;
     Ok((
@@ -108,7 +113,11 @@ pub async fn accept(
         ));
     }
     let cx = safety_core::db::DataContext::open(&data.platform.app, &access).await?;
-    if body.versions.as_ref().is_some_and(|v| v.len() != body.events.len()) {
+    if body
+        .versions
+        .as_ref()
+        .is_some_and(|v| v.len() != body.events.len())
+    {
         return Err(ApiError::http(400, "Send one version per notification ID"));
     }
     // A receipt carries the version that was shown, so a late receipt for an older version
@@ -154,7 +163,12 @@ pub async fn register_notifier(
          VALUES ($1, $2, $3, encode(sha256(convert_to($4, 'UTF8')), 'hex'))
          ON CONFLICT (user_id, client_id)
          DO UPDATE SET token_hash=excluded.token_hash, created_at=now(), last_used_at=NULL",
-            &[&Uuid::new_v4(), &access.actor_user_id(), &body.client, &token],
+            &[
+                &Uuid::new_v4(),
+                &access.actor_user_id(),
+                &body.client,
+                &token,
+            ],
         )
         .await?;
     cx.commit().await?;
