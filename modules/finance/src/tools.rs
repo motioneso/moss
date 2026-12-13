@@ -1,6 +1,10 @@
 //! Assistant tools. The host enforces the account's approval policy before a write tool arrives.
 use crate::transactions::Merchant;
-use crate::{accounts, activity, archive, export, reports, shared, bill_adjust, bill_entry, bill_suggest, bills, budget, budget_write, categories, connect, csv_import, cards, draft, flex, input::Refusal, ledger, rules, sort_run, splits, sync, targets, transactions};
+use crate::{
+    accounts, activity, archive, bill_adjust, bill_entry, bill_suggest, bills, budget,
+    budget_write, cards, categories, connect, csv_import, draft, export, flex, input::Refusal,
+    ledger, reports, rules, shared, sort_run, splits, sync, targets, transactions,
+};
 use moss_module_sdk::{Error, Host, Response, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -22,11 +26,33 @@ pub fn status(refusal: &Refusal) -> u16 {
 }
 fn status_code(code: &str) -> u16 {
     match code {
-        "manual_conflict" | "manual_reconciled_period" | "stale_import" | "stale_transaction" | "stale_transactions"
-        | "stale_rules" | "stale_budget" | "stale_previous" | "duplicate_name" | "split_transaction" | "linked_transfer" | "amount_mismatch"
-        | "new_merchant" | "merchant_seen" | "bill_entry_conflict" | "bill_entry_duplicate" | "bill_already_reviewed"
-        | "stale_target_guidance" | "flex_member" | "flex_active" | "flex_target" | "future_assignments" | "open_draft" | "insufficient_ready"
-        | "changed_since" | "has_assignments" | "report_scope_changed" => 409,
+        "manual_conflict"
+        | "manual_reconciled_period"
+        | "stale_import"
+        | "stale_transaction"
+        | "stale_transactions"
+        | "stale_rules"
+        | "stale_budget"
+        | "stale_previous"
+        | "duplicate_name"
+        | "split_transaction"
+        | "linked_transfer"
+        | "amount_mismatch"
+        | "new_merchant"
+        | "merchant_seen"
+        | "bill_entry_conflict"
+        | "bill_entry_duplicate"
+        | "bill_already_reviewed"
+        | "stale_target_guidance"
+        | "flex_member"
+        | "flex_active"
+        | "flex_target"
+        | "future_assignments"
+        | "open_draft"
+        | "insufficient_ready"
+        | "changed_since"
+        | "has_assignments"
+        | "report_scope_changed" => 409,
         "manual_unavailable" | "not_found" | "unknown_account" => 404,
         "bank_unavailable" => 502,
         _ => 400,
@@ -43,11 +69,26 @@ fn settle(outcome: ledger::Outcome) -> Value {
 /// True for tools that can change the person's Finance data, so the household copy needs a look.
 pub fn changes_data(tool: &str) -> bool {
     const READS: [&str; 20] = [
-        "finance.accounts.list", "finance.manual.context", "finance.transactions.query", "finance.transactions.notes.read",
-        "finance.transactions.export", "finance.rules.list", "finance.rules.preview", "finance.import.parse", "finance.import.preview",
-        "finance.budget.status", "finance.budget.draft.get", "finance.reports.spending", "finance.reports.net-worth",
-        "finance.reports.transactions", "finance.activity.list", "finance.bills.read", "finance.bills.suggestions",
-        "finance.bill.entry-preview", "finance.flex.preview", "finance.card-reserve.preview",
+        "finance.accounts.list",
+        "finance.manual.context",
+        "finance.transactions.query",
+        "finance.transactions.notes.read",
+        "finance.transactions.export",
+        "finance.rules.list",
+        "finance.rules.preview",
+        "finance.import.parse",
+        "finance.import.preview",
+        "finance.budget.status",
+        "finance.budget.draft.get",
+        "finance.reports.spending",
+        "finance.reports.net-worth",
+        "finance.reports.transactions",
+        "finance.activity.list",
+        "finance.bills.read",
+        "finance.bills.suggestions",
+        "finance.bill.entry-preview",
+        "finance.flex.preview",
+        "finance.card-reserve.preview",
     ];
     !READS.contains(&tool)
 }
@@ -56,20 +97,48 @@ pub fn execute<H: Host + ?Sized>(host: &H, request: Request) -> Result<Value> {
     match request.tool.as_str() {
         "finance.accounts.list" => accounts::list(host),
         "finance.manual.context" => accounts::context(host),
-        "finance.manual.account-create" => Ok(settle(ledger::create_account(host, &request.parameters)?)),
-        "finance.manual.entry-create" => Ok(settle(ledger::create_entry(host, &request.parameters)?)),
+        "finance.manual.account-create" => {
+            Ok(settle(ledger::create_account(host, &request.parameters)?))
+        }
+        "finance.manual.entry-create" => {
+            Ok(settle(ledger::create_entry(host, &request.parameters)?))
+        }
         "finance.connect.start" => Ok(settle(connect::start(host)?)),
         "finance.connect.poll" => connect::poll(host, false),
         "finance.sync.run-now" => sync::run(host),
         "finance.transactions.query" => Ok(settle(transactions::query(host, &request.parameters)?)),
-        "finance.transactions.categorize" => Ok(settle(transactions::categorize(host, &request.parameters, Merchant::Seen)?)),
-        "finance.transactions.categorize-new" => Ok(settle(transactions::categorize(host, &request.parameters, Merchant::New)?)),
-        "finance.transactions.category-set" => Ok(settle(transactions::set_category(host, &request.parameters)?)),
-        "finance.transactions.review-apply" => Ok(settle(transactions::review_apply(host, &request.parameters)?)),
-        "finance.transactions.bulk-categorize" => Ok(settle(transactions::bulk_categorize(host, &request.parameters)?)),
-        "finance.transactions.bulk-confirm" => Ok(settle(transactions::bulk_confirm(host, &request.parameters)?)),
-        "finance.transactions.notes.read" => Ok(settle(transactions::notes_read(host, &request.parameters)?)),
-        "finance.transactions.notes.save" => Ok(settle(transactions::notes_save(host, &request.parameters)?)),
+        "finance.transactions.categorize" => Ok(settle(transactions::categorize(
+            host,
+            &request.parameters,
+            Merchant::Seen,
+        )?)),
+        "finance.transactions.categorize-new" => Ok(settle(transactions::categorize(
+            host,
+            &request.parameters,
+            Merchant::New,
+        )?)),
+        "finance.transactions.category-set" => Ok(settle(transactions::set_category(
+            host,
+            &request.parameters,
+        )?)),
+        "finance.transactions.review-apply" => Ok(settle(transactions::review_apply(
+            host,
+            &request.parameters,
+        )?)),
+        "finance.transactions.bulk-categorize" => Ok(settle(transactions::bulk_categorize(
+            host,
+            &request.parameters,
+        )?)),
+        "finance.transactions.bulk-confirm" => Ok(settle(transactions::bulk_confirm(
+            host,
+            &request.parameters,
+        )?)),
+        "finance.transactions.notes.read" => {
+            Ok(settle(transactions::notes_read(host, &request.parameters)?))
+        }
+        "finance.transactions.notes.save" => {
+            Ok(settle(transactions::notes_save(host, &request.parameters)?))
+        }
         "finance.transactions.splits" => Ok(settle(splits::apply(host, &request.parameters)?)),
         "finance.rule.set" => Ok(settle(rules::set(host, &request.parameters)?)),
         "finance.rules.list" => Ok(settle(rules::list(host, &request.parameters)?)),
@@ -81,7 +150,9 @@ pub fn execute<H: Host + ?Sized>(host: &H, request: Request) -> Result<Value> {
         "finance.import.apply" => Ok(settle(csv_import::apply(host, &request.parameters)?)),
         "finance.sorting.run" => Ok(settle(sort_run::run(host)?)),
         "finance.budget.status" => Ok(settle(budget::status(host, &request.parameters)?)),
-        "finance.budget.configure" => Ok(settle(budget_write::configure(host, &request.parameters)?)),
+        "finance.budget.configure" => {
+            Ok(settle(budget_write::configure(host, &request.parameters)?))
+        }
         "finance.budget.assign" => Ok(settle(budget_write::assign(host, &request.parameters)?)),
         "finance.budget.move" => Ok(settle(budget_write::move_money(host, &request.parameters)?)),
         "finance.budget.apply" => Ok(settle(budget_write::apply(host, &request.parameters)?)),
@@ -91,7 +162,9 @@ pub fn execute<H: Host + ?Sized>(host: &H, request: Request) -> Result<Value> {
         "finance.budget.draft.start" => Ok(settle(draft::start(host, &request.parameters)?)),
         "finance.bills.read" => Ok(settle(bills::read(host, &request.parameters)?)),
         "finance.bills.suggestions" => Ok(settle(bill_suggest::read(host, &request.parameters)?)),
-        "finance.bills.suggestions.dismiss" => Ok(settle(bill_suggest::dismiss(host, &request.parameters)?)),
+        "finance.bills.suggestions.dismiss" => {
+            Ok(settle(bill_suggest::dismiss(host, &request.parameters)?))
+        }
         "finance.bill.create" => Ok(settle(bills::create(host, &request.parameters)?)),
         "finance.bill.decide" => Ok(settle(bills::decide(host, &request.parameters)?)),
         "finance.bill.stop" => Ok(settle(bills::stop(host, &request.parameters)?)),

@@ -42,6 +42,8 @@ linked doc **in full** and follow it.
   `CARGO_TARGET_DIR`.
 - Guest module cargo tests build under their own `CARGO_TARGET_DIR` subfolder. Sharing the host's
   target folder makes rustc see two `moss_module_sdk` crates.
+- Use a separate host `CARGO_TARGET_DIR` for each source snapshot. A shared one mixes crate
+  builds and fails with type errors. Weather also needs `WEATHER_GUEST_TARGET_DIR=$CARGO_TARGET_DIR/guest`.
 - Calendar deadline fault fixtures set `deadline_ceiling` as well as `deadline`. A manifest call
   budget overrides the fixture default.
 - The module publisher CLI is `cargo run --bin moss --manifest-path
@@ -51,7 +53,21 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   cargo build.
 - CI compares first-party package digests across Linux, macOS and Windows. A package build change
   must stay byte-identical on all three.
+- WebKit exposes the native unsent-chat warning as an AT-SPI comment with an empty name. An exact
+  accessibility probe must read its Text interface.
+- Build the app map before broad integration tests in a fresh worktree. News repository fixtures
+  need `dist/app-map.json`.
+- Module UI markup tests need `--features ssr`. Backtrack host package tests need
+  `--features package-tests` and `BACKTRACK_COMPONENT_WASM` pointing at a built component.
 - Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
+- A fresh worktree needs `pnpm install --frozen-lockfile --offline` before a disposable gate
+  migrates; without it `tsx` is missing.
+- Backup screens need `PLAYWRIGHT_BROWSERS_PATH` preserved and an inherited `INVOCATION_ID`
+  cleared; pending-job runners also need a scratch `PLATFORM_CARGO_TARGET_DIR`.
+- Windows mutation controls deliberately fail child tests. Judge them by whether the driver
+  finishes every mutant build and check, not by each failed assertion.
+- The named saved-chat gate runs an ignored job helper without `CHAT_SAVED_OWNER`; browser-live
+  also needs a provisioned `MOSS_BROWSER_DIR`.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.

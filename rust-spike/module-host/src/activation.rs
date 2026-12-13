@@ -15,6 +15,8 @@ pub(crate) struct Origin {
     pub local_owner: Option<uuid::Uuid>,
 }
 impl Installer {
+    // Each argument is a distinct activation input; bundling them would only add a one-use struct.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn activate(
         &self,
         access: &AccessContext,
