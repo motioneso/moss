@@ -12,7 +12,6 @@ use axum::{
 };
 use moss_module_host::{proactive_cards, proactive_settings, usefulness_feedback};
 use moss_platform_jobs::Queue;
-use std::sync::OnceLock;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -20,6 +19,7 @@ use safety_core::{
 };
 use serde_json::Value;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 /// Scanner sources this server can run, and where a refresh sends its scans.
 pub struct Feedback {
@@ -48,9 +48,15 @@ pub fn routes(state: Arc<Feedback>) -> Router {
     Router::new()
         .route("/api/me/proactive-cards", get(cards))
         .route("/api/me/proactive-cards/refresh", post(refresh))
-        .route("/api/me/proactive-monitoring-settings", get(settings).patch(save_settings))
+        .route(
+            "/api/me/proactive-monitoring-settings",
+            get(settings).patch(save_settings),
+        )
         // The Briefings settings page runs in a module frame that reaches only /api/m/briefings.
-        .route("/api/m/briefings/proactive-monitoring-settings", get(settings).patch(save_settings))
+        .route(
+            "/api/m/briefings/proactive-monitoring-settings",
+            get(settings).patch(save_settings),
+        )
         .route("/api/me/usefulness-feedback", get(list).post(create))
         .route("/api/me/usefulness-feedback/signals", post(signal))
         .route("/api/me/usefulness-feedback/{id}/undo", post(undo))
@@ -167,7 +173,11 @@ async fn settings_reply(
     call: impl for<'a> FnOnce(
         &'a DataContext,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<proactive_settings::Outcome, ApiError>> + Send + 'a>,
+        Box<
+            dyn std::future::Future<Output = Result<proactive_settings::Outcome, ApiError>>
+                + Send
+                + 'a,
+        >,
     >,
 ) -> Response {
     let outcome = async {
@@ -181,7 +191,12 @@ async fn settings_reply(
         Ok(outcome) => {
             if outcome.reconcile {
                 if let Some(queue) = state.queue.get() {
-                    crate::proactive_scan::reconcile(&state.database, queue, access.actor_user_id()).await;
+                    crate::proactive_scan::reconcile(
+                        &state.database,
+                        queue,
+                        access.actor_user_id(),
+                    )
+                    .await;
                 }
             }
             json_reply(outcome.status, &outcome.body)
@@ -190,7 +205,10 @@ async fn settings_reply(
     }
 }
 
-async fn settings(State(state): State<Arc<Feedback>>, Extension(access): Extension<AccessContext>) -> Response {
+async fn settings(
+    State(state): State<Arc<Feedback>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     settings_reply(&state, access, |cx| Box::pin(proactive_settings::get(cx))).await
 }
 
@@ -203,7 +221,10 @@ async fn save_settings(
     let verdict = crate::settings_limit::check(&headers, access.actor_user_id());
     let mut response = if verdict.allowed {
         let body = body_value(&body);
-        settings_reply(&state, access, move |cx| Box::pin(async move { proactive_settings::patch(cx, &body).await })).await
+        settings_reply(&state, access, move |cx| {
+            Box::pin(async move { proactive_settings::patch(cx, &body).await })
+        })
+        .await
     } else {
         axum::response::IntoResponse::into_response(ApiError::http(429, &verdict.message()))
     };

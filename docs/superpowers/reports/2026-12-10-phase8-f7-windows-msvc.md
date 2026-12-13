@@ -6,13 +6,13 @@ Partial. The shipped Microsoft build passes Today, backup, the Goals job and 13 
 
 ## Build tested
 
-| Item | Value |
-| --- | --- |
-| Build | MSVC (Microsoft) release, GitHub run 48678114428 |
-| Commit | fdb7891650c41581ed15e91df7ec80cffca48307 |
-| Installer | Moss-7.0.0-setup.exe, sha256 5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3 |
+| Item          | Value                                                                                           |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| Build         | MSVC (Microsoft) release, GitHub run 48678114428                                                |
+| Commit        | fdb7891650c41581ed15e91df7ec80cffca48307                                                        |
+| Installer     | Moss-7.0.0-setup.exe, sha256 5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3   |
 | Admin control | Moss-admin-control.exe, sha256 e2ae069ead11002335650a883c113b18e6555f155c1d31077b1bb8acf07d569d |
-| Guest | Windows 11 from the `clean-pre-moss` snapshot, standard user, one throwaway overlay |
+| Guest         | Windows 11 from the `clean-pre-moss` snapshot, standard user, one throwaway overlay             |
 
 The first MSVC run (48645535913) hit the 150-minute job cap in the build step and was cancelled before it uploaded anything. The workflow now allows 240 minutes and uploads the installers before the offline activation test, so a slow or failing later step no longer loses the installers.
 
@@ -20,15 +20,15 @@ The first MSVC run (48645535913) hit the 150-minute job cap in the build step an
 
 Baseline run (no model stage): 63 pass, 0 fail, 57 incomplete across the 120 core and job rows. Model stage: 15 rows.
 
-| Row or group | Result | Note |
-| --- | --- | --- |
-| today-real | pass | Edge ran the real Today page from the installed app (greeting, briefing text and navigation came back) |
-| backup-create, backup-verify | pass | JS-549's `os_error=2` did not reproduce on the MSVC build |
-| job:goals:goals-memory-sync | pass | Goals 0.1.5 (the version in the repo manifest at this commit) |
-| module:goals read and write | pass | |
-| 15 model-fixture job rows | 13 pass, 1 fail, 1 incomplete | see below |
-| restore-second-vm | not done | see Not proven |
-| phone-sharing | not done | see Not proven |
+| Row or group                 | Result                        | Note                                                                                                   |
+| ---------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| today-real                   | pass                          | Edge ran the real Today page from the installed app (greeting, briefing text and navigation came back) |
+| backup-create, backup-verify | pass                          | JS-549's `os_error=2` did not reproduce on the MSVC build                                              |
+| job:goals:goals-memory-sync  | pass                          | Goals 0.1.5 (the version in the repo manifest at this commit)                                          |
+| module:goals read and write  | pass                          |                                                                                                        |
+| 15 model-fixture job rows    | 13 pass, 1 fail, 1 incomplete | see below                                                                                              |
+| restore-second-vm            | not done                      | see Not proven                                                                                         |
+| phone-sharing                | not done                      | see Not proven                                                                                         |
 
 ### Model-fixture rows
 

@@ -18,7 +18,13 @@ pub struct NotesArchive {
 
 #[async_trait]
 impl ArchivePort for NotesArchive {
-    async fn write(&self, actor: Uuid, local_date: &str, folder: &str, sessions: Value) -> Result<Value, ArchiveFailure> {
+    async fn write(
+        &self,
+        actor: Uuid,
+        local_date: &str,
+        folder: &str,
+        sessions: Value,
+    ) -> Result<Value, ArchiveFailure> {
         let application = self
             .modules
             .lock()
@@ -29,10 +35,18 @@ impl ArchivePort for NotesArchive {
         let request = json!({"name": "writeDailyChatArchive", "parameters": {
             "localDate": local_date, "folder": folder, "sessions": sessions}})
         .to_string();
-        let reply = tokio::task::spawn_blocking(move || application.installer.call("notes", access, "api", &request))
-            .await
-            .map_err(|_| ArchiveFailure::Other)?
-            .map_err(|e| if format!("{e:#}").contains(OCCUPIED) { ArchiveFailure::Conflict } else { ArchiveFailure::Other })?;
+        let reply = tokio::task::spawn_blocking(move || {
+            application.installer.call("notes", access, "api", &request)
+        })
+        .await
+        .map_err(|_| ArchiveFailure::Other)?
+        .map_err(|e| {
+            if format!("{e:#}").contains(OCCUPIED) {
+                ArchiveFailure::Conflict
+            } else {
+                ArchiveFailure::Other
+            }
+        })?;
         serde_json::from_str(&reply).map_err(|_| ArchiveFailure::Other)
     }
 }

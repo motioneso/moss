@@ -76,14 +76,20 @@ fn is_hhmm(value: Option<&Value>) -> bool {
 
 /// The old server's field checks, with its messages, in its order.
 pub fn validate(p: &Map<String, Value>) -> Result<(), PreferenceError> {
-    let unknown: Vec<&str> = p.keys().map(String::as_str).filter(|k| !PREF_KEYS.contains(k)).collect();
+    let unknown: Vec<&str> = p
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !PREF_KEYS.contains(k))
+        .collect();
     if !unknown.is_empty() {
         return invalid(format!("Unknown preference keys: {}", unknown.join(", ")));
     }
     if p.get("version") != Some(&json!(1)) {
         return invalid("Invalid preference: version must be 1");
     }
-    if p.get("automaticEmailAlerts").is_some_and(|v| !v.is_boolean()) {
+    if p.get("automaticEmailAlerts")
+        .is_some_and(|v| !v.is_boolean())
+    {
         return invalid("Invalid preference: automaticEmailAlerts must be boolean");
     }
     if !p.get("enabled").is_some_and(Value::is_boolean) {
@@ -97,21 +103,37 @@ pub fn validate(p: &Map<String, Value>) -> Result<(), PreferenceError> {
     };
     for name in SOURCES {
         let Some(s) = sources.get(name).and_then(Value::as_object) else {
-            return invalid(format!("Invalid preference: sources.{name} must be an object"));
+            return invalid(format!(
+                "Invalid preference: sources.{name} must be an object"
+            ));
         };
-        let unknown: Vec<&str> =
-            s.keys().map(String::as_str).filter(|k| !["enabled", "dailyCardCap"].contains(k)).collect();
+        let unknown: Vec<&str> = s
+            .keys()
+            .map(String::as_str)
+            .filter(|k| !["enabled", "dailyCardCap"].contains(k))
+            .collect();
         if !unknown.is_empty() {
-            return invalid(format!("Unknown source preference keys: {}", unknown.join(", ")));
+            return invalid(format!(
+                "Unknown source preference keys: {}",
+                unknown.join(", ")
+            ));
         }
         if !s.get("enabled").is_some_and(Value::is_boolean) {
-            return invalid(format!("Invalid preference: sources.{name}.enabled must be boolean"));
+            return invalid(format!(
+                "Invalid preference: sources.{name}.enabled must be boolean"
+            ));
         }
         if !within(s.get("dailyCardCap"), 1.0, 5.0) {
-            return invalid(format!("Invalid preference: sources.{name}.dailyCardCap must be 1\u{2013}5"));
+            return invalid(format!(
+                "Invalid preference: sources.{name}.dailyCardCap must be 1\u{2013}5"
+            ));
         }
     }
-    let extra: Vec<&str> = sources.keys().map(String::as_str).filter(|k| !SOURCES.contains(k)).collect();
+    let extra: Vec<&str> = sources
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !SOURCES.contains(k))
+        .collect();
     if !extra.is_empty() {
         return invalid(format!("Unknown sources: {}", extra.join(", ")));
     }

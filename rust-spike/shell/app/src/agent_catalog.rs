@@ -97,7 +97,10 @@ pub fn authorization_url(output: &str, agent: &Agent) -> Option<String> {
                     .auth_hosts
                     .iter()
                     .any(|host| Some(host.as_str()) == url.host_str())
-                && agent.auth_paths.iter().any(|p| url.path().starts_with(p.as_str())))
+                && agent
+                    .auth_paths
+                    .iter()
+                    .any(|p| url.path().starts_with(p.as_str())))
             .then(|| text.to_string())
         })
         .next();

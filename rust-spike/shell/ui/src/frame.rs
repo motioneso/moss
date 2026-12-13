@@ -360,13 +360,12 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let account = shell.account.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
-    let account_label = move || if notice_unread.get() > 0 {
-        format!(
-            "Account menu, {} unread notifications",
-            notice_unread.get()
-        )
-    } else {
-        "Account menu".to_string()
+    let account_label = move || {
+        if notice_unread.get() > 0 {
+            format!("Account menu, {} unread notifications", notice_unread.get())
+        } else {
+            "Account menu".to_string()
+        }
     };
     // The desktop app marks its server pages so the menu can offer Switch server.
     let in_app = js_sys::Reflect::get(&window(), &"mossApp".into())

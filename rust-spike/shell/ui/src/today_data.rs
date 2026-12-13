@@ -51,7 +51,11 @@ fn day_key(instant: Option<&str>, zone: Option<&str>) -> Option<String> {
     }
     let format = |zone: Option<&str>| -> Option<String> {
         let options = js_sys::Object::new();
-        for (k, v) in [("year", "numeric"), ("month", "2-digit"), ("day", "2-digit")] {
+        for (k, v) in [
+            ("year", "numeric"),
+            ("month", "2-digit"),
+            ("day", "2-digit"),
+        ] {
             let _ = js_sys::Reflect::set(&options, &k.into(), &v.into());
         }
         if let Some(zone) = zone {
@@ -62,7 +66,10 @@ fn day_key(instant: Option<&str>, zone: Option<&str>) -> Option<String> {
             .ok()?
             .dyn_into::<js_sys::Function>()
             .ok()?;
-        method.call2(&date, &"en-CA".into(), &options).ok()?.as_string()
+        method
+            .call2(&date, &"en-CA".into(), &options)
+            .ok()?
+            .as_string()
     };
     format(zone).or_else(|| format(None))
 }
@@ -75,7 +82,10 @@ fn millis_of(instant: &str) -> Option<i64> {
 /// Reads everything the hero needs. A package that is not installed counts as empty. A
 /// request that fails for any other reason fails the whole read.
 pub async fn load() -> Result<TodayData, String> {
-    let name = api::shell().await.map(|s| s.account.display_name).unwrap_or_default();
+    let name = api::shell()
+        .await
+        .map(|s| s.account.display_name)
+        .unwrap_or_default();
     let zone = api::get_optional::<LocalDay>("/api/m/tasks/tasks/local-day")
         .await?
         .and_then(|d| d.timezone)
@@ -106,7 +116,11 @@ pub async fn load() -> Result<TodayData, String> {
         millis_of: &millis_of,
     };
     let counts: Counts = today_rules::count(&tasks, &events, &clock);
-    let mode = if briefing.evening { Mode::Evening } else { Mode::Day };
+    let mode = if briefing.evening {
+        Mode::Evening
+    } else {
+        Mode::Day
+    };
     let (headline, accent) = today_rules::headline(mode, &counts);
     Ok(TodayData {
         eyebrow: today_rules::eyebrow(mode, &name, hour, briefing.morning_on),

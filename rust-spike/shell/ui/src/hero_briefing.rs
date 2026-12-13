@@ -122,7 +122,10 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
     else {
         return BriefingState::default();
     };
-    let mut state = BriefingState { available: true, ..BriefingState::default() };
+    let mut state = BriefingState {
+        available: true,
+        ..BriefingState::default()
+    };
     let morning = defs.iter().find(|d| d.briefing_type == "morning");
     let evening = defs.iter().find(|d| d.briefing_type == "evening");
     let zone = zone.or_else(|| morning.and_then(|m| m.schedule_metadata.timezone.as_deref()));
@@ -137,9 +140,13 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
             .max_by_key(|r| js_sys::Date::parse(&r.created_at) as i64),
         _ => None,
     };
-    state.morning_readable = latest.as_ref().is_some_and(|r| !r.summary_text.trim().is_empty());
+    state.morning_readable = latest
+        .as_ref()
+        .is_some_and(|r| !r.summary_text.trim().is_empty());
     if state.morning_readable {
-        state.prepared = latest.as_ref().and_then(|r| clock_text(&r.created_at, zone));
+        state.prepared = latest
+            .as_ref()
+            .and_then(|r| clock_text(&r.created_at, zone));
     }
     state.note = hero_note(&defs, latest.as_ref(), now_minutes);
     if let Some(e) = evening.filter(|e| e.enabled) {

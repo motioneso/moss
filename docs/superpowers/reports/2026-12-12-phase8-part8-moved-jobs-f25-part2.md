@@ -14,45 +14,45 @@ Each model control first observed a completed job with its saved effect, removed
 
 All rows below have a positive exit 0 and their own negative exit 1 with `controlDetected: true`. Sixteen rows also have fresh local outbound receipts in both runs. Export and stored capture maintenance have no outbound receipt requirement for the bounded effect tested.
 
-| Kind | Saved effect checked | Peer | Evidence dataset |
-| --- | --- | --- | --- |
-| `host:chat.voice-request` | Reply saved by synthetic agent runner | Model | `models-extra.json` |
-| `host:export.build` | Real downloadable export contains marker | None | `exports.json` |
-| `host:export.cleanup` | Expired real export file removed | None | `exports.json` |
-| `host:integrations.classifier-prepare` | Prepared classifier result | Model | `schedules.json` |
-| `host:integrations.classifier-sort` | Saved classification | Model | `models-verified.json` |
-| `meals:meals-log-estimate` | Saved food estimate | Model | `models-verified.json` |
-| `meals:meals-meal-job` | Saved meal change | Model | `models-verified.json` |
-| `meals:meals-plan-day` | Saved day plan | Model | `models-verified.json` |
-| `meetings:meetings.capture-maintenance` | Stored expired capture grant revoked with expected reason | None | `local.json` |
-| `meetings:meetings.recording-import` | Imported transcript contains speech marker | Speech | `speech.json` |
-| `meetings:meetings.recording-memory` | Saved recording memory | Model | `models-extra.json` |
-| `meetings:meetings.recording-notice` | Saved chat notice with expected side and reason | Model | `models-extra.json` |
-| `meetings:meetings.stop-summary` | Saved meeting summary | Model | `models-verified.json` |
-| `memory:memory.reembed-step` | Saved embedding | Model | `models-extra.json` |
-| `memory:memory.vault-ingest-nudge` | Saved vault embedding | Model | `models-verified.json` |
-| `memory:memory.vault-ingest-sweep` | Saved vault embedding | Model | `models-verified.json` |
-| `memory:memory.vault-ingest-tick` | Tick caused sweep and saved embedding | Model | `schedules.json` |
-| `notes:notes.sync` | Fresh note indexed with saved vector | Model | `schedules.json` |
-| `notes:notes.sync-tick` | Tick caused fresh note indexing with saved vector | Model | `schedules.json` |
+| Kind                                    | Saved effect checked                                      | Peer   | Evidence dataset       |
+| --------------------------------------- | --------------------------------------------------------- | ------ | ---------------------- |
+| `host:chat.voice-request`               | Reply saved by synthetic agent runner                     | Model  | `models-extra.json`    |
+| `host:export.build`                     | Real downloadable export contains marker                  | None   | `exports.json`         |
+| `host:export.cleanup`                   | Expired real export file removed                          | None   | `exports.json`         |
+| `host:integrations.classifier-prepare`  | Prepared classifier result                                | Model  | `schedules.json`       |
+| `host:integrations.classifier-sort`     | Saved classification                                      | Model  | `models-verified.json` |
+| `meals:meals-log-estimate`              | Saved food estimate                                       | Model  | `models-verified.json` |
+| `meals:meals-meal-job`                  | Saved meal change                                         | Model  | `models-verified.json` |
+| `meals:meals-plan-day`                  | Saved day plan                                            | Model  | `models-verified.json` |
+| `meetings:meetings.capture-maintenance` | Stored expired capture grant revoked with expected reason | None   | `local.json`           |
+| `meetings:meetings.recording-import`    | Imported transcript contains speech marker                | Speech | `speech.json`          |
+| `meetings:meetings.recording-memory`    | Saved recording memory                                    | Model  | `models-extra.json`    |
+| `meetings:meetings.recording-notice`    | Saved chat notice with expected side and reason           | Model  | `models-extra.json`    |
+| `meetings:meetings.stop-summary`        | Saved meeting summary                                     | Model  | `models-verified.json` |
+| `memory:memory.reembed-step`            | Saved embedding                                           | Model  | `models-extra.json`    |
+| `memory:memory.vault-ingest-nudge`      | Saved vault embedding                                     | Model  | `models-verified.json` |
+| `memory:memory.vault-ingest-sweep`      | Saved vault embedding                                     | Model  | `models-verified.json` |
+| `memory:memory.vault-ingest-tick`       | Tick caused sweep and saved embedding                     | Model  | `schedules.json`       |
+| `notes:notes.sync`                      | Fresh note indexed with saved vector                      | Model  | `schedules.json`       |
+| `notes:notes.sync-tick`                 | Tick caused fresh note indexing with saved vector         | Model  | `schedules.json`       |
 
 Voice used a synthetic agent and stored handoff metadata; it does not prove physical microphone or companion crossing. Capture maintenance proves stored revocation only. Recording notice does not establish all account-isolation or privacy scenarios. Notes and Memory tick checks waited for actual parent/child work and saved vectors, rather than planting completed queue facts.
 
 ## Not done
 
-| Kind | Why / next step |
-| --- | --- |
-| `host:notifications.digest.compose` | Not run: the SMTP peer was not configured; a separate owned-only setup is needed to avoid triggering the other lane’s IMAP kinds. |
-| `host:notifications.push.deliver` | Not run: installed push peer setup and outbound receipts remain to be exercised. |
-| `host:notifications.push.summary` | Not run: installed push summary setup and outbound receipts remain to be exercised. |
-| `host:proactive-scan-source` | Not run: all-source fixtures, including Email, were not completed within this session. |
-| `host:system.upgrade-check` | Not run: the signed update-feed fixture was not staged on this guest. |
-| `host:system.upgrade-notify` | Not run: the signed update notification fixture was not staged on this guest. |
-| `news:news-refresh` | Not run: the HTTPS feed peer and guest trust setup remain to be exercised. |
-| `news:news-revalidate` | Not run: the HTTPS feed peer and guest trust setup remain to be exercised. |
-| `people:person-index` | The shipped source-provider path produces no saved person effect to prove; Ben must decide whether provider implementation belongs in a later feature task. |
-| `people:sync-person-memory` | The worker deliberately performs no memory write, so Ben must decide whether to accept the declared no-op or commission actual memory synchronization. |
-| `wellness:wellness-medication-reminder` | The declaration has no implemented reminder dispatch, so Ben must decide whether to remove it or specify and implement reminders. |
+| Kind                                    | Why / next step                                                                                                                                             |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host:notifications.digest.compose`     | Not run: the SMTP peer was not configured; a separate owned-only setup is needed to avoid triggering the other lane’s IMAP kinds.                           |
+| `host:notifications.push.deliver`       | Not run: installed push peer setup and outbound receipts remain to be exercised.                                                                            |
+| `host:notifications.push.summary`       | Not run: installed push summary setup and outbound receipts remain to be exercised.                                                                         |
+| `host:proactive-scan-source`            | Not run: all-source fixtures, including Email, were not completed within this session.                                                                      |
+| `host:system.upgrade-check`             | Not run: the signed update-feed fixture was not staged on this guest.                                                                                       |
+| `host:system.upgrade-notify`            | Not run: the signed update notification fixture was not staged on this guest.                                                                               |
+| `news:news-refresh`                     | Not run: the HTTPS feed peer and guest trust setup remain to be exercised.                                                                                  |
+| `news:news-revalidate`                  | Not run: the HTTPS feed peer and guest trust setup remain to be exercised.                                                                                  |
+| `people:person-index`                   | The shipped source-provider path produces no saved person effect to prove; Ben must decide whether provider implementation belongs in a later feature task. |
+| `people:sync-person-memory`             | The worker deliberately performs no memory write, so Ben must decide whether to accept the declared no-op or commission actual memory synchronization.      |
+| `wellness:wellness-medication-reminder` | The declaration has no implemented reminder dispatch, so Ben must decide whether to remove it or specify and implement reminders.                           |
 
 Reconciliation after actual completed or interrupted outbound work was not run. In particular, no duplicate-outbound-effect or unheld-work recovery control is claimed. F21’s planted queue-state controls do not close this requirement. Real-data reconciliation, physical device crossing, real provider accounts, and a newly built package are also not proven.
 

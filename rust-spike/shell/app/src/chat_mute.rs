@@ -62,9 +62,15 @@ fn failed(step: &str, error: &dyn std::fmt::Debug) -> &'static str {
 }
 
 /// Runs the tool in the person's own data context and returns the result as JSON text.
-pub async fn run(database: &Database, access: &AccessContext, arguments: &Value) -> Result<String, String> {
+pub async fn run(
+    database: &Database,
+    access: &AccessContext,
+    arguments: &Value,
+) -> Result<String, String> {
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let opened = DataContext::open(database, access).await.map_err(|e| failed("open", &e))?;
+    let opened = DataContext::open(database, access)
+        .await
+        .map_err(|e| failed("open", &e))?;
     let result = resolve_mute(&opened, text("findingId"), text("phrase"))
         .await
         .map_err(|e| failed("resolve", &e))?;

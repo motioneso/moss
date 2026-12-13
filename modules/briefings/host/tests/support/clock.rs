@@ -85,7 +85,11 @@ pub fn application_with(
     )?);
     let deferred = Arc::new(AfterCommitJobs::new(services.clone()));
     let context = Arc::new(ContextPorts::new(deferred));
-    let clock = Arc::new(ClockPorts { next: context, now, feed });
+    let clock = Arc::new(ClockPorts {
+        next: context,
+        now,
+        feed,
+    });
     let ports = Arc::new(TransactionalDatabasePorts::new(database.clone(), clock)?);
     let lifecycle = Arc::new(PostgresLifecycle::new(
         config.migrations,

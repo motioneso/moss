@@ -54,7 +54,10 @@ pub fn connector_keyring_env(
     id: Option<&str>,
     retired: Option<&str>,
 ) -> std::collections::HashMap<String, String> {
-    let mut env = std::collections::HashMap::from([("JARVIS_CONNECTOR_SECRET_KEY".to_string(), key.to_string())]);
+    let mut env = std::collections::HashMap::from([(
+        "JARVIS_CONNECTOR_SECRET_KEY".to_string(),
+        key.to_string(),
+    )]);
     if imported == Some(key) {
         if let Some(id) = id.filter(|id| !id.is_empty()) {
             env.insert("JARVIS_CONNECTOR_SECRET_KEY_ID".into(), id.into());
@@ -140,12 +143,17 @@ impl Config {
             let host = url.host_str().unwrap_or_default();
             let bare = host.trim_matches(['[', ']']);
             let local = host == "localhost"
-                || bare.parse::<std::net::IpAddr>().is_ok_and(crate::policy::loopback);
+                || bare
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(crate::policy::loopback);
             if local {
                 return Err("Every local origin must use the listener's port".into());
             }
             if own_hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
-                return Err("A front origin must name a different host from the listener's own origins".into());
+                return Err(
+                    "A front origin must name a different host from the listener's own origins"
+                        .into(),
+                );
             }
         }
         Ok(())
@@ -196,7 +204,10 @@ impl Config {
         // Select Secure cookies for native TLS; no proxy headers are trusted.
         env.insert("JARVIS_TRUST_PROXY".into(), "loopback".into());
         // The retired keys ride with the key they were imported beside (the module key).
-        let imported = c.module_connector_key.as_deref().unwrap_or(&c.connector_key);
+        let imported = c
+            .module_connector_key
+            .as_deref()
+            .unwrap_or(&c.connector_key);
         env.extend(connector_keyring_env(
             &c.connector_key,
             Some(imported),
@@ -456,8 +467,7 @@ pub fn module_secrets_from_plain(plain: &[u8]) -> Result<ModuleSecrets, String> 
         #[serde(default)]
         module_connector_key: Option<String>,
     }
-    let parsed: OnlyKeys =
-        serde_json::from_slice(plain).map_err(|_| "Invalid credential file")?;
+    let parsed: OnlyKeys = serde_json::from_slice(plain).map_err(|_| "Invalid credential file")?;
     Ok(ModuleSecrets {
         // Module-specific values ride in the bundle when they differ
         // from the credentials file's own values, and win here.
@@ -677,7 +687,12 @@ mod front_tests {
     #[test]
     fn a_front_on_the_hosts_own_name_or_a_loopback_off_port_is_refused() {
         // Same host as an origin served here: cookies are shared across ports.
-        let same_host = ["https://127.0.0.1:1533", "https://localhost:1533", "https://moss.lan:1533", "https://moss.lan:8443"];
+        let same_host = [
+            "https://127.0.0.1:1533",
+            "https://localhost:1533",
+            "https://moss.lan:1533",
+            "https://moss.lan:8443",
+        ];
         assert!(moved(&same_host, 1533).policy().is_err());
         let local = ["https://127.0.0.1:1533", "https://localhost:9999"];
         assert!(moved(&local, 1533).policy().is_err());
@@ -691,19 +706,36 @@ mod front_tests {
         let peer: std::net::IpAddr = [127, 0, 0, 1].into();
         let get = &Method::GET;
         let post = &Method::POST;
-        assert_eq!(policy.check(&headers("moss.example.org", None), get, peer), Ok(()));
         assert_eq!(
-            policy.check(&headers("moss.example.org", Some("https://moss.example.org")), post, peer),
+            policy.check(&headers("moss.example.org", None), get, peer),
+            Ok(())
+        );
+        assert_eq!(
+            policy.check(
+                &headers("moss.example.org", Some("https://moss.example.org")),
+                post,
+                peer
+            ),
             Ok(())
         );
         // A page on another site cannot post through the front.
         assert_eq!(
-            policy.check(&headers("moss.example.org", Some("https://evil.example")), post, peer),
+            policy.check(
+                &headers("moss.example.org", Some("https://evil.example")),
+                post,
+                peer
+            ),
             Err(403)
         );
         // An unlisted host, or the front's name on the wrong port, is not this server.
-        assert_eq!(policy.check(&headers("other.example.org", None), get, peer), Err(421));
-        assert_eq!(policy.check(&headers("moss.example.org:8443", None), get, peer), Err(421));
+        assert_eq!(
+            policy.check(&headers("other.example.org", None), get, peer),
+            Err(421)
+        );
+        assert_eq!(
+            policy.check(&headers("moss.example.org:8443", None), get, peer),
+            Err(421)
+        );
         // The front never gives setup rights: only a loopback origin does.
         assert!(!policy.local_authority(&headers("moss.example.org", None)));
     }
@@ -719,11 +751,20 @@ mod front_tests {
         let policy = sharing_off(&PROD);
         let lo: std::net::IpAddr = [127, 0, 0, 1].into();
         let get = &Method::GET;
-        assert_eq!(policy.check(&headers("moss.example.org", None), get, lo), Ok(()));
-        assert_eq!(policy.check(&headers("127.0.0.1:1533", None), get, lo), Ok(()));
+        assert_eq!(
+            policy.check(&headers("moss.example.org", None), get, lo),
+            Ok(())
+        );
+        assert_eq!(
+            policy.check(&headers("127.0.0.1:1533", None), get, lo),
+            Ok(())
+        );
         // IPv4-mapped loopback, as a dual-stack listener reports it.
         let mapped: std::net::IpAddr = "::ffff:127.0.0.1".parse().unwrap();
-        assert_eq!(policy.check(&headers("moss.example.org", None), get, mapped), Ok(()));
+        assert_eq!(
+            policy.check(&headers("moss.example.org", None), get, mapped),
+            Ok(())
+        );
     }
 
     #[test]
@@ -732,9 +773,18 @@ mod front_tests {
         let get = &Method::GET;
         for peer in ["192.0.2.9", "100.64.0.7", "2001:db8::1"] {
             let peer: std::net::IpAddr = peer.parse().unwrap();
-            assert_eq!(policy.check(&headers("moss.example.org", None), get, peer), Err(403));
-            assert_eq!(policy.check(&headers("moss.lan:1533", None), get, peer), Err(403));
-            assert_eq!(policy.check(&headers("127.0.0.1:1533", None), get, peer), Err(403));
+            assert_eq!(
+                policy.check(&headers("moss.example.org", None), get, peer),
+                Err(403)
+            );
+            assert_eq!(
+                policy.check(&headers("moss.lan:1533", None), get, peer),
+                Err(403)
+            );
+            assert_eq!(
+                policy.check(&headers("127.0.0.1:1533", None), get, peer),
+                Err(403)
+            );
         }
     }
 
@@ -743,9 +793,16 @@ mod front_tests {
         let policy = sharing_off(&PROD);
         let lo: std::net::IpAddr = [127, 0, 0, 1].into();
         let post = &Method::POST;
-        assert_eq!(policy.check(&headers("moss.example.org", None), post, lo), Err(403));
         assert_eq!(
-            policy.check(&headers("moss.example.org", Some("https://evil.example")), post, lo),
+            policy.check(&headers("moss.example.org", None), post, lo),
+            Err(403)
+        );
+        assert_eq!(
+            policy.check(
+                &headers("moss.example.org", Some("https://evil.example")),
+                post,
+                lo
+            ),
             Err(403)
         );
     }
@@ -755,7 +812,13 @@ mod front_tests {
         // moss.lan:1533 is served here directly, not a front, so Sharing still gates it.
         let policy = sharing_off(&PROD);
         let lo: std::net::IpAddr = [127, 0, 0, 1].into();
-        assert_eq!(policy.check(&headers("moss.lan:1533", None), &Method::GET, lo), Err(403));
-        assert_eq!(policy.check(&headers("unlisted.example", None), &Method::GET, lo), Err(421));
+        assert_eq!(
+            policy.check(&headers("moss.lan:1533", None), &Method::GET, lo),
+            Err(403)
+        );
+        assert_eq!(
+            policy.check(&headers("unlisted.example", None), &Method::GET, lo),
+            Err(421)
+        );
     }
 }

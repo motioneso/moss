@@ -140,7 +140,11 @@ impl ConfigurationStore for AiStore {
         let pins = db
             .query(
                 "SELECT key, value_json FROM app.preferences WHERE key = ANY($1)",
-                &[&vec![PIN_MODEL, PIN_PROVIDER, crate::ai_settings::MODEL_KEY]],
+                &[&vec![
+                    PIN_MODEL,
+                    PIN_PROVIDER,
+                    crate::ai_settings::MODEL_KEY,
+                ]],
             )
             .await
             .map_err(|_| Error::Database)?;
@@ -156,7 +160,9 @@ impl ConfigurationStore for AiStore {
                 _ => selected_model = id,
             }
         }
-        config.override_enabled = crate::ai_settings::overrides_enabled(&cx).await.map_err(|_| Error::Database)?;
+        config.override_enabled = crate::ai_settings::overrides_enabled(&cx)
+            .await
+            .map_err(|_| Error::Database)?;
         apply_chat_selection(&mut config, selected_model);
         cx.commit().await.map_err(|_| Error::Database)?;
         Ok(config)
@@ -183,7 +189,10 @@ impl EndpointStore for AiStore {
             .map_err(|_| Error::Database)?
             .ok_or(Error::Unavailable)?;
         cx.commit().await.map_err(|_| Error::Database)?;
-        let protocol = match (row.get::<_, String>(0).as_str(), row.get::<_, String>(3).as_str()) {
+        let protocol = match (
+            row.get::<_, String>(0).as_str(),
+            row.get::<_, String>(3).as_str(),
+        ) {
             ("anthropic", "cli") => Protocol::AnthropicSubscription,
             (kind, _) => protocol(kind).ok_or(Error::Unavailable)?,
         };
@@ -288,7 +297,9 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         prompt: &str,
         max_tokens: u32,
     ) -> Result<String, Error> {
-        self.generate_counted(actor, ability, prompt, max_tokens).await.map(|a| a.text)
+        self.generate_counted(actor, ability, prompt, max_tokens)
+            .await
+            .map(|a| a.text)
     }
 
     async fn generate_counted(
@@ -339,7 +350,10 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
                     Ability::Summarization => "structured.summarization",
                     _ => "structured.task",
                 }),
-                failure_code: done.as_ref().err().map(|e| moss_module_host::ai::failure_code_for(e, false)),
+                failure_code: done
+                    .as_ref()
+                    .err()
+                    .map(|e| moss_module_host::ai::failure_code_for(e, false)),
                 duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
                 input_tokens,
                 output_tokens,
@@ -349,18 +363,37 @@ impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
         let done = done?;
         Ok(Answer {
             text: done.text,
-            usage: done.usage.map(|u| ModelUsage { input_tokens: u.input_tokens, output_tokens: u.output_tokens }),
+            usage: done.usage.map(|u| ModelUsage {
+                input_tokens: u.input_tokens,
+                output_tokens: u.output_tokens,
+            }),
         })
     }
 
     async fn json_model(&self, actor: Uuid) -> Option<String> {
-        let config = self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await.ok()?;
-        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive).model.map(|m| m.provider_model_id)
+        let config = self
+            .router
+            .store
+            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
+            .await
+            .ok()?;
+        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
+            .model
+            .map(|m| m.provider_model_id)
     }
 
     async fn can_summarize(&self, actor: Uuid) -> bool {
-        match self.router.store.for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4())).await {
-            Ok(config) => moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy).model.is_some(),
+        match self
+            .router
+            .store
+            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
+            .await
+        {
+            Ok(config) => {
+                moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy)
+                    .model
+                    .is_some()
+            }
             Err(_) => false,
         }
     }
@@ -502,20 +535,63 @@ mod selection_tests {
 
 /// Check a discovered owned model through the same transport used by module jobs. The checks
 /// return only success/failure, never the provider reply or its credential.
-pub async fn probe(database:Database,cipher:Arc<SecretCipher>,access:&AccessContext,id:Uuid)->Result<()> {
-    use moss_platform_routing::{CapabilityTransport,Turn};
-    let cx=DataContext::open(&database,access).await.map_err(|_|anyhow::anyhow!("Model unavailable"))?;
-    anyhow::ensure!(cx.db().query_one("SELECT app.current_actor_is_admin()",&[]).await?.get::<_,bool>(0),"Administrator required");
-    anyhow::ensure!(cx.db().query_opt("SELECT id FROM app.ai_configured_models WHERE id=$1 AND owner_user_id=$2",&[&id,&access.actor_user_id()]).await?.is_some(),"Model unavailable");
-    cx.commit().await.map_err(|_|anyhow::anyhow!("Model unavailable"))?;
-    let store=AiStore{database,cipher};
-    let actor=Actor::from_authenticated_session(access.actor_user_id(),Uuid::new_v4());
-    let config=store.for_actor(actor).await?;
-    let model=config.models.iter().find(|m|m.id==id).ok_or_else(||anyhow::anyhow!("Model unavailable"))?;
-    let transport=HttpAdapters::new(store)?;
-    for prompt in ["Say OK in one short sentence.","Summarize in one sentence: A team agreed to meet next week."] {
-        let result=tokio::time::timeout(std::time::Duration::from_secs(25),transport.generate(actor,model,&[Turn{role:moss_platform_routing::TurnRole::User,content:prompt.into()}],64)).await??;
-        anyhow::ensure!(!result.trim().is_empty(),"Model unavailable");
+pub async fn probe(
+    database: Database,
+    cipher: Arc<SecretCipher>,
+    access: &AccessContext,
+    id: Uuid,
+) -> Result<()> {
+    use moss_platform_routing::{CapabilityTransport, Turn};
+    let cx = DataContext::open(&database, access)
+        .await
+        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
+    anyhow::ensure!(
+        cx.db()
+            .query_one("SELECT app.current_actor_is_admin()", &[])
+            .await?
+            .get::<_, bool>(0),
+        "Administrator required"
+    );
+    anyhow::ensure!(
+        cx.db()
+            .query_opt(
+                "SELECT id FROM app.ai_configured_models WHERE id=$1 AND owner_user_id=$2",
+                &[&id, &access.actor_user_id()]
+            )
+            .await?
+            .is_some(),
+        "Model unavailable"
+    );
+    cx.commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
+    let store = AiStore { database, cipher };
+    let actor = Actor::from_authenticated_session(access.actor_user_id(), Uuid::new_v4());
+    let config = store.for_actor(actor).await?;
+    let model = config
+        .models
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| anyhow::anyhow!("Model unavailable"))?;
+    let transport = HttpAdapters::new(store)?;
+    for prompt in [
+        "Say OK in one short sentence.",
+        "Summarize in one sentence: A team agreed to meet next week.",
+    ] {
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(25),
+            transport.generate(
+                actor,
+                model,
+                &[Turn {
+                    role: moss_platform_routing::TurnRole::User,
+                    content: prompt.into(),
+                }],
+                64,
+            ),
+        )
+        .await??;
+        anyhow::ensure!(!result.trim().is_empty(), "Model unavailable");
     }
     Ok(())
 }

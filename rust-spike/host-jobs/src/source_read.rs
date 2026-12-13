@@ -37,8 +37,15 @@ pub trait SourceReader: Send + Sync {
 
     /// The same read, telling a refusal apart from a failure and a temporary failure from a lasting one.
     /// A reader that cannot tell reports every error as a lasting failure.
-    async fn read_classified(&self, actor: Uuid, tool: &str, input: Value) -> Result<Value, ReadFailure> {
-        self.read(actor, tool, input).await.map_err(|()| ReadFailure::Failed { retryable: false })
+    async fn read_classified(
+        &self,
+        actor: Uuid,
+        tool: &str,
+        input: Value,
+    ) -> Result<Value, ReadFailure> {
+        self.read(actor, tool, input)
+            .await
+            .map_err(|()| ReadFailure::Failed { retryable: false })
     }
 }
 
@@ -95,9 +102,22 @@ fn parse_item(value: &Value) -> Option<Item> {
 /// A tool reply as a read, or `None` when its shape is wrong. One bad item rejects the whole read.
 pub fn parse_read(source: &'static str, value: &Value) -> Option<SourceRead> {
     let revision = value.get("revision")?.as_str()?.to_owned();
-    let items = value.get("items")?.as_array()?.iter().map(parse_item).collect::<Option<Vec<_>>>()?;
-    let next_boundary_at = value.get("nextBoundaryAt").and_then(Value::as_str).map(str::to_owned);
-    Some(SourceRead { source, revision, next_boundary_at, items })
+    let items = value
+        .get("items")?
+        .as_array()?
+        .iter()
+        .map(parse_item)
+        .collect::<Option<Vec<_>>>()?;
+    let next_boundary_at = value
+        .get("nextBoundaryAt")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Some(SourceRead {
+        source,
+        revision,
+        next_boundary_at,
+        items,
+    })
 }
 
 pub struct Collected {
@@ -106,12 +126,23 @@ pub struct Collected {
 }
 
 /// Reads each source in order. A refused, failed or malformed read marks that source unavailable.
-pub async fn collect_sources(reader: &dyn SourceReader, actor: Uuid, sources: &[&'static str]) -> Collected {
-    let mut out = Collected { reads: Vec::new(), unavailable: Vec::new() };
+pub async fn collect_sources(
+    reader: &dyn SourceReader,
+    actor: Uuid,
+    sources: &[&'static str],
+) -> Collected {
+    let mut out = Collected {
+        reads: Vec::new(),
+        unavailable: Vec::new(),
+    };
     for &source in sources {
         let parsed = match read_tool(source) {
             Some(tool) => reader
-                .read(actor, tool, json!({ "horizonHours": READ_HORIZON_HOURS, "limit": READ_LIMIT }))
+                .read(
+                    actor,
+                    tool,
+                    json!({ "horizonHours": READ_HORIZON_HOURS, "limit": READ_LIMIT }),
+                )
                 .await
                 .ok()
                 .and_then(|v| parse_read(source, &v)),

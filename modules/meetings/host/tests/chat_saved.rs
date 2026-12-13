@@ -11,7 +11,10 @@ use uuid::Uuid;
 async fn new_owner(f: &Fixture) -> Uuid {
     let id = Uuid::new_v4();
     f.root
-        .execute("INSERT INTO app.users(id,email,name,is_instance_admin) VALUES($1,$2,'Saved',false)", &[&id, &format!("{id}@example.test")])
+        .execute(
+            "INSERT INTO app.users(id,email,name,is_instance_admin) VALUES($1,$2,'Saved',false)",
+            &[&id, &format!("{id}@example.test")],
+        )
         .await
         .unwrap();
     id
@@ -19,14 +22,25 @@ async fn new_owner(f: &Fixture) -> Uuid {
 
 /// A second pool on the same database, as a restarted server would have.
 async fn restarted() -> Database {
-    Database::connect(&std::env::var("JS48_APP_URL").unwrap(), 4, RuntimeRole::App).await.unwrap()
+    Database::connect(&std::env::var("JS48_APP_URL").unwrap(), 4, RuntimeRole::App)
+        .await
+        .unwrap()
 }
 
 async fn say(db: &Database, f: &Fixture, owner: Uuid, thread: Uuid, role: chat::Role, body: &str) {
     let cx = DataContext::open(db, &f.access(owner)).await.unwrap();
     chat::insert_message(
         cx.db(),
-        &chat::NewMessage { id: Uuid::new_v4(), thread, role, status: chat::Status::Stored, body, origin: None, tool_metadata: None, created_at: None },
+        &chat::NewMessage {
+            id: Uuid::new_v4(),
+            thread,
+            role,
+            status: chat::Status::Stored,
+            body,
+            origin: None,
+            tool_metadata: None,
+            created_at: None,
+        },
     )
     .await
     .unwrap();
@@ -50,29 +64,55 @@ fn main_and_side_chats_survive_a_restart() {
         let main = chat::ensure_current(cx.db()).await.unwrap();
         cx.commit().await.unwrap();
         say(&f.db, &f, owner, main, chat::Role::User, "hello main").await;
-        say(&f.db, &f, owner, main, chat::Role::Assistant, "hi from main").await;
+        say(
+            &f.db,
+            &f,
+            owner,
+            main,
+            chat::Role::Assistant,
+            "hi from main",
+        )
+        .await;
 
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         let side = chat::open_side_chat(cx.db()).await.unwrap();
-        chat::name_from_first_question(cx.db(), side, "plan the trip. and more").await.unwrap();
+        chat::name_from_first_question(cx.db(), side, "plan the trip. and more")
+            .await
+            .unwrap();
         cx.commit().await.unwrap();
         say(&f.db, &f, owner, side, chat::Role::User, "side question").await;
 
         let after = restarted().await;
         let cx = DataContext::open(&after, &f.access(owner)).await.unwrap();
-        assert_eq!(chat::find_current(cx.db()).await.unwrap(), Some(side), "a new side chat is current");
+        assert_eq!(
+            chat::find_current(cx.db()).await.unwrap(),
+            Some(side),
+            "a new side chat is current"
+        );
         let list = chat::list_threads(cx.db(), 50).await.unwrap();
         assert_eq!(list.len(), 2);
-        assert!(list[0].is_main && list[0].id == main, "Main is listed first");
+        assert!(
+            list[0].is_main && list[0].id == main,
+            "Main is listed first"
+        );
         assert_eq!(list[1].title, "Plan the trip");
         assert!(chat::select_thread(cx.db(), main).await.unwrap());
         cx.commit().await.unwrap();
-        assert_eq!(bodies(&after, &f, owner, main).await, ["hello main", "hi from main"]);
+        assert_eq!(
+            bodies(&after, &f, owner, main).await,
+            ["hello main", "hi from main"]
+        );
         assert_eq!(bodies(&after, &f, owner, side).await, ["side question"]);
 
         let after_again = restarted().await;
-        let cx = DataContext::open(&after_again, &f.access(owner)).await.unwrap();
-        assert_eq!(chat::find_current(cx.db()).await.unwrap(), Some(main), "the switch is saved");
+        let cx = DataContext::open(&after_again, &f.access(owner))
+            .await
+            .unwrap();
+        assert_eq!(
+            chat::find_current(cx.db()).await.unwrap(),
+            Some(main),
+            "the switch is saved"
+        );
         cx.commit().await.unwrap();
     });
 }
@@ -86,22 +126,44 @@ fn job_messages_show_in_main_and_failed_turns_leave_the_interrupted_note() {
         // A job posts before the person ever opened the drawer.
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         let main = chat::ensure_main(cx.db()).await.unwrap();
-        chat::insert_assistant_message(cx.db(), main, Uuid::new_v4(), "Reminder: call the dentist", None, None).await.unwrap();
+        chat::insert_assistant_message(
+            cx.db(),
+            main,
+            Uuid::new_v4(),
+            "Reminder: call the dentist",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         cx.commit().await.unwrap();
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         assert_eq!(chat::ensure_current(cx.db()).await.unwrap(), main);
         cx.commit().await.unwrap();
-        let note = serde_json::json!({"selectedTools": [], "turnId": "t1", "interruptedTurn": true});
+        let note =
+            serde_json::json!({"selectedTools": [], "turnId": "t1", "interruptedTurn": true});
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         chat::insert_message(
             cx.db(),
-            &chat::NewMessage { id: Uuid::new_v4(), thread: main, role: chat::Role::Assistant, status: chat::Status::Error, body: chat::INTERRUPTED_REPLY_TEXT, origin: None, tool_metadata: Some(&note), created_at: None },
+            &chat::NewMessage {
+                id: Uuid::new_v4(),
+                thread: main,
+                role: chat::Role::Assistant,
+                status: chat::Status::Error,
+                body: chat::INTERRUPTED_REPLY_TEXT,
+                origin: None,
+                tool_metadata: Some(&note),
+                created_at: None,
+            },
         )
         .await
         .unwrap();
         cx.commit().await.unwrap();
         let shown = bodies(&f.db, &f, owner, main).await;
-        assert_eq!(shown, ["Reminder: call the dentist", chat::INTERRUPTED_REPLY_TEXT]);
+        assert_eq!(
+            shown,
+            ["Reminder: call the dentist", chat::INTERRUPTED_REPLY_TEXT]
+        );
     });
 }
 
@@ -113,10 +175,15 @@ fn a_credential_like_first_question_never_becomes_a_title() {
         let owner = new_owner(&f).await;
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         let side = chat::open_side_chat(cx.db()).await.unwrap();
-        chat::name_from_first_question(cx.db(), side, "my password is hunter2").await.unwrap();
+        chat::name_from_first_question(cx.db(), side, "my password is hunter2")
+            .await
+            .unwrap();
         let list = chat::list_threads(cx.db(), 50).await.unwrap();
         cx.commit().await.unwrap();
-        assert_eq!(list.iter().find(|t| t.id == side).unwrap().title, chat::DEFAULT_TITLE);
+        assert_eq!(
+            list.iter().find(|t| t.id == side).unwrap().title,
+            chat::DEFAULT_TITLE
+        );
     });
 }
 
@@ -194,8 +261,26 @@ fn live_jobs_post_into_main() {
     f.rt.block_on(async {
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         let main = chat::ensure_main(cx.db()).await.unwrap();
-        chat::insert_assistant_message(cx.db(), main, Uuid::new_v4(), "Reminder: call the dentist at 3", None, None).await.unwrap();
-        chat::insert_assistant_message(cx.db(), main, Uuid::new_v4(), "Recording notice: your 10am call was recorded", None, None).await.unwrap();
+        chat::insert_assistant_message(
+            cx.db(),
+            main,
+            Uuid::new_v4(),
+            "Reminder: call the dentist at 3",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        chat::insert_assistant_message(
+            cx.db(),
+            main,
+            Uuid::new_v4(),
+            "Recording notice: your 10am call was recorded",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         cx.commit().await.unwrap();
     });
 }

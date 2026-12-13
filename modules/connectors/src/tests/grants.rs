@@ -25,17 +25,38 @@ fn an_object_grants_only_what_is_exactly_true() {
 }
 #[test]
 fn a_feature_needs_both_the_scope_and_the_grant() {
-    let google = scopes(&["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar"]);
-    assert_eq!(effective(&google, &Value::Null), json!({"email":true,"calendar":true}));
-    assert_eq!(effective(&google, &json!({"email":false,"calendar":true})), json!({"email":false,"calendar":true}));
-    assert_eq!(effective(&scopes(&["email.read"]), &Value::Null), json!({"email":true,"calendar":false}));
-    assert_eq!(effective(&scopes(&["unrelated"]), &Value::Null), json!({"email":false,"calendar":false}));
+    let google = scopes(&[
+        "https://www.googleapis.com/auth/gmail.modify",
+        "https://www.googleapis.com/auth/calendar",
+    ]);
+    assert_eq!(
+        effective(&google, &Value::Null),
+        json!({"email":true,"calendar":true})
+    );
+    assert_eq!(
+        effective(&google, &json!({"email":false,"calendar":true})),
+        json!({"email":false,"calendar":true})
+    );
+    assert_eq!(
+        effective(&scopes(&["email.read"]), &Value::Null),
+        json!({"email":true,"calendar":false})
+    );
+    assert_eq!(
+        effective(&scopes(&["unrelated"]), &Value::Null),
+        json!({"email":false,"calendar":false})
+    );
 }
 #[test]
 fn a_put_keeps_the_feature_it_does_not_mention() {
     let stored = json!({"email":false,"calendar":true});
-    assert_eq!(merged(&stored, Some(true), None), json!({"email":true,"calendar":true}));
-    assert_eq!(merged(&Value::Null, None, Some(false)), json!({"email":true,"calendar":false}));
+    assert_eq!(
+        merged(&stored, Some(true), None),
+        json!({"email":true,"calendar":true})
+    );
+    assert_eq!(
+        merged(&Value::Null, None, Some(false)),
+        json!({"email":true,"calendar":false})
+    );
 }
 
 struct Setup(Value);
@@ -64,7 +85,13 @@ fn granted_accounts_are_active_hold_the_scope_and_have_the_grant_on() {
         ],
         "grants": {"on":{"email":true}, "switched-off":{"email":false,"calendar":true}, "revoked":{"email":true}}
     }));
-    assert_eq!(granted_accounts(&setup, "email").unwrap(), json!({"accountIds":["on","unsaved"]}));
-    assert_eq!(granted_accounts(&setup, "calendar").unwrap(), json!({"accountIds":["no-scope"]}));
+    assert_eq!(
+        granted_accounts(&setup, "email").unwrap(),
+        json!({"accountIds":["on","unsaved"]})
+    );
+    assert_eq!(
+        granted_accounts(&setup, "calendar").unwrap(),
+        json!({"accountIds":["no-scope"]})
+    );
     assert_eq!(granted_accounts(&setup, "tasks").unwrap_err().status, 400);
 }

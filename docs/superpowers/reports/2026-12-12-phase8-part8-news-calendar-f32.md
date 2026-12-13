@@ -43,8 +43,8 @@ worker itself materialized the pending item and performed the provider work.
 Neither an applied item nor a completed job was planted. The batch's local day
 and its block's start agreed.
 
-| Kind | Installed worker result | Own wrong-result control | Local peer receipt |
-| --- | --- | --- | --- |
+| Kind                               | Installed worker result                                                                                                                                                                                        | Own wrong-result control                                                                                                                                                    | Local peer receipt                                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `calendar:calendar-day-plan-apply` | Run `20520223-593c-4262-af32-63c7e91b81a3` completed; the operation read reported an applied item, written calendar mirror and mirrored block; the peer independently held exactly one matching created event. | Reset that operation's item outcome to pending; the same completed run's predicate, including its exact provider event ID, changed from 1 to 0 and the same checker failed. | Exactly one event-creation POST, HTTP 200, inside this run's observation window. |
 
 This proves execution of an explicitly reserved batch, **not** the morning
@@ -74,10 +74,10 @@ explicit trust value is present; changing the OS/OpenSSL CA store cannot add a
 root to this configuration. No installed binary, TLS verification or public-address
 guard was changed, and no fixture-enabled replacement was built.
 
-| Kind | Why unproven / what Ben would need to decide |
-| --- | --- |
-| `news:news-refresh` | The installed client rejects the local feed's OS-trusted certificate before a source can be saved, so Ben would need to choose a fixture-enabled package or supported extra-root configuration before this kind can be proven. |
-| `news:news-revalidate` | The same certificate rejection prevents creating its source fixture, so Ben would need to choose a fixture-enabled package or supported extra-root configuration before this kind can be proven. |
+| Kind                   | Why unproven / what Ben would need to decide                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `news:news-refresh`    | The installed client rejects the local feed's OS-trusted certificate before a source can be saved, so Ben would need to choose a fixture-enabled package or supported extra-root configuration before this kind can be proven. |
+| `news:news-revalidate` | The same certificate rejection prevents creating its source fixture, so Ben would need to choose a fixture-enabled package or supported extra-root configuration before this kind can be proven.                               |
 
 Neither News job ran through the intended feed fixture; neither has a claimed
 wrong-result control or outbound job receipt. This work does not prove the

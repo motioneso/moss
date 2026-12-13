@@ -45,9 +45,13 @@ async fn read(
         return response;
     }
     let Some(host) = modules::host(&slot) else {
-        return module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &modules::starting_message());
+        return module_admin::say(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &modules::starting_message(),
+        );
     };
-    match tokio::task::spawn_blocking(move || host.installer.instance_keys(&access, &module)).await {
+    match tokio::task::spawn_blocking(move || host.installer.instance_keys(&access, &module)).await
+    {
         Ok(Ok(keys)) => Json(serde_json::json!({ "keys": keys })).into_response(),
         Ok(Err(error)) => {
             eprintln!("module keys refused: {error:#}");
@@ -74,10 +78,14 @@ async fn save(
     };
     let value = Secret::new(value);
     let Some(host) = modules::host(&slot) else {
-        return module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &modules::starting_message());
+        return module_admin::say(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &modules::starting_message(),
+        );
     };
     let result = tokio::task::spawn_blocking(move || {
-        host.installer.save_instance_key(&access, &module, &credential, &field, value)?;
+        host.installer
+            .save_instance_key(&access, &module, &credential, &field, value)?;
         host.installer.instance_keys(&access, &module)
     })
     .await;

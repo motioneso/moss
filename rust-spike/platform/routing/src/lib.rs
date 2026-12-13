@@ -122,7 +122,9 @@ pub trait CapabilityTransport: Send + Sync {
         messages: &[Turn],
         max_output_tokens: u32,
     ) -> Result<Generated, Error> {
-        let text = self.generate(actor, model, messages, max_output_tokens).await?;
+        let text = self
+            .generate(actor, model, messages, max_output_tokens)
+            .await?;
         Ok(Generated { text, usage: None })
     }
 }
@@ -149,8 +151,14 @@ impl<S: ConfigurationStore, T: CapabilityTransport> Router<S, T> {
         messages: &[Turn],
         max_output_tokens: u32,
     ) -> Result<String, Error> {
-        self.generate_at(actor, capability, Tier::Interactive, messages, max_output_tokens)
-            .await
+        self.generate_at(
+            actor,
+            capability,
+            Tier::Interactive,
+            messages,
+            max_output_tokens,
+        )
+        .await
     }
     /// Like `generate`, asking the router for a given cost tier.
     pub async fn generate_at(
@@ -174,7 +182,9 @@ impl<S: ConfigurationStore, T: CapabilityTransport> Router<S, T> {
         messages: &[Turn],
         max_output_tokens: u32,
     ) -> Result<Generated, Error> {
-        self.generate_traced(actor, capability, tier, messages, max_output_tokens).await.1
+        self.generate_traced(actor, capability, tier, messages, max_output_tokens)
+            .await
+            .1
     }
     /// Like `generate_at_counted`, also naming the model the router picked (none when no model
     /// could be picked), so a caller can log the call whether or not it succeeded.
@@ -200,7 +210,10 @@ impl<S: ConfigurationStore, T: CapabilityTransport> Router<S, T> {
             return (None, Err(Error::Unavailable));
         };
         let name = model.provider_model_id.clone();
-        let done = self.transport.generate_counted(actor, &model, messages, max_output_tokens).await;
+        let done = self
+            .transport
+            .generate_counted(actor, &model, messages, max_output_tokens)
+            .await;
         (Some(name), done)
     }
 }

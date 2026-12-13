@@ -36,7 +36,10 @@ fn invalid(message: &str) -> Error {
     Error::coded(400, "day_plan_invalid", message)
 }
 fn reuse() -> Error {
-    Error::new(409, "idempotency key is already used for a different operation")
+    Error::new(
+        409,
+        "idempotency key is already used for a different operation",
+    )
 }
 fn rows(value: Value) -> BTreeMap<String, Value> {
     value.as_object().unwrap().clone().into_iter().collect()
@@ -85,7 +88,9 @@ pub fn resolve_selection(
             .get(id.as_str())
             .ok_or_else(|| invalid(&format!("selected change {id} is not part of this plan")))?;
         if block["pendingChange"].is_null() {
-            return Err(invalid(&format!("selected change {id} has no pending change")));
+            return Err(invalid(&format!(
+                "selected change {id} has no pending change"
+            )));
         }
         picked.insert(id.clone(), block);
     }
@@ -137,7 +142,13 @@ pub(crate) fn header_by_key(host: &impl Host, plan_id: &str, key: &str) -> Resul
 
 /// Whether a stored header is the same reservation. `selection` is compared only
 /// when given (a fresh request has one; a replay is judged on intent alone).
-fn same(header: &Value, revision: i64, op_key: &Option<String>, intent: &[String], selection: Option<&[Value]>) -> Result<bool> {
+fn same(
+    header: &Value,
+    revision: i64,
+    op_key: &Option<String>,
+    intent: &[String],
+    selection: Option<&[Value]>,
+) -> Result<bool> {
     if header["kind"] != "apply"
         || header["expected_revision"].as_i64() != Some(revision)
         || header["operation_key"].as_str() != op_key.as_deref()
@@ -245,10 +256,14 @@ pub fn reserve(host: &impl Host, plan_id: &str, request: Request) -> Result<Valu
     }
     let revision = request.expected_revision;
     let intent = normalize_intent(request.selected_block_ids.as_deref());
-    let plan = query(host, plans::PLANS, &Query::select(Filter::eq("id", plan_id)))?
-        .into_iter()
-        .next()
-        .ok_or_else(|| Error::new(404, "day plan is not available"))?;
+    let plan = query(
+        host,
+        plans::PLANS,
+        &Query::select(Filter::eq("id", plan_id)),
+    )?
+    .into_iter()
+    .next()
+    .ok_or_else(|| Error::new(404, "day plan is not available"))?;
     if let Some(header) = header_by_key(host, plan_id, &key)? {
         if !same(&header, revision, &request.operation_key, &intent, None)? {
             return Err(reuse());
@@ -265,7 +280,11 @@ pub fn reserve(host: &impl Host, plan_id: &str, request: Request) -> Result<Valu
     // Each host call commits alone, so there is no row lock. A draft save raises the
     // revision before it rewrites blocks, so a changed revision here means the blocks
     // just read may belong to a newer draft.
-    let after = query(host, plans::PLANS, &Query::select(Filter::eq("id", plan_id)))?;
+    let after = query(
+        host,
+        plans::PLANS,
+        &Query::select(Filter::eq("id", plan_id)),
+    )?;
     if after.first().map(|p| p["revision"].as_i64()) != Some(Some(revision)) {
         return Err(Error::new(409, "day plan changed since it was read"));
     }
@@ -290,7 +309,13 @@ pub fn reserve(host: &impl Host, plan_id: &str, request: Request) -> Result<Valu
         None => {
             // Lost a race on the idempotency key. Accept only an identical winner.
             let winner = header_by_key(host, plan_id, &key)?.ok_or_else(reuse)?;
-            if !same(&winner, revision, &request.operation_key, &intent, Some(&selection))? {
+            if !same(
+                &winner,
+                revision,
+                &request.operation_key,
+                &intent,
+                Some(&selection),
+            )? {
                 return Err(reuse());
             }
             winner
@@ -333,11 +358,8 @@ fn gate_reserved_changes(host: &impl Host, batch: &Value) -> Result<Gate> {
     let pending = crate::change_approval::find_pending(host, &operation_id)?;
     let actor = context(host, "read", "call")?["actorUserId"].clone();
     let blocks = plans::blocks(host, batch["planId"].as_str().unwrap_or_default())?;
-    let binding = crate::change_approval::build_binding(
-        actor.as_str().unwrap_or_default(),
-        batch,
-        &blocks,
-    );
+    let binding =
+        crate::change_approval::build_binding(actor.as_str().unwrap_or_default(), batch, &blocks);
     let approval_id = if pending.is_null() {
         crate::change_approval::create_pending(host, &binding)?
             .as_str()
@@ -346,7 +368,10 @@ fn gate_reserved_changes(host: &impl Host, batch: &Value) -> Result<Gate> {
     } else {
         let stored = crate::change_approval::read_binding(&pending["inputSummary"]);
         if !stored.is_some_and(|stored| stored.equal_to(&binding, None)) {
-            return Err(Error::new(409, "day plan apply approval does not match the reserved batch"));
+            return Err(Error::new(
+                409,
+                "day plan apply approval does not match the reserved batch",
+            ));
         }
         pending["id"].as_str().unwrap_or_default().to_owned()
     };
@@ -369,8 +394,14 @@ pub fn route(host: &impl Host, plan_id: &str, body: Value) -> Result<(u16, Value
     }
     if body.get("selectedBlockIds").is_some_and(|ids| {
         !ids.as_array().is_some_and(|list| {
-            list.iter().all(|id| id.as_str().is_some_and(operations::uuid))
-                && list.iter().filter_map(Value::as_str).collect::<std::collections::BTreeSet<_>>().len() == list.len()
+            list.iter()
+                .all(|id| id.as_str().is_some_and(operations::uuid))
+                && list
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    == list.len()
         })
     }) {
         return Err(invalid("selectedBlockIds must be a list of distinct ids"));
@@ -471,9 +502,20 @@ pub fn retry_route(
     only_keys(&body, &["itemIds"])?;
     let ids = body["itemIds"]
         .as_array()
-        .filter(|list| !list.is_empty() && list.iter().all(|id| id.as_str().is_some_and(operations::uuid)))
+        .filter(|list| {
+            !list.is_empty()
+                && list
+                    .iter()
+                    .all(|id| id.as_str().is_some_and(operations::uuid))
+        })
         .ok_or_else(|| invalid("itemIds must be a non-empty list of ids"))?;
-    if ids.iter().filter_map(Value::as_str).collect::<std::collections::BTreeSet<_>>().len() != ids.len() {
+    if ids
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
+        != ids.len()
+    {
         return Err(invalid("itemIds must not repeat an id"));
     }
     operation_ids(plan_id, operation_id)?;
@@ -482,15 +524,21 @@ pub fn retry_route(
     let header = crate::change_approval::owned_header(host, plan_id, operation_id)?;
     let accounts = crate::execution::availability(host).map_err(|_| unavailable())?;
     let batch = settle_batch(host, &header)?;
-    let item_ids: Vec<String> = ids.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+    let item_ids: Vec<String> = ids
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
     for id in &item_ids {
-        let eligible = batch["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|item| item["id"] == json!(id) && matches!(item["outcome"].as_str(), Some("failed" | "unknown")));
+        let eligible = batch["items"].as_array().into_iter().flatten().any(|item| {
+            item["id"] == json!(id)
+                && matches!(item["outcome"].as_str(), Some("failed" | "unknown"))
+        });
         if !eligible {
-            return Err(Error::new(409, "day plan apply retry selection is not eligible"));
+            return Err(Error::new(
+                409,
+                "day plan apply retry selection is not eligible",
+            ));
         }
     }
     let retry_needs_gate = batch["items"]
@@ -498,7 +546,9 @@ pub fn retry_route(
         .into_iter()
         .flatten()
         .any(|item| item["kind"] != "add" && item_ids.iter().any(|id| item["id"] == json!(id)));
-    let change_auth = retry_needs_gate.then(|| resolve_change_auth(host, operation_id)).transpose()?;
+    let change_auth = retry_needs_gate
+        .then(|| resolve_change_auth(host, operation_id))
+        .transpose()?;
     crate::execution::execute(
         host,
         &crate::execution::Input {
@@ -529,14 +579,12 @@ pub fn recover_route(
     // Fail closed before any item read or write when execution is down.
     let accounts = crate::execution::availability(host).map_err(|_| unavailable())?;
     let batch = crate::change_approval::batch_by_id(host, plan_id, operation_id)?;
-    let recover_needs_gate = batch["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|item| {
-            item["kind"] != "add" && matches!(item["outcome"].as_str(), Some("pending" | "unknown"))
-        });
-    let change_auth = recover_needs_gate.then(|| resolve_change_auth(host, operation_id)).transpose()?;
+    let recover_needs_gate = batch["items"].as_array().into_iter().flatten().any(|item| {
+        item["kind"] != "add" && matches!(item["outcome"].as_str(), Some("pending" | "unknown"))
+    });
+    let change_auth = recover_needs_gate
+        .then(|| resolve_change_auth(host, operation_id))
+        .transpose()?;
     crate::execution::execute(
         host,
         &crate::execution::Input {
@@ -581,7 +629,13 @@ pub fn confirm_route(
     if stored["status"] != "pending" {
         return Err(Error::new(409, "day plan apply approval is not available"));
     }
-    if query(host, plans::PLANS, &Query::select(Filter::eq("id", plan_id)))?.is_empty() {
+    if query(
+        host,
+        plans::PLANS,
+        &Query::select(Filter::eq("id", plan_id)),
+    )?
+    .is_empty()
+    {
         return Err(Error::new(404, "day plan is not available"));
     }
     let actor = context(host, "read", "call")?["actorUserId"].clone();
@@ -593,13 +647,22 @@ pub fn confirm_route(
         &batch,
         &blocks,
     ) else {
-        return Err(Error::new(409, "day plan apply approval does not match the operation"));
+        return Err(Error::new(
+            409,
+            "day plan apply approval does not match the operation",
+        ));
     };
     let Some(presented) = crate::change_approval::read_binding(&stored["inputSummary"]) else {
-        return Err(Error::new(409, "day plan apply approval does not match the operation"));
+        return Err(Error::new(
+            409,
+            "day plan apply approval does not match the operation",
+        ));
     };
     if !presented.equal_to(&live, None) {
-        return Err(Error::new(409, "day plan apply approval does not match the operation"));
+        return Err(Error::new(
+            409,
+            "day plan apply approval does not match the operation",
+        ));
     }
     // Resolve to confirmed in its own committed call before execution starts.
     // A replayed confirm finds no pending record and stops here.

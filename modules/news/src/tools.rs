@@ -69,7 +69,9 @@ fn credentialed_status<H: Host + ?Sized>(host: &H) -> Result<Value> {
 fn failure_text(reason: &str) -> &'static str {
     match reason {
         "policy" => "That publisher is not allowed by content policy.",
-        "redirected" => "That address redirects to a different site; try the address it sends you to.",
+        "redirected" => {
+            "That address redirects to a different site; try the address it sends you to."
+        }
         "invalid_input" => "That doesn't look like a news publisher URL or name.",
         "not_https" => "Publisher sites must be reachable over HTTPS.",
         "unreachable" => "Could not reach or verify that publisher.",
@@ -93,7 +95,15 @@ fn preview_source<H: Host + ?Sized>(host: &H, source: &str) -> Result<Value> {
         Resolution::Ok(candidate) => candidate,
     };
     let id = new_id(host)?;
-    previews::put(host, &id, Pending { candidates: vec![candidate.clone()], replace_source_id: None, created_at: now_ms(host)? })?;
+    previews::put(
+        host,
+        &id,
+        Pending {
+            candidates: vec![candidate.clone()],
+            replace_source_id: None,
+            created_at: now_ms(host)?,
+        },
+    )?;
     let existing = Client(host).query(SOURCES, &Query::select(Filter::All))?;
     let mut shown = json!({"candidateId": candidate.candidate_id, "label": candidate.label, "domain": candidate.canonical_domain});
     if let Some(note) = &candidate.redirect_note {
@@ -111,7 +121,9 @@ fn refresh_news<H: Host + ?Sized>(host: &H) -> Result<Value> {
     crate::refresh::bump(host, false)?;
     let _ = crate::refresh::reconcile_schedule(host);
     let queued = crate::refresh::enqueue_refresh(host)?;
-    Ok(json!({"data": {"status": if queued { "queued" } else { "accepted" }, "asynchronous": true}}))
+    Ok(
+        json!({"data": {"status": if queued { "queued" } else { "accepted" }, "asynchronous": true}}),
+    )
 }
 
 fn empty(parameters: &Value) -> bool {
@@ -120,13 +132,22 @@ fn empty(parameters: &Value) -> bool {
 
 pub fn handle<H: Host + ?Sized>(host: &H, request: ToolRequest) -> Result<Value> {
     match request.tool.as_str() {
-        "news.heartbeatHeadlines" => match evidence::heartbeat_limit(&if request.parameters.is_null() { json!({}) } else { request.parameters.clone() }) {
-            Some(limit) => Ok(json!({"data": evidence::heartbeat(host, limit)?})),
-            None => Err(Error::new("Invalid heartbeat read input")),
-        },
+        "news.heartbeatHeadlines" => {
+            match evidence::heartbeat_limit(&if request.parameters.is_null() {
+                json!({})
+            } else {
+                request.parameters.clone()
+            }) {
+                Some(limit) => Ok(json!({"data": evidence::heartbeat(host, limit)?})),
+                None => Err(Error::new("Invalid heartbeat read input")),
+            }
+        }
         "news.topHeadlinesToday" => Ok(json!({"data": evidence::top_headlines(host)?})),
         "news.credentialedSourceStatus" => credentialed_status(host),
-        "news.previewSource" => preview_source(host, request.parameters["source"].as_str().unwrap_or_default()),
+        "news.previewSource" => preview_source(
+            host,
+            request.parameters["source"].as_str().unwrap_or_default(),
+        ),
         "news.refreshNews" if empty(&request.parameters) => refresh_news(host),
         "news.refreshNews" => Err(Error::new("Invalid refresh input")),
         _ => Err(Error::new("Unknown News tool")),

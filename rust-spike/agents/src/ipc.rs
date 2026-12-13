@@ -151,13 +151,21 @@ macro_rules! delegate {
 }
 
 impl AsyncRead for Stream {
-    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         delegate!(self, s => Pin::new(s).poll_read(cx, buf))
     }
 }
 
 impl AsyncWrite for Stream {
-    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
         delegate!(self, s => Pin::new(s).poll_write(cx, buf))
     }
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -184,7 +192,9 @@ impl StdStream {
         }
         #[cfg(unix)]
         {
-            return Ok(Self::Unix(std::os::unix::net::UnixStream::connect(address)?));
+            return Ok(Self::Unix(std::os::unix::net::UnixStream::connect(
+                address,
+            )?));
         }
         #[cfg(not(unix))]
         Err(io::Error::new(
@@ -294,14 +304,20 @@ mod tests {
         let server = tokio::spawn(async move {
             let stream = listener.accept().await.unwrap();
             let (r, mut w) = tokio::io::split(stream);
-            let line = BufReader::new(r).lines().next_line().await.unwrap().unwrap();
+            let line = BufReader::new(r)
+                .lines()
+                .next_line()
+                .await
+                .unwrap()
+                .unwrap();
             w.write_all(format!("{line}!\n").as_bytes()).await.unwrap();
         });
         let reply = tokio::task::spawn_blocking(move || {
             let mut std_client = StdStream::connect(&address).unwrap();
             writeln!(std_client, "hi").unwrap();
             let mut reply = String::new();
-            std::io::BufRead::read_line(&mut std::io::BufReader::new(std_client), &mut reply).unwrap();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(std_client), &mut reply)
+                .unwrap();
             reply
         })
         .await
@@ -312,7 +328,12 @@ mod tests {
 
     #[test]
     fn only_loopback_addresses_are_dialled() {
-        for bad in ["tcp://10.0.0.5:80", "tcp://0.0.0.0:80", "tcp://localhost:80", "tcp://127.0.0.1"] {
+        for bad in [
+            "tcp://10.0.0.5:80",
+            "tcp://0.0.0.0:80",
+            "tcp://localhost:80",
+            "tcp://127.0.0.1",
+        ] {
             assert!(StdStream::connect(bad).is_err(), "{bad}");
         }
     }
@@ -321,8 +342,15 @@ mod tests {
     fn a_stale_socket_never_hides_the_loopback_address() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(RUNNER_SOCKET_FILE), "").unwrap();
-        std::fs::write(dir.path().join(RUNNER_ADDRESS_FILE), "tcp://127.0.0.1:4000\n").unwrap();
-        assert_eq!(runner_address(dir.path()).as_deref(), Some("tcp://127.0.0.1:4000"));
+        std::fs::write(
+            dir.path().join(RUNNER_ADDRESS_FILE),
+            "tcp://127.0.0.1:4000\n",
+        )
+        .unwrap();
+        assert_eq!(
+            runner_address(dir.path()).as_deref(),
+            Some("tcp://127.0.0.1:4000")
+        );
         std::fs::write(dir.path().join(RUNNER_ADDRESS_FILE), "garbage").unwrap();
         assert_ne!(runner_address(dir.path()).as_deref(), Some("garbage"));
     }

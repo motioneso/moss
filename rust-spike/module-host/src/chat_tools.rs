@@ -292,7 +292,11 @@ impl Installer {
                 let temporary = error
                     .downcast_ref::<crate::runtime::PublicModuleError>()
                     .is_some_and(|public| is_dependency_failure(&public.0.code));
-                anyhow::anyhow!(if temporary { DEPENDENCY_FAILURE } else { "Chat tool failed" })
+                anyhow::anyhow!(if temporary {
+                    DEPENDENCY_FAILURE
+                } else {
+                    "Chat tool failed"
+                })
             })?;
         let mut value: Value = serde_json::from_str(&result)
             .map_err(|_| anyhow::anyhow!("Invalid chat tool reply"))?;
@@ -368,7 +372,19 @@ mod dependency_tests {
 
     #[test]
     fn only_the_old_connection_and_timeout_codes_are_temporary() {
-        for code in ["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "AbortError"] {
+        for code in [
+            "ECONNREFUSED",
+            "ECONNRESET",
+            "ENOTFOUND",
+            "EAI_AGAIN",
+            "EPIPE",
+            "EHOSTUNREACH",
+            "ETIMEDOUT",
+            "UND_ERR_CONNECT_TIMEOUT",
+            "UND_ERR_HEADERS_TIMEOUT",
+            "UND_ERR_BODY_TIMEOUT",
+            "AbortError",
+        ] {
             assert!(is_dependency_failure(code), "{code}");
         }
         for code in ["upstream_http_error", "HTTP_500", "HostError", ""] {

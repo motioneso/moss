@@ -27,14 +27,33 @@ impl MainChat for NoMainChat {
 
 /// Checks the request shape and returns the text, key and meeting.
 pub fn notice(parameters: &Value) -> Result<(&str, &str, Uuid)> {
-    let fields = parameters.as_object().filter(|m| m.keys().all(|k| matches!(k.as_str(), "text" | "sourceKey" | "meetingId")));
+    let fields = parameters.as_object().filter(|m| {
+        m.keys()
+            .all(|k| matches!(k.as_str(), "text" | "sourceKey" | "meetingId"))
+    });
     let fields = fields.ok_or_else(|| anyhow::anyhow!("Invalid chat notice"))?;
-    let text = fields.get("text").and_then(Value::as_str).unwrap_or_default();
-    let key = fields.get("sourceKey").and_then(Value::as_str).unwrap_or_default();
-    ensure!(!text.is_empty() && text.len() <= MAX_TEXT_BYTES && !text.contains('\0'), "Invalid chat notice");
+    let text = fields
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let key = fields
+        .get("sourceKey")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    ensure!(
+        !text.is_empty() && text.len() <= MAX_TEXT_BYTES && !text.contains('\0'),
+        "Invalid chat notice"
+    );
     ensure!(!key.is_empty() && key.len() <= 128, "Invalid chat notice");
-    let meeting = fields.get("meetingId").and_then(Value::as_str).and_then(|m| m.parse::<Uuid>().ok());
-    Ok((text, key, meeting.ok_or_else(|| anyhow::anyhow!("Invalid chat notice"))?))
+    let meeting = fields
+        .get("meetingId")
+        .and_then(Value::as_str)
+        .and_then(|m| m.parse::<Uuid>().ok());
+    Ok((
+        text,
+        key,
+        meeting.ok_or_else(|| anyhow::anyhow!("Invalid chat notice"))?,
+    ))
 }
 
 const NOTICE_KIND: &str = "side_uncertainty";
@@ -48,33 +67,64 @@ pub struct PgMainChat {
 }
 impl PgMainChat {
     pub fn new(database: Database) -> Result<Self> {
-        Ok(Self { database, runtime: tokio::runtime::Runtime::new()? })
+        Ok(Self {
+            database,
+            runtime: tokio::runtime::Runtime::new()?,
+        })
     }
 
     async fn store(&self, owner: Uuid, meeting: Uuid, text: &str, key: &str) -> Result<()> {
-        let cx = DataContext::open(&self.database, &AccessContext::new(owner, "meetings-chat-notice")).await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
+        let cx = DataContext::open(
+            &self.database,
+            &AccessContext::new(owner, "meetings-chat-notice"),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
         let db = cx.db();
         // A recording deleted since the job queued has nothing left to review.
-        if db.query_opt("SELECT 1 FROM app.meeting_recording_metadata WHERE meeting_id = $1", &[&meeting]).await?.is_none() {
+        if db
+            .query_opt(
+                "SELECT 1 FROM app.meeting_recording_metadata WHERE meeting_id = $1",
+                &[&meeting],
+            )
+            .await?
+            .is_none()
+        {
             return Ok(());
         }
         let thread = chat_store::ensure_main(db).await?;
-        let notice = chat_store::Notice { module_id: "meetings", source_id: meeting, source_version: key, notice_kind: NOTICE_KIND };
+        let notice = chat_store::Notice {
+            module_id: "meetings",
+            source_id: meeting,
+            source_version: key,
+            notice_kind: NOTICE_KIND,
+        };
         if chat_store::notice_exists(db, &notice).await? {
             return Ok(());
         }
         let message = Uuid::new_v4();
         let receipt = chat_store::insert_notice_receipt(db, &notice, thread, message).await?;
         let origin = chat_store::notice_origin(receipt, &notice);
-        chat_store::insert_assistant_message(db, thread, message, text, Some(&origin), None).await?;
-        chat_store::notify_arrival(db, chat_store::NOTICE_ARRIVAL_CHANNEL, owner, thread, message).await?;
-        cx.commit().await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
+        chat_store::insert_assistant_message(db, thread, message, text, Some(&origin), None)
+            .await?;
+        chat_store::notify_arrival(
+            db,
+            chat_store::NOTICE_ARRIVAL_CHANNEL,
+            owner,
+            thread,
+            message,
+        )
+        .await?;
+        cx.commit()
+            .await
+            .map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
         Ok(())
     }
 }
 impl MainChat for PgMainChat {
     fn post(&self, owner: Uuid, meeting: Uuid, text: &str, source_key: &str) -> Result<()> {
-        self.runtime.block_on(self.store(owner, meeting, text, source_key))
+        self.runtime
+            .block_on(self.store(owner, meeting, text, source_key))
     }
 }
 
@@ -123,12 +173,20 @@ pub struct PgVoiceChat {
 }
 impl PgVoiceChat {
     pub fn new(database: Database, queue: std::sync::Arc<dyn VoiceQueue>) -> Result<Self> {
-        Ok(Self { database, queue, runtime: tokio::runtime::Runtime::new()? })
+        Ok(Self {
+            database,
+            queue,
+            runtime: tokio::runtime::Runtime::new()?,
+        })
     }
 
     async fn admit(&self, owner: Uuid, request: &VoiceRequest<'_>) -> Result<(Uuid, bool)> {
         let captured_at = match request.captured_at {
-            Some(at) => Some(chrono::DateTime::parse_from_rfc3339(at).map_err(|_| anyhow::anyhow!("Invalid voice request"))?.to_utc()),
+            Some(at) => Some(
+                chrono::DateTime::parse_from_rfc3339(at)
+                    .map_err(|_| anyhow::anyhow!("Invalid voice request"))?
+                    .to_utc(),
+            ),
             None => None,
         };
         let input = voice_store::Input {
@@ -140,14 +198,24 @@ impl PgVoiceChat {
             captured_at,
             automatic: request.automatic,
         };
-        let cx = DataContext::open(&self.database, &AccessContext::new(owner, "meetings-chat-voice")).await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
+        let cx = DataContext::open(
+            &self.database,
+            &AccessContext::new(owner, "meetings-chat-voice"),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
         let thread = chat_store::ensure_main(cx.db()).await?;
-        let (row, _) = match voice_store::admit(cx.db(), thread, &input, chrono::Utc::now()).await? {
+        let (row, _) = match voice_store::admit(cx.db(), thread, &input, chrono::Utc::now()).await?
+        {
             Ok(admitted) => admitted,
             Err(voice_store::Refused::Invalid) => bail!("Invalid voice request"),
-            Err(voice_store::Refused::Conflict) => bail!("Voice request source or transcript changed"),
+            Err(voice_store::Refused::Conflict) => {
+                bail!("Voice request source or transcript changed")
+            }
         };
-        cx.commit().await.map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
+        cx.commit()
+            .await
+            .map_err(|_| anyhow::anyhow!("Chat store unavailable"))?;
         Ok((row.id, row.state == "queued"))
     }
 }
@@ -165,23 +233,43 @@ impl VoiceChat for PgVoiceChat {
 pub fn voice(parameters: &Value) -> Result<VoiceRequest<'_>> {
     let map = parameters.as_object().filter(|m| {
         m.len() == 7
-            && ["sourceDeviceId", "recordingId", "fingerprint", "transcript", "capturedAt", "automatic", "state"]
-                .iter()
-                .all(|k| m.contains_key(*k))
+            && [
+                "sourceDeviceId",
+                "recordingId",
+                "fingerprint",
+                "transcript",
+                "capturedAt",
+                "automatic",
+                "state",
+            ]
+            .iter()
+            .all(|k| m.contains_key(*k))
     });
     let map = map.ok_or_else(|| anyhow::anyhow!("Invalid voice request"))?;
-    let text = |key: &str| map[key].as_str().ok_or_else(|| anyhow::anyhow!("Invalid voice request"));
+    let text = |key: &str| {
+        map[key]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid voice request"))
+    };
     let transcript = text("transcript")?;
-    ensure!(transcript.len() <= 32_768 && !transcript.contains('\0'), "Invalid voice request");
+    ensure!(
+        transcript.len() <= 32_768 && !transcript.contains('\0'),
+        "Invalid voice request"
+    );
     let state = text("state")?;
-    ensure!(["queued", "ready-to-send", "no-speech"].contains(&state), "Invalid voice request");
+    ensure!(
+        ["queued", "ready-to-send", "no-speech"].contains(&state),
+        "Invalid voice request"
+    );
     Ok(VoiceRequest {
         source_device_id: text("sourceDeviceId")?,
         recording_id: text("recordingId")?,
         fingerprint: text("fingerprint")?,
         transcript,
         captured_at: map["capturedAt"].as_str(),
-        automatic: map["automatic"].as_bool().ok_or_else(|| anyhow::anyhow!("Invalid voice request"))?,
+        automatic: map["automatic"]
+            .as_bool()
+            .ok_or_else(|| anyhow::anyhow!("Invalid voice request"))?,
         state,
     })
 }

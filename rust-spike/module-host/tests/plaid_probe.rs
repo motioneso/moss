@@ -591,14 +591,20 @@ fn a_package_cannot_expose_a_secret_field_or_share_bank_links() {
     // A secret-looking reply field cannot be exposed, so a fresh bank token never gets through.
     let mut d = finance_declaration();
     d["plaid-keys"]["exposeFields"] = json!(["access_token"]);
-    assert!(try_manifest(d).is_err(), "access_token must not be exposable");
+    assert!(
+        try_manifest(d).is_err(),
+        "access_token must not be exposable"
+    );
     let mut ok = finance_declaration();
     ok["plaid-keys"]["exposeFields"] = json!(["link_token", "public_token"]);
     assert!(try_manifest(ok).is_ok());
     // A bank swap must be per person, never one shared record.
     let mut shared = finance_declaration();
     shared["plaid-item"]["scope"] = json!("instance");
-    assert!(try_manifest(shared).is_err(), "a shared token swap must be refused");
+    assert!(
+        try_manifest(shared).is_err(),
+        "a shared token swap must be refused"
+    );
 }
 
 #[test]

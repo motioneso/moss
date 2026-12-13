@@ -6,23 +6,23 @@ Partial. Phone sharing passes with a control that fails the sharing row only. Re
 
 ## Build and machines
 
-| Item | Value |
-| --- | --- |
-| Build | The MSVC installer from the F7 report (Moss-7.0.0-setup.exe, sha256 5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3), not re-downloaded |
-| Machines | Two Windows 11 guests (4 GB each) on throwaway overlays of the F7 clean snapshot, joined by a private link-local network |
-| Account | Standard user. The permission prompt (UAC) asks for an admin password, answered from the host by typing the test password from a file |
+| Item     | Value                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Build    | The MSVC installer from the F7 report (Moss-7.0.0-setup.exe, sha256 5749aad54617a206fb3f59c1e24e5a9846b06f764d5201edddc6676085412aa3), not re-downloaded                                               |
+| Machines | Two Windows 11 guests (4 GB each) on throwaway overlays of the F7 clean snapshot, joined by a private link-local network                                                                               |
+| Account  | Standard user. The permission prompt (UAC) asks for an admin password, answered from the host by typing the test password from a file                                                                  |
 | Defender | One exclusion, for the agent folder only, on each overlay. Moss was never excluded and no Defender alert on Moss was seen. The detection history was not read and the exclusion could not be read back |
 
 ## Results
 
-| Row | Result | Evidence |
-| --- | --- | --- |
-| restore-second-vm | pass | Backup on machine A, archive copied to machine B, restored through the real restore screen, the original account signs in and its name shows, damaged archive and wrong recovery words both refused on screen |
-| phone-sharing | pass | Owner turns sharing on (UAC answered), machine B opens the server over the private link and signs in with the owner account (a read of the signed-in session), the owner turns sharing off, and machine B is refused |
-| restore control (wrong recovery words) | restore-second-vm fails, phone-sharing passes (weak control) | the restore screen times out waiting for the finished page. An earlier unrelated run ended with the same timeout, so the sharper evidence is the wrong-words step inside the positive pass, which the screen refuses |
-| sharing control (sharing never turned on) | phone-sharing fails, restore-second-vm passes | machine B cannot reach the server |
-| chat.voice-request | pass | Full 15-row model pass on machine A: 14 pass, 1 incomplete (commitments-extraction, a known stub) |
-| voice control (drawer reset removed) | did not fail | The row also passed with the reset removed |
+| Row                                       | Result                                                       | Evidence                                                                                                                                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| restore-second-vm                         | pass                                                         | Backup on machine A, archive copied to machine B, restored through the real restore screen, the original account signs in and its name shows, damaged archive and wrong recovery words both refused on screen        |
+| phone-sharing                             | pass                                                         | Owner turns sharing on (UAC answered), machine B opens the server over the private link and signs in with the owner account (a read of the signed-in session), the owner turns sharing off, and machine B is refused |
+| restore control (wrong recovery words)    | restore-second-vm fails, phone-sharing passes (weak control) | the restore screen times out waiting for the finished page. An earlier unrelated run ended with the same timeout, so the sharper evidence is the wrong-words step inside the positive pass, which the screen refuses |
+| sharing control (sharing never turned on) | phone-sharing fails, restore-second-vm passes                | machine B cannot reach the server                                                                                                                                                                                    |
+| chat.voice-request                        | pass                                                         | Full 15-row model pass on machine A: 14 pass, 1 incomplete (commitments-extraction, a known stub)                                                                                                                    |
+| voice control (drawer reset removed)      | did not fail                                                 | The row also passed with the reset removed                                                                                                                                                                           |
 
 ## Findings
 

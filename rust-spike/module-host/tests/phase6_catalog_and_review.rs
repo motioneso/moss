@@ -519,7 +519,12 @@ fn phase6_catalog_and_review() {
     let original_configuration = fs::read(root.join("registry.json")).unwrap();
     let moved_registry = root.join("moved-registry");
     fs::create_dir_all(moved_registry.join("packages")).unwrap();
-    for name in ["registry.json", "registry.json.sig", "index.json", "index.json.sig"] {
+    for name in [
+        "registry.json",
+        "registry.json.sig",
+        "index.json",
+        "index.json.sig",
+    ] {
         fs::copy(registry.join(name), moved_registry.join(name)).unwrap();
     }
     let package = format!("packages/{}.mosspkg", first.digest);

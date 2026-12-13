@@ -61,26 +61,49 @@ fn body_value(bytes: &Bytes) -> Value {
     serde_json::from_slice(bytes).unwrap_or(Value::Null)
 }
 
-async fn settings(State(state): State<Arc<Routes>>, Extension(access): Extension<AccessContext>) -> Response {
+async fn settings(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     run(&state, &access, |cx| Box::pin(handlers::get_settings(cx))).await
 }
 
-async fn save(State(state): State<Arc<Routes>>, Extension(access): Extension<AccessContext>, body: Bytes) -> Response {
+async fn save(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+    body: Bytes,
+) -> Response {
     let body = body_value(&body);
-    run(&state, &access, move |cx| Box::pin(async move { handlers::put_settings(cx, &body).await })).await
+    run(&state, &access, move |cx| {
+        Box::pin(async move { handlers::put_settings(cx, &body).await })
+    })
+    .await
 }
 
-async fn status(State(state): State<Arc<Routes>>, Extension(access): Extension<AccessContext>) -> Response {
+async fn status(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     run(&state, &access, |cx| Box::pin(handlers::get_status(cx))).await
 }
 
-async fn mutes(State(state): State<Arc<Routes>>, Extension(access): Extension<AccessContext>) -> Response {
+async fn mutes(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     run(&state, &access, |cx| Box::pin(handlers::list_mutes(cx))).await
 }
 
-async fn mute(State(state): State<Arc<Routes>>, Extension(access): Extension<AccessContext>, body: Bytes) -> Response {
+async fn mute(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+    body: Bytes,
+) -> Response {
     let body = body_value(&body);
-    run(&state, &access, move |cx| Box::pin(async move { handlers::create_mute(cx, &body).await })).await
+    run(&state, &access, move |cx| {
+        Box::pin(async move { handlers::create_mute(cx, &body).await })
+    })
+    .await
 }
 
 async fn unmute(
@@ -88,5 +111,8 @@ async fn unmute(
     Extension(access): Extension<AccessContext>,
     Path(id): Path<String>,
 ) -> Response {
-    run(&state, &access, move |cx| Box::pin(async move { handlers::delete_mute(cx, &id).await })).await
+    run(&state, &access, move |cx| {
+        Box::pin(async move { handlers::delete_mute(cx, &id).await })
+    })
+    .await
 }

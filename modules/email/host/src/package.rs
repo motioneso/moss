@@ -131,9 +131,7 @@ pub fn files(root: &Path, core: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     ]);
     let ui = std::env::var_os("EMAIL_UI_DIR")
         .map(std::path::PathBuf::from)
-        .ok_or_else(|| {
-            anyhow::anyhow!("Build Email UI and set EMAIL_UI_DIR before packaging")
-        })?;
+        .ok_or_else(|| anyhow::anyhow!("Build Email UI and set EMAIL_UI_DIR before packaging"))?;
     for name in [
         "settings.html",
         "boot.mjs",

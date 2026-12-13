@@ -384,8 +384,14 @@ pub fn ai_secret() -> Option<String> {
 pub fn ai_keyring_env(key: &str) -> std::collections::HashMap<String, String> {
     // The id and retired keys belong to the imported key. A different key in the settings file
     // gets neither.
-    let secrets = MODULE_SECRETS.get().filter(|s| s.ai_key.as_deref() == Some(key));
-    ai_keyring_env_from(key, secrets.and_then(|s| s.ai_key_id.as_deref()), secrets.and_then(|s| s.ai_keys_retired.as_deref()))
+    let secrets = MODULE_SECRETS
+        .get()
+        .filter(|s| s.ai_key.as_deref() == Some(key));
+    ai_keyring_env_from(
+        key,
+        secrets.and_then(|s| s.ai_key_id.as_deref()),
+        secrets.and_then(|s| s.ai_keys_retired.as_deref()),
+    )
 }
 
 /// Key that authenticates the compiled-code cache files. It is derived one way from the
@@ -420,8 +426,13 @@ pub fn connector_keyring_env(key: &str) -> std::collections::HashMap<String, Str
 }
 
 /// The same variables from explicit values (the push proof reads them from an import).
-pub fn ai_keyring_env_from(key: &str, id: Option<&str>, retired: Option<&str>) -> std::collections::HashMap<String, String> {
-    let mut env = std::collections::HashMap::from([("JARVIS_AI_SECRET_KEY".to_string(), key.to_string())]);
+pub fn ai_keyring_env_from(
+    key: &str,
+    id: Option<&str>,
+    retired: Option<&str>,
+) -> std::collections::HashMap<String, String> {
+    let mut env =
+        std::collections::HashMap::from([("JARVIS_AI_SECRET_KEY".to_string(), key.to_string())]);
     if let Some(id) = id.filter(|id| !id.is_empty()) {
         env.insert("JARVIS_AI_SECRET_KEY_ID".into(), id.into());
     }
@@ -522,7 +533,7 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
         })
         .transpose()?;
     let cipher = SecretCipher::connectors(&connector_keyring_env(&settings.connector_key))
-    .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
+        .map_err(|_| anyhow::anyhow!("Invalid module connector key"))?;
     let notes_base = settings.notes_base.clone();
     let private_base = settings
         .private_base
@@ -603,7 +614,8 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
             cipher: Arc::new(cipher),
             intelligence,
             version: "0.1.0".parse()?,
-            compiled_cache: compiled_cache_key(&settings.connector_key).map(|key| (settings.data.join("compiled-code"), key)),
+            compiled_cache: compiled_cache_key(&settings.connector_key)
+                .map(|key| (settings.data.join("compiled-code"), key)),
             fuel_ceiling: Some(settings.fuel_ceiling.unwrap_or(DEFAULT_FUEL_CEILING)),
             browser_dir: settings.browser_dir.clone(),
         },
@@ -885,7 +897,10 @@ async fn job_status(
             query.state.as_deref(),
             query.limit.unwrap_or(DEFAULT_LIMIT),
         )?;
-        let mut names: Vec<String> = kinds.iter().map(|(id, name)| format!("{id}:{name}")).collect();
+        let mut names: Vec<String> = kinds
+            .iter()
+            .map(|(id, name)| format!("{id}:{name}"))
+            .collect();
         names.extend(
             moss_integrations_host::manifest::queue_specs()
                 .into_iter()
@@ -993,11 +1008,12 @@ pub fn load_when_ready(
     let diagnostics = std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some();
     let host = retry_until_open(
         || {
-            let result = crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
-                .and_then(|()| {
-                    crate::module_bootstrap::set_failure(None);
-                    open(&path, database.clone())
-                });
+            let result =
+                crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
+                    .and_then(|()| {
+                        crate::module_bootstrap::set_failure(None);
+                        open(&path, database.clone())
+                    });
             if diagnostics {
                 if let Err(error) = &result {
                     eprintln!("Module startup failed: {error:#}");
@@ -1236,7 +1252,10 @@ mod tests {
             |line| lines.push(line.to_owned()),
         );
         assert!(host.is_none());
-        assert!(attempts <= 10, "retry storm: {attempts} attempts in an hour");
+        assert!(
+            attempts <= 10,
+            "retry storm: {attempts} attempts in an hour"
+        );
         assert!(attempts >= 2);
         assert_eq!(lines.len() as u32, attempts);
         assert!(lines[0].contains("Default bundle dependencies are missing"));
@@ -1370,12 +1389,24 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for (file, needle) in [
             ("modules.rs", ".with_keyring(&connector_keyring_env("),
-            ("modules.rs", "SecretCipher::connectors(&connector_keyring_env("),
-            ("module_bootstrap.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
-            ("module_embedding.rs", "SecretCipher::connectors(&crate::modules::connector_keyring_env("),
+            (
+                "modules.rs",
+                "SecretCipher::connectors(&connector_keyring_env(",
+            ),
+            (
+                "module_bootstrap.rs",
+                "SecretCipher::connectors(&crate::modules::connector_keyring_env(",
+            ),
+            (
+                "module_embedding.rs",
+                "SecretCipher::connectors(&crate::modules::connector_keyring_env(",
+            ),
         ] {
             let source = std::fs::read_to_string(dir.join(file)).unwrap();
-            assert!(source.contains(needle), "{file} no longer builds its connector cipher from the keyring");
+            assert!(
+                source.contains(needle),
+                "{file} no longer builds its connector cipher from the keyring"
+            );
         }
     }
 
@@ -1386,12 +1417,20 @@ mod tests {
     #[test]
     #[ignore]
     fn phase8_connector_credential_sealed_before_a_rotation_opens() {
-        let fixture: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_CONNECTOR_FIXTURE").unwrap()).unwrap()).unwrap();
-        let bundle = if std::env::var("PHASE8_CONNECTOR_CONTROL").is_ok() { "bundleWithoutRetired" } else { "bundle" };
+        let fixture: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("PHASE8_CONNECTOR_FIXTURE").unwrap()).unwrap(),
+        )
+        .unwrap();
+        let bundle = if std::env::var("PHASE8_CONNECTOR_CONTROL").is_ok() {
+            "bundleWithoutRetired"
+        } else {
+            "bundle"
+        };
         let mut payload = moss_backup::import::native_credentials(&fixture[bundle]).unwrap();
         payload["app_url"] = serde_json::json!("unused");
-        let secrets = moss_network::config::module_secrets_from_plain(&serde_json::to_vec(&payload).unwrap()).unwrap();
+        let secrets =
+            moss_network::config::module_secrets_from_plain(&serde_json::to_vec(&payload).unwrap())
+                .unwrap();
         let key = secrets.connector_key.clone();
         set_module_secrets(ModuleSecrets {
             connector_key: secrets.connector_key,
@@ -1406,11 +1445,14 @@ mod tests {
             embeddings_api_key: secrets.embeddings_api_key,
         });
         // The cipher the connected-accounts host builds from these variables.
-        let cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&key)).unwrap();
+        let cipher =
+            moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&key)).unwrap();
         let opened = cipher
             .parse_envelope(&fixture["sealed"])
             .and_then(|envelope| cipher.decrypt_json(&envelope));
-        let ok = opened.as_ref().is_ok_and(|o| o.value.get("refreshToken").and_then(|v| v.as_str()) == Some("sentinel-refresh-token"));
+        let ok = opened.as_ref().is_ok_and(|o| {
+            o.value.get("refreshToken").and_then(|v| v.as_str()) == Some("sentinel-refresh-token")
+        });
         println!("PHASE8 connector opened={ok}");
         assert!(ok, "the connector credential did not open");
     }
@@ -1446,7 +1488,8 @@ pub fn job_model(
     };
     crate::module_ai::job_model(
         database,
-        SecretCipher::ai(&ai_keyring_env(key)).map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
+        SecretCipher::ai(&ai_keyring_env(key))
+            .map_err(|_| anyhow::anyhow!("Invalid module AI key"))?,
         embeddings,
     )
     .map(Some)

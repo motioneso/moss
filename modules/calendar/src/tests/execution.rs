@@ -57,8 +57,16 @@ struct Script {
 
 fn matches(row: &Value, filter: &Value) -> bool {
     match filter["type"].as_str() {
-        Some("and") => filter["filters"].as_array().unwrap().iter().all(|f| matches(row, f)),
-        Some("or") => filter["filters"].as_array().unwrap().iter().any(|f| matches(row, f)),
+        Some("and") => filter["filters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| matches(row, f)),
+        Some("or") => filter["filters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| matches(row, f)),
         Some("compare") => {
             let op = filter["op"].as_str().unwrap_or("eq");
             let (column, want) = (filter["column"].as_str().unwrap_or(""), &filter["value"]);
@@ -105,7 +113,9 @@ impl Host for Script {
                 self.approvals.borrow_mut().push(json!({
                     "id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary,
                 }));
-                return Ok(json!({"id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary}));
+                return Ok(
+                    json!({"id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary}),
+                );
             }
             ("approvals", "get", "calendar.day-plan-changes") => {
                 let id = body["id"].as_str().unwrap_or_default();
@@ -146,7 +156,9 @@ impl Host for Script {
                     .borrow()
                     .iter()
                     .filter(|record| record["status"] == status)
-                    .find(|record| record["inputSummary"]["operationId"].as_str() == Some(operation_id))
+                    .find(|record| {
+                        record["inputSummary"]["operationId"].as_str() == Some(operation_id)
+                    })
                     .cloned();
                 return Ok(json!({"approval": found.unwrap_or(Value::Null)}));
             }
@@ -161,13 +173,21 @@ impl Host for Script {
             }
             ("action-policy", "route-write", family) => {
                 let tier = body["tier"].as_str().unwrap_or("ask_each_time").to_owned();
-                self.policy.borrow_mut().insert(family.to_string(), tier.clone());
+                self.policy
+                    .borrow_mut()
+                    .insert(family.to_string(), tier.clone());
                 return Ok(json!({"tier": tier}));
             }
             ("jobs", "enqueue-options", queue) => {
-                let key = body["idempotencyKey"].as_str().unwrap_or_default().to_owned();
+                let key = body["idempotencyKey"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
                 let mut queued = self.queued.borrow_mut();
-                if queued.iter().any(|(_, sent)| sent["idempotencyKey"] == json!(key)) {
+                if queued
+                    .iter()
+                    .any(|(_, sent)| sent["idempotencyKey"] == json!(key))
+                {
                     return Ok(json!({"id": null}));
                 }
                 queued.push((queue.to_owned(), body.clone()));
@@ -218,9 +238,11 @@ impl Host for Script {
                             self.provider
                                 .refuse_next_create
                                 .set(self.provider.refuse_next_create.get() - 1);
-                            return Ok(json!({"created": false, "resolvedStart": params["windowStart"],
+                            return Ok(
+                                json!({"created": false, "resolvedStart": params["windowStart"],
                                 "resolvedEnd": params["windowEnd"], "shifted": false,
-                                "conflict": "no-clear-slot", "calendarMirror": "skipped-error"}));
+                                "conflict": "no-clear-slot", "calendarMirror": "skipped-error"}),
+                            );
                         }
                         let provenance = self.provider.provenance(&params, "actor-1");
                         let id = execution::apply_addition_event_id(
@@ -266,7 +288,10 @@ impl Host for Script {
                 let filter = serde_json::to_value(&q.filter).unwrap();
                 match serde_json::to_value(&q.kind).unwrap().as_str().unwrap() {
                     "select" => Ok(Value::Array(
-                        rows.iter().filter(|r| matches(r, &filter)).cloned().collect(),
+                        rows.iter()
+                            .filter(|r| matches(r, &filter))
+                            .cloned()
+                            .collect(),
                     )),
                     "insert" => {
                         let row = Value::Object(q.values.clone().into_iter().collect());
@@ -316,8 +341,14 @@ fn script(blocks: Vec<Value>) -> Script {
         approvals: RefCell::new(Vec::new()),
         kv: RefCell::new(BTreeMap::new()),
         policy: RefCell::new(BTreeMap::from([
-            ("calendar_management".to_string(), "always_confirm".to_string()),
-            ("calendar_writeback".to_string(), "ask_each_time".to_string()),
+            (
+                "calendar_management".to_string(),
+                "always_confirm".to_string(),
+            ),
+            (
+                "calendar_writeback".to_string(),
+                "ask_each_time".to_string(),
+            ),
         ])),
         provider: Provider::default(),
         next: RefCell::new(0),
@@ -327,7 +358,9 @@ fn script(blocks: Vec<Value>) -> Script {
         "app.day_plans".into(),
         vec![json!({"id":PLAN,"revision":3,"local_day":"2026-11-10","time_zone":"UTC"})],
     );
-    s.tables.borrow_mut().insert("app.day_plan_blocks".into(), blocks);
+    s.tables
+        .borrow_mut()
+        .insert("app.day_plan_blocks".into(), blocks);
     s
 }
 
@@ -368,10 +401,14 @@ fn select_call(s: &Script, key: &str, ids: &[&str]) -> (u16, Value) {
 }
 
 fn route(s: &Script, method: &str, path: &str, params: Value, body: Value) -> (u16, Value) {
-    let payload = json!({"method":method,"path":path,"params":params,"query":{},"body":body}).to_string();
+    let payload =
+        json!({"method":method,"path":path,"params":params,"query":{},"body":body}).to_string();
     let reply = handle(s, "route", &payload).unwrap();
     let reply: Value = serde_json::from_str(&reply).unwrap();
-    (reply["status"].as_u64().unwrap_or(0) as u16, reply["body"].clone())
+    (
+        reply["status"].as_u64().unwrap_or(0) as u16,
+        reply["body"].clone(),
+    )
 }
 
 fn apply_call(s: &Script, key: &str) -> (u16, Value) {
@@ -447,7 +484,10 @@ fn apply_creates_the_event_with_the_operation_identity_and_mirrors_the_block() {
     assert_eq!(item["outcome"], "applied");
     let result = &item["result"];
     let event_id = result["providerEventId"].as_str().unwrap().to_owned();
-    assert!(event_id.starts_with("jap") && event_id.len() == 35, "{event_id}");
+    assert!(
+        event_id.starts_with("jap") && event_id.len() == 35,
+        "{event_id}"
+    );
     assert_eq!(result["startsAt"], "2026-11-10T09:00:00Z");
     assert_eq!(result["durationMinutes"], 30);
     assert_eq!(result["calendarMirror"], "written");
@@ -462,12 +502,18 @@ fn apply_creates_the_event_with_the_operation_identity_and_mirrors_the_block() {
     // revision advances so a stale draft cannot re-propose the addition.
     let mirrored = block(&s, A);
     assert_eq!(mirrored["pending_change"], Value::Null);
-    assert_eq!(mirrored["actual_placement"]["calendarEventRef"], event_id.as_str());
+    assert_eq!(
+        mirrored["actual_placement"]["calendarEventRef"],
+        event_id.as_str()
+    );
     let revision = s.tables.borrow().get("app.day_plans").unwrap()[0]["revision"].clone();
     assert_eq!(revision, 4);
     // The stored item result stays readable by the status route.
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "applied"
     );
 }
@@ -507,12 +553,18 @@ fn apply_gates_moves_behind_a_pending_approval_and_answers_202() {
     // The pending approval binds the exact operation and change set.
     let record = s.approvals.borrow().first().cloned().unwrap();
     assert_eq!(record["status"], "pending");
-    assert_eq!(record["inputSummary"]["tool"], "calendar.applyDayPlanChanges");
+    assert_eq!(
+        record["inputSummary"]["tool"],
+        "calendar.applyDayPlanChanges"
+    );
     assert_eq!(record["inputSummary"]["operationId"], operation_of(&s));
     // Nothing executed and no item outcome was written.
     assert_eq!(provider_writes(&s), 0);
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "pending"
     );
     // Replaying apply returns the same pending approval, never a second one.
@@ -538,7 +590,10 @@ fn confirm_executes_the_gated_move_and_a_replay_is_refused() {
     assert_eq!(status, 200, "{report}");
     assert_eq!(report["status"], "completed");
     assert_eq!(report["items"][0]["outcome"], "applied");
-    assert_eq!(report["items"][0]["result"]["providerEventId"], "jap-existing");
+    assert_eq!(
+        report["items"][0]["result"]["providerEventId"],
+        "jap-existing"
+    );
     // The provider saw the patch, and the block mirrors the new window.
     let rescheduled = provider_calls(&s)
         .into_iter()
@@ -547,7 +602,10 @@ fn confirm_executes_the_gated_move_and_a_replay_is_refused() {
         .expect("the move patched the provider");
     assert_eq!(rescheduled["eventRef"], "jap-existing");
     assert_eq!(rescheduled["newStart"], "2026-11-10T14:00:00Z");
-    assert_eq!(block(&s, A)["actual_placement"]["startsAt"], "2026-11-10T14:00:00Z");
+    assert_eq!(
+        block(&s, A)["actual_placement"]["startsAt"],
+        "2026-11-10T14:00:00Z"
+    );
     assert_eq!(s.approvals.borrow()[0]["status"], "confirmed");
     // A replayed confirm finds no pending record and is refused.
     let (status, refused) = route(
@@ -583,7 +641,10 @@ fn confirm_refuses_a_foreign_or_drifted_approval_and_writes_nothing() {
     {
         let approval_id = gated["approvalId"].clone();
         let mut approvals = s.approvals.borrow_mut();
-        let record = approvals.iter_mut().find(|record| record["id"] == approval_id).unwrap();
+        let record = approvals
+            .iter_mut()
+            .find(|record| record["id"] == approval_id)
+            .unwrap();
         record["inputSummary"]["changes"][0]["startsAt"] = json!("2026-11-10T16:00:00Z");
     }
     let (status, tampered) = route(
@@ -619,7 +680,10 @@ fn confirm_refuses_a_foreign_or_drifted_approval_and_writes_nothing() {
     );
     assert_eq!(provider_writes(&s), 0);
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "pending"
     );
 }
@@ -648,7 +712,10 @@ fn recover_on_a_gated_batch_denies_without_a_confirmed_approval() {
     assert_eq!(provider_writes(&s), 0);
     // The stored item stays pending: the denial recorded nothing.
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "pending"
     );
     let _ = gated;
@@ -688,7 +755,10 @@ fn retry_reruns_a_failed_addition_after_the_window_clears() {
         json!({"itemIds": [item]}),
     );
     assert_eq!(status, 409);
-    assert_eq!(again["error"], "day plan apply retry selection is not eligible");
+    assert_eq!(
+        again["error"],
+        "day plan apply retry selection is not eligible"
+    );
     assert_eq!(provider_writes(&s), writes);
 }
 
@@ -715,7 +785,10 @@ fn recover_adopts_an_unknown_addition_from_the_provider_state() {
     assert_eq!(status, 200, "{recovered}");
     assert_eq!(recovered["items"][0]["outcome"], "applied");
     // A reconciled match adopts the observed state with an honest mirror.
-    assert_eq!(recovered["items"][0]["result"]["calendarMirror"], "not-checked");
+    assert_eq!(
+        recovered["items"][0]["result"]["calendarMirror"],
+        "not-checked"
+    );
     assert!(recovered["items"][0]["result"]["providerEventId"]
         .as_str()
         .unwrap()
@@ -735,7 +808,10 @@ fn time_block_mode_off_denies_the_batch_and_records_access_denied() {
     let (status, denied) = apply_call(&s, "k1");
     assert_eq!(status, 200, "{denied}");
     assert_eq!(denied["status"], "denied");
-    assert_eq!(denied["denialReason"], "access-denied: time blocking is off");
+    assert_eq!(
+        denied["denialReason"],
+        "access-denied: time blocking is off"
+    );
     assert_eq!(denied["items"][0]["outcome"], "failed");
     assert_eq!(denied["items"][0]["result"]["reason"], "access-denied");
     // The denial settled durably with zero provider calls.
@@ -784,7 +860,10 @@ fn a_planned_removal_deletes_the_provider_event_and_clears_the_block() {
     // gone, as the TypeScript removal mirror writes them.
     assert_eq!(mirrored["actual_placement"]["startsAt"], Value::Null);
     assert_eq!(mirrored["actual_placement"]["durationMinutes"], Value::Null);
-    assert_eq!(mirrored["actual_placement"]["calendarEventRef"], Value::Null);
+    assert_eq!(
+        mirrored["actual_placement"]["calendarEventRef"],
+        Value::Null
+    );
     let _ = B;
 }
 

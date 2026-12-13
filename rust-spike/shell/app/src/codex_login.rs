@@ -79,8 +79,16 @@ async fn version(program: &Path) -> Option<String> {
     command.arg("--version").env_clear();
     #[cfg(windows)]
     {
-        let home = program.parent().unwrap_or(program).to_string_lossy().into_owned();
-        for (k, v) in moss_agents::runner::windows_environment(&home, program.parent().unwrap_or(program), program) {
+        let home = program
+            .parent()
+            .unwrap_or(program)
+            .to_string_lossy()
+            .into_owned();
+        for (k, v) in moss_agents::runner::windows_environment(
+            &home,
+            program.parent().unwrap_or(program),
+            program,
+        ) {
             command.env(k, v);
         }
     }
@@ -180,7 +188,13 @@ mod tests {
     #[test]
     fn only_the_exact_device_code_shape_is_surfaced() {
         assert!(is_device_code("4DUN-GY7Y3"));
-        for bad in ["Starting", "4dun-gy7y3", "4DUNGY7Y3A", "4DUN-GY7Y", "4DUN-GY7Y33"] {
+        for bad in [
+            "Starting",
+            "4dun-gy7y3",
+            "4DUNGY7Y3A",
+            "4DUN-GY7Y",
+            "4DUN-GY7Y33",
+        ] {
             assert!(!is_device_code(bad), "{bad}");
         }
         let out = "\x1b[1mEnter\x1b[0m code \x1b[94m4DUN-GY7Y3\x1b[0m\r\nthen Starting";
@@ -194,10 +208,16 @@ mod tests {
             {"slug":"hidden","visibility":"hide"},
             {"slug":"gpt-a","visibility":"list"},{"visibility":"list"}]});
         assert_eq!(listable(&json), vec!["gpt-a", "gpt-b"]);
-        assert_eq!(parse_version("codex-cli 0.157.1\n").as_deref(), Some("0.157.1"));
+        assert_eq!(
+            parse_version("codex-cli 0.157.1\n").as_deref(),
+            Some("0.157.1")
+        );
     }
 
-    async fn serve(status: &'static str, body: &'static str) -> (String, tokio::task::JoinHandle<String>) {
+    async fn serve(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, tokio::task::JoinHandle<String>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/models", listener.local_addr().unwrap());
@@ -224,7 +244,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_real_listing_accepts_a_401_refuses_and_anything_else_is_unknown() {
-        let (url, request) = serve("200 OK", r#"{"models":[{"slug":"gpt-x","visibility":"list"}]}"#).await;
+        let (url, request) = serve(
+            "200 OK",
+            r#"{"models":[{"slug":"gpt-x","visibility":"list"}]}"#,
+        )
+        .await;
         match check_at(&url, "0.157.1", &login()).await {
             Verdict::Accepted(models) => assert_eq!(models, vec!["gpt-x"]),
             _ => panic!("expected accepted"),
@@ -234,11 +258,20 @@ mod tests {
         assert!(request.contains("authorization: bearer disposable-access-token"));
         assert!(request.contains("chatgpt-account-id: account-a"));
         let (url, _) = serve("401 Unauthorized", r#"{"error":"disposable-access-token"}"#).await;
-        assert!(matches!(check_at(&url, "1.0.0", &login()).await, Verdict::Refused));
+        assert!(matches!(
+            check_at(&url, "1.0.0", &login()).await,
+            Verdict::Refused
+        ));
         let (url, _) = serve("503 Service Unavailable", "{}").await;
-        assert!(matches!(check_at(&url, "1.0.0", &login()).await, Verdict::Unknown));
+        assert!(matches!(
+            check_at(&url, "1.0.0", &login()).await,
+            Verdict::Unknown
+        ));
         let (url, _) = serve("200 OK", "not json").await;
-        assert!(matches!(check_at(&url, "1.0.0", &login()).await, Verdict::Unknown));
+        assert!(matches!(
+            check_at(&url, "1.0.0", &login()).await,
+            Verdict::Unknown
+        ));
         assert!(matches!(
             check_at("http://127.0.0.1:9/none", "1.0.0", &login()).await,
             Verdict::Unknown

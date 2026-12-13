@@ -52,7 +52,10 @@ impl Resolved {
 }
 
 fn default_sources() -> Map<String, Value> {
-    SOURCES.iter().map(|s| ((*s).to_owned(), json!(true))).collect()
+    SOURCES
+        .iter()
+        .map(|s| ((*s).to_owned(), json!(true)))
+        .collect()
 }
 
 /// The five flags in the stored record, or `None` when it is not exactly those five booleans.
@@ -83,10 +86,20 @@ fn legacy_seed(raw: Option<&Value>) -> Option<(bool, Map<String, Value>, &'stati
     let Some(raw) = raw.filter(|v| !v.is_null()) else {
         return Some((true, sources, "default"));
     };
-    let record = raw.as_object().filter(|m| m.get("version") == Some(&json!(1)))?;
+    let record = raw
+        .as_object()
+        .filter(|m| m.get("version") == Some(&json!(1)))?;
     let enabled = record.get("enabled")?.as_bool()?;
-    let legacy = record.get("sources").and_then(Value::as_object).cloned().unwrap_or_default();
-    for (source, key) in [("tasks", "tasks"), ("calendar", "calendar"), ("memory", "notes")] {
+    let legacy = record
+        .get("sources")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (source, key) in [
+        ("tasks", "tasks"),
+        ("calendar", "calendar"),
+        ("memory", "notes"),
+    ] {
         let off = legacy
             .get(key)
             .and_then(Value::as_object)
@@ -95,7 +108,11 @@ fn legacy_seed(raw: Option<&Value>) -> Option<(bool, Map<String, Value>, &'stati
             sources.insert(source.to_owned(), json!(false));
         }
     }
-    Some(if enabled { (true, sources, "default") } else { (false, sources, "legacy_off") })
+    Some(if enabled {
+        (true, sources, "default")
+    } else {
+        (false, sources, "legacy_off")
+    })
 }
 
 async fn stored(cx: &DataContext, for_update: bool) -> Result<Option<Resolved>, ApiError> {
@@ -105,7 +122,9 @@ async fn stored(cx: &DataContext, for_update: bool) -> Result<Option<Resolved>, 
            FROM app.heartbeat_settings WHERE owner_user_id = app.current_actor_user_id(){}",
         if for_update { " FOR UPDATE" } else { "" }
     );
-    let Some(row) = cx.db().query_opt(&sql, &[]).await? else { return Ok(None) };
+    let Some(row) = cx.db().query_opt(&sql, &[]).await? else {
+        return Ok(None);
+    };
     let sources = parse_sources(&row.get::<_, Value>(2));
     Ok(Some(Resolved {
         enabled: row.get(0),
@@ -134,7 +153,15 @@ async fn resolve(cx: &DataContext) -> Result<Resolved, ApiError> {
     let seed = legacy_seed(raw.as_ref());
     let readable = seed.is_some();
     let (enabled, sources, origin) = seed.unwrap_or((true, default_sources(), "default"));
-    Ok(Resolved { enabled, cadence: DEFAULT_CADENCE, sources, revision: 0, origin, readable, next_due_at: None })
+    Ok(Resolved {
+        enabled,
+        cadence: DEFAULT_CADENCE,
+        sources,
+        revision: 0,
+        origin,
+        readable,
+        next_due_at: None,
+    })
 }
 
 /// `GET /api/me/heartbeat/settings`.
@@ -150,7 +177,10 @@ fn invalid(message: impl Into<String>) -> ApiError {
 /// A boolean the way the old validator read one: `true`, `false`, or those words as text.
 fn flag(value: Option<&Value>, name: &str) -> Result<bool, ApiError> {
     match value {
-        None => Err(invalid(format!("body must have required property '{}'", name.split('/').next_back().unwrap_or(name)))),
+        None => Err(invalid(format!(
+            "body must have required property '{}'",
+            name.split('/').next_back().unwrap_or(name)
+        ))),
         Some(Value::Bool(b)) => Ok(*b),
         Some(Value::String(s)) if s == "true" => Ok(true),
         Some(Value::String(s)) if s == "false" => Ok(false),
@@ -160,7 +190,9 @@ fn flag(value: Option<&Value>, name: &str) -> Result<bool, ApiError> {
 
 fn whole(value: Option<&Value>, name: &str) -> Result<i64, ApiError> {
     match value {
-        None => Err(invalid(format!("body must have required property '{name}'"))),
+        None => Err(invalid(format!(
+            "body must have required property '{name}'"
+        ))),
         Some(Value::Number(n)) => match n.as_i64() {
             Some(i) => Ok(i),
             None => match n.as_f64() {
@@ -168,7 +200,10 @@ fn whole(value: Option<&Value>, name: &str) -> Result<i64, ApiError> {
                 _ => Err(invalid(format!("body/{name} must be integer"))),
             },
         },
-        Some(Value::String(s)) => s.trim().parse::<i64>().map_err(|_| invalid(format!("body/{name} must be integer"))),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| invalid(format!("body/{name} must be integer"))),
         Some(_) => Err(invalid(format!("body/{name} must be integer"))),
     }
 }
@@ -181,28 +216,44 @@ struct Input {
 }
 
 fn parse_input(body: &Value) -> Result<Input, ApiError> {
-    let Some(map) = body.as_object() else { return Err(invalid("body must be object")) };
+    let Some(map) = body.as_object() else {
+        return Err(invalid("body must be object"));
+    };
     let enabled = flag(map.get("enabled"), "enabled")?;
     let cadence = whole(map.get("cadenceMinutes"), "cadenceMinutes")?;
     if cadence != 30 && cadence != 60 {
-        return Err(invalid("body/cadenceMinutes must be equal to one of the allowed values"));
+        return Err(invalid(
+            "body/cadenceMinutes must be equal to one of the allowed values",
+        ));
     }
     let Some(raw_sources) = map.get("sources") else {
         return Err(invalid("body must have required property 'sources'"));
     };
-    let Some(raw_sources) = raw_sources.as_object() else { return Err(invalid("body/sources must be object")) };
+    let Some(raw_sources) = raw_sources.as_object() else {
+        return Err(invalid("body/sources must be object"));
+    };
     let mut sources = Map::new();
     for source in SOURCES {
         let Some(value) = raw_sources.get(source) else {
-            return Err(invalid(format!("body/sources must have required property '{source}'")));
+            return Err(invalid(format!(
+                "body/sources must have required property '{source}'"
+            )));
         };
-        sources.insert(source.to_owned(), json!(flag(Some(value), &format!("sources/{source}"))?));
+        sources.insert(
+            source.to_owned(),
+            json!(flag(Some(value), &format!("sources/{source}"))?),
+        );
     }
     let expected = whole(map.get("expectedRevision"), "expectedRevision")?;
     if !(0..=i64::from(i32::MAX)).contains(&expected) {
         return Err(invalid("body/expectedRevision must be >= 0"));
     }
-    Ok(Input { enabled, cadence: cadence as i16, sources, expected: expected as i32 })
+    Ok(Input {
+        enabled,
+        cadence: cadence as i16,
+        sources,
+        expected: expected as i32,
+    })
 }
 
 /// `PUT /api/me/heartbeat/settings`. A stale revision answers 409 with the stored settings.
@@ -227,10 +278,18 @@ pub async fn put_settings(cx: &DataContext, body: &Value) -> Result<Reply, ApiEr
         None => "now()",
         Some(c) if !c.enabled || !c.readable => "now()",
         Some(c) if c.cadence != input.cadence => {
-            if input.cadence == 30 { "now() + interval '30 minutes'" } else { "now() + interval '60 minutes'" }
+            if input.cadence == 30 {
+                "now() + interval '30 minutes'"
+            } else {
+                "now() + interval '60 minutes'"
+            }
         }
         Some(c) if c.next_due_at.is_none() => {
-            if input.cadence == 30 { "now() + interval '30 minutes'" } else { "now() + interval '60 minutes'" }
+            if input.cadence == 30 {
+                "now() + interval '30 minutes'"
+            } else {
+                "now() + interval '60 minutes'"
+            }
         }
         Some(_) => "next_due_at",
     };
@@ -250,7 +309,9 @@ pub async fn put_settings(cx: &DataContext, body: &Value) -> Result<Reply, ApiEr
             .await?;
         if inserted == 0 {
             let latest = stored(cx, false).await?;
-            return Ok(conflict(latest.map_or_else(default_record, |c| c.settings())));
+            return Ok(conflict(
+                latest.map_or_else(default_record, |c| c.settings()),
+            ));
         }
     } else {
         cx.db()
@@ -265,7 +326,9 @@ pub async fn put_settings(cx: &DataContext, body: &Value) -> Result<Reply, ApiEr
             )
             .await?;
     }
-    let saved = stored(cx, false).await?.ok_or_else(|| ApiError::Internal("heartbeat settings missing after save".into()))?;
+    let saved = stored(cx, false)
+        .await?
+        .ok_or_else(|| ApiError::Internal("heartbeat settings missing after save".into()))?;
     ok(json!({ "settings": saved.settings() }))
 }
 
@@ -308,7 +371,9 @@ pub async fn get_status(cx: &DataContext) -> Result<Reply, ApiError> {
     } else if !found.readable {
         json!("failed")
     } else {
-        latest.as_ref().map_or(json!("never"), |l| l["outcome"].clone())
+        latest
+            .as_ref()
+            .map_or(json!("never"), |l| l["outcome"].clone())
     };
     ok(json!({ "status": {
         "lastCheckedAt": latest.as_ref().map_or(Value::Null, |l| l["at"].clone()),
@@ -328,7 +393,8 @@ fn mute_json(row: &tokio_postgres::Row) -> Value {
     })
 }
 
-const MUTE_COLUMNS: &str = "id, label, scope, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')";
+const MUTE_COLUMNS: &str =
+    "id, label, scope, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')";
 
 /// `GET /api/me/heartbeat/mutes`, newest first.
 pub async fn list_mutes(cx: &DataContext) -> Result<Reply, ApiError> {
@@ -375,7 +441,10 @@ async fn recent_items(cx: &DataContext) -> Result<Vec<RecentItem>, ApiError> {
     if origins.is_empty() {
         return Ok(Vec::new());
     }
-    let occurrences: Vec<Uuid> = origins.iter().filter_map(|(o, _)| Uuid::parse_str(o).ok()).collect();
+    let occurrences: Vec<Uuid> = origins
+        .iter()
+        .filter_map(|(o, _)| Uuid::parse_str(o).ok())
+        .collect();
     let found = cx
         .db()
         .query(
@@ -384,13 +453,20 @@ async fn recent_items(cx: &DataContext) -> Result<Vec<RecentItem>, ApiError> {
             &[&occurrences],
         )
         .await?;
-    let keys: std::collections::HashMap<String, String> =
-        found.iter().map(|r| (r.get::<_, Uuid>(0).to_string(), r.get::<_, String>(1))).collect();
+    let keys: std::collections::HashMap<String, String> = found
+        .iter()
+        .map(|r| (r.get::<_, Uuid>(0).to_string(), r.get::<_, String>(1)))
+        .collect();
     let mut items = Vec::new();
     for (_, list) in origins {
         for (finding_id, source, title) in list {
             let entity_key = keys.get(&finding_id).cloned();
-            items.push(RecentItem { finding_id, source, title, entity_key });
+            items.push(RecentItem {
+                finding_id,
+                source,
+                title,
+                entity_key,
+            });
         }
     }
     Ok(items)
@@ -418,7 +494,11 @@ fn read_origin(value: &Value) -> Option<Origin> {
             Value::Null | Value::String(_) => {}
             _ => return None,
         }
-        items.push((item.get("findingId")?.as_str()?.to_owned(), source.to_owned(), item.get("title")?.as_str()?.to_owned()));
+        items.push((
+            item.get("findingId")?.as_str()?.to_owned(),
+            source.to_owned(),
+            item.get("title")?.as_str()?.to_owned(),
+        ));
     }
     Some((occurrence, items))
 }
@@ -441,15 +521,26 @@ pub async fn create_mute(cx: &DataContext, body: &Value) -> Result<Reply, ApiErr
 
 /// A mute to save: one published item by its key, or a topic by its words.
 enum NewMute<'a> {
-    Item { source: &'a str, entity_key: &'a str, label: &'a str },
-    Topic { topic: &'a str, label: &'a str },
+    Item {
+        source: &'a str,
+        entity_key: &'a str,
+        label: &'a str,
+    },
+    Topic {
+        topic: &'a str,
+        label: &'a str,
+    },
 }
 
 /// Saves a mute, or returns the one that already covers the same item or topic.
 /// Old code: `HeartbeatMuteRepository.create` in `mute-repository.ts`.
 async fn save_mute(cx: &DataContext, new: NewMute<'_>) -> Result<Value, ApiError> {
     let (scope, source, entity, topic, label) = match new {
-        NewMute::Item { source, entity_key, label } => ("item", Some(source), Some(entity_key), None, label),
+        NewMute::Item {
+            source,
+            entity_key,
+            label,
+        } => ("item", Some(source), Some(entity_key), None, label),
         NewMute::Topic { topic, label } => ("topic", None, None, Some(topic), label),
     };
     let existing = cx
@@ -484,8 +575,27 @@ async fn save_mute(cx: &DataContext, new: NewMute<'_>) -> Result<Value, ApiError
 /// Old code: `muteItem` in `mute-command.ts`.
 async fn mute_item(cx: &DataContext, item: &RecentItem) -> Result<Value, ApiError> {
     match &item.entity_key {
-        Some(key) => save_mute(cx, NewMute::Item { source: &item.source, entity_key: key, label: &item.title }).await,
-        None => save_mute(cx, NewMute::Topic { topic: &item.title.to_lowercase(), label: &item.title }).await,
+        Some(key) => {
+            save_mute(
+                cx,
+                NewMute::Item {
+                    source: &item.source,
+                    entity_key: key,
+                    label: &item.title,
+                },
+            )
+            .await
+        }
+        None => {
+            save_mute(
+                cx,
+                NewMute::Topic {
+                    topic: &item.title.to_lowercase(),
+                    label: &item.title,
+                },
+            )
+            .await
+        }
     }
 }
 
@@ -554,7 +664,14 @@ pub async fn resolve_mute(
             .collect();
         return Ok(json!({ "status": "choose", "candidates": candidates }));
     }
-    let mute = save_mute(cx, NewMute::Topic { topic: &normal, label: &capitalize(given) }).await?;
+    let mute = save_mute(
+        cx,
+        NewMute::Topic {
+            topic: &normal,
+            label: &capitalize(given),
+        },
+    )
+    .await?;
     Ok(json!({ "status": "muted", "mute": mute }))
 }
 
@@ -610,22 +727,37 @@ mod tests {
         let sources = json!({"calendar":true,"tasks":true,"memory":false,"sports":true,"news":true,"extra":1});
         let ok = body(json!({"enabled":true,"cadenceMinutes":30,"sources":sources,"expectedRevision":2,"unknown":1})).unwrap();
         assert_eq!((ok.cadence, ok.expected, ok.sources.len()), (30, 2, 5));
-        assert!(body(json!({"enabled":true,"cadenceMinutes":45,"sources":sources,"expectedRevision":0})).is_err());
+        assert!(body(
+            json!({"enabled":true,"cadenceMinutes":45,"sources":sources,"expectedRevision":0})
+        )
+        .is_err());
         assert!(body(json!({"enabled":true,"cadenceMinutes":60,"sources":{"calendar":true},"expectedRevision":0})).is_err());
-        assert!(body(json!({"enabled":true,"cadenceMinutes":60,"sources":sources,"expectedRevision":-1})).is_err());
+        assert!(body(
+            json!({"enabled":true,"cadenceMinutes":60,"sources":sources,"expectedRevision":-1})
+        )
+        .is_err());
         assert!(body(json!({"cadenceMinutes":60,"sources":sources,"expectedRevision":0})).is_err());
         let text = body(json!({"enabled":"false","cadenceMinutes":"60","sources":sources,"expectedRevision":"0"})).unwrap();
         assert!(!text.enabled && text.cadence == 60);
     }
 
     fn item(finding: &str, title: &str) -> RecentItem {
-        RecentItem { finding_id: finding.into(), source: "tasks".into(), title: title.into(), entity_key: None }
+        RecentItem {
+            finding_id: finding.into(),
+            source: "tasks".into(),
+            title: title.into(),
+            entity_key: None,
+        }
     }
 
     #[test]
     fn a_plural_phrase_finds_the_singular_title() {
         assert_eq!(normalize_phrase("  Timecards "), "timecard");
-        assert_eq!(normalize_phrase("pas"), "pas", "a three letter word keeps its s");
+        assert_eq!(
+            normalize_phrase("pas"),
+            "pas",
+            "a three letter word keeps its s"
+        );
         assert_eq!(normalize_phrase("buses"), "buse");
         assert_eq!(capitalize("  timecards"), "Timecards");
         assert_eq!(capitalize("   "), "");

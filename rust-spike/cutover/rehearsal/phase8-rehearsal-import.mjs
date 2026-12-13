@@ -78,7 +78,9 @@ try {
     .first()
     .textContent({ timeout: 1000 })
     .catch(() => null);
-  result.alertDigest = text ? createHash("sha256").update(text.trim()).digest("hex").slice(0, 16) : null;
+  result.alertDigest = text
+    ? createHash("sha256").update(text.trim()).digest("hex").slice(0, 16)
+    : null;
 } finally {
   await browser.close();
 }

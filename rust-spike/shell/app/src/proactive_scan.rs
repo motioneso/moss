@@ -7,7 +7,9 @@
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
-use moss_host_jobs::proactive_scan::{Hints, ProviderInput, ProviderOutput, Signal, SignalProvider};
+use moss_host_jobs::proactive_scan::{
+    Hints, ProviderInput, ProviderOutput, Signal, SignalProvider,
+};
 use moss_module_host::proactive_cards::{self, ScanSink};
 use moss_platform_jobs::Queue;
 use safety_core::{
@@ -28,8 +30,16 @@ pub struct QueueSink(pub &'static OnceLock<Arc<Queue>>);
 
 #[async_trait]
 impl ScanSink for QueueSink {
-    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String> {
-        let Some(queue) = self.0.get() else { return Ok(false) };
+    async fn enqueue(
+        &self,
+        actor: Uuid,
+        source: &str,
+        reason: &str,
+        key: &str,
+    ) -> Result<bool, String> {
+        let Some(queue) = self.0.get() else {
+            return Ok(false);
+        };
         moss_host_jobs::proactive_scan::enqueue_scan(queue, actor, source, reason, key)
             .await
             .map(|_| true)
@@ -45,7 +55,10 @@ pub async fn reconcile(app: &Database, queue: &Queue, actor: Uuid) {
     };
     let mut on = Vec::new();
     for source in REGISTERED {
-        if proactive_cards::source_on(&cx, source).await.unwrap_or(false) {
+        if proactive_cards::source_on(&cx, source)
+            .await
+            .unwrap_or(false)
+        {
             on.push(source);
         }
     }
@@ -53,8 +66,13 @@ pub async fn reconcile(app: &Database, queue: &Queue, actor: Uuid) {
         eprintln!("moss-server: proactive schedule not saved: settings read failed");
         return;
     }
-    if let Err(error) =
-        moss_host_jobs::proactive_scan::reconcile_schedules(queue, actor, &|s| on.contains(&s), &REGISTERED).await
+    if let Err(error) = moss_host_jobs::proactive_scan::reconcile_schedules(
+        queue,
+        actor,
+        &|s| on.contains(&s),
+        &REGISTERED,
+    )
+    .await
     {
         eprintln!("moss-server: proactive schedule not saved: {error:?}");
     }
@@ -74,11 +92,17 @@ pub fn signals_from(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
     let mut signals: Vec<Signal> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (list, prefix) in [("overdue", "overdue"), ("atRisk", "at-risk")] {
-        for task in reply[list].as_array().map(Vec::as_slice).unwrap_or_default() {
+        for task in reply[list]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
             if signals.len() >= input.max_signals {
                 break;
             }
-            let (Some(id), Some(title)) = (task["id"].as_str(), task["title"].as_str()) else { continue };
+            let (Some(id), Some(title)) = (task["id"].as_str(), task["title"].as_str()) else {
+                continue;
+            };
             let key = format!("{prefix}:{}", hash(id));
             if !seen.insert(key.clone()) {
                 continue;
@@ -105,11 +129,16 @@ pub fn signals_from(reply: &Value, input: &ProviderInput) -> Vec<Signal> {
                 .to_owned(),
                 title: title.to_owned(),
                 summary: if overdue {
-                    format!("Task overdue{}", dated.map(|d| format!(" since {d}")).unwrap_or_default())
+                    format!(
+                        "Task overdue{}",
+                        dated.map(|d| format!(" since {d}")).unwrap_or_default()
+                    )
                 } else {
                     format!(
                         "High-priority task needs attention{}",
-                        dated.map(|d| format!(" \u{2014} due {d}")).unwrap_or_default()
+                        dated
+                            .map(|d| format!(" \u{2014} due {d}"))
+                            .unwrap_or_default()
                     )
                 },
                 occurred_at: overdue.then(|| due.clone().unwrap_or_else(|| input.now.clone())),
@@ -133,13 +162,21 @@ impl SignalProvider for TasksSignals {
             .ok_or("ModulesUnavailable")?;
         let access = AccessContext::new(input.owner, Uuid::new_v4());
         let reply = tokio::task::spawn_blocking(move || {
-            application.installer.call("tasks", access, "api", r#"{"name":"listDriftTasks","parameters":{}}"#)
+            application.installer.call(
+                "tasks",
+                access,
+                "api",
+                r#"{"name":"listDriftTasks","parameters":{}}"#,
+            )
         })
         .await
         .map_err(|_| "JoinError")?
         .map_err(|_| "TasksCallFailed")?;
         let reply: Value = serde_json::from_str(&reply).map_err(|_| "TasksReplyInvalid")?;
-        Ok(ProviderOutput { signals: signals_from(&reply, input), next_cursor: json!({ "checkedAt": input.now }) })
+        Ok(ProviderOutput {
+            signals: signals_from(&reply, input),
+            next_cursor: json!({ "checkedAt": input.now }),
+        })
     }
 }
 
@@ -174,13 +211,24 @@ mod tests {
         let kinds: Vec<_> = s.iter().map(|x| x.signal_type.as_str()).collect();
         assert_eq!(
             kinds,
-            ["overdue_high_priority", "overdue_high_priority", "due_soon_high_priority", "at_risk_focus"]
+            [
+                "overdue_high_priority",
+                "overdue_high_priority",
+                "due_soon_high_priority",
+                "at_risk_focus"
+            ]
         );
         assert_eq!(s[0].summary, "Task overdue since Dec 1, 2026");
         assert_eq!(s[1].summary, "Task overdue");
-        assert_eq!(s[2].summary, "High-priority task needs attention \u{2014} due Dec 9, 2026");
+        assert_eq!(
+            s[2].summary,
+            "High-priority task needs attention \u{2014} due Dec 9, 2026"
+        );
         assert_eq!(s[3].summary, "High-priority task needs attention");
-        assert_eq!(s[1].occurred_at.as_deref(), Some("2026-12-07T12:00:00.000Z"));
+        assert_eq!(
+            s[1].occurred_at.as_deref(),
+            Some("2026-12-07T12:00:00.000Z")
+        );
     }
 
     #[test]
@@ -229,6 +277,10 @@ mod tests {
     async fn the_sink_reports_not_queued_when_no_queue_is_running() {
         static EMPTY: OnceLock<Arc<Queue>> = OnceLock::new();
         let sink = QueueSink(&EMPTY);
-        assert_eq!(sink.enqueue(Uuid::nil(), "tasks", "manual-refresh", "k").await, Ok(false));
+        assert_eq!(
+            sink.enqueue(Uuid::nil(), "tasks", "manual-refresh", "k")
+                .await,
+            Ok(false)
+        );
     }
 }

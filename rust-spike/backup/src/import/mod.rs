@@ -303,7 +303,9 @@ pub fn ported_modules() -> Vec<String> {
         .ok()
         .and_then(|data| {
             data["modules"]["ported"].as_array().map(|list| {
-                list.iter().filter_map(|m| m.as_str().map(str::to_owned)).collect()
+                list.iter()
+                    .filter_map(|m| m.as_str().map(str::to_owned))
+                    .collect()
             })
         })
         .unwrap_or_default()

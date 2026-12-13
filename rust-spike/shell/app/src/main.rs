@@ -46,8 +46,8 @@ mod companion_links;
 mod companion_owner;
 mod companion_startup;
 mod desktop_notices;
-mod notifications;
 mod integrations;
+mod notifications;
 
 /// Producer queue for the host jobs; schedules are saved when an owner opens the app.
 static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();

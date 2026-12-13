@@ -408,7 +408,8 @@ mod tests {
     use super::*;
     #[test]
     fn forced_capture_failure_records_its_cause_without_the_path() {
-        let error = "C:\\Users\\someone\\backups\\x.partial: There is not enough space (os error 112)";
+        let error =
+            "C:\\Users\\someone\\backups\\x.partial: There is not enough space (os error 112)";
         let result = scheduled_capture(|| Err(error.into()), || Ok(()));
         assert_eq!(result, Err("app_backup_disk_full"));
         let line = failure_line("capture", error);
@@ -417,9 +418,18 @@ mod tests {
     }
     #[test]
     fn failure_causes_are_sorted_plainly() {
-        assert_eq!(backup_cause("x: Permission denied"), "app_backup_permission");
-        assert_eq!(backup_cause("database connection refused"), "app_backup_database");
-        assert_eq!(backup_cause("FATAL: terminating connection"), "app_backup_database");
+        assert_eq!(
+            backup_cause("x: Permission denied"),
+            "app_backup_permission"
+        );
+        assert_eq!(
+            backup_cause("database connection refused"),
+            "app_backup_database"
+        );
+        assert_eq!(
+            backup_cause("FATAL: terminating connection"),
+            "app_backup_database"
+        );
         assert_eq!(
             backup_cause("hold the app tables for the backup: ERROR: lock timeout"),
             "app_backup_database"
@@ -429,7 +439,8 @@ mod tests {
     }
     #[test]
     fn a_recorded_cause_survives_saving_and_reading_the_settings() {
-        let instance = std::env::temp_dir().join(format!("moss-backup-cause-{}", uuid::Uuid::new_v4()));
+        let instance =
+            std::env::temp_dir().join(format!("moss-backup-cause-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&instance).unwrap();
         for code in [
             "app_backup_disk_full",

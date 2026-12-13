@@ -213,7 +213,8 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     };
     use reqwest::Method;
     // The provider the owner configures. Its address is this process; the key is fake.
-    let requests: std::sync::Arc<std::sync::Mutex<Vec<(String, String, Value)>>> = Default::default();
+    let requests: std::sync::Arc<std::sync::Mutex<Vec<(String, String, Value)>>> =
+        Default::default();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let provider_port = listener.local_addr().unwrap().port();
     {
@@ -267,13 +268,22 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
         assert!(Instant::now() < ready, "module host did not start");
         std::thread::sleep(Duration::from_millis(250));
     }
-    let sealed = safety_core::secret::SecretCipher::ai(&[("JARVIS_AI_SECRET_KEY".into(), ai_key.clone())].into())
-        .unwrap()
-        .seal(&safety_core::secret::SecretFields::new().with("apiKey", safety_core::secret::Secret::new("TEST-NOT-A-REAL-KEY-510")));
+    let sealed = safety_core::secret::SecretCipher::ai(
+        &[("JARVIS_AI_SECRET_KEY".into(), ai_key.clone())].into(),
+    )
+    .unwrap()
+    .seal(&safety_core::secret::SecretFields::new().with(
+        "apiKey",
+        safety_core::secret::Secret::new("TEST-NOT-A-REAL-KEY-510"),
+    ));
     let second = uuid::Uuid::new_v4();
     let root_db = runtime.block_on(async {
-        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
-        tokio::spawn(async move { let _ = connection.await; });
+        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
         db
     });
     let provider = uuid::Uuid::new_v4();
@@ -290,11 +300,21 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
         root_db.execute("INSERT INTO app.users(id,email,name) VALUES($1,'hb-second@example.test','Second')", &[&second]).await.unwrap();
     });
     // Opening the shell as the owner makes the server schedule its heartbeat sweep.
-    let shell = client.get(format!("{origin}/api/shell")).header("cookie", &cookie).header("origin", &origin).send().unwrap();
+    let shell = client
+        .get(format!("{origin}/api/shell"))
+        .header("cookie", &cookie)
+        .header("origin", &origin)
+        .send()
+        .unwrap();
     assert_eq!(shell.status().as_u16(), 200);
     // A due task for the beat to find, and the owner's heartbeat switched on for tasks only.
     let due = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
-    let (status, body) = call(Method::POST, "/tasks", Some(&cookie), Some(json!({"title":"Pay the rent","dueAt":due})));
+    let (status, body) = call(
+        Method::POST,
+        "/tasks",
+        Some(&cookie),
+        Some(json!({"title":"Pay the rent","dueAt":due})),
+    );
     assert_eq!(status, 201, "{body}");
     runtime.block_on(root_db.execute(
         "INSERT INTO app.heartbeat_settings(owner_user_id,enabled,cadence_minutes,sources,origin,next_due_at) VALUES($1,true,30,'{\"calendar\":false,\"tasks\":true,\"memory\":false,\"sports\":false,\"news\":false}','saved',now()-interval '1 minute')",
@@ -304,8 +324,13 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let n = runtime.block_on(root_db.execute("UPDATE moss_queue.schedules SET next_at=clock_timestamp()-interval '1 minute' WHERE actor_user_id=$1 AND queue='chat.heartbeat-sweep'", &[&owner])).unwrap();
-        if n > 0 { break; }
-        assert!(Instant::now() < deadline, "the heartbeat sweep was never scheduled");
+        if n > 0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the heartbeat sweep was never scheduled"
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
     let rows_for = |who: uuid::Uuid| {
@@ -324,15 +349,31 @@ fn modules_ask_the_router_and_fail_closed_until_a_provider_exists() {
     let deadline = Instant::now() + Duration::from_secs(120);
     let mine = loop {
         let rows = rows_for(owner);
-        if !rows.is_empty() { break rows; }
-        assert!(Instant::now() < deadline, "no beat ran in time\n{}", fs::read_to_string(root.join("server.log")).unwrap_or_default());
+        if !rows.is_empty() {
+            break rows;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no beat ran in time\n{}",
+            fs::read_to_string(root.join("server.log")).unwrap_or_default()
+        );
         std::thread::sleep(Duration::from_secs(1));
     };
-    let outcome: String = runtime.block_on(root_db.query_one("SELECT outcome FROM app.heartbeat_occurrences WHERE owner_user_id=$1", &[&owner])).unwrap().get(0);
+    let outcome: String = runtime
+        .block_on(root_db.query_one(
+            "SELECT outcome FROM app.heartbeat_occurrences WHERE owner_user_id=$1",
+            &[&owner],
+        ))
+        .unwrap()
+        .get(0);
     println!("HEARTBEAT occurrence outcome: {outcome}");
     println!("ACTIVITY owner rows: {mine:?}");
     assert_eq!(mine.len(), 1, "one beat leaves one row: {mine:?}");
-    assert_eq!((mine[0].3, mine[0].4), (Some(33), Some(7)), "the provider's counts are on the row");
+    assert_eq!(
+        (mine[0].3, mine[0].4),
+        (Some(33), Some(7)),
+        "the provider's counts are on the row"
+    );
     assert_eq!(mine[0].2, "ok");
     assert_eq!(requests.lock().unwrap().len(), 1);
     let theirs = rows_for(second);

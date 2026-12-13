@@ -24,8 +24,16 @@ impl ReleasePort for Feed {
         Some("7.0.0".into())
     }
     async fn latest(&self) -> Result<Option<Latest>, Error> {
-        let version = self.latest.lock().unwrap().clone().ok_or(Error::Unavailable)?;
-        Ok(Some(Latest { notes: format!("Notes for {version}"), version }))
+        let version = self
+            .latest
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(Error::Unavailable)?;
+        Ok(Some(Latest {
+            notes: format!("Notes for {version}"),
+            version,
+        }))
     }
 }
 
@@ -40,20 +48,38 @@ struct Fixture {
 
 async fn fixture() -> Fixture {
     assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls).await.unwrap();
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
     tokio::spawn(async move {
         let _ = c.await;
     });
-    root.batch_execute("SELECT pg_advisory_lock(246248)").await.unwrap();
-    let queue: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    root.batch_execute("SELECT pg_advisory_lock(246248)")
+        .await
+        .unwrap();
+    let queue: bool = root
+        .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
     if !queue {
-        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+        root.batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
     }
-    root.batch_execute("SELECT pg_advisory_unlock(246248)").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_unlock(246248)")
+        .await
+        .unwrap();
     // One test at a time owns the shared release record and the single bootstrap owner; the lock lasts until this connection drops.
-    root.batch_execute("SELECT pg_advisory_lock(246249)").await.unwrap();
-    root.batch_execute("DELETE FROM app.instance_settings WHERE key='latest_release'").await.unwrap();
-    root.batch_execute("UPDATE app.users SET is_bootstrap_owner=false WHERE is_bootstrap_owner").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_lock(246249)")
+        .await
+        .unwrap();
+    root.batch_execute("DELETE FROM app.instance_settings WHERE key='latest_release'")
+        .await
+        .unwrap();
+    root.batch_execute("UPDATE app.users SET is_bootstrap_owner=false WHERE is_bootstrap_owner")
+        .await
+        .unwrap();
     let owner = Uuid::new_v4();
     root.execute(
         "INSERT INTO app.users(id,email,name,is_instance_admin,is_bootstrap_owner) VALUES($1,$2,'Upgrade Owner',true,true)",
@@ -61,13 +87,42 @@ async fn fixture() -> Fixture {
     )
     .await
     .unwrap();
-    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs()).await.unwrap();
-    let worker = Arc::new(Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs()).await.unwrap());
-    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker).await.unwrap();
-    let feed = Arc::new(Feed { latest: Mutex::new(None) });
+    let producer = Queue::connect(&env("JS48_APP_URL"), Role::Producer, queue_specs())
+        .await
+        .unwrap();
+    let worker = Arc::new(
+        Queue::connect(&env("JS48_WORKER_URL"), Role::Worker, queue_specs())
+            .await
+            .unwrap(),
+    );
+    let db = Database::connect(&env("JS48_WORKER_URL"), 4, RuntimeRole::Worker)
+        .await
+        .unwrap();
+    let feed = Arc::new(Feed {
+        latest: Mutex::new(None),
+    });
     let release: Arc<dyn ReleasePort> = feed.clone();
-    let jobs = HostJobs { db, ai_env: None, queue: Some(worker.clone()), export: None, model: None, release: Some(release), proactive: Default::default(), archive: None, voice: None, reads: None, digest: None };
-    Fixture { root, producer, worker, jobs, feed, owner }
+    let jobs = HostJobs {
+        db,
+        ai_env: None,
+        queue: Some(worker.clone()),
+        export: None,
+        model: None,
+        release: Some(release),
+        proactive: Default::default(),
+        archive: None,
+        voice: None,
+        reads: None,
+        digest: None,
+    };
+    Fixture {
+        root,
+        producer,
+        worker,
+        jobs,
+        feed,
+        owner,
+    }
 }
 
 impl Fixture {
@@ -105,7 +160,10 @@ impl Fixture {
 
     async fn record(&self) -> Option<String> {
         self.root
-            .query_opt("SELECT value->>'version' FROM app.instance_settings WHERE key='latest_release'", &[])
+            .query_opt(
+                "SELECT value->>'version' FROM app.instance_settings WHERE key='latest_release'",
+                &[],
+            )
             .await
             .unwrap()
             .map(|r| r.get(0))
@@ -113,12 +171,31 @@ impl Fixture {
 
     async fn dump(&self) -> String {
         let jobs = self.root.query("SELECT actor_user_id::text, queue, state, attempts, failure_code FROM moss_queue.jobs WHERE queue LIKE 'system.upgrade%'", &[]).await.unwrap();
-        let owners = self.root.query("SELECT id::text FROM app.users WHERE is_bootstrap_owner ORDER BY created_at", &[]).await.unwrap();
+        let owners = self
+            .root
+            .query(
+                "SELECT id::text FROM app.users WHERE is_bootstrap_owner ORDER BY created_at",
+                &[],
+            )
+            .await
+            .unwrap();
         format!(
             "me={} jobs={:?} owners={:?}",
             self.owner,
-            jobs.iter().map(|r| format!("{}/{}/{}/{}/{:?}", r.get::<_, String>(0), r.get::<_, String>(1), r.get::<_, String>(2), r.get::<_, i32>(3), r.get::<_, Option<String>>(4))).collect::<Vec<_>>(),
-            owners.iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>()
+            jobs.iter()
+                .map(|r| format!(
+                    "{}/{}/{}/{}/{:?}",
+                    r.get::<_, String>(0),
+                    r.get::<_, String>(1),
+                    r.get::<_, String>(2),
+                    r.get::<_, i32>(3),
+                    r.get::<_, Option<String>>(4)
+                ))
+                .collect::<Vec<_>>(),
+            owners
+                .iter()
+                .map(|r| r.get::<_, String>(0))
+                .collect::<Vec<_>>()
         )
     }
 
@@ -143,7 +220,10 @@ async fn a_newer_release_is_recorded_and_told_once() {
     assert_eq!(f.record().await.as_deref(), Some("v7.1.0"));
     let notes: String = f
         .root
-        .query_one("SELECT value->>'notes' FROM app.instance_settings WHERE key='latest_release'", &[])
+        .query_one(
+            "SELECT value->>'notes' FROM app.instance_settings WHERE key='latest_release'",
+            &[],
+        )
         .await
         .unwrap()
         .get(0);
@@ -155,7 +235,10 @@ async fn a_newer_release_is_recorded_and_told_once() {
         .query_one("SELECT module_id, title FROM app.notifications WHERE recipient_user_id=$1 AND metadata->>'version'='v7.1.0'", &[&f.owner])
         .await
         .unwrap();
-    assert_eq!((row.get::<_, String>(0), row.get::<_, String>(1)), ("settings".into(), "Moss v7.1.0 is available".into()));
+    assert_eq!(
+        (row.get::<_, String>(0), row.get::<_, String>(1)),
+        ("settings".into(), "Moss v7.1.0 is available".into())
+    );
 
     // The same version again adds nothing, whether the check or the notice runs a second time.
     assert_eq!(f.run(UPGRADE_CHECK).await, "completed");

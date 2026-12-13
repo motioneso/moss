@@ -42,7 +42,10 @@ const WATCHDOG_CUSHION_SECONDS: i64 = 2;
 
 fn watchdog_key(message: Uuid, token: Option<Uuid>, generation: i32) -> Uuid {
     let token = token.map(|t| t.to_string()).unwrap_or_default();
-    Uuid::new_v5(&message, format!("watchdog:{token}:{generation}").as_bytes())
+    Uuid::new_v5(
+        &message,
+        format!("watchdog:{token}:{generation}").as_bytes(),
+    )
 }
 
 fn recovery_key(message: Uuid) -> Uuid {
@@ -54,7 +57,14 @@ fn actor_of(actor: Uuid) -> Actor {
 }
 
 /// Queues the read of one occurrence. `recovery` carries the occurrence's message id and makes it the recovery run.
-pub async fn enqueue_scheduled_read(queue: &Queue, actor: Uuid, reminder: Uuid, version: i32, recovery: Option<Uuid>, at: DateTime<Utc>) -> Result<(), Error> {
+pub async fn enqueue_scheduled_read(
+    queue: &Queue,
+    actor: Uuid,
+    reminder: Uuid,
+    version: i32,
+    recovery: Option<Uuid>,
+    at: DateTime<Utc>,
+) -> Result<(), Error> {
     let mut params = json!({"resourceId": reminder, "version": version});
     let key = match recovery {
         Some(message) => {
@@ -63,10 +73,28 @@ pub async fn enqueue_scheduled_read(queue: &Queue, actor: Uuid, reminder: Uuid, 
         }
         None => Uuid::new_v5(&reminder, format!("scheduled-read:{version}").as_bytes()),
     };
-    queue.enqueue(actor_of(actor), SCHEDULED_READ, crate::payload_with(actor, SCHEDULED_READ, params), key, at).await.map(|_| ())
+    queue
+        .enqueue(
+            actor_of(actor),
+            SCHEDULED_READ,
+            crate::payload_with(actor, SCHEDULED_READ, params),
+            key,
+            at,
+        )
+        .await
+        .map(|_| ())
 }
 
-async fn enqueue_watchdog(queue: &Queue, actor: Uuid, reminder: Uuid, version: i32, message: Uuid, token: Option<Uuid>, generation: i32, at: DateTime<Utc>) -> Result<Uuid, Error> {
+async fn enqueue_watchdog(
+    queue: &Queue,
+    actor: Uuid,
+    reminder: Uuid,
+    version: i32,
+    message: Uuid,
+    token: Option<Uuid>,
+    generation: i32,
+    at: DateTime<Utc>,
+) -> Result<Uuid, Error> {
     if !(1..=1_000_000).contains(&generation) {
         return Err(Error::Unavailable);
     }
@@ -76,7 +104,15 @@ async fn enqueue_watchdog(queue: &Queue, actor: Uuid, reminder: Uuid, version: i
     }
     let key = watchdog_key(message, token, generation);
     // A repeated key means the identical wake is already queued.
-    queue.enqueue(actor_of(actor), SCHEDULED_READ_BOOKKEEPING, crate::payload_with(actor, SCHEDULED_READ_BOOKKEEPING, params), key, at).await?;
+    queue
+        .enqueue(
+            actor_of(actor),
+            SCHEDULED_READ_BOOKKEEPING,
+            crate::payload_with(actor, SCHEDULED_READ_BOOKKEEPING, params),
+            key,
+            at,
+        )
+        .await?;
     Ok(key)
 }
 
@@ -144,7 +180,12 @@ async fn read_op(cx: &DataContext, reminder: Uuid) -> Result<Option<Op>, Error> 
 }
 
 async fn clock(cx: &DataContext) -> Result<DateTime<Utc>, Error> {
-    Ok(cx.db().query_one("SELECT clock_timestamp()", &[]).await.map_err(db)?.get(0))
+    Ok(cx
+        .db()
+        .query_one("SELECT clock_timestamp()", &[])
+        .await
+        .map_err(db)?
+        .get(0))
 }
 
 fn eligible(due: &Due, now: DateTime<Utc>) -> bool {
@@ -161,8 +202,15 @@ pub struct Attempt {
 }
 
 /// The caller holds the reminder lock.
-async fn valid_attempt(cx: &DataContext, due: &Due, reminder: Uuid, attempt: &Attempt) -> Result<bool, Error> {
-    let Some(op) = read_op(cx, reminder).await? else { return Ok(false) };
+async fn valid_attempt(
+    cx: &DataContext,
+    due: &Due,
+    reminder: Uuid,
+    attempt: &Attempt,
+) -> Result<bool, Error> {
+    let Some(op) = read_op(cx, reminder).await? else {
+        return Ok(false);
+    };
     let now = clock(cx).await?;
     Ok(eligible(due, now)
         && op.owner == due.owner
@@ -176,25 +224,55 @@ async fn valid_attempt(cx: &DataContext, due: &Due, reminder: Uuid, attempt: &At
         && op.lease_until.is_some_and(|l| l > now))
 }
 
-async fn admit(cx: &DataContext, queue: &Queue, actor: Uuid, due: &Due, reminder: Uuid) -> Result<Option<Attempt>, Error> {
-    let Some(op) = read_op(cx, reminder).await? else { return Ok(None) };
+async fn admit(
+    cx: &DataContext,
+    queue: &Queue,
+    actor: Uuid,
+    due: &Due,
+    reminder: Uuid,
+) -> Result<Option<Attempt>, Error> {
+    let Some(op) = read_op(cx, reminder).await? else {
+        return Ok(None);
+    };
     let now = clock(cx).await?;
     if !eligible(due, now) || op.owner != due.owner {
         return Ok(None);
     }
-    if matches!(op.state.as_str(), "legacy_unknown" | "terminal" | "bookkeeping_pending") || op.count >= 2 {
+    if matches!(
+        op.state.as_str(),
+        "legacy_unknown" | "terminal" | "bookkeeping_pending"
+    ) || op.count >= 2
+    {
         return Ok(None);
     }
     if op.message.is_some_and(|m| m != due.reserved) {
         return Ok(None);
     }
-    if op.state == "running" && op.version == Some(due.version) && op.lease_until.is_some_and(|l| l > now) {
+    if op.state == "running"
+        && op.version == Some(due.version)
+        && op.lease_until.is_some_and(|l| l > now)
+    {
         return Ok(None);
     }
-    let attempt = Attempt { message: due.reserved, token: Uuid::new_v4(), ordinal: if op.count == 0 { 1 } else { 2 }, version: due.version };
+    let attempt = Attempt {
+        message: due.reserved,
+        token: Uuid::new_v4(),
+        ordinal: if op.count == 0 { 1 } else { 2 },
+        version: due.version,
+    };
     let generation = op.wd_generation + 1;
     let lease_until = now + chrono::Duration::seconds(LEASE_SECONDS);
-    let job = enqueue_watchdog(queue, actor, reminder, due.version, attempt.message, Some(attempt.token), generation, lease_until).await?;
+    let job = enqueue_watchdog(
+        queue,
+        actor,
+        reminder,
+        due.version,
+        attempt.message,
+        Some(attempt.token),
+        generation,
+        lease_until,
+    )
+    .await?;
     let n = cx
         .db()
         .execute(
@@ -210,7 +288,12 @@ async fn admit(cx: &DataContext, queue: &Queue, actor: Uuid, due: &Due, reminder
     Ok(Some(attempt))
 }
 
-async fn renew(cx: &DataContext, due: &Due, reminder: Uuid, attempt: &Attempt) -> Result<bool, Error> {
+async fn renew(
+    cx: &DataContext,
+    due: &Due,
+    reminder: Uuid,
+    attempt: &Attempt,
+) -> Result<bool, Error> {
     if !valid_attempt(cx, due, reminder, attempt).await? {
         return Ok(false);
     }
@@ -227,10 +310,23 @@ async fn renew(cx: &DataContext, due: &Due, reminder: Uuid, attempt: &Attempt) -
 }
 
 /// Moves a running ordinal-one attempt (or one named by `failed`) to its single recovery run.
-async fn dispatch_recovery(cx: &DataContext, queue: &Queue, actor: Uuid, due: &Due, reminder: Uuid, failed: Option<&Attempt>) -> Result<Option<Uuid>, Error> {
-    let Some(op) = read_op(cx, reminder).await? else { return Ok(None) };
+async fn dispatch_recovery(
+    cx: &DataContext,
+    queue: &Queue,
+    actor: Uuid,
+    due: &Due,
+    reminder: Uuid,
+    failed: Option<&Attempt>,
+) -> Result<Option<Uuid>, Error> {
+    let Some(op) = read_op(cx, reminder).await? else {
+        return Ok(None);
+    };
     let now = clock(cx).await?;
-    if !eligible(due, now) || op.owner != due.owner || op.message != Some(due.reserved) || op.count != 1 {
+    if !eligible(due, now)
+        || op.owner != due.owner
+        || op.message != Some(due.reserved)
+        || op.count != 1
+    {
         return Ok(None);
     }
     if op.state == "retry_pending" {
@@ -249,7 +345,15 @@ async fn dispatch_recovery(cx: &DataContext, queue: &Queue, actor: Uuid, due: &D
         None if active => return Ok(None),
         None => {}
     }
-    enqueue_scheduled_read(queue, actor, reminder, due.version, Some(due.reserved), Utc::now()).await?;
+    enqueue_scheduled_read(
+        queue,
+        actor,
+        reminder,
+        due.version,
+        Some(due.reserved),
+        Utc::now(),
+    )
+    .await?;
     let key = recovery_key(due.reserved);
     cx.db()
         .execute(
@@ -263,8 +367,16 @@ async fn dispatch_recovery(cx: &DataContext, queue: &Queue, actor: Uuid, due: &D
 }
 
 /// Runs after the final effects, in their transaction and under the reminder lock.
-async fn finish(cx: &DataContext, due: &Due, reminder: Uuid, attempt: Option<&Attempt>) -> Result<(), Error> {
-    let op = read_op(cx, reminder).await?.filter(|o| o.message == Some(due.reserved)).ok_or(Error::Database)?;
+async fn finish(
+    cx: &DataContext,
+    due: &Due,
+    reminder: Uuid,
+    attempt: Option<&Attempt>,
+) -> Result<(), Error> {
+    let op = read_op(cx, reminder)
+        .await?
+        .filter(|o| o.message == Some(due.reserved))
+        .ok_or(Error::Database)?;
     match attempt {
         Some(a) => {
             if !valid_attempt(cx, due, reminder, a).await? {
@@ -272,15 +384,30 @@ async fn finish(cx: &DataContext, due: &Due, reminder: Uuid, attempt: Option<&At
             }
         }
         None => {
-            if let (true, Some(token), Some(version), 1 | 2) = (op.state == "running", op.token, op.version, op.count) {
-                let live = Attempt { message: due.reserved, token, ordinal: op.count, version };
+            if let (true, Some(token), Some(version), 1 | 2) =
+                (op.state == "running", op.token, op.version, op.count)
+            {
+                let live = Attempt {
+                    message: due.reserved,
+                    token,
+                    ordinal: op.count,
+                    version,
+                };
                 if valid_attempt(cx, due, reminder, &live).await? {
                     return Err(Error::Database);
                 }
             }
         }
     }
-    let next: Uuid = cx.db().query_one("SELECT reserved_message_id FROM app.chat_reminders WHERE id=$1", &[&reminder]).await.map_err(db)?.get(0);
+    let next: Uuid = cx
+        .db()
+        .query_one(
+            "SELECT reserved_message_id FROM app.chat_reminders WHERE id=$1",
+            &[&reminder],
+        )
+        .await
+        .map_err(db)?
+        .get(0);
     let sql = if next != due.reserved {
         "UPDATE app.chat_scheduled_reads SET attempt_state='ready', attempt_message_id=NULL, attempt_count=0, attempt_token=NULL, attempt_version=NULL,
                 attempt_lease_until=NULL, recovery_job_id=NULL, watchdog_token=NULL, watchdog_generation=0, watchdog_job_id=NULL WHERE reminder_id=$1"
@@ -310,27 +437,57 @@ pub enum Disposition {
     Expired,
 }
 
-async fn advance_watchdog(cx: &DataContext, queue: &Queue, actor: Uuid, due: &Due, reminder: Uuid, wake: &Wake) -> Result<Disposition, Error> {
+async fn advance_watchdog(
+    cx: &DataContext,
+    queue: &Queue,
+    actor: Uuid,
+    due: &Due,
+    reminder: Uuid,
+    wake: &Wake,
+) -> Result<Disposition, Error> {
     let op = read_op(cx, reminder).await?;
     let Some(op) = op.filter(|o| {
         wake.step >= 0
             && wake.message == due.reserved
             && o.message == Some(due.reserved)
-            && !matches!(o.state.as_str(), "terminal" | "retry_pending" | "bookkeeping_pending" | "ready")
+            && !matches!(
+                o.state.as_str(),
+                "terminal" | "retry_pending" | "bookkeeping_pending" | "ready"
+            )
             && o.wd_token == wake.operation
             && o.wd_generation == wake.step
             && o.wd_job == Some(watchdog_key(wake.message, wake.operation, wake.step))
     }) else {
         return Ok(Disposition::Stale);
     };
-    let (Some(token), Some(version), 1 | 2, "running") = (op.token, op.version, op.count, op.state.as_str()) else { return Ok(Disposition::Expired) };
-    let attempt = Attempt { message: due.reserved, token, ordinal: op.count, version };
+    let (Some(token), Some(version), 1 | 2, "running") =
+        (op.token, op.version, op.count, op.state.as_str())
+    else {
+        return Ok(Disposition::Expired);
+    };
+    let attempt = Attempt {
+        message: due.reserved,
+        token,
+        ordinal: op.count,
+        version,
+    };
     if !valid_attempt(cx, due, reminder, &attempt).await? {
         return Ok(Disposition::Expired);
     }
     let generation = op.wd_generation + 1;
-    let lease_until = op.lease_until.ok_or(Error::Database)? + chrono::Duration::seconds(WATCHDOG_CUSHION_SECONDS);
-    let job = enqueue_watchdog(queue, actor, reminder, attempt.version, attempt.message, Some(attempt.token), generation, lease_until).await?;
+    let lease_until = op.lease_until.ok_or(Error::Database)?
+        + chrono::Duration::seconds(WATCHDOG_CUSHION_SECONDS);
+    let job = enqueue_watchdog(
+        queue,
+        actor,
+        reminder,
+        attempt.version,
+        attempt.message,
+        Some(attempt.token),
+        generation,
+        lease_until,
+    )
+    .await?;
     cx.db()
         .execute("UPDATE app.chat_scheduled_reads SET watchdog_generation=$2, watchdog_job_id=$3 WHERE reminder_id=$1", &[&reminder, &generation, &job])
         .await
@@ -339,10 +496,33 @@ async fn advance_watchdog(cx: &DataContext, queue: &Queue, actor: Uuid, due: &Du
 }
 
 /// Queues the next wake of a running or carried-over occurrence at `at`.
-async fn schedule_bookkeeping(cx: &DataContext, queue: &Queue, actor: Uuid, due: &Due, reminder: Uuid, at: DateTime<Utc>) -> Result<(), Error> {
-    let op = read_op(cx, reminder).await?.filter(|o| o.message == Some(due.reserved) && matches!(o.state.as_str(), "running" | "legacy_unknown")).ok_or(Error::Database)?;
+async fn schedule_bookkeeping(
+    cx: &DataContext,
+    queue: &Queue,
+    actor: Uuid,
+    due: &Due,
+    reminder: Uuid,
+    at: DateTime<Utc>,
+) -> Result<(), Error> {
+    let op = read_op(cx, reminder)
+        .await?
+        .filter(|o| {
+            o.message == Some(due.reserved)
+                && matches!(o.state.as_str(), "running" | "legacy_unknown")
+        })
+        .ok_or(Error::Database)?;
     let generation = op.wd_generation + 1;
-    let job = enqueue_watchdog(queue, actor, reminder, due.version, due.reserved, op.wd_token, generation, at).await?;
+    let job = enqueue_watchdog(
+        queue,
+        actor,
+        reminder,
+        due.version,
+        due.reserved,
+        op.wd_token,
+        generation,
+        at,
+    )
+    .await?;
     cx.db()
         .execute("UPDATE app.chat_scheduled_reads SET watchdog_generation=$2, watchdog_job_id=$3 WHERE reminder_id=$1", &[&reminder, &generation, &job])
         .await
@@ -351,7 +531,13 @@ async fn schedule_bookkeeping(cx: &DataContext, queue: &Queue, actor: Uuid, due:
 }
 
 /// Only a queue row that really failed after its last retry shows the recovery run is gone.
-async fn recovery_exhausted(cx: &DataContext, actor: Uuid, reminder: Uuid, due: &Due, key: Uuid) -> Result<bool, Error> {
+async fn recovery_exhausted(
+    cx: &DataContext,
+    actor: Uuid,
+    reminder: Uuid,
+    due: &Due,
+    key: Uuid,
+) -> Result<bool, Error> {
     Ok(cx
         .db()
         .query_opt(
@@ -393,20 +579,39 @@ pub enum Recovery {
 }
 
 async fn db_now(cx: &DataContext) -> Result<DateTime<Utc>, Error> {
-    Ok(cx.db().query_one("SELECT now()", &[]).await.map_err(db)?.get(0))
+    Ok(cx
+        .db()
+        .query_one("SELECT now()", &[])
+        .await
+        .map_err(db)?
+        .get(0))
 }
 
-async fn recover(cx: &DataContext, queue: &Queue, actor: Uuid, reminder: Uuid, expected: Uuid, wake: Option<&Wake>) -> Result<(Recovery, After), Error> {
+async fn recover(
+    cx: &DataContext,
+    queue: &Queue,
+    actor: Uuid,
+    reminder: Uuid,
+    expected: Uuid,
+    wake: Option<&Wake>,
+) -> Result<(Recovery, After), Error> {
     let quiet = |r| Ok((r, After::default()));
     let Some(due) = rd::lock(cx, reminder).await? else {
-        return quiet(if paused_occurrence(cx, reminder, expected).await? { Recovery::Paused } else { Recovery::Inactive });
+        return quiet(if paused_occurrence(cx, reminder, expected).await? {
+            Recovery::Paused
+        } else {
+            Recovery::Inactive
+        });
     };
     if due.owner != actor || due.reserved != expected {
         return quiet(Recovery::Inactive);
     }
     let op = read_op(cx, reminder).await?;
     let Some(op) = op.filter(|o| {
-        o.owner == actor && o.message == Some(expected) && !matches!(o.state.as_str(), "ready" | "terminal") && matches!(due.state.as_str(), "queued" | "paused")
+        o.owner == actor
+            && o.message == Some(expected)
+            && !matches!(o.state.as_str(), "ready" | "terminal")
+            && matches!(due.state.as_str(), "queued" | "paused")
     }) else {
         return quiet(Recovery::Inactive);
     };
@@ -427,15 +632,33 @@ async fn recover(cx: &DataContext, queue: &Queue, actor: Uuid, reminder: Uuid, e
         }
         return quiet(Recovery::Deferred);
     }
-    if let (true, Some(token), Some(version), 1 | 2) = (op.state == "running", op.token, op.version, op.count) {
-        if valid_attempt(cx, &due, reminder, &Attempt { message: expected, token, ordinal: op.count, version }).await? {
+    if let (true, Some(token), Some(version), 1 | 2) =
+        (op.state == "running", op.token, op.version, op.count)
+    {
+        if valid_attempt(
+            cx,
+            &due,
+            reminder,
+            &Attempt {
+                message: expected,
+                token,
+                ordinal: op.count,
+                version,
+            },
+        )
+        .await?
+        {
             return quiet(Recovery::InFlight);
         }
     }
     let expired = due.deadline.is_some_and(|d| now > d);
     if !expired && op.state == "running" && op.count == 1 && op.recovery_job.is_none() {
         let dispatched = dispatch_recovery(cx, queue, actor, &due, reminder, None).await?;
-        return quiet(if dispatched.is_some() { Recovery::RecoveryDispatched } else { Recovery::Inactive });
+        return quiet(if dispatched.is_some() {
+            Recovery::RecoveryDispatched
+        } else {
+            Recovery::Inactive
+        });
     }
     if !expired && op.state == "retry_pending" {
         if let Some(key) = op.recovery_job {
@@ -465,8 +688,18 @@ async fn recover(cx: &DataContext, queue: &Queue, actor: Uuid, reminder: Uuid, e
         finish(cx, &due, reminder, None).await?;
         return quiet(Recovery::Failed);
     }
-    let kind = if op.state == "legacy_unknown" { Interruption::Unknown } else { Interruption::Interrupted };
-    let result = Finding { outcome: Kind::Failed, text: report::interruption_message(kind, None), observation_key: None, quiet: false, interruption: Some(kind) };
+    let kind = if op.state == "legacy_unknown" {
+        Interruption::Unknown
+    } else {
+        Interruption::Interrupted
+    };
+    let result = Finding {
+        outcome: Kind::Failed,
+        text: report::interruption_message(kind, None),
+        observation_key: None,
+        quiet: false,
+        interruption: Some(kind),
+    };
     let after = complete(cx, &due, reminder, now, op.failure_streak, &result, None).await?;
     Ok((Recovery::Failed, after))
 }
@@ -500,7 +733,13 @@ pub struct Finding {
 }
 
 /// Moves the cadence on after a run. Returns the next occurrence, or None when none fits before the stop time.
-async fn step_cadence(cx: &DataContext, due: &Due, reminder: Uuid, now: DateTime<Utc>, late: bool) -> Result<Option<(i32, DateTime<Utc>)>, Error> {
+async fn step_cadence(
+    cx: &DataContext,
+    due: &Due,
+    reminder: Uuid,
+    now: DateTime<Utc>,
+    late: bool,
+) -> Result<Option<(i32, DateTime<Utc>)>, Error> {
     let (next_due, next_local) = rd::next_occurrence(cx, due, now).await?;
     if due.deadline.is_some_and(|d| next_due > d) {
         rd::mark_delivered(cx, reminder, late).await?;
@@ -519,7 +758,15 @@ async fn step_cadence(cx: &DataContext, due: &Due, reminder: Uuid, now: DateTime
 }
 
 /// The caller holds the thread-selection and reminder locks. Every final effect commits together.
-async fn complete(cx: &DataContext, due: &Due, reminder: Uuid, now: DateTime<Utc>, previous_streak: i32, result: &Finding, attempt: Option<&Attempt>) -> Result<After, Error> {
+async fn complete(
+    cx: &DataContext,
+    due: &Due,
+    reminder: Uuid,
+    now: DateTime<Utc>,
+    previous_streak: i32,
+    result: &Finding,
+    attempt: Option<&Attempt>,
+) -> Result<After, Error> {
     let repeating = due.repeat_kind.is_some();
     let continues = match (repeating, due.deadline) {
         (true, Some(deadline)) => rd::next_occurrence(cx, due, now).await?.0 <= deadline,
@@ -552,14 +799,29 @@ async fn complete(cx: &DataContext, due: &Due, reminder: Uuid, now: DateTime<Utc
                 .await
                 .map_err(db)?;
         }
-        if result.quiet || (result.outcome != Kind::Success && !report::failure_notification(previous_streak)) {
-            let run = if result.outcome == Kind::Success { "quiet" } else { result.outcome.as_str() };
+        if result.quiet
+            || (result.outcome != Kind::Success && !report::failure_notification(previous_streak))
+        {
+            let run = if result.outcome == Kind::Success {
+                "quiet"
+            } else {
+                result.outcome.as_str()
+            };
             rd::record_run(cx, due, reminder, run, false, None).await?;
             after.read = step_cadence(cx, due, reminder, now, false).await?;
             finish(cx, due, reminder, attempt).await?;
             return Ok(after);
         }
-    } else if cx.db().execute("UPDATE app.chat_scheduled_reads SET outcome=$2 WHERE reminder_id=$1", &[&reminder, &result.outcome.as_str()]).await.map_err(db)? != 1 {
+    } else if cx
+        .db()
+        .execute(
+            "UPDATE app.chat_scheduled_reads SET outcome=$2 WHERE reminder_id=$1",
+            &[&reminder, &result.outcome.as_str()],
+        )
+        .await
+        .map_err(db)?
+        != 1
+    {
         return Err(Error::Database);
     }
 
@@ -568,15 +830,36 @@ async fn complete(cx: &DataContext, due: &Due, reminder: Uuid, now: DateTime<Utc
     if result.outcome == Kind::Success {
         metadata["scheduledReadSource"] = json!("tasks");
     }
-    chat_store::insert_assistant_message(cx.db(), due.thread, due.reserved, &posted, Some(&metadata), Some(now)).await.map_err(db)?;
+    chat_store::insert_assistant_message(
+        cx.db(),
+        due.thread,
+        due.reserved,
+        &posted,
+        Some(&metadata),
+        Some(now),
+    )
+    .await
+    .map_err(db)?;
     if repeating {
-        let run = if result.outcome == Kind::Success { "delivered" } else { result.outcome.as_str() };
+        let run = if result.outcome == Kind::Success {
+            "delivered"
+        } else {
+            result.outcome.as_str()
+        };
         rd::record_run(cx, due, reminder, run, late, Some(due.reserved)).await?;
         after.read = step_cadence(cx, due, reminder, now, late).await?;
     } else {
         rd::mark_delivered(cx, reminder, late).await?;
     }
-    chat_store::notify_arrival(cx.db(), "moss_chat_reminder_arrival", due.owner, due.thread, due.reserved).await.map_err(db)?;
+    chat_store::notify_arrival(
+        cx.db(),
+        "moss_chat_reminder_arrival",
+        due.owner,
+        due.thread,
+        due.reserved,
+    )
+    .await
+    .map_err(db)?;
     after.notify = Some((due.version, due.reserved));
     finish(cx, due, reminder, attempt).await?;
     Ok(after)
@@ -592,7 +875,13 @@ async fn owed(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) -> Re
     else {
         return Ok(After::default());
     };
-    let (state, current, due_at, repeat, reserved): (String, i32, DateTime<Utc>, Option<String>, Uuid) = (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
+    let (state, current, due_at, repeat, reserved): (
+        String,
+        i32,
+        DateTime<Utc>,
+        Option<String>,
+        Uuid,
+    ) = (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
     let mut after = After::default();
     if repeat.is_none() {
         if state == "delivered" && current == version {
@@ -605,7 +894,9 @@ async fn owed(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32) -> Re
         .query_opt("SELECT message_id FROM app.chat_reminder_runs WHERE reminder_id=$1 AND version=$2 AND message_id IS NOT NULL", &[&reminder, &version])
         .await
         .map_err(db)?;
-    after.notify = run.and_then(|r| r.get::<_, Option<Uuid>>(0)).map(|m| (version, m));
+    after.notify = run
+        .and_then(|r| r.get::<_, Option<Uuid>>(0))
+        .map(|m| (version, m));
     if state == "queued" && current > version {
         after.read = Some((current, due_at));
     }
@@ -621,8 +912,17 @@ struct Ready {
 }
 
 /// Locks and checks one occurrence. A passed deadline or a lost destination ends it here.
-async fn load(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32, key: Option<Uuid>, attempt: Option<&Attempt>) -> Result<Option<Ready>, Error> {
-    let Some(due) = rd::lock(cx, reminder).await? else { return Ok(None) };
+async fn load(
+    cx: &DataContext,
+    actor: Uuid,
+    reminder: Uuid,
+    version: i32,
+    key: Option<Uuid>,
+    attempt: Option<&Attempt>,
+) -> Result<Option<Ready>, Error> {
+    let Some(due) = rd::lock(cx, reminder).await? else {
+        return Ok(None);
+    };
     if due.owner != actor || due.state != "queued" || due.version != version {
         return Ok(None);
     }
@@ -645,7 +945,9 @@ async fn load(cx: &DataContext, actor: Uuid, reminder: Uuid, version: i32, key: 
         rd::set_state(cx, reminder, "expired").await?;
         return Ok(None);
     }
-    let Some(op) = read_op(cx, reminder).await?.filter(|o| o.owner == actor) else { return Ok(None) };
+    let Some(op) = read_op(cx, reminder).await?.filter(|o| o.owner == actor) else {
+        return Ok(None);
+    };
     if !rd::destination_ok(cx, &due).await? {
         rd::set_state(cx, reminder, "failed").await?;
         return Ok(None);
@@ -661,11 +963,16 @@ enum ReportFailure {
 }
 
 /// Turns the model's answer into the posted report. `None` means the wait ran out.
-fn interpret_answer(answer: Option<Result<String, Error>>, task: &report::Task) -> Result<String, ReportFailure> {
+fn interpret_answer(
+    answer: Option<Result<String, Error>>,
+    task: &report::Task,
+) -> Result<String, ReportFailure> {
     match answer {
         None => Err(ReportFailure::Timeout),
         Some(Err(_)) => Err(ReportFailure::Failed),
-        Some(Ok(text)) => crate::heartbeat::parse_model_json(&text).and_then(|v| report::render_report(&v, task)).ok_or(ReportFailure::Failed),
+        Some(Ok(text)) => crate::heartbeat::parse_model_json(&text)
+            .and_then(|v| report::render_report(&v, task))
+            .ok_or(ReportFailure::Failed),
     }
 }
 
@@ -673,11 +980,19 @@ fn interpret_answer(answer: Option<Result<String, Error>>, task: &report::Task) 
 fn read_failure_finding(failure: Option<ReadFailure>, retry_count: i64) -> Finding {
     let (outcome, text) = match failure {
         Some(ReadFailure::Refused) => (Kind::Refused, report::READ_REFUSED),
-        Some(ReadFailure::Failed { retryable: true }) if retry_count > 0 => (Kind::Failed, report::READ_FAILED),
+        Some(ReadFailure::Failed { retryable: true }) if retry_count > 0 => {
+            (Kind::Failed, report::READ_FAILED)
+        }
         // A reply that came back but is not the asked-for task counts as a lasting failure.
         _ => (Kind::Failed, report::READ_IMMEDIATE_FAILURE),
     };
-    Finding { outcome, text: text.to_owned(), observation_key: None, quiet: false, interruption: None }
+    Finding {
+        outcome,
+        text: text.to_owned(),
+        observation_key: None,
+        quiet: false,
+        interruption: None,
+    }
 }
 
 fn failure_text(reason: ReportFailure) -> &'static str {
@@ -689,7 +1004,11 @@ fn failure_text(reason: ReportFailure) -> &'static str {
 }
 
 fn int_param(params: &Value, name: &str) -> Result<i32, Error> {
-    params.get(name).and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok()).ok_or(Error::InvalidPayload)
+    params
+        .get(name)
+        .and_then(Value::as_i64)
+        .and_then(|v| i32::try_from(v).ok())
+        .ok_or(Error::InvalidPayload)
 }
 
 fn optional_uuid(params: &Value, name: &str) -> Result<Option<Uuid>, Error> {
@@ -715,7 +1034,13 @@ impl HostJobs {
     }
 
     /// The running queue row of this very job says how many times it has been retried.
-    async fn retry_count(&self, actor: Uuid, reminder: Uuid, version: i32, key: Option<Uuid>) -> Result<i64, Error> {
+    async fn retry_count(
+        &self,
+        actor: Uuid,
+        reminder: Uuid,
+        version: i32,
+        key: Option<Uuid>,
+    ) -> Result<i64, Error> {
         let cx = self.open_cx(actor).await?;
         let row = cx
             .db()
@@ -732,7 +1057,14 @@ impl HostJobs {
         Ok(row.map_or(0, |r| i64::from(r.get::<_, i32>(0)) - 1).max(0))
     }
 
-    async fn recheck(&self, actor: Uuid, reminder: Uuid, version: i32, key: Option<Uuid>, attempt: &Attempt) -> Result<Option<Ready>, Error> {
+    async fn recheck(
+        &self,
+        actor: Uuid,
+        reminder: Uuid,
+        version: i32,
+        key: Option<Uuid>,
+        attempt: &Attempt,
+    ) -> Result<Option<Ready>, Error> {
         let cx = self.open_cx(actor).await?;
         let ready = load(&cx, actor, reminder, version, key, Some(attempt)).await?;
         cx.commit().await.map_err(db)?;
@@ -740,18 +1072,32 @@ impl HostJobs {
     }
 
     /// One owner-scoped read of the task. The outer error is a job failure; the inner one is the read's.
-    async fn read_task(&self, actor: Uuid, operation: &str, item: Uuid) -> Result<Result<Value, ReadFailure>, Error> {
+    async fn read_task(
+        &self,
+        actor: Uuid,
+        operation: &str,
+        item: Uuid,
+    ) -> Result<Result<Value, ReadFailure>, Error> {
         let reads = self.reads.as_ref().ok_or(Error::Unavailable)?;
-        Ok(reads.read_classified(actor, operation, json!({"taskId": item})).await)
+        Ok(reads
+            .read_classified(actor, operation, json!({"taskId": item}))
+            .await)
     }
 
     async fn report_for(&self, actor: Uuid, task: &report::Task) -> Result<String, ReportFailure> {
-        let Some(model) = self.model.as_ref() else { return Err(ReportFailure::Unavailable) };
+        let Some(model) = self.model.as_ref() else {
+            return Err(ReportFailure::Unavailable);
+        };
         if model.json_model(actor).await.is_none() {
             return Err(ReportFailure::Unavailable);
         }
         let prompt = report::report_prompt(task);
-        let answer = tokio::time::timeout(REPORT_TIMEOUT, model.generate(actor, Ability::JsonEconomy, &prompt, REPORT_MAX_TOKENS)).await.ok();
+        let answer = tokio::time::timeout(
+            REPORT_TIMEOUT,
+            model.generate(actor, Ability::JsonEconomy, &prompt, REPORT_MAX_TOKENS),
+        )
+        .await
+        .ok();
         interpret_answer(answer, task)
     }
 
@@ -770,7 +1116,8 @@ impl HostJobs {
         let admitted = admit(&cx, queue, actor, &ready.due, reminder).await?;
         cx.commit().await.map_err(db)?;
         let Some(admitted) = admitted else {
-            self.recover_occurrence(actor, reminder, ready.due.reserved).await?;
+            self.recover_occurrence(actor, reminder, ready.due.reserved)
+                .await?;
             return Ok("inactive");
         };
         let work = self.run_attempt(actor, reminder, version, key, &ready, &admitted);
@@ -790,7 +1137,12 @@ impl HostJobs {
     }
 
     /// One lease renewal under the reminder lock. False when the attempt no longer holds the lease.
-    pub async fn renew_attempt(&self, actor: Uuid, reminder: Uuid, attempt: &Attempt) -> Result<bool, Error> {
+    pub async fn renew_attempt(
+        &self,
+        actor: Uuid,
+        reminder: Uuid,
+        attempt: &Attempt,
+    ) -> Result<bool, Error> {
         let cx = self.open_cx(actor).await?;
         let renewed = match rd::lock(&cx, reminder).await? {
             Some(due) if due.owner == actor => renew(&cx, &due, reminder, attempt).await?,
@@ -800,7 +1152,15 @@ impl HostJobs {
         Ok(renewed)
     }
 
-    async fn run_attempt(&self, actor: Uuid, reminder: Uuid, version: i32, key: Option<Uuid>, first: &Ready, admitted: &Attempt) -> Result<&'static str, Error> {
+    async fn run_attempt(
+        &self,
+        actor: Uuid,
+        reminder: Uuid,
+        version: i32,
+        key: Option<Uuid>,
+        first: &Ready,
+        admitted: &Attempt,
+    ) -> Result<&'static str, Error> {
         let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
         let item = first.op.item;
         let item_text = item.to_string();
@@ -808,24 +1168,46 @@ impl HostJobs {
 
         // A read failure either hands the occurrence to its one recovery run or becomes the result.
         let failed_read = |failure: Option<ReadFailure>| async move {
-            let retry = if matches!(failure, Some(ReadFailure::Failed { retryable: true })) { self.retry_count(actor, reminder, version, key).await? } else { 0 };
-            if matches!(failure, Some(ReadFailure::Failed { retryable: true })) && retry == 0 && admitted.ordinal == 1 {
+            let retry = if matches!(failure, Some(ReadFailure::Failed { retryable: true })) {
+                self.retry_count(actor, reminder, version, key).await?
+            } else {
+                0
+            };
+            if matches!(failure, Some(ReadFailure::Failed { retryable: true }))
+                && retry == 0
+                && admitted.ordinal == 1
+            {
                 let cx = self.open_cx(actor).await?;
-                let dispatched = match load(&cx, actor, reminder, version, key, Some(admitted)).await? {
-                    Some(r) => dispatch_recovery(&cx, queue, actor, &r.due, reminder, Some(admitted)).await?,
-                    None => None,
-                };
+                let dispatched =
+                    match load(&cx, actor, reminder, version, key, Some(admitted)).await? {
+                        Some(r) => {
+                            dispatch_recovery(&cx, queue, actor, &r.due, reminder, Some(admitted))
+                                .await?
+                        }
+                        None => None,
+                    };
                 cx.commit().await.map_err(db)?;
-                return if dispatched.is_some() { Err(Error::Unavailable) } else { Ok(None) };
+                return if dispatched.is_some() {
+                    Err(Error::Unavailable)
+                } else {
+                    Ok(None)
+                };
             }
             Ok::<_, Error>(Some(read_failure_finding(failure, retry)))
         };
 
-        if self.recheck(actor, reminder, version, key, admitted).await?.is_none() {
+        if self
+            .recheck(actor, reminder, version, key, admitted)
+            .await?
+            .is_none()
+        {
             return Ok("inactive");
         }
         let reply = self.read_task(actor, &first.op.operation, item).await?;
-        let task = reply.as_ref().ok().and_then(|v| report::read_task(v, &item_text));
+        let task = reply
+            .as_ref()
+            .ok()
+            .and_then(|v| report::read_task(v, &item_text));
         let finding = match task {
             None => {
                 let failure = reply.err();
@@ -835,27 +1217,61 @@ impl HostJobs {
                 }
             }
             Some(task) => {
-                if self.recheck(actor, reminder, version, key, admitted).await?.is_none() {
+                if self
+                    .recheck(actor, reminder, version, key, admitted)
+                    .await?
+                    .is_none()
+                {
                     return Ok("inactive");
                 }
                 let decision = report::decision(first.op.observation_key.as_deref(), &task);
                 let quiet = repeating && decision != report::Decision::Changed;
-                let generated = if quiet { Ok(String::new()) } else { self.report_for(actor, &task).await };
-                if self.recheck(actor, reminder, version, key, admitted).await?.is_none() {
+                let generated = if quiet {
+                    Ok(String::new())
+                } else {
+                    self.report_for(actor, &task).await
+                };
+                if self
+                    .recheck(actor, reminder, version, key, admitted)
+                    .await?
+                    .is_none()
+                {
                     return Ok("inactive");
                 }
                 let latest_reply = self.read_task(actor, &first.op.operation, item).await?;
-                match latest_reply.as_ref().ok().and_then(|v| report::read_task(v, &item_text)) {
+                match latest_reply
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| report::read_task(v, &item_text))
+                {
                     None => match failed_read(latest_reply.err()).await? {
                         Some(f) => f,
                         None => return Ok("inactive"),
                     },
                     Some(latest) if latest.title != task.title || latest.status != task.status => {
-                        Finding { outcome: Kind::Failed, text: report::SOURCE_CHANGED.to_owned(), observation_key: None, quiet: false, interruption: None }
+                        Finding {
+                            outcome: Kind::Failed,
+                            text: report::SOURCE_CHANGED.to_owned(),
+                            observation_key: None,
+                            quiet: false,
+                            interruption: None,
+                        }
                     }
                     Some(_) => match generated {
-                        Err(reason) => Finding { outcome: Kind::Failed, text: failure_text(reason).to_owned(), observation_key: None, quiet: false, interruption: None },
-                        Ok(text) => Finding { outcome: Kind::Success, text, observation_key: Some(report::observation_key(&task)), quiet, interruption: None },
+                        Err(reason) => Finding {
+                            outcome: Kind::Failed,
+                            text: failure_text(reason).to_owned(),
+                            observation_key: None,
+                            quiet: false,
+                            interruption: None,
+                        },
+                        Ok(text) => Finding {
+                            outcome: Kind::Success,
+                            text,
+                            observation_key: Some(report::observation_key(&task)),
+                            quiet,
+                            interruption: None,
+                        },
                     },
                 }
             }
@@ -866,7 +1282,16 @@ impl HostJobs {
             cx.commit().await.map_err(db)?;
             return Ok("inactive");
         };
-        let after = complete(&cx, &current.due, reminder, current.now, current.op.failure_streak, &finding, Some(admitted)).await?;
+        let after = complete(
+            &cx,
+            &current.due,
+            reminder,
+            current.now,
+            current.op.failure_streak,
+            &finding,
+            Some(admitted),
+        )
+        .await?;
         cx.commit().await.map_err(db)?;
         self.post_commit(actor, reminder, &after).await?;
         Ok(match (finding.outcome, finding.quiet) {
@@ -876,11 +1301,23 @@ impl HostJobs {
     }
 
     /// The watchdog's check of one exact occurrence. It never grants an execution.
-    pub async fn recover_occurrence(&self, actor: Uuid, reminder: Uuid, expected: Uuid) -> Result<Recovery, Error> {
+    pub async fn recover_occurrence(
+        &self,
+        actor: Uuid,
+        reminder: Uuid,
+        expected: Uuid,
+    ) -> Result<Recovery, Error> {
         self.recover_with(actor, reminder, expected, None, 0).await
     }
 
-    async fn recover_with(&self, actor: Uuid, reminder: Uuid, expected: Uuid, wake: Option<&Wake>, version: i32) -> Result<Recovery, Error> {
+    async fn recover_with(
+        &self,
+        actor: Uuid,
+        reminder: Uuid,
+        expected: Uuid,
+        wake: Option<&Wake>,
+        version: i32,
+    ) -> Result<Recovery, Error> {
         let queue = self.queue.as_ref().ok_or(Error::Unavailable)?;
         let cx = self.open_cx(actor).await?;
         let (outcome, mut after) = recover(&cx, queue, actor, reminder, expected, wake).await?;
@@ -893,13 +1330,22 @@ impl HostJobs {
     }
 
     /// The bookkeeping job: wakes when an attempt's lease runs out.
-    pub async fn scheduled_read_bookkeeping(&self, actor: Uuid, params: &Value) -> Result<Recovery, Error> {
+    pub async fn scheduled_read_bookkeeping(
+        &self,
+        actor: Uuid,
+        params: &Value,
+    ) -> Result<Recovery, Error> {
         let reminder = uuid_param(params, "resourceId")?;
         let version = int_param(params, "version")?;
         let message = uuid_param(params, "idempotencyKey")?;
         let step = int_param(params, "step")?;
-        let wake = Wake { message, operation: optional_uuid(params, "operationId")?, step };
-        self.recover_with(actor, reminder, message, Some(&wake), version).await
+        let wake = Wake {
+            message,
+            operation: optional_uuid(params, "operationId")?,
+            step,
+        };
+        self.recover_with(actor, reminder, message, Some(&wake), version)
+            .await
     }
 }
 
@@ -908,7 +1354,11 @@ mod tests {
     use super::*;
 
     fn task() -> report::Task {
-        report::Task { id: "i".into(), title: "T".into(), status: "done".into() }
+        report::Task {
+            id: "i".into(),
+            title: "T".into(),
+            status: "done".into(),
+        }
     }
 
     #[test]
@@ -925,23 +1375,52 @@ mod tests {
     fn read_failures_pick_the_old_texts() {
         let text = |f, n| read_failure_finding(f, n).text;
         assert_eq!(text(Some(ReadFailure::Refused), 0), report::READ_REFUSED);
-        assert_eq!(read_failure_finding(Some(ReadFailure::Refused), 0).outcome, Kind::Refused);
-        assert_eq!(text(Some(ReadFailure::Failed { retryable: true }), 1), report::READ_FAILED);
-        assert_eq!(text(Some(ReadFailure::Failed { retryable: true }), 0), report::READ_IMMEDIATE_FAILURE);
-        assert_eq!(text(Some(ReadFailure::Failed { retryable: false }), 1), report::READ_IMMEDIATE_FAILURE);
+        assert_eq!(
+            read_failure_finding(Some(ReadFailure::Refused), 0).outcome,
+            Kind::Refused
+        );
+        assert_eq!(
+            text(Some(ReadFailure::Failed { retryable: true }), 1),
+            report::READ_FAILED
+        );
+        assert_eq!(
+            text(Some(ReadFailure::Failed { retryable: true }), 0),
+            report::READ_IMMEDIATE_FAILURE
+        );
+        assert_eq!(
+            text(Some(ReadFailure::Failed { retryable: false }), 1),
+            report::READ_IMMEDIATE_FAILURE
+        );
         assert_eq!(text(None, 1), report::READ_IMMEDIATE_FAILURE);
     }
 
     #[test]
     fn answers_map_to_the_three_report_failures() {
         let good = r#"{"taskId":"i","status":"done","summary":"T is done."}"#;
-        assert!(interpret_answer(Some(Ok(good.into())), &task()).unwrap().starts_with("T is done."));
+        assert!(interpret_answer(Some(Ok(good.into())), &task())
+            .unwrap()
+            .starts_with("T is done."));
         assert!(interpret_answer(Some(Ok(format!("```json\n{good}\n```"))), &task()).is_ok());
         assert_eq!(interpret_answer(None, &task()), Err(ReportFailure::Timeout));
-        assert_eq!(interpret_answer(Some(Err(Error::Unavailable)), &task()), Err(ReportFailure::Failed));
-        assert_eq!(interpret_answer(Some(Ok("nope".into())), &task()), Err(ReportFailure::Failed));
-        assert_eq!(interpret_answer(Some(Ok(r#"{"taskId":"i","status":"todo","summary":"x"}"#.into())), &task()), Err(ReportFailure::Failed));
-        assert_eq!(failure_text(ReportFailure::Unavailable), report::REPORT_UNAVAILABLE);
+        assert_eq!(
+            interpret_answer(Some(Err(Error::Unavailable)), &task()),
+            Err(ReportFailure::Failed)
+        );
+        assert_eq!(
+            interpret_answer(Some(Ok("nope".into())), &task()),
+            Err(ReportFailure::Failed)
+        );
+        assert_eq!(
+            interpret_answer(
+                Some(Ok(r#"{"taskId":"i","status":"todo","summary":"x"}"#.into())),
+                &task()
+            ),
+            Err(ReportFailure::Failed)
+        );
+        assert_eq!(
+            failure_text(ReportFailure::Unavailable),
+            report::REPORT_UNAVAILABLE
+        );
         assert_eq!(failure_text(ReportFailure::Timeout), report::REPORT_TIMEOUT);
         assert_eq!(failure_text(ReportFailure::Failed), report::REPORT_FAILED);
     }

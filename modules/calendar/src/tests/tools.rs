@@ -743,17 +743,31 @@ fn source_switches_read_the_saved_choices_and_default_to_on() {
     struct Saved(Value);
     impl Host for Saved {
         fn call(&self, port: &str, operation: &str, resource: &str, _: Value) -> Result<Value> {
-            assert_eq!((port, operation, resource), ("kv", "get", "calendar.source-behaviors"));
+            assert_eq!(
+                (port, operation, resource),
+                ("kv", "get", "calendar.source-behaviors")
+            );
             Ok(self.0.clone())
         }
     }
     let ask = |saved: Value, parameters: Value| {
-        handle(&Saved(saved), "api", &json!({"name":"getSourceSwitches","parameters":parameters}).to_string())
+        handle(
+            &Saved(saved),
+            "api",
+            &json!({"name":"getSourceSwitches","parameters":parameters}).to_string(),
+        )
     };
-    let read = |saved: Value| -> Value { serde_json::from_str(&ask(saved, json!({})).unwrap()).unwrap() };
+    let read =
+        |saved: Value| -> Value { serde_json::from_str(&ask(saved, json!({})).unwrap()).unwrap() };
     assert_eq!(read(json!({})), json!({"briefings":true,"planning":true}));
-    assert_eq!(read(json!({"briefings":false})), json!({"briefings":false,"planning":true}));
-    assert_eq!(read(json!({"planning":false})), json!({"briefings":true,"planning":false}));
+    assert_eq!(
+        read(json!({"briefings":false})),
+        json!({"briefings":false,"planning":true})
+    );
+    assert_eq!(
+        read(json!({"planning":false})),
+        json!({"briefings":true,"planning":false})
+    );
     assert!(ask(json!({}), json!({"x":1})).is_err());
 }
 
@@ -762,19 +776,29 @@ fn briefing_settings_read_the_saved_choices_and_default_to_suggest() {
     struct Saved(Value);
     impl Host for Saved {
         fn call(&self, port: &str, operation: &str, resource: &str, _: Value) -> Result<Value> {
-            assert_eq!((port, operation, resource), ("kv", "get", "calendar.briefing-settings"));
+            assert_eq!(
+                (port, operation, resource),
+                ("kv", "get", "calendar.briefing-settings")
+            );
             Ok(self.0.clone())
         }
     }
     let ask = |saved: Value, parameters: Value| {
-        handle(&Saved(saved), "api", &json!({"name":"getBriefingSettings","parameters":parameters}).to_string())
+        handle(
+            &Saved(saved),
+            "api",
+            &json!({"name":"getBriefingSettings","parameters":parameters}).to_string(),
+        )
     };
-    let read = |saved: Value| -> Value { serde_json::from_str(&ask(saved, json!({})).unwrap()).unwrap() };
+    let read =
+        |saved: Value| -> Value { serde_json::from_str(&ask(saved, json!({})).unwrap()).unwrap() };
     let defaults = read(json!({}));
     assert_eq!(defaults["settings"]["prepTaskMode"], "suggest");
     assert_eq!(defaults["settings"]["timeBlockMode"], "suggest");
     assert_eq!(defaults["settings"]["lookaheadDays"], 2);
-    let saved = read(json!({"calendar.prep_task_mode":"auto","calendar.time_block_mode":"off","calendar.briefing_lookahead_days":1}));
+    let saved = read(
+        json!({"calendar.prep_task_mode":"auto","calendar.time_block_mode":"off","calendar.briefing_lookahead_days":1}),
+    );
     assert_eq!(saved["settings"]["prepTaskMode"], "auto");
     assert_eq!(saved["settings"]["timeBlockMode"], "off");
     assert_eq!(saved["settings"]["lookaheadDays"], 1);
@@ -789,8 +813,16 @@ fn briefing_settings_answer_read_failed_when_the_saved_choices_cannot_be_read() 
             Err(moss_module_sdk::Error::new("database down"))
         }
     }
-    let out = handle(&Broken, "api", &json!({"name":"getBriefingSettings","parameters":{}}).to_string()).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"readFailed": true}));
+    let out = handle(
+        &Broken,
+        "api",
+        &json!({"name":"getBriefingSettings","parameters":{}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!({"readFailed": true})
+    );
 }
 
 #[test]
@@ -798,19 +830,32 @@ fn set_source_switches_writes_only_valid_boolean_switches() {
     struct Writes(std::cell::RefCell<Vec<Value>>);
     impl Host for Writes {
         fn call(&self, port: &str, operation: &str, resource: &str, body: Value) -> Result<Value> {
-            assert_eq!((port, operation, resource), ("kv", "set", "calendar.source-behaviors"));
+            assert_eq!(
+                (port, operation, resource),
+                ("kv", "set", "calendar.source-behaviors")
+            );
             self.0.borrow_mut().push(body);
             Ok(json!({"briefings":false,"planning":true}))
         }
     }
     let host = Writes(Default::default());
     let ask = |parameters: Value| {
-        handle(&host, "api", &json!({"name":"setSourceSwitches","parameters":parameters}).to_string())
+        handle(
+            &host,
+            "api",
+            &json!({"name":"setSourceSwitches","parameters":parameters}).to_string(),
+        )
     };
     let saved: Value = serde_json::from_str(&ask(json!({"briefings":false})).unwrap()).unwrap();
     assert_eq!(saved, json!({"briefings":false,"planning":true}));
     assert_eq!(*host.0.borrow(), [json!({"briefings":false})]);
-    for bad in [json!({}), json!({"planning":"off"}), json!({"writeback":true}), json!([true]), json!(null)] {
+    for bad in [
+        json!({}),
+        json!({"planning":"off"}),
+        json!({"writeback":true}),
+        json!([true]),
+        json!(null),
+    ] {
         assert!(ask(bad).is_err());
     }
     assert_eq!(host.0.borrow().len(), 1, "a refused call reached the host");

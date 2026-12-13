@@ -3,9 +3,9 @@
 //! Every query runs as the signed-in person through the row-level security policies on
 //! `app.proactive_cards`. The pure rules live in the `usefulness-rules` crate.
 
+use async_trait::async_trait;
 use safety_core::db::DataContext;
 use safety_core::error::ApiError;
-use async_trait::async_trait;
 use serde_json::{json, Value};
 use usefulness_rules::proactive as rules;
 use uuid::Uuid;
@@ -93,7 +93,13 @@ pub async fn source_on(cx: &DataContext, source: &str) -> Result<bool, ApiError>
 pub trait ScanSink: Send + Sync {
     /// Queues one scan and returns whether it was queued. The same `key` always names the same scan, so a
     /// repeat is dropped. Returns false when the queue is not running yet.
-    async fn enqueue(&self, actor: Uuid, source: &str, reason: &str, key: &str) -> Result<bool, String>;
+    async fn enqueue(
+        &self,
+        actor: Uuid,
+        source: &str,
+        reason: &str,
+        key: &str,
+    ) -> Result<bool, String>;
 }
 
 /// `POST /api/me/proactive-cards/refresh`. `registered` names the sources whose scanners exist.

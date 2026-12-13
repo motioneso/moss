@@ -37,7 +37,11 @@ fn db(_: impl std::any::Any) -> Error {
 }
 
 fn sql_of<'a>(queries: &[(&str, &'a str)], name: &str) -> &'a str {
-    queries.iter().find(|(n, _)| *n == name).map(|(_, q)| *q).unwrap_or_else(|| panic!("no export query {name}"))
+    queries
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, q)| *q)
+        .unwrap_or_else(|| panic!("no export query {name}"))
 }
 
 /// A timestamp the database printed in UTC. Turns it into the form the old server wrote
@@ -55,7 +59,11 @@ fn tidy_timestamp(s: &str) -> Option<String> {
         return None;
     }
     let parsed = DateTime::parse_from_rfc3339(s).ok()?;
-    Some(parsed.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
+    Some(
+        parsed
+            .with_timezone(&Utc)
+            .to_rfc3339_opts(SecondsFormat::Millis, true),
+    )
 }
 
 fn tidy(value: Value) -> Value {
@@ -70,13 +78,27 @@ fn tidy(value: Value) -> Value {
 /// The text of a chat message with its visual reply replaced by the reply's plain fallback,
 /// and the visual envelope dropped from its tool details.
 fn chat_export_text(mut row: Value) -> Value {
-    let Some(object) = row.as_object_mut() else { return row };
-    let Some(Value::Object(meta)) = object.get("toolMetadata") else { return row };
-    let Some(visual) = meta.get("visualReplyV1") else { return row };
-    let fallback = visual.get("fallbackText").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    let Some(object) = row.as_object_mut() else {
+        return row;
+    };
+    let Some(Value::Object(meta)) = object.get("toolMetadata") else {
+        return row;
+    };
+    let Some(visual) = meta.get("visualReplyV1") else {
+        return row;
+    };
+    let fallback = visual
+        .get("fallbackText")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     let mut rest = meta.clone();
     rest.remove("visualReplyV1");
-    let body = object.get("body").and_then(Value::as_str).unwrap_or("").to_owned();
+    let body = object
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
     let body = match fallback {
         Some(f) => format!("{body}\n\n{f}"),
         None => body,
@@ -86,7 +108,12 @@ fn chat_export_text(mut row: Value) -> Value {
     row
 }
 
-async fn run_query(client: &Client, queries: &[(&str, &str)], name: &str, owner: Uuid) -> Result<Value, Error> {
+async fn run_query(
+    client: &Client,
+    queries: &[(&str, &str)],
+    name: &str,
+    owner: Uuid,
+) -> Result<Value, Error> {
     let sql = sql_of(queries, name);
     let wrapped = format!("SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) FROM ({sql}\n) t");
     let row = if sql.contains("$1") {
@@ -161,9 +188,18 @@ fn notes_manifest(notes: &OwnedNotes) -> Node {
         ("includedCount", Node::Json(json!(notes.files.len()))),
         (
             "excludedFiles",
-            Node::List(notes.excluded.iter().map(|e| obj([("path", text(&e.path)), ("reason", text(e.reason))])).collect()),
+            Node::List(
+                notes
+                    .excluded
+                    .iter()
+                    .map(|e| obj([("path", text(&e.path)), ("reason", text(e.reason))]))
+                    .collect(),
+            ),
         ),
-        ("limitations", Node::List(notes.limitations().into_iter().map(text).collect())),
+        (
+            "limitations",
+            Node::List(notes.limitations().into_iter().map(text).collect()),
+        ),
         ("sizePolicy", text(OwnedNotes::size_policy())),
     ])
 }
@@ -189,7 +225,13 @@ fn notes_files(notes: &OwnedNotes) -> Node {
 /// Reads every row set for one owner and lays out the archive text. `app` is the client whose
 /// row security limits the read to the owner; `auth` reads the sign-in tables. The caller opens
 /// the transaction on `app`.
-pub async fn build_archive(app: &Client, auth: &Client, owner: Uuid, now: DateTime<Utc>, notes: &OwnedNotes) -> Result<String, Error> {
+pub async fn build_archive(
+    app: &Client,
+    auth: &Client,
+    owner: Uuid,
+    now: DateTime<Utc>,
+    notes: &OwnedNotes,
+) -> Result<String, Error> {
     build_archive_with(QUERIES, app, auth, owner, now, notes).await
 }
 
@@ -202,23 +244,31 @@ pub async fn build_archive_with(
     now: DateTime<Utc>,
     notes: &OwnedNotes,
 ) -> Result<String, Error> {
-    app.batch_execute("SET LOCAL TIME ZONE 'UTC'").await.map_err(db)?;
+    app.batch_execute("SET LOCAL TIME ZONE 'UTC'")
+        .await
+        .map_err(db)?;
     let mut rows: Map<String, Value> = Map::new();
     for (name, _) in queries {
         let value = match *name {
             "authAccounts" | "betterAuthSessions" => continue,
             // The key-value rows open only while the export flag is on.
             "moduleKv" => {
-                app.batch_execute("SELECT set_config('app.data_export', 'on', true)").await.map_err(db)?;
+                app.batch_execute("SELECT set_config('app.data_export', 'on', true)")
+                    .await
+                    .map_err(db)?;
                 let value = run_query(app, queries, name, owner).await;
-                app.batch_execute("SELECT set_config('app.data_export', '', true)").await.map_err(db)?;
+                app.batch_execute("SELECT set_config('app.data_export', '', true)")
+                    .await
+                    .map_err(db)?;
                 value?
             }
             _ => run_query(app, queries, name, owner).await?,
         };
         rows.insert((*name).to_owned(), value);
     }
-    auth.batch_execute("BEGIN READ ONLY; SET LOCAL TIME ZONE 'UTC'").await.map_err(db)?;
+    auth.batch_execute("BEGIN READ ONLY; SET LOCAL TIME ZONE 'UTC'")
+        .await
+        .map_err(db)?;
     let auth_rows = async {
         Ok::<_, Error>((
             run_query(auth, queries, "authAccounts", owner).await?,
@@ -231,7 +281,12 @@ pub async fn build_archive_with(
     rows.insert("authAccounts".into(), accounts);
     rows.insert("betterAuthSessions".into(), sessions);
 
-    let mut take = |name: &str| -> Node { Node::Json(rows.remove(name).unwrap_or_else(|| panic!("no rows for {name}"))) };
+    let mut take = |name: &str| -> Node {
+        Node::Json(
+            rows.remove(name)
+                .unwrap_or_else(|| panic!("no rows for {name}")),
+        )
+    };
     let user = match take("user") {
         Node::Json(Value::Array(mut a)) if !a.is_empty() => a.remove(0),
         _ => Value::Null,
@@ -241,7 +296,14 @@ pub async fn build_archive_with(
         _ => unreachable!(),
     };
     let sections = obj([
-        ("profile", obj([("user", Node::Json(user)), ("authAccounts", take("authAccounts")), ("authSessions", take("betterAuthSessions"))])),
+        (
+            "profile",
+            obj([
+                ("user", Node::Json(user)),
+                ("authAccounts", take("authAccounts")),
+                ("authSessions", take("betterAuthSessions")),
+            ]),
+        ),
         ("preferences", take("preferences")),
         ("tasks", take("tasks")),
         (
@@ -266,11 +328,29 @@ pub async fn build_archive_with(
                 ("conflictGroups", take("memoryConflictGroups")),
             ]),
         ),
-        ("goals", obj([("goals", take("jarvisGoals")), ("evidence", take("jarvisGoalEvidence"))])),
+        (
+            "goals",
+            obj([
+                ("goals", take("jarvisGoals")),
+                ("evidence", take("jarvisGoalEvidence")),
+            ]),
+        ),
         ("task_activity", take("taskActivity")),
-        ("notifications", obj([("notifications", take("notifications")), ("reads", take("notificationReads"))])),
+        (
+            "notifications",
+            obj([
+                ("notifications", take("notifications")),
+                ("reads", take("notificationReads")),
+            ]),
+        ),
         ("module_kv", take("moduleKv")),
-        ("usefulness_feedback", obj([("signals", take("usefulnessFeedbackSignals")), ("targets", take("usefulnessFeedbackTargets"))])),
+        (
+            "usefulness_feedback",
+            obj([
+                ("signals", take("usefulnessFeedbackSignals")),
+                ("targets", take("usefulnessFeedbackTargets")),
+            ]),
+        ),
         ("action_audit_log", take("jarvisActionAuditLog")),
         (
             "structured_state",
@@ -281,7 +361,13 @@ pub async fn build_archive_with(
                 ("medication_logs", take("medicationLogs")),
             ]),
         ),
-        ("wellness", obj([("checkins", take("wellnessCheckins")), ("therapy_notes", take("wellnessTherapyNotes"))])),
+        (
+            "wellness",
+            obj([
+                ("checkins", take("wellnessCheckins")),
+                ("therapy_notes", take("wellnessTherapyNotes")),
+            ]),
+        ),
         (
             "newsPersonalization",
             obj([
@@ -317,7 +403,10 @@ pub async fn build_archive_with(
                 ("export_receipts", take("meetingsExportReceipts")),
                 ("export_requests", take("meetingsExportRequests")),
                 ("capture_connections", take("meetingsCaptureConnections")),
-                ("capture_start_cancellations", take("meetingsCaptureStartCancellations")),
+                (
+                    "capture_start_cancellations",
+                    take("meetingsCaptureStartCancellations"),
+                ),
                 ("capture_start_limits", take("meetingsCaptureStartLimits")),
                 ("stop_summaries", take("meetingsStopSummaries")),
                 ("capture_grants", take("meetingsCaptureGrants")),
@@ -345,15 +434,31 @@ pub async fn build_archive_with(
                 ("assistantActionRequests", take("aiAssistantActionRequests")),
             ]),
         ),
-        ("chat", obj([("threads", take("chatThreads")), ("messages", Node::Json(messages)), ("voiceRequests", take("chatVoiceRequests"))])),
-        ("briefings", obj([("definitions", take("briefingDefinitions")), ("runs", take("briefingRuns"))])),
+        (
+            "chat",
+            obj([
+                ("threads", take("chatThreads")),
+                ("messages", Node::Json(messages)),
+                ("voiceRequests", take("chatVoiceRequests")),
+            ]),
+        ),
+        (
+            "briefings",
+            obj([
+                ("definitions", take("briefingDefinitions")),
+                ("runs", take("briefingRuns")),
+            ]),
+        ),
         ("focus_judgments", take("focusJudgments")),
         ("backtrack_segments", take("backtrackSegments")),
         ("vault_files", notes_files(notes)),
     ]);
     let archive = obj([
         ("format", Node::Json(json!("jarvis-archive/v1"))),
-        ("exportedAt", Node::Json(json!(now.to_rfc3339_opts(SecondsFormat::Millis, true)))),
+        (
+            "exportedAt",
+            Node::Json(json!(now.to_rfc3339_opts(SecondsFormat::Millis, true))),
+        ),
         ("userId", Node::Json(json!(owner))),
         ("manifest", obj([("vaultFiles", notes_manifest(notes))])),
         ("sections", sections),
@@ -377,44 +482,86 @@ pub fn archive_path(job: Uuid, format: &str) -> String {
 }
 
 impl HostJobs {
-    async fn export_mark(&self, actor: Uuid, sql: &str, args: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<(), Error> {
-        let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)?;
+    async fn export_mark(
+        &self,
+        actor: Uuid,
+        sql: &str,
+        args: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<(), Error> {
+        let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4()))
+            .await
+            .map_err(db)?;
         cx.db().execute(sql, args).await.map_err(db)?;
         cx.commit().await.map_err(db)
     }
 
-    async fn export_write(&self, env: &ExportEnv, actor: Uuid, job: Uuid, text: &str) -> Result<(), Error> {
+    async fn export_write(
+        &self,
+        env: &ExportEnv,
+        actor: Uuid,
+        job: Uuid,
+        text: &str,
+    ) -> Result<(), Error> {
         let vaults = Vaults::create(&env.vaults_dir).map_err(db)?;
-        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4())).map_err(db)?;
+        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4()))
+            .map_err(db)?;
         vault.create_dir("exports").map_err(db)?;
-        vault.write(&archive_path(job, "json"), text.as_bytes()).map_err(db)
+        vault
+            .write(&archive_path(job, "json"), text.as_bytes())
+            .map_err(db)
     }
 
     fn export_collect_notes(&self, env: &ExportEnv, actor: Uuid) -> Result<OwnedNotes, Error> {
         let vaults = Vaults::create(&env.vaults_dir).map_err(db)?;
-        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4())).map_err(db)?;
+        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4()))
+            .map_err(db)?;
         Ok(collect_owned_markdown(&vault))
     }
 
-    async fn export_read_and_store(&self, env: &ExportEnv, actor: Uuid, job: Uuid) -> Result<(), Error> {
+    async fn export_read_and_store(
+        &self,
+        env: &ExportEnv,
+        actor: Uuid,
+        job: Uuid,
+    ) -> Result<(), Error> {
         let auth = env.auth.auth_client().await.map_err(db)?;
-        let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)?;
+        let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4()))
+            .await
+            .map_err(db)?;
         let now = Utc::now();
         let notes = self.export_collect_notes(env, actor)?;
         let text = build_archive(cx.db(), &auth, actor, now, &notes).await?;
         cx.commit().await.map_err(db)?;
         self.export_write(env, actor, job, &text).await?;
         let expires = now + Duration::hours(KEEP_HOURS);
-        self.export_mark(actor, "SELECT app.worker_complete_data_export_job($1, $2, $3)", &[&job, &Utc::now(), &expires]).await
+        self.export_mark(
+            actor,
+            "SELECT app.worker_complete_data_export_job($1, $2, $3)",
+            &[&job, &Utc::now(), &expires],
+        )
+        .await
     }
 
     pub(crate) async fn export_build(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
         let env = self.export.as_ref().ok_or(Error::InvalidPayload)?;
-        let job: Uuid = params.get("jobId").and_then(Value::as_str).and_then(|s| s.parse().ok()).ok_or(Error::InvalidPayload)?;
+        let job: Uuid = params
+            .get("jobId")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+            .ok_or(Error::InvalidPayload)?;
         // Only the owner's own pending or building job is built. Any other id does nothing.
         let status: Option<String> = {
-            let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)?;
-            let row = cx.db().query_opt("SELECT status FROM app.worker_get_data_export_job($1)", &[&job]).await.map_err(db)?;
+            let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4()))
+                .await
+                .map_err(db)?;
+            let row = cx
+                .db()
+                .query_opt(
+                    "SELECT status FROM app.worker_get_data_export_job($1)",
+                    &[&job],
+                )
+                .await
+                .map_err(db)?;
             cx.commit().await.map_err(db)?;
             row.map(|r| r.get(0))
         };
@@ -422,11 +569,21 @@ impl HostJobs {
             Some("pending" | "building") => {}
             _ => return Err(Error::InvalidPayload),
         }
-        self.export_mark(actor, "SELECT app.worker_update_data_export_job_status($1, 'building')", &[&job]).await?;
+        self.export_mark(
+            actor,
+            "SELECT app.worker_update_data_export_job_status($1, 'building')",
+            &[&job],
+        )
+        .await?;
         match self.export_read_and_store(env, actor, job).await {
             Ok(()) => Ok(()),
             Err(_) => {
-                self.export_mark(actor, "SELECT app.worker_fail_data_export_job($1, $2)", &[&job, &FAILED_MESSAGE]).await
+                self.export_mark(
+                    actor,
+                    "SELECT app.worker_fail_data_export_job($1, $2)",
+                    &[&job, &FAILED_MESSAGE],
+                )
+                .await
             }
         }
     }
@@ -434,7 +591,9 @@ impl HostJobs {
     pub(crate) async fn export_cleanup(&self, actor: Uuid) -> Result<(), Error> {
         let env = self.export.as_ref().ok_or(Error::InvalidPayload)?;
         let expired: Vec<(Uuid, String)> = {
-            let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4())).await.map_err(db)?;
+            let cx = DataContext::open(&self.db, &AccessContext::new(actor, Uuid::new_v4()))
+                .await
+                .map_err(db)?;
             let rows = cx
                 .db()
                 .query(
@@ -447,7 +606,8 @@ impl HostJobs {
             rows.iter().map(|r| (r.get(0), r.get(1))).collect()
         };
         let vaults = Vaults::create(&env.vaults_dir).map_err(db)?;
-        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4())).map_err(db)?;
+        let vault = VaultContext::for_access(&vaults, &AccessContext::new(actor, Uuid::new_v4()))
+            .map_err(db)?;
         let mut failed = false;
         for (job, format) in expired {
             if !matches!(format.as_str(), "json" | "html") {
@@ -462,7 +622,15 @@ impl HostJobs {
                     continue;
                 }
             }
-            if self.export_mark(actor, "SELECT app.worker_update_data_export_job_status($1, 'expired')", &[&job]).await.is_err() {
+            if self
+                .export_mark(
+                    actor,
+                    "SELECT app.worker_update_data_export_job_status($1, 'expired')",
+                    &[&job],
+                )
+                .await
+                .is_err()
+            {
                 failed = true;
             }
         }
@@ -480,8 +648,14 @@ mod tests {
 
     #[test]
     fn timestamps_take_the_old_form() {
-        assert_eq!(tidy_timestamp("2026-01-02T03:04:05.123456+00:00").as_deref(), Some("2026-01-02T03:04:05.123Z"));
-        assert_eq!(tidy_timestamp("2026-01-02T03:04:05+00:00").as_deref(), Some("2026-01-02T03:04:05.000Z"));
+        assert_eq!(
+            tidy_timestamp("2026-01-02T03:04:05.123456+00:00").as_deref(),
+            Some("2026-01-02T03:04:05.123Z")
+        );
+        assert_eq!(
+            tidy_timestamp("2026-01-02T03:04:05+00:00").as_deref(),
+            Some("2026-01-02T03:04:05.000Z")
+        );
         assert_eq!(tidy_timestamp("2026-01-02"), None);
         assert_eq!(tidy_timestamp("hello"), None);
     }
@@ -514,7 +688,11 @@ mod tests {
             return;
         }
         let vaults = vault::Vaults::create(&base).unwrap();
-        let ctx = vault::VaultContext::for_access(&vaults, &access_context::AccessContext::new(me, uuid::Uuid::new_v4())).unwrap();
+        let ctx = vault::VaultContext::for_access(
+            &vaults,
+            &access_context::AccessContext::new(me, uuid::Uuid::new_v4()),
+        )
+        .unwrap();
         let notes = collect_owned_markdown(&ctx);
         let (mut manifest, mut files) = (String::new(), String::new());
         write_node(&notes_manifest(&notes), 0, &mut manifest);
@@ -522,22 +700,39 @@ mod tests {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::remove_dir_all(&base).unwrap();
 
-        assert_eq!((notes.status, notes.complete, notes.eligible), ("partial", false, Some(2)));
+        assert_eq!(
+            (notes.status, notes.complete, notes.eligible),
+            ("partial", false, Some(2))
+        );
         assert_eq!(notes.files.len(), 1);
         assert_eq!(notes.files[0].path, "good.md");
-        assert!(manifest.contains("\"status\": \"partial\"") && manifest.contains("\"complete\": false"));
+        assert!(
+            manifest.contains("\"status\": \"partial\"")
+                && manifest.contains("\"complete\": false")
+        );
         assert!(manifest.contains("\"reason\": \"read-failed\""));
         let archive = format!("{manifest}{files}");
-        for leak in ["LOCKED-SECRET", "Permission denied", "os error", base.to_str().unwrap()] {
+        for leak in [
+            "LOCKED-SECRET",
+            "Permission denied",
+            "os error",
+            base.to_str().unwrap(),
+        ] {
             assert!(!archive.contains(leak), "archive must not carry {leak}");
         }
     }
 
     #[test]
     fn sections_keep_the_old_order() {
-        let node = obj([("z", Node::Json(json!([]))), ("a", obj([("k", Node::Json(json!({"b": 1})))]))]);
+        let node = obj([
+            ("z", Node::Json(json!([]))),
+            ("a", obj([("k", Node::Json(json!({"b": 1})))])),
+        ]);
         let mut out = String::new();
         write_node(&node, 0, &mut out);
-        assert_eq!(out, "{\n  \"z\": [],\n  \"a\": {\n    \"k\": {\n      \"b\": 1\n    }\n  }\n}");
+        assert_eq!(
+            out,
+            "{\n  \"z\": [],\n  \"a\": {\n    \"k\": {\n      \"b\": 1\n    }\n  }\n}"
+        );
     }
 }

@@ -51,7 +51,11 @@ pub struct Bundle {
 
 impl Bundle {
     pub fn new(root: &Path) -> Result<Bundle, String> {
-        let root = tool_path(&root.canonicalize().map_err(|e| format!("Postgres bundle {}: {e}", root.display()))?);
+        let root = tool_path(
+            &root
+                .canonicalize()
+                .map_err(|e| format!("Postgres bundle {}: {e}", root.display()))?,
+        );
         let bundle = Bundle { root };
         for tool in ["postgres", "initdb"] {
             if !bundle.bin(tool).is_file() {
@@ -62,7 +66,9 @@ impl Bundle {
     }
 
     pub fn bin(&self, name: &str) -> PathBuf {
-        self.root.join("bin").join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+        self.root
+            .join("bin")
+            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
     }
 
     /// Whether the bundle carries `pg-module/moss_nodump`, which makes Postgres non-dumpable.
@@ -90,7 +96,12 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    pub fn connect(&self, role: &str, password: &Secret, database: &str) -> Result<postgres::Client, String> {
+    pub fn connect(
+        &self,
+        role: &str,
+        password: &Secret,
+        database: &str,
+    ) -> Result<postgres::Client, String> {
         let mut config = postgres::Config::new();
         config
             .user(role)
@@ -106,7 +117,9 @@ impl Endpoint {
             Some(_) => return Err("Unix sockets are not available on this system".into()),
             None => config.host("127.0.0.1"),
         };
-        config.connect(postgres::NoTls).map_err(|e| format!("connect as {role}: {}", db_error(&e)))
+        config
+            .connect(postgres::NoTls)
+            .map_err(|e| format!("connect as {role}: {}", db_error(&e)))
     }
 
     pub fn to_json(&self) -> Value {
@@ -159,7 +172,8 @@ pub fn holder(layout: &Layout) -> Result<Option<i32>, String> {
             return Ok(None);
         }
         let mut text = String::new();
-        file.read_to_string(&mut text).map_err(|e| format!("lock file: {e}"))?;
+        file.read_to_string(&mut text)
+            .map_err(|e| format!("lock file: {e}"))?;
         let text = text.trim();
         match text.parse::<i32>() {
             Ok(pid) if procs::is_supervisor(pid) => return Ok(Some(pid)),
@@ -182,7 +196,11 @@ host    all   all   ::1/128        scram-sha-256
 /// Unix sockets from loading the file.
 fn hba() -> String {
     if cfg!(windows) {
-        HBA.lines().filter(|line| !line.starts_with("local")).collect::<Vec<_>>().join("\n") + "\n"
+        HBA.lines()
+            .filter(|line| !line.starts_with("local"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
     } else {
         HBA.to_string()
     }
@@ -212,15 +230,28 @@ pub fn initialize(layout: &Layout, bundle: &Bundle) -> Result<bool, String> {
     let unfinished = marker.exists();
     #[cfg(not(windows))]
     let unfinished = false;
-    if !unfinished && std::fs::read_dir(&layout.data).is_ok_and(|mut entries| entries.next().is_some()) {
-        return Err(format!("{} holds files but no database; refusing to overwrite it", layout.data.display()));
+    if !unfinished
+        && std::fs::read_dir(&layout.data).is_ok_and(|mut entries| entries.next().is_some())
+    {
+        return Err(format!(
+            "{} holds files but no database; refusing to overwrite it",
+            layout.data.display()
+        ));
     }
     #[cfg(windows)]
     {
         if unfinished {
-            for entry in std::fs::read_dir(&layout.data).map_err(|e| format!("unfinished first run: {e}"))? {
-                let path = entry.map_err(|e| format!("unfinished first run: {e}"))?.path();
-                let gone = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            for entry in
+                std::fs::read_dir(&layout.data).map_err(|e| format!("unfinished first run: {e}"))?
+            {
+                let path = entry
+                    .map_err(|e| format!("unfinished first run: {e}"))?
+                    .path();
+                let gone = if path.is_dir() {
+                    std::fs::remove_dir_all(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                };
                 gone.map_err(|e| format!("unfinished first run: {e}"))?;
             }
         }
@@ -234,7 +265,8 @@ pub fn initialize(layout: &Layout, bundle: &Bundle) -> Result<bool, String> {
     if partial.exists() {
         std::fs::remove_dir_all(&partial).map_err(|e| format!("unfinished first run: {e}"))?;
     }
-    let password = secrets::password(layout, SUPERUSER).map_err(|e| format!("superuser password: {e}"))?;
+    let password =
+        secrets::password(layout, SUPERUSER).map_err(|e| format!("superuser password: {e}"))?;
     // Windows reads the superuser's own private secret file, so no second copy of it exists.
     #[cfg(windows)]
     let pwfile = layout.secrets.join(SUPERUSER);
@@ -255,16 +287,35 @@ pub fn initialize(layout: &Layout, bundle: &Bundle) -> Result<bool, String> {
     initdb
         .arg("-D")
         .arg(tool_path(&partial))
-        .args(["-U", SUPERUSER, "--encoding=UTF8", "--no-instructions", "--data-checksums"])
+        .args([
+            "-U",
+            SUPERUSER,
+            "--encoding=UTF8",
+            "--no-instructions",
+            "--data-checksums",
+        ])
         .arg(format!("--pwfile={}", tool_path(&pwfile).display()))
         .args(["--auth-local=scram-sha-256", "--auth-host=scram-sha-256"])
         // Sorting and case rules come from ICU, not from the OS's C library. Sorting matches
         // across OSes only when each bundle ships the same ICU version. The spike used each
         // machine's own ICU. The libc ctype stays UTF-8 because Postgres 17 text search still
         // asks libc what a letter is.
-        .args(["--locale-provider=icu", "--icu-locale=und", "--lc-collate=C"])
-        .arg(if cfg!(windows) { "--lc-ctype=C" } else { "--lc-ctype=C.UTF-8" })
-        .args(["--lc-messages=C", "--lc-monetary=C", "--lc-numeric=C", "--lc-time=C"])
+        .args([
+            "--locale-provider=icu",
+            "--icu-locale=und",
+            "--lc-collate=C",
+        ])
+        .arg(if cfg!(windows) {
+            "--lc-ctype=C"
+        } else {
+            "--lc-ctype=C.UTF-8"
+        })
+        .args([
+            "--lc-messages=C",
+            "--lc-monetary=C",
+            "--lc-numeric=C",
+            "--lc-time=C",
+        ])
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
         .stderr(log);
@@ -297,9 +348,11 @@ pub fn initialize(layout: &Layout, bundle: &Bundle) -> Result<bool, String> {
     #[cfg(not(windows))]
     {
         if layout.data.exists() {
-            std::fs::remove_dir(&layout.data).map_err(|e| format!("{}: {e}", layout.data.display()))?;
+            std::fs::remove_dir(&layout.data)
+                .map_err(|e| format!("{}: {e}", layout.data.display()))?;
         }
-        std::fs::rename(&partial, &layout.data).map_err(|e| format!("move the new database into place: {e}"))?;
+        std::fs::rename(&partial, &layout.data)
+            .map_err(|e| format!("move the new database into place: {e}"))?;
     }
     Ok(true)
 }
@@ -325,7 +378,12 @@ enum StartError {
 
 /// Clears leftovers from an earlier crash, then starts Postgres and waits until it accepts
 /// connections.
-pub fn start(layout: &Layout, bundle: &Bundle, listen: &Listen, timeout: Duration) -> Result<Running, String> {
+pub fn start(
+    layout: &Layout,
+    bundle: &Bundle,
+    listen: &Listen,
+    timeout: Duration,
+) -> Result<Running, String> {
     #[cfg(unix)]
     layout
         .prepare_run()
@@ -373,10 +431,18 @@ pub fn start(layout: &Layout, bundle: &Bundle, listen: &Listen, timeout: Duratio
     Err(format!("no free port; ports in use: {skipped_ports:?}"))
 }
 
-fn launch(layout: &Layout, bundle: &Bundle, listen: &Listen, port: u16, timeout: Duration) -> Result<DbChild, StartError> {
+fn launch(
+    layout: &Layout,
+    bundle: &Bundle,
+    listen: &Listen,
+    port: u16,
+    timeout: Duration,
+) -> Result<DbChild, StartError> {
     let other = StartError::Other;
     let mut log = log_file(layout, "postgres.log").map_err(other)?;
-    let from = log.seek(SeekFrom::End(0)).map_err(|e| other(e.to_string()))?;
+    let from = log
+        .seek(SeekFrom::End(0))
+        .map_err(|e| other(e.to_string()))?;
     let listen_addresses = match listen {
         Listen::SocketOnly => "",
         Listen::Loopback(_) => "127.0.0.1",
@@ -422,7 +488,10 @@ fn launch(layout: &Layout, bundle: &Bundle, listen: &Listen, port: u16, timeout:
             postgres.pre_exec(move || {
                 // Postgres memory holds private rows: never write it to a crash dump. The start
                 // fails rather than run without this limit.
-                let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+                let none = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
                 if libc::setrlimit(libc::RLIMIT_CORE, &none) != 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -440,7 +509,9 @@ fn launch(layout: &Layout, bundle: &Bundle, listen: &Listen, port: u16, timeout:
                 Ok(())
             });
         }
-        postgres.spawn().map_err(|e| other(format!("start postgres: {e}")))?
+        postgres
+            .spawn()
+            .map_err(|e| other(format!("start postgres: {e}")))?
     };
     #[cfg(windows)]
     let mut child = {
@@ -462,10 +533,14 @@ fn launch(layout: &Layout, bundle: &Bundle, listen: &Listen, port: u16, timeout:
     loop {
         if let Some(status) = child.try_wait().map_err(|e| other(e.to_string()))? {
             let tail = log_tail(&mut log, from);
-            if tail.contains("Address already in use") || tail.contains("could not create any TCP/IP sockets") {
+            if tail.contains("Address already in use")
+                || tail.contains("could not create any TCP/IP sockets")
+            {
                 return Err(StartError::PortInUse);
             }
-            return Err(other(format!("postgres exited during start ({status}):\n{tail}")));
+            return Err(other(format!(
+                "postgres exited during start ({status}):\n{tail}"
+            )));
         }
         if let Some(pidfile) = read_postmaster_pid(layout) {
             if pidfile.pid == child.id() as i32 && pidfile.status == "ready" {
@@ -487,7 +562,10 @@ fn launch(layout: &Layout, bundle: &Bundle, listen: &Listen, port: u16, timeout:
                 let _ = child.kill();
                 let _ = child.wait();
             }
-            return Err(other(format!("postgres was not ready after {}s", timeout.as_secs())));
+            return Err(other(format!(
+                "postgres was not ready after {}s",
+                timeout.as_secs()
+            )));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -542,7 +620,11 @@ fn ask(running: &mut Running, step: Ask) {
     }
 }
 
-pub fn stop(layout: &Layout, running: &mut Running, timeout: Duration) -> Result<(StopMode, ExitStatus), String> {
+pub fn stop(
+    layout: &Layout,
+    running: &mut Running,
+    timeout: Duration,
+) -> Result<(StopMode, ExitStatus), String> {
     let steps = [
         (Ask::Fast, timeout, StopMode::Clean),
         (Ask::Immediate, Duration::from_secs(10), StopMode::Immediate),
@@ -587,7 +669,10 @@ pub fn read_postmaster_pid(layout: &Layout) -> Option<PostmasterPid> {
     Some(PostmasterPid {
         pid: lines.first()?.trim().parse().ok()?,
         data: PathBuf::from(lines.get(1)?.trim()),
-        status: lines.get(7).map(|s| s.trim().to_string()).unwrap_or_default(),
+        status: lines
+            .get(7)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default(),
     })
 }
 
@@ -605,20 +690,29 @@ pub fn clear_leftovers(layout: &Layout) -> Result<Vec<String>, String> {
     let ours = procs::database_processes(&layout.data, &layout.cluster_name());
     #[cfg(unix)]
     if !ours.is_empty() {
-        let postmaster = pidfile.as_ref().map(|p| p.pid).filter(|pid| ours.contains(pid));
+        let postmaster = pidfile
+            .as_ref()
+            .map(|p| p.pid)
+            .filter(|pid| ours.contains(pid));
         match postmaster {
             Some(pid) => {
                 actions.push(format!("database still running from an earlier session (pid {pid}); stopped it cleanly"));
                 procs::signal(pid, libc::SIGINT);
             }
             None => {
-                actions.push(format!("{} server processes outlived a crashed database; ended them", ours.len()));
-                ours.iter().for_each(|&pid| procs::signal(pid, libc::SIGQUIT));
+                actions.push(format!(
+                    "{} server processes outlived a crashed database; ended them",
+                    ours.len()
+                ));
+                ours.iter()
+                    .for_each(|&pid| procs::signal(pid, libc::SIGQUIT));
             }
         }
         if !wait_gone(layout, Duration::from_secs(30)) {
             actions.push("they did not exit in time; killed them".into());
-            procs::database_processes(&layout.data, &layout.cluster_name()).iter().for_each(|&pid| procs::signal(pid, libc::SIGKILL));
+            procs::database_processes(&layout.data, &layout.cluster_name())
+                .iter()
+                .for_each(|&pid| procs::signal(pid, libc::SIGKILL));
             if !wait_gone(layout, Duration::from_secs(10)) {
                 return Err("old database processes would not exit".into());
             }
@@ -626,13 +720,17 @@ pub fn clear_leftovers(layout: &Layout) -> Result<Vec<String>, String> {
     }
     if let Some(pidfile) = read_postmaster_pid(layout) {
         if procs::alive(pidfile.pid) {
-            std::fs::remove_file(layout.postmaster_pid()).map_err(|e| format!("stale lock file: {e}"))?;
+            std::fs::remove_file(layout.postmaster_pid())
+                .map_err(|e| format!("stale lock file: {e}"))?;
             actions.push(format!(
                 "lock file named pid {}, now an unrelated program; left it alone and removed the stale lock file",
                 pidfile.pid
             ));
         } else {
-            actions.push(format!("stale lock file from a crash (pid {} is gone); Postgres replaces it", pidfile.pid));
+            actions.push(format!(
+                "stale lock file from a crash (pid {} is gone); Postgres replaces it",
+                pidfile.pid
+            ));
         }
     }
     Ok(actions)
@@ -651,25 +749,34 @@ fn wait_gone(layout: &Layout, timeout: Duration) -> bool {
 }
 
 fn write_state(layout: &Layout, pid: i32, endpoint: &Endpoint) -> Result<(), String> {
-    let started = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let state = json!({
         "supervisor_pid": std::process::id(),
         "postgres_pid": pid,
         "endpoint": endpoint.to_json(),
         "started_unix": started,
     });
-    layout.write_state(state.to_string().as_bytes()).map_err(|e| format!("state file: {e}"))
+    layout
+        .write_state(state.to_string().as_bytes())
+        .map_err(|e| format!("state file: {e}"))
 }
 
 /// The running install's state file. The socket folder is checked first, because whoever
 /// controls it chooses the server that the caller then sends a password to.
 pub fn read_state(layout: &Layout) -> Result<Value, String> {
     match layout.check_run() {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err("the database is not running".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err("the database is not running".into())
+        }
         Err(error) => return Err(error.to_string()),
         Ok(()) => {}
     }
-    let text = layout.read_state().map_err(|_| "the database is not running".to_string())?;
+    let text = layout
+        .read_state()
+        .map_err(|_| "the database is not running".to_string())?;
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
@@ -686,13 +793,17 @@ fn log_file(layout: &Layout, name: &str) -> Result<File, String> {
     options.read(true).create(true).append(true);
     #[cfg(unix)]
     options.mode(0o600);
-    options.open(layout.logs.join(name)).map_err(|e| format!("{name}: {e}"))
+    options
+        .open(layout.logs.join(name))
+        .map_err(|e| format!("{name}: {e}"))
 }
 
 /// The last lines Postgres wrote since `from`, for an error message.
 fn log_tail(log: &mut File, from: u64) -> String {
     let mut text = String::new();
-    let _ = log.seek(SeekFrom::Start(from)).and_then(|_| log.read_to_string(&mut text));
+    let _ = log
+        .seek(SeekFrom::Start(from))
+        .and_then(|_| log.read_to_string(&mut text));
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(8)..].join("\n")
 }
@@ -701,7 +812,11 @@ fn log_tail(log: &mut File, from: u64) -> String {
 pub(crate) fn clean_env(command: &mut Command) {
     for (name, _) in std::env::vars_os() {
         // Windows names are not case sensitive.
-        if name.to_string_lossy().to_ascii_uppercase().starts_with("PG") {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("PG")
+        {
             command.env_remove(name);
         }
     }
@@ -800,7 +915,10 @@ mod tests {
         let dir = private_tempdir();
         let layout = Layout::create(&dir.path().join("install")).unwrap();
         let first = lock(&layout).unwrap();
-        assert_eq!(std::fs::read_to_string(&layout.lock).unwrap(), std::process::id().to_string());
+        assert_eq!(
+            std::fs::read_to_string(&layout.lock).unwrap(),
+            std::process::id().to_string()
+        );
         assert!(lock(&layout).is_err());
         drop(first);
         assert_eq!(holder(&layout).unwrap(), None);
@@ -847,7 +965,8 @@ mod tests {
         assert_eq!(socket.socket_dir.as_deref(), Some(run.as_path()));
         assert_eq!(socket.port, 5432);
 
-        let tcp = Endpoint::from_json(&json!({ "socket_dir": null, "port": 5194 }), &layout.run).unwrap();
+        let tcp =
+            Endpoint::from_json(&json!({ "socket_dir": null, "port": 5194 }), &layout.run).unwrap();
         assert_eq!(tcp.socket_dir, None);
     }
 }

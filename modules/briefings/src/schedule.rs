@@ -21,7 +21,9 @@ pub fn valid_zone(name: &str) -> bool {
 
 pub fn timezone_for(metadata: &Metadata) -> String {
     match metadata.get("timezone").and_then(Value::as_str) {
-        Some(zone) if valid_zone(zone) => moss_zone::canonical(zone).unwrap_or(DEFAULT_ZONE).to_owned(),
+        Some(zone) if valid_zone(zone) => moss_zone::canonical(zone)
+            .unwrap_or(DEFAULT_ZONE)
+            .to_owned(),
         _ => DEFAULT_ZONE.to_owned(),
     }
 }
@@ -105,7 +107,12 @@ pub fn reconcile<H: Host + ?Sized>(
         let zone = owner_zone
             .map(str::to_owned)
             .unwrap_or_else(|| timezone_for(definition.metadata));
-        host.call("jobs", "schedule", QUEUE, schedule_params(definition, &cron, &zone, keep))?;
+        host.call(
+            "jobs",
+            "schedule",
+            QUEUE,
+            schedule_params(definition, &cron, &zone, keep),
+        )?;
         return Ok(());
     }
     // The keyed schedule call is idempotent and returns the stable id to cancel.
@@ -148,8 +155,14 @@ pub fn align_fire(
     now: DateTime<Utc>,
 ) -> Alignment {
     match registered_zone {
-        None => Alignment { realigned: false, run: true },
-        Some(zone) if zone == owner_zone => Alignment { realigned: false, run: true },
+        None => Alignment {
+            realigned: false,
+            run: true,
+        },
+        Some(zone) if zone == owner_zone => Alignment {
+            realigned: false,
+            run: true,
+        },
         Some(_) => Alignment {
             realigned: true,
             run: fires_within_grace(definition, owner_zone, now),
@@ -163,7 +176,9 @@ pub fn fires_within_grace(definition: &Scheduled<'_>, zone: &str, now: DateTime<
     let (Ok(minute), Ok(hour)) = (fields[0].parse::<i64>(), fields[1].parse::<i64>()) else {
         return false;
     };
-    let Some(tz) = moss_zone::parse(zone) else { return false };
+    let Some(tz) = moss_zone::parse(zone) else {
+        return false;
+    };
     let local = now.with_timezone(&tz);
     if fields[4] != "*" {
         let weekday = i64::from(local.weekday().num_days_from_sunday());

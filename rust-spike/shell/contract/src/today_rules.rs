@@ -172,7 +172,12 @@ pub fn count(tasks: &[RawTask], events: &[RawEvent], clock: &Clock) -> Counts {
         })
         .count();
     let events_tomorrow = next_day(&clock.today)
-        .map(|key| events.iter().filter(|e| event_covers(e, &key, clock)).count())
+        .map(|key| {
+            events
+                .iter()
+                .filter(|e| event_covers(e, &key, clock))
+                .count()
+        })
         .unwrap_or(0);
     Counts {
         priorities,
@@ -207,7 +212,11 @@ pub fn headline(mode: Mode, counts: &Counts) -> (String, String) {
         };
     }
     if counts.needs_you > 0 {
-        let tail = if counts.needs_you == 1 { "NEEDS YOU" } else { "NEED YOU" };
+        let tail = if counts.needs_you == 1 {
+            "NEEDS YOU"
+        } else {
+            "NEED YOU"
+        };
         return (number_word(counts.needs_you), tail.into());
     }
     if counts.events_left > 0 {
@@ -224,11 +233,17 @@ pub struct Segment {
 }
 
 fn plain(text: impl Into<String>) -> Segment {
-    Segment { text: text.into(), bold: false }
+    Segment {
+        text: text.into(),
+        bold: false,
+    }
 }
 
 fn bold(text: impl Into<String>) -> Segment {
-    Segment { text: text.into(), bold: true }
+    Segment {
+        text: text.into(),
+        bold: true,
+    }
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -260,7 +275,11 @@ pub fn lede(mode: Mode, counts: &Counts) -> Vec<Segment> {
         clauses.push(if counts.done_today > 0 {
             vec![
                 bold(counts.done_today.to_string()),
-                plain(if counts.done_today == 1 { " thing is complete" } else { " things are complete" }),
+                plain(if counts.done_today == 1 {
+                    " thing is complete"
+                } else {
+                    " things are complete"
+                }),
             ]
         } else {
             vec![plain("The day is ready to close")]
@@ -301,7 +320,11 @@ pub fn lede(mode: Mode, counts: &Counts) -> Vec<Segment> {
         ))]);
     }
     if counts.at_risk > 0 {
-        let who = if counts.at_risk == 1 { "thing has" } else { "things have" };
+        let who = if counts.at_risk == 1 {
+            "thing has"
+        } else {
+            "things have"
+        };
         clauses.push(vec![plain(format!(
             "{} {who} slipped: we can reset without rushing",
             counts.at_risk
@@ -344,7 +367,11 @@ pub fn eyebrow(mode: Mode, name: &str, hour: u32, morning_on: bool) -> String {
     }
     let hello = who(greeting(hour));
     if morning_on {
-        let title = if hour < 12 { "Morning briefing" } else { "Today's briefing" };
+        let title = if hour < 12 {
+            "Morning briefing"
+        } else {
+            "Today's briefing"
+        };
         format!("{hello} / {title}")
     } else {
         hello
@@ -401,7 +428,12 @@ mod tests {
         count(
             tasks,
             events,
-            &Clock { now_ms, today, day_of: &day_of, millis_of: &millis_of },
+            &Clock {
+                now_ms,
+                today,
+                day_of: &day_of,
+                millis_of: &millis_of,
+            },
         )
     }
 
@@ -416,35 +448,60 @@ mod tests {
     }
 
     fn event(start: &str, end: &str) -> RawEvent {
-        RawEvent { starts_at: start.into(), ends_at: end.into(), all_day: false }
+        RawEvent {
+            starts_at: start.into(),
+            ends_at: end.into(),
+            all_day: false,
+        }
     }
 
     #[test]
     fn an_empty_account_is_all_clear() {
         let counts = run(&[], &[]);
         assert_eq!(counts, Counts::default());
-        assert_eq!(headline(Mode::Day, &counts), ("ALL CLEAR".into(), "TODAY".into()));
-        assert_eq!(lede(Mode::Day, &counts), vec![plain("Nothing pressing right now"), plain(".")]);
+        assert_eq!(
+            headline(Mode::Day, &counts),
+            ("ALL CLEAR".into(), "TODAY".into())
+        );
+        assert_eq!(
+            lede(Mode::Day, &counts),
+            vec![plain("Nothing pressing right now"), plain(".")]
+        );
     }
 
     #[test]
     fn a_task_due_today_needs_you_once_even_when_it_is_also_a_priority() {
-        let tasks = [task("a", "todo", Some(5), Some("2027-01-15T17:00")), task("b", "todo", None, Some("2027-01-17T09:00"))];
+        let tasks = [
+            task("a", "todo", Some(5), Some("2027-01-15T17:00")),
+            task("b", "todo", None, Some("2027-01-17T09:00")),
+        ];
         let counts = run(&tasks, &[]);
-        assert_eq!((counts.priorities, counts.at_risk, counts.needs_you), (1, 2, 2));
-        assert_eq!(headline(Mode::Day, &counts), ("TWO".into(), "NEED YOU".into()));
+        assert_eq!(
+            (counts.priorities, counts.at_risk, counts.needs_you),
+            (1, 2, 2)
+        );
+        assert_eq!(
+            headline(Mode::Day, &counts),
+            ("TWO".into(), "NEED YOU".into())
+        );
     }
 
     #[test]
     fn one_needs_you_is_singular() {
         let counts = run(&[task("a", "todo", None, Some("2027-01-15T17:00"))], &[]);
-        assert_eq!(headline(Mode::Day, &counts), ("ONE".into(), "NEEDS YOU".into()));
+        assert_eq!(
+            headline(Mode::Day, &counts),
+            ("ONE".into(), "NEEDS YOU".into())
+        );
     }
 
     #[test]
     fn a_task_three_days_out_does_not_count_and_an_overdue_one_does() {
         let counts = run(
-            &[task("far", "todo", None, Some("2027-01-18T09:00")), task("late", "todo", None, Some("2027-01-10T09:00"))],
+            &[
+                task("far", "todo", None, Some("2027-01-18T09:00")),
+                task("late", "todo", None, Some("2027-01-10T09:00")),
+            ],
             &[],
         );
         assert_eq!(counts.at_risk, 1);
@@ -454,7 +511,10 @@ mod tests {
     fn subtasks_and_finished_tasks_are_not_open_work() {
         let mut child = task("c", "todo", Some(5), Some("2027-01-15T17:00"));
         child.parent_task_id = Some("p".into());
-        let counts = run(&[child, task("d", "done", Some(5), Some("2027-01-15T17:00"))], &[]);
+        let counts = run(
+            &[child, task("d", "done", Some(5), Some("2027-01-15T17:00"))],
+            &[],
+        );
         assert_eq!((counts.needs_you, counts.open_top_level), (0, 0));
     }
 
@@ -466,37 +526,77 @@ mod tests {
         ];
         let counts = run(&[], &events);
         assert_eq!((counts.events_today, counts.events_left), (2, 1));
-        assert_eq!(headline(Mode::Day, &counts), ("ONE".into(), "ON THE BOOKS".into()));
+        assert_eq!(
+            headline(Mode::Day, &counts),
+            ("ONE".into(), "ON THE BOOKS".into())
+        );
     }
 
     #[test]
     fn an_all_day_event_covers_each_day_up_to_its_exclusive_end() {
-        let all_day = RawEvent { starts_at: "2027-01-14".into(), ends_at: "2027-01-16".into(), all_day: true };
+        let all_day = RawEvent {
+            starts_at: "2027-01-14".into(),
+            ends_at: "2027-01-16".into(),
+            all_day: true,
+        };
         assert_eq!(run(&[], &[all_day.clone()]).events_today, 1);
-        let ended = RawEvent { ends_at: "2027-01-15".into(), ..all_day };
+        let ended = RawEvent {
+            ends_at: "2027-01-15".into(),
+            ..all_day
+        };
         assert_eq!(run(&[], &[ended]).events_today, 0);
     }
 
     #[test]
     fn the_lede_reads_like_the_old_app() {
-        let counts = Counts { priorities: 2, at_risk: 1, events_today: 3, ..Counts::default() };
-        let text: String = lede(Mode::Day, &counts).into_iter().map(|s| s.text).collect();
+        let counts = Counts {
+            priorities: 2,
+            at_risk: 1,
+            events_today: 3,
+            ..Counts::default()
+        };
+        let text: String = lede(Mode::Day, &counts)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
         assert_eq!(
             text,
             "You have 2 priorities to move today, 3 events on the calendar, and 1 thing has slipped: we can reset without rushing."
         );
-        let two = Counts { events_today: 1, ..Counts::default() };
+        let two = Counts {
+            events_today: 1,
+            ..Counts::default()
+        };
         let text: String = lede(Mode::Day, &two).into_iter().map(|s| s.text).collect();
-        assert_eq!(text, "Nothing pressing right now and 1 event on the calendar.");
+        assert_eq!(
+            text,
+            "Nothing pressing right now and 1 event on the calendar."
+        );
     }
 
     #[test]
     fn evening_reads_what_was_done() {
-        let counts = Counts { done_today: 3, events_tomorrow: 1, ..Counts::default() };
-        assert_eq!(headline(Mode::Evening, &counts), ("THREE".into(), "THINGS DONE".into()));
-        let text: String = lede(Mode::Evening, &counts).into_iter().map(|s| s.text).collect();
-        assert_eq!(text, "3 things are complete, nothing urgent is carrying forward, and 1 event tomorrow.");
-        assert_eq!(headline(Mode::Evening, &Counts::default()), ("THE DAY,".into(), "REVIEWED".into()));
+        let counts = Counts {
+            done_today: 3,
+            events_tomorrow: 1,
+            ..Counts::default()
+        };
+        assert_eq!(
+            headline(Mode::Evening, &counts),
+            ("THREE".into(), "THINGS DONE".into())
+        );
+        let text: String = lede(Mode::Evening, &counts)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert_eq!(
+            text,
+            "3 things are complete, nothing urgent is carrying forward, and 1 event tomorrow."
+        );
+        assert_eq!(
+            headline(Mode::Evening, &Counts::default()),
+            ("THE DAY,".into(), "REVIEWED".into())
+        );
     }
 
     #[test]
@@ -510,10 +610,22 @@ mod tests {
 
     #[test]
     fn the_eyebrow_names_a_briefing_only_while_it_is_on() {
-        assert_eq!(eyebrow(Mode::Day, "sam jones", 9, true), "Good morning, Sam / Morning briefing");
-        assert_eq!(eyebrow(Mode::Day, "sam jones", 14, true), "Good afternoon, Sam / Today's briefing");
-        assert_eq!(eyebrow(Mode::Day, "sam jones", 9, false), "Good morning, Sam");
-        assert_eq!(eyebrow(Mode::Evening, "", 20, true), "Good evening / Evening wind-down");
+        assert_eq!(
+            eyebrow(Mode::Day, "sam jones", 9, true),
+            "Good morning, Sam / Morning briefing"
+        );
+        assert_eq!(
+            eyebrow(Mode::Day, "sam jones", 14, true),
+            "Good afternoon, Sam / Today's briefing"
+        );
+        assert_eq!(
+            eyebrow(Mode::Day, "sam jones", 9, false),
+            "Good morning, Sam"
+        );
+        assert_eq!(
+            eyebrow(Mode::Evening, "", 20, true),
+            "Good evening / Evening wind-down"
+        );
     }
 
     #[test]
@@ -527,10 +639,22 @@ mod tests {
             evening_summary: false,
         };
         assert!(quiet_line_shows(&empty));
-        assert!(!quiet_line_shows(&QuietInput { open_top_level: 1, ..empty }));
-        assert!(!quiet_line_shows(&QuietInput { tasks_loaded: false, ..empty }));
-        assert!(!quiet_line_shows(&QuietInput { morning_readable: true, ..empty }));
-        assert!(!quiet_line_shows(&QuietInput { mode: Mode::Evening, ..empty }));
+        assert!(!quiet_line_shows(&QuietInput {
+            open_top_level: 1,
+            ..empty
+        }));
+        assert!(!quiet_line_shows(&QuietInput {
+            tasks_loaded: false,
+            ..empty
+        }));
+        assert!(!quiet_line_shows(&QuietInput {
+            morning_readable: true,
+            ..empty
+        }));
+        assert!(!quiet_line_shows(&QuietInput {
+            mode: Mode::Evening,
+            ..empty
+        }));
     }
 
     #[test]
@@ -547,7 +671,13 @@ mod empty_name_tests {
     #[test]
     fn an_empty_display_name_drops_the_name() {
         assert_eq!(eyebrow(Mode::Day, "  ", 9, false), "Good morning");
-        assert_eq!(eyebrow(Mode::Evening, "", 20, false), "Good evening / Evening wind-down");
-        assert_eq!(eyebrow(Mode::Day, "ann lee", 9, true), "Good morning, Ann / Morning briefing");
+        assert_eq!(
+            eyebrow(Mode::Evening, "", 20, false),
+            "Good evening / Evening wind-down"
+        );
+        assert_eq!(
+            eyebrow(Mode::Day, "ann lee", 9, true),
+            "Good morning, Ann / Morning briefing"
+        );
     }
 }

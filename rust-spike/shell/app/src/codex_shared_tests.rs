@@ -249,9 +249,11 @@ async fn an_explicit_sign_in_replaces_the_shared_account_and_a_bad_file_leaves_i
         .unwrap();
     assert_eq!(canonical_usable(&root, owner).unwrap().account, "account-a");
     // An unusable file is refused and the previous login is untouched.
-    assert!(promote(&root, owner, &Secret::new("{\"tokens\":{}}".to_owned()))
-        .await
-        .is_err());
+    assert!(
+        promote(&root, owner, &Secret::new("{\"tokens\":{}}".to_owned()))
+            .await
+            .is_err()
+    );
     assert_eq!(canonical_usable(&root, owner).unwrap().account, "account-a");
     // A different account replaces it (legacy `promoteCodexLogin` keeps no account match).
     promote(&root, owner, &login("account-b", 5, "signed"))

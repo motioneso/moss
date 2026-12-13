@@ -130,6 +130,9 @@ mod tests {
         assert_eq!(kind_name(&queue, &modules), "tasks:tasks-recurrence");
         assert_eq!(queue_name("tasks:tasks-recurrence"), queue);
         assert_eq!(kind_name("m-gone.x", &modules), "m-gone.x");
-        assert_eq!(kind_name("integrations.classifier-sort", &modules), "integrations.classifier-sort");
+        assert_eq!(
+            kind_name("integrations.classifier-sort", &modules),
+            "integrations.classifier-sort"
+        );
     }
 }

@@ -212,23 +212,35 @@ fn open_below_makes_only_the_last_directory_private_and_reads_foreign_files() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().join("runner");
     std::fs::create_dir(&base).unwrap();
-    let names = [OsStr::new("accounts"), OsStr::new("a1"), OsStr::new(".codex")];
+    let names = [
+        OsStr::new("accounts"),
+        OsStr::new("a1"),
+        OsStr::new(".codex"),
+    ];
     assert!(PrivateDirectory::open_below(&base, &names, false).is_err());
     let home = PrivateDirectory::open_below(&base, &names, true).unwrap();
     // A second create opens the existing private directory.
     assert!(PrivateDirectory::open_below(&base, &names, true).is_ok());
-    assert_eq!(home.read_bounded(OsStr::new("auth.json"), 64).unwrap(), None);
+    assert_eq!(
+        home.read_bounded(OsStr::new("auth.json"), 64).unwrap(),
+        None
+    );
     // A program in the directory writes with an inherited ACL; it is still readable and
     // replaceable.
     std::fs::write(home.path().join("auth.json"), b"first").unwrap();
     assert_eq!(
-        home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
+        home.read_bounded(OsStr::new("auth.json"), 64)
+            .unwrap()
+            .unwrap(),
         b"first"
     );
     assert!(home.read_bounded(OsStr::new("auth.json"), 3).is_err());
-    home.replace_file_any(OsStr::new("auth.json"), b"second").unwrap();
+    home.replace_file_any(OsStr::new("auth.json"), b"second")
+        .unwrap();
     assert_eq!(
-        home.read_bounded(OsStr::new("auth.json"), 64).unwrap().unwrap(),
+        home.read_bounded(OsStr::new("auth.json"), 64)
+            .unwrap()
+            .unwrap(),
         b"second"
     );
     // The pinned directories refuse new entries, so the second link goes in an unpinned folder.

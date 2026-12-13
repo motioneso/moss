@@ -10,11 +10,11 @@ Checks used one disposable 5 GB guest and the installed server on the moved F14 
 
 ## Proven kinds
 
-| Kind | Saved effect and wrong-result control | Peer evidence |
-| --- | --- | --- |
-| `host:proactive-scan-source` | Each of Tasks, Calendar, Notes and Email logged one signal and completed its scheduled run; deleting its saved card (Tasks/Calendar) or checked monitor state (Notes/Email) made that same completed run's result judge fail before refresh; a separate refresh also passed. | Local cached inputs; no outbound claim. |
-| `host:system.upgrade-check` | A completed run saved the signed feed's offered version and notes; deleting that setting made the same completed run's result judge fail. | Four signed-feed requests during the two-check scenario: index and signature for each check. |
-| `host:system.upgrade-notify` | A completed run created one notice for that version; deleting it made the same result judge fail, and checking the same release again created no second notice. | Local notice; no outbound claim for this kind. |
+| Kind                         | Saved effect and wrong-result control                                                                                                                                                                                                                                        | Peer evidence                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `host:proactive-scan-source` | Each of Tasks, Calendar, Notes and Email logged one signal and completed its scheduled run; deleting its saved card (Tasks/Calendar) or checked monitor state (Notes/Email) made that same completed run's result judge fail before refresh; a separate refresh also passed. | Local cached inputs; no outbound claim.                                                      |
+| `host:system.upgrade-check`  | A completed run saved the signed feed's offered version and notes; deleting that setting made the same completed run's result judge fail.                                                                                                                                    | Four signed-feed requests during the two-check scenario: index and signature for each check. |
+| `host:system.upgrade-notify` | A completed run created one notice for that version; deleting it made the same result judge fail, and checking the same release again created no second notice.                                                                                                              | Local notice; no outbound claim for this kind.                                               |
 
 The release fixture used the existing release signer, a throwaway signing key and CA, and a claimed development port. Only the release index and signature were requested; this does not prove an update download or installation.
 
@@ -28,17 +28,17 @@ The Rust job completed after one attempt, but the local mail peer received **zer
 
 ## Not done
 
-| Kind or requirement | Why / what is needed |
-| --- | --- |
-| `host:notifications.digest.compose` | The real completed attempt produced no peer receipt or saved send watermark, so Ben would need a diagnosed sending fixture before deciding whether this is a runtime defect. |
-| `host:notifications.push.deliver` | The run failed in the handler with no peer receipt, so Ben would need a diagnosed installed push fixture before deciding whether to change the runtime. |
-| `host:notifications.push.summary` | The summary run failed in the handler with no peer receipt, so Ben would need a diagnosed installed push fixture before deciding whether to change the runtime. |
-| `news:news-refresh` | Feed preview returned rejected/unreachable before this job could run, so Ben would need a working trusted local HTTPS fixture before deciding whether to change the runtime. |
-| `news:news-revalidate` | Feed preview returned rejected/unreachable before this job could run, so Ben would need a working trusted local HTTPS fixture before deciding whether to change the runtime. |
-| `people:person-index` | The shipped provider path needs a configured `collectPersonSignals` provider to produce a person effect, so Ben would need to decide whether to commission that provider or accept the missing-provider no-op. |
-| `people:sync-person-memory` | The worker deliberately deserializes the command without writing memory, so Ben would need to accept that no-op or commission memory synchronization. |
-| `wellness:wellness-medication-reminder` | Wellness routes every job to the export handler, which requires an export ID, so Ben would need to remove the reminder declaration or specify and implement reminder dispatch. |
-| Reconciliation after real outbound work | No mail effect reached the peer, so neither real completed/interrupted outbound recovery nor the required duplicate/unheld controls is proven. |
+| Kind or requirement                     | Why / what is needed                                                                                                                                                                                           |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host:notifications.digest.compose`     | The real completed attempt produced no peer receipt or saved send watermark, so Ben would need a diagnosed sending fixture before deciding whether this is a runtime defect.                                   |
+| `host:notifications.push.deliver`       | The run failed in the handler with no peer receipt, so Ben would need a diagnosed installed push fixture before deciding whether to change the runtime.                                                        |
+| `host:notifications.push.summary`       | The summary run failed in the handler with no peer receipt, so Ben would need a diagnosed installed push fixture before deciding whether to change the runtime.                                                |
+| `news:news-refresh`                     | Feed preview returned rejected/unreachable before this job could run, so Ben would need a working trusted local HTTPS fixture before deciding whether to change the runtime.                                   |
+| `news:news-revalidate`                  | Feed preview returned rejected/unreachable before this job could run, so Ben would need a working trusted local HTTPS fixture before deciding whether to change the runtime.                                   |
+| `people:person-index`                   | The shipped provider path needs a configured `collectPersonSignals` provider to produce a person effect, so Ben would need to decide whether to commission that provider or accept the missing-provider no-op. |
+| `people:sync-person-memory`             | The worker deliberately deserializes the command without writing memory, so Ben would need to accept that no-op or commission memory synchronization.                                                          |
+| `wellness:wellness-medication-reminder` | Wellness routes every job to the export handler, which requires an export ID, so Ben would need to remove the reminder declaration or specify and implement reminder dispatch.                                 |
+| Reconciliation after real outbound work | No mail effect reached the peer, so neither real completed/interrupted outbound recovery nor the required duplicate/unheld controls is proven.                                                                 |
 
 The three implementation limits above were checked in `modules/people/src/jobs.rs` and `modules/wellness/src/{lib,export}.rs`; source inspection is not live job proof. Physical devices, real provider accounts, real-data reconciliation and all other runbook rows remain outside this evidence.
 

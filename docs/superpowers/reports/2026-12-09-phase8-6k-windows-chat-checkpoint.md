@@ -16,12 +16,12 @@ Nothing at the file level. Windows has no confinement here. Every account's agen
 
 Protections that do exist, each with a test that fails when the protection is removed:
 
-| Protection | Code | Test |
-| --- | --- | --- |
-| Gateway lease is required before any tool list | `gateway.rs` hello check | `loopback_gateway_serves_a_list_only_after_the_right_lease` fails with the check removed |
-| Only `127.0.0.1` is dialled | `ipc.rs` `loopback_target` | `only_loopback_addresses_are_dialled` fails with the filter removed |
-| Hello secret before the runner is ready | `moss-runner.rs` `serve` | 6i test, Unix socket only; the same code path serves TCP but has no TCP test |
-| Agent environment is cleared | `runner.rs` `launch_spec` | unchanged 6i tests |
+| Protection                                     | Code                       | Test                                                                                     |
+| ---------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
+| Gateway lease is required before any tool list | `gateway.rs` hello check   | `loopback_gateway_serves_a_list_only_after_the_right_lease` fails with the check removed |
+| Only `127.0.0.1` is dialled                    | `ipc.rs` `loopback_target` | `only_loopback_addresses_are_dialled` fails with the filter removed                      |
+| Hello secret before the runner is ready        | `moss-runner.rs` `serve`   | 6i test, Unix socket only; the same code path serves TCP but has no TCP test             |
+| Agent environment is cleared                   | `runner.rs` `launch_spec`  | unchanged 6i tests                                                                       |
 
 The launcher deletes `runner.addr` and `runner.secret` when it starts and when it stops the runner, so the server never dials a port a dead runner left behind. The server still does not check that the listener on the port is the runner before it sends its secret, so a program that grabs the port after a crash while the runner is down could receive it. That is a residual gap.
 

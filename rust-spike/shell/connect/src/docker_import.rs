@@ -275,7 +275,11 @@ impl Flow {
         let destination = self.destination.clone();
         let active: Vec<String> = inspection.report["modulesActive"]
             .as_array()
-            .map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect())
+            .map(|ids| {
+                ids.iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default();
         match import::stage(
             &path,
@@ -334,7 +338,11 @@ impl Flow {
 
     /// The port the owner's https front must forward to, when the old install had a front.
     fn front_port(&self) -> Option<u16> {
-        std::fs::read_to_string(self.destination.join(FRONT_NOTE)).ok()?.trim().parse().ok()
+        std::fs::read_to_string(self.destination.join(FRONT_NOTE))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
     }
 
     pub fn reconciliation(&self) -> Value {
@@ -374,7 +382,11 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
 /// Gives the moved server its module settings, the same file a server made by the app gets
 /// but without secrets (the carried key bundle supplies those), and records the modules the
 /// old install had active so the first start installs them.
-pub(crate) fn prepare_modules(stage: &Path, destination: &Path, active: &[String]) -> Result<(), String> {
+pub(crate) fn prepare_modules(
+    stage: &Path,
+    destination: &Path,
+    active: &[String],
+) -> Result<(), String> {
     crate::module_settings::write_module_settings(stage, destination)?;
     moss_network::instance::write_moved_modules(stage, active)
 }
@@ -396,8 +408,11 @@ pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<
     }
     // The done screen reads this note; it holds no address or secret.
     if shared {
-        std::fs::write(destination.join(TAKEOVER_NOTE), "old port was open to other devices\n")
-            .map_err(|_| "cannot record the sharing reminder".to_owned())?;
+        std::fs::write(
+            destination.join(TAKEOVER_NOTE),
+            "old port was open to other devices\n",
+        )
+        .map_err(|_| "cannot record the sharing reminder".to_owned())?;
     }
     Ok(())
 }
@@ -410,10 +425,15 @@ const FRONT_NOTE: &str = "takeover-front-port";
 const TAKEOVER_NOTE: &str = "takeover-was-shared";
 
 /// Writes the new address once the fence is proven. A failure leaves the old files in place.
-fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeover::Plan) -> Result<(), String> {
+fn apply_takeover(
+    destination: &Path,
+    install: &Path,
+    plan: moss_backup::takeover::Plan,
+) -> Result<(), String> {
     // Only a free port can be taken. Anything still listening there is a second server.
-    std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, plan.port))
-        .map_err(|_| "Something is still listening on the old port; stop it before moving".to_owned())?;
+    std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, plan.port)).map_err(|_| {
+        "Something is still listening on the old port; stop it before moving".to_owned()
+    })?;
     let file = destination.join("network.json");
     let current = Config::read(&file)?;
     let tls = destination.join("tls");
@@ -436,7 +456,11 @@ fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeove
         ..current
     };
     // Refuse here what the server would refuse at start, so the move never leaves it unable to run.
-    if let Err(reason) = config.policy().map(|_| ()).and_then(|_| config.write(&file)) {
+    if let Err(reason) = config
+        .policy()
+        .map(|_| ())
+        .and_then(|_| config.write(&file))
+    {
         let _ = std::fs::remove_dir_all(&tls);
         let _ = std::fs::rename(&old, &tls);
         return Err(reason);
@@ -450,7 +474,8 @@ mod takeover_tests {
     use super::*;
 
     fn plan() -> moss_backup::takeover::Plan {
-        moss_backup::takeover::plan(&serde_json::json!({"address":{"ports":[0],"origins":[]}})).expect("plan")
+        moss_backup::takeover::plan(&serde_json::json!({"address":{"ports":[0],"origins":[]}}))
+            .expect("plan")
     }
 
     fn folder(name: &str) -> std::path::PathBuf {
@@ -511,8 +536,14 @@ mod takeover_tests {
         let receipt = serde_json::json!({"format":"moss-docker-fence","address":{"ports":[48123],"origins":[]}});
         let error = take_over(&dir, std::path::Path::new("/nonexistent"), &receipt).unwrap_err();
         assert!(!error.is_empty());
-        assert_eq!(std::fs::read_to_string(dir.join("network.json")).unwrap(), "old-config");
-        assert_eq!(std::fs::read_to_string(dir.join("tls/marker")).unwrap(), "old");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("network.json")).unwrap(),
+            "old-config"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("tls/marker")).unwrap(),
+            "old"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -521,11 +552,21 @@ mod takeover_tests {
     fn unreadable_config_leaves_identity_and_config_alone() {
         let dir = folder("cert");
         let mut plan = plan();
-        plan.port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        plan.port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let result = apply_takeover(&dir, std::path::Path::new("/nonexistent"), plan);
         assert!(result.is_err());
-        assert_eq!(std::fs::read_to_string(dir.join("tls/marker")).unwrap(), "old");
-        assert_eq!(std::fs::read_to_string(dir.join("network.json")).unwrap(), "old-config");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("tls/marker")).unwrap(),
+            "old"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("network.json")).unwrap(),
+            "old-config"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -540,7 +581,10 @@ mod takeover_vm_proof {
     #[test]
     #[ignore]
     fn phase8_takeover_uses_the_live_fence_and_serves_the_old_port() {
-        let receipt: Value = serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_RECEIPT").unwrap()).unwrap()).unwrap();
+        let receipt: Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("PHASE8_RECEIPT").unwrap()).unwrap(),
+        )
+        .unwrap();
         let root = std::env::temp_dir().join(format!("phase8-takeover-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dest = root.join("data");
@@ -559,7 +603,10 @@ mod takeover_vm_proof {
         let result = take_over(&dest, &root, &receipt);
         if std::env::var("PHASE8_EXPECT").unwrap() == "refuse" {
             let reason = result.expect_err("an unfenced source must refuse");
-            assert!(!reason.contains("still listening"), "refused for the wrong reason: {reason}");
+            assert!(
+                !reason.contains("still listening"),
+                "refused for the wrong reason: {reason}"
+            );
             assert_eq!(std::fs::read(dest.join("network.json")).unwrap(), before);
             println!("PHASE8 refused: {reason}");
             return;
@@ -568,34 +615,66 @@ mod takeover_vm_proof {
         let config = Config::read(&dest.join("network.json")).unwrap();
         assert!(!config.sharing);
         let port = config.listen.port();
-        let acceptor = moss_network::tls::acceptor(&config.certificate, &config.private_key).unwrap();
+        let acceptor =
+            moss_network::tls::acceptor(&config.certificate, &config.private_key).unwrap();
         let origin = config.origins[0].clone();
         let redirect = config.redirect_plain_http;
         std::thread::spawn(move || {
-            tokio::runtime::Runtime::new().unwrap().block_on(async move {
-                let (mut listening, _switch) = moss_network::tls::Listening::bind(config.listen, config.sharing).await.unwrap();
-                if redirect {
-                    listening = listening.redirect_plain_http(config.origins.clone());
-                }
-                let app = axum::Router::new().route("/ping", axum::routing::get(|| async { "pong" }));
-                let _ = moss_network::tls::serve_switched(listening, acceptor, app, None).await;
-            });
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(async move {
+                    let (mut listening, _switch) =
+                        moss_network::tls::Listening::bind(config.listen, config.sharing)
+                            .await
+                            .unwrap();
+                    if redirect {
+                        listening = listening.redirect_plain_http(config.origins.clone());
+                    }
+                    let app =
+                        axum::Router::new().route("/ping", axum::routing::get(|| async { "pong" }));
+                    let _ = moss_network::tls::serve_switched(listening, acceptor, app, None).await;
+                });
         });
         std::thread::sleep(std::time::Duration::from_secs(2));
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        stream.set_read_timeout(Some(std::time::Duration::from_secs(8))).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(8)))
+            .unwrap();
         let host = origin.trim_start_matches("https://").to_owned();
-        stream.write_all(format!("GET /sign-in HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+        stream
+            .write_all(format!("GET /sign-in HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
+            .unwrap();
         let mut plain = String::new();
         let _ = stream.read_to_string(&mut plain);
-        assert!(plain.starts_with("HTTP/1.1 308 ") && plain.contains(&format!("Location: {origin}/sign-in")), "plain http was not redirected: {plain:?}");
+        assert!(
+            plain.starts_with("HTTP/1.1 308 ")
+                && plain.contains(&format!("Location: {origin}/sign-in")),
+            "plain http was not redirected: {plain:?}"
+        );
         let mut client = std::process::Command::new("openssl")
-            .args(["s_client", "-quiet", "-connect", &format!("127.0.0.1:{port}"), "-CAfile"])
+            .args([
+                "s_client",
+                "-quiet",
+                "-connect",
+                &format!("127.0.0.1:{port}"),
+                "-CAfile",
+            ])
             .arg(dest.join("tls/certificate.pem"))
             .args(["-servername", host.split(':').next().unwrap()])
-            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
-            .spawn().unwrap();
-        client.stdin.as_mut().unwrap().write_all(format!("GET /ping HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        client
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(
+                format!("GET /ping HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .unwrap();
         let out = client.wait_with_output().unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("pong"));
         println!("PHASE8 took over port {port}: https serves, plain http gets only a redirect");
@@ -632,8 +711,17 @@ mod path_column_tests {
         let mut declared = Vec::new();
         // Only literals used as a stored preference key count. Other names that merely end
         // in "-folder" (such as a module's folder id) are not stored settings.
-        let key_lines = ["preference_key:", "preference:", "path_key:", "key:", "vec![\""];
-        for line in source.lines().filter(|l| key_lines.iter().any(|k| l.contains(k))) {
+        let key_lines = [
+            "preference_key:",
+            "preference:",
+            "path_key:",
+            "key:",
+            "vec![\"",
+        ];
+        for line in source
+            .lines()
+            .filter(|l| key_lines.iter().any(|k| l.contains(k)))
+        {
             for quoted in line.split('"').skip(1).step_by(2) {
                 let folder_like = quoted.ends_with("-path") || quoted.ends_with("-folder");
                 if folder_like && quoted.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
@@ -643,9 +731,15 @@ mod path_column_tests {
         }
         declared.sort();
         declared.dedup();
-        assert!(!declared.is_empty(), "the scan must find the declared settings");
+        assert!(
+            !declared.is_empty(),
+            "the scan must find the declared settings"
+        );
         for key in &declared {
-            assert!(keys.contains(key), "folder setting {key} has no path-column entry");
+            assert!(
+                keys.contains(key),
+                "folder setting {key} has no path-column entry"
+            );
         }
     }
 }
@@ -668,7 +762,11 @@ mod moved_modules_tests {
         assert_eq!(settings["data"], json!(destination.join("modules")));
         assert_eq!(settings["notes_base"], json!(destination.join("notes")));
         let keys: Vec<_> = settings.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(keys, ["data", "notes_base"], "no key, address or password is written");
+        assert_eq!(
+            keys,
+            ["data", "notes_base"],
+            "no key, address or password is written"
+        );
         assert_eq!(
             moss_network::instance::moved_modules(&stage),
             vec!["tasks".to_owned(), "finance".to_owned()]

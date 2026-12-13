@@ -20,7 +20,11 @@ const BODY_MAX: usize = 200_000;
 /// id and whether it is Google.
 fn sender(accounts: &Value) -> Option<(String, bool)> {
     let active = |kind: &str| {
-        accounts.as_array().into_iter().flatten().find(|a| a["status"] == "active" && a["providerType"] == kind)
+        accounts
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|a| a["status"] == "active" && a["providerType"] == kind)
     };
     let google = active("google").map(|a| (a["id"].as_str().unwrap_or("").to_string(), true));
     google.or_else(|| active("imap").map(|a| (a["id"].as_str().unwrap_or("").to_string(), false)))
@@ -43,7 +47,10 @@ fn mime(to: &str, subject: &str, body: &str) -> String {
         "Content-Type: text/plain; charset=UTF-8".to_string(),
         "Content-Transfer-Encoding: 8bit".to_string(),
     ];
-    let body = body.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
+    let body = body
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n");
     format!("{}\r\n\r\n{}", head.join("\r\n"), body)
 }
 
@@ -60,9 +67,15 @@ pub fn send(host: &impl Host, input: &Value) -> Result<Value> {
     };
     let text = mime(&to, &subject, body);
     let (resource, params) = if google {
-        ("connectors.write-gmail-send", json!({"accountId":account,"mime":text}))
+        (
+            "connectors.write-gmail-send",
+            json!({"accountId":account,"mime":text}),
+        )
     } else {
-        ("connectors.write-imap-send", json!({"accountId":account,"mime":text,"to":to}))
+        (
+            "connectors.write-imap-send",
+            json!({"accountId":account,"mime":text,"to":to}),
+        )
     };
     let wrote = kv(host, "set", resource, params)?;
     Ok(match wrote["result"].as_str() {

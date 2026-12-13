@@ -19,14 +19,26 @@ const HIGH_PRESSURE: [&str; 6] = [
     "high_stakes_meeting",
     "schedule_density_overload",
 ];
-const MEDIUM_PRESSURE: [&str; 3] = ["planning_impact", "travel_transition_pressure", "usable_open_gap"];
+const MEDIUM_PRESSURE: [&str; 3] = [
+    "planning_impact",
+    "travel_transition_pressure",
+    "usable_open_gap",
+];
 
 const MODES: [&str; 3] = ["balanced", "deadline_first", "energy_protective"];
 const SOURCES: [&str; 6] = ["tasks", "calendar", "email", "notes", "memory", "wellness"];
 const KINDS: [&str; 5] = ["project", "person", "domain", "goal", "obligation"];
 const MODEL_KEYS: [&str; 5] = ["version", "mode", "anchors", "mutedSources", "updatedAt"];
-const ANCHOR_KEYS: [&str; 8] =
-    ["id", "kind", "label", "aliases", "weight", "enabled", "createdAt", "updatedAt"];
+const ANCHOR_KEYS: [&str; 8] = [
+    "id",
+    "kind",
+    "label",
+    "aliases",
+    "weight",
+    "enabled",
+    "createdAt",
+    "updatedAt",
+];
 
 /// An anchor the person set: a label and aliases that lift a matching candidate.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,7 +59,11 @@ pub struct Model {
 
 impl Default for Model {
     fn default() -> Self {
-        Model { mode: "balanced".into(), anchors: Vec::new(), muted_sources: Vec::new() }
+        Model {
+            mode: "balanced".into(),
+            anchors: Vec::new(),
+            muted_sources: Vec::new(),
+        }
     }
 }
 
@@ -75,7 +91,10 @@ fn anchor(value: &Value) -> Option<Anchor> {
         weight: weight as i64,
         enabled: a["enabled"].as_bool().unwrap_or(false),
     })
-    .filter(|_| a.get("label").is_some_and(Value::is_string) && a.get("enabled").is_some_and(Value::is_boolean))
+    .filter(|_| {
+        a.get("label").is_some_and(Value::is_string)
+            && a.get("enabled").is_some_and(Value::is_boolean)
+    })
 }
 
 /// Reads the stored `priority.model.v1` value. A missing or invalid one means the default.
@@ -86,14 +105,27 @@ pub fn parse_model(stored: Option<&Value>) -> Model {
             return None;
         }
         let mode = m.get("mode")?.as_str().filter(|s| MODES.contains(s))?;
-        let anchors = m.get("anchors")?.as_array()?.iter().map(anchor).collect::<Option<Vec<_>>>()?;
+        let anchors = m
+            .get("anchors")?
+            .as_array()?
+            .iter()
+            .map(anchor)
+            .collect::<Option<Vec<_>>>()?;
         let muted = m
             .get("mutedSources")?
             .as_array()?
             .iter()
-            .map(|v| v.as_str().filter(|s| SOURCES.contains(s)).map(str::to_owned))
+            .map(|v| {
+                v.as_str()
+                    .filter(|s| SOURCES.contains(s))
+                    .map(str::to_owned)
+            })
             .collect::<Option<Vec<_>>>()?;
-        Some(Model { mode: mode.to_owned(), anchors, muted_sources: muted })
+        Some(Model {
+            mode: mode.to_owned(),
+            anchors,
+            muted_sources: muted,
+        })
     })();
     parsed.unwrap_or_default()
 }
@@ -143,11 +175,17 @@ fn tokens(text: &str) -> Vec<String> {
 }
 
 fn contains_sequence(haystack: &[String], needle: &[String]) -> bool {
-    !needle.is_empty() && needle.len() <= haystack.len() && haystack.windows(needle.len()).any(|w| w == needle)
+    !needle.is_empty()
+        && needle.len() <= haystack.len()
+        && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 fn match_anchors(c: &Candidate, anchors: &[&Anchor]) -> (usize, i64) {
-    let text: Vec<String> = c.text_for_anchor_match.iter().flat_map(|t| tokens(t)).collect();
+    let text: Vec<String> = c
+        .text_for_anchor_match
+        .iter()
+        .flat_map(|t| tokens(t))
+        .collect();
     let (mut score, mut matched) = (0, 0);
     for a in anchors {
         let hit = std::iter::once(&a.label)
@@ -165,12 +203,18 @@ fn score_of(c: &Candidate, model: &Model, readiness: f64) -> (i64, Vec<String>) 
     let mut score = 0;
     let mut reasons: Vec<String> = Vec::new();
     let p = c.explicit_priority.unwrap_or(0);
-    let weight = usize::try_from(p).ok().and_then(|i| [0, 0, 6, 14, 22, 30].get(i).copied()).unwrap_or(0);
+    let weight = usize::try_from(p)
+        .ok()
+        .and_then(|i| [0, 0, 6, 14, 22, 30].get(i).copied())
+        .unwrap_or(0);
     score += weight;
     if weight > 0 {
         reasons.push(format!("priority {p}"));
     }
-    let earliest = [c.due_diff, c.starts_diff, c.do_diff].into_iter().flatten().min();
+    let earliest = [c.due_diff, c.starts_diff, c.do_diff]
+        .into_iter()
+        .flatten()
+        .min();
     match earliest {
         Some(d) if d < 0 => {
             score += 35;
@@ -203,7 +247,10 @@ fn score_of(c: &Candidate, model: &Model, readiness: f64) -> (i64, Vec<String>) 
     let (matched, anchor_score) = match_anchors(c, &enabled);
     score += anchor_score;
     if matched > 0 {
-        reasons.push(format!("{matched} anchor match{}", if matched > 1 { "es" } else { "" }));
+        reasons.push(format!(
+            "{matched} anchor match{}",
+            if matched > 1 { "es" } else { "" }
+        ));
     }
     let effort = c.effort.as_deref().unwrap_or("medium");
     if model.mode == "energy_protective" && readiness < 0.45 {
@@ -216,7 +263,11 @@ fn score_of(c: &Candidate, model: &Model, readiness: f64) -> (i64, Vec<String>) 
     } else if model.mode == "balanced" && readiness < 0.45 && effort == "large" {
         score -= 6;
     }
-    if model.mode == "deadline_first" && earliest.map_or(true, |d| d > 0) && readiness < 0.45 && effort == "large" {
+    if model.mode == "deadline_first"
+        && earliest.map_or(true, |d| d > 0)
+        && readiness < 0.45
+        && effort == "large"
+    {
         score -= 10;
     }
     (score.clamp(0, 100), reasons)
@@ -233,7 +284,9 @@ fn effort_order(effort: Option<&str>) -> i64 {
 
 /// A close stand-in for `localeCompare` on titles: letters compare ignoring case first.
 fn locale_compare(a: &str, b: &str) -> Ordering {
-    a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| b.cmp(a))
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| b.cmp(a))
 }
 
 /// Scores and sorts candidates, highest first. `None` means more than [`MAX_CANDIDATES`].
@@ -258,14 +311,30 @@ pub fn rank_with(
         .map(|c| {
             let (score, mut reasons) = score_of(c, model, readiness);
             reasons.truncate(4);
-            (c, Ranked { key: c.key, score, band: band(score), reasons })
+            (
+                c,
+                Ranked {
+                    key: c.key,
+                    score,
+                    band: band(score),
+                    reasons,
+                },
+            )
         })
         .collect();
     scored.sort_by(|(a, ra), (b, rb)| {
         rb.score
             .cmp(&ra.score)
-            .then_with(|| a.time_ms.unwrap_or(i64::MAX).cmp(&b.time_ms.unwrap_or(i64::MAX)))
-            .then_with(|| b.explicit_priority.unwrap_or(0).cmp(&a.explicit_priority.unwrap_or(0)))
+            .then_with(|| {
+                a.time_ms
+                    .unwrap_or(i64::MAX)
+                    .cmp(&b.time_ms.unwrap_or(i64::MAX))
+            })
+            .then_with(|| {
+                b.explicit_priority
+                    .unwrap_or(0)
+                    .cmp(&a.explicit_priority.unwrap_or(0))
+            })
             .then_with(|| effort_order(a.effort.as_deref()).cmp(&effort_order(b.effort.as_deref())))
             .then_with(|| title_order(&a.title, &b.title))
     });
@@ -275,10 +344,27 @@ pub fn rank_with(
 /// Signal types a source may report.
 pub fn allowed_signal(source: &str, signal_type: &str) -> bool {
     let allowed: &[&str] = match source {
-        "tasks" => &["overdue_high_priority", "due_soon_high_priority", "at_risk_focus"],
-        "calendar" => &["event_changed_soon", "event_cancelled_soon", "prep_needed", "dense_schedule"],
-        "email" => &["needs_reply_soon", "time_sensitive_follow_up", "priority_sender_waiting"],
-        "notes" => &["decision_changed", "priority_anchor_changed", "open_loop_added"],
+        "tasks" => &[
+            "overdue_high_priority",
+            "due_soon_high_priority",
+            "at_risk_focus",
+        ],
+        "calendar" => &[
+            "event_changed_soon",
+            "event_cancelled_soon",
+            "prep_needed",
+            "dense_schedule",
+        ],
+        "email" => &[
+            "needs_reply_soon",
+            "time_sensitive_follow_up",
+            "priority_sender_waiting",
+        ],
+        "notes" => &[
+            "decision_changed",
+            "priority_anchor_changed",
+            "open_loop_added",
+        ],
         _ => &[],
     };
     allowed.contains(&signal_type)
@@ -287,8 +373,12 @@ pub fn allowed_signal(source: &str, signal_type: &str) -> bool {
 /// The scorer's signal type for a provider's signal type. An unknown one passes through.
 pub fn map_signal(signal_type: &str) -> &str {
     match signal_type {
-        "overdue_high_priority" | "due_soon_high_priority" | "at_risk_focus" | "event_changed_soon"
-        | "event_cancelled_soon" | "time_sensitive_follow_up" => "time_sensitive",
+        "overdue_high_priority"
+        | "due_soon_high_priority"
+        | "at_risk_focus"
+        | "event_changed_soon"
+        | "event_cancelled_soon"
+        | "time_sensitive_follow_up" => "time_sensitive",
         "prep_needed" => "prep_needed",
         "dense_schedule" => "schedule_density_overload",
         "needs_reply_soon" | "priority_sender_waiting" => "needs_reply",
@@ -324,14 +414,25 @@ mod tests {
         // 30 + 35 + 20 = 85, critical.
         assert_eq!(one(task(5, -1)).band, "critical");
         // 14 + 28 + 20 = 62, normal: priority 3 due today makes no card.
-        assert_eq!((one(task(3, 0)).score, one(task(3, 0)).band), (62, "normal"));
-        assert_eq!(one(task(5, 3)).reasons, ["priority 5", "due within 7 days", "time_sensitive"]);
+        assert_eq!(
+            (one(task(3, 0)).score, one(task(3, 0)).band),
+            (62, "normal")
+        );
+        assert_eq!(
+            one(task(5, 3)).reasons,
+            ["priority 5", "due within 7 days", "time_sensitive"]
+        );
     }
 
     #[test]
     fn anchors_lift_and_clamp() {
         let model = Model {
-            anchors: vec![Anchor { label: "Ship".into(), aliases: vec![], weight: 2, enabled: true }],
+            anchors: vec![Anchor {
+                label: "Ship".into(),
+                aliases: vec![],
+                weight: 2,
+                enabled: true,
+            }],
             ..Model::default()
         };
         let r = rank(&model, &[task(2, 20)], 1.0).unwrap().remove(0);
@@ -341,12 +442,19 @@ mod tests {
 
     #[test]
     fn muted_sources_drop_out_and_ties_break_by_time_then_title() {
-        let model = Model { muted_sources: vec!["tasks".into()], ..Model::default() };
+        let model = Model {
+            muted_sources: vec!["tasks".into()],
+            ..Model::default()
+        };
         assert!(rank(&model, &[task(5, 0)], 1.0).unwrap().is_empty());
         let (mut a, mut b) = (task(5, 0), task(5, 0));
         (a.key, a.time_ms, a.title) = (0, Some(20), "B".into());
         (b.key, b.time_ms, b.title) = (1, Some(10), "A".into());
-        let keys: Vec<usize> = rank(&Model::default(), &[a, b], 1.0).unwrap().iter().map(|r| r.key).collect();
+        let keys: Vec<usize> = rank(&Model::default(), &[a, b], 1.0)
+            .unwrap()
+            .iter()
+            .map(|r| r.key)
+            .collect();
         assert_eq!(keys, [1, 0]);
     }
 

@@ -58,8 +58,18 @@ impl Gathered {
     }
 }
 
-pub fn api<H: Host + ?Sized>(host: &H, module: &str, name: &str, parameters: Value) -> Result<Value> {
-    host.call("api", "call", module, json!({"name": name, "parameters": parameters}))
+pub fn api<H: Host + ?Sized>(
+    host: &H,
+    module: &str,
+    name: &str,
+    parameters: Value,
+) -> Result<Value> {
+    host.call(
+        "api",
+        "call",
+        module,
+        json!({"name": name, "parameters": parameters}),
+    )
 }
 
 fn selected(subject: &Subject<'_>, name: &str) -> bool {
@@ -67,7 +77,9 @@ fn selected(subject: &Subject<'_>, name: &str) -> bool {
 }
 
 pub fn instant(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// A time as the owner's wall clock, or the date text itself when it is not a full time.
@@ -87,15 +99,29 @@ pub fn stamp(value: &Value, zone: chrono_tz::Tz) -> String {
 }
 
 pub fn join(parts: Vec<String>) -> String {
-    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
+    parts
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 pub fn items(reply: &Value) -> Vec<Value> {
-    reply["items"].as_array().into_iter().flatten().filter(|v| v.is_object()).cloned().collect()
+    reply["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v.is_object())
+        .cloned()
+        .collect()
 }
 
 /// When the last succeeded briefing of this kind ran. A first run looks back one day.
-fn previous_run<H: Host + ?Sized>(host: &H, subject: &Subject<'_>, now: DateTime<Utc>) -> Result<DateTime<Utc>> {
+fn previous_run<H: Host + ?Sized>(
+    host: &H,
+    subject: &Subject<'_>,
+    now: DateTime<Utc>,
+) -> Result<DateTime<Utc>> {
     let mut query = Query::select(Filter::And {
         filters: vec![
             Filter::eq("definition_id", subject.definition_id),
@@ -103,7 +129,10 @@ fn previous_run<H: Host + ?Sized>(host: &H, subject: &Subject<'_>, now: DateTime
             Filter::eq("briefing_type", subject.briefing_type),
         ],
     });
-    query.order = vec![Order { column: "created_at".into(), descending: true }];
+    query.order = vec![Order {
+        column: "created_at".into(),
+        descending: true,
+    }];
     query.limit = Some(1);
     let rows = Client(host).query(runs::TABLE, &query)?;
     Ok(rows
@@ -119,32 +148,65 @@ fn tasks<H: Host + ?Sized>(host: &H, since: DateTime<Utc>, gaps: &mut Vec<Gap>) 
         if let Some(extra) = extra.as_object() {
             parameters.extend(extra.clone());
         }
-        api(host, "tasks", "listBriefingTasks", Value::Object(parameters)).map(|r| items(&r))
+        api(
+            host,
+            "tasks",
+            "listBriefingTasks",
+            Value::Object(parameters),
+        )
+        .map(|r| items(&r))
     };
     let since = since.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let (Ok(open), Ok(done)) = (read("todo", json!({})), read("done", json!({"completedAfter": since}))) else {
-        gaps.push(Gap { source: "tasks", reason: Reason::ToolFailed });
+    let (Ok(open), Ok(done)) = (
+        read("todo", json!({})),
+        read("done", json!({"completedAfter": since})),
+    ) else {
+        gaps.push(Gap {
+            source: "tasks",
+            reason: Reason::ToolFailed,
+        });
         return Section::empty("tasks", "TASKS");
     };
     let open: Vec<Value> = open.into_iter().filter(|t| t["status"] == "todo").collect();
     let done: Vec<Value> = done.into_iter().filter(|t| t["status"] == "done").collect();
-    let open_lines: Vec<String> =
-        open.iter().map(|t| join(vec![sanitize_external(&t["title"]), sanitize_external(&t["status"])])).collect();
+    let open_lines: Vec<String> = open
+        .iter()
+        .map(|t| {
+            join(vec![
+                sanitize_external(&t["title"]),
+                sanitize_external(&t["status"]),
+            ])
+        })
+        .collect();
     let done_lines: Vec<String> = done
         .iter()
         .map(|t| format!("{COMPLETED_MARK} {}", sanitize_external(&t["title"])))
         .collect();
     let overflow = done_lines.len() > COMPLETED_TASK_CAP;
-    let lines: Vec<String> =
-        open_lines.into_iter().chain(done_lines.into_iter().take(COMPLETED_TASK_CAP)).collect();
+    let lines: Vec<String> = open_lines
+        .into_iter()
+        .chain(done_lines.into_iter().take(COMPLETED_TASK_CAP))
+        .collect();
     let (lines, cut) = cap_lines_to(lines, usize::MAX);
     if lines.is_empty() {
-        gaps.push(Gap { source: "tasks", reason: Reason::Empty });
+        gaps.push(Gap {
+            source: "tasks",
+            reason: Reason::Empty,
+        });
     } else if cut || overflow {
-        gaps.push(Gap { source: "tasks", reason: Reason::Truncated });
+        gaps.push(Gap {
+            source: "tasks",
+            reason: Reason::Truncated,
+        });
     }
     let count = open.len() + done.len();
-    Section { key: "tasks", label: "TASKS", lines, count, raw: open.into_iter().chain(done).collect() }
+    Section {
+        key: "tasks",
+        label: "TASKS",
+        lines,
+        count,
+        raw: open.into_iter().chain(done).collect(),
+    }
 }
 
 /// The accounts and gaps of one live read, reduced to ids and reasons.
@@ -180,38 +242,82 @@ fn live<H: Host + ?Sized>(
     gaps: &mut Vec<Gap>,
 ) -> Option<(Vec<Value>, Value, bool, bool)> {
     let Ok(reply) = api(host, "connectors", name, input) else {
-        gaps.push(Gap { source, reason: Reason::ToolFailed });
+        gaps.push(Gap {
+            source,
+            reason: Reason::ToolFailed,
+        });
         return None;
     };
     let context = context_of(&reply);
-    if context["gaps"].as_array().into_iter().flatten().any(|g| g["reason"].as_str().is_some_and(|r| AUTH_REASONS.contains(&r))) {
-        gaps.push(Gap { source, reason: Reason::SourceAuth });
+    if context["gaps"].as_array().into_iter().flatten().any(|g| {
+        g["reason"]
+            .as_str()
+            .is_some_and(|r| AUTH_REASONS.contains(&r))
+    }) {
+        gaps.push(Gap {
+            source,
+            reason: Reason::SourceAuth,
+        });
     }
-    let degraded = context["accounts"].as_array().into_iter().flatten().any(|a| a["source"] == "cache");
+    let degraded = context["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|a| a["source"] == "cache");
     let more = reply["truncated"] == true;
     Some((items(&reply), context, degraded, more))
 }
 
 /// Reads the calendar from `window_start`. The evening review starts at local midnight so a block
 /// placed earlier today still finds its event.
-fn calendar<H: Host + ?Sized>(host: &H, window_start: DateTime<Utc>, zone: chrono_tz::Tz, out: &mut Gathered) -> Section {
+fn calendar<H: Host + ?Sized>(
+    host: &H,
+    window_start: DateTime<Utc>,
+    zone: chrono_tz::Tz,
+    out: &mut Gathered,
+) -> Section {
     let input = json!({"windowStart": window_start.to_rfc3339_opts(chrono::SecondsFormat::Millis, true), "limit": CALENDAR_LIMIT});
-    let Some((events, context, degraded, more)) = live(host, "listCalendarContext", input, "calendar", &mut out.gaps) else {
+    let Some((events, context, degraded, more)) = live(
+        host,
+        "listCalendarContext",
+        input,
+        "calendar",
+        &mut out.gaps,
+    ) else {
         return Section::empty("calendar", "CALENDAR");
     };
     out.source_context["calendar"] = context;
     out.degraded |= degraded;
     if events.is_empty() {
-        out.gaps.push(Gap { source: "calendar", reason: Reason::Empty });
+        out.gaps.push(Gap {
+            source: "calendar",
+            reason: Reason::Empty,
+        });
         return Section::empty("calendar", "CALENDAR");
     }
-    let lines: Vec<String> =
-        events.iter().map(|e| join(vec![sanitize_external(&json!(stamp(&e["startsAt"], zone))), sanitize_external(&e["title"])])).collect();
+    let lines: Vec<String> = events
+        .iter()
+        .map(|e| {
+            join(vec![
+                sanitize_external(&json!(stamp(&e["startsAt"], zone))),
+                sanitize_external(&e["title"]),
+            ])
+        })
+        .collect();
     let (lines, cut) = cap_lines(lines.into_iter().filter(|l| !l.is_empty()).collect());
     if cut || more {
-        out.gaps.push(Gap { source: "calendar", reason: Reason::Truncated });
+        out.gaps.push(Gap {
+            source: "calendar",
+            reason: Reason::Truncated,
+        });
     }
-    Section { key: "calendar", label: "CALENDAR", lines, count: events.len(), raw: events }
+    Section {
+        key: "calendar",
+        label: "CALENDAR",
+        lines,
+        count: events.len(),
+        raw: events,
+    }
 }
 
 const ACTION: [&str; 3] = ["needs_reply", "needs_action", "time_sensitive_info"];
@@ -230,7 +336,9 @@ fn actionable(item: &Value) -> bool {
 
 /// Mail the briefing keeps. It drops answered mail and plain confirmations.
 pub fn is_briefing_email(item: &Value) -> bool {
-    item["answered"] != true && !is_no_action_confirmation(item) && (actionable(item) || item["awaitingJudgement"] == true)
+    item["answered"] != true
+        && !is_no_action_confirmation(item)
+        && (actionable(item) || item["awaitingJudgement"] == true)
 }
 
 /// Prompt lines for mail. Only these fields cross into the prompt. A body or any other field never does.
@@ -243,7 +351,11 @@ pub fn email_lines(messages: &[Value]) -> Vec<String> {
                 sanitize_external(&m["sender"]),
                 sanitize_external(&m["subject"]),
                 sanitize_external(&m["actionability"]),
-                if summary.is_empty() { sanitize_external(&m["snippet"]) } else { summary },
+                if summary.is_empty() {
+                    sanitize_external(&m["snippet"])
+                } else {
+                    summary
+                },
             ])
         })
         .filter(|l| !l.is_empty())
@@ -251,23 +363,43 @@ pub fn email_lines(messages: &[Value]) -> Vec<String> {
 }
 
 fn email<H: Host + ?Sized>(host: &H, out: &mut Gathered) -> Section {
-    let Some((messages, context, degraded, more)) =
-        live(host, "listEmailContext", json!({"limit": EMAIL_LIMIT}), "email", &mut out.gaps)
-    else {
+    let Some((messages, context, degraded, more)) = live(
+        host,
+        "listEmailContext",
+        json!({"limit": EMAIL_LIMIT}),
+        "email",
+        &mut out.gaps,
+    ) else {
         return Section::empty("email", "EMAIL SUMMARIES + SIGNALS");
     };
     out.source_context["email"] = context;
     out.degraded |= degraded;
     if messages.is_empty() {
-        out.gaps.push(Gap { source: "email", reason: Reason::Empty });
+        out.gaps.push(Gap {
+            source: "email",
+            reason: Reason::Empty,
+        });
         return Section::empty("email", "EMAIL SUMMARIES + SIGNALS");
     }
-    let kept: Vec<Value> = messages.iter().filter(|m| is_briefing_email(m)).cloned().collect();
+    let kept: Vec<Value> = messages
+        .iter()
+        .filter(|m| is_briefing_email(m))
+        .cloned()
+        .collect();
     let (lines, cut) = cap_lines(email_lines(&kept));
     if cut || more {
-        out.gaps.push(Gap { source: "email", reason: Reason::Truncated });
+        out.gaps.push(Gap {
+            source: "email",
+            reason: Reason::Truncated,
+        });
     }
-    Section { key: "email", label: "EMAIL SUMMARIES + SIGNALS", lines, count: messages.len(), raw: messages }
+    Section {
+        key: "email",
+        label: "EMAIL SUMMARIES + SIGNALS",
+        lines,
+        count: messages.len(),
+        raw: messages,
+    }
 }
 
 /// Source names a gap may carry. A fixed list keeps person-chosen text out of stored metadata.
@@ -301,18 +433,33 @@ pub fn gather<H: Host + ?Sized, C: Contributors + ?Sized>(
     let evening = subject.briefing_type == "evening";
     if selected(subject, TASKS) {
         // The evening review over-reads completed tasks by two days. The local day decides.
-        let since = if evening { now - Duration::hours(48) } else { out.since };
+        let since = if evening {
+            now - Duration::hours(48)
+        } else {
+            out.since
+        };
         let section = tasks(host, since, &mut out.gaps);
         out.sections.push(section);
         subject.deadline.check(host)?;
     }
     // A calendar the person left out of briefings is not read at all.
-    let calendar_choice = if selected(subject, CALENDAR) { read_switches(host) } else { None };
+    let calendar_choice = if selected(subject, CALENDAR) {
+        read_switches(host)
+    } else {
+        None
+    };
     if selected(subject, CALENDAR) && calendar_choice.is_none() {
-        out.gaps.push(Gap { source: "calendar", reason: Reason::ToolFailed });
+        out.gaps.push(Gap {
+            source: "calendar",
+            reason: Reason::ToolFailed,
+        });
     }
     if calendar_choice.is_some_and(|c| c.briefings) {
-        let window = if evening { local_day_start(now, zone).unwrap_or(now) } else { now };
+        let window = if evening {
+            local_day_start(now, zone).unwrap_or(now)
+        } else {
+            now
+        };
         let section = calendar(host, window, zone, &mut out);
         out.sections.push(section);
         subject.deadline.check(host)?;
@@ -321,34 +468,68 @@ pub fn gather<H: Host + ?Sized, C: Contributors + ?Sized>(
         let section = email(host, &mut out);
         out.sections.push(section);
         // Commitment suggestions ride on the mail selection. Commitments is not built yet.
-        out.gaps.push(Gap { source: "commitment_suggestions", reason: Reason::Unwired });
+        out.gaps.push(Gap {
+            source: "commitment_suggestions",
+            reason: Reason::Unwired,
+        });
         subject.deadline.check(host)?;
     }
     if selected(subject, COMMITMENTS) {
-        out.gaps.push(Gap { source: "commitments", reason: Reason::Unwired });
+        out.gaps.push(Gap {
+            source: "commitments",
+            reason: Reason::Unwired,
+        });
     }
     // The day's chats come from the Chat service, which has no public API for modules yet.
     if selected(subject, CHATS) {
-        out.gaps.push(Gap { source: "chats", reason: Reason::Unwired });
+        out.gaps.push(Gap {
+            source: "chats",
+            reason: Reason::Unwired,
+        });
     }
     // Any other selected source has no reader here yet, unless an outside module offers it.
-    let offered: Vec<String> = contributors.offers().into_iter().map(|o| o.tool_name).collect();
+    let offered: Vec<String> = contributors
+        .offers()
+        .into_iter()
+        .map(|o| o.tool_name)
+        .collect();
     for tool in subject.selected_tools {
         let source = tool.split('.').next().unwrap_or(tool);
-        let handled = matches!(source, "tasks" | "calendar" | "email" | "commitments" | "chat" | "chats" | "weather" | "news" | "sports");
+        let handled = matches!(
+            source,
+            "tasks"
+                | "calendar"
+                | "email"
+                | "commitments"
+                | "chat"
+                | "chats"
+                | "weather"
+                | "news"
+                | "sports"
+        );
         if handled || offered.contains(tool) || out.gaps.iter().any(|g| g.source == source) {
             continue;
         }
         if let Some(name) = unwired_name(source) {
-            out.gaps.push(Gap { source: name, reason: Reason::Unwired });
+            out.gaps.push(Gap {
+                source: name,
+                reason: Reason::Unwired,
+            });
         }
     }
     out.candidates = priority::candidates(&out.sections);
     if !out.sections.is_empty() {
         // The saved priority model lives in Priority, which is not built yet.
-        out.gaps.push(Gap { source: "priority", reason: Reason::Unwired });
+        out.gaps.push(Gap {
+            source: "priority",
+            reason: Reason::Unwired,
+        });
     }
-    let part = if subject.briefing_type == "evening" { "evening" } else { "morning" };
+    let part = if subject.briefing_type == "evening" {
+        "evening"
+    } else {
+        "morning"
+    };
     out.contributions = external::collect(contributors, subject.selected_tools, part);
     subject.deadline.check(host)?;
     Ok(out)

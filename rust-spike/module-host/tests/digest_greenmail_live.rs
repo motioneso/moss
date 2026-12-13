@@ -5,16 +5,16 @@
 mod common;
 #[path = "people_routes/installed.rs"]
 mod installed;
+use access_context::AccessContext;
 use common::Keys;
 use moss_module_host::{
     archive::Package,
     registry::{Artifact, Channel, Index, Source},
     trust::{self, Publisher, RegistryIdentity},
 };
-use std::collections::{BTreeMap, BTreeSet};
-use access_context::AccessContext;
 use safety_core::db::{Database, RuntimeRole};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::{
     fs,
     path::Path,
@@ -57,7 +57,9 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         eprintln!("WATCHDOG: the GreenMail live test ran longer than 900s and was stopped");
         // exit() skips the cleanup guards, so stop the server, fake Google and browser
         // runner and hand the port back here.
-        let _ = Command::new("pkill").args(["-KILL", "-P", &std::process::id().to_string()]).status();
+        let _ = Command::new("pkill")
+            .args(["-KILL", "-P", &std::process::id().to_string()])
+            .status();
         if let Some(port) = CLAIMED_PORT.get() {
             let _ = Command::new("devports").args(["release", port]).output();
         }
@@ -169,7 +171,10 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         let response = client.post(format!("{origin}/api/auth/sign-up/email")).header("origin", &origin).json(&json!({"name":name,"email":email,"password":"temporary-connectors-password-224-not-a-real-secret"})).send().unwrap();
         let status = response.status();
         if status != 200 {
-            panic!("sign-up answered {status}: {}", response.text().unwrap_or_default());
+            panic!(
+                "sign-up answered {status}: {}",
+                response.text().unwrap_or_default()
+            );
         }
         response.headers()["set-cookie"]
             .to_str()
@@ -218,7 +223,12 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     // canonical installer, as the server would find it.
     let keys = Keys::new();
     fs::create_dir_all(root.join("registry/packages")).unwrap();
-    let artifacts: Vec<Artifact> = [("JS225_EMAIL_PACKAGE", "email"), ("JS220_TASKS_PACKAGE", "tasks"), ("JS181_CALENDAR_PACKAGE", "calendar"), ("JS224_CONNECTORS_PACKAGE", "connectors")]
+    let artifacts: Vec<Artifact> = [
+        ("JS225_EMAIL_PACKAGE", "email"),
+        ("JS220_TASKS_PACKAGE", "tasks"),
+        ("JS181_CALENDAR_PACKAGE", "calendar"),
+        ("JS224_CONNECTORS_PACKAGE", "connectors"),
+    ]
     .iter()
     .map(|(variable, id)| {
         let bytes = fs::read(std::env::var(variable).unwrap()).unwrap();
@@ -226,7 +236,11 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         let package = Package::read(&bytes, &digest, &"0.1.0".parse().unwrap()).unwrap();
         let manifest = &package.manifest;
         assert_eq!(manifest.id, *id);
-        fs::write(root.join(format!("registry/packages/{digest}.mosspkg")), &bytes).unwrap();
+        fs::write(
+            root.join(format!("registry/packages/{digest}.mosspkg")),
+            &bytes,
+        )
+        .unwrap();
         Artifact {
             presentation: None,
             id: manifest.id.clone(),
@@ -270,11 +284,23 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         revoked: vec![],
     };
     for (name, data, key) in [
-        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
-        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+        (
+            "registry.json",
+            serde_json::to_vec(&identity).unwrap(),
+            &keys.root,
+        ),
+        (
+            "index.json",
+            serde_json::to_vec(&index).unwrap(),
+            &keys.index,
+        ),
     ] {
         fs::write(root.join("registry").join(name), &data).unwrap();
-        fs::write(root.join("registry").join(format!("{name}.sig")), Keys::sign(key, &data)).unwrap();
+        fs::write(
+            root.join("registry").join(format!("{name}.sig")),
+            Keys::sign(key, &data),
+        )
+        .unwrap();
     }
     let installer = installed::reopen(
         &root.join("data"),
@@ -296,8 +322,14 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     }
     drop(installer);
     let _ = (&owner, &access);
-    let imap_port: u16 = std::env::var("GREENMAIL_IMAP_PORT").unwrap_or("3143".into()).parse().unwrap();
-    let smtp_port: u16 = std::env::var("GREENMAIL_SMTP_PORT").unwrap_or("3025".into()).parse().unwrap();
+    let imap_port: u16 = std::env::var("GREENMAIL_IMAP_PORT")
+        .unwrap_or("3143".into())
+        .parse()
+        .unwrap();
+    let smtp_port: u16 = std::env::var("GREENMAIL_SMTP_PORT")
+        .unwrap_or("3025".into())
+        .parse()
+        .unwrap();
     let username = "probe@greenmail.test";
     let password = "probe-pw";
     let run = format!("{:x}", std::process::id());
@@ -309,14 +341,18 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     let _server = start(true);
     let log = || fs::read_to_string(root.join("server.log")).unwrap_or_default();
     let call = |method: reqwest::Method, path: &str, cookie: Option<&str>, body: Option<Value>| {
-        let mut request = client.request(method, format!("{origin}/api/m/connectors{path}")).header("origin", &origin);
+        let mut request = client
+            .request(method, format!("{origin}/api/m/connectors{path}"))
+            .header("origin", &origin);
         if let Some(cookie) = cookie {
             request = request.header("cookie", cookie);
         }
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().unwrap_or_else(|e| panic!("{path}: {e}\n{}", log()));
+        let response = request
+            .send()
+            .unwrap_or_else(|e| panic!("{path}: {e}\n{}", log()));
         let status = response.status().as_u16();
         let text = response.text().unwrap_or_default();
         println!("{path} -> {status}");
@@ -325,7 +361,12 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     let json_of = |text: &str| serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
     use reqwest::Method;
     let get_email = |path: &str| {
-        let r = client.get(format!("{origin}/api/m/email{path}")).header("origin", &origin).header("cookie", &cookie).send().unwrap();
+        let r = client
+            .get(format!("{origin}/api/m/email{path}"))
+            .header("origin", &origin)
+            .header("cookie", &cookie)
+            .send()
+            .unwrap();
         (r.status().as_u16(), r.text().unwrap_or_default())
     };
     let started = Instant::now();
@@ -345,7 +386,12 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     assert_eq!(connected.0, 201, "{}", connected.1);
 
     // Data: the owner, a second account, and notifications for both, through the real tables.
-    let (db, connection) = runtime.block_on(tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)).unwrap();
+    let (db, connection) = runtime
+        .block_on(tokio_postgres::connect(
+            &bootstrap_url,
+            tokio_postgres::NoTls,
+        ))
+        .unwrap();
     runtime.spawn(async move {
         let _ = connection.await;
     });
@@ -357,7 +403,12 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
         .unwrap()
         .get(0);
     sql("INSERT INTO app.users (id, name, email, email_verified, created_at, updated_at, is_instance_admin, status) VALUES ($1,'Second','second-digest@example.test',false,now(),now(),false,'active')", vec![&other]);
-    let (t1, t2, t3, tx) = (format!("DIGEST-ONE-{run}"), format!("DIGEST-TWO-{run}"), format!("DIGEST-AFTER-{run}"), format!("DIGEST-SECOND-ACCOUNT-{run}"));
+    let (t1, t2, t3, tx) = (
+        format!("DIGEST-ONE-{run}"),
+        format!("DIGEST-TWO-{run}"),
+        format!("DIGEST-AFTER-{run}"),
+        format!("DIGEST-SECOND-ACCOUNT-{run}"),
+    );
     let note = |who: &uuid::Uuid, title: &str, body: &str| {
         let id = uuid::Uuid::new_v4();
         runtime
@@ -371,7 +422,13 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     let when = chrono::Utc::now() + chrono::Duration::minutes(2);
     let at = when.format("%H:%M").to_string();
     let digest_route = |method: reqwest::Method, body: Option<Value>| {
-        let mut request = client.request(method, format!("{origin}/api/me/notification-digest-preference")).header("origin", &origin).header("cookie", &cookie);
+        let mut request = client
+            .request(
+                method,
+                format!("{origin}/api/me/notification-digest-preference"),
+            )
+            .header("origin", &origin)
+            .header("cookie", &cookie);
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -380,67 +437,124 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
             Err(error) => {
                 let text = fs::read_to_string(root.join("server.log")).unwrap_or_default();
                 let tail: Vec<&str> = text.lines().rev().take(25).collect();
-                panic!("digest route request failed: {error:?}\nserver log tail:\n{}", tail.into_iter().rev().collect::<Vec<_>>().join("\n"));
+                panic!(
+                    "digest route request failed: {error:?}\nserver log tail:\n{}",
+                    tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+                );
             }
         };
         (response.status().as_u16(), response.text().unwrap())
     };
     let put_digest = |enabled: bool, cadence: &str, at: &str| {
-        digest_route(reqwest::Method::PUT, Some(json!({"digest":{"enabled":enabled,"cadence":cadence,"scheduleMetadata":{"targetTime":at,"timezone":"UTC"}}})))
+        digest_route(
+            reqwest::Method::PUT,
+            Some(
+                json!({"digest":{"enabled":enabled,"cadence":cadence,"scheduleMetadata":{"targetTime":at,"timezone":"UTC"}}}),
+            ),
+        )
     };
-    let query = |q: &str| -> Vec<tokio_postgres::Row> { runtime.block_on(db.query(q, &[&owner])).unwrap() };
-    let schedules = || query("SELECT cron, timezone FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue='notifications.digest.compose'");
+    let query =
+        |q: &str| -> Vec<tokio_postgres::Row> { runtime.block_on(db.query(q, &[&owner])).unwrap() };
+    let schedules = || {
+        query("SELECT cron, timezone FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue='notifications.digest.compose'")
+    };
     assert!(schedules().is_empty());
     let (status, text) = digest_route(reqwest::Method::GET, None);
     assert_eq!(status, 200, "{text}");
     let first_read = json_of(&text);
     assert_eq!(first_read["digest"]["enabled"], false, "{text}");
-    assert_eq!(first_read["digest"]["available"], true, "mail account and notifying modules exist: {text}");
-    assert_eq!(first_read["digest"]["scheduleMetadata"], json!({"targetTime":"07:00","timezone":"UTC"}), "{text}");
+    assert_eq!(
+        first_read["digest"]["available"], true,
+        "mail account and notifying modules exist: {text}"
+    );
+    assert_eq!(
+        first_read["digest"]["scheduleMetadata"],
+        json!({"targetTime":"07:00","timezone":"UTC"}),
+        "{text}"
+    );
     println!("PASS the setting reads off, daily 07:00 UTC and available before it is saved");
     let (status, text) = put_digest(true, "monthly", &at);
     assert_eq!(status, 400, "{text}");
-    assert_eq!(json_of(&text)["error"], "body/digest/cadence must be equal to one of the allowed values");
+    assert_eq!(
+        json_of(&text)["error"],
+        "body/digest/cadence must be equal to one of the allowed values"
+    );
     assert!(schedules().is_empty(), "a refused save changes nothing");
     println!("PASS a bad save is refused with the old message and changes nothing");
     let (status, text) = put_digest(true, "daily", &at);
     assert_eq!(status, 200, "{text}");
     assert_eq!(json_of(&text)["digest"]["enabled"], true, "{text}");
     let sched = schedules();
-    assert_eq!(sched.len(), 1, "saving the setting saves the digest schedule at once");
+    assert_eq!(
+        sched.len(),
+        1,
+        "saving the setting saves the digest schedule at once"
+    );
     let cron: String = sched[0].get(0);
     println!("PASS saving the setting through the route saved one digest schedule at once: cron '{cron}' in {}", sched[0].get::<_, String>(1));
-    assert_eq!(cron, format!("{} {} * * *", when.format("%-M"), when.format("%-H")));
+    assert_eq!(
+        cron,
+        format!("{} {} * * *", when.format("%-M"), when.format("%-H"))
+    );
     let (_, text) = digest_route(reqwest::Method::GET, None);
     assert_eq!(json_of(&text)["digest"]["enabled"], true, "{text}");
 
-    let done_jobs = || query("SELECT id FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue='notifications.digest.compose' AND state='completed'").len();
+    let done_jobs = || {
+        query("SELECT id FROM moss_queue.jobs WHERE actor_user_id=$1 AND queue='notifications.digest.compose' AND state='completed'").len()
+    };
     let wait_jobs = |n: usize| {
         let began = Instant::now();
         while done_jobs() < n {
-            assert!(began.elapsed() < Duration::from_secs(300), "digest job {n} did not finish\n{}", log());
+            assert!(
+                began.elapsed() < Duration::from_secs(300),
+                "digest job {n} did not finish\n{}",
+                log()
+            );
             std::thread::sleep(Duration::from_secs(1));
         }
     };
     let digests = |mark: &str| -> Vec<String> {
         // Refresh through the real route, then read every saved digest in full.
         let key = uuid::Uuid::new_v4().to_string();
-        let (status, text) = call(Method::POST, "/email-refresh", Some(&cookie), Some(json!({"idempotencyKey": key})));
+        let (status, text) = call(
+            Method::POST,
+            "/email-refresh",
+            Some(&cookie),
+            Some(json!({"idempotencyKey": key})),
+        );
         assert_eq!(status, 202, "{text}");
         let id = json_of(&text)["refreshId"].as_str().unwrap().to_owned();
         let began = Instant::now();
         loop {
-            let (_, text) = call(Method::GET, &format!("/email-refresh/{id}"), Some(&cookie), None);
-            if !matches!(json_of(&text)["status"].as_str(), Some("queued" | "running")) {
+            let (_, text) = call(
+                Method::GET,
+                &format!("/email-refresh/{id}"),
+                Some(&cookie),
+                None,
+            );
+            if !matches!(
+                json_of(&text)["status"].as_str(),
+                Some("queued" | "running")
+            ) {
                 break;
             }
-            assert!(began.elapsed() < Duration::from_secs(120), "refresh did not settle");
+            assert!(
+                began.elapsed() < Duration::from_secs(120),
+                "refresh did not settle"
+            );
             std::thread::sleep(Duration::from_millis(500));
         }
-        let list = json_of(&get_email("/messages").1)["messages"].as_array().cloned().unwrap_or_default();
+        let list = json_of(&get_email("/messages").1)["messages"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         list.iter()
             .filter(|m| m["subject"] == "Moss notification digest")
-            .filter_map(|m| m["id"].as_str().map(|i| get_email(&format!("/messages/{i}")).1))
+            .filter_map(|m| {
+                m["id"]
+                    .as_str()
+                    .map(|i| get_email(&format!("/messages/{i}")).1)
+            })
             .filter(|full| full.contains(mark))
             .collect()
     };
@@ -448,17 +562,39 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     // Run 1: the scheduled run fires by itself.
     wait_jobs(1);
     let mails = digests(&t1);
-    assert_eq!(mails.len(), 1, "exactly one digest names the owner's notifications\n{}", log());
+    assert_eq!(
+        mails.len(),
+        1,
+        "exactly one digest names the owner's notifications\n{}",
+        log()
+    );
     let mail = &mails[0];
     assert!(mail.contains(&t1) && mail.contains(&t2), "{mail}");
-    assert!(mail.contains("first body line") && mail.contains("second body line"), "{mail}");
-    assert!(!mail.contains(&tx), "the second account's notification must not appear");
+    assert!(
+        mail.contains("first body line") && mail.contains("second body line"),
+        "{mail}"
+    );
+    assert!(
+        !mail.contains(&tx),
+        "the second account's notification must not appear"
+    );
     println!("PASS the scheduled run sent one digest to the owner naming both notifications; the second account's notification is absent");
     println!("DIGEST-MAIL-BEGIN\n{mail}\nDIGEST-MAIL-END");
-    let pref = || query("SELECT value_json::text FROM app.preferences WHERE owner_user_id=$1 AND key='notifications:digest'")[0].get::<_, String>(0);
+    let pref = || {
+        query("SELECT value_json::text FROM app.preferences WHERE owner_user_id=$1 AND key='notifications:digest'")[0].get::<_, String>(0)
+    };
     let after_first = json_of(&pref());
-    assert!(after_first["lastDigestSentAt"].as_str().unwrap().ends_with('Z'), "{after_first}");
-    println!("PASS the preference now holds the last-sent time {}", after_first["lastDigestSentAt"]);
+    assert!(
+        after_first["lastDigestSentAt"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'),
+        "{after_first}"
+    );
+    println!(
+        "PASS the preference now holds the last-sent time {}",
+        after_first["lastDigestSentAt"]
+    );
 
     // The queue row for the next run: same job as the schedule made, queued again by hand.
     let rerun = || {
@@ -473,7 +609,11 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     };
     // Run 2: nothing new.
     rerun();
-    assert_eq!(digests(&t1).len(), 1, "a run with nothing new sends nothing");
+    assert_eq!(
+        digests(&t1).len(),
+        1,
+        "a run with nothing new sends nothing"
+    );
     assert_eq!(json_of(&pref()), after_first, "the watermark did not move");
     println!("PASS a second run with nothing new sent nothing and left the preference alone");
 
@@ -482,7 +622,10 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     rerun();
     let third = digests(&t3);
     assert_eq!(third.len(), 1);
-    assert!(!third[0].contains(&t1) && !third[0].contains(&t2), "only the new notification");
+    assert!(
+        !third[0].contains(&t1) && !third[0].contains(&t2),
+        "only the new notification"
+    );
     println!("PASS a later run sent only the new notification");
 
     // Control: the digest turned off. New notification, run, no mail, schedule removed on next open.
@@ -491,15 +634,28 @@ fn the_digest_mails_the_owner_through_their_imap_account_on_greenmail() {
     assert_eq!(status, 200, "{text}");
     note(&owner, &off_title, "should wait");
     rerun();
-    assert!(digests(&off_title).is_empty(), "a digest that is off must not send");
-    assert!(schedules().is_empty(), "turning the digest off removes the schedule at once");
+    assert!(
+        digests(&off_title).is_empty(),
+        "a digest that is off must not send"
+    );
+    assert!(
+        schedules().is_empty(),
+        "turning the digest off removes the schedule at once"
+    );
     println!("PASS with the digest off through the route a run sent nothing and the schedule was removed at once");
 
     let passwords = [password];
     for p in passwords {
         assert!(!log().contains(p), "mail password in the server log");
-        let jobs: Vec<String> = query("SELECT payload::text FROM moss_queue.jobs WHERE actor_user_id=$1").iter().map(|r| r.get(0)).collect();
-        assert!(jobs.iter().all(|j| !j.contains(p) && !j.contains(&t1)), "job payloads hold no secret or text");
+        let jobs: Vec<String> =
+            query("SELECT payload::text FROM moss_queue.jobs WHERE actor_user_id=$1")
+                .iter()
+                .map(|r| r.get(0))
+                .collect();
+        assert!(
+            jobs.iter().all(|j| !j.contains(p) && !j.contains(&t1)),
+            "job payloads hold no secret or text"
+        );
     }
     println!("PASS no mail password in the server log and no notification text in any job payload");
     println!("NOT PROVEN: the shipping release binary (it refuses the mail test setting by design), Google sending, a second person's own digest over HTTP, real provider mail servers");
