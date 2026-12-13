@@ -68,20 +68,33 @@ work, and avoid introducing a second per-owner digest schedule beside preference
 reconciliation. Those assembled-path changes and controls were not completed in
 this session; no partial runtime change is shipped.
 
-## Fresh host diagnostic and checks
+## Checks and execution limits
 
-The fresh host diagnostic is in progress. It reuses the existing
-`phase8_pending_jobs.py` disposable-source mapping/release proof, with four synthetic
-digest states and one schedule added in task scratch. Its explicit fixture release
-cannot qualify production activation. Results and check outcomes will be recorded
-before the review and ready handoff.
+This session collected **source diagnosis only** for digest import. The planned
+host mapping/release diagnostic did not run: the required zero-Cargo clearance
+remained occupied by other work. The queued runner was stopped before any task-owned
+build or Docker fixture started. No activation, worker effect, failing live control
+or passing-after-fix result is claimed.
 
-`pnpm test:rust-phase8-rehearsal-unit` passed **78 tests**. No Rust, JavaScript or
-TypeScript source changed; crate tests, Clippy and formatting checks are being run
-against the inspected backup crate as additional validation.
+| Check                                                                            | Result                                                                                                                                                                         |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test:rust-phase8-rehearsal-unit`                                           | **Pass: 78 tests.**                                                                                                                                                            |
+| Ledger scope, arithmetic and relative links                                      | **Pass.** Exactly the three assigned requirement rows and Windows subtotal changed; totals match the runbook.                                                                  |
+| New F72 report, Prettier                                                         | **Pass**, using the repository's existing formatter.                                                                                                                           |
+| Rust 1.95.0 rustfmt, inspected `backup/src/import/pending.rs`                    | **Pass.**                                                                                                                                                                      |
+| `cargo +1.95.0 fmt --manifest-path rust-spike/Cargo.toml -p moss-backup --check` | **Fail: existing formatting differences** in untouched `docker-import-fixture.rs`, `import/mod.rs`, `import/tests.rs`, `reconcile.rs` and `takeover.rs`. No Rust file changed. |
+| Backup crate tests and Clippy                                                    | **Not run:** no permitted compile slot became available during this session.                                                                                                   |
+
+No Rust, JavaScript or TypeScript source changed. This is a docs-only partial
+result, not a claim that the brief's full verification gate passed. No VM, dev
+server or Docker fixture was started; no target folder was created. The proof
+artifact contains this work's command output and the inherited Windows evidence
+references. The first read-only Claude review found no blockers or majors; the
+final report is reviewed separately before handoff.
 
 ## Not done
 
+- The requested backup crate tests and Clippy, and the planned fresh host diagnostic.
 - A failing-before/passing-after regression and a runtime fix for digest import.
 - Real activation automatically releasing a never-started imported digest, with a
   failing release control and a completed worker effect, without a manual enqueue
