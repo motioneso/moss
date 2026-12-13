@@ -2,7 +2,7 @@
 
 JS-647, 2026-12-13. Verification evidence only. **Checkpoint: the gate queue is still running.** **The full static/live-database qualification is not established.** No ledger or runbook is changed.
 
-Latest full-command outcomes: **12 passed, 1 failed, 3 skipped, 33 not run**, using complete setup-correction reruns where present. Initial command exits are retained in the main table; isolated single-test reruns remain separate evidence and do not replace a whole-command failure.
+Latest full-command outcomes: **20 passed, 2 failed, 3 skipped, 24 not run**, using complete setup-correction reruns where present. Initial command exits are retained in the main table; isolated single-test reruns remain separate evidence and do not replace a whole-command failure.
 
 ## Source and isolation
 
@@ -10,7 +10,7 @@ Latest full-command outcomes: **12 passed, 1 failed, 3 skipped, 33 not run**, us
 - Every database command uses the repository `verify-gate` skill: `scripts/run-gate.sh start --no-sweep --gate <selection>`, followed by `scripts/run-gate.sh wait --follow --log <receipt>`. Each invocation has a fresh disposable pgvector server and migration bootstrap. No production or live development database was used.
 - `$F85D_SCRATCH` denotes the task-assigned scratch folder. Cargo home contains a copy of the existing registry cache. Host, guest and component-encoder targets are task-owned and separated. Rust 1.95.0, locked offline dependencies, nice 10, four build jobs, one test thread, disabled incremental compilation and no debug information were used. A renamed admission wrapper serializes this shard's Cargo invocations, admitting a compile only with at most two other exact Cargo processes and at least 12 GiB available. No two heavy compiles from this shard were started together.
 - The full Rust home supplies normal builds. An existing build-only Rust home supplies `wasm32-wasip2` for generated guest builds; both report `rustc 1.95.0 (59807616e 2026-04-14)`. No toolchain or third-party tool was installed. Bash startup keeps the admission wrapper first on PATH when repository scripts prepend the Rust proxy directory. Test selections and deadlines are unchanged.
-- Standalone root-workspace `usefulness-rules` builds and their metadata lookup use `$F85D_SCRATCH/target-usefulness`. This was introduced after the documented unhashed library collision. Before a host build changes workspace, test/build mode, package selection or features, the wrapper removes only the rules-package artifacts if its unhashed rlib is present. This prevents a later workspace from reusing an overwritten file; the remaining host target stays cached. People uses F79's explicit `JS177_PEOPLE_FUEL=200000000` setting.
+- Standalone root-workspace `usefulness-rules` builds and their metadata lookup use `$F85D_SCRATCH/target-usefulness`. This was introduced after the documented unhashed library collision. Scoped rules-package cleans were used when changing host workspaces, test/build mode, package selection or features. Debug and release artifacts need separate cleans; the remaining target stays cached. People uses F79's explicit `JS177_PEOPLE_FUEL=200000000` setting.
 - The companion database fixture receives a task-owned copy of an existing staged PostgreSQL 17.11 bundle. It is separate from the disposable gate server's PostgreSQL version. Optional hold-open and real-model environment variables are unset. Commands that automatically read a real model credential are skipped rather than executed.
 - No VM was started. Scripted server assertions are fixture evidence; no full installed application journey or GitHub CI result is inferred.
 
@@ -24,69 +24,70 @@ Latest full-command outcomes: **12 passed, 1 failed, 3 skipped, 33 not run**, us
 
 ## Assigned commands
 
-Exit codes come from each receipt's `### FINAL rc=`, not a pipeline or the waiter. Rust totals sum printed test binaries and include repeated prerequisites; they are not unique-case counts. Ignored and filtered tests are not passes. Expected failures hidden inside successful negative-control drivers are not primary command failures. Receipt suffixes identify retained private scratch logs.
+Gate exit codes come from each receipt's `### FINAL rc=`, not a pipeline or the waiter. An aborted launch is labeled with its separate launcher exit, because no gate process ran. Rust totals sum printed test binaries and include repeated prerequisites; they are not unique-case counts. Ignored and filtered tests are not passes. Expected failures hidden inside successful negative-control drivers are not primary command failures. Receipt suffixes identify retained private scratch logs.
 
-| Command                                    | Receipt  | Exit | Printed totals or outcome                                                                                           |
-| ------------------------------------------ | -------- | ---- | ------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:rust-linux-creation`            | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-linux-desktop`             | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-linux-runtime`             | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-native-bundle`             | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-meals`                     | `J1WqxA` | 0    | Rust: 139 / 0 / 0 passed / failed / ignored; 26 PASS/ok markers                                                     |
-| `pnpm test:rust-meals-live`                | —        | —    | Skipped; reason below                                                                                               |
-| `pnpm test:rust-meetings`                  | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-meetings-companion`        | `akhfEf` | 101  | No aggregate test total printed                                                                                     |
-| `pnpm test:rust-meetings-companion-server` | `It0Q6E` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored                                                                           |
-| `pnpm test:rust-meetings-live`             | —        | —    | Skipped; reason below                                                                                               |
-| `pnpm test:rust-memory-live`               | `rRiGxN` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                                                                           |
-| `pnpm test:rust-module-ai`                 | `sk7VZn` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                        |
-| `pnpm test:rust-module-assembly`           | `JvMFpF` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                        |
-| `pnpm test:rust-module-bootstrap`          | `rtjyGu` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                        |
-| `pnpm test:rust-module-host`               | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-module-publisher`          | `FuQNpQ` | 0    | Rust: 38 / 0 / 0 passed / failed / ignored                                                                          |
-| `pnpm test:rust-news-live`                 | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-news-reader`               | `Doobat` | 0    | Rust: 9 / 0 / 0 passed / failed / ignored; parity: 522 cases checked, 0 differ; parity: 522 cases checked, 0 differ |
-| `pnpm test:rust-notes`                     | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-notes-ingest`              | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-notes-server`              | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-notifications-server`      | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-people-large`              | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-people-server`             | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-plaid-live`                | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-proactive-feedback`        | `LHCM2D` | 101  | Rust: 7 / 0 / 0 passed / failed / ignored                                                                           |
-| `pnpm test:rust-proactive-server`          | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-proactive-settings`        | `tNCugI` | 101  | No aggregate test total printed                                                                                     |
-| `pnpm test:rust-proactive-settings-server` | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-public-web`                | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-scratchpad`                | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-scratchpad-live`           | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-sports`                    | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-sports-live`               | —        | —    | Skipped; reason below                                                                                               |
-| `pnpm test:rust-standins`                  | `eKL52q` | 0    | Rust: 52 / 0 / 0 passed / failed / ignored                                                                          |
-| `pnpm test:rust-suite-live`                | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks`                     | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-jobs`                | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-privacy`             | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-server`              | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-tasks-ui`                  | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-today-hero-live`           | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-weather-live`              | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-weather-preferences`       | `JhICT0` | 0    | Rust: 10 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                       |
-| `pnpm test:rust-web-research`              | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-web-research-live`         | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-wellness`                  | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-wellness-live`             | —        | —    | **Not run**                                                                                                         |
-| `pnpm test:rust-wellness-ui`               | —        | —    | **Not run**                                                                                                         |
+| Command                                    | Receipt  | Exit                   | Printed totals or outcome                                                                                           |
+| ------------------------------------------ | -------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:rust-linux-creation`            | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-linux-desktop`             | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-linux-runtime`             | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-native-bundle`             | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-meals`                     | `J1WqxA` | 0                      | Rust: 139 / 0 / 0 passed / failed / ignored; 26 PASS/ok markers                                                     |
+| `pnpm test:rust-meals-live`                | —        | —                      | Skipped; reason below                                                                                               |
+| `pnpm test:rust-meetings`                  | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-meetings-companion`        | `akhfEf` | 101                    | No aggregate test total printed                                                                                     |
+| `pnpm test:rust-meetings-companion-server` | `It0Q6E` | 101                    | Rust: 0 / 1 / 0 passed / failed / ignored                                                                           |
+| `pnpm test:rust-meetings-live`             | —        | —                      | Skipped; reason below                                                                                               |
+| `pnpm test:rust-memory-live`               | `rRiGxN` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored                                                                           |
+| `pnpm test:rust-module-ai`                 | `sk7VZn` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                        |
+| `pnpm test:rust-module-assembly`           | `JvMFpF` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 2 PASS/ok markers                                                        |
+| `pnpm test:rust-module-bootstrap`          | `rtjyGu` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                        |
+| `pnpm test:rust-module-host`               | `URNJO0` | 0                      | Rust: 334 / 0 / 91 passed / failed / ignored; 7 PASS/ok markers                                                     |
+| `pnpm test:rust-module-publisher`          | `FuQNpQ` | 0                      | Rust: 38 / 0 / 0 passed / failed / ignored                                                                          |
+| `pnpm test:rust-news-live`                 | `fUQD7Z` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored                                                                           |
+| `pnpm test:rust-news-reader`               | `Doobat` | 0                      | Rust: 9 / 0 / 0 passed / failed / ignored; parity: 522 cases checked, 0 differ; parity: 522 cases checked, 0 differ |
+| `pnpm test:rust-notes`                     | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-notes-ingest`              | `O4K1Ch` | 0                      | Rust: 7 / 0 / 0 passed / failed / ignored; 7 PASS/ok markers                                                        |
+| `pnpm test:rust-notes-server`              | `KRHXp5` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 7 PASS/ok markers                                                        |
+| `pnpm test:rust-notifications-server`      | `jReAxN` | 1                      | No aggregate test total printed                                                                                     |
+| `pnpm test:rust-people-large`              | `5C89QQ` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 30 PASS/ok markers                                                       |
+| `pnpm test:rust-people-server`             | `XUVjWt` | Launch 4; no gate exit | No tests ran; launch aborted                                                                                        |
+| `pnpm test:rust-plaid-live`                | `fUR1EQ` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored                                                                           |
+| `pnpm test:rust-proactive-feedback`        | `LHCM2D` | 101                    | Rust: 7 / 0 / 0 passed / failed / ignored                                                                           |
+| `pnpm test:rust-proactive-server`          | `hJkUs0` | 0                      | Rust: 1 / 0 / 0 passed / failed / ignored; 3 PASS/ok markers                                                        |
+| `pnpm test:rust-proactive-settings`        | `tNCugI` | 101                    | No aggregate test total printed                                                                                     |
+| `pnpm test:rust-proactive-settings-server` | `Ygjvz1` | 101                    | Rust: 0 / 1 / 0 passed / failed / ignored                                                                           |
+| `pnpm test:rust-public-web`                | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-scratchpad`                | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-scratchpad-live`           | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-sports`                    | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-sports-live`               | —        | —                      | Skipped; reason below                                                                                               |
+| `pnpm test:rust-standins`                  | `eKL52q` | 0                      | Rust: 52 / 0 / 0 passed / failed / ignored                                                                          |
+| `pnpm test:rust-suite-live`                | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-tasks`                     | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-tasks-jobs`                | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-tasks-privacy`             | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-tasks-server`              | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-tasks-ui`                  | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-today-hero-live`           | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-weather-live`              | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-weather-preferences`       | `JhICT0` | 0                      | Rust: 10 / 0 / 0 passed / failed / ignored; 1 PASS/ok markers                                                       |
+| `pnpm test:rust-web-research`              | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-web-research-live`         | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-wellness`                  | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-wellness-live`             | —        | —                      | **Not run**                                                                                                         |
+| `pnpm test:rust-wellness-ui`               | —        | —                      | **Not run**                                                                                                         |
 
 ## Full-command reruns after setup correction
 
-The cache collision was investigated after two matching compiler failures; the already-running companion command completed with the same diagnostics before the queue paused. Cargo metadata resolved one serde_json version (1.0.154), while two rules-crate fingerprints recorded different dependency identities and the shared target contained one unhashed rlib. A package-scoped `cargo +1.95.0 clean --manifest-path rust-spike/module-host/Cargo.toml -p usefulness-rules` removed only the collided package artifacts. The standalone rules target was separated before these fresh disposable-gate reruns. No source or test deadline changed.
+The cache collision was investigated after two matching compiler failures; the already-running companion command completed with the same diagnostics before the queue paused. Cargo metadata resolved one serde_json version (1.0.154), while two rules-crate fingerprints recorded different dependency identities and the shared target contained one unhashed rlib. A package-scoped `cargo +1.95.0 clean --manifest-path rust-spike/module-host/Cargo.toml -p usefulness-rules` removed only the collided package artifacts. The standalone rules target was separated before the three affected fresh disposable-gate reruns. The notifications setup rerun supplies its required task-owned NOTIFICATIONS_OUT folder after its initial setup refusal; no notification assertion ran in that first invocation. The People server retry follows a disposable PostgreSQL launch refusal before any test ran. No source or test deadline changed.
 
-| Command                             | Receipt  | Exit | Printed totals                                                |
-| ----------------------------------- | -------- | ---- | ------------------------------------------------------------- |
-| `pnpm test:rust-proactive-feedback` | `2pdE6u` | 0    | Rust: 10 / 0 / 0 passed / failed / ignored; 8 PASS/ok markers |
-| `pnpm test:rust-proactive-settings` | `yAIxcf` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                     |
-| `pnpm test:rust-meetings-companion` | `5gC3g0` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                     |
+| Command                               | Receipt  | Exit | Printed totals                                                |
+| ------------------------------------- | -------- | ---- | ------------------------------------------------------------- |
+| `pnpm test:rust-proactive-feedback`   | `2pdE6u` | 0    | Rust: 10 / 0 / 0 passed / failed / ignored; 8 PASS/ok markers |
+| `pnpm test:rust-proactive-settings`   | `yAIxcf` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                     |
+| `pnpm test:rust-meetings-companion`   | `5gC3g0` | 0    | Rust: 1 / 0 / 0 passed / failed / ignored                     |
+| `pnpm test:rust-notifications-server` | `hSRPBE` | 0    | 3 PASS/ok markers                                             |
 
 ## Exact environment and recipes
 
@@ -108,12 +109,14 @@ export MOSS_COMPANION_PG="$F85D_SCRATCH/postgres"
 export JS177_PEOPLE_FUEL=200000000
 export TASKS_UI_OUT="$F85D_SCRATCH/tasks-ui"
 export WELLNESS_UI_OUT="$F85D_SCRATCH/wellness-ui"
+export NOTIFICATIONS_OUT="$F85D_SCRATCH/notifications"
 # TASKS, MEALS, MEETINGS, WEATHER, SPORTS, NEWS, SCRATCHPAD, WELLNESS,
 # WEB_RESEARCH and BRIEFINGS each use <MODULE>_GUEST_TARGET_DIR=$F85D_SCRATCH/target-guest.
 # Cargo on PATH is the admission/nice/-j-4 wrapper; BASH_ENV preserves its precedence.
 unset INVOCATION_ID NEWS_LIVE_HOLD NEWS_LIVE_MODEL MOSS_MEETINGS_HOLD
 unset MOSS_MEALS_HOLD WELLNESS_LIVE_HOLD SPORTS_LIVE_HOLD WEATHER_LIVE_HOLD
 unset BRIEFINGS_REAL_MODEL_URL BRIEFINGS_REAL_MODEL_KEY_FILE BRIEFINGS_REAL_MODEL_NAME
+unset NOTIFICATIONS_HOLD NOTIFICATIONS_WELLNESS_REGISTRY
 ```
 
 ## Failures and isolated reruns
@@ -122,13 +125,37 @@ unset BRIEFINGS_REAL_MODEL_URL BRIEFINGS_REAL_MODEL_KEY_FILE BRIEFINGS_REAL_MODE
 | ------------------------------------------------------------------------------------------------------------ | -------- | ---- | ----------------------------------------- |
 | `pnpm test:rust-meetings-companion-server` / `installed_meetings_package_serves_routes_from_the_real_server` | `WEt9Uc` | 101  | Rust: 0 / 1 / 0 passed / failed / ignored |
 
-- **`pnpm test:rust-proactive-feedback`:** Initial invocation failed before its selected tests ran: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
+- **`pnpm test:rust-proactive-feedback`:** The selected host tests never started; any preceding native checks are included in the table. The initial compiler failure reported: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
 
-- **`pnpm test:rust-proactive-settings`:** Initial invocation failed before its selected tests ran: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
+- **`pnpm test:rust-proactive-settings`:** The selected host tests never started; any preceding native checks are included in the table. The initial compiler failure reported: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
 
-- **`pnpm test:rust-meetings-companion`:** Initial invocation failed before its selected tests ran: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
+- **`pnpm test:rust-meetings-companion`:** The selected host tests never started; any preceding native checks are included in the table. The initial compiler failure reported: 28 E0308/E0277/E0631 diagnostics in proactive_cards.rs, proactive_settings.rs and quiet_hours.rs. Both serde_json types were version 1.0.154. Two usefulness-rules fingerprints had different serde_json dependency identities but shared an unhashed libusefulness_rules.rlib in the host target. The standalone rules build and host build are now isolated; a package-scoped cargo clean removed the collided rules artifacts. Corrected full-command reruns are recorded separately.
 
-- **`pnpm test:rust-meetings-companion-server`:** The selected installed_meetings_package_serves_routes_from_the_real_server test panicked at rust-spike/module-host/tests/meetings_server.rs:263 while installing a package: "The module sets an unsupported finished-job retention". The exact selected test was rerun in a fresh disposable gate on the same source; both results are retained. No source or budget was changed.
+- **`pnpm test:rust-meetings-companion-server`:** The selected installed_meetings_package_serves_routes_from_the_real_server test panicked at rust-spike/module-host/tests/meetings_server.rs:263 while installing a package: "The module sets an unsupported finished-job retention". The exact selected test was rerun in a fresh disposable gate on the same source; both results are retained. No source or budget was changed. The retained generated Calendar stand-in is first in the package-install loop: its jobs map is empty, but jobRetentions still names four Meetings jobs at 3600 seconds. The People, Tasks and Notes stand-ins contain the same inconsistency. Manifest validation requires each retention key to name a declared job (manifest.rs:362-366); this is not a time-budget failure.
+
+- **`pnpm test:rust-notifications-server`:** Initial setup refusal at notifications-live.ts:17: NOTIFICATIONS_OUT was unset. No selected checks ran. A task-owned scratch output folder is supplied for the complete fresh-gate rerun; both exits are retained. The optional NOTIFICATIONS_WELLNESS_REGISTRY producer extension is not selected.
+
+- **`pnpm test:rust-people-server`:** The initial launcher returned 4 before any test ran. During disposable database provisioning, PostgreSQL rejected the DROP DATABASE connection with "the database system is starting up" (run-gate.sh:565-567). The aborted launch receipt records cleanup. A fresh-gate full-command retry is recorded separately; no source or readiness deadline was changed.
+
+- **`pnpm test:rust-proactive-settings-server`:** settings_save_builds_the_schedule_and_stays_private_on_the_real_server failed at tests/proactive_settings_server.rs:241. After the initial authenticated GET of proactive-monitoring-settings, COUNT of proactive.scan-source schedules was 1, while the fixture expects 0 before any source is enabled. Primary test duration was 3.48 seconds, not a timeout. The exact test is rerun against a fresh disposable database on the same source; its independent result is retained. No source or test budget was changed.
+
+Retained generated Calendar stand-in inspection (same pinned source, no source edits):
+
+```text
+Calendar stand-in: extracted moss.module.json via tar --zstd -xOf
+sha256 5a84b316bbdf00c4c7a4b0d274e700e720a348d058daf08b5c7616fb3f400e65
+{
+  "id": "calendar",
+  "jobs": {},
+  "jobRetentions": {
+    "meetings.capture-maintenance": 3600,
+    "meetings.recording-import": 3600,
+    "meetings.recording-notice": 3600,
+    "meetings.stop-summary": 3600
+  }
+}
+Validation requires every jobRetentions key to exist in jobs (manifest.rs:362-366).
+```
 
 ## Skipped
 
@@ -138,22 +165,13 @@ unset BRIEFINGS_REAL_MODEL_URL BRIEFINGS_REAL_MODEL_KEY_FILE BRIEFINGS_REAL_MODE
 
 ## Not run / not proven
 
-- `pnpm test:rust-linux-creation`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-linux-desktop`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-linux-runtime`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-native-bundle`: Not yet reached at this checkpoint; no exit or test total is claimed.
+- `pnpm test:rust-linux-creation`: Not run: requires a fresh native install staged from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-linux-desktop`: Not run: requires a fresh native install staged from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-linux-runtime`: Not run: requires a fresh native install staged from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
+- `pnpm test:rust-native-bundle`: Not run: requires a native distribution built from the pinned source. That prerequisite was not built before the one-session coverage boundary; no exit or test total is claimed.
 - `pnpm test:rust-meetings`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-module-host`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-news-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
 - `pnpm test:rust-notes`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-notes-ingest`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-notes-server`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-notifications-server`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-people-large`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-people-server`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-plaid-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-proactive-server`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- `pnpm test:rust-proactive-settings-server`: Not yet reached at this checkpoint; no exit or test total is claimed.
+- `pnpm test:rust-people-server`: The initial launcher returned 4 before any test ran. During disposable database provisioning, PostgreSQL rejected the DROP DATABASE connection with "the database system is starting up" (run-gate.sh:565-567). The aborted launch receipt records cleanup. A fresh-gate full-command retry is recorded separately; no source or readiness deadline was changed.
 - `pnpm test:rust-public-web`: Not yet reached at this checkpoint; no exit or test total is claimed.
 - `pnpm test:rust-scratchpad`: Not yet reached at this checkpoint; no exit or test total is claimed.
 - `pnpm test:rust-scratchpad-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
@@ -171,4 +189,4 @@ unset BRIEFINGS_REAL_MODEL_URL BRIEFINGS_REAL_MODEL_KEY_FILE BRIEFINGS_REAL_MODE
 - `pnpm test:rust-wellness`: Not yet reached at this checkpoint; no exit or test total is claimed.
 - `pnpm test:rust-wellness-live`: Not yet reached at this checkpoint; no exit or test total is claimed.
 - `pnpm test:rust-wellness-ui`: Not yet reached at this checkpoint; no exit or test total is claimed.
-- Full static/live-database qualification, commands outside this shard, real providers/accounts, macOS, Windows runtime, VMs, physical devices and GitHub CI remain unproven. Ignored and filtered cases are not newly proven by native test totals.
+- The optional notifications hold-open browser/Wellness producer extension was not selected. Full static/live-database qualification, commands outside this shard, real providers/accounts, macOS, Windows runtime, VMs, physical devices and GitHub CI remain unproven. Ignored and filtered cases are not newly proven by native test totals.
