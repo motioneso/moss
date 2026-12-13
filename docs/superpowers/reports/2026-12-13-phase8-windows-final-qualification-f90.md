@@ -3,8 +3,8 @@
 **Partial: build dispatched; no new installer or native qualification result yet.**
 The fresh-full Windows row stays **open** and runbook row 5 stays **Partly**.
 The required host checks pass. No earlier build's Windows pass is counted as an
-F90 result. This report records the single-session partial boundary allowed by
-the task; it does not claim the qualification goal is complete.
+F90 result. Qualification is in progress; a queued build is not a completion
+boundary. The task remains active until the native matrix has real results.
 
 Proof recipe: `rust-phase-8-follow-up-f-ad7d`, titled **Rust phase 8 follow-up
 F90: full Windows qualification on one final installer · Proof**. Its current
@@ -29,8 +29,9 @@ output and the ledger/checklist accounting audit.
 | Native install / runtime                             | **Not run**                                                                    |
 
 The task branch was published at that exact source commit before dispatch; later
-report commits do not change the already-dispatched run's source. No other run
-was cancelled, and this packaging run has not been cancelled. The proof recipe
+report commits do not change the already-dispatched run's source. At the
+coordinator's explicit direction, the duplicate run `49158222068` was cancelled;
+selected run `49157327675` remains intact. No other task's run was cancelled. The proof recipe
 contains the actual run, job and zero-artifact API receipts with their observation
 time. Queue state is an observation, not proof that the build failed or cannot
 start later. The brief records GitHub CI as stuck; no alternate installer,
@@ -42,6 +43,23 @@ artifacts, verify the run/source commit and installer/server digests against
 `paired-build.json`, confirm release-before equals release-after, then install
 only the selected debug package for every required fresh row. A host test pass
 cannot replace those missing checks.
+
+## Protected clean-copy preflight
+
+At **2026-12-13T20:27:46.8376508Z**, a fresh task-owned overlay of the
+unmodified clean-browser-pre-Moss snapshot had zero Moss program folders and
+zero Defender exclusions. Antivirus, real-time, behavior, downloaded-file and
+script protection were enabled; `Get-MpThreat` returned zero entries, with
+signature `1.465.81.0`. The clock was resynchronized through the real administrator
+prompt using the approved private-file keyboard typer.
+
+The approved **`C:\mossagent`** exclusion was added through that prompt. A second
+receipt at **20:27:48.5823597Z** confirms that it is the sole excluded path, all
+other exclusion lists are empty, and antivirus, real-time and behavior protection
+remain enabled. The standard-user helper confirmed it was not elevated and
+parsed the two bootstrap scripts without errors. The guest shut down cleanly
+after preflight and remains off during the packaging wait. These are preparation
+receipts, not installed-product qualification passes.
 
 ## Every Windows ledger row
 
@@ -244,10 +262,11 @@ diagnostics are outside this 118-check count and were not refreshed either.
 | `python3 rust-spike/shell/windows-packages/negative-controls.py`                             | **24 passed**, exit 0 | Each removed guard makes its targeted child test fail; driver passes |
 
 The proof recipe retains actual current command output. No product, Rust,
-JavaScript, TypeScript or app-map behavior changed. No local Cargo build or target
-folder was needed. No VM, browser, dev server or private fixture was started.
-The only remote action still outstanding is the task's packaging workflow;
-it is left intact for its result, not cancelled to end this session.
+JavaScript, TypeScript or app-map behavior changed. Task-owned external test
+peers were compiled from a scratch copy, using claimed host ports, `nice -n 10`
+and four jobs after the approved capacity check. They supply synthetic providers
+only. The clean preflight guest is off; the selected packaging run remains intact.
+No installed Windows product behavior has run yet.
 
 ## Ledger and runbook boundary
 
