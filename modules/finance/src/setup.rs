@@ -15,7 +15,9 @@ pub fn status<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let manual = rows.iter().any(|r| r["source"] == "manual");
     let bank = rows.iter().any(|r| r["source"] != "manual");
     let tier = |family: &str| {
-        host.call("action-policy", "route-read", family, json!({})).ok().map_or(Value::Null, |v| v["tier"].clone())
+        host.call("action-policy", "route-read", family, json!({}))
+            .ok()
+            .map_or(Value::Null, |v| v["tier"].clone())
     };
     Ok(json!({
         "keysConfigured": plaid::keys_saved(host).unwrap_or(false),

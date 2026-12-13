@@ -28,7 +28,10 @@ fn state(raw: Option<&str>) -> &'static str {
 fn goal_minute(display: Option<&str>) -> Option<String> {
     let t = display.unwrap_or("").replace('\'', "");
     let t = t.trim();
-    t.chars().next().is_some_and(|c| c.is_ascii_digit()).then(|| t.to_owned())
+    t.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit())
+        .then(|| t.to_owned())
 }
 
 /// One line per scorer, such as "Isak 6, 8". A goal with no minute falls back to a count.
@@ -48,7 +51,11 @@ fn tally(goals: &[(String, Option<String>)]) -> Vec<String> {
                 return format!("{name} {}", minutes.join(", "));
             }
             let missing = mine.count();
-            if missing > 1 { format!("{name} ({missing})") } else { name.to_owned() }
+            if missing > 1 {
+                format!("{name} ({missing})")
+            } else {
+                name.to_owned()
+            }
         })
         .collect()
 }
@@ -144,7 +151,11 @@ struct ScoreboardDetail {
     kind: Option<Value>,
     #[serde(default)]
     clock: Option<Value>,
-    #[serde(rename = "athletesInvolved", default, deserialize_with = "list_or_empty")]
+    #[serde(
+        rename = "athletesInvolved",
+        default,
+        deserialize_with = "list_or_empty"
+    )]
     athletes_involved: Option<Vec<ScoreboardAthlete>>,
     /// The scoring side, kept loose: only `["id"]` is read.
     #[serde(default)]
@@ -212,11 +223,20 @@ where
             Ok(None)
         }
         /// An odd object slot reads as empty: it is walked through and thrown away, not buffered.
-        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> std::result::Result<Self::Value, A::Error> {
-            while map.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?.is_some() {}
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            while map
+                .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                .is_some()
+            {}
             Ok(None)
         }
-        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error> {
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
             let mut out = vec![];
             while let Some(item) = seq.next_element::<T>()? {
                 out.push(item);
@@ -230,7 +250,9 @@ where
 /// The old loose tree also accepted a single category object in the `leaders` slot, not just a
 /// list, so the lean shape keeps accepting one — read streaming straight from the map, never
 /// buffered. Anything else odd there reads as empty, like `list_or_empty`.
-fn one_or_list<'de, D>(deserializer: D) -> std::result::Result<Option<Vec<ScoreboardLeaderCategory>>, D::Error>
+fn one_or_list<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Vec<ScoreboardLeaderCategory>>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -261,7 +283,10 @@ where
         fn visit_string<E>(self, _: String) -> std::result::Result<Self::Value, E> {
             Ok(None)
         }
-        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error> {
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
             let mut out = vec![];
             while let Some(item) = seq.next_element::<ScoreboardLeaderCategory>()? {
                 out.push(item);
@@ -270,7 +295,10 @@ where
         }
         /// One lone category object, the way the old loose tree wrapped it into a one-element
         /// list. Read streaming from the map access, so nothing is buffered.
-        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> std::result::Result<Self::Value, A::Error> {
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
             Ok(Some(vec![ScoreboardLeaderCategory::deserialize(
                 serde::de::value::MapAccessDeserializer::new(map),
             )?]))
@@ -300,7 +328,10 @@ fn is_soccer_goal(detail: &ScoreboardDetail) -> bool {
     }
 }
 
-fn soccer_scorers(details: Option<&[ScoreboardDetail]>, team_id: Option<&str>) -> Option<Vec<String>> {
+fn soccer_scorers(
+    details: Option<&[ScoreboardDetail]>,
+    team_id: Option<&str>,
+) -> Option<Vec<String>> {
     let goals: Vec<(String, Option<String>)> = details
         .unwrap_or(&[])
         .iter()
@@ -322,7 +353,9 @@ fn soccer_scorers(details: Option<&[ScoreboardDetail]>, team_id: Option<&str>) -
 }
 
 fn hockey_scorers(leaders: Option<&[ScoreboardLeaderCategory]>) -> Option<Vec<String>> {
-    let goals = leaders?.iter().find(|c| c.name.as_ref().is_some_and(|n| *n == json!("goals")))?;
+    let goals = leaders?
+        .iter()
+        .find(|c| c.name.as_ref().is_some_and(|n| *n == json!("goals")))?;
     let names: Vec<String> = goals
         .leaders
         .as_deref()
@@ -335,7 +368,11 @@ fn hockey_scorers(leaders: Option<&[ScoreboardLeaderCategory]>) -> Option<Vec<St
                 Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
                 _ => f64::NAN,
             };
-            Some(if count > 1.0 { format!("{name} ({})", count as i64) } else { name })
+            Some(if count > 1.0 {
+                format!("{name} ({})", count as i64)
+            } else {
+                name
+            })
         })
         .collect();
     (!names.is_empty()).then_some(names)
@@ -352,7 +389,11 @@ fn score(raw: Option<&Value>) -> Value {
         Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
         _ => return Value::Null,
     };
-    if n.is_nan() { Value::Null } else { number(n) }
+    if n.is_nan() {
+        Value::Null
+    } else {
+        number(n)
+    }
 }
 
 fn side(competitor: Option<&ScoreboardCompetitor>, scorers: Option<Vec<String>>) -> Value {
@@ -363,7 +404,8 @@ fn side(competitor: Option<&ScoreboardCompetitor>, scorers: Option<Vec<String>>)
         .unwrap_or_default()
         .to_lowercase();
     let display = leaf_text(team.and_then(|t| t.display_name.as_ref()));
-    let short = leaf_text(team.and_then(|t| t.short_display_name.as_ref())).or_else(|| display.clone());
+    let short =
+        leaf_text(team.and_then(|t| t.short_display_name.as_ref())).or_else(|| display.clone());
     let crest = leaf_text(team.and_then(|t| t.logo.as_ref())).or_else(|| {
         team.and_then(|t| t.logos.as_deref().and_then(|l| l.first()))
             .and_then(|l| l.href.as_ref())
@@ -388,10 +430,13 @@ fn side(competitor: Option<&ScoreboardCompetitor>, scorers: Option<Vec<String>>)
 }
 
 fn game(event: &ScoreboardEvent, competition_key: &str) -> Result<Value> {
-    let sport = catalog::entry(competition_key).ok_or_else(|| Error::new("Unknown competition"))?.espn_sport;
+    let sport = catalog::entry(competition_key)
+        .ok_or_else(|| Error::new("Unknown competition"))?
+        .espn_sport;
     let competition = event.competitions.as_deref().and_then(|c| c.first());
-    let competitors: &[ScoreboardCompetitor] =
-        competition.and_then(|c| c.competitors.as_deref()).unwrap_or(&[]);
+    let competitors: &[ScoreboardCompetitor] = competition
+        .and_then(|c| c.competitors.as_deref())
+        .unwrap_or(&[]);
     let by = |side_name: &str, fallback: usize| {
         competitors
             .iter()
@@ -402,7 +447,10 @@ fn game(event: &ScoreboardEvent, competition_key: &str) -> Result<Value> {
     let scorers = |c: Option<&ScoreboardCompetitor>| match sport {
         "soccer" => soccer_scorers(
             competition.and_then(|c| c.details.as_deref()),
-            c.and_then(|c| c.team.as_ref()).and_then(|t| t.id.as_ref()).and_then(id_text).as_deref(),
+            c.and_then(|c| c.team.as_ref())
+                .and_then(|t| t.id.as_ref())
+                .and_then(id_text)
+                .as_deref(),
         ),
         "hockey" => hockey_scorers(c.and_then(|c| c.leaders.as_deref())),
         _ => None,
@@ -447,7 +495,10 @@ pub fn parse_scoreboard_page(page: &ScoreboardPage, competition_key: &str) -> Re
 /// Whole pages merged by event id the way the club schedule reads two disjoint soccer slices.
 /// Every entry point — scoreboard day, briefing, schedule — shares the one extraction. An event
 /// with no id is kept without dedupe, exactly as before.
-pub fn parse_scoreboard_pages(pages: &[ScoreboardPage], competition_key: &str) -> Result<Vec<Value>> {
+pub fn parse_scoreboard_pages(
+    pages: &[ScoreboardPage],
+    competition_key: &str,
+) -> Result<Vec<Value>> {
     let mut seen: Vec<String> = vec![];
     let mut games = vec![];
     for page in pages {

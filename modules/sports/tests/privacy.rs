@@ -14,7 +14,8 @@ fn leaks(f: &Fake, responses: &[Value]) -> Vec<String> {
         }
     }
     for (port, operation, resource, parameters) in f.calls.borrow().iter() {
-        let sink = !(port == "db" && operation == "query") && !(port == "kv" && operation == "preference.write");
+        let sink = !(port == "db" && operation == "query")
+            && !(port == "kv" && operation == "preference.write");
         if sink && parameters.to_string().contains(MARK) {
             found.push(format!("{port}.{operation}.{resource}"));
         }
@@ -30,21 +31,71 @@ fn text_a_person_types_never_reaches_a_response_log_job_or_activity_row() {
     let f = Fake::new();
     // The marker rides in every free-text field the routes accept.
     let mut out = vec![];
-    out.push(f.route("POST", "/follows", &[], json!({"competitionKey":format!("nba-{MARK}")})).1);
-    out.push(f.route("POST", "/follows", &[], json!({"competitionKey":"nba","teamKey":MARK})).1);
-    out.push(f.route("POST", "/follows/:id/team", &[("id","99999999-9999-4999-8999-999999999999")], json!({"sourceTeamId":MARK})).1);
-    out.push(f.route("PUT", "/standings-preferences", &[], json!({"selectedCompetitionKeys":[MARK]})).1);
-    out.push(f.route("PUT", "/standings-preferences", &[], json!({"lastViewed":{"competitionKey":"nba","viewKey":MARK,"viewLabel":MARK}})).1);
+    out.push(
+        f.route(
+            "POST",
+            "/follows",
+            &[],
+            json!({"competitionKey":format!("nba-{MARK}")}),
+        )
+        .1,
+    );
+    out.push(
+        f.route(
+            "POST",
+            "/follows",
+            &[],
+            json!({"competitionKey":"nba","teamKey":MARK}),
+        )
+        .1,
+    );
+    out.push(
+        f.route(
+            "POST",
+            "/follows/:id/team",
+            &[("id", "99999999-9999-4999-8999-999999999999")],
+            json!({"sourceTeamId":MARK}),
+        )
+        .1,
+    );
+    out.push(
+        f.route(
+            "PUT",
+            "/standings-preferences",
+            &[],
+            json!({"selectedCompetitionKeys":[MARK]}),
+        )
+        .1,
+    );
+    out.push(
+        f.route(
+            "PUT",
+            "/standings-preferences",
+            &[],
+            json!({"lastViewed":{"competitionKey":"nba","viewKey":MARK,"viewLabel":MARK}}),
+        )
+        .1,
+    );
     // Only the old refusals that quote a name back, and the owner's own saved view, carry it.
-    let quoted: Vec<&Value> = out.iter().filter(|r| r.to_string().contains(MARK)).collect();
+    let quoted: Vec<&Value> = out
+        .iter()
+        .filter(|r| r.to_string().contains(MARK))
+        .collect();
     assert!(
-        quoted.iter().all(|r| r["error"].as_str().is_some_and(|e| e.starts_with("Unknown ")) || r["lastViewed"]["viewKey"] == MARK),
+        quoted.iter().all(|r| r["error"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("Unknown "))
+            || r["lastViewed"]["viewKey"] == MARK),
         "{quoted:?}"
     );
     // Nothing else carries it: no job, no activity row, no other port.
     let calls = f.calls.borrow();
-    assert!(calls.iter().all(|(p, _, _, _)| ["db", "kv", "context"].contains(&p.as_str())));
-    assert!(calls.iter().all(|(p, o, r, _)| !(p == "jobs" || o.contains("activity") || r.contains("activity"))));
+    assert!(calls
+        .iter()
+        .all(|(p, _, _, _)| ["db", "kv", "context"].contains(&p.as_str())));
+    assert!(calls
+        .iter()
+        .all(|(p, o, r, _)| !(p == "jobs" || o.contains("activity") || r.contains("activity"))));
     drop(calls);
     // The saved view is the one place text lands, and it is returned only to its owner.
     f.as_actor(B);
