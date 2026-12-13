@@ -120,11 +120,12 @@ fn saved_task_list_fits_the_declared_component_budget() {
     .unwrap();
     let manifest = moss_tasks_checks::manifest().unwrap();
     assert_eq!(manifest.fuel_limit, Some(200_000_000));
+    let access = AccessContext::new(uuid::Uuid::new_v4(), "saved-list-check");
     let read = |manifest| {
         host.call(
             &wasm,
             Arc::new(manifest),
-            AccessContext::new(uuid::Uuid::new_v4(), "saved-list-check"),
+            access.clone(),
             Arc::new(SavedTasks),
             "route",
             &json!({"method":"GET", "path":"/tasks", "params":{}, "query":{}, "body":null})
@@ -135,7 +136,12 @@ fn saved_task_list_fits_the_declared_component_budget() {
     let response: Value =
         serde_json::from_str(&result.expect("saved Tasks read must fit the host budget")).unwrap();
     assert_eq!(response["status"], 200);
-    assert_eq!(response["body"]["tasks"].as_array().unwrap().len(), 40);
+    let tasks = response["body"]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 40);
+    for (i, task) in tasks.iter().enumerate() {
+        assert_eq!(task["id"], format!("00000000-0000-0000-0000-{i:012}"));
+        assert_eq!(task["title"], format!("F87 volume task {i}"));
+    }
 
     let mut old_budget = manifest;
     old_budget.fuel_limit = None;
