@@ -139,6 +139,8 @@ fn public(path: &str) -> bool {
                 | "/api/auth/sign-in/email"
                 | "/api/auth/sign-up/email"
                 | "/access.js"
+                // A browser fetches its worker script with no way to sign in first.
+                | "/service-worker.js"
                 | "/app.css"
                 | "/boot-theme.js"
                 | "/icon.svg"
