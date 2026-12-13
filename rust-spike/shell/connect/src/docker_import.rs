@@ -172,12 +172,8 @@ impl Flow {
         Plan {
             capacity_bytes: free_bytes(self.destination.parent().unwrap_or(&self.destination)),
             max_schema_version: max_schema(&self.install.join("schema")),
-            // The installer lists the modules this Moss has qualified for import in the
-            // install folder. No list means none have been qualified yet.
-            available_modules: std::fs::read(self.install.join("qualified-modules.json"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
-                .unwrap_or_default(),
+            // The modules this Moss carries come from the list shipped inside this program.
+            available_modules: import::ported_modules(),
             placements: self.placements(),
             renames: Default::default(),
             path_columns: Self::path_columns(),
@@ -277,6 +273,10 @@ impl Flow {
         event("import-copying");
         let install = self.install.clone();
         let destination = self.destination.clone();
+        let active: Vec<String> = inspection.report["modulesActive"]
+            .as_array()
+            .map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
         match import::stage(
             &path,
             words,
@@ -288,6 +288,7 @@ impl Flow {
             keystore::platform::restore_store(&self.install).as_mut(),
             |stage, _| {
                 prepare(stage, &install, &destination)?;
+                prepare_modules(stage, &destination, &active)?;
                 portability::installed_instances::prepare_restore(&install, stage, &destination)
                     .map_err(|e| e.to_string())?;
                 Ok(())
@@ -308,22 +309,39 @@ impl Flow {
             &self.destination,
             digest,
             true,
-            |fence| moss_backup::docker::check_fence(fence),
+            |fence| take_over(&self.destination, &self.install, fence),
             start,
         ) {
             Ok(result) => {
+                if let Some(archive) = &self.selected {
+                    import::mark_source_taken(archive);
+                }
                 json!({"screen": "docker-import-done",
                     "id": format!("local:{}", self.destination.file_name().unwrap().to_string_lossy()),
-                    "started": result["started"]})
+                    "started": result["started"],
+                    "sharingReminder": self.was_shared(),
+                    "frontPort": self.front_port()})
             }
             Err(error) => self.problem_on_result(error),
         }
     }
 
+    /// True when the old Docker port was open to other devices. Sharing stays off after the
+    /// move, so the done screen tells the owner to turn it on.
+    fn was_shared(&self) -> bool {
+        self.destination.join(TAKEOVER_NOTE).is_file()
+    }
+
+    /// The port the owner's https front must forward to, when the old install had a front.
+    fn front_port(&self) -> Option<u16> {
+        std::fs::read_to_string(self.destination.join(FRONT_NOTE)).ok()?.trim().parse().ok()
+    }
+
     pub fn reconciliation(&self) -> Value {
         match import::reconciliation(&self.destination) {
             Ok(report) => json!({"screen": "docker-import-result", "showReport": true,
-                "reconciliation": report["reconciliation"], "approvalDigest": report["approvalDigest"]}),
+                "reconciliation": report["reconciliation"], "approvalDigest": report["approvalDigest"],
+                "rollbackBranch": report["rollbackBranch"]}),
             Err(error) => self.problem(error),
         }
     }
@@ -345,11 +363,243 @@ fn prepare(stage: &Path, install: &Path, destination: &Path) -> Result<(), Strin
         listen: ([0, 0, 0, 0], port).into(),
         origins,
         sharing: false,
+        redirect_plain_http: false,
         certificate: destination.join("tls/certificate.pem"),
         private_key: destination.join("tls/key.pem"),
         credentials: destination.join(keystore::custody::BUNDLE_FILE),
     }
     .write(&stage.join("network.json"))
+}
+
+/// Gives the moved server its module settings, the same file a server made by the app gets
+/// but without secrets (the carried key bundle supplies those), and records the modules the
+/// old install had active so the first start installs them.
+pub(crate) fn prepare_modules(stage: &Path, destination: &Path, active: &[String]) -> Result<(), String> {
+    crate::module_settings::write_module_settings(stage, destination)?;
+    moss_network::instance::write_moved_modules(stage, active)
+}
+
+/// Gives the moved server the old port and the old addresses, once the source is verified
+/// fenced. The saved receipt is never enough, so the live fence is checked again here and an
+/// unfenced source changes nothing. Sharing stays off: opening the port to other devices
+/// remains the owner's Sharing switch and its firewall approval.
+pub fn take_over(destination: &Path, install: &Path, receipt: &Value) -> Result<(), String> {
+    moss_backup::docker::check_fence(receipt)?;
+    let plan = moss_backup::takeover::plan(receipt)?;
+    let shared = plan.was_shared;
+    let front_port = (!plan.fronted.is_empty()).then_some(plan.port);
+    apply_takeover(destination, install, plan)?;
+    // A front forwards plain http where the old app spoke it; this server speaks https only.
+    if let Some(port) = front_port {
+        std::fs::write(destination.join(FRONT_NOTE), format!("{port}\n"))
+            .map_err(|_| "cannot record the front reminder".to_owned())?;
+    }
+    // The done screen reads this note; it holds no address or secret.
+    if shared {
+        std::fs::write(destination.join(TAKEOVER_NOTE), "old port was open to other devices\n")
+            .map_err(|_| "cannot record the sharing reminder".to_owned())?;
+    }
+    Ok(())
+}
+
+/// Holds the new port, and exists only when the old install was reached through an https front
+/// such as a proxy. The owner must point that front at https on this port.
+const FRONT_NOTE: &str = "takeover-front-port";
+
+/// Present only when the old Docker port was open to other devices.
+const TAKEOVER_NOTE: &str = "takeover-was-shared";
+
+/// Writes the new address once the fence is proven. A failure leaves the old files in place.
+fn apply_takeover(destination: &Path, install: &Path, plan: moss_backup::takeover::Plan) -> Result<(), String> {
+    // Only a free port can be taken. Anything still listening there is a second server.
+    std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, plan.port))
+        .map_err(|_| "Something is still listening on the old port; stop it before moving".to_owned())?;
+    let file = destination.join("network.json");
+    let current = Config::read(&file)?;
+    let tls = destination.join("tls");
+    let old = destination.join("tls.previous");
+    if tls.exists() {
+        let _ = std::fs::remove_dir_all(&old);
+        std::fs::rename(&tls, &old).map_err(|_| "cannot replace old identity")?;
+    }
+    let command = moss_launcher::runtime::command(install, "openssl");
+    let made = moss_network::tls::local_certificate_with_command(&tls, &plan.origins, command);
+    if let Err(reason) = made {
+        let _ = std::fs::remove_dir_all(&tls);
+        let _ = std::fs::rename(&old, &tls);
+        return Err(reason);
+    }
+    let config = Config {
+        listen: ([0, 0, 0, 0], plan.port).into(),
+        origins: plan.origins,
+        redirect_plain_http: true,
+        ..current
+    };
+    // Refuse here what the server would refuse at start, so the move never leaves it unable to run.
+    if let Err(reason) = config.policy().map(|_| ()).and_then(|_| config.write(&file)) {
+        let _ = std::fs::remove_dir_all(&tls);
+        let _ = std::fs::rename(&old, &tls);
+        return Err(reason);
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+#[cfg(test)]
+mod takeover_tests {
+    use super::*;
+
+    fn plan() -> moss_backup::takeover::Plan {
+        moss_backup::takeover::plan(&serde_json::json!({"address":{"ports":[0],"origins":[]}})).expect("plan")
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("takeover-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tls")).unwrap();
+        std::fs::write(dir.join("tls/marker"), "old").unwrap();
+        std::fs::write(dir.join("network.json"), "old-config").unwrap();
+        dir
+    }
+
+    /// The takeover plan for an install reached through an https front starts on its own
+    /// settings: the front origin is trusted, the file round-trips, and the policy accepts it.
+    #[test]
+    fn a_prod_shaped_plan_with_an_https_front_starts() {
+        let receipt = serde_json::json!({"address":{"ports":[1533],"shared":true,
+            "origins":["http://moss.lan:1533","https://moss.example.org"]}});
+        let plan = moss_backup::takeover::plan(&receipt).unwrap();
+        let dir = folder("front");
+        let file = dir.join("round-trip.json");
+        let config = Config {
+            listen: ([0, 0, 0, 0], plan.port).into(),
+            origins: plan.origins,
+            sharing: false,
+            redirect_plain_http: true,
+            certificate: dir.join("tls/certificate.pem"),
+            private_key: dir.join("tls/key.pem"),
+            credentials: dir.join("credentials.json"),
+        };
+        config.write(&file).unwrap();
+        let read = Config::read(&file).expect("the server must start with the front origin");
+        assert!(read.origins.iter().any(|o| o == "https://moss.example.org"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An old list that cannot start the server is refused before anything is switched.
+    #[test]
+    fn a_list_the_server_would_refuse_changes_nothing() {
+        let receipt = serde_json::json!({"address":{"ports":[1533],"shared":true,
+            "origins":["http://moss.example.org:1533","https://moss.example.org"]}});
+        let plan = moss_backup::takeover::plan(&receipt).unwrap();
+        let config = Config {
+            listen: ([0, 0, 0, 0], plan.port).into(),
+            origins: plan.origins,
+            sharing: false,
+            redirect_plain_http: true,
+            certificate: "c".into(),
+            private_key: "k".into(),
+            credentials: "x".into(),
+        };
+        assert!(config.policy().is_err());
+    }
+
+    /// A source that cannot be proven fenced changes nothing.
+    #[test]
+    fn unfenced_source_refuses_and_changes_nothing() {
+        let dir = folder("unfenced");
+        let receipt = serde_json::json!({"format":"moss-docker-fence","address":{"ports":[48123],"origins":[]}});
+        let error = take_over(&dir, std::path::Path::new("/nonexistent"), &receipt).unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join("network.json")).unwrap(), "old-config");
+        assert_eq!(std::fs::read_to_string(dir.join("tls/marker")).unwrap(), "old");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A config that cannot be read changes nothing, certificate included.
+    #[test]
+    fn unreadable_config_leaves_identity_and_config_alone() {
+        let dir = folder("cert");
+        let mut plan = plan();
+        plan.port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let result = apply_takeover(&dir, std::path::Path::new("/nonexistent"), plan);
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("tls/marker")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(dir.join("network.json")).unwrap(), "old-config");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod takeover_vm_proof {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// Run only by the phase8_address_takeover proof inside its VM, against a real fence receipt.
+    /// `PHASE8_RECEIPT` names the receipt and `PHASE8_EXPECT` is `refuse` or `take`.
+    #[test]
+    #[ignore]
+    fn phase8_takeover_uses_the_live_fence_and_serves_the_old_port() {
+        let receipt: Value = serde_json::from_slice(&std::fs::read(std::env::var("PHASE8_RECEIPT").unwrap()).unwrap()).unwrap();
+        let root = std::env::temp_dir().join(format!("phase8-takeover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("data");
+        std::fs::create_dir_all(dest.join("tls")).unwrap();
+        let first = Config {
+            listen: ([127, 0, 0, 1], 9).into(),
+            origins: vec!["https://127.0.0.1:9".into()],
+            sharing: false,
+            redirect_plain_http: false,
+            certificate: dest.join("tls/certificate.pem"),
+            private_key: dest.join("tls/key.pem"),
+            credentials: dest.join("credentials.json"),
+        };
+        first.write(&dest.join("network.json")).unwrap();
+        let before = std::fs::read(dest.join("network.json")).unwrap();
+        let result = take_over(&dest, &root, &receipt);
+        if std::env::var("PHASE8_EXPECT").unwrap() == "refuse" {
+            let reason = result.expect_err("an unfenced source must refuse");
+            assert!(!reason.contains("still listening"), "refused for the wrong reason: {reason}");
+            assert_eq!(std::fs::read(dest.join("network.json")).unwrap(), before);
+            println!("PHASE8 refused: {reason}");
+            return;
+        }
+        result.expect("a fenced source is taken over");
+        let config = Config::read(&dest.join("network.json")).unwrap();
+        assert!(!config.sharing);
+        let port = config.listen.port();
+        let acceptor = moss_network::tls::acceptor(&config.certificate, &config.private_key).unwrap();
+        let origin = config.origins[0].clone();
+        let redirect = config.redirect_plain_http;
+        std::thread::spawn(move || {
+            tokio::runtime::Runtime::new().unwrap().block_on(async move {
+                let (mut listening, _switch) = moss_network::tls::Listening::bind(config.listen, config.sharing).await.unwrap();
+                if redirect {
+                    listening = listening.redirect_plain_http(config.origins.clone());
+                }
+                let app = axum::Router::new().route("/ping", axum::routing::get(|| async { "pong" }));
+                let _ = moss_network::tls::serve_switched(listening, acceptor, app, None).await;
+            });
+        });
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(8))).unwrap();
+        let host = origin.trim_start_matches("https://").to_owned();
+        stream.write_all(format!("GET /sign-in HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+        let mut plain = String::new();
+        let _ = stream.read_to_string(&mut plain);
+        assert!(plain.starts_with("HTTP/1.1 308 ") && plain.contains(&format!("Location: {origin}/sign-in")), "plain http was not redirected: {plain:?}");
+        let mut client = std::process::Command::new("openssl")
+            .args(["s_client", "-quiet", "-connect", &format!("127.0.0.1:{port}"), "-CAfile"])
+            .arg(dest.join("tls/certificate.pem"))
+            .args(["-servername", host.split(':').next().unwrap()])
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
+            .spawn().unwrap();
+        client.stdin.as_mut().unwrap().write_all(format!("GET /ping HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let out = client.wait_with_output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("pong"));
+        println!("PHASE8 took over port {port}: https serves, plain http gets only a redirect");
+    }
 }
 
 #[cfg(test)]
@@ -397,5 +647,42 @@ mod path_column_tests {
         for key in &declared {
             assert!(keys.contains(key), "folder setting {key} has no path-column entry");
         }
+    }
+}
+
+#[cfg(test)]
+mod moved_modules_tests {
+    use super::*;
+
+    /// The moved server gets the module settings file an app-made server gets, pointed at its
+    /// final folder and holding no secret, plus the list of modules to install on first start.
+    #[test]
+    fn move_writes_module_settings_and_the_active_module_list() {
+        let root = std::env::temp_dir().join(format!("moved-modules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (stage, destination) = (root.join("stage"), root.join("final"));
+        std::fs::create_dir_all(&stage).unwrap();
+        prepare_modules(&stage, &destination, &["tasks".into(), "finance".into()]).unwrap();
+        let settings: Value =
+            serde_json::from_slice(&std::fs::read(stage.join("modules.json")).unwrap()).unwrap();
+        assert_eq!(settings["data"], json!(destination.join("modules")));
+        assert_eq!(settings["notes_base"], json!(destination.join("notes")));
+        let keys: Vec<_> = settings.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys, ["data", "notes_base"], "no key, address or password is written");
+        assert_eq!(
+            moss_network::instance::moved_modules(&stage),
+            vec!["tasks".to_owned(), "finance".to_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The shipped list decides what is offered, so a fresh install carries the modules with
+    /// no file beside it, and Workshop and Food are not among them.
+    #[test]
+    fn shipped_list_carries_modules_and_not_workshop_or_food() {
+        let flow = Flow::new(Path::new("/tmp/none"), Path::new("/tmp/none"));
+        let offered = flow.plan().available_modules;
+        assert!(offered.iter().any(|m| m == "tasks"));
+        assert!(!offered.iter().any(|m| m == "workshop" || m == "food"));
     }
 }

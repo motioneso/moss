@@ -110,7 +110,7 @@ pub fn spawn(data: &Path) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let mut command = std::process::Command::new(exe);
+    let mut command = moss_launcher::runtime::quiet_command(exe);
     command
         .args(["notifier", "run", "--data"])
         .arg(data)
