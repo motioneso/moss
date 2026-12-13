@@ -129,7 +129,7 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
     );
     private(
         &root.join("network.json"),
-        &json!({"listen":format!("127.0.0.1:{}",port.0),"origins":origins,"sharing":false,"certificate":cert,"private_key":root.join("tls/key.pem"),"credentials":root.join("credentials.json")}),
+        &json!({"listen":format!("0.0.0.0:{}",port.0),"origins":origins,"sharing":false,"certificate":cert,"private_key":root.join("tls/key.pem"),"credentials":root.join("credentials.json")}),
     );
     let client = reqwest::blocking::Client::builder()
         .add_root_certificate(reqwest::Certificate::from_pem(&fs::read(&cert).unwrap()).unwrap())
@@ -486,6 +486,10 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
     );
     let _server = start(true);
     if public != origin {
+        assert!(
+            client.get(format!("{public}/api/hello")).send().is_err(),
+            "public listener must remain closed before owner approval"
+        );
         let response = client
             .put(format!("{origin}/api/network"))
             .header("origin", &origin)
@@ -499,6 +503,15 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             (status, body["sharing"].as_bool()),
             (200, Some(true)),
             "owner enables Calendar review sharing: {body}"
+        );
+        assert!(
+            client
+                .get(format!("{public}/api/hello"))
+                .send()
+                .unwrap()
+                .status()
+                .is_success(),
+            "approved sharing opens the configured public listener"
         );
     }
     let log = || fs::read_to_string(root.join("server.log")).unwrap_or_default();
