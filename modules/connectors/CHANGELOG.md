@@ -1,5 +1,10 @@
 # Connectors package
 
+## 0.7.4
+
+- Add the public `listGrantedAccounts` call. It returns the ids of the caller's active accounts that have Email or Calendar switched on and hold the scope for it, so the proactive scan reads mail only from accounts that allow it. It reads only the caller's own accounts and returns no secrets.
+- A new host-only call (not offered to other modules) sends the notification digest by email through the first active Google account, else the first active IMAP account, and says plainly when no account can send.
+
 ## 0.7.3
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

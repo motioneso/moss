@@ -150,15 +150,40 @@ fn today_subtitle() -> String {
     .to_uppercase()
 }
 
+async fn pause(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
 #[component]
 pub fn App() -> impl IntoView {
-    let shell = RwSignal::new(None::<Result<(ShellView, Vec<api::ModuleNav>), String>>);
+    let shell = RwSignal::new(None::<Result<ShellView, String>>);
+    let modules = RwSignal::new(Vec::<api::ModuleNav>::new());
+    let install_failed = RwSignal::new(false);
     spawn_local(async move {
-        let loaded = match api::shell().await {
-            Ok(view) => Ok(merge_modules(view, api::module_navigation().await)),
-            Err(e) => Err(e),
-        };
-        shell.set(Some(loaded))
+        match api::shell().await {
+            Ok(view) => shell.set(Some(Ok(view))),
+            Err(error) => {
+                shell.set(Some(Err(error)));
+                return;
+            }
+        }
+        // First-start module installation can outlast the shell request. Publish the
+        // shell first, then update its navigation without remounting the chat drawer.
+        let (links, failed) = api::module_navigation_state().await;
+        modules.set(links);
+        install_failed.set(failed);
+        // The server retries a failed install by itself. Reload once it reports success.
+        while install_failed.get_untracked() {
+            pause(30_000).await;
+            let (_, failed) = api::module_navigation_state().await;
+            if !failed {
+                let _ = window().location().reload();
+                break;
+            }
+        }
     });
 
     view! {
@@ -172,7 +197,14 @@ pub fn App() -> impl IntoView {
                     </section>
                 </main>
             }.into_any(),
-            Some(Ok((view, modules))) => view! { <Frame shell=view modules=modules /> }.into_any(),
+            Some(Ok(view)) => view! {
+                {move || install_failed.get().then(|| view! {
+                    <p class="install-banner" role="alert">
+                        "Default modules could not be installed. Moss will try again; the server log has the reason."
+                    </p>
+                })}
+                <Frame shell=view modules=modules.read_only() />
+            }.into_any(),
         }}
     }
 }
@@ -214,7 +246,7 @@ fn merge_modules(
 }
 
 #[component]
-fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
+fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl IntoView {
     let wide = media_signal(WIDE_QUERY);
     let phone = media_signal(PHONE_QUERY);
     let path = RwSignal::new(current_path());
@@ -298,12 +330,13 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
         }
     };
 
-    let nav = shell.nav.clone();
-    let all_links: Vec<NavLink> = nav.iter().flat_map(|s| s.links.clone()).collect();
+    let base_shell = shell.clone();
+    let nav = Memo::new(move |_| merge_modules(base_shell.clone(), modules.get()).0.nav);
     let title = move || {
         let current = path.get();
-        all_links
-            .iter()
+        nav.get()
+            .into_iter()
+            .flat_map(|section| section.links)
             .find(|l| l.path == current)
             .map(|l| l.label.clone())
             .unwrap_or_else(|| "Moss".into())
@@ -325,13 +358,14 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
     let assistant_name = shell.assistant_name.clone();
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
-    let account_label = if account.unread_notifications > 0 {
-        format!(
-            "Account menu, {} unread notifications",
-            account.unread_notifications
-        )
-    } else {
-        "Account menu".to_string()
+    let notice_unread = RwSignal::new(account.unread_notifications);
+    provide_context(crate::notifications::NotificationUnread(notice_unread));
+    let account_label = move || {
+        if notice_unread.get() > 0 {
+            format!("Account menu, {} unread notifications", notice_unread.get())
+        } else {
+            "Account menu".to_string()
+        }
     };
     // The desktop app marks its server pages so the menu can offer Switch server.
     let in_app = js_sys::Reflect::get(&window(), &"mossApp".into())
@@ -413,7 +447,7 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                     </span>
                 </div>
                 <nav class="module-nav" aria-label="Main">
-                    {nav.into_iter().map(|section| view! {
+                    {move || nav.get().into_iter().map(|section| view! {
                         <div class="nav-group">
                             {section.label.map(|label| view! { <p class="nav-group__label">{label}</p> })}
                             {section.links.into_iter().map(|link| {
@@ -471,8 +505,8 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                             <span class="jds-usermenu__id">
                                 <span class="jds-usermenu__nm">{account.display_name.clone()}</span>
                             </span>
-                            {(account.unread_notifications > 0).then(|| view! {
-                                <span class="jds-badge-count" aria-hidden="true">{account.unread_notifications}</span>
+                            {move || (notice_unread.get() > 0).then(|| view! {
+                                <span class="jds-badge-count" aria-hidden="true">{move || notice_unread.get()}</span>
                             })}
                             <Icon svg=icons::CHEVRON_UP name="chevron-up" size=16 />
                         </button>
@@ -481,9 +515,23 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                                 <button
                                     type="button"
                                     role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/notifications"); }
+                                >
+                                    "Notifications"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
                                     on:click=move |_| { let _ = window().location().set_href("/settings/sharing"); }
                                 >
                                     "Sharing settings"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| { let _ = window().location().set_href("/settings/export"); }
+                                >
+                                    "Your data"
                                 </button>
                                 <button
                                     type="button"
@@ -575,17 +623,21 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                     <main class="content-surface" hidden=move || expanded.get()>
                         {move || if path.get() == "/today" {
                             view! { <TodayPage /> }.into_any()
+                        } else if path.get() == "/notifications" {
+                            view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
                         } else if path.get() == "/scratchpad-settings" {
                             view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
                         } else if path.get() == "/modules" || path.get() == "/settings/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
+                        } else if path.get() == "/settings/ai" {
+                            view! { <crate::ai_settings::AiSettings /> }.into_any()
                         } else if path.get() == "/settings/modules/registries" {
                             view! { <crate::module_registries::RegistriesPage/> }.into_any()
                         } else if path.get() == "/settings/modules/local" {
                             view! { <crate::module_trust::LocalPackagePage/> }.into_any()
                         } else if path.get().starts_with("/settings/modules/") {
                             view! { <NotPortedYet /> }.into_any()
-                        } else if let Some(m) = modules.iter().find(|m| m.path == path.get()) {
+                        } else if let Some(m) = modules.get().into_iter().find(|m| m.path == path.get()) {
                             let mut src = format!(
                                 "/module-frame?module={}&path={}",
                                 js_sys::encode_uri_component(&m.module),
@@ -605,6 +657,7 @@ fn Frame(shell: ShellView, modules: Vec<api::ModuleNav>) -> impl IntoView {
                     </main>
                     <ChatDrawer
                         assistant_name=shell.assistant_name.clone()
+                        owner_id=shell.account.owner_id.clone()
                         open=chat_open
                         docked=dock_chat
                         expanded=expanded
