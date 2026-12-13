@@ -1,7 +1,6 @@
 //! Schedule rules for briefings. The pure functions take the clock and zones as inputs so tests
 //! can fix them. `reconcile` is the only function that talks to the host.
 use chrono::{DateTime, Datelike, Timelike, Utc};
-use chrono_tz::Tz;
 use moss_module_sdk::{Host, Result};
 use serde_json::{json, Map, Value};
 

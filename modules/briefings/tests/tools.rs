@@ -388,12 +388,10 @@ fn an_unknown_tool_fails_with_the_fixed_message() {
         "tool",
         &json!({"tool":"briefings.nope","parameters":{}}).to_string(),
     );
-    assert_eq!(
-        err.unwrap_err()
-            .to_string()
-            .contains("Briefings tool failed"),
-        true
-    );
+    assert!(err
+        .unwrap_err()
+        .to_string()
+        .contains("Briefings tool failed"));
 }
 
 fn verify(fake: &Fake, p: Value) -> Value {

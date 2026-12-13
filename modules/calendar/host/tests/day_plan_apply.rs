@@ -8,7 +8,7 @@
 //! passing again. Run only through verify-gate (see tools/gate.sh).
 #[path = "support/apply_guard.rs"]
 mod apply_guard;
-#[path = "support/registry.rs"]
+#[path = "support/tasks_registry.rs"]
 #[allow(dead_code)]
 mod registry;
 #[path = "support/mod.rs"]
@@ -159,7 +159,6 @@ fn apply_retry_recover_and_confirm_are_owner_scoped_and_settle_once() {
     // addition. The pending move belongs to a block the plan placed earlier,
     // so its recorded placement is seeded straight into storage, as the model
     // requires: a draft never writes placements.
-    let addition_block = Uuid::new_v4();
     let move_block = Uuid::new_v4();
     let created = call(
         f.a,
