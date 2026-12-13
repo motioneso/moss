@@ -21,25 +21,25 @@ No source, test budget, ledger or runbook is changed.
 
 ## Commands
 
-| Command                                | Receipt | Exit | Totals / result                               |
-| -------------------------------------- | ------- | ---- | --------------------------------------------- |
-| `pnpm test:rust-approvals`             | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-backtrack-live`        | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-briefings-live`        | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-briefings-today-proof` | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-calendar`              | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-calendar-check`        | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-calendar-review-live`  | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-calendar-server`       | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-archive-live`     | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-attachments-live` | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-bridge`           | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-bridge-live`      | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-followups-live`   | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-saved-live`       | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-summary-live`     | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-chat-voice-live`       | —       | —    | Pending at this checkpoint; no result claimed |
-| `pnpm test:rust-commitments`           | —       | —    | Pending at this checkpoint; no result claimed |
+| Command                                | Receipt  | Exit | Totals / result                                                                                                                                                          |
+| -------------------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test:rust-approvals`             | `bq9Hdb` | 0    | 2 protected-suite PASS markers and 6 removal-control PASS markers; successful inner numeric test summaries are not printed by this driver                                |
+| `pnpm test:rust-backtrack-live`        | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-briefings-live`        | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-briefings-today-proof` | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-calendar`              | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-calendar-check`        | `SEGfci` | 0    | Rust: 132 passed / 0 failed / 0 ignored; Vitest: 4 files and 4 tests passed; comparisons: 12 duration, 90 event-range, 36 toolbar-range, 121 data and 242 settings cases |
+| `pnpm test:rust-calendar-review-live`  | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-calendar-server`       | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-archive-live`     | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-attachments-live` | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-bridge`           | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-bridge-live`      | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-followups-live`   | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-saved-live`       | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-summary-live`     | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-chat-voice-live`       | —        | —    | Pending at this checkpoint; no result claimed                                                                                                                            |
+| `pnpm test:rust-commitments`           | `20wS8E` | 0    | Rust: 41 passed / 0 failed / 0 ignored; Node TAP: 9 passed / 0 failed / 0 skipped                                                                                        |
 
 ## Isolated reruns
 
