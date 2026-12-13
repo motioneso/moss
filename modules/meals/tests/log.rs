@@ -35,7 +35,12 @@ fn fits(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
         return Err(format!("{path} has the wrong type"));
     }
     if let Some(map) = value.as_object() {
-        for key in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for key in schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             if !map.contains_key(key) {
                 return Err(format!("{path}.{key} is missing"));
             }
@@ -75,7 +80,11 @@ fn queue_answer(f: &Fake, text: String) {
 }
 
 fn add(f: &Fake, description: &str, key: &str) -> Value {
-    f.ok("meals.log.add", json!({"description":description,"idempotencyKey":key}))["entry"].clone()
+    f.ok(
+        "meals.log.add",
+        json!({"description":description,"idempotencyKey":key}),
+    )["entry"]
+        .clone()
 }
 
 fn run_job(f: &Fake, entry: &Value) {
@@ -110,12 +119,18 @@ fn a_new_meal_is_saved_pending_with_no_figures_and_one_job() {
     let entry = add(&f, "two eggs and toast", "k1");
     assert_eq!(entry["estimateState"], "pending");
     assert_eq!(entry["estimateRevision"], 1);
-    assert!(entry["nutrients"].is_null(), "a pending meal has no figures, not zero");
+    assert!(
+        entry["nutrients"].is_null(),
+        "a pending meal has no figures, not zero"
+    );
     assert_eq!(entry["localDate"], "2026-11-06");
     let queued = f.queued.borrow();
     assert_eq!(queued.len(), 1);
     assert_eq!(queued[0].0, JOB);
-    assert_eq!(queued[0].1, json!({"entry-id":entry["entryId"],"revision":1}));
+    assert_eq!(
+        queued[0].1,
+        json!({"entry-id":entry["entryId"],"revision":1})
+    );
 }
 
 #[test]
@@ -158,7 +173,10 @@ fn the_job_stores_an_estimate_that_is_the_sum_of_its_foods() {
 fn an_unknown_figure_stays_unknown_and_never_becomes_zero() {
     let f = Fake::new();
     let entry = add(&f, "a mystery bowl", "k");
-    queue_answer(&f, canned(vec![item("bowl", Value::Null, Value::Null, Value::Null)]));
+    queue_answer(
+        &f,
+        canned(vec![item("bowl", Value::Null, Value::Null, Value::Null)]),
+    );
     run_job(&f, &entry);
     let shown = &day(&f, "2026-11-06")["entries"][0];
     assert!(shown["nutrients"]["caloriesKcal"].is_null());
@@ -173,8 +191,12 @@ fn a_figure_beyond_any_real_meal_is_dropped_to_unknown() {
     let entry = add(&f, "salad", "k");
     let mut wild = item("salad", json!("1"), json!(999_999), json!(-5));
     wild["proteinG"] = json!(40);
-    queue_answer(&f, json!({"outcome":"estimated","items":[wild],"missingDetails":null,
-        "clarificationQuestion":null}).to_string());
+    queue_answer(
+        &f,
+        json!({"outcome":"estimated","items":[wild],"missingDetails":null,
+        "clarificationQuestion":null})
+        .to_string(),
+    );
     run_job(&f, &entry);
     let shown = &day(&f, "2026-11-06")["entries"][0];
     assert_eq!(shown["estimateState"], "estimated");
@@ -187,8 +209,12 @@ fn a_figure_beyond_any_real_meal_is_dropped_to_unknown() {
 fn a_vague_meal_asks_a_question_and_adds_nothing_to_the_day() {
     let f = Fake::new();
     let entry = add(&f, "some food", "k");
-    queue_answer(&f, json!({"outcome":"needs_details","items":[],
-        "missingDetails":"no food or amount","clarificationQuestion":"What did you eat?"}).to_string());
+    queue_answer(
+        &f,
+        json!({"outcome":"needs_details","items":[],
+        "missingDetails":"no food or amount","clarificationQuestion":"What did you eat?"})
+        .to_string(),
+    );
     run_job(&f, &entry);
     let listed = day(&f, "2026-11-06");
     let shown = &listed["entries"][0];
@@ -225,23 +251,39 @@ fn a_model_that_is_down_fails_the_estimate_and_retry_queues_a_fresh_job() {
     let f = Fake::new();
     let entry = add(&f, "an egg", "k");
     run_job(&f, &entry);
-    assert_eq!(day(&f, "2026-11-06")["entries"][0]["estimateState"], "failed");
-    let retried = f.ok("meals.log.reestimate", json!({"entryId":entry["entryId"]}))["entry"].clone();
+    assert_eq!(
+        day(&f, "2026-11-06")["entries"][0]["estimateState"],
+        "failed"
+    );
+    let retried =
+        f.ok("meals.log.reestimate", json!({"entryId":entry["entryId"]}))["entry"].clone();
     assert_eq!(retried["estimateState"], "pending");
     let queued = f.queued.borrow();
     assert_eq!(queued.len(), 2);
-    assert_ne!(queued[0].2, queued[1].2, "a retry must not reuse the key of the attempt before it");
+    assert_ne!(
+        queued[0].2, queued[1].2,
+        "a retry must not reuse the key of the attempt before it"
+    );
     drop(queued);
-    queue_answer(&f, canned(vec![item("egg", json!("1"), json!(70), json!(60))]));
+    queue_answer(
+        &f,
+        canned(vec![item("egg", json!("1"), json!(70), json!(60))]),
+    );
     run_job(&f, &retried);
-    assert_eq!(day(&f, "2026-11-06")["entries"][0]["estimateState"], "estimated");
+    assert_eq!(
+        day(&f, "2026-11-06")["entries"][0]["estimateState"],
+        "estimated"
+    );
 }
 
 #[test]
 fn retry_leaves_an_estimated_meal_alone() {
     let f = Fake::new();
     let entry = add(&f, "an egg", "k");
-    queue_answer(&f, canned(vec![item("egg", json!("1"), json!(70), json!(60))]));
+    queue_answer(
+        &f,
+        canned(vec![item("egg", json!("1"), json!(70), json!(60))]),
+    );
     run_job(&f, &entry);
     let again = f.ok("meals.log.reestimate", json!({"entryId":entry["entryId"]}))["entry"].clone();
     assert_eq!(again["estimateState"], "estimated");
@@ -252,14 +294,24 @@ fn retry_leaves_an_estimated_meal_alone() {
 fn a_job_for_an_old_revision_changes_nothing() {
     let f = Fake::new();
     let entry = add(&f, "an egg", "k");
-    f.ok("meals.log.correct", json!({"entryId":entry["entryId"],"expectedRevision":1,
-        "description":"two eggs"}));
-    queue_answer(&f, canned(vec![item("egg", json!("1"), json!(70), json!(60))]));
+    f.ok(
+        "meals.log.correct",
+        json!({"entryId":entry["entryId"],"expectedRevision":1,
+        "description":"two eggs"}),
+    );
+    queue_answer(
+        &f,
+        canned(vec![item("egg", json!("1"), json!(70), json!(60))]),
+    );
     run_job(&f, &entry);
     let shown = &day(&f, "2026-11-06")["entries"][0];
     assert_eq!(shown["estimateState"], "pending");
     assert_eq!(shown["description"], "two eggs");
-    assert_eq!(f.queued.borrow().len(), 2, "the correction queued its own job");
+    assert_eq!(
+        f.queued.borrow().len(),
+        2,
+        "the correction queued its own job"
+    );
 }
 
 #[test]
@@ -284,13 +336,23 @@ fn correcting_an_estimated_meal_recalculates_its_totals_from_the_foods() {
     );
     run_job(&f, &entry);
     let before = day(&f, "2026-11-06")["entries"][0].clone();
-    let fixed = f.ok("meals.log.correct", json!({"entryId":entry["entryId"],
+    let fixed = f.ok(
+        "meals.log.correct",
+        json!({"entryId":entry["entryId"],
         "expectedRevision":before["estimateRevision"],
-        "items":[{"nutrients":{"caloriesKcal":600}}, null]}))["entry"].clone();
+        "items":[{"nutrients":{"caloriesKcal":600}}, null]}),
+    )["entry"]
+        .clone();
     assert_eq!(fixed["estimateState"], "estimated");
     assert_eq!(fixed["nutrients"]["caloriesKcal"], 600.0);
-    assert_eq!(fixed["items"][0]["nutrients"]["proteinG"], 10.0, "a figure not named stays");
-    assert_eq!(fixed["items"][1]["nutrients"]["caloriesKcal"], 0.0, "a null leaves the item alone");
+    assert_eq!(
+        fixed["items"][0]["nutrients"]["proteinG"], 10.0,
+        "a figure not named stays"
+    );
+    assert_eq!(
+        fixed["items"][1]["nutrients"]["caloriesKcal"], 0.0,
+        "a null leaves the item alone"
+    );
     assert_eq!(fixed["nutrients"]["sodiumMg"], 1240.0);
 }
 
@@ -298,25 +360,44 @@ fn correcting_an_estimated_meal_recalculates_its_totals_from_the_foods() {
 fn correcting_with_an_out_of_date_revision_is_refused() {
     let f = Fake::new();
     let entry = add(&f, "an egg", "k");
-    f.ok("meals.log.correct", json!({"entryId":entry["entryId"],"expectedRevision":1,
-        "description":"two eggs"}));
-    let (code, message) = f.refused("meals.log.correct", json!({"entryId":entry["entryId"],
-        "expectedRevision":1,"description":"three eggs"}));
+    f.ok(
+        "meals.log.correct",
+        json!({"entryId":entry["entryId"],"expectedRevision":1,
+        "description":"two eggs"}),
+    );
+    let (code, message) = f.refused(
+        "meals.log.correct",
+        json!({"entryId":entry["entryId"],
+        "expectedRevision":1,"description":"three eggs"}),
+    );
     assert_eq!(code, "invalid_input");
-    assert_eq!(message, "That entry changed since it was read. Read it again and retry.");
-    assert_eq!(day(&f, "2026-11-06")["entries"][0]["description"], "two eggs");
+    assert_eq!(
+        message,
+        "That entry changed since it was read. Read it again and retry."
+    );
+    assert_eq!(
+        day(&f, "2026-11-06")["entries"][0]["description"],
+        "two eggs"
+    );
 }
 
 #[test]
 fn delete_removes_the_meal_with_its_estimate_and_cannot_repeat() {
     let f = Fake::new();
     let entry = add(&f, "an egg", "k");
-    queue_answer(&f, canned(vec![item("egg", json!("1"), json!(70), json!(60))]));
+    queue_answer(
+        &f,
+        canned(vec![item("egg", json!("1"), json!(70), json!(60))]),
+    );
     run_job(&f, &entry);
     let gone = f.ok("meals.log.delete", json!({"entryId":entry["entryId"]}));
     assert_eq!(gone["deleted"], true);
     assert_eq!(day(&f, "2026-11-06")["totalCount"], 0);
-    for table in ["app.meals_log_entries", "app.meals_log_estimates", "app.meals_log_estimate_items"] {
+    for table in [
+        "app.meals_log_entries",
+        "app.meals_log_estimates",
+        "app.meals_log_estimate_items",
+    ] {
         assert!(f.rows(table).is_empty(), "{table}");
     }
     let (_, message) = f.refused("meals.log.delete", json!({"entryId":entry["entryId"]}));
@@ -327,8 +408,12 @@ fn delete_removes_the_meal_with_its_estimate_and_cannot_repeat() {
 fn a_time_with_an_offset_is_taken_as_written() {
     let f = Fake::new();
     f.zone.set(pacific);
-    let entry = f.ok("meals.log.add", json!({"description":"late snack","idempotencyKey":"k",
-        "consumedAt":"2026-11-10T23:30:00-08:00"}))["entry"].clone();
+    let entry = f.ok(
+        "meals.log.add",
+        json!({"description":"late snack","idempotencyKey":"k",
+        "consumedAt":"2026-11-10T23:30:00-08:00"}),
+    )["entry"]
+        .clone();
     assert_eq!(entry["consumedAt"], "2026-11-11T07:30:00.000Z");
     assert_eq!(entry["localDate"], "2026-11-10");
     assert_eq!(entry["timezoneOffset"], -480);
@@ -338,13 +423,23 @@ fn a_time_with_an_offset_is_taken_as_written() {
 fn a_local_time_the_clock_skipped_or_repeated_is_refused() {
     let f = Fake::new();
     f.zone.set(pacific);
-    for (at, key) in [("2026-03-08T02:30:00", "gap"), ("2026-11-01T01:30:00", "fold")] {
-        let (code, _) = f.refused("meals.log.add", json!({"description":"x","idempotencyKey":key,
-            "consumedAt":at}));
+    for (at, key) in [
+        ("2026-03-08T02:30:00", "gap"),
+        ("2026-11-01T01:30:00", "fold"),
+    ] {
+        let (code, _) = f.refused(
+            "meals.log.add",
+            json!({"description":"x","idempotencyKey":key,
+            "consumedAt":at}),
+        );
         assert_eq!(code, "invalid_input", "{at}");
     }
-    let ordinary = f.ok("meals.log.add", json!({"description":"x","idempotencyKey":"fine",
-        "consumedAt":"2026-07-01T12:00:00"}))["entry"].clone();
+    let ordinary = f.ok(
+        "meals.log.add",
+        json!({"description":"x","idempotencyKey":"fine",
+        "consumedAt":"2026-07-01T12:00:00"}),
+    )["entry"]
+        .clone();
     assert_eq!(ordinary["consumedAt"], "2026-07-01T19:00:00.000Z");
     assert_eq!(ordinary["timezoneOffset"], -420);
 }
@@ -352,8 +447,12 @@ fn a_local_time_the_clock_skipped_or_repeated_is_refused() {
 #[test]
 fn a_meal_type_picks_the_usual_time_of_day() {
     let f = Fake::new();
-    let entry = f.ok("meals.log.add", json!({"description":"oats","idempotencyKey":"k",
-        "mealType":"breakfast"}))["entry"].clone();
+    let entry = f.ok(
+        "meals.log.add",
+        json!({"description":"oats","idempotencyKey":"k",
+        "mealType":"breakfast"}),
+    )["entry"]
+        .clone();
     assert_eq!(entry["consumedAt"], "2026-11-06T16:00:00.000Z");
 }
 
@@ -361,10 +460,21 @@ fn a_meal_type_picks_the_usual_time_of_day() {
 fn a_day_reports_how_its_calories_sit_against_the_target() {
     let f = Fake::new();
     let kitchen = f.ok("meals.kitchen.get", json!({}));
-    let me = kitchen["members"].as_array().unwrap().iter().find(|m| m["isSelf"] == true).unwrap();
-    f.ok("meals.household.save", json!({"memberId":me["memberId"],"calorieTarget":2000}));
+    let me = kitchen["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["isSelf"] == true)
+        .unwrap();
+    f.ok(
+        "meals.household.save",
+        json!({"memberId":me["memberId"],"calorieTarget":2000}),
+    );
     let entry = add(&f, "a big lunch", "k");
-    queue_answer(&f, canned(vec![item("lunch", json!("1"), json!(2100), json!(900))]));
+    queue_answer(
+        &f,
+        canned(vec![item("lunch", json!("1"), json!(2100), json!(900))]),
+    );
     run_job(&f, &entry);
     let listed = day(&f, "2026-11-06");
     assert_eq!(listed["targets"]["caloriesKcal"], 2000);
@@ -377,7 +487,10 @@ fn a_range_lists_and_summarises_without_counting_waiting_meals_as_zero() {
     let f = Fake::new();
     let one = add(&f, "breakfast", "a");
     add(&f, "lunch", "b");
-    queue_answer(&f, canned(vec![item("oats", json!("1"), json!(300), json!(100))]));
+    queue_answer(
+        &f,
+        canned(vec![item("oats", json!("1"), json!(300), json!(100))]),
+    );
     run_job(&f, &one);
     let range = json!({"fromLocalDate":"2026-11-01","toLocalDate":"2026-11-30"});
     let listed = f.ok("meals.log.list", range.clone());
@@ -393,13 +506,41 @@ fn a_range_lists_and_summarises_without_counting_waiting_meals_as_zero() {
 fn inputs_outside_the_old_limits_are_refused() {
     let f = Fake::new();
     let long = "x".repeat(2001);
-    assert_eq!(f.refused("meals.log.add", json!({"description":long,"idempotencyKey":"k"})).0, "invalid_input");
-    assert_eq!(f.refused("meals.log.add", json!({"description":"  ","idempotencyKey":"k"})).0, "invalid_input");
-    assert_eq!(f.refused("meals.log.add", json!({"description":"x"})).0, "invalid_input");
-    assert_eq!(f.refused("meals.log.add", json!({"description":"x","idempotencyKey":"k","nope":1})).0, "invalid_input");
+    assert_eq!(
+        f.refused(
+            "meals.log.add",
+            json!({"description":long,"idempotencyKey":"k"})
+        )
+        .0,
+        "invalid_input"
+    );
+    assert_eq!(
+        f.refused(
+            "meals.log.add",
+            json!({"description":"  ","idempotencyKey":"k"})
+        )
+        .0,
+        "invalid_input"
+    );
+    assert_eq!(
+        f.refused("meals.log.add", json!({"description":"x"})).0,
+        "invalid_input"
+    );
+    assert_eq!(
+        f.refused(
+            "meals.log.add",
+            json!({"description":"x","idempotencyKey":"k","nope":1})
+        )
+        .0,
+        "invalid_input"
+    );
     let wide = json!({"fromLocalDate":"2026-01-01","toLocalDate":"2026-03-01"});
     assert_eq!(f.refused("meals.log.list", wide).0, "invalid_input");
-    assert_eq!(f.refused("meals.log.list", json!({"localDate":"2026-13-01"})).0, "invalid_input");
+    assert_eq!(
+        f.refused("meals.log.list", json!({"localDate":"2026-13-01"}))
+            .0,
+        "invalid_input"
+    );
 }
 
 #[test]
@@ -412,11 +553,15 @@ fn each_person_sees_and_changes_only_their_own_log() {
     for (tool, params) in [
         ("meals.log.delete", json!({"entryId":id})),
         ("meals.log.reestimate", json!({"entryId":id})),
-        ("meals.log.correct", json!({"entryId":id,"expectedRevision":1,"description":"stolen"})),
+        (
+            "meals.log.correct",
+            json!({"entryId":id,"expectedRevision":1,"description":"stolen"}),
+        ),
     ] {
         let (_, message) = f.refused(tool, params);
         assert!(
-            message == "There is no log entry with that id" || message.starts_with("That entry changed"),
+            message == "There is no log entry with that id"
+                || message.starts_with("That entry changed"),
             "{tool}: {message}"
         );
     }
