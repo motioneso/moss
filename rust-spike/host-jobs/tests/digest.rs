@@ -79,16 +79,7 @@ async fn saved(root: &Client, owner: Uuid) -> Value {
     .get(0)
 }
 
-#[tokio::test]
-#[ignore = "needs the gate's database"]
-async fn the_digest_sends_one_mail_with_only_the_owners_new_notifications() {
-    assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
-    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
-        .await
-        .unwrap();
-    tokio::spawn(async move {
-        let _ = c.await;
-    });
+async fn prepare_queue(root: &Client) {
     root.batch_execute("SELECT pg_advisory_lock(246248)")
         .await
         .unwrap();
@@ -105,6 +96,19 @@ async fn the_digest_sends_one_mail_with_only_the_owners_new_notifications() {
     root.batch_execute("SELECT pg_advisory_unlock(246248)")
         .await
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs the gate's database"]
+async fn the_digest_sends_one_mail_with_only_the_owners_new_notifications() {
+    assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+    let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = c.await;
+    });
+    prepare_queue(&root).await;
 
     let (a, b, off) = (
         user(&root, Some(true)).await,
@@ -261,12 +265,14 @@ async fn control_without_row_rules_the_second_account_leaks() {
     if std::env::var("DIGEST_CONTROL").as_deref() != Ok("rls") {
         return;
     }
+    assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
     let (root, c) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
         .await
         .unwrap();
     tokio::spawn(async move {
         let _ = c.await;
     });
+    prepare_queue(&root).await;
     root.batch_execute("ALTER TABLE app.notifications NO FORCE ROW LEVEL SECURITY; ALTER TABLE app.notifications DISABLE ROW LEVEL SECURITY").await.unwrap();
     let (a, b) = (user(&root, Some(true)).await, user(&root, Some(true)).await);
     note(&root, a, "Mine", None, Some("calendar")).await;
