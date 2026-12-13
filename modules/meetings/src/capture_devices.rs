@@ -9,7 +9,10 @@ use serde_json::{json, Value};
 pub const CONNECTION_PAGE: usize = 32;
 
 fn at(value: &Value, key: &str) -> Option<DateTime<Utc>> {
-    value[key].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc))
+    value[key]
+        .as_str()
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// A connection is live while it is unexpired and the Mac was seen within one lease.
@@ -48,7 +51,9 @@ pub fn phase(grant: &Value, now: DateTime<Utc>) -> Option<&'static str> {
 /// The device list entry for one eligible connection.
 pub fn entry(connection: &Value, occupying: Option<&Value>, now: DateTime<Utc>) -> Value {
     let phase = occupying.and_then(|grant| phase(grant, now));
-    let deadline = occupying.map(|g| g["state_json"]["finalizationDeadline"].clone()).unwrap_or(Value::Null);
+    let deadline = occupying
+        .map(|g| g["state_json"]["finalizationDeadline"].clone())
+        .unwrap_or(Value::Null);
     json!({
         "busy": phase.is_some(),
         "capturePhase": phase,
@@ -66,7 +71,11 @@ pub fn entry(connection: &Value, occupying: Option<&Value>, now: DateTime<Utc>) 
 
 /// The one connection a start with no device named may use. `eligible` holds the live
 /// connections the recording permission check accepted.
-pub fn default_connection<'a>(page: &[Value], eligible: &'a [Value], named_device: bool) -> Result<&'a Value, Failure> {
+pub fn default_connection<'a>(
+    page: &[Value],
+    eligible: &'a [Value],
+    named_device: bool,
+) -> Result<&'a Value, Failure> {
     if !named_device && page.len() >= CONNECTION_PAGE {
         return Err(Failure::new(CaptureCode::SourceUnavailable));
     }

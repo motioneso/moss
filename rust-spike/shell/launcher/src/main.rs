@@ -43,7 +43,7 @@ fn run() -> Result<(), String> {
         let updater = pending["updater"]
             .as_str()
             .ok_or("app_update_recovery_needed")?;
-        let status = std::process::Command::new(updater)
+        let status = moss_launcher::runtime::quiet_command(updater)
             .arg("recover")
             .arg(&root)
             .stdin(std::process::Stdio::null())

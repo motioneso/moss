@@ -12,7 +12,9 @@ const KEYS: [&str; 2] = ["queue", "parameters"];
 const TYPES: [&str; 3] = ["morning", "evening", "weekly_review"];
 
 pub fn is_metadata_only(payload: &Value) -> bool {
-    payload.as_object().is_some_and(|map| map.keys().all(|key| KEYS.contains(&key.as_str())))
+    payload
+        .as_object()
+        .is_some_and(|map| map.keys().all(|key| KEYS.contains(&key.as_str())))
 }
 
 fn refused() -> Error {
@@ -28,9 +30,11 @@ fn fire(queue: &str, parameters: &Value) -> Result<Fire> {
         return Err(refused());
     }
     match queue {
-        SCHEDULED if text("run-kind")? == "scheduled" => {
-            Ok(Fire { scheduled: true, definition_id: definition_id.to_lowercase(), run_id: None })
-        }
+        SCHEDULED if text("run-kind")? == "scheduled" => Ok(Fire {
+            scheduled: true,
+            definition_id: definition_id.to_lowercase(),
+            run_id: None,
+        }),
         MANUAL if is_uuid(text("briefing-run-id")?) => Ok(Fire {
             scheduled: false,
             definition_id: definition_id.to_lowercase(),

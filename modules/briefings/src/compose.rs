@@ -56,7 +56,10 @@ impl Composer for StubComposer {
     fn compose<H: Host + ?Sized>(&self, host: &H, subject: &Subject<'_>) -> Result<Composed> {
         let gathered = gather(host, subject, &NoContributors)?;
         let mut composed = fallback("no_model");
-        if let (Some(into), Some(from)) = (composed.source_metadata.as_object_mut(), gathered.metadata().as_object()) {
+        if let (Some(into), Some(from)) = (
+            composed.source_metadata.as_object_mut(),
+            gathered.metadata().as_object(),
+        ) {
             into.extend(from.clone());
         }
         Ok(composed)

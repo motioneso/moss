@@ -20,7 +20,12 @@ pub trait SortModel: Send + Sync {
     /// The model that would sort now, or `None` when no default chat model can return JSON.
     async fn select(&self, actor: Uuid) -> Option<SortedBy>;
     /// One structured call. The reply text is checked by the host.
-    async fn run(&self, actor: Uuid, prompt: &str, max_output_tokens: u32) -> Result<String, ModelFailure>;
+    async fn run(
+        &self,
+        actor: Uuid,
+        prompt: &str,
+        max_output_tokens: u32,
+    ) -> Result<String, ModelFailure>;
 }
 
 /// What a connection's service returned when asked for its tools.
@@ -44,17 +49,29 @@ pub trait Discoverer: Send + Sync {
     async fn discover(&self, request: &DiscoverRequest<'_>) -> Result<Discovery, String>;
 }
 
-/// Reads a model reply as the sort answer. The reply may arrive inside a code fence. It must be
-/// an object with a `tools` array, as the reply schema says.
-pub fn parse_model_reply(text: &str) -> Option<Value> {
+/// Reads a model reply as JSON. The reply may arrive inside a code fence.
+pub fn parse_json_reply(text: &str) -> Option<Value> {
     let trimmed = text.trim();
     let body = match trimmed.strip_prefix("```") {
         Some(rest) => {
             let rest = rest.strip_prefix("json").unwrap_or(rest);
-            rest.trim_start_matches(['\r', '\n']).trim_end().strip_suffix("```").unwrap_or(rest).trim()
+            rest.trim_start_matches(['\r', '\n'])
+                .trim_end()
+                .strip_suffix("```")
+                .unwrap_or(rest)
+                .trim()
         }
         None => trimmed,
     };
-    let value: Value = serde_json::from_str(body).ok()?;
-    value.get("tools").is_some_and(Value::is_array).then_some(value)
+    serde_json::from_str(body).ok()
+}
+
+/// Reads a model reply as the sort answer. It must be an object with a `tools` array, as the
+/// reply schema says.
+pub fn parse_model_reply(text: &str) -> Option<Value> {
+    let value = parse_json_reply(text)?;
+    value
+        .get("tools")
+        .is_some_and(Value::is_array)
+        .then_some(value)
 }

@@ -72,13 +72,34 @@ fn the_package_serves_the_meals_screen() {
     assert_eq!(manifest.screens["/settings/meals"], "ui/settings.html");
     let files = moss_meals_host::package::files(&root(), &component()).unwrap();
     for name in [
-        "index.html", "app.mjs", "api.mjs", "format.mjs", "kit.mjs", "plan.mjs", "plan-day.mjs",
-        "recipe.mjs", "list.mjs", "list-dialogs.mjs", "pantry.mjs", "pantry-dialogs.mjs",
-        "household.mjs", "log.mjs", "log-dialogs.mjs", "log-format.mjs", "plan-new.mjs",
-        "swap.mjs", "arrange.mjs", "settings.html", "settings.mjs", "guest-bridge.mjs",
+        "index.html",
+        "app.mjs",
+        "api.mjs",
+        "format.mjs",
+        "kit.mjs",
+        "plan.mjs",
+        "plan-day.mjs",
+        "recipe.mjs",
+        "list.mjs",
+        "list-dialogs.mjs",
+        "pantry.mjs",
+        "pantry-dialogs.mjs",
+        "household.mjs",
+        "log.mjs",
+        "log-dialogs.mjs",
+        "log-format.mjs",
+        "plan-new.mjs",
+        "swap.mjs",
+        "arrange.mjs",
+        "settings.html",
+        "settings.mjs",
+        "guest-bridge.mjs",
         "meals.css",
     ] {
-        assert!(files.contains_key(&format!("ui/{name}")), "ui/{name} missing");
+        assert!(
+            files.contains_key(&format!("ui/{name}")),
+            "ui/{name} missing"
+        );
     }
     let nav = &manifest.navigation[0];
     assert_eq!(nav["path"], "/meals");
