@@ -1,9 +1,10 @@
 # Phase 8 F88: native Windows restored Tasks (JS-654)
 
-**In progress; native restored Tasks is not yet proven.** This follow-up repeats
-F80's sequential clean-copy backup and native restore journey with the Tasks
-0.1.11 fuel declaration from F87. It requires a matched Tasks read immediately
-before backup and after restore, plus the restored Tasks screen.
+**Partial delivery; the native journey was not run and restored Tasks remains
+unproven.** The replacement installer was still building at the session cutoff.
+This follow-up prepares F80's sequential clean-copy backup and native restore
+journey with the Tasks 0.1.11 fuel declaration from F87; it supplies no new
+Windows installation, backup, restore or Tasks qualification.
 
 ## Installer provenance
 
@@ -18,8 +19,11 @@ started at **2026-12-13T15:10:42Z**, using
 `df020065b5cceab966ea10fdda1f0d6da5c05497`, the local-main merge of F87.
 Inputs match F80/F87: `fixture_debug=true`, `fixture_archive=false`, and an empty
 `native_run_id`. The selected fixture-enabled installer must come from this
-replacement run. A background watcher checks the exact source commit and will
-record installer digests when the artifacts become available.
+replacement run. The background watcher checked the exact source commit. At
+**2026-12-13T16:09:25Z**, the run was still `in_progress`, the
+programs/bundles/installers step was active, and its artifacts API still returned
+**zero artifacts**. No installer was downloaded or tested in this session. The
+workflow remains running; the task-owned watcher is stopped at cleanup.
 
 ## Fresh Windows preflight
 
@@ -29,13 +33,15 @@ reported no Moss program folders, zero Defender exclusions, antivirus, real-time
 and behavior protection enabled, and a resynchronized clock. No installer was
 available at this observation; the installer hash is deliberately null.
 
-The F80-approved helper-folder exclusion was then applied only to
-`C:\mossagent`. The task's command runner was checked as a standard user, and
-ten prepared PowerShell fixture scripts parsed with zero syntax errors. The
+The setup script then requested F80's approved helper-folder exclusion for
+`C:\mossagent`. No post-setup elevated exclusion audit was captured, so the
+zero-exclusion receipt above proves only the earlier baseline. The task's command
+runner was checked as a standard user, and ten prepared PowerShell fixture
+scripts parsed with zero syntax errors. The
 source VM was gracefully shut down after preflight; these observations do not
 qualify installation, backup, restore or Tasks.
 
-## Required native journey
+## Required native journey (not run)
 
 - Install the new package on a fresh copy of the unmodified pre-Moss snapshot.
 - Save at least forty ordinary Tasks through the signed-in native server route.
@@ -62,6 +68,13 @@ remains **38 tracked, 32 closed, 6 open**. Fresh full Windows qualification stay
 open. F80's historical **115 pass / 1 fail / 2 accepted incomplete of 118** is
 not a fresh result on this installer. Even a passing restore repeat cannot close
 that row unless its remaining required rows hold on this same selected package.
+
+## Session cleanup
+
+The source VM was shut down after preflight. Task-owned VM definitions, disks,
+input bridge, helper server and artifact watcher were removed or stopped, and
+the claimed development port was released. No local Rust compilation or target
+folder was created. The replacement GitHub build was left running.
 
 ## Not done / Not proven
 

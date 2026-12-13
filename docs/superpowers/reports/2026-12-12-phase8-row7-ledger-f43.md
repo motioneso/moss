@@ -41,6 +41,8 @@ With F51-F55, F63 timing, F58, [F61](2026-12-12-phase8-model-path-jobs-f61.md) a
 
 [F80](2026-12-12-phase8-windows-full-qualification-f80.md) ran the fresh matrix on one native fixture-enabled installer over local main `df0e59dea`: **115 pass, 1 fail, 2 accepted incomplete of 118**. Native installer-owned lock timing closes with an actual installer PID/image hash and refused competing lock. Fresh full qualification stays open: native restore controls, original owner and Scratchpad pass, but restored Tasks returns an empty HTTP 400 and cannot load. The cause is not isolated. Current totals are **177 tracked, 143 closed, 4 not needed, 30 open**; Windows **38 tracked, 32 closed, 6 open**. Row-7 counts are unchanged.
 
+[F88](2026-12-13-phase8-windows-restored-tasks-f88.md) records a partial Windows preflight after replacing a cancelled installer build. No installer or native Tasks result was available at its session cutoff. Fresh full qualification and all counts above remain unchanged.
+
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
 [f49]: 2026-12-12-phase8-installed-documents-follow-up-f49.md
