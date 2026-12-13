@@ -118,13 +118,7 @@ fn a_tailnet_address_is_skipped_and_the_saved_zone_city_applies() {
         .borrow_mut()
         .insert("saved-timezone".into(), json!("America/New_York"));
     host.serve("api.open-meteo.com", today_body());
-    let (_, body) = host.route(
-        "GET",
-        "/today",
-        json!({}),
-        json!(null),
-        Some("100.64.0.2"),
-    );
+    let (_, body) = host.route("GET", "/today", json!({}), json!(null), Some("100.64.0.2"));
     assert_eq!(host.fetches("ipwho.is"), 0);
     assert_eq!(body["data"]["location"], "New York, US");
 }
