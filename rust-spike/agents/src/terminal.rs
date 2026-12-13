@@ -139,7 +139,8 @@ mod tests {
         assert!(out.contains("moss-42"), "{out}");
 
         t.resize(40, 120).unwrap();
-        t.write(b"stty size; echo ${DATABASE_URL:-no}-db-$((1+1))\n").unwrap();
+        t.write(b"stty size; echo ${DATABASE_URL:-no}-db-$((1+1))\n")
+            .unwrap();
         let out = read_until(&mut t, "no-db-2").await;
         assert!(out.contains("40 120"), "{out}");
         t.kill();

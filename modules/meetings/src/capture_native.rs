@@ -3,8 +3,8 @@
 //! the grant's stored hash. Every failure is the same 401 and none says which check failed.
 use crate::capture_auth::{denied, proof_matches, require_recording};
 use crate::capture_errors::Stop;
-use crate::capture_store::{self as store, now, parse, CAPTURE};
 use crate::capture_state::revoke;
+use crate::capture_store::{self as store, now, parse, CAPTURE};
 use crate::text::is_uuid;
 use moss_module_sdk::Host;
 use serde_json::{json, Value};
@@ -24,7 +24,9 @@ fn parse_credential(text: &str, grant_id: &str) -> Option<String> {
         && is_uuid(grant)
         && grant.eq_ignore_ascii_case(grant_id)
         && secret.len() == 43
-        && secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        && secret
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     shaped.then(|| text.to_owned())
 }
 
@@ -39,11 +41,18 @@ fn credential<H: Host + ?Sized>(host: &H, grant_id: &str) -> Result<String, Stop
 
 /// The grant when it belongs to `meeting`, has not expired or been revoked, and matches the
 /// credential.
-fn valid(grant: Option<Value>, meeting: &str, credential: &str, at: chrono::DateTime<chrono::Utc>) -> Result<Value, Stop> {
+fn valid(
+    grant: Option<Value>,
+    meeting: &str,
+    credential: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<Value, Stop> {
     let grant = grant.ok_or_else(denied)?;
     let status = grant["status"].as_str().unwrap_or_default();
     let stored = grant["credential_hash"].as_str().unwrap_or_default();
-    let alive = grant["meeting_id"] == json!(meeting) && parse(&grant["expires_at"]).is_some_and(|t| t > at) && OPEN.contains(&status);
+    let alive = grant["meeting_id"] == json!(meeting)
+        && parse(&grant["expires_at"]).is_some_and(|t| t > at)
+        && OPEN.contains(&status);
     if !alive || stored.len() != 64 || !proof_matches(credential, stored) {
         return Err(denied().into());
     }
@@ -56,7 +65,11 @@ pub fn prove<H: Host + ?Sized>(host: &H, meeting: &str, grant_id: &str) -> Resul
     let secret = credential(host, grant_id)?;
     let at = now(host)?;
     let first = valid(store::grant(host, grant_id)?, meeting, &secret, at)?;
-    store::lock(host, "device", first["device_id"].as_str().unwrap_or_default())?;
+    store::lock(
+        host,
+        "device",
+        first["device_id"].as_str().unwrap_or_default(),
+    )?;
     store::lock(host, "meeting", meeting)?;
     let grant = valid(store::grant(host, grant_id)?, meeting, &secret, at)?;
     let device = grant["device_id"].as_str().unwrap_or_default();
@@ -67,7 +80,11 @@ pub fn prove<H: Host + ?Sized>(host: &H, meeting: &str, grant_id: &str) -> Resul
     {
         return Err(denied().into());
     }
-    match require_recording(host, device, grant["capability_revision"].as_i64().unwrap_or(0)) {
+    match require_recording(
+        host,
+        device,
+        grant["capability_revision"].as_i64().unwrap_or(0),
+    ) {
         Ok(_) => Ok(grant),
         Err(stop) => {
             settle(host, &grant)?;
