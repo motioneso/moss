@@ -41,7 +41,7 @@ async fn update(
     }
     let record = match module_management::owned(&admin, &access, &pick.operation) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if !record
         .view

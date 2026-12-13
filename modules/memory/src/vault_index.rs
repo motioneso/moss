@@ -86,10 +86,15 @@ pub fn handle_job(host: &impl Host, payload: &str) -> Result<String> {
             crate::reembed::retry_missing(host);
             Ok(json!({"started":true}).to_string())
         }
-        SWEEP => sweep(host, job.parameters["offset"].as_u64().ok_or_else(unavailable)? as usize),
+        SWEEP => sweep(
+            host,
+            job.parameters["offset"].as_u64().ok_or_else(unavailable)? as usize,
+        ),
         NUDGE => nudge(
             host,
-            job.parameters["nudge-id"].as_str().ok_or_else(unavailable)?,
+            job.parameters["nudge-id"]
+                .as_str()
+                .ok_or_else(unavailable)?,
         ),
         _ => Err(unavailable()),
     }
@@ -98,8 +103,11 @@ pub fn handle_job(host: &impl Host, payload: &str) -> Result<String> {
 /// Indexes one file through every continuation page. Returns true when it was indexed or skipped.
 fn index_file(host: &impl Host, path: &str) -> bool {
     loop {
-        let Ok(result) = vault(host, "index.vault-file", json!({"path":path,"chunkLimit":CHUNKS}))
-        else {
+        let Ok(result) = vault(
+            host,
+            "index.vault-file",
+            json!({"path":path,"chunkLimit":CHUNKS}),
+        ) else {
             return false;
         };
         if result["continuation"] != true {
@@ -136,8 +144,12 @@ fn sweep(host: &impl Host, offset: usize) -> Result<String> {
 
 /// True for `notes/generated/<id>/v<n>.md`, the only shape a private note export has.
 fn is_export_path(path: &str) -> bool {
-    let Some(rest) = path.strip_prefix(REFERENCE_ROOT) else { return false };
-    let Some((id, file)) = rest.split_once('/') else { return false };
+    let Some(rest) = path.strip_prefix(REFERENCE_ROOT) else {
+        return false;
+    };
+    let Some((id, file)) = rest.split_once('/') else {
+        return false;
+    };
     let version = file.strip_prefix('v').and_then(|f| f.strip_suffix(".md"));
     uuid_like(id) && version.is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -362,12 +374,20 @@ mod tests {
         fake.files = (0..45).map(|i| format!("notes/n{i}.md")).collect();
         let out = handle_job(&fake, &payload(SWEEP, json!({"offset":0}))).unwrap();
         assert!(out.contains("\"more\":true"));
-        assert!(!fake.calls.borrow().iter().any(|c| c.1 == "index.vault-purge"));
+        assert!(!fake
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.1 == "index.vault-purge"));
         let next = jobs(&fake).pop().unwrap().1;
         assert_eq!(next["params"], json!({"offset":20}));
         handle_job(&fake, &payload(SWEEP, json!({"offset":40}))).unwrap();
         assert_eq!(
-            fake.calls.borrow().iter().filter(|c| c.1 == "index.vault-purge").count(),
+            fake.calls
+                .borrow()
+                .iter()
+                .filter(|c| c.1 == "index.vault-purge")
+                .count(),
             1
         );
     }
@@ -379,14 +399,24 @@ mod tests {
         handle_job(&fake, &payload(TICK, json!({}))).unwrap();
         handle_job(&fake, &payload(SWEEP, json!({"offset":0}))).unwrap();
         let path = format!("notes/generated/{ID}/v1.md");
-        request(&fake, NudgeRequest { source_path: path, op: "upsert".into() }).unwrap();
+        request(
+            &fake,
+            NudgeRequest {
+                source_path: path,
+                op: "upsert".into(),
+            },
+        )
+        .unwrap();
         handle_job(&fake, &payload(NUDGE, json!({"nudge-id":ID}))).unwrap();
         let calls = jobs(&fake);
         assert!(calls.len() >= 5, "the flows must have queued work");
         for (op, params) in &calls {
             let text = params.to_string();
             assert!(!text.contains(MARKER), "{op} leaked a path: {text}");
-            assert!(!text.contains("notes/generated"), "{op} leaked a path: {text}");
+            assert!(
+                !text.contains("notes/generated"),
+                "{op} leaked a path: {text}"
+            );
         }
     }
 
@@ -394,14 +424,28 @@ mod tests {
     fn a_repeat_nudge_is_absorbed_and_a_bad_path_is_refused() {
         let fake = Fake::default();
         let path = format!("notes/generated/{ID}/v2.md");
-        let ask = || request(&fake, NudgeRequest { source_path: path.clone(), op: "upsert".into() });
+        let ask = || {
+            request(
+                &fake,
+                NudgeRequest {
+                    source_path: path.clone(),
+                    op: "upsert".into(),
+                },
+            )
+        };
         assert_eq!(ask().unwrap()["queued"], true);
         assert_eq!(ask().unwrap()["queued"], false);
         assert_eq!(
-            jobs(&fake).iter().filter(|c| c.0 == "enqueue-after-commit").count(),
+            jobs(&fake)
+                .iter()
+                .filter(|c| c.0 == "enqueue-after-commit")
+                .count(),
             1
         );
-        let bad = NudgeRequest { source_path: "attachments/a/v1.md".into(), op: "upsert".into() };
+        let bad = NudgeRequest {
+            source_path: "attachments/a/v1.md".into(),
+            op: "upsert".into(),
+        };
         assert!(request(&fake, bad).is_err());
     }
 

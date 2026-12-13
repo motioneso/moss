@@ -24,7 +24,17 @@ fn encode_component(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'('
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
             | b')' => out.push(byte as char),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
@@ -67,7 +77,13 @@ fn job_params(account: &str, cursor: u64, upserted: u64, failures: u64) -> Value
 }
 
 /// The queue and parameters of a job, with the refresh id only on the refresh queue.
-fn queued(account: &str, cursor: u64, upserted: u64, failures: u64, refresh: Option<&str>) -> (&'static str, Value) {
+fn queued(
+    account: &str,
+    cursor: u64,
+    upserted: u64,
+    failures: u64,
+    refresh: Option<&str>,
+) -> (&'static str, Value) {
     let mut params = job_params(account, cursor, upserted, failures);
     match refresh {
         Some(id) => {
@@ -103,7 +119,9 @@ fn schedule(host: &impl Host, account: &str) -> Result<Value> {
 /// stable row id to cancel.
 pub fn cancel_schedule(host: &impl Host, account: &str) {
     crate::monitors::cancel(host, account, false);
-    let Ok(saved) = schedule(host, account) else { return };
+    let Ok(saved) = schedule(host, account) else {
+        return;
+    };
     if let Some(id) = saved["id"].as_str() {
         let _ = host.call("jobs", "unschedule", QUEUE, json!({"id":id}));
     }
@@ -134,11 +152,38 @@ pub fn is_mail_provider(provider: &str) -> bool {
     provider.starts_with("imap-")
 }
 
+/// The error a refresh job returns while another sync holds the account. Its public code keeps
+/// `failed` from treating the busy answer as a fault in a sync that holds the claim.
+const NOT_READY: &str =
+    r#"{"mossPublicError":{"code":"MailBusy","message":"Mail sync is not ready"}}"#;
+
+/// Runs after a job turn ends in a fault the module never reported, such as a trap or the call
+/// time limit. The turn can no longer record its own finish, so this call frees the account.
+pub fn failed(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
+    let failure: Value = serde_json::from_str(payload).map_err(|_| "Invalid mail sync failure")?;
+    let account = failure["parameters"]["account-id"].as_str();
+    let ours = matches!(failure["queue"].as_str(), Some(QUEUE | REFRESH_QUEUE));
+    if let (true, Some(account), Some("HostError")) = (ours, account, failure["error"].as_str()) {
+        // A refresh job is retried by the queue, so only the claim is freed here.
+        // A later turn of a sync owns the claim its first turn took. A first turn may have faulted
+        // before taking one, so it frees only a claim started since the turn began.
+        let since = (failure["parameters"]["cursor"].as_u64() == Some(0))
+            .then(|| failure["turnStartedMicros"].as_u64())
+            .flatten();
+        finish_claimed(host, account, since);
+    }
+    Ok("{}".into())
+}
+
 pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
     let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid mail sync job")?;
     let refresh = match job["queue"].as_str() {
         Some(QUEUE) => None,
-        Some(REFRESH_QUEUE) => Some(job["parameters"]["refresh-id"].as_str().ok_or("Invalid mail sync job")?),
+        Some(REFRESH_QUEUE) => Some(
+            job["parameters"]["refresh-id"]
+                .as_str()
+                .ok_or("Invalid mail sync job")?,
+        ),
         _ => return Err("Connectors job is unavailable".into()),
     };
     let p = &job["parameters"];
@@ -160,15 +205,46 @@ pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, St
         match outcome {
             // The account is mid-sync or the host failed, so a queue retry tries again. A stuck
             // row is failed by the refresh sweep.
-            "busy" | "failed" if cursor == 0 => return Err("Mail sync is not ready".into()),
-            "inactive" => refresh::finish(host, id, account, "failed", Some("no-active-connection"), 0, 0),
+            "busy" | "failed" if cursor == 0 => return Err(NOT_READY.into()),
+            "inactive" => refresh::finish(
+                host,
+                id,
+                account,
+                "failed",
+                Some("no-active-connection"),
+                0,
+                0,
+            ),
             _ => {}
         }
     }
     Ok(json!({"outcome":outcome}).to_string())
 }
 
-fn finish(host: &impl Host, account: &str, status: &str, error: Option<&str>, upserted: u64, failures: u64, truncated: bool, refresh: Option<&str>) {
+/// Records a failed run for a turn that faulted. With `since`, only a claim started at or after
+/// that time (microseconds since the epoch) is freed.
+fn finish_claimed(host: &impl Host, account: &str, since: Option<u64>) {
+    let _ = kv(
+        host,
+        "set",
+        "connectors.imap-sync-finish",
+        json!({
+            "accountId":account,"status":"failed","error":"email-error","claimedSince":since,
+            "counts":{"emailUpserted":0,"emailFailures":0,"truncated":false},
+        }),
+    );
+}
+
+fn finish(
+    host: &impl Host,
+    account: &str,
+    status: &str,
+    error: Option<&str>,
+    upserted: u64,
+    failures: u64,
+    truncated: bool,
+    refresh: Option<&str>,
+) {
     let _ = kv(
         host,
         "set",
@@ -186,9 +262,21 @@ fn finish(host: &impl Host, account: &str, status: &str, error: Option<&str>, up
 
 /// One run of the job. Returns a short word for the job result. A host failure ends the
 /// run as failed instead of retrying, so a broken server is not hit again at once.
-fn step(host: &impl Host, account: &str, cursor: u64, upserted: u64, failures: u64, refresh: Option<&str>) -> &'static str {
+fn step(
+    host: &impl Host,
+    account: &str,
+    cursor: u64,
+    upserted: u64,
+    failures: u64,
+    refresh: Option<&str>,
+) -> &'static str {
     if cursor == 0 {
-        match kv(host, "set", "connectors.imap-sync-start", json!({"accountId":account})) {
+        match kv(
+            host,
+            "set",
+            "connectors.imap-sync-start",
+            json!({"accountId":account}),
+        ) {
             Ok(started) => match started["state"].as_str() {
                 Some("started") => reconcile_schedule(host, account),
                 Some("busy") => return "busy",
@@ -203,14 +291,35 @@ fn step(host: &impl Host, account: &str, cursor: u64, upserted: u64, failures: u
     match run_step(host, account, cursor as usize, upserted, failures, refresh) {
         Ok(outcome) => outcome,
         Err(_) => {
-            finish(host, account, "failed", Some("email-error"), upserted, failures, false, refresh);
+            finish(
+                host,
+                account,
+                "failed",
+                Some("email-error"),
+                upserted,
+                failures,
+                false,
+                refresh,
+            );
             "failed"
         }
     }
 }
 
-fn run_step(host: &impl Host, account: &str, cursor: usize, mut upserted: u64, mut failures: u64, refresh: Option<&str>) -> Result<&'static str> {
-    let listing = kv(host, "get", "connectors.imap-list", json!({"accountId":account}))?;
+fn run_step(
+    host: &impl Host,
+    account: &str,
+    cursor: usize,
+    mut upserted: u64,
+    mut failures: u64,
+    refresh: Option<&str>,
+) -> Result<&'static str> {
+    let listing = kv(
+        host,
+        "get",
+        "connectors.imap-list",
+        json!({"accountId":account}),
+    )?;
     match listing["result"].as_str() {
         None => {}
         Some("inactive") => {
@@ -218,11 +327,29 @@ fn run_step(host: &impl Host, account: &str, cursor: usize, mut upserted: u64, m
             return Ok("inactive");
         }
         Some("auth_failed") => {
-            finish(host, account, "failed", Some("auth-error"), upserted, failures, false, refresh);
+            finish(
+                host,
+                account,
+                "failed",
+                Some("auth-error"),
+                upserted,
+                failures,
+                false,
+                refresh,
+            );
             return Ok("auth-error");
         }
         Some(_) => {
-            finish(host, account, "failed", Some("email-error"), upserted, failures, false, refresh);
+            finish(
+                host,
+                account,
+                "failed",
+                Some("email-error"),
+                upserted,
+                failures,
+                false,
+                refresh,
+            );
             return Ok("failed");
         }
     }
@@ -232,12 +359,21 @@ fn run_step(host: &impl Host, account: &str, cursor: usize, mut upserted: u64, m
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|k| Some((u32::try_from(k["uid"].as_u64()?).ok()?, k["size"].as_u64().unwrap_or(0))))
+        .filter_map(|k| {
+            Some((
+                u32::try_from(k["uid"].as_u64()?).ok()?,
+                k["size"].as_u64().unwrap_or(0),
+            ))
+        })
         .collect();
     let key = |uid: u32| message_key(FOLDER, validity, uid);
     let window: Vec<&(u32, u64)> = entries.iter().skip(cursor).take(STEP).collect();
     let ids: Vec<String> = window.iter().map(|(uid, _)| key(*uid)).collect();
-    let cached = Client(host).api("email", "listCachedMessageKeys", json!({"connectorAccountId":account,"externalIds":ids}))?;
+    let cached = Client(host).api(
+        "email",
+        "listCachedMessageKeys",
+        json!({"connectorAccountId":account,"externalIds":ids}),
+    )?;
     let size_of = |id: &str| {
         cached["keys"]
             .as_array()
@@ -252,7 +388,12 @@ fn run_step(host: &impl Host, account: &str, cursor: usize, mut upserted: u64, m
         .map(|(uid, _)| *uid)
         .collect();
     for batch in todo.chunks(BATCH) {
-        let fetched = kv(host, "get", "connectors.imap-fetch", json!({"accountId":account,"uidValidity":validity,"uids":batch}))?;
+        let fetched = kv(
+            host,
+            "get",
+            "connectors.imap-fetch",
+            json!({"accountId":account,"uidValidity":validity,"uids":batch}),
+        )?;
         if fetched["result"].is_string() {
             // The mailbox was rebuilt between the listing and the fetch, so the next run starts over.
             failures += batch.len() as u64;
@@ -260,7 +401,9 @@ fn run_step(host: &impl Host, account: &str, cursor: usize, mut upserted: u64, m
         }
         failures += fetched["failed"].as_array().map_or(0, |f| f.len() as u64);
         for message in fetched["messages"].as_array().into_iter().flatten() {
-            let Some(uid) = message["uid"].as_u64().and_then(|u| u32::try_from(u).ok()) else { continue };
+            let Some(uid) = message["uid"].as_u64().and_then(|u| u32::try_from(u).ok()) else {
+                continue;
+            };
             if message["unreadable"] == true {
                 failures += 1;
                 continue;
@@ -299,8 +442,14 @@ fn run_step(host: &impl Host, account: &str, cursor: usize, mut upserted: u64, m
             json!({"connectorAccountId":account,"prefix":"imap:","since":listing["since"],"keep":keep}),
         )?;
     }
-    let (status, error) = if failures == 0 { ("success", None) } else { ("partial", Some("email-message-error")) };
-    finish(host, account, status, error, upserted, failures, truncated, refresh);
+    let (status, error) = if failures == 0 {
+        ("success", None)
+    } else {
+        ("partial", Some("email-message-error"))
+    };
+    finish(
+        host, account, status, error, upserted, failures, truncated, refresh,
+    );
     Ok("done")
 }
 
@@ -320,7 +469,10 @@ mod tests {
 
     impl Script {
         fn new(uids: &[(u32, u64)]) -> Self {
-            let keys: Vec<Value> = uids.iter().map(|(u, s)| json!({"uid":u,"size":s})).collect();
+            let keys: Vec<Value> = uids
+                .iter()
+                .map(|(u, s)| json!({"uid":u,"size":s}))
+                .collect();
             Self {
                 listing: json!({"uidValidity":7,"truncated":false,"since":"2026-01-01T00:00:00.000Z","keys":keys}),
                 cached: vec![],
@@ -329,17 +481,30 @@ mod tests {
             }
         }
         fn named(&self, resource: &str) -> Vec<Value> {
-            self.calls.borrow().iter().filter(|c| c.1 == resource).map(|c| c.2.clone()).collect()
+            self.calls
+                .borrow()
+                .iter()
+                .filter(|c| c.1 == resource)
+                .map(|c| c.2.clone())
+                .collect()
         }
     }
 
     impl Host for Script {
-        fn call(&self, port: &str, operation: &str, resource: &str, p: Value) -> moss_module_sdk::Result<Value> {
+        fn call(
+            &self,
+            port: &str,
+            operation: &str,
+            resource: &str,
+            p: Value,
+        ) -> moss_module_sdk::Result<Value> {
             let name = match (port, resource) {
                 ("api", _) => p["name"].as_str().unwrap().to_string(),
                 _ => resource.to_string(),
             };
-            self.calls.borrow_mut().push((port.into(), name.clone(), p.clone()));
+            self.calls
+                .borrow_mut()
+                .push((port.into(), name.clone(), p.clone()));
             Ok(match name.as_str() {
                 "connectors.imap-sync-start" => json!({"state":self.start}),
                 "connectors.imap-list" => self.listing.clone(),
@@ -377,6 +542,44 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_hit_the_call_limit_frees_the_account() {
+        let host = Script::new(&[]);
+        let payload =
+            json!({"queue":QUEUE,"parameters":job_params("acct", 50, 0, 0),"error":"HostError"})
+                .to_string();
+        failed(&host, &payload).unwrap();
+        let finishes = host.named("connectors.imap-sync-finish");
+        assert_eq!(finishes.len(), 1);
+        assert_eq!(finishes[0]["accountId"], "acct");
+        assert_eq!(finishes[0]["status"], "failed");
+        assert!(
+            finishes[0]["claimedSince"].is_null(),
+            "a later turn owns the claim outright"
+        );
+    }
+
+    #[test]
+    fn a_first_turn_frees_only_a_claim_started_since_it_began() {
+        let host = Script::new(&[]);
+        let payload = json!({"queue":QUEUE,"parameters":job_params("acct", 0, 0, 0),"error":"HostError","turnStartedMicros":1234}).to_string();
+        failed(&host, &payload).unwrap();
+        assert_eq!(
+            host.named("connectors.imap-sync-finish")[0]["claimedSince"],
+            1234
+        );
+    }
+
+    #[test]
+    fn a_busy_answer_does_not_free_a_claim_another_sync_holds() {
+        let host = Script::new(&[]);
+        let envelope: Value = serde_json::from_str(NOT_READY).unwrap();
+        assert_eq!(envelope["mossPublicError"]["code"], "MailBusy");
+        let payload = json!({"queue":REFRESH_QUEUE,"parameters":{"account-id":"acct","refresh-id":"r1"},"error":"MailBusy"}).to_string();
+        failed(&host, &payload).unwrap();
+        assert!(host.named("connectors.imap-sync-finish").is_empty());
+    }
+
+    #[test]
     fn a_small_mailbox_syncs_in_one_run_and_prunes() {
         let host = Script::new(&[(1, 10), (2, 10)]);
         let out = handle(&host, &job(0)).unwrap();
@@ -384,7 +587,10 @@ mod tests {
         assert_eq!(host.named("insertCachedMessage").len(), 2);
         let prune = host.named("pruneCachedMessages");
         assert_eq!(prune.len(), 1);
-        assert_eq!(prune[0]["parameters"]["keep"], json!(["imap:INBOX:7:1", "imap:INBOX:7:2"]));
+        assert_eq!(
+            prune[0]["parameters"]["keep"],
+            json!(["imap:INBOX:7:1", "imap:INBOX:7:2"])
+        );
         let finish = host.named("connectors.imap-sync-finish");
         assert_eq!(finish[0]["status"], "success");
         assert_eq!(finish[0]["counts"]["emailUpserted"], 2);
@@ -414,10 +620,18 @@ mod tests {
             .filter(|c| c.0 == "jobs" && c.1 != "connectors.imap-list")
             .map(|c| c.2.clone())
             .collect();
-        let enqueue = queued.iter().find(|p| p["params"]["cursor"] == 50).expect("continuation");
+        let enqueue = queued
+            .iter()
+            .find(|p| p["params"]["cursor"] == 50)
+            .expect("continuation");
         let text = enqueue.to_string();
         assert!(!text.contains("SECRET-BODY") && !text.contains("example.com"));
-        let mut keys: Vec<&str> = enqueue["params"].as_object().unwrap().keys().map(String::as_str).collect();
+        let mut keys: Vec<&str> = enqueue["params"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         keys.sort();
         assert_eq!(keys, ["account-id", "cursor", "failures", "upserted"]);
     }
@@ -428,7 +642,10 @@ mod tests {
         host.listing["truncated"] = json!(true);
         handle(&host, &job(0)).unwrap();
         assert!(host.named("pruneCachedMessages").is_empty());
-        assert_eq!(host.named("connectors.imap-sync-finish")[0]["counts"]["truncated"], true);
+        assert_eq!(
+            host.named("connectors.imap-sync-finish")[0]["counts"]["truncated"],
+            true
+        );
     }
 
     #[test]
@@ -444,7 +661,11 @@ mod tests {
         let mut host = Script::new(&[]);
         host.start = "inactive";
         handle(&host, &job(0)).unwrap();
-        assert!(host.calls.borrow().iter().any(|c| c.0 == "jobs" && c.2["id"] == "row-1"));
+        assert!(host
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.0 == "jobs" && c.2["id"] == "row-1"));
     }
 
     #[test]
@@ -471,16 +692,25 @@ mod tests {
     #[test]
     fn key_matches_javascript_encoding() {
         assert_eq!(message_key("INBOX", 1, 42), "imap:INBOX:1:42");
-        assert_eq!(message_key("Sent Items/2026", 7, 3), "imap:Sent%20Items%2F2026:7:3");
+        assert_eq!(
+            message_key("Sent Items/2026", 7, 3),
+            "imap:Sent%20Items%2F2026:7:3"
+        );
         assert_eq!(message_key("Entw\u{fc}rfe", 7, 3), "imap:Entw%C3%BCrfe:7:3");
-        assert_eq!(message_key("a:b(c)!~*'.-_", 9, 1), "imap:a%3Ab(c)!~*'.-_:9:1");
+        assert_eq!(
+            message_key("a:b(c)!~*'.-_", 9, 1),
+            "imap:a%3Ab(c)!~*'.-_:9:1"
+        );
     }
 
     #[test]
     fn key_round_trips() {
         for folder in ["INBOX", "Sent Items/2026", "Entw\u{fc}rfe", "a:b%c"] {
             let key = message_key(folder, 123456, 99);
-            assert_eq!(parse_message_key(&key), Some((folder.to_string(), 123456, 99)));
+            assert_eq!(
+                parse_message_key(&key),
+                Some((folder.to_string(), 123456, 99))
+            );
         }
         assert_eq!(parse_message_key("gmail:1"), None);
         assert_eq!(parse_message_key("imap:INBOX:1"), None);

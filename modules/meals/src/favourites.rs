@@ -42,7 +42,10 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     if !people.contains_key(&member) {
         return Ok(invalid("There is no household member with that id"));
     }
-    let Some(recipe) = store::get_recipes(host, &[recipe_id.clone()])?.into_iter().next() else {
+    let Some(recipe) = store::get_recipes(host, &[recipe_id.clone()])?
+        .into_iter()
+        .next()
+    else {
         return Ok(invalid("There is no recipe with that id"));
     };
     let client = Client(host);
@@ -64,14 +67,18 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
         } else {
             client.query(kitchen::FAVOURITES, &Query::delete(pair))?;
         }
-        return Ok(Ok(json!({"kitchen": kitchen::view(host)?, "meal": Value::Null})));
+        return Ok(Ok(
+            json!({"kitchen": kitchen::view(host)?, "meal": Value::Null}),
+        ));
     }
     let meal_id = match input::uuid(input, "mealId", true) {
         Ok(id) => id.unwrap_or_default(),
         Err(e) => return Ok(Err(e)),
     };
     if store::find(host, kitchen::FAVOURITES, pair)?.is_none() {
-        return Ok(invalid("That recipe is not one of this person's favourites"));
+        return Ok(invalid(
+            "That recipe is not one of this person's favourites",
+        ));
     }
     let Some(meal) = store::get_meal(host, &meal_id)? else {
         return Ok(invalid(NO_MEAL));
@@ -103,7 +110,8 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
                 .unwrap_or_default()
         })
         .collect();
-    let Ok(verdicts) = check_safety(&mut AiModel(host), &swap::draft_of(&recipe), &restrictions) else {
+    let Ok(verdicts) = check_safety(&mut AiModel(host), &swap::draft_of(&recipe), &restrictions)
+    else {
         return Ok(invalid(NOT_RUN));
     };
     for (i, verdict) in verdicts.iter().enumerate() {
@@ -121,7 +129,10 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     let placed = store::update(
         host,
         MEALS,
-        and(vec![Filter::eq("meal_id", meal_id.as_str()), Filter::eq("locked", false)]),
+        and(vec![
+            Filter::eq("meal_id", meal_id.as_str()),
+            Filter::eq("locked", false),
+        ]),
         vec![
             ("recipe_id", json!(recipe_id)),
             ("kind", json!("recipe")),
@@ -148,7 +159,10 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
             vec![
                 ("safety", json!("pass")),
                 ("safety_reason", Value::Null),
-                ("estimated_kcal", kcal.map_or(Value::Null, |k| json!((k * portion).round() as i64))),
+                (
+                    "estimated_kcal",
+                    kcal.map_or(Value::Null, |k| json!((k * portion).round() as i64)),
+                ),
             ],
         )?;
     }

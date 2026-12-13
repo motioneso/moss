@@ -40,7 +40,9 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
 }
 
 fn text<'a>(p: &'a Value, name: &str) -> Result<&'a str> {
-    p[name].as_str().ok_or_else(|| anyhow::anyhow!("Missing {name}"))
+    p[name]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("Missing {name}"))
 }
 
 /// A provider thread id first. A reference that matches no thread may name one message (IMAP).
@@ -69,7 +71,9 @@ async fn newer(cx: &DataContext, p: &Value) -> Result<Value> {
     );
     let mut out = Vec::new();
     for pair in p["threads"].as_array().into_iter().flatten().take(50) {
-        let (Some(thread), Some(after)) = (pair["threadRef"].as_str(), pair["afterExternalId"].as_str()) else {
+        let (Some(thread), Some(after)) =
+            (pair["threadRef"].as_str(), pair["afterExternalId"].as_str())
+        else {
             continue;
         };
         if let Some(row) = cx.db().query_opt(&sql, &[&thread, &after]).await? {
@@ -101,7 +105,10 @@ async fn recent(cx: &DataContext, p: &Value) -> Result<Value> {
          ORDER BY m.received_at DESC, m.id LIMIT $3",
         r = received()
     );
-    let rows = cx.db().query(&sql, &[&accounts, &since, &RECENT_LIMIT]).await?;
+    let rows = cx
+        .db()
+        .query(&sql, &[&accounts, &since, &RECENT_LIMIT])
+        .await?;
     Ok(Value::Array(rows.iter().map(|row| row.get(0)).collect()))
 }
 
@@ -143,5 +150,9 @@ async fn reply(cx: &DataContext, p: &Value) -> Result<Value> {
            'sender', m.sender, 'subject', m.subject, 'threadId', m.external_metadata->>'threadId',
            'messageId', m.external_metadata->>'messageId', 'references', m.external_metadata->'references')
          FROM app.email_messages m WHERE m.owner_user_id = app.current_actor_user_id() AND m.id = $1";
-    Ok(cx.db().query_opt(sql, &[&id]).await?.map_or(Value::Null, |row| row.get(0)))
+    Ok(cx
+        .db()
+        .query_opt(sql, &[&id])
+        .await?
+        .map_or(Value::Null, |row| row.get(0)))
 }

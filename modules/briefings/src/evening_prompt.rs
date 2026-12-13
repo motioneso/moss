@@ -4,10 +4,20 @@ use crate::gather_types::Section;
 use crate::trust::{render_external_block, TRUST_BOUNDARY};
 
 /// The six headers of the evening text, in order.
-pub const HEADERS: [&str; 6] = ["What got done", "What slipped", "Carrying forward", "Needs your attention", "Tomorrow", "News & sports"];
+pub const HEADERS: [&str; 6] = [
+    "What got done",
+    "What slipped",
+    "Carrying forward",
+    "Needs your attention",
+    "Tomorrow",
+    "News & sports",
+];
 
 /// The two questions the plain digest ends with.
-pub const FALLBACK_QUESTIONS: [&str; 2] = ["What was today's win?", "What is the one thing that matters tomorrow?"];
+pub const FALLBACK_QUESTIONS: [&str; 2] = [
+    "What was today's win?",
+    "What is the one thing that matters tomorrow?",
+];
 
 const INSTRUCTIONS: &str = concat!(
     "You are the user's calm, sharp evening chief of staff delivering the end-of-day report. ",
@@ -43,6 +53,10 @@ pub fn trusted_instructions() -> String {
 /// One user turn. The trusted block comes first, then one outside block per section.
 pub fn build_prompt(sections: &[Section]) -> String {
     let mut parts = vec![trusted_instructions()];
-    parts.extend(sections.iter().map(|s| render_external_block(s.key, &s.lines)));
+    parts.extend(
+        sections
+            .iter()
+            .map(|s| render_external_block(s.key, &s.lines)),
+    );
     parts.join("\n\n")
 }
