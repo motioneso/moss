@@ -31,7 +31,7 @@ Leave `fixture_debug=false` and dispatch the same workflow with
 `native_run_id=<paired-run>` and `fixture_archive=true`. This mode skips the native
 compiler and release installer gate. A Windows runner downloads both artifacts,
 checks the source run against the paired commit and both installer hashes, runs
-the debug installer there, validates every installed payload digest, and uploads
+the debug installer there, validates every versioned manifest payload digest, and uploads
 `debug-windows-fixture-archive` with its ZIP hash and source/extraction run IDs.
 It does not add an unpacking tool or change the release installer.
 
@@ -165,3 +165,6 @@ binaries through all eight relay channels. It checks valid/refused Google and
 Plaid authentication, Outlook sign-out, dated TLS IMAP APPEND/FETCH, separate SMTP send and bad-password
 refusal, model responses, push receipts and a wrong-delivery-key judge. This checks adapter
 transport on Linux; it does not execute the Windows product or prove any of the 15 rows.
+
+The archive also copies root `package.json` and `uninstall-cleanup.ps1` without
+independent digest checks, and checks `current` against the debug version.

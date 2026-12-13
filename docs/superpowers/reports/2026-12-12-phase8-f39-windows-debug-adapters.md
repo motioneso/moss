@@ -2,8 +2,10 @@
 
 All **15 assigned Windows debug rows and both additional update rows pass** on the
 same-commit native MSVC fixture package. Each has its own failing wrong-result control
-and a fresh completed recovery run. The cumulative Windows checklist is now **116 pass /
-0 fail / 2 incomplete of 118**, or **118 / 0 / 2 of 120** with inherited diagnostics.
+and a fresh completed recovery run. The 15 assigned rows qualify under the standing
+debug rulings. The two update rows have debug evidence only and remain incomplete
+under F23’s release-build requirement. The cumulative checklist is **114 pass /
+0 fail / 4 incomplete of 118**, or **116 / 0 / 4 of 120** with inherited diagnostics.
 Installer qualification remains open.
 
 ## Native pair and unchanged release output
@@ -58,9 +60,11 @@ unpacker was installed.
 
 The opt-in `fixture_archive` workflow path reuses the verified installers without
 compilation. It checks source/run provenance, installs the debug package on its Windows
-CI runner, validates every installed payload digest and the stable launcher/runtime
+CI runner, validates every versioned manifest payload digest and the stable launcher/runtime
 DLLs, and produces a hashed ZIP of that canonical layout. The source installers are
-rehashed afterward. Machine-specific uninstaller records are excluded. It cannot qualify
+rehashed afterward. The root `current` marker is checked for the debug version;
+`package.json` and `uninstall-cleanup.ps1` are copied without independent digest checks.
+Machine-specific uninstaller records are excluded. It cannot qualify
 installation, registration, shortcuts or uninstall on the test VM, and the Defender
 installer finding remains open.
 
@@ -138,7 +142,7 @@ these qualifications.
 
 ### Failed attempts and fixture corrections
 
-The first batch qualified 13 of 17 rows; four failed attempts were retained. Waiting for
+The first batch passed 13 of 17 debug observations; four failed attempts were retained. Waiting for
 all previous Google chunks to become idle, rather than only the first completed Calendar
 chunk, fixed the sweep/continuation observation race. Each case now uses fresh markers
 and a command-reader barrier after planting mail.
@@ -162,9 +166,16 @@ passing after on Windows. The final runs wait for service readiness and use dist
 plan days with their event times inside those days, including recovery. Earlier failed
 results are not overwritten in the retained attempt archive.
 
-The remaining **two incomplete rows** are accepted-commitments and person-memory,
-outside these 17 rows. Totals are cumulative across builds; F39 did not repeat the
-entire 118-row suite.
+The remaining **four incomplete rows** are the two update rows pending release-build
+proof or an explicit debug-evidence ruling, plus accepted-commitments and person-memory
+accepted incomplete outside this task. Debug observations for all 17 pass, but only
+the 15 assigned rows change the qualified totals. Totals are cumulative across builds;
+F39 did not repeat the entire 118-row suite.
+
+The combined-mail record’s nested `kind` field says Google refresh because the scratch
+driver reused its loop variable. Its top-level kind, refresh ID, two actual provider
+run IDs, saved-mail checks and receipts identify the combined refresh correctly.
+Original guest records are retained unchanged; the scratch driver variable is corrected.
 
 ## Checks and limits
 
@@ -184,7 +195,7 @@ folder, outside commits. The task VM and its copied disks, peer servers, memory 
 and claimed ports were removed or stopped after proof collection. No target folders
 remain.
 
-Not proven: physical hardware; rapid reopening of exclusive Windows relay ports;
+Not proven: release-build qualification of the two update rows; physical hardware; rapid reopening of exclusive Windows relay ports;
 automatic briefing reservation; update payload installation; test-VM installer,
 registration, shortcuts or uninstall; a fresh complete Windows suite. The final clean
 snapshot began with zero Defender detections, enabled protections and only the approved

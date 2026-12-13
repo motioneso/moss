@@ -62,7 +62,7 @@ jobs:
           path: ${{ runner.temp }}/fixture-debug
           github-token: ${{ github.token }}
           run-id: ${{ inputs.native_run_id }}
-      - name: Verify source, install on the runner and archive only validated fixture files
+      - name: Verify source, install on the runner and archive the fixture layout after payload validation
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
