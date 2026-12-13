@@ -44,7 +44,14 @@ No source, test budget, ledger or runbook is changed.
 
 ## Isolated reruns
 
-Calendar review is rerunning alone on the same clean pinned source. Calendar server will rerun after it; neither rerun is a pass at this checkpoint.
+Both failed commands reran separately on the same clean pinned source, with no other task gate running:
+
+| Command                               | Initial receipt / exit | Isolated receipt / exit | Rerun totals and outcome                                                                                                          |
+| ------------------------------------- | ---------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:rust-calendar-review-live` | `UF0JNt` / 101         | `EYzlRY` / 101          | Rust: 0 passed / 1 failed / 0 ignored; same single installed Connectors testcase fails at browser sign-in with connection refused |
+| `pnpm test:rust-calendar-server`      | `HP9M6J` / 101         | `scH1Wc` / 101          | Rust: 2 prerequisite tests passed / 1 installed-server test failed / 0 ignored; same `app_firewall_refused`, reason `declined`    |
+
+Neither failure becomes a pass when run alone. No deadline or assertion is loosened.
 
 The review fixture writes saved `sharing: true` without the authenticated `/api/network` setup. Server startup validates the owned firewall rule and falls back to loopback when no such rule exists. Its browser then attempts the public origin and gets connection refused (`review-write-browser.ts:215`, `connectors_calendar/mod.rs:275`). This is consistent with stale fixture setup; the Calendar write-path UI is not proven.
 
