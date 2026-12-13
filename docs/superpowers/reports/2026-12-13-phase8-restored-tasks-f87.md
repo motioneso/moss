@@ -105,8 +105,10 @@ feature and package changelog describe the change and the older-backup caveat.
 The new test, `saved_task_list_fits_the_declared_component_budget`, reads all
 forty tasks successfully with the current manifest. It then removes only the
 fuel declaration and requires the same component and rows to fail with the
-fuel-consumed trap. The test was observed failing before the fix and passing
-after it. This is a bounded capacity regression, not a promise of unlimited
+fuel-consumed trap. An earlier version of this test (named
+`saved_task_list_fits_the_default_component_budget` in the captured red run) was
+observed failing before the fix. The final test passes with the declaration and
+requires the removal control to trap. This is a bounded capacity regression, not a promise of unlimited
 task-list size.
 
 **Existing backups retain the installed package version.** Bundle bootstrap
