@@ -4,6 +4,12 @@
 // Approved M7 Move from Docker. Every fact renders from the server-side import report.
 const moduleName = (item) => item.module_id || item.id || item.kind || String(item);
 const names = (items) => (items || []).map(moduleName).join(", ") || "None";
+const draftWarning = () =>
+  el(
+    "p",
+    { class: "connect-muted", role: "note", "data-draft-warning": "" },
+    "Unsent chat messages stay in the old browser and won't appear here—ask everyone to send or copy them before moving."
+  );
 function sizeText(bytes) {
   if (!bytes) return "—";
   if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
@@ -152,6 +158,7 @@ function importScreen(s) {
   });
   return [
     heading("Move from Docker"),
+    draftWarning(),
     el("p", { class: "jds-eyebrow" }, "1 · Export"),
     muted("On the computer that runs Docker, run: moss-export --out moss.mossbak"),
     el(
@@ -280,6 +287,7 @@ function importResultScreen(s) {
     if (s.rollbackBranch) children.push(rollbackList(s.rollbackBranch));
   }
   children.push(
+    draftWarning(),
     el(
       "div",
       { class: "connect-actions" },
