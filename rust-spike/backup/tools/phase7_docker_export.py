@@ -115,16 +115,23 @@ class Stack:
         self.secrets.extend([runtime["JARVIS_AI_SECRET_KEYS"], *retired.values()])
         config = {"services": {
             "postgres": {"image": "pgvector/pgvector:pg17", "environment": {"POSTGRES_DB": "jarv1s", "POSTGRES_PASSWORD": self.secrets[0]},
-                         "restart": "always", "volumes": ["database:/var/lib/postgresql/data"]},
+                         "restart": "always", "volumes": [f"{self.scratch / 'database'}:/var/lib/postgresql/data"]},
             "app": {"image": image, "command": ["node", "dist/server.js"], "environment": runtime,
-                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes],
+                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": [f"{self.scratch / 'vault'}:/data/vaults", *self.extra_volumes],
                     "extra_hosts": self.extra_hosts},
             "worker": {"image": image, "command": ["node", "dist/worker.js"], "environment": runtime,
-                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes],
+                       "restart": "always", "volumes": [f"{self.scratch / 'vault'}:/data/vaults", *self.extra_volumes],
                        "extra_hosts": self.extra_hosts},
             "migrate": {"image": image, "command": ["node_modules/.bin/tsx", "scripts/migrate.ts"],
                         "environment": runtime, "profiles": ["ops"]}},
-                  "volumes": {"database": {}, "vault": {}}}
+                  }
+        # Both identities and data roots belong to this run. A foreign container mounting
+        # Docker's shared volume-storage root cannot overlap these private bind roots.
+        # Keep the real one-writer guard: an actual overlapping writer must still refuse.
+        for name, service in config["services"].items():
+            service["container_name"] = f"{self.project}-{name}"
+        for name in ("database", "vault"):
+            (self.scratch / name).mkdir(mode=0o700)
         self.file.write_text(json.dumps(config))
         self.file.chmod(0o600)
         for name in ("pgvector/pgvector:pg17", image):
@@ -165,6 +172,13 @@ class Stack:
     def close(self):
         if self.file.exists():
             self.compose("down", "--volumes", "--remove-orphans", check=False)
+            # Postgres and the published app can create files as their container users.
+            # Restore ownership through a task-named, networkless helper before host cleanup.
+            if any((self.scratch / name).exists() for name in ("database", "vault")):
+                command(["docker", "run", "--rm", "--name", self.project + "-cleanup",
+                         "--network", "none", "--entrypoint", "sh",
+                         "--mount", f"type=bind,src={self.scratch},dst=/proof",
+                         "pgvector/pgvector:pg17", "-c", f"chown -R {os.getuid()}:{os.getgid()} /proof"])
         if self.port is not None:
             command(["devports", "release", self.port], check=False)
         # Never remove an image that existed before this run or force-remove a shared image.

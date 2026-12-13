@@ -256,9 +256,17 @@ fn control_the_owner_filter_alone_keeps_messages_private() {
 #[test]
 #[ignore = "Only through verify-gate"]
 fn live_jobs_post_into_main() {
-    let owner: Uuid = std::env::var("CHAT_SAVED_OWNER").unwrap().parse().unwrap();
     let f = Fixture::new();
     f.rt.block_on(async {
+        // The browser journey supplies its signed-in owner. The standalone named gate
+        // owns a fresh database and creates its own synthetic account instead.
+        let owner = match std::env::var("CHAT_SAVED_OWNER") {
+            Ok(value) => value
+                .parse::<Uuid>()
+                .expect("CHAT_SAVED_OWNER must be a user UUID"),
+            Err(std::env::VarError::NotPresent) => new_owner(&f).await,
+            Err(error) => panic!("CHAT_SAVED_OWNER must be a user UUID: {error}"),
+        };
         let cx = DataContext::open(&f.db, &f.access(owner)).await.unwrap();
         let main = chat::ensure_main(cx.db()).await.unwrap();
         chat::insert_assistant_message(

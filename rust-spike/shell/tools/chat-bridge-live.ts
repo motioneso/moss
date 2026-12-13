@@ -17,6 +17,8 @@ function run(command: string, args: string[], extra = {}) {
 }
 const cargo = (manifest: string, args: string[]) =>
   run("cargo", ["+1.95.0", ...args, "--offline", "--locked", "--manifest-path", manifest]);
+// This server starts module workers too. Reject the empty developer bundle before building.
+run("python3", ["rust-spike/shell/tools/chat-live-setup.py"]);
 run("bash", ["modules/scratchpad/tools/build-component.sh", join(target, "module.wasm")]);
 cargo("modules/scratchpad/host/Cargo.toml", ["build", "--bin", "scratchpad-package"]);
 run(join(target, "debug/scratchpad-package"), [
@@ -84,6 +86,11 @@ if (process.env.MOSS_CHAT_FINANCE_PROOF === "1") {
   process.env.JS390_FINANCE_PACKAGE = join(target, "finance.mosspkg");
 }
 cargo("rust-spike/shell/Cargo.toml", ["build", "-p", "moss-server", "--features", "live-proof"]);
+run("python3", [
+  "rust-spike/shell/tools/chat-live-setup.py",
+  "--server",
+  join(target, "debug/moss-server")
+]);
 cargo("rust-spike/agents/Cargo.toml", ["build", "--bins"]);
 cargo("rust-spike/network/Cargo.toml", ["build", "--bin", "moss-network"]);
 const web = join(proof, "web");

@@ -24,6 +24,16 @@ const KEY: &str = "connector-test-key-0123456789abcdef";
 const USER: &str = "probe@greenmail.test";
 const PASSWORD: &str = "probe-pw";
 
+fn mail_port(name: &str, default: u16) -> u16 {
+    match std::env::var(name) {
+        Ok(value) => value
+            .parse()
+            .unwrap_or_else(|_| panic!("{name} must be a port number")),
+        Err(std::env::VarError::NotPresent) => default,
+        Err(error) => panic!("{name} must be a port number: {error}"),
+    }
+}
+
 struct Seen {
     original: Mutex<Value>,
 }
@@ -44,7 +54,7 @@ impl Ports for Seen {
 
 /// Every message in one folder of one GreenMail mailbox, fetched by a plain IMAP client.
 fn mailbox(user: &str, password: &str, folder: &str) -> Vec<String> {
-    let s = TcpStream::connect(("127.0.0.1", 3143)).unwrap();
+    let s = TcpStream::connect(("127.0.0.1", mail_port("GREENMAIL_IMAP_PORT", 3143))).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut w = s.try_clone().unwrap();
     let mut r = BufReader::new(s);
@@ -112,10 +122,10 @@ impl Fixture {
         });
         let servers = Servers {
             imap_host: "127.0.0.1".into(),
-            imap_port: 3143,
+            imap_port: mail_port("GREENMAIL_IMAP_PORT", 3143),
             imap_tls: false,
             smtp_host: "127.0.0.1".into(),
-            smtp_port: 3025,
+            smtp_port: mail_port("GREENMAIL_SMTP_PORT", 3025),
             smtp_security: Smtp::None,
         };
         let ports = Arc::new(

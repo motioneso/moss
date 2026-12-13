@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 [[ "${JARVIS_GATE_RUN:-}" == 1 ]] || { echo 'Use scripts/run-gate.sh' >&2; exit 4; }
 : "${CARGO_TARGET_DIR:?Use a task-owned target}"
-: "${CHAT_SAVED_DIST:?Set CHAT_SAVED_DIST}"
+source rust-spike/shell/tools/chat-live-setup.sh
 export CARGO_BUILD_JOBS=4
 cargo +1.95.0 build --offline --locked --manifest-path rust-spike/network/Cargo.toml --bin moss-network
 cargo +1.95.0 build --offline --locked --manifest-path rust-spike/agents/Cargo.toml --bins

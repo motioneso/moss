@@ -305,12 +305,14 @@ launch_gate_postgres() {
   die "could not launch the gate database server (image $GATE_IMAGE) after 10 attempts"
 }
 
-# Waits until the throwaway server accepts connections. Returns nonzero on
+# Waits for TCP: the image's temporary init server accepts Unix-socket
+# connections before provisioning finishes, but never listens on TCP.
+# Returns nonzero on
 # timeout; the caller removes the container and fails the launch loudly.
 wait_gate_postgres_ready() {
   local name="$1" waited=0
   while [ "$waited" -lt "$GATE_READY_SECS" ]; do
-    if docker exec "$name" pg_isready -U postgres >/dev/null 2>&1; then
+    if docker exec "$name" pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
