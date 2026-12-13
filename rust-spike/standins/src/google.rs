@@ -318,6 +318,10 @@ fn api_error(status: u16, body: &str, extra: &[(&'static str, &str)]) -> Respons
 }
 
 /// Applies the rate limit and the bearer check shared by every API route.
+#[allow(
+    clippy::result_large_err,
+    reason = "Return the stand-in's HTTP refusal unchanged"
+)]
 fn guard(st: &Shared, method: &str, path: &str, headers: &HeaderMap) -> Result<(), Response> {
     let mut s = st.lock().unwrap();
     s.requests.push(format!("{method} {path}"));

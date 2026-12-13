@@ -82,8 +82,7 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
                     }
                     Some(f) => {
                         selected = Some(name);
-                        out +=
-                            &format!("* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)\r\n");
+                        out += "* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)\r\n";
                         out += "* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)] Flags permitted.\r\n";
                         out += &format!("* {} EXISTS\r\n* 0 RECENT\r\n", f.messages.len());
                         out += &format!("* OK [UIDVALIDITY {}] UIDs valid\r\n", f.uid_validity);

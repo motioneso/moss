@@ -220,6 +220,10 @@ impl Queue {
         }
         Ok(total)
     }
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep the existing scheduling API"
+    )]
     pub async fn schedule(
         &self,
         actor: Actor,
@@ -246,6 +250,10 @@ impl Queue {
     }
     /// Like `schedule`, but a repeat with the same cron and timezone keeps the saved next run, so
     /// reopening the app never pushes a pending run further out.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep the existing scheduling API"
+    )]
     pub async fn ensure_schedule(
         &self,
         actor: Actor,

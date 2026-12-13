@@ -12,7 +12,7 @@ struct Leaky(Fake);
 impl Host for Leaky {
     fn call(&self, p: &str, o: &str, r: &str, parameters: Value) -> Result<Value> {
         if o == "insert" {
-            return Err(Error::new(&format!("database said no to {parameters}")));
+            return Err(Error::new(format!("database said no to {parameters}")));
         }
         self.0.call(p, o, r, parameters)
     }
