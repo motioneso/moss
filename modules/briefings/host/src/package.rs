@@ -33,6 +33,7 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
         ("index.html", include_bytes!("../../ui/index.html").as_slice()),
         ("briefing.html", include_bytes!("../../ui/briefing.html")),
         ("settings.mjs", include_bytes!("../../ui/settings.mjs")),
+        ("checkins.mjs", include_bytes!("../../ui/checkins.mjs")),
         ("briefing.mjs", include_bytes!("../../ui/briefing.mjs")),
         ("parts.mjs", include_bytes!("../../ui/parts.mjs")),
         ("api.mjs", include_bytes!("../../ui/api.mjs")),

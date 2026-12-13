@@ -12,6 +12,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+type OnRequest = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum Mode {
     Normal,
@@ -38,7 +40,7 @@ pub struct FakeSpeechServer {
     pub received: Arc<Mutex<Vec<Received>>>,
     pub mode: Arc<Mutex<Mode>>,
     /// Runs once the request has arrived and before the answer goes out.
-    pub on_request: Arc<Mutex<Option<Box<dyn Fn() + Send>>>>,
+    pub on_request: OnRequest,
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -95,7 +97,7 @@ impl FakeSpeechServer {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let received = Arc::new(Mutex::new(Vec::new()));
         let mode = Arc::new(Mutex::new(Mode::Normal));
-        let on_request: Arc<Mutex<Option<Box<dyn Fn() + Send>>>> = Arc::new(Mutex::new(None));
+        let on_request: OnRequest = Arc::new(Mutex::new(None));
         let (r, m, hook) = (received.clone(), mode.clone(), on_request.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {

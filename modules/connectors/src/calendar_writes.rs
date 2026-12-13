@@ -52,7 +52,7 @@ fn target(host: &impl Host) -> Result<std::result::Result<Target, &'static str>>
     if !crate::grants::is_granted(&setup["grants"][id.as_str()], "calendar") {
         return Ok(Err(DISABLED));
     }
-    let timezone = setup["timezone"].as_str().and_then(|z| z.parse().ok()).unwrap_or(chrono_tz::UTC);
+    let timezone = setup["timezone"].as_str().and_then(moss_zone::parse).unwrap_or(chrono_tz::UTC);
     Ok(Ok(Target { id, timezone }))
 }
 
@@ -601,6 +601,24 @@ mod tests {
     }
     fn input() -> Value {
         json!({"eventRef":"cached","newStart":"2026-11-21T10:00:00Z","newEnd":"2026-11-21T11:00:00Z"})
+    }
+
+    struct ZoneHost(&'static str);
+    impl Host for ZoneHost {
+        fn call(&self, port: &str, operation: &str, resource: &str, _params: Value) -> moss_module_sdk::Result<Value> {
+            assert_eq!((port, operation, resource), ("kv", "get", "connectors.context-setup"));
+            Ok(json!({
+                "accounts":[{"id":"g1","providerId":"google","status":"active","scopes":["calendar"]}],
+                "grants":{"g1":{"calendar":true}},"timezone":self.0
+            }))
+        }
+    }
+
+    #[test]
+    fn a_lower_case_saved_zone_is_the_write_target_zone() {
+        let zone = |name| target(&ZoneHost(name)).unwrap().ok().unwrap().timezone;
+        assert_eq!(zone("america/new_york"), chrono_tz::America::New_York);
+        assert_eq!(zone("nowhere/land"), chrono_tz::UTC);
     }
 
     #[test]
