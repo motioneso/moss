@@ -123,7 +123,7 @@ fn a_tailnet_address_is_skipped_and_the_saved_zone_city_applies() {
         "/today",
         json!({}),
         json!(null),
-        Some("100.88.50.103"),
+        Some("100.64.0.2"),
     );
     assert_eq!(host.fetches("ipwho.is"), 0);
     assert_eq!(body["data"]["location"], "New York, US");
