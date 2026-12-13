@@ -455,7 +455,7 @@ async fn moved_digests_resume_at_server_start_without_opening_the_app() {
         (recovered, "completed", json!({"status":"sent","count":1})),
         (recovered, "created", Value::Null),
     ] {
-        let sql = format!("INSERT INTO pgboss.job(id,name,state,data,output,started_on,singleton_key,start_after,completed_on) VALUES($1,$2,'{state}',$3,$5,CASE WHEN '{state}'='active' THEN now() END,$4,'2026-12-11T00:00:00Z',CASE WHEN '{state}'='completed' THEN CASE WHEN $3->>'actorUserId'=$6 AND $5->>'status'='failed' THEN now()-interval '2 days' ELSE now()-interval '30 seconds' END END)");
+        let sql = format!("INSERT INTO pgboss.job(id,name,state,data,output,started_on,singleton_key,start_after,completed_on) VALUES($1,$2,'{state}',$3,$5,CASE WHEN '{state}'='active' THEN now() END,$4,'2026-12-11T00:00:00Z',CASE WHEN '{state}'='completed' THEN CASE WHEN $3::jsonb->>'actorUserId'=$6 AND $5::jsonb->>'status'='failed' THEN now()-interval '2 days' ELSE now()-interval '30 seconds' END END)");
         root.execute(
             &sql,
             &[
