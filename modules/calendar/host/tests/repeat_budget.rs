@@ -1,6 +1,7 @@
 //! Repeated manual briefings accumulate blocks on the same day plan. Exercise the real Wasm:
 //! native guest tests cannot observe the host's instruction budget.
 use access_context::AccessContext;
+use anyhow::Context;
 use moss_module_host::runtime::{CallScope, Host, Limits, Ports, Request};
 use moss_module_sdk::query::{Compare, Filter, Kind, Query};
 use serde_json::{json, Value};
@@ -101,7 +102,7 @@ fn repeat(fuel: Option<u64>) -> anyhow::Result<()> {
     })?;
     let rows = Arc::new(Rows::default());
     let task = uuid::Uuid::new_v4().to_string();
-    for _ in 0..6 {
+    for trigger in 0..6 {
         let run = uuid::Uuid::new_v4();
         let signals: Vec<_> = (0..6).map(|i| {
             let target = format!("calendar:prep_needed:fixture-{i}");
@@ -113,14 +114,16 @@ fn repeat(fuel: Option<u64>) -> anyhow::Result<()> {
         let payload = json!({"name":"reserveAutoPlan","parameters":{
             "runId":run,"definitionId":uuid::Uuid::new_v4(),"localDay":"2026-12-12","timeZone":"UTC","signals":signals,
         }}).to_string();
-        let out = host.call(
-            &component,
-            manifest.clone(),
-            AccessContext::new(ACTOR.parse().unwrap(), "calendar-repeat-budget"),
-            rows.clone(),
-            "api",
-            &payload,
-        )?;
+        let out = host
+            .call(
+                &component,
+                manifest.clone(),
+                AccessContext::new(ACTOR.parse().unwrap(), "calendar-repeat-budget"),
+                rows.clone(),
+                "api",
+                &payload,
+            )
+            .with_context(|| format!("manual trigger {}", trigger + 1))?;
         let out: Value = serde_json::from_str(&out)?;
         assert!(out["reservation"]["operationId"].is_string(), "{out}");
         assert_eq!(
@@ -144,4 +147,9 @@ fn repeated_manual_briefings_reserve_with_the_shipped_calendar_budget() {
 fn the_old_default_budget_exhausts_fuel_on_the_same_repetition() {
     let error = repeat(None).unwrap_err();
     assert!(format!("{error:#}").contains("fuel"), "{error:#}");
+    assert_ne!(
+        error.to_string(),
+        "manual trigger 1",
+        "the baseline must succeed before repetition fails"
+    );
 }
