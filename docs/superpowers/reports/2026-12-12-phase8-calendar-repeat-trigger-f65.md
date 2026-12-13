@@ -151,3 +151,8 @@ No production service or live development database was used. Both copied disks
 passed image checks before boot; originals were never booted. The single owned
 server guest kept its management MAC, synchronized clock, outbound seal,
 preloaded Docker images and offline mode. A twelve-GiB memory guard ran.
+
+The task peers and installed service were stopped, task probes removed, the owned
+guest shut down and both claimed host ports released. `cleanup-result.json`
+records these checks. Copied disks, guest key and build targets are removed after
+review; retained evidence is not part of the commit.
