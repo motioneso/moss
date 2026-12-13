@@ -64,6 +64,7 @@ describe("app-map integrity and truthfulness", () => {
         "../../rust-spike/network/src/web.rs",
         "../../rust-spike/shell/app/src/main.rs",
         "../../rust-spike/shell/app/src/backups.rs",
+        "../../rust-spike/shell/app/src/data_export.rs",
         "../../rust-spike/shell/app/src/updates.rs"
       ].flatMap((file) => [
         ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\.route\(\s*"([^" ]+)"/g)
@@ -138,8 +139,10 @@ describe("app-map integrity and truthfulness", () => {
       "rust-modules-installed",
       "rust-modules-browse",
       "rust-module-detail",
+      "rust-ai-settings",
       "rust-sign-in",
       "rust-today",
+      "rust-data-export",
       "rust-desktop-restore",
       "rust-docker-import",
       "rust-desktop-connect",
@@ -149,6 +152,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-desktop-updates"
     ]);
     expect(rustMap.settings.map((entry) => entry.id)).toEqual([
+      "rust-ai-model-choice",
       "rust-module-account-switch",
       "rust-module-server-controls",
       "rust-module-settings-cog",
@@ -171,6 +175,8 @@ describe("app-map integrity and truthfulness", () => {
       // Catalog failures are a UI state rather than an emitted HTTP error code.
       // Verify that state separately below; keep checking every wire error in Rust.
       if (entry.code === "core.modules.catalog_unavailable") continue;
+      // A failed first-start install is a banner and a log line, checked in its own test below.
+      if (entry.code === "core.modules.default_install_failed") continue;
       if (entry.code && entry.code in installErrorStates) continue;
       if (entry.code && entry.code in lifecycleErrorStates) continue;
       if (entry.code && entry.code in trustErrorStates) continue;
@@ -235,7 +241,7 @@ describe("app-map integrity and truthfulness", () => {
       "utf8"
     );
     expect(catalogScreen).toContain(
-      'Some(Err(_)) => view!{<EmptyState title="Modules could not be read."'
+      'Some(Err(message)) => view!{<EmptyState title="Modules could not be read." description=message'
     );
     expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Retry"/);
     expect(CORE_APP_ERRORS).toContainEqual(
@@ -252,6 +258,28 @@ describe("app-map integrity and truthfulness", () => {
         runtime: "rust",
         path: "/settings/modules"
       })
+    );
+  });
+
+  it("documents the failed first-start install state the server and screens really use", () => {
+    const sentence =
+      "Default modules could not be installed. Moss will try again; the server log has the reason.";
+    for (const file of ["app/src/modules.rs", "ui/src/frame.rs"]) {
+      const source = readFileSync(
+        new URL(`../../rust-spike/shell/${file}`, import.meta.url),
+        "utf8"
+      );
+      expect(source, file).toContain(sentence);
+    }
+    expect(CORE_APP_ERRORS).toContainEqual(
+      expect.objectContaining({
+        code: "core.modules.default_install_failed",
+        runtime: "rust",
+        remediationRef: "core.modules.check_default_install"
+      })
+    );
+    expect(CORE_APP_REMEDIATIONS).toContainEqual(
+      expect.objectContaining({ id: "core.modules.check_default_install", runtime: "rust" })
     );
   });
 
@@ -410,7 +438,9 @@ describe("app-map integrity and truthfulness", () => {
       ...webRoutes.map((r) => r.path),
       // Same runtime-contributed workshop route as above: invisible to this test's
       // static import but reachable in the app, so an error link there stays valid.
-      "/workshop"
+      "/workshop",
+      // The Briefings module declares this settings screen in its own manifest.
+      "/settings/briefings"
     ]);
     const validSectionPattern = /^\/settings\?section=([a-z0-9_-]+)(&module=([a-z0-9_-]+))?$/;
 

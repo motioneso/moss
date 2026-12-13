@@ -16,6 +16,16 @@ panic = "abort"
 strip = true
 
 # The server and desktop app favour speed over size.
+# The shipping release settings with assertions on, so a test-only setting that release builds
+# refuse can still be exercised. Never shipped.
+[profile.release-proof]
+inherits = "release"
+debug-assertions = true
+lto = false
+codegen-units = 16
+panic = "unwind"
+strip = false
+
 [profile.release.package.moss-server]
 opt-level = 3
 

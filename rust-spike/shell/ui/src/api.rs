@@ -1,7 +1,7 @@
 //! Calls to the Moss server. Same origin in the browser and in the desktop window.
 
 use gloo_net::http::Request;
-use moss_shell_contract::{ChatThread, SendMessage, ShellView, TodayView};
+use moss_shell_contract::{ChatThread, ChatThreadSummary, SendMessage, ShellView};
 use serde::de::DeserializeOwned;
 
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
@@ -40,18 +40,25 @@ struct ModuleNavList {
     links: Vec<ModuleNav>,
     #[serde(default)]
     bootstrapping: bool,
+    #[serde(default)]
+    failed: bool,
 }
 
 /// Installed modules' navigation. A failure means no module links, never a broken app.
 pub async fn module_navigation() -> Vec<ModuleNav> {
+    module_navigation_state().await.0
+}
+
+/// Links, and whether the first-start module install has failed.
+pub async fn module_navigation_state() -> (Vec<ModuleNav>, bool) {
     // Native first setup may still be installing defaults after signup. Keep the loading
     // state until the host is ready, rather than permanently rendering an empty module list.
     for _ in 0..180 {
         let Ok(list) = get::<ModuleNavList>("/api/modules/navigation").await else {
-            return vec![];
+            return (vec![], false);
         };
         if !list.bootstrapping {
-            return list.links;
+            return (list.links, list.failed);
         }
         let delay = js_sys::Promise::new(&mut |resolve, _| {
             if let Some(window) = web_sys::window() {
@@ -61,11 +68,25 @@ pub async fn module_navigation() -> Vec<ModuleNav> {
         });
         let _ = wasm_bindgen_futures::JsFuture::from(delay).await;
     }
-    vec![]
+    (vec![], false)
 }
 
-pub async fn today() -> Result<TodayView, String> {
-    get("/api/today").await
+/// GET a JSON route that belongs to an optional package. A 404 means the package is not
+/// installed and gives `Ok(None)`. Any other failure is an error.
+pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, String> {
+    let response = Request::get(path).send().await.map_err(|e| e.to_string())?;
+    if response.status() == 404 {
+        return Ok(None);
+    }
+    if !response.ok() {
+        if response.status() == 401 {
+            if let Some(window) = web_sys::window() {
+                let _ = window.location().set_href("/sign-in");
+            }
+        }
+        return Err(format!("{path} answered {}", response.status()));
+    }
+    response.json().await.map(Some).map_err(|e| e.to_string())
 }
 
 /// One forecast day from the Weather package.
@@ -112,6 +133,32 @@ pub async fn chat_thread() -> Result<ChatThread, String> {
     get("/api/chat/thread").await
 }
 
+/// The owner's saved conversations, Main first.
+pub async fn chat_threads() -> Result<Vec<ChatThreadSummary>, String> {
+    get("/api/chat/threads").await
+}
+
+async fn post_thread(path: &str) -> Result<ChatThread, String> {
+    let response = Request::post(path).send().await.map_err(|e| e.to_string())?;
+    if response.status() == 409 {
+        return Err("busy".into());
+    }
+    if !response.ok() {
+        return Err(format!("{path} answered {}", response.status()));
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// Starts a side chat and returns it as the shown conversation.
+pub async fn new_side_chat() -> Result<ChatThread, String> {
+    post_thread("/api/chat/threads").await
+}
+
+/// Shows one saved conversation.
+pub async fn select_thread(id: &str) -> Result<ChatThread, String> {
+    post_thread(&format!("/api/chat/threads/{id}/select")).await
+}
+
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
 pub async fn send_message(text: String) -> Result<ChatThread, String> {
     let response = Request::post("/api/chat/messages")
@@ -125,6 +172,14 @@ pub async fn send_message(text: String) -> Result<ChatThread, String> {
         .map_err(|e| e.to_string())?;
     if response.status() == 409 {
         return Err("busy".into());
+    }
+    if response.status() == 503 {
+        if let Ok(body) = response.json::<serde_json::Value>().await {
+            if let Some(why) = body["error"].as_str() {
+                return Err(format!("refused:{why}"));
+            }
+        }
+        return Err("send answered 503".into());
     }
     if !response.ok() {
         return Err(format!("send answered {}", response.status()));
@@ -326,4 +381,33 @@ pub async fn decide_approval(
         .json()
         .await
         .map_err(|_| "Could not read the approval result. Try again.".into())
+}
+
+/// Mutes one item the person picked from a check-in. Old code: `createHeartbeatMute` in
+/// `apps/web/src/api/client-heartbeat.ts`.
+pub async fn create_mute(finding_id: &str) -> Result<moss_shell_contract::MuteView, String> {
+    let response = Request::post("/api/me/heartbeat/mutes")
+        .json(&serde_json::json!({ "findingId": finding_id }))
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.ok() {
+        return Err(format!("mute answered {}", response.status()));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
+    serde_json::from_value(body["mute"].clone()).map_err(|e| e.to_string())
+}
+
+/// Removes a mute. Old code: `deleteHeartbeatMute`.
+pub async fn delete_mute(id: &str) -> Result<(), String> {
+    let response = Request::delete(&format!("/api/me/heartbeat/mutes/{id}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("unmute answered {}", response.status()))
+    }
 }

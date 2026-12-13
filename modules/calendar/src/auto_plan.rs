@@ -183,6 +183,7 @@ pub fn reserve(host: &impl Host, input: Input) -> Result<Value> {
                 time_zone: input.time_zone.clone(),
                 source_run_id: Some(input.run_id.clone()),
                 evening_intent: Value::Null,
+                trusted_source: true,
             },
         )?
     } else {

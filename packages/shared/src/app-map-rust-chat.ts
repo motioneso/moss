@@ -9,5 +9,21 @@ export const RUST_CHAT_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = 
     path: "/",
     scope: "user",
     description: "Ask Moss again and review the new approval card before approving."
+  },
+  {
+    id: "rust-chat-history-unavailable",
+    runtime: "rust",
+    path: "/",
+    scope: "user",
+    description:
+      "Chat history is unavailable means the saved conversation could not be read or written. Wait a moment and send the message again; if a reply never showed, ask again."
+  },
+  {
+    id: "rust-chat-conversations-retry",
+    runtime: "rust",
+    path: "/",
+    scope: "user",
+    description:
+      "Could not load conversations: choose Retry in the Conversations list. Switching or starting a side chat is refused while a reply is running, so wait for the reply first."
   }
 ];
