@@ -6,12 +6,13 @@ use crate::source_scope::Target;
 use crate::source_web::{self as web, DomainRefusal, Fail};
 use chrono::{DateTime, SecondsFormat, Utc};
 use moss_module_sdk::{Host, Result};
+use moss_news_reader::reddit::REDDIT_PREVIEW_SAMPLES;
 use moss_news_reader::url::Url;
 use moss_news_reader::{
-    parse_subreddit_input, publisher_identity, read_subreddit, reddit_subreddit_url, subreddit_name_from_url,
-    ReadSubredditResult, RedditFailureReason, RedditReaderOptions, SubredditInput,
+    parse_subreddit_input, publisher_identity, read_subreddit, reddit_subreddit_url,
+    subreddit_name_from_url, ReadSubredditResult, RedditFailureReason, RedditReaderOptions,
+    SubredditInput,
 };
-use moss_news_reader::reddit::REDDIT_PREVIEW_SAMPLES;
 use serde::{Deserialize, Serialize};
 
 pub const REDDIT_DOMAIN: &str = moss_news_reader::reddit::REDDIT_CANONICAL_DOMAIN;
@@ -83,7 +84,9 @@ pub fn iso_now<H: Host + ?Sized>(host: &H) -> Result<String> {
 }
 
 fn exact_host(url: &str) -> String {
-    Url::parse(url).map(|u| u.hostname.to_lowercase()).unwrap_or_default()
+    Url::parse(url)
+        .map(|u| u.hostname.to_lowercase())
+        .unwrap_or_default()
 }
 
 fn dedupe(hosts: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -96,7 +99,12 @@ fn dedupe(hosts: impl IntoIterator<Item = String>) -> Vec<String> {
     out
 }
 
-fn targets_for(wanted: &[Wanted], url: &str, headlines: &[String], checked_at: &str) -> Vec<Verified> {
+fn targets_for(
+    wanted: &[Wanted],
+    url: &str,
+    headlines: &[String],
+    checked_at: &str,
+) -> Vec<Verified> {
     wanted
         .iter()
         .map(|w| Verified {
@@ -111,7 +119,12 @@ fn targets_for(wanted: &[Wanted], url: &str, headlines: &[String], checked_at: &
         .collect()
 }
 
-pub fn resolve<H: Host + ?Sized>(host: &H, raw_url: &str, wanted: &[Wanted], authority: Option<&Authority>) -> Result<Resolution> {
+pub fn resolve<H: Host + ?Sized>(
+    host: &H,
+    raw_url: &str,
+    wanted: &[Wanted],
+    authority: Option<&Authority>,
+) -> Result<Resolution> {
     let raw = raw_url.trim();
     if let Some(parsed) = parse_subreddit_input(raw) {
         return match parsed {
@@ -122,9 +135,18 @@ pub fn resolve<H: Host + ?Sized>(host: &H, raw_url: &str, wanted: &[Wanted], aut
     resolve_site(host, raw, wanted, authority)
 }
 
-fn resolve_subreddit<H: Host + ?Sized>(host: &H, name: &str, wanted: &[Wanted], authority: Option<&Authority>) -> Result<Resolution> {
+fn resolve_subreddit<H: Host + ?Sized>(
+    host: &H,
+    name: &str,
+    wanted: &[Wanted],
+    authority: Option<&Authority>,
+) -> Result<Resolution> {
     if let Some(a) = authority {
-        if a.canonical_domain != REDDIT_DOMAIN || a.confirmed_fetch_hosts.iter().any(|h| !REDDIT_HOSTS.contains(&h.as_str())) {
+        if a.canonical_domain != REDDIT_DOMAIN
+            || a.confirmed_fetch_hosts
+                .iter()
+                .any(|h| !REDDIT_HOSTS.contains(&h.as_str()))
+        {
             return Ok(Resolution::Rejected("unsupported"));
         }
     }
@@ -132,10 +154,21 @@ fn resolve_subreddit<H: Host + ?Sized>(host: &H, name: &str, wanted: &[Wanted], 
         return Ok(Resolution::Rejected("invalid_input"));
     }
     let credited = |hostname: &str| publisher_identity(hostname);
-    let options = RedditReaderOptions { publisher_domain: Some(&credited), ..Default::default() };
-    let read = read_subreddit(|url, fetch| web::get_reddit(host, url, fetch), name, &options);
+    let options = RedditReaderOptions {
+        publisher_domain: Some(&credited),
+        ..Default::default()
+    };
+    let read = read_subreddit(
+        |url, fetch| web::get_reddit(host, url, fetch),
+        name,
+        &options,
+    );
     let (subreddit, headlines, feed_url) = match read {
-        ReadSubredditResult::Ok { subreddit, headlines, feed_url } => (subreddit, headlines, feed_url),
+        ReadSubredditResult::Ok {
+            subreddit,
+            headlines,
+            feed_url,
+        } => (subreddit, headlines, feed_url),
         ReadSubredditResult::Failed(reason) => {
             return Ok(Resolution::Rejected(match reason {
                 RedditFailureReason::NotFound => "not_found",
@@ -147,7 +180,11 @@ fn resolve_subreddit<H: Host + ?Sized>(host: &H, name: &str, wanted: &[Wanted], 
     };
     let display = subreddit_name_from_url(Some(&feed_url)).unwrap_or(subreddit.display_name);
     let checked_at = iso_now(host)?;
-    let samples: Vec<String> = headlines.iter().take(REDDIT_PREVIEW_SAMPLES).map(|h| h.title.clone()).collect();
+    let samples: Vec<String> = headlines
+        .iter()
+        .take(REDDIT_PREVIEW_SAMPLES)
+        .map(|h| h.title.clone())
+        .collect();
     Ok(Resolution::Ok(Box::new(Candidate {
         label: format!("r/{display}"),
         canonical_domain: REDDIT_DOMAIN.to_owned(),
@@ -166,18 +203,29 @@ fn resolve_subreddit<H: Host + ?Sized>(host: &H, name: &str, wanted: &[Wanted], 
     })))
 }
 
-fn resolve_site<H: Host + ?Sized>(host: &H, raw: &str, wanted: &[Wanted], authority: Option<&Authority>) -> Result<Resolution> {
+fn resolve_site<H: Host + ?Sized>(
+    host: &H,
+    raw: &str,
+    wanted: &[Wanted],
+    authority: Option<&Authority>,
+) -> Result<Resolution> {
     let requested = match web::normalize_publisher_domain(raw) {
         Ok(domain) => domain,
         Err(DomainRefusal::NonHttpsScheme) => return Ok(Resolution::Rejected("not_https")),
         Err(DomainRefusal::Other) => return Ok(Resolution::Rejected("invalid_input")),
     };
-    let typed = if raw.find(':').is_some_and(|at| raw[..at].chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))) {
+    let typed = if raw.find(':').is_some_and(|at| {
+        raw[..at]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+    }) {
         raw.to_owned()
     } else {
         format!("https://{raw}")
     };
-    let Some(start) = Url::parse(&typed) else { return Ok(Resolution::Rejected("invalid_input")) };
+    let Some(start) = Url::parse(&typed) else {
+        return Ok(Resolution::Rejected("invalid_input"));
+    };
     if start.port.is_some() {
         return Ok(Resolution::Rejected("invalid_input"));
     }
@@ -197,22 +245,32 @@ fn resolve_site<H: Host + ?Sized>(host: &H, raw: &str, wanted: &[Wanted], author
         Err(Fail::NotHttps) => return Ok(Resolution::Rejected("not_https")),
         Err(Fail::Other) => return Ok(Resolution::Rejected("unreachable")),
     };
-    let Some(final_url) = Url::parse(&fetched.final_url) else { return Ok(Resolution::Rejected("policy")) };
+    let Some(final_url) = Url::parse(&fetched.final_url) else {
+        return Ok(Resolution::Rejected("policy"));
+    };
     if web::accepted_final_domain(&fetched.final_url, &requested).is_none() {
         return Ok(Resolution::Rejected("policy"));
     }
-    let mut homepage_url = web::resolve("/", &final_url).map(|u| u.href).unwrap_or_default();
+    let mut homepage_url = web::resolve("/", &final_url)
+        .map(|u| u.href)
+        .unwrap_or_default();
     let mut homepage_body = fetched.body.clone();
     let mut found: Option<(String, Vec<web::Sample>)> = None;
     if web::is_feed(&fetched.body) {
-        found = Some((final_url.href.clone(), web::sample_feed_headlines(&fetched.body, SAMPLE_CAP)));
+        found = Some((
+            final_url.href.clone(),
+            web::sample_feed_headlines(&fetched.body, SAMPLE_CAP),
+        ));
     } else {
         let meta = web::html_metadata(&fetched.body);
         if let Some(canonical) = meta.canonical_url {
             let Some(url) = web::publisher_url(&canonical, &final_url, &requested) else {
                 return Ok(Resolution::Rejected("policy"));
             };
-            homepage_url = Url::parse(&url).and_then(|u| web::resolve("/", &u)).map(|u| u.href).unwrap_or_default();
+            homepage_url = Url::parse(&url)
+                .and_then(|u| web::resolve("/", &u))
+                .map(|u| u.href)
+                .unwrap_or_default();
         }
         if web::normalize_publisher_domain(&homepage_url).is_err() {
             return Ok(Resolution::Rejected("policy"));
@@ -223,50 +281,95 @@ fn resolve_site<H: Host + ?Sized>(host: &H, raw: &str, wanted: &[Wanted], author
                 Ok(page) => page,
                 Err(_) => return Ok(Resolution::Rejected("unreachable")),
             };
-            if exact_host(&page.final_url) != home_host || web::accepted_final_domain(&page.final_url, &requested).is_none() {
+            if exact_host(&page.final_url) != home_host
+                || web::accepted_final_domain(&page.final_url, &requested).is_none()
+            {
                 return Ok(Resolution::Rejected("policy"));
             }
-            homepage_url = Url::parse(&page.final_url).and_then(|u| web::resolve("/", &u)).map(|u| u.href).unwrap_or_default();
+            homepage_url = Url::parse(&page.final_url)
+                .and_then(|u| web::resolve("/", &u))
+                .map(|u| u.href)
+                .unwrap_or_default();
             homepage_body = page.body;
         }
         let home = Url::parse(&homepage_url);
         for advertised in web::discover_feed_urls(&homepage_body, &homepage_url) {
             let Some(base) = home.as_ref() else { break };
-            let Some(candidate) = web::publisher_url(&advertised, base, &requested) else { continue };
+            let Some(candidate) = web::publisher_url(&advertised, base, &requested) else {
+                continue;
+            };
             let candidate_host = exact_host(&candidate);
             if authority.is_some_and(|a| !a.confirmed_fetch_hosts.contains(&candidate_host)) {
                 continue;
             }
-            let Ok(page) = web::get(host, &candidate, Some(&[candidate_host.clone()]))? else { continue };
+            let Ok(page) = web::get(host, &candidate, Some(&[candidate_host.clone()]))? else {
+                continue;
+            };
             if exact_host(&page.final_url) != candidate_host
                 || web::accepted_final_domain(&page.final_url, &requested).is_none()
                 || !web::is_feed(&page.body)
             {
                 continue;
             }
-            found = Some((page.final_url.clone(), web::sample_feed_headlines(&page.body, SAMPLE_CAP)));
+            found = Some((
+                page.final_url.clone(),
+                web::sample_feed_headlines(&page.body, SAMPLE_CAP),
+            ));
             break;
         }
     }
     let Some((feed_url, samples)) = found else {
-        let Ok(domain) = web::normalize_publisher_domain(&homepage_url) else { return Ok(Resolution::Rejected("invalid_input")) };
+        let Ok(domain) = web::normalize_publisher_domain(&homepage_url) else {
+            return Ok(Resolution::Rejected("invalid_input"));
+        };
         let hosts = match authority {
             Some(a) => a.confirmed_fetch_hosts.clone(),
-            None => dedupe([start.href.as_str(), fetched.final_url.as_str(), homepage_url.as_str()].map(exact_host)),
+            None => dedupe(
+                [
+                    start.href.as_str(),
+                    fetched.final_url.as_str(),
+                    homepage_url.as_str(),
+                ]
+                .map(exact_host),
+            ),
         };
-        return scrape_candidate(host, &homepage_url, &homepage_body, wanted, authority, domain, hosts);
+        return scrape_candidate(
+            host,
+            &homepage_url,
+            &homepage_body,
+            wanted,
+            authority,
+            domain,
+            hosts,
+        );
     };
-    let Ok(domain) = web::normalize_publisher_domain(&homepage_url) else { return Ok(Resolution::Rejected("invalid_input")) };
+    let Ok(domain) = web::normalize_publisher_domain(&homepage_url) else {
+        return Ok(Resolution::Rejected("invalid_input"));
+    };
     let metadata = web::html_metadata(&homepage_body);
     let hosts = match authority {
         Some(a) => a.confirmed_fetch_hosts.clone(),
-        None => dedupe([start.href.as_str(), fetched.final_url.as_str(), homepage_url.as_str(), feed_url.as_str()].map(exact_host)),
+        None => dedupe(
+            [
+                start.href.as_str(),
+                fetched.final_url.as_str(),
+                homepage_url.as_str(),
+                feed_url.as_str(),
+            ]
+            .map(exact_host),
+        ),
     };
     let checked_at = iso_now(host)?;
     let headlines: Vec<String> = samples.iter().map(|s| s.headline.clone()).collect();
     Ok(Resolution::Ok(Box::new(Candidate {
-        label: if metadata.title.is_empty() { domain.clone() } else { metadata.title },
-        canonical_domain: authority.map(|a| a.canonical_domain.clone()).unwrap_or(domain),
+        label: if metadata.title.is_empty() {
+            domain.clone()
+        } else {
+            metadata.title
+        },
+        canonical_domain: authority
+            .map(|a| a.canonical_domain.clone())
+            .unwrap_or(domain),
         homepage_url,
         validation_fingerprint: web::sha256_hex(feed_url.as_bytes()),
         icon_url: None,
@@ -285,16 +388,27 @@ fn resolve_site<H: Host + ?Sized>(host: &H, raw: &str, wanted: &[Wanted], author
 /// Renders the homepage in the host's sandboxed browser and turns what it saw into evidence.
 /// Any refusal (no browser, a chat call, busy, slow, blank page, an address outside the confirmed
 /// sites) answers `None`, so the caller keeps the plain-fetch result.
-fn render_evidence<H: Host + ?Sized>(host: &H, homepage_url: &str, plain: &[serde_json::Value], confirmed: &[String], domain: &str) -> Option<Vec<serde_json::Value>> {
-    let mut allowed = dedupe(std::iter::once(exact_host(homepage_url)).chain(confirmed.iter().cloned()));
+fn render_evidence<H: Host + ?Sized>(
+    host: &H,
+    homepage_url: &str,
+    plain: &[serde_json::Value],
+    confirmed: &[String],
+    domain: &str,
+) -> Option<Vec<serde_json::Value>> {
+    let mut allowed =
+        dedupe(std::iter::once(exact_host(homepage_url)).chain(confirmed.iter().cloned()));
     allowed.truncate(MAX_CONFIRMED_HOSTS);
     let listed: Vec<&str> = allowed.iter().map(String::as_str).collect();
-    let rendered = moss_module_sdk::Client(host).render_page(homepage_url, &listed).ok()?;
+    let rendered = moss_module_sdk::Client(host)
+        .render_page(homepage_url, &listed)
+        .ok()?;
     if rendered["ok"] != true {
         return None;
     }
     let final_url = rendered["finalUrl"].as_str()?;
-    if !allowed.contains(&exact_host(final_url)) || web::accepted_final_domain(final_url, domain).is_none() {
+    if !allowed.contains(&exact_host(final_url))
+        || web::accepted_final_domain(final_url, domain).is_none()
+    {
         return None;
     }
     let text = rendered["text"].as_str().unwrap_or_default();
@@ -306,10 +420,19 @@ fn render_evidence<H: Host + ?Sized>(host: &H, homepage_url: &str, plain: &[serd
         .map(Vec::as_slice)
         .unwrap_or_default()
         .iter()
-        .filter_map(|c| Some((c["url"].as_str()?.to_owned(), c["text"].as_str()?.to_owned())))
-        .filter(|(url, _)| allowed.contains(&exact_host(url)) && web::accepted_final_domain(url, domain).is_some())
+        .filter_map(|c| {
+            Some((
+                c["url"].as_str()?.to_owned(),
+                c["text"].as_str()?.to_owned(),
+            ))
+        })
+        .filter(|(url, _)| {
+            allowed.contains(&exact_host(url)) && web::accepted_final_domain(url, domain).is_some()
+        })
         .collect();
-    Some(crate::recipe_propose::with_rendered(plain, final_url, text, &links))
+    Some(crate::recipe_propose::with_rendered(
+        plain, final_url, text, &links,
+    ))
 }
 
 /// A site with no feed: the model proposes a recipe (or fills a saved one), and the recipe is kept
@@ -347,7 +470,11 @@ fn scrape_candidate<H: Host + ?Sized>(
     };
     let title = web::html_metadata(homepage_body).title;
     let checked_at = iso_now(host)?;
-    let samples = proposed.replays.first().map(|r| r.headlines.clone()).unwrap_or_default();
+    let samples = proposed
+        .replays
+        .first()
+        .map(|r| r.headlines.clone())
+        .unwrap_or_default();
     let targets = if wanted.is_empty() {
         Vec::new()
     } else {
@@ -366,8 +493,14 @@ fn scrape_candidate<H: Host + ?Sized>(
             .collect()
     };
     Ok(Resolution::Ok(Box::new(Candidate {
-        label: if title.is_empty() { domain.clone() } else { title },
-        canonical_domain: authority.map(|a| a.canonical_domain.clone()).unwrap_or(domain),
+        label: if title.is_empty() {
+            domain.clone()
+        } else {
+            title
+        },
+        canonical_domain: authority
+            .map(|a| a.canonical_domain.clone())
+            .unwrap_or(domain),
         homepage_url: homepage_url.to_owned(),
         feed_url: String::new(),
         retrieval_method: "scrape".into(),

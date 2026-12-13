@@ -1,9 +1,9 @@
 //! Adding a source: preview what a typed address or subreddit would give, then save it.
+use crate::input;
 use crate::personalization::{source_dto, SOURCES};
 use crate::previews::{self, Candidate, Pending};
 use crate::resolve::{resolve, Resolution};
 use crate::util::{bad_request, error, new_id, now, now_ms, values};
-use crate::input;
 use moss_module_sdk::{
     query::{Conflict, Filter, Query},
     Client, Host, Response, Result, RouteRequest,
@@ -18,12 +18,14 @@ pub(crate) fn duplicate_of<'a>(existing: &'a [Value], candidate: &Candidate) -> 
     if candidate.retrieval_method == "reddit" {
         let feed = candidate.feed_url.as_deref()?.to_lowercase();
         return existing.iter().find(|row| {
-            row["retrieval_method"] == "reddit" && row["feed_url"].as_str().map(str::to_lowercase).as_deref() == Some(&feed)
+            row["retrieval_method"] == "reddit"
+                && row["feed_url"].as_str().map(str::to_lowercase).as_deref() == Some(&feed)
         });
     }
-    existing
-        .iter()
-        .find(|row| row["retrieval_method"] != "reddit" && row["canonical_domain"] == candidate.canonical_domain.as_str())
+    existing.iter().find(|row| {
+        row["retrieval_method"] != "reddit"
+            && row["canonical_domain"] == candidate.canonical_domain.as_str()
+    })
 }
 
 /// `POST /sources/preview`.
@@ -39,14 +41,23 @@ pub fn preview<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
                 json!({"status":"unavailable","error":{"code":"news.add_source.discovery_unavailable","class":"transient"}}),
             ))
         }
-        Resolution::Rejected(reason) => return Ok(Response::new(200, json!({"status":"rejected","reason":reason}))),
+        Resolution::Rejected(reason) => {
+            return Ok(Response::new(
+                200,
+                json!({"status":"rejected","reason":reason}),
+            ))
+        }
         Resolution::Ok(candidate) => candidate,
     };
     let confirmation_id = new_id(host)?;
     previews::put(
         host,
         &confirmation_id,
-        Pending { candidates: vec![candidate.clone()], replace_source_id: replace.clone(), created_at: now_ms(host)? },
+        Pending {
+            candidates: vec![candidate.clone()],
+            replace_source_id: replace.clone(),
+            created_at: now_ms(host)?,
+        },
     )?;
     let duplicate = if replace.is_some() {
         None
@@ -84,10 +95,16 @@ fn row_values(candidate: &Candidate, at: &str) -> std::collections::BTreeMap<Str
         ("feed_url", json!(candidate.feed_url)),
         ("retrieval_method", json!(candidate.retrieval_method)),
         ("icon_url", json!(candidate.icon_url)),
-        ("confirmed_fetch_hosts", json!(candidate.confirmed_fetch_hosts)),
+        (
+            "confirmed_fetch_hosts",
+            json!(candidate.confirmed_fetch_hosts),
+        ),
         ("validation_status", json!("approved")),
         ("health_status", json!("healthy")),
-        ("validation_fingerprint", json!(candidate.validation_fingerprint)),
+        (
+            "validation_fingerprint",
+            json!(candidate.validation_fingerprint),
+        ),
         ("validated_at", json!(at)),
     ])
 }
@@ -108,13 +125,18 @@ pub fn confirm<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
         Some(id) => pending.candidates.iter().find(|c| &c.candidate_id == id),
         None => pending.candidates.first(),
     };
-    let Some(candidate) = chosen else { return Ok(bad_request("Publisher candidate is invalid")) };
+    let Some(candidate) = chosen else {
+        return Ok(bad_request("Publisher candidate is invalid"));
+    };
     let at = now(host)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let client = Client(host);
     if let Some(replace) = &pending.replace_source_id {
         let mut set = row_values(candidate, &at);
         set.insert("consecutive_failures".into(), json!(0));
-        let changed = client.query(SOURCES, &Query::update(Filter::eq("id", replace.as_str()), set))?;
+        let changed = client.query(
+            SOURCES,
+            &Query::update(Filter::eq("id", replace.as_str()), set),
+        )?;
         return Ok(match changed.first() {
             Some(row) => {
                 crate::refresh::request(host);
@@ -125,7 +147,10 @@ pub fn confirm<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
     }
     let existing = client.query(SOURCES, &Query::select(Filter::All))?;
     if duplicate_of(&existing, candidate).is_some() {
-        return Ok(error(409, "news custom source already exists for this publisher"));
+        return Ok(error(
+            409,
+            "news custom source already exists for this publisher",
+        ));
     }
     if existing.len() >= MAX_CUSTOM_SOURCES {
         return Ok(bad_request(format!(
@@ -140,7 +165,9 @@ pub fn confirm<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
             Ok(Response::new(201, json!({"source": source_dto(row)?})))
         }
         // A parallel save won the unique rule between the read and the insert.
-        None => Ok(error(409, "news custom source already exists for this publisher")),
+        None => Ok(error(
+            409,
+            "news custom source already exists for this publisher",
+        )),
     }
 }
-

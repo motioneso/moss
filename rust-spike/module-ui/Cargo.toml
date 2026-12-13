@@ -8,6 +8,11 @@ publish = false
 default = []
 csr = ["leptos/csr"]
 ssr = ["leptos/ssr"]
+
+[[test]]
+name = "markup"
+required-features = ["ssr"]
+
 [dependencies]
 leptos = { version = "0.8", default-features = false }
 

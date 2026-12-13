@@ -81,24 +81,35 @@ fn item_of(row: &Value) -> Item {
 /// Entries from their rows, each joined to its estimate and items at its own current revision.
 fn assemble<H: Host + ?Sized>(host: &H, rows: Vec<Value>) -> Result<Vec<Entry>> {
     let ids: Vec<String> = rows.iter().map(|r| text(r, "entry_id")).collect();
-    let (mut estimates, mut items): (HashMap<(String, i64), Value>, HashMap<(String, i64), Vec<Item>>) =
-        Default::default();
+    let (mut estimates, mut items): (
+        HashMap<(String, i64), Value>,
+        HashMap<(String, i64), Vec<Item>>,
+    ) = Default::default();
     if !ids.is_empty() {
         for row in select(host, ESTIMATES, Query::select(in_list("entry_id", &ids)))? {
-            let key = (text(&row, "entry_id"), row["revision"].as_i64().unwrap_or(0));
+            let key = (
+                text(&row, "entry_id"),
+                row["revision"].as_i64().unwrap_or(0),
+            );
             estimates.insert(key, row);
         }
         let mut query = Query::select(in_list("entry_id", &ids));
         query.order = vec![asc("entry_id"), asc("revision"), asc("item_index")];
         for row in select(host, ITEMS, query)? {
-            let key = (text(&row, "entry_id"), row["revision"].as_i64().unwrap_or(0));
+            let key = (
+                text(&row, "entry_id"),
+                row["revision"].as_i64().unwrap_or(0),
+            );
             items.entry(key).or_default().push(item_of(&row));
         }
     }
     Ok(rows
         .iter()
         .map(|row| {
-            let key = (text(row, "entry_id"), row["estimate_revision"].as_i64().unwrap_or(1));
+            let key = (
+                text(row, "entry_id"),
+                row["estimate_revision"].as_i64().unwrap_or(1),
+            );
             let estimate = estimates.get(&key);
             Entry {
                 entry_id: key.0.clone(),
@@ -280,7 +291,11 @@ pub fn record<H: Host + ?Sized>(
 }
 
 /// Puts a failed entry back to waiting, so a retry can queue it. Anything else is left alone.
-pub fn mark_pending<H: Host + ?Sized>(host: &H, entry_id: &str, revision: i64) -> Result<Option<Entry>> {
+pub fn mark_pending<H: Host + ?Sized>(
+    host: &H,
+    entry_id: &str,
+    revision: i64,
+) -> Result<Option<Entry>> {
     let filter = Filter::And {
         filters: vec![
             Filter::eq("entry_id", entry_id),
@@ -288,7 +303,12 @@ pub fn mark_pending<H: Host + ?Sized>(host: &H, entry_id: &str, revision: i64) -
             Filter::eq("estimate_state", "failed"),
         ],
     };
-    if !update(host, ENTRIES, filter, vec![("estimate_state", json!("pending"))])? {
+    if !update(
+        host,
+        ENTRIES,
+        filter,
+        vec![("estimate_state", json!("pending"))],
+    )? {
         return Ok(None);
     }
     get(host, entry_id)
@@ -331,14 +351,20 @@ pub fn merge_items(current: &[Item], patch: &[ItemPatch]) -> Checked<Vec<Item>> 
             merged.extend(base.cloned());
             continue;
         };
-        let label = change.label.clone().or_else(|| base.map(|b| b.label.clone()));
+        let label = change
+            .label
+            .clone()
+            .or_else(|| base.map(|b| b.label.clone()));
         let Some(label) = label.filter(|l| !l.trim().is_empty()) else {
             return invalid(format!("items[{index}] is new and needs a label"));
         };
         let mut figures = nutrients::UNKNOWN;
-        for (slot, (new, old)) in figures.iter_mut().zip(change.figures.iter().zip(
-            base.map_or(nutrients::UNKNOWN, |b| b.figures),
-        )) {
+        for (slot, (new, old)) in figures.iter_mut().zip(
+            change
+                .figures
+                .iter()
+                .zip(base.map_or(nutrients::UNKNOWN, |b| b.figures)),
+        ) {
             *slot = (*new).or(old);
         }
         merged.push(Item {
@@ -371,7 +397,11 @@ pub fn correct<H: Host + ?Sized>(
         },
         None => None,
     };
-    let state = if merged.is_some() { "estimated" } else { current.state.as_str() };
+    let state = if merged.is_some() {
+        "estimated"
+    } else {
+        current.state.as_str()
+    };
     let mut set: Vec<(&str, Value)> = vec![
         ("estimate_state", json!(state)),
         ("estimate_revision", json!(expected + 1)),
@@ -430,7 +460,10 @@ pub fn correct<H: Host + ?Sized>(
 /// one estimated entry knows it, so a half-estimated day never reads as a light day. Every
 /// other entry flips `incomplete`, is counted, and adds nothing.
 pub fn totals(date: &str, entries: &[Entry]) -> Value {
-    let known: Vec<&Figures> = entries.iter().filter_map(Entry::estimated_figures).collect();
+    let known: Vec<&Figures> = entries
+        .iter()
+        .filter_map(Entry::estimated_figures)
+        .collect();
     let without = entries.len() - known.len();
     json!({
         "localDate": date,
