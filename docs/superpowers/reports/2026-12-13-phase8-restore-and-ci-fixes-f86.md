@@ -105,7 +105,7 @@ All Cargo commands use a task-owned `CARGO_TARGET_DIR` under task scratch,
 compile-slot exception was used with sufficient available memory.
 
 - `pnpm test:rust-phase8-rehearsal-unit`: **78 passed**.
-- `cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib -j 4 -- --test-threads=1`: **65 passed, 2 ignored**. The ignored cases require a separately supplied disposable database and were not run.
+- `cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib -j 4 -- --test-threads=1`: **65 passed, 2 ignored**. The ignored cases require a separately supplied disposable database or a real VM fence receipt and were not run.
 - Changed Rust files: `rustfmt --edition 2021 --check` from the full 1.95.0 toolchain: **pass**.
 - `git diff --check`: **pass**.
 - `cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p portability --lib -j 4 -- --test-threads=1`: **6 passed** on Linux.
@@ -117,7 +117,8 @@ Dispatched these workflows on the branch containing the fixes:
 
 - [Restore run 49121163414](https://github.com/motioneso/moss/actions/runs/49121163414).
 - [Backup-screen run 49121166202](https://github.com/motioneso/moss/actions/runs/49121166202).
-- [Lifecycle-lock run 49121168700](https://github.com/motioneso/moss/actions/runs/49121168700).
+- [First lifecycle-lock run 49121168700](https://github.com/motioneso/moss/actions/runs/49121168700), which exposed the final mutation build bug.
+- [Corrected lifecycle-lock run 49121906680](https://github.com/motioneso/moss/actions/runs/49121906680), dispatched on `e254da5784e4e5d46aa194c3fa620689901d165e`; pending at this report's observation.
 
 The first lifecycle-lock run **failed on Windows** at the final mutation's build,
 as described above; its Linux and macOS jobs passed. Restore and backup-screen
@@ -133,6 +134,6 @@ partial delivery's gate, as directed in the task brief.
 - New macOS/Windows execution of the corrected backup tests until the named run reports their result.
 - Native execution of all 11 corrected Windows mutation controls until the named run reports their result.
 - End-to-end restore and backup screens on macOS or Windows from this branch.
-- Peak-memory bounds on macOS or Windows, and the two ignored database-backed backup tests.
+- Peak-memory bounds on macOS or Windows, and the ignored database-backed/session and VM-fence backup tests.
 
 No VM, browser or development server was started for this partial delivery.
