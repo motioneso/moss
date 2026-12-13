@@ -70,7 +70,8 @@ try {
 } finally { Pop-Location }
 Native cargo build --locked --release --quiet --manifest-path (Join-Path $repo 'rust-spike/Cargo.toml') -p bundled-db --bin moss-db
 Native cargo build --locked --release --quiet --manifest-path (Join-Path $repo 'rust-spike/update-switch/Cargo.toml') --bin moss-update
-foreach ($name in 'moss-server', 'moss-app', 'moss-launcher', 'moss-db', 'moss-update') {
+Native cargo build --locked --release --quiet --manifest-path (Join-Path $repo 'rust-spike/agents/Cargo.toml') --bin moss-runner --bin moss-tool-gateway
+foreach ($name in 'moss-server', 'moss-app', 'moss-launcher', 'moss-db', 'moss-update', 'moss-runner', 'moss-tool-gateway') {
     Copy-Item (Join-Path $target "release\$name.exe") $dist
 }
 

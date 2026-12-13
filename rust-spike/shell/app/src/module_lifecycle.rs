@@ -244,7 +244,7 @@ async fn cancel(
         return response;
     }
     if let Err(response) = owned(&admin, &access, &id) {
-        return response;
+        return *response;
     }
     let Ok(file) = module_operation::operation_lock(&admin.instance, &id) else {
         return unavailable();
@@ -257,7 +257,7 @@ async fn cancel(
     }
     let mut record = match owned(&admin, &access, &id) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if !record.view.stage.terminal() {
         if record.lifecycle.is_none() || record.view.stage != ModuleOperationStage::Queued {

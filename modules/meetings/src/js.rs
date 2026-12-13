@@ -35,7 +35,9 @@ pub fn lossy_surrogates(json: &str) -> String {
     let b = json.as_bytes();
     let hex = |at: usize| -> Option<u32> {
         let s = json.get(at..at + 4)?;
-        u32::from_str_radix(s, 16).ok().filter(|_| s.bytes().all(|c| c.is_ascii_hexdigit()))
+        u32::from_str_radix(s, 16)
+            .ok()
+            .filter(|_| s.bytes().all(|c| c.is_ascii_hexdigit()))
     };
     let mut out = String::with_capacity(json.len());
     let mut i = 0;
@@ -80,7 +82,14 @@ pub fn js_number(text: &str) -> Option<f64> {
     if t.is_empty() {
         return Some(0.0);
     }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
+    for (prefix, radix) in [
+        ("0x", 16),
+        ("0X", 16),
+        ("0o", 8),
+        ("0O", 8),
+        ("0b", 2),
+        ("0B", 2),
+    ] {
         if let Some(digits) = t.strip_prefix(prefix) {
             return (!digits.is_empty())
                 .then(|| u128::from_str_radix(digits, radix).ok().map(|n| n as f64))
