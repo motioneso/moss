@@ -160,23 +160,23 @@ The ship decision is inherited acceptance; physical/historical limits stay separ
 | `job:host:connectors.email-refresh-dispatch` (Windows)   | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | **Pass** — own positive, targeted failing control and fresh recovery.                  |
 | `job:host:notifications.digest.compose` (Windows)        | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | **Pass** — own positive, targeted failing control and fresh recovery.                  |
 | `job:host:proactive-scan-source` (Windows)               | [F37](2026-12-12-phase8-f37-windows-defender-and-release-rows.md#qualified-rows) — Own positive, targeted failing control and recovery, as listed per row.                     | **Pass** — own positive, targeted failing control and fresh recovery.                  |
-| `job:host:system.upgrade-check` (Windows)                | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
-| `job:host:system.upgrade-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
-| `job:calendar:calendar-day-plan-apply` (Windows)         | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
+| `job:host:system.upgrade-check` (Windows)                | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
+| `job:host:system.upgrade-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
+| `job:calendar:calendar-day-plan-apply` (Windows)         | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:connectors:calendar-monitor` (Windows)              | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:connectors:email-refresh-google` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:connectors:google-sync` (Windows)                   | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:connectors:google-sync-sweep` (Windows)             | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:connectors:outlook-calendar` (Windows)              | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:finance:finance.connect-poll` (Windows)             | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
-| `job:finance:finance.sync-run` (Windows)                 | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
-| `job:meetings:meetings.recording-notice` (Windows)       | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
-| `job:host:chat.deliver-reminder` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
-| `job:host:chat.heartbeat-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
+| `job:finance:finance.sync-run` (Windows)                 | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
+| `job:meetings:meetings.recording-notice` (Windows)       | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
+| `job:host:chat.deliver-reminder` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
+| `job:host:chat.heartbeat-notify` (Windows)               | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:host:connectors.email-refresh-account` (Windows)    | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:host:connectors.google-sync-continuation` (Windows) | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
-| `job:host:notifications.push.deliver` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
-| `job:host:notifications.push.summary` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | Pending fresh execution.                                                               |
+| `job:host:notifications.push.deliver` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
+| `job:host:notifications.push.summary` (Windows)          | [F39](2026-12-12-phase8-f39-windows-debug-adapters.md#native-windows-qualifications) — Own completed saved effect, listed wrong-result control, fresh completed recovery.      | **Pass** — own completed effect, wrong-result control and fresh completed recovery.    |
 | `job:commitments:commitments-extraction` (Windows)       | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Accepted incomplete; implementation/scope and native result/control still needed.                                        | **Incomplete** — same accepted missing-effect limitation on this build.                |
 | `job:people:sync-person-memory` (Windows)                | [F23](2026-12-12-phase8-f23-windows-fact-repeat.md) — Accepted incomplete; implementation/scope and native result/control still needed.                                        | **Incomplete** — same accepted missing-effect limitation on this build.                |
 | Unsigned installer Defender ship finding                 | [F69](2026-12-12-phase8-http-draft-warning-f69.md#unsigned-windows-ship-ruling) — Owner unsigned-shipping decision; no new runtime pass.                                       | Earlier acceptance retained; no new run.                                               |
@@ -254,20 +254,28 @@ RSS fixtures. Proactive scan passed all four sources, failed after the email
 source's saved state was removed, and passed all four sources again with a fresh
 context. Their actual per-run records are in the proof recipe.
 
-## F39 connector and finance repeats in progress
+## F39 connector, finance, notification and update repeats
 
-The first **eight** F39 rows passed their own completed saved effect, targeted
-wrong-result control and fresh completed recovery: Google sync, Google sweep,
-Google email refresh, calendar monitor, Outlook calendar, Google continuation,
-two-provider account email refresh and Finance connection polling. The account
-refresh also recorded completed IMAP and Google runs with saved upserts from both.
-The proof preserves the attributed peer metadata and run IDs while omitting SQL
-and synthetic credential values. Other F39 rows remain pending.
+**All seventeen F39 rows pass** on the selected installer. Each records its own
+completed saved effect, targeted wrong-result control and fresh completed
+recovery. The two-provider email refresh records completed IMAP and Google runs
+with saved upserts from both. The scheduled update check fetches the new signed
+metadata; update notification saves one notice, detects targeted removal and
+suppresses duplicates before fresh completed recovery. All seven sequential
+chain phases exited zero. Local phase exit zero does not erase its failed rows.
 
-At **2026-12-13T11:34:44Z**, reconciliation of the 118 actual row identities gives
-**102 pass / 1 fail / 15 incomplete**: the heartbeat-sweep failure above, two
-accepted-incomplete rows and thirteen awaiting execution or recovery. This is a
-checkpoint, not a full qualification or a replacement for the raw failed runs.
+The proof preserves attributed peer metadata and run IDs while omitting SQL and
+synthetic credential values. The earlier **102 pass / 1 fail / 15 incomplete**
+checkpoint is superseded by those additional receipts; it was not a full
+qualification or a replacement for the raw failed runs.
+
+Notes and Web setup subsequently passed their positives and targeted missing-folder
+and private-address controls. Their recovery, the next local repeat and held-backup
+startup were aborted by HTTP **429**, after the fixture runner exceeded the
+shipped five-sign-ins-per-peer-per-minute budget. Those errors are retained.
+A qualification-only wrapper waits **61 seconds** on 429 before one retry; it does
+not change the limiter, bypass authentication or alter installed program bytes.
+The paced recovery and backup control batch remains in progress.
 
 ## Native installer-owned lock timing
 
