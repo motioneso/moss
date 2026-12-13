@@ -74,6 +74,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   progress, and the assertion checks fuel, not elapsed time.
 - Native Windows proof uses rust-phase7-windows-package.yml with `fixture_debug=true`; its
   debug-windows-fixtures artifact has paired-build.json for checking source and installer hashes.
+- Notes component builds need the `wasm32-wasip2` target; without it, tell missing-artifact test
+  failures apart from source defects.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
