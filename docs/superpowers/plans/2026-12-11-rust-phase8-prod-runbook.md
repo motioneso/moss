@@ -152,11 +152,17 @@ is running, the old app is still serving users until Step 1.1; never start it fo
 ### Step 0.2 Fresh build and tools
 
 - Who: Agent.
-- Do: install the Rust package built from the commit run 5 passed on (run 5 tested `e253232ab`), on
-  `<PROD_HOST>`. Confirm the commit matches run 5's build record. Place `moss-docker-export` and
-  the staged first-party packages beside it.
-- Check: the build commit equals the rehearsal commit; the package count equals the rehearsal's
-  (20 in run 3).
+- Do: select a complete Linux installer built from a recorded main commit with all 20 bundled
+  modules rebuilt, then repeat the required move checks on that exact installer. Record its
+  SHA-256 digest and each installed module version before selecting it for `<PROD_HOST>`.
+  Place the matching `moss-docker-export` and first-party packages beside it.
+- Check: the installed package digest, source commit and all 20 module versions match the
+  fresh-package rehearsal record. The older run 5 commit/package record alone is insufficient.
+  [F70](../reports/2026-12-12-phase8-final-installer-f70.md) rebuilt the 20 module packages
+  (including Calendar 0.35.2) and PostgreSQL from `898348c9dd31b6c608e9e47cf3118aaef073ea5a`,
+  but did not finish a Debian installer or repeat the move checks. Its ledger row remains open;
+  there is no F70 installer digest or qualified candidate to install. F69's warning also still
+  needs checking in the final rebuilt native app.
 - Undo: uninstall the package. Nothing else has changed.
 
 ### Step 0.3 Inventory and plan
