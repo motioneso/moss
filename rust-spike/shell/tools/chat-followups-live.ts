@@ -183,7 +183,9 @@ try {
       [provider, owner, `http://127.0.0.1:${modelPort}`, JSON.stringify(sealed)]
     );
     await db.query(
-      `INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities,tier) VALUES(gen_random_uuid(),$1,$2,'stand-in-model','Stand-in model',ARRAY['chat','json','summarization'],'economy')`,
+      // This endpoint is for summary jobs; drawer chat uses the scripted runner below.
+      // Advertising chat here instead selects this endpoint as an OpenCode agent.
+      `INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities,tier) VALUES(gen_random_uuid(),$1,$2,'stand-in-model','Stand-in model',ARRAY['json','summarization'],'economy')`,
       [provider, owner]
     );
     mkdirSync(join(root, "data"), { recursive: true, mode: 0o700 });
