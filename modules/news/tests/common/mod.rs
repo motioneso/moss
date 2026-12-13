@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 pub const A: &str = "00000000-0000-4000-8000-00000000000a";
 pub const B: &str = "00000000-0000-4000-8000-00000000000b";
 
+type ModelHook = Box<dyn Fn(&Fake)>;
+
 pub struct Fake {
     pub actor: Cell<&'static str>,
     pub tables: RefCell<BTreeMap<String, Vec<Value>>>,
@@ -36,7 +38,7 @@ pub struct Fake {
     /// Notifications posted, as (person, parameters).
     pub notices: RefCell<Vec<(String, Value)>>,
     /// Runs once, just before the next model reply. Lets a test change things mid-run.
-    pub before_model: RefCell<Option<Box<dyn Fn(&Fake)>>>,
+    pub before_model: RefCell<Option<ModelHook>>,
     ids: Cell<u32>,
 }
 

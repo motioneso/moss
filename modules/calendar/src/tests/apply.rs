@@ -9,6 +9,8 @@ const A: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const C: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
+type BlockHook = Box<dyn FnOnce(&mut BTreeMap<String, Vec<Value>>)>;
+
 /// Small in-memory stand-in for the host's typed database port.
 #[derive(Default)]
 struct Mem {
@@ -17,7 +19,7 @@ struct Mem {
     inserts: RefCell<u32>,
     api_calls: RefCell<u32>,
     /// Runs once when the plan's blocks are read, to model a draft save landing mid-reservation.
-    on_blocks: RefCell<Option<Box<dyn FnOnce(&mut BTreeMap<String, Vec<Value>>)>>>,
+    on_blocks: RefCell<Option<BlockHook>>,
 }
 fn matches(row: &Value, filter: &Value) -> bool {
     match filter["type"].as_str() {

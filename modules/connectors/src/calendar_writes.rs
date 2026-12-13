@@ -242,7 +242,7 @@ fn provenance_of(input: &Value) -> Result<Option<Operation>> {
         // here rather than ignored, so the contract fails loudly instead of silently.
         return Err(Error::new(
             400,
-            &format!("provenance has no field {unknown}; pass only jarvisPlanId, jarvisBlockId, jarvisPlanRevision and jarvisOperationId"),
+            format!("provenance has no field {unknown}; pass only jarvisPlanId, jarvisBlockId, jarvisPlanRevision and jarvisOperationId"),
         ));
     }
     let text = |key: &str| {
@@ -1050,8 +1050,10 @@ mod tests {
     #[test]
     fn a_retried_provenance_insert_is_an_idempotent_success() {
         // The same operation id collides at Google: created:false with the id already taken.
-        let mut h = ApplyHost::default();
-        h.insert_created = false;
+        let h = ApplyHost {
+            insert_created: false,
+            ..Default::default()
+        };
         let reply = create(&h, &provenance_input()).unwrap();
         assert_eq!(
             reply["created"], true,
@@ -1072,9 +1074,11 @@ mod tests {
             "the retry only reads the cache, it never mirrors"
         );
         // With the event already cached, the same retry reports the cached row.
-        let mut h = ApplyHost::default();
-        h.insert_created = false;
-        h.cached = Some(json!({"id":"cal-9","connectorAccountId":"g1","externalId":"anything"}));
+        let h = ApplyHost {
+            insert_created: false,
+            cached: Some(json!({"id":"cal-9","connectorAccountId":"g1","externalId":"anything"})),
+            ..Default::default()
+        };
         let reply = create(&h, &provenance_input()).unwrap();
         assert_eq!(reply["created"], true);
         assert_eq!(reply["calendarMirror"], "written");
@@ -1087,8 +1091,10 @@ mod tests {
 
     #[test]
     fn a_provenance_create_refuses_a_filled_window_with_the_apply_words() {
-        let mut h = ApplyHost::default();
-        h.busy = json!([{"start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T10:00:00.000Z"}]);
+        let h = ApplyHost {
+            busy: json!([{"start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T10:00:00.000Z"}]),
+            ..Default::default()
+        };
         let reply = create(&h, &provenance_input()).unwrap();
         assert_eq!(reply["created"], false, "{reply}");
         assert_eq!(reply["conflict"], "no-clear-slot");
@@ -1116,8 +1122,10 @@ mod tests {
         assert_eq!(reply["resolvedEnd"], "2026-11-21T10:00:00.000Z");
         assert_eq!(reply["shifted"], false);
         assert_eq!(reply["conflict"], "none");
-        let mut h = ApplyHost::default();
-        h.busy = json!([{"start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T09:30:00.000Z"}]);
+        let h = ApplyHost {
+            busy: json!([{"start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T09:30:00.000Z"}]),
+            ..Default::default()
+        };
         let reply = create(&h, &input).unwrap();
         assert_eq!(
             reply["created"], false,
@@ -1173,8 +1181,10 @@ mod tests {
             json!({"jarvisCreated":"true","jarvisTool":"createEvent"})
         );
         // A collided ordinary block keeps today's answer: not created, still mirrored.
-        let mut h = ApplyHost::default();
-        h.insert_created = false;
+        let h = ApplyHost {
+            insert_created: false,
+            ..Default::default()
+        };
         let reply = create(&h, &input).unwrap();
         assert_eq!(reply["created"], false, "{reply}");
         assert_eq!(
@@ -1186,15 +1196,17 @@ mod tests {
 
     #[test]
     fn lookup_answers_with_the_provider_event_and_its_provenance() {
-        let mut h = ApplyHost::default();
-        h.provider = json!({
-            "id":"jap00000000000000000000000000000000","status":"confirmed","summary":"Write the chapter",
-            "start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T10:00:00.000Z",
-            "attendeeCount":0,
-            "provenance":{"jarvisTool":"applyAddition","jarvisActorUserId":"actor-1",
-                "jarvisPlanId":"plan-1","jarvisBlockId":"block-1","jarvisPlanRevision":"2",
-                "jarvisOperationId":"op-1"},
-        });
+        let h = ApplyHost {
+            provider: json!({
+                "id":"jap00000000000000000000000000000000","status":"confirmed","summary":"Write the chapter",
+                "start":"2026-11-21T09:00:00.000Z","end":"2026-11-21T10:00:00.000Z",
+                "attendeeCount":0,
+                "provenance":{"jarvisTool":"applyAddition","jarvisActorUserId":"actor-1",
+                    "jarvisPlanId":"plan-1","jarvisBlockId":"block-1","jarvisPlanRevision":"2",
+                    "jarvisOperationId":"op-1"},
+            }),
+            ..Default::default()
+        };
         let reply = lookup(
             &h,
             &json!({"eventId":"jap00000000000000000000000000000000"}),
@@ -1225,8 +1237,10 @@ mod tests {
 
     #[test]
     fn lookup_never_mistakes_a_failed_read_for_absence() {
-        let mut h = ApplyHost::default();
-        h.failing_provider = true;
+        let h = ApplyHost {
+            failing_provider: true,
+            ..Default::default()
+        };
         let reply = lookup(&h, &json!({"eventId":"jap-x"}));
         assert!(
             reply.is_err(),

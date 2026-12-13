@@ -542,7 +542,13 @@ pub(crate) fn prepare<H: Host + ?Sized>(host: &H, tool: &str, input_json: &str) 
 
 // Route name, tool it presents as, and path parameter to input key. The legacy module
 // declares the same table beside each route.
-const ROUTES: &[(&str, &str, &[(&str, &str)])] = &[
+type RouteTool = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+const ROUTES: &[RouteTool] = &[
     ("addActivity", "tasks.addActivity", &[("id", "taskId")]),
     ("assignTag", "tasks.assignTag", &[("id", "taskId")]),
     (

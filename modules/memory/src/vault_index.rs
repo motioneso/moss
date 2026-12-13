@@ -370,8 +370,10 @@ mod tests {
 
     #[test]
     fn a_sweep_pages_by_count_and_purges_only_on_the_last_page() {
-        let mut fake = Fake::default();
-        fake.files = (0..45).map(|i| format!("notes/n{i}.md")).collect();
+        let fake = Fake {
+            files: (0..45).map(|i| format!("notes/n{i}.md")).collect(),
+            ..Default::default()
+        };
         let out = handle_job(&fake, &payload(SWEEP, json!({"offset":0}))).unwrap();
         assert!(out.contains("\"more\":true"));
         assert!(!fake
@@ -394,8 +396,10 @@ mod tests {
 
     #[test]
     fn no_job_call_carries_a_note_path() {
-        let mut fake = Fake::default();
-        fake.files = (0..25).map(|i| format!("notes/{MARKER}-{i}.md")).collect();
+        let fake = Fake {
+            files: (0..25).map(|i| format!("notes/{MARKER}-{i}.md")).collect(),
+            ..Default::default()
+        };
         handle_job(&fake, &payload(TICK, json!({}))).unwrap();
         handle_job(&fake, &payload(SWEEP, json!({"offset":0}))).unwrap();
         let path = format!("notes/generated/{ID}/v1.md");

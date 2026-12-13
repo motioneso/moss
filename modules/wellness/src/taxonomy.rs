@@ -54,5 +54,5 @@ pub fn valid_path(core: &str, secondary: Option<&str>, tertiary: Option<&str>) -
     let Some(list) = feelings(core) else {
         return false;
     };
-    secondary.map_or(true, |label| list.contains(&label))
+    secondary.is_none_or(|label| list.contains(&label))
 }

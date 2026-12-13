@@ -261,7 +261,7 @@ fn search_makes_at_most_five_live_fetches_and_reports_partial() {
         .filter(|u| u.contains("/teams?"))
         .count();
     assert!(
-        rosters >= 1 && rosters <= 5 + 4,
+        (1..=5 + 4).contains(&rosters),
         "page walks may add pages but never a sixth league"
     );
     let leagues: std::collections::HashSet<String> = host

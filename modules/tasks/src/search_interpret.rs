@@ -194,10 +194,11 @@ fn normalize(
         },
         None => Value::Null,
     };
-    let confidence = match raw.get("confidence").and_then(Value::as_str) {
-        Some(c @ ("high" | "medium" | "low")) => c,
-        _ => "medium",
-    };
+    let confidence = raw
+        .get("confidence")
+        .and_then(Value::as_str)
+        .filter(|c| matches!(*c, "high" | "medium" | "low"))
+        .unwrap_or("medium");
     let mut intent = Map::new();
     intent.insert("text".into(), text);
     intent.insert("status".into(), enum_value(raw.get("status"), STATUSES));
@@ -262,7 +263,12 @@ mod tests {
     #[test]
     fn invalid_values_fall_back_to_empty() {
         let (lists, tags) = vocabulary();
-        let out = normalize(&json!({"priority":9,"due":{"kind":"later"}}), &lists, &tags).unwrap();
+        let out = normalize(
+            &json!({"priority":9,"due":{"kind":"later"},"confidence":"unexpected"}),
+            &lists,
+            &tags,
+        )
+        .unwrap();
         assert_eq!(out["intent"]["priority"], Value::Null);
         assert_eq!(out["intent"]["due"], Value::Null);
         assert_eq!(out["confidence"], "medium");

@@ -134,7 +134,7 @@ pub fn every_n_hours_times(interval_hours: Option<i64>, anchor: Option<&str>) ->
 }
 
 fn within_window(med: &Med, day: NaiveDate) -> bool {
-    med.start_date.map_or(true, |s| day >= s) && med.end_date.map_or(true, |e| day <= e)
+    med.start_date.is_none_or(|s| day >= s) && med.end_date.is_none_or(|e| day <= e)
 }
 
 /// The engine plan for a medication. `None` means it makes no scheduled doses.

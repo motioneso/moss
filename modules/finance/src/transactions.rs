@@ -103,7 +103,6 @@ fn duplicate_key(row: &Value) -> String {
         .or(row["name"].as_str())
         .unwrap_or("");
     let lowered = name
-        .trim()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -510,7 +509,7 @@ fn write_category<H: Host + ?Sized>(
     Ok(Ok(moved))
 }
 
-fn object<'a>(body: &'a Value) -> std::result::Result<&'a Map<String, Value>, Refusal> {
+fn object(body: &Value) -> std::result::Result<&Map<String, Value>, Refusal> {
     body.as_object()
         .ok_or_else(|| input::invalid("Input must be an object"))
 }

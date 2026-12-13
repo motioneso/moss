@@ -7,13 +7,15 @@ use std::collections::BTreeMap;
 const RUN: &str = "99999999-9999-4999-8999-999999999999";
 const ACTOR: &str = "22222222-2222-4222-8222-222222222222";
 
+type BlockHook = Box<dyn FnOnce(&mut BTreeMap<String, Vec<Value>>)>;
+
 /// In-memory stand-in for the host's typed database port.
 #[derive(Default)]
 struct Mem {
     tables: RefCell<BTreeMap<String, Vec<Value>>>,
     next: RefCell<u32>,
     /// Runs once when the plan's blocks are first read, to model a draft save landing mid-run.
-    on_blocks: RefCell<Option<Box<dyn FnOnce(&mut BTreeMap<String, Vec<Value>>)>>>,
+    on_blocks: RefCell<Option<BlockHook>>,
 }
 fn matches(row: &Value, filter: &Value) -> bool {
     match filter["type"].as_str() {

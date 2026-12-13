@@ -277,7 +277,8 @@ fn resolve_site<H: Host + ?Sized>(
         }
         if final_url.href != homepage_url {
             let home_host = exact_host(&homepage_url);
-            let page = match web::get(host, &homepage_url, Some(&[home_host.clone()]))? {
+            let page = match web::get(host, &homepage_url, Some(std::slice::from_ref(&home_host)))?
+            {
                 Ok(page) => page,
                 Err(_) => return Ok(Resolution::Rejected("unreachable")),
             };
@@ -302,7 +303,12 @@ fn resolve_site<H: Host + ?Sized>(
             if authority.is_some_and(|a| !a.confirmed_fetch_hosts.contains(&candidate_host)) {
                 continue;
             }
-            let Ok(page) = web::get(host, &candidate, Some(&[candidate_host.clone()]))? else {
+            let Ok(page) = web::get(
+                host,
+                &candidate,
+                Some(std::slice::from_ref(&candidate_host)),
+            )?
+            else {
                 continue;
             };
             if exact_host(&page.final_url) != candidate_host

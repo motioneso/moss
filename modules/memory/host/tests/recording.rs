@@ -321,12 +321,11 @@ fn cleanup_deletes_the_facts_no_recording_supports_and_export_reads_back() {
     assert_eq!(exported["receipts"].as_array().unwrap().len(), 1);
     assert_eq!(exported["proposals"].as_array().unwrap().len(), 1);
     assert_eq!(exported["factVersions"].as_array().unwrap().len(), 1);
-    assert_eq!(
+    assert!(
         f.count(
             "SELECT count(*) FROM app.memory_search_documents WHERE owner_user_id = $1",
             f.a
-        ) > 0,
-        true
+        ) > 0
     );
 
     let op = Uuid::new_v4().to_string();

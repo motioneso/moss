@@ -371,7 +371,7 @@ fn rows_snapshot(f: &Fake) -> Vec<Vec<Value>> {
     .collect()
 }
 
-fn stale_of(f: &Fake, review: &Value) -> Value {
+fn stale_of(_f: &Fake, review: &Value) -> Value {
     let mut r = review.clone();
     r["expectedRevision"] = json!(r["expectedRevision"].as_i64().unwrap() + 50);
     r

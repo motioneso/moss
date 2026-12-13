@@ -54,7 +54,7 @@ fn insights_and_both_tools_match_the_old_code() {
     fill(&w, old, "a note");
     fill(&w, new, "a note");
     let med = json!({"method":"POST","url":"/api/wellness/medications","body":{"name":"Daily","frequencyType":"once_daily","timesPerDay":1,"scheduleTimes":["08:00"]}});
-    replay::old_routes(old, &[med.clone()], &json!({}));
+    replay::old_routes(old, std::slice::from_ref(&med), &json!({}));
     assert_eq!(
         w.call(new, "POST", "/wellness/medications", med["body"].clone())["status"],
         201

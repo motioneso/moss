@@ -192,7 +192,7 @@ pub fn parse_completed_results(
             None => by_key.push((key, instant, result)),
         }
     }
-    by_key.sort_by(|a, b| b.1.cmp(&a.1));
+    by_key.sort_by_key(|a| std::cmp::Reverse(a.1));
     Ok(by_key.into_iter().map(|(_, _, r)| r).collect())
 }
 

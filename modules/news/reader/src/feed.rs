@@ -136,10 +136,8 @@ impl ItemParser {
                 }
                 None => self.field = Some(Field::Link),
             },
-            "pubdate" | "published" | "updated" | "dc:date" => {
-                if current.published_at.is_empty() {
-                    self.field = Some(Field::PublishedAt);
-                }
+            "pubdate" | "published" | "updated" | "dc:date" if current.published_at.is_empty() => {
+                self.field = Some(Field::PublishedAt);
             }
             _ => {}
         }
@@ -300,12 +298,10 @@ pub fn is_public_feed_document(xml: &str) -> bool {
                     stack.pop();
                 }
             }
-            Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) => {
-                if stack.is_empty() {
-                    let text = event_text(&event).unwrap_or_default();
-                    if !text.trim_start_matches('\u{feff}').trim().is_empty() {
-                        return false;
-                    }
+            Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) if stack.is_empty() => {
+                let text = event_text(&event).unwrap_or_default();
+                if !text.trim_start_matches('\u{feff}').trim().is_empty() {
+                    return false;
                 }
             }
             Event::Eof => break,

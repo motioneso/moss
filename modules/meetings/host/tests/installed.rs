@@ -95,7 +95,12 @@ fn installed_meetings_keep_each_persons_records_notes_and_preferences_private() 
             .install(&f.access(f.a), &source, &artifact, true)
             .unwrap();
     }
-    let (key, publisher, artifact) = registry::publish(reg.path(), &bytes);
+    let (key, publisher, artifact) = registry::publish_as(
+        reg.path(),
+        &bytes,
+        moss_meetings_host::package::manifest().unwrap(),
+        "meetings",
+    );
     let source = app
         .installer
         .refresh(

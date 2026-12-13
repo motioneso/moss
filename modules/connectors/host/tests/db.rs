@@ -160,8 +160,8 @@ fn foreign_reach(f: &Fixture, id: &str) -> Result<(), String> {
         "connectors.feature-grants",
         json!({"accountId":id,"value":{"email":false},"audit":[]}),
     );
-    if seen.as_array().map_or(true, |rows| !rows.is_empty())
-        || listed.as_array().map_or(true, |rows| !rows.is_empty())
+    if seen.as_array().is_none_or(|rows| !rows.is_empty())
+        || listed.as_array().is_none_or(|rows| !rows.is_empty())
         || !updated.is_null()
         || !revoked.is_null()
         || !granted.is_null()

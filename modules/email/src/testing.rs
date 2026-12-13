@@ -15,6 +15,7 @@ pub fn message(id: &str, subject: &str) -> Value {
     })
 }
 
+#[derive(Default)]
 pub struct Fake {
     pub failing: bool,
     state: RefCell<State>,
@@ -28,15 +29,6 @@ struct State {
     source: Option<bool>,
     tier: Option<String>,
     next: u32,
-}
-impl Default for Fake {
-    fn default() -> Self {
-        Self {
-            failing: false,
-            state: RefCell::default(),
-            writes: RefCell::default(),
-        }
-    }
 }
 impl Fake {
     pub fn with_message(self, id: &str, subject: &str) -> Self {

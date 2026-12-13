@@ -90,9 +90,9 @@ fn replace_apostrophe_numeric(text: &str) -> String {
         let after = &rest[at + 2..];
         let zeros = after.len() - after.trim_start_matches('0').len();
         let tail = &after[zeros..];
-        if tail.starts_with("39;") {
+        if let Some(stripped) = tail.strip_prefix("39;") {
             out.push('\u{2019}');
-            rest = &tail[3..];
+            rest = stripped;
         } else {
             out.push_str("&#");
             rest = after;

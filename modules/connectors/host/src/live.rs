@@ -142,7 +142,7 @@ async fn calendar_event_get(
         &format!(
             "calendars/{}/events/{}",
             urlencode("primary"),
-            urlencode(&id)
+            urlencode(id)
         ),
         &[],
     )?;

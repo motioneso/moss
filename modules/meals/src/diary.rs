@@ -81,10 +81,8 @@ fn item_of(row: &Value) -> Item {
 /// Entries from their rows, each joined to its estimate and items at its own current revision.
 fn assemble<H: Host + ?Sized>(host: &H, rows: Vec<Value>) -> Result<Vec<Entry>> {
     let ids: Vec<String> = rows.iter().map(|r| text(r, "entry_id")).collect();
-    let (mut estimates, mut items): (
-        HashMap<(String, i64), Value>,
-        HashMap<(String, i64), Vec<Item>>,
-    ) = Default::default();
+    let mut estimates: HashMap<(String, i64), Value> = HashMap::new();
+    let mut items: HashMap<(String, i64), Vec<Item>> = HashMap::new();
     if !ids.is_empty() {
         for row in select(host, ESTIMATES, Query::select(in_list("entry_id", &ids)))? {
             let key = (

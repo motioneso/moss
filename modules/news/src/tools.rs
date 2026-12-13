@@ -92,7 +92,7 @@ fn preview_source<H: Host + ?Sized>(host: &H, source: &str) -> Result<Value> {
     let candidate = match resolve(host, typed)? {
         Resolution::Unavailable => return Ok(refusal(DISCOVERY_DOWN)),
         Resolution::Rejected(reason) => return Ok(refusal(failure_text(reason))),
-        Resolution::Ok(candidate) => candidate,
+        Resolution::Ok(candidate) => *candidate,
     };
     let id = new_id(host)?;
     previews::put(
