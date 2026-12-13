@@ -1,14 +1,14 @@
 # Phase 8 F90: final Windows qualification attempt (JS-658)
 
-**Partial: build dispatched; no new installer or native qualification result yet.**
+**In progress: native installer building; no new qualification result yet.**
 The fresh-full Windows row stays **open** and runbook row 5 stays **Partly**.
 The required host checks pass. No earlier build's Windows pass is counted as an
 F90 result. Qualification is in progress; a queued build is not a completion
 boundary. The task remains active until the native matrix has real results.
 
 Proof recipe: `rust-phase-8-follow-up-f-ad7d`, titled **Rust phase 8 follow-up
-F90: full Windows qualification on one final installer · Proof**. Its current
-queue observation is **2026-12-13T20:11:54Z**; it includes current host command
+F90: full Windows qualification on one final installer · Proof**. Its latest
+build observation is **2026-12-13T22:42:34Z**; it includes current host command
 output and the ledger/checklist accounting audit.
 
 ## Source and packaging receipt
@@ -21,12 +21,17 @@ output and the ledger/checklist accounting audit.
 | Run                                                  | [49157327675](https://github.com/motioneso/moss/actions/runs/49157327675)      |
 | Dispatch                                             | `2026-12-13T20:05:26Z`                                                         |
 | Inputs                                               | `fixture_debug=true`, `fixture_archive=false`, empty `native_run_id`           |
-| Latest recorded status                               | Queued; no runner assigned to `windows_build`                                  |
+| Latest recorded status                               | `windows_build` running; installer build began `2026-12-13T21:58:48Z`          |
 | Published artifacts                                  | **0** at the recorded observation                                              |
 | Selected installer                                   | Intended: `Moss-7.0.0-debug-setup.exe`; not available or selected yet          |
 | Installer SHA-256                                    | **Unavailable: no installer artifact yet**                                     |
 | Paired source/release/debug hashes                   | **Not checked: `paired-build.json` not available yet**                         |
 | Native install / runtime                             | **Not run**                                                                    |
+
+The Windows job started at **2026-12-13T21:42:54Z** and began building programs,
+bundles and installers at **21:58:48Z**. The workflow-level API continued to say
+queued while the job-level API showed active compilation; subsequent monitoring
+uses the job details. No installer artifact is published at this checkpoint.
 
 The task branch was published at that exact source commit before dispatch; later
 report commits do not change the already-dispatched run's source. At the
