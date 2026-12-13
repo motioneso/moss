@@ -47,7 +47,7 @@ CONTROLS = [
     ("second import duplicates", BACKUP,
      " ON CONFLICT (source_installation, source_job_id) DO NOTHING\",",
      "\",",
-     ""),
+     "a second import adds no duplicate record"),
     ("release uses a fresh key each time", RELEASE,
      ".enqueue(actor, &name, payload, ready.source_job_id, at)",
      ".enqueue(actor, &name, payload, Uuid::new_v4(), at)",
@@ -57,6 +57,15 @@ CONTROLS = [
 
 def main():
     scratch = sys.argv[1:] and ["--scratch", sys.argv[1]] or []
+    if scratch:
+        Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
+    def prove():
+        return subprocess.run([sys.executable, "-I", str(RUNNER), *scratch],
+                              capture_output=True, text=True, env=os.environ)
+    baseline = prove()
+    if baseline.returncode:
+        raise RuntimeError("the unmodified pending-jobs proof must pass before mutation controls")
+    print("ok: unmodified pending-jobs proof passes before mutation controls", flush=True)
     saved = {p: p.read_text() for p in {c[1] for c in CONTROLS}}
     failed = False
     try:
@@ -66,7 +75,7 @@ def main():
             if saved[path].count(old) != 1:
                 raise RuntimeError(f"control '{name}' no longer matches the source")
             path.write_text(saved[path].replace(old, new))
-            run = subprocess.run([sys.executable, "-I", str(RUNNER), *scratch], capture_output=True, text=True, env=os.environ)
+            run = prove()
             path.write_text(saved[path])
             lines = (run.stdout + run.stderr).strip().splitlines()
             last = lines[-1] if lines else ""

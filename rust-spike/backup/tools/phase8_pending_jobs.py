@@ -154,6 +154,7 @@ class Proof:
         expect(self.account not in first.stdout.decode(), "the report carries counts only, no owner ids or payloads")
         expect(sum(n["jobs"] for n in report["needsReconciliation"]) == 2, "the report lists the two jobs that need a decision")
         second = self.run_map()
+        expect(second.returncode == 0, "a second import adds no duplicate record")
         again = json.loads(second.stdout)
         expect(again["jobs"]["newRecords"] == 0 and again["jobs"]["alreadyRecorded"] == total
                and int(self.psql(self.db, "SELECT count(*) FROM moss_import.pending_jobs")) == records,
