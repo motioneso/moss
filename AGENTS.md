@@ -80,6 +80,8 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   isolate usefulness-rules targets and clean debug and release artifacts separately.
 - GreenMail server fixtures accept `GREENMAIL_IMAP_PORT` and `GREENMAIL_SMTP_PORT`, but the connectors
   host greenmail reply helper hardcodes ports 3143 and 3025.
+- Chat module-worker live gates need a native dist with `MOSS_COMPILED_BUNDLE`; the chat-bridge
+  runner-home unit test also assumes its checkout is under HOME.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
