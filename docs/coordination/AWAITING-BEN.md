@@ -137,3 +137,13 @@ ignored-test database gates; the F64 report now names them and explicitly
 keeps the attribute-to-runner coverage audit unfinished. That documentation
 correction needs an additional fresh Claude review before the task can be
 marked ready. May one additional review round be authorized?
+
+### JS-631: one additional review round — 2026-12-12
+
+Both permitted fresh Claude review rounds are recorded. Their findings are fixed:
+completed queue rows now distinguish skipped/sent from failed/unknown outcomes,
+and a later saved watermark can safely cover a terminal historical attempt.
+The expanded host fixture passes with five schedules, four held accounts and no
+repeat of the covered mail. The final correction needs a fresh review before
+ready, but the task permits at most two rounds. Recommendation: authorize one
+additional fresh Claude review; alternative: keep the pull request blocked.
