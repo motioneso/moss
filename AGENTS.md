@@ -86,6 +86,7 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   targets for overlapping host builds even on the same source snapshot.
 - People native UI tests need an executor and SSR; lifecycle fixtures must join startup refresh; WIT
   imports must match declared capabilities; run gates that share module.wasm in sequence.
+- Gate PostgreSQL readiness must probe TCP; a socket probe can accept the image's temporary init server before provisioning finishes. Docker export needs `PHASE7_DOCKER_SCRATCH` outside every other container's mounts (for example `/var/tmp`), or its one-writer fence refuses.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.

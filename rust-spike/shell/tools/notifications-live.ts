@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,8 +13,14 @@ import { dueWellnessNotice, installWellness } from "./notifications-wellness.js"
 
 assert.equal(process.env.JARVIS_GATE_RUN, "1", "Use scripts/run-gate.sh");
 const target = process.env.CARGO_TARGET_DIR!;
-const out = process.env.NOTIFICATIONS_OUT!;
-assert(target && out, "Set task-owned CARGO_TARGET_DIR and NOTIFICATIONS_OUT");
+assert(target, "Set task-owned CARGO_TARGET_DIR for the notifications server gate");
+mkdirSync(target, { recursive: true });
+const out = process.env.NOTIFICATIONS_OUT ?? mkdtempSync(join(target, "notifications-"));
+const serverBinary = process.env.NOTIFICATIONS_SERVER ?? join(target, "debug/moss-server");
+assert(
+  existsSync(serverBinary),
+  "Build moss-server in CARGO_TARGET_DIR or set NOTIFICATIONS_SERVER to a built server"
+);
 mkdirSync(out, { recursive: true });
 const urls = getMossDatabaseUrls();
 const port = execFileSync("devports", ["claim", `js605-notifications-${process.pid}`], {
@@ -74,7 +80,6 @@ mkdirSync(web, { recursive: true });
 if (!existsSync(join(web, "index.html")))
   writeFileSync(join(web, "index.html"), "<!doctype html><title>Moss fixture</title>");
 const log = openSync(join(out, "server.log"), "a", 0o600);
-const serverBinary = process.env.NOTIFICATIONS_SERVER ?? join(target, "debug/moss-server");
 let server = spawn(serverBinary, ["serve", "--instance", out, "--web", web], {
   stdio: ["ignore", log, log],
   env: { PATH: process.env.PATH }
