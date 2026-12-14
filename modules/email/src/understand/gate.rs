@@ -28,13 +28,20 @@ impl Gate {
     }
 }
 
-const OBLIGATIONS: [&str; 4] = ["needs_reply", "needs_action", "time_sensitive_info", "waiting_on_someone"];
+const OBLIGATIONS: [&str; 4] = [
+    "needs_reply",
+    "needs_action",
+    "time_sensitive_info",
+    "waiting_on_someone",
+];
 const MIN_BODY_CHARS: usize = 40;
 
 /// Decodes apostrophe entities, folds curly apostrophes and strips common accents.
 pub fn normalize_for_veto(text: &str) -> String {
     let mut out = text.to_string();
-    for entity in ["&#8217;", "&#8216;", "&rsquo;", "&lsquo;", "&#39;", "&#x27;", "&apos;"] {
+    for entity in [
+        "&#8217;", "&#8216;", "&rsquo;", "&lsquo;", "&#39;", "&#x27;", "&apos;",
+    ] {
         out = replace_ignore_case(&out, entity, "'");
     }
     out.chars()
@@ -63,10 +70,22 @@ fn replace_ignore_case(text: &str, needle: &str, with: &str) -> String {
 
 fn fold_accent(c: char) -> char {
     match c {
-        'à'..='å' => 'a', 'À'..='Å' => 'A', 'ç' => 'c', 'Ç' => 'C',
-        'è'..='ë' => 'e', 'È'..='Ë' => 'E', 'ì'..='ï' => 'i', 'Ì'..='Ï' => 'I',
-        'ñ' => 'n', 'Ñ' => 'N', 'ò'..='ö' => 'o', 'Ò'..='Ö' => 'O',
-        'ù'..='ü' => 'u', 'Ù'..='Ü' => 'U', 'ý' | 'ÿ' => 'y', 'Ý' => 'Y',
+        'à'..='å' => 'a',
+        'À'..='Å' => 'A',
+        'ç' => 'c',
+        'Ç' => 'C',
+        'è'..='ë' => 'e',
+        'È'..='Ë' => 'E',
+        'ì'..='ï' => 'i',
+        'Ì'..='Ï' => 'I',
+        'ñ' => 'n',
+        'Ñ' => 'N',
+        'ò'..='ö' => 'o',
+        'Ò'..='Ö' => 'O',
+        'ù'..='ü' => 'u',
+        'Ù'..='Ü' => 'U',
+        'ý' | 'ÿ' => 'y',
+        'Ý' => 'Y',
         other => other,
     }
 }
@@ -76,7 +95,8 @@ fn joined(text: &str, first: &str, second: &str) -> bool {
     let mut from = 0;
     while let Some(found) = text[from..].find(first) {
         let after = from + found + first.len();
-        let rest = text[after..].trim_start_matches(|c: char| c.is_whitespace() || c == '-' || c == '_');
+        let rest =
+            text[after..].trim_start_matches(|c: char| c.is_whitespace() || c == '-' || c == '_');
         if rest.starts_with(second) {
             return true;
         }
@@ -104,12 +124,37 @@ fn looks_like_security_alert(subject: &str, body: &str) -> bool {
         || contains_any(
             &text,
             &[
-                "device", "recover", "account", "suspicious", "unusual", "unrecognize",
-                "unrecognise", "fraud", "unauthorized", "unauthorised", "was this you",
-                "wasn't you", "was not you", "didn't sign in", "did not sign in", "passkey",
-                "forward", "authenticat", "someone", "locked", "suspend", "compromis",
-                "breach", "access", "email address", "phone number", "connexion", "anmeld",
-                "sicherheit", "seguridad", "sesion",
+                "device",
+                "recover",
+                "account",
+                "suspicious",
+                "unusual",
+                "unrecognize",
+                "unrecognise",
+                "fraud",
+                "unauthorized",
+                "unauthorised",
+                "was this you",
+                "wasn't you",
+                "was not you",
+                "didn't sign in",
+                "did not sign in",
+                "passkey",
+                "forward",
+                "authenticat",
+                "someone",
+                "locked",
+                "suspend",
+                "compromis",
+                "breach",
+                "access",
+                "email address",
+                "phone number",
+                "connexion",
+                "anmeld",
+                "sicherheit",
+                "seguridad",
+                "sesion",
             ],
         )
 }
@@ -163,11 +208,19 @@ pub fn apply(
         Gate::Nothing => {
             signals.remove("pendingJudgement");
             signals.insert("actionability".into(), json!({"category":"noise"}));
-            super::extract::Extract { summary: None, gate: Some(resolved), signals }
+            super::extract::Extract {
+                summary: None,
+                gate: Some(resolved),
+                signals,
+            }
         }
         Gate::WorthKnowing => {
             signals.insert("actionability".into(), json!({"category":"fyi"}));
-            super::extract::Extract { summary: result.summary, gate: Some(resolved), signals }
+            super::extract::Extract {
+                summary: result.summary,
+                gate: Some(resolved),
+                signals,
+            }
         }
         Gate::MaybeOwed => {
             let category = result.category().map(String::from);
@@ -176,7 +229,11 @@ pub fn apply(
                 signals.insert("actionability".into(), json!({"category":c}));
             }
             signals.insert("pendingJudgement".into(), json!(true));
-            super::extract::Extract { summary: None, gate: Some(resolved), signals }
+            super::extract::Extract {
+                summary: None,
+                gate: Some(resolved),
+                signals,
+            }
         }
     }
 }
