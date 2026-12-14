@@ -23,32 +23,67 @@ pub struct Fake {
 
 impl Default for Fake {
     fn default() -> Self {
-        Fake { calls: RefCell::default(), link: json!({"link":"device","deviceId":DEVICE}), storage: true, paused: false, overlaps: vec![], inserted: None, segment_ids: vec![], expired: vec![], pending: vec![], stale: false, memory_fails: false }
+        Fake {
+            calls: RefCell::default(),
+            link: json!({"link":"device","deviceId":DEVICE}),
+            storage: true,
+            paused: false,
+            overlaps: vec![],
+            inserted: None,
+            segment_ids: vec![],
+            expired: vec![],
+            pending: vec![],
+            stale: false,
+            memory_fails: false,
+        }
     }
 }
 
 impl Fake {
     pub fn ops(&self) -> Vec<String> {
-        self.calls.borrow().iter().map(|c| format!("{}.{}", c.0, c.1)).collect()
+        self.calls
+            .borrow()
+            .iter()
+            .map(|c| format!("{}.{}", c.0, c.1))
+            .collect()
     }
     pub fn params(&self, op: &str) -> Option<Value> {
-        self.calls.borrow().iter().find(|c| format!("{}.{}", c.0, c.1) == op).map(|c| c.3.clone())
+        self.calls
+            .borrow()
+            .iter()
+            .find(|c| format!("{}.{}", c.0, c.1) == op)
+            .map(|c| c.3.clone())
     }
 }
 
 impl Host for Fake {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            parameters.clone(),
+        ));
         Ok(match (port, operation) {
             ("context", "read") => json!({"now": NOW}),
-            ("context", "local-date") => json!({"timezone": "Europe/London", "date": "2026-11-12", "start": "2026-11-12T00:00:00Z", "nextStart": "2026-11-13T00:00:00Z"}),
+            ("context", "local-date") => {
+                json!({"timezone": "Europe/London", "date": "2026-11-12", "start": "2026-11-12T00:00:00Z", "nextStart": "2026-11-13T00:00:00Z"})
+            }
             ("kv", "link") => self.link.clone(),
             ("kv", "storage") => json!({"on": self.storage}),
             ("kv", "paused") => json!({"paused": self.paused}),
             ("kv", "set-paused") => json!({"paused": parameters["paused"]}),
             ("kv", "overlaps") => json!({"indexes": self.overlaps}),
             ("kv", "insert") => {
-                let n = parameters["segments"].as_array().map_or(0, |a| a.len() as u64);
+                let n = parameters["segments"]
+                    .as_array()
+                    .map_or(0, |a| a.len() as u64);
                 json!({"inserted": self.inserted.unwrap_or(n)})
             }
             ("kv", "delete") => json!({"deleted": 3}),
@@ -57,8 +92,12 @@ impl Host for Fake {
             ("kv", "pending") => json!({"segments": self.pending}),
             ("kv", "stale") => json!({"stale": self.stale}),
             ("kv", "index-key") => json!({"key": "33333333-3333-4333-8333-333333333333"}),
-            ("kv", "mark-indexed") => json!({"marked": parameters["ids"].as_array().map_or(0, |a| a.len())}),
-            ("api", "call") if self.memory_fails => json!({"error": {"statusCode": 500, "error": "embedder down"}}),
+            ("kv", "mark-indexed") => {
+                json!({"marked": parameters["ids"].as_array().map_or(0, |a| a.len())})
+            }
+            ("api", "call") if self.memory_fails => {
+                json!({"error": {"statusCode": 500, "error": "embedder down"}})
+            }
             ("api", "call") => json!({"ok": {}}),
             ("kv", "upkeep") => json!({"segments": 2, "markers": 1}),
             ("kv", "status") => json!({"paused": self.paused, "devices": 1, "segments": 4}),
@@ -69,7 +108,13 @@ impl Host for Fake {
 }
 
 pub fn request(method: &str, path: &str, body: Value) -> RouteRequest {
-    RouteRequest { method: method.into(), path: path.into(), params: Default::default(), query: Default::default(), body }
+    RouteRequest {
+        method: method.into(),
+        path: path.into(),
+        params: Default::default(),
+        query: Default::default(),
+        body,
+    }
 }
 
 pub fn segment(started: &str, ended: &str, body: &str) -> Value {
