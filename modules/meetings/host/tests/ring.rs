@@ -415,6 +415,52 @@ fn a_meeting_import_resumes_finalizes_and_transcribes() {
 
 #[test]
 #[ignore = "run through scripts/run-gate.sh"]
+fn a_new_world_does_not_run_a_previous_worlds_recording_jobs() {
+    let previous = World::new();
+    let previous_owner = previous.f.a;
+    let (device, recording) = ids();
+    previous.upload(
+        previous_owner,
+        &Files::new(2_000),
+        &device,
+        &recording,
+        meeting(),
+    );
+    let queued: i64 = previous.f.rt.block_on(previous.f.root.query_one(
+        "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id=$1 AND state='pending' AND queue LIKE '%recording-import%' AND payload::text NOT LIKE '%abandoned%'",
+        &[&previous_owner])).unwrap().get(0);
+    assert_eq!(
+        queued, 1,
+        "the previous world must leave one transcribe import due"
+    );
+    // This removes the earlier world's recording files and scripted ports. Its jobs
+    // must never run through the replacement world's files or intelligence.
+    drop(previous);
+
+    let w = World::new();
+    let (device, recording) = ids();
+    *w.speech.lines.lock().unwrap() = vec![format!("current {MARK}")];
+    let id = w.upload(w.f.a, &Files::new(2_000), &device, &recording, meeting());
+    w.run_jobs();
+    let imported = w.call(
+        w.f.a,
+        "GET",
+        &format!("/recording-imports/{id}"),
+        Value::Null,
+    );
+    assert_eq!(imported["body"]["state"], "complete", "{imported}");
+    assert_eq!(w.speech.seen.lock().unwrap().len(), 1);
+    let old_pending: i64 = w.f.rt.block_on(w.f.root.query_one(
+        "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id=$1 AND state IN ('pending','running')",
+        &[&previous_owner])).unwrap().get(0);
+    assert_eq!(
+        old_pending, 0,
+        "old fixture work must not survive replacement"
+    );
+}
+
+#[test]
+#[ignore = "run through scripts/run-gate.sh"]
 fn size_range_and_audio_limits_are_enforced() {
     let w = World::new();
     let a = w.f.a;

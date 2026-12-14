@@ -149,7 +149,13 @@ impl crate::store::Installer {
             .and_then(|s| s.split_once('/'))
             .context("Unknown module route")?;
         let state = self.catalog.load()?;
-        let module = state.installed.get(id).context("Module is not installed")?;
+        let Some(module) = state.installed.get(id) else {
+            // Optional shell panels treat a missing package as absent. A catalog or
+            // invocation error still propagates; it must not look like an empty package.
+            return Ok(
+                json!({"status": 404, "body": {"code": "module_not_installed"}}).to_string(),
+            );
+        };
         let mut request = resolve(&module.manifest.routes, method, &format!("/{target}"))?;
         request.body = serde_json::from_str(body)?;
         let mut envelope = serde_json::to_value(&request)?;
