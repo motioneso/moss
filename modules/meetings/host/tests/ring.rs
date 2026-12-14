@@ -427,9 +427,12 @@ fn a_new_world_does_not_run_a_previous_worlds_recording_jobs() {
         meeting(),
     );
     let queued: i64 = previous.f.rt.block_on(previous.f.root.query_one(
-        "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id=$1 AND state='pending' AND queue LIKE '%recording-import%'",
+        "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id=$1 AND state='pending' AND queue LIKE '%recording-import%' AND payload::text NOT LIKE '%abandoned%'",
         &[&previous_owner])).unwrap().get(0);
-    assert_eq!(queued, 1, "the previous world must leave one import due");
+    assert_eq!(
+        queued, 1,
+        "the previous world must leave one transcribe import due"
+    );
     // This removes the earlier world's recording files and scripted ports. Its jobs
     // must never run through the replacement world's files or intelligence.
     drop(previous);
