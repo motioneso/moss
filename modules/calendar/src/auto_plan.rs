@@ -133,7 +133,9 @@ fn placement(event: &Value) -> Result<Value> {
     let bad = || Error::new(500, "stored calendar event is unreadable");
     let start = instant(&event["starts_at"]).ok_or_else(bad)?;
     let end = instant(&event["ends_at"]).ok_or_else(bad)?;
-    let minutes = (((end - start).num_milliseconds() as f64) / 60_000.0).round().max(1.0);
+    let minutes = (((end - start).num_milliseconds() as f64) / 60_000.0)
+        .round()
+        .max(1.0);
     Ok(json!({
         "startsAt": iso(start), "durationMinutes": minutes, "calendarEventRef": event["external_id"],
     }))
@@ -155,7 +157,13 @@ fn ids(blocks: &[&Planned]) -> Vec<String> {
     blocks.iter().map(|b| b.id.clone()).collect()
 }
 
-fn outcome(plan: &str, auto: Vec<String>, suggest: Vec<String>, op: Option<(String, String)>, race: bool) -> Value {
+fn outcome(
+    plan: &str,
+    auto: Vec<String>,
+    suggest: Vec<String>,
+    op: Option<(String, String)>,
+    race: bool,
+) -> Value {
     json!({
         "planId": plan, "autoBlockIds": auto, "suggestBlockIds": suggest,
         "operationId": op.as_ref().map(|o| &o.0), "batchKey": op.as_ref().map(|o| &o.1),
@@ -183,13 +191,16 @@ pub fn reserve(host: &impl Host, input: Input) -> Result<Value> {
                 time_zone: input.time_zone.clone(),
                 source_run_id: Some(input.run_id.clone()),
                 evening_intent: Value::Null,
+                trusted_source: true,
             },
         )?
     } else {
         found
     };
     let plan = &plan["plan"];
-    let plan_id = plan["id"].as_str().ok_or_else(|| Error::new(503, "Invalid stored plan"))?;
+    let plan_id = plan["id"]
+        .as_str()
+        .ok_or_else(|| Error::new(503, "Invalid stored plan"))?;
     let revision = plan["revision"].as_u64().unwrap_or(0) as u32;
     let present: BTreeSet<&str> = plan["blocks"]
         .as_array()
@@ -197,8 +208,14 @@ pub fn reserve(host: &impl Host, input: Input) -> Result<Value> {
         .flatten()
         .filter_map(|b| b["id"].as_str())
         .collect();
-    let fresh_auto: Vec<&Planned> = auto.iter().filter(|b| !present.contains(b.id.as_str())).collect();
-    let fresh_suggest: Vec<&Planned> = suggest.iter().filter(|b| !present.contains(b.id.as_str())).collect();
+    let fresh_auto: Vec<&Planned> = auto
+        .iter()
+        .filter(|b| !present.contains(b.id.as_str()))
+        .collect();
+    let fresh_suggest: Vec<&Planned> = suggest
+        .iter()
+        .filter(|b| !present.contains(b.id.as_str()))
+        .collect();
 
     // A cached event carrying a block's reference links it as already placed. Two or more
     // leave that target alone. Title, time and duration never match.
@@ -221,20 +238,36 @@ pub fn reserve(host: &impl Host, input: Input) -> Result<Value> {
             }
         }
     }
-    let is_linked = |b: &Planned| b.target_ref.as_deref().is_some_and(|t| linked.contains_key(t));
-    let dropped = |b: &Planned| b.target_ref.as_deref().is_some_and(|t| ambiguous.contains(t));
+    let is_linked = |b: &Planned| {
+        b.target_ref
+            .as_deref()
+            .is_some_and(|t| linked.contains_key(t))
+    };
+    let dropped = |b: &Planned| {
+        b.target_ref
+            .as_deref()
+            .is_some_and(|t| ambiguous.contains(t))
+    };
     fn split<'p>(
         blocks: &[&'p Planned],
         is_linked: &dyn Fn(&Planned) -> bool,
         dropped: &dyn Fn(&Planned) -> bool,
     ) -> (Vec<&'p Planned>, Vec<&'p Planned>) {
-        let new = blocks.iter().copied().filter(|b| !is_linked(b) && !dropped(b)).collect();
+        let new = blocks
+            .iter()
+            .copied()
+            .filter(|b| !is_linked(b) && !dropped(b))
+            .collect();
         let done = blocks.iter().copied().filter(|b| is_linked(b)).collect();
         (new, done)
     }
     let (pending_auto, linked_auto) = split(&fresh_auto, &is_linked, &dropped);
     let (pending_suggest, linked_suggest) = split(&fresh_suggest, &is_linked, &dropped);
-    if pending_auto.is_empty() && pending_suggest.is_empty() && linked_auto.is_empty() && linked_suggest.is_empty() {
+    if pending_auto.is_empty()
+        && pending_suggest.is_empty()
+        && linked_auto.is_empty()
+        && linked_suggest.is_empty()
+    {
         return Ok(outcome(plan_id, vec![], vec![], None, false));
     }
 
@@ -273,7 +306,13 @@ pub fn reserve(host: &impl Host, input: Input) -> Result<Value> {
     match apply::reserve(host, plan_id, request) {
         Ok(batch) => {
             let op = batch["id"].as_str().unwrap_or("").to_owned();
-            Ok(outcome(plan_id, auto_ids, suggest_ids, Some((op, key)), false))
+            Ok(outcome(
+                plan_id,
+                auto_ids,
+                suggest_ids,
+                Some((op, key)),
+                false,
+            ))
         }
         // An interactive save that advanced the plan first wins. No provider event is
         // ever created twice for one block.

@@ -35,7 +35,9 @@ pub fn authorize(host: &impl Host, body: &Value) -> Result<Value> {
         "connectors.google-authorize",
         json!({"clientId":client_id,"clientSecret":client_secret}),
     )?;
-    let url = answer["authUrl"].as_str().ok_or_else(|| Error::new(500, "Internal server error"))?;
+    let url = answer["authUrl"]
+        .as_str()
+        .ok_or_else(|| Error::new(500, "Internal server error"))?;
     Ok(json!({"authUrl":url}))
 }
 
@@ -43,7 +45,12 @@ pub fn complete(host: &impl Host, body: &Value) -> Result<(u16, Value)> {
     let body = fastify::object(body)?;
     fastify::required(body, &["redirectUrl"])?;
     let redirect = field(body, "redirectUrl")?;
-    let answer = kv(host, "set", "connectors.google-complete", json!({"redirectUrl":redirect}))?;
+    let answer = kv(
+        host,
+        "set",
+        "connectors.google-complete",
+        json!({"redirectUrl":redirect}),
+    )?;
     if let Some(refused) = answer.get("refused") {
         let status = refused["status"].as_u64().unwrap_or(429) as u16;
         return Ok((status, refused["body"].clone()));

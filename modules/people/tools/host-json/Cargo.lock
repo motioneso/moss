@@ -1808,6 +1808,7 @@ dependencies = [
  "moss-module-host",
  "ring",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "uuid",
  "wat",

@@ -1,6 +1,6 @@
 use crate::{model, views::SettingsForm};
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Masthead, EmptyState};
+use moss_module_ui::{EmptyState, Masthead};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -48,7 +48,9 @@ pub fn EmailSettings() -> impl IntoView {
     };
     refresh();
     let on_change = Callback::new(move |(key, value): (String, Value)| {
-        let Some((method, path, body)) = model::save_request(&key, &value) else { return };
+        let Some((method, path, body)) = model::save_request(&key, &value) else {
+            return;
+        };
         busy.set(true);
         save_failed.set(false);
         spawn_local(async move {
