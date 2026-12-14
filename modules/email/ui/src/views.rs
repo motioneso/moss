@@ -34,11 +34,17 @@ pub fn SettingsForm(
     };
     let options = model::MODES
         .iter()
-        .map(|(value, label, _)| view! {
-            <option value=*value selected=(*value == mode)>{*label}</option>
+        .map(|(value, label, _)| {
+            view! {
+                <option value=*value selected=*value == mode>{*label}</option>
+            }
         })
         .collect_view();
-    let hint = model::MODES.iter().map(|(_, _, text)| *text).collect::<Vec<_>>().join(" ");
+    let hint = model::MODES
+        .iter()
+        .map(|(_, _, text)| *text)
+        .collect::<Vec<_>>()
+        .join(" ");
     view! {
         <section class="email-settings-section" aria-label="Briefings">
             <h2>"Briefings"</h2>
@@ -67,7 +73,7 @@ pub fn SettingsForm(
             <Switch label="Suggest sending replies" checked=flag("autoSend") busy
                 on_toggle=toggle("autoSend")/>
             <Switch label="Let your assistant draft email replies without asking"
-                checked=(settings["tier"] == "trusted_auto") busy
+                checked=settings["tier"] == "trusted_auto" busy
                 on_toggle=Callback::new(move |on: bool| on_change.run(("tier".into(), json!(model::tier_for(on)))))/>
         </section>
     }

@@ -42,6 +42,8 @@ linked doc **in full** and follow it.
   `CARGO_TARGET_DIR`.
 - Guest module cargo tests build under their own `CARGO_TARGET_DIR` subfolder. Sharing the host's
   target folder makes rustc see two `moss_module_sdk` crates.
+- Use a separate host `CARGO_TARGET_DIR` for each source snapshot. A shared one mixes crate
+  builds and fails with type errors. Weather also needs `WEATHER_GUEST_TARGET_DIR=$CARGO_TARGET_DIR/guest`.
 - Calendar deadline fault fixtures set `deadline_ceiling` as well as `deadline`. A manifest call
   budget overrides the fixture default.
 - The module publisher CLI is `cargo run --bin moss --manifest-path
@@ -51,7 +53,39 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
   cargo build.
 - CI compares first-party package digests across Linux, macOS and Windows. A package build change
   must stay byte-identical on all three.
+- WebKit exposes the native unsent-chat warning as an AT-SPI comment with an empty name. An exact
+  accessibility probe must read its Text interface.
+- Build the app map before broad integration tests in a fresh worktree. News repository fixtures
+  need `dist/app-map.json`.
+- Module UI markup tests need `--features ssr`. Backtrack host package tests need
+  `--features package-tests` and `BACKTRACK_COMPONENT_WASM` pointing at a built component.
 - Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
+- A fresh worktree needs `pnpm install --frozen-lockfile --offline` before a disposable gate
+  migrates; without it `tsx` is missing.
+- Backup screens need `PLAYWRIGHT_BROWSERS_PATH` preserved and an inherited `INVOCATION_ID`
+  cleared; pending-job runners also need a scratch `PLATFORM_CARGO_TARGET_DIR`.
+- Windows mutation controls deliberately fail child tests. Judge them by whether the driver
+  finishes every mutant build and check, not by each failed assertion.
+- The named saved-chat gate runs an ignored job helper without `CHAT_SAVED_OWNER`; browser-live
+  also needs a provisioned `MOSS_BROWSER_DIR`.
+- Disposable Linux restore fixtures need a fresh private keyring or a distinct destination name;
+  an existing master key for that name refuses restore before staging.
+- Connectors host native tests include a long sync_speed fuel search; `--nocapture` shows SPEED
+  progress, and the assertion checks fuel, not elapsed time.
+- Native Windows proof uses rust-phase7-windows-package.yml with `fixture_debug=true`; its
+  debug-windows-fixtures artifact has paired-build.json for checking source and installer hashes.
+- Notes component builds need the `wasm32-wasip2` target; without it, tell missing-artifact test
+  failures apart from source defects.
+- Gates need `TASKS_COMPONENT` for tasks-privacy and `NOTIFICATIONS_OUT` for notifications-server;
+  isolate usefulness-rules targets and clean debug and release artifacts separately.
+- GreenMail server fixtures accept `GREENMAIL_IMAP_PORT` and `GREENMAIL_SMTP_PORT`, but the connectors
+  host greenmail reply helper hardcodes ports 3143 and 3025.
+- Chat module-worker live gates need a native dist with `MOSS_COMPILED_BUNDLE`; the chat-bridge
+  runner-home unit test also assumes its checkout is under HOME.
+- Run host native suites serially per `CARGO_TARGET_DIR`, including doctests; use separate task-owned
+  targets for overlapping host builds even on the same source snapshot.
+- People native UI tests need an executor and SSR; lifecycle fixtures must join startup refresh; WIT
+  imports must match declared capabilities; run gates that share module.wasm in sequence.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.

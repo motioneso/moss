@@ -40,12 +40,18 @@ pub fn window_lock(data: &Path) -> Option<File> {
         .write(true)
         .open(data.join(LOCK))
         .ok()?;
-    portability::file_lock::try_exclusive(&file).ok()?.then_some(file)
+    portability::file_lock::try_exclusive(&file)
+        .ok()?
+        .then_some(file)
 }
 
 /// Whether a window app is running for this data folder.
 pub fn window_running(data: &Path) -> bool {
-    let Ok(file) = OpenOptions::new().create(true).truncate(false).write(true).open(data.join(LOCK))
+    let Ok(file) = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join(LOCK))
     else {
         return false;
     };
@@ -71,7 +77,11 @@ pub fn take_request(data: &Path) -> Option<Request> {
     // On Windows the database helper keeps the data folder open without delete sharing, which
     // refuses every rename inside it, so a refused move falls back to reading the file in place.
     let aside = data.join("open-request.taking");
-    let path = if std::fs::rename(&request_path, &aside).is_ok() { aside } else { request_path };
+    let path = if std::fs::rename(&request_path, &aside).is_ok() {
+        aside
+    } else {
+        request_path
+    };
     let bytes = private_read(&path);
     let age = std::fs::metadata(&path)
         .and_then(|m| m.modified())
@@ -97,7 +107,7 @@ pub fn open(data: &Path, request: &Request) -> Result<(), String> {
         return Ok(());
     }
     let exe = std::env::current_exe().map_err(|_| "Cannot find the app")?;
-    let mut command = std::process::Command::new(exe);
+    let mut command = moss_launcher::runtime::quiet_command(exe);
     command
         .arg("--data")
         .arg(data)
@@ -108,7 +118,10 @@ pub fn open(data: &Path, request: &Request) -> Result<(), String> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    command.spawn().map(|_| ()).map_err(|_| "Cannot start the app".into())
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Cannot start the app".into())
 }
 
 #[cfg(test)]
@@ -123,7 +136,15 @@ mod tests {
 
     #[test]
     fn paths_must_stay_on_the_server() {
-        for bad in ["", "tasks", "//evil.example", "/\\evil", "/a:b", "/a\nb", "https://x"] {
+        for bad in [
+            "",
+            "tasks",
+            "//evil.example",
+            "/\\evil",
+            "/a:b",
+            "/a\nb",
+            "https://x",
+        ] {
             assert!(!valid_path(bad), "{bad:?}");
         }
         assert!(valid_path("/tasks?open=1"));
@@ -148,7 +169,10 @@ mod tests {
         // A non-empty folder under the aside name makes the rename fail, as Windows does while
         // another process holds the data folder open without delete sharing.
         std::fs::create_dir_all(dir.join("open-request.taking").join("blocker")).unwrap();
-        let ask = Request { server: Some("s1".into()), path: None };
+        let ask = Request {
+            server: Some("s1".into()),
+            path: None,
+        };
         write_request(&dir, &ask).unwrap();
         assert_eq!(take_request(&dir), Some(ask));
         assert!(!dir.join(REQUEST).exists());
@@ -159,13 +183,23 @@ mod tests {
     #[test]
     fn request_is_taken_once_and_unsafe_ones_are_refused() {
         let dir = folder();
-        let ask = Request { server: Some("s1".into()), path: Some("/tasks".into()) };
+        let ask = Request {
+            server: Some("s1".into()),
+            path: Some("/tasks".into()),
+        };
         write_request(&dir, &ask).unwrap();
         assert_eq!(take_request(&dir), Some(ask));
         assert_eq!(take_request(&dir), None);
-        let evil = Request { server: Some("s1".into()), path: Some("//evil.example".into()) };
+        let evil = Request {
+            server: Some("s1".into()),
+            path: Some("//evil.example".into()),
+        };
         assert!(write_request(&dir, &evil).is_err());
-        std::fs::write(dir.join(REQUEST), br#"{"server":"s1","path":"//evil.example"}"#).unwrap();
+        std::fs::write(
+            dir.join(REQUEST),
+            br#"{"server":"s1","path":"//evil.example"}"#,
+        )
+        .unwrap();
         assert_eq!(take_request(&dir), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
