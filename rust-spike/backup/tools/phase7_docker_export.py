@@ -29,6 +29,21 @@ def expect(condition, message):
     print("ok: " + message, flush=True)
 
 
+def expect_export(result, words, message):
+    if result.returncode:
+        # Only this fixed product reason is safe to project. Docker stderr and the
+        # recovery pipe may contain credentials; never attach either to an assertion.
+        try:
+            error = json.loads(result.stdout).get("error")
+        except (ValueError, AttributeError):
+            error = None
+        fence = "The old source is not fenced: a container is running or restartable with a source volume or folder mounted."
+        reason = ("the source fence found another running or restartable writable mount; use an isolated Docker host"
+                  if error == fence else "source export refused; private diagnostics withheld")
+        raise AssertionError(f"{message}: {reason}")
+    expect(bool(words), message)
+
+
 def command(args, *, data=None, env=None, check=True, pass_fds=(), timeout=600):
     # Never forward subprocess diagnostics: Docker/migrations may echo generated credentials.
     result = subprocess.run(list(map(str, args)), input=data, capture_output=True,
@@ -59,6 +74,9 @@ class Stack:
         self.port = None
         # Extra host:container bind mounts for the app and worker (phase 8 inventory proof).
         self.extra_volumes = []
+        # Extra environment and host entries for the app and worker (phase 8 reconcile proof).
+        self.extra_env = {}
+        self.extra_hosts = []
         self.images_before = set(command(["docker", "image", "ls", "-q", "--no-trunc"]).stdout.split())
         self.image_ids = set()
         self.secrets = [secrets.token_hex(32) for _ in range(9)]
@@ -97,7 +115,7 @@ class Stack:
         expect(5180 <= self.port <= 5299, "throwaway port is reserved in the shared dev range")
         image = os.environ.get("PHASE7_DOCKER_IMAGE", "ghcr.io/motioneso/moss:edge")
         expect(image.startswith("ghcr.io/motioneso/moss:"), "app and worker use the published Moss image")
-        runtime = {"NODE_ENV": "production", "JARVIS_CONNECTOR_SECRET_KEY": self.secrets[1],
+        runtime = {**self.extra_env, "NODE_ENV": "production", "JARVIS_CONNECTOR_SECRET_KEY": self.secrets[1],
                    "JARVIS_AI_SECRET_KEY": self.secrets[2], "JARVIS_CLI_RUNNER_RPC_SECRET": self.secrets[3],
                    "BETTER_AUTH_SECRET": self.secrets[8],
                    "JARVIS_AUTH_BASE_URL": f"http://127.0.0.1:{self.port}",
@@ -114,16 +132,22 @@ class Stack:
             "postgres": {"image": "pgvector/pgvector:pg17", "environment": {"POSTGRES_DB": "jarv1s", "POSTGRES_PASSWORD": self.secrets[0]},
                          "restart": "always", "volumes": ["database:/var/lib/postgresql/data"]},
             "app": {"image": image, "command": ["node", "dist/server.js"], "environment": runtime,
-                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes]},
+                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes],
+                    "extra_hosts": self.extra_hosts},
             "worker": {"image": image, "command": ["node", "dist/worker.js"], "environment": runtime,
-                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes]},
+                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes],
+                       "extra_hosts": self.extra_hosts},
             "migrate": {"image": image, "command": ["node_modules/.bin/tsx", "scripts/migrate.ts"],
                         "environment": runtime, "profiles": ["ops"]}},
                   "volumes": {"database": {}, "vault": {}}}
         self.file.write_text(json.dumps(config))
         self.file.chmod(0o600)
         for name in ("pgvector/pgvector:pg17", image):
-            command(["docker", "pull", name])
+            # Sealed rehearsals preload these images before disconnecting the guest.
+            # Inspection still fails if either cached image is missing; never fall
+            # back to a network pull in explicit offline mode.
+            if os.environ.get("PHASE7_DOCKER_OFFLINE") != "1":
+                command(["docker", "pull", name])
             self.image_ids.add(command(["docker", "image", "inspect", "--format", "{{.Id}}", name]).stdout.strip())
             print("ok: published fixture image is available", flush=True)
         self.compose("up", "-d", "postgres")
@@ -248,12 +272,8 @@ class Stack:
             command(["docker", "update", "--restart=always", container])
         output = self.scratch / "move.mossbak"
         result, words = self.run_export(plan, output)
-        # A failed run's diagnostics are safe structured exporter messages, but never echo them
-        # if an accidental change has put a generated secret in the result.
-        if result.returncode:
-            report = json.loads(result.stdout)
-            raise RuntimeError("export refused: " + report.get("error", "unknown error"))
-        expect(bool(words) and len(words.split()) == 24, "fresh move recovery words arrive once through a private pipe")
+        expect_export(result, words, "Docker source exports through the private recovery pipe")
+        expect(len(words.split()) == 24, "fresh move recovery words arrive once through a private pipe")
         content = output.read_bytes()
         expect(all(secret.encode() not in content for secret in [*self.secrets, words.decode().strip()]),
                "byte search finds no plaintext credential or recovery words in the archive")

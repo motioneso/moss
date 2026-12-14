@@ -6,8 +6,8 @@ pub mod guess;
 pub mod hourly;
 pub mod places;
 pub mod resolve;
-pub mod tools;
 pub mod today;
+pub mod tools;
 pub mod tzcity;
 pub mod util;
 pub mod wmo;
@@ -39,7 +39,10 @@ fn body_place(body: &Value) -> Option<Place> {
     (!label.is_empty()).then_some(Place { label, ..place })
 }
 
-fn put_location<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> moss_module_sdk::Result<Response> {
+fn put_location<H: Host + ?Sized>(
+    host: &H,
+    request: &RouteRequest,
+) -> moss_module_sdk::Result<Response> {
     if request.body.is_null() {
         places::save_place(host, None)?;
         return Ok(Response::new(200, json!({"location": null})));
@@ -52,18 +55,32 @@ fn put_location<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> moss_modu
 }
 
 fn search_route<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Response {
-    let query = request.query.get("query").and_then(Value::as_str).unwrap_or("").trim();
+    let query = request
+        .query
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if query.is_empty() {
         return Response::new(200, json!({"candidates": []}));
     }
     match places::search(host, query, 5) {
-        Ok(found) => Response::new(200, json!({"candidates": found.iter().map(Place::json).collect::<Vec<_>>()})),
+        Ok(found) => Response::new(
+            200,
+            json!({"candidates": found.iter().map(Place::json).collect::<Vec<_>>()}),
+        ),
         Err(_) => Response::new(502, json!({"error": SEARCH_DOWN})),
     }
 }
 
 fn reverse_route<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Response {
-    let number = |k: &str| request.query.get(k).and_then(Value::as_str).and_then(|t| t.parse::<f64>().ok());
+    let number = |k: &str| {
+        request
+            .query
+            .get(k)
+            .and_then(Value::as_str)
+            .and_then(|t| t.parse::<f64>().ok())
+    };
     let (Some(lat), Some(lon)) = (number("lat"), number("lon")) else {
         return refuse(400, "lat and lon are required");
     };
@@ -76,7 +93,10 @@ fn reverse_route<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Response
     }
 }
 
-fn put_unit<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> moss_module_sdk::Result<Response> {
+fn put_unit<H: Host + ?Sized>(
+    host: &H,
+    request: &RouteRequest,
+) -> moss_module_sdk::Result<Response> {
     match request.body["unit"].as_str() {
         Some(unit @ ("metric" | "imperial")) => {
             places::save_unit(host, unit)?;
@@ -89,14 +109,19 @@ fn put_unit<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> moss_module_s
 /// Routes use the module-relative path template. `client` is the caller's address when the
 /// host passed one. A host failure leaves as a fixed message, because host errors can carry
 /// request text.
-pub fn route_from<H: Host + ?Sized>(host: &H, request: RouteRequest, client: Option<&str>) -> Response {
+pub fn route_from<H: Host + ?Sized>(
+    host: &H,
+    request: RouteRequest,
+    client: Option<&str>,
+) -> Response {
     let result = match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/today") => today::today(host, client).map(|body| Response::new(200, body)),
         ("GET", "/forecast") => match hourly::parse_query(&json!(request.query)) {
             Some(query) => hourly::read(host, &query, client).map(|body| Response::new(200, body)),
             None => Ok(refuse(400, "The forecast request is not valid")),
         },
-        ("GET", "/location") => places::saved_place(host).map(|p| Response::new(200, json!({"location": p.as_ref().map(Place::json)}))),
+        ("GET", "/location") => places::saved_place(host)
+            .map(|p| Response::new(200, json!({"location": p.as_ref().map(Place::json)}))),
         ("PUT", "/location") => put_location(host, &request),
         ("GET", "/location/search") => Ok(search_route(host, &request)),
         ("GET", "/location/reverse") => Ok(reverse_route(host, &request)),
@@ -108,7 +133,11 @@ pub fn route_from<H: Host + ?Sized>(host: &H, request: RouteRequest, client: Opt
 }
 
 /// The same entry point runs natively in tests and inside the packaged component.
-pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_module_sdk::Result<String> {
+pub fn handle<H: Host + ?Sized>(
+    host: &H,
+    kind: &str,
+    payload: &str,
+) -> moss_module_sdk::Result<String> {
     match kind {
         "health" | "install" => Ok("{}".into()),
         "route" => {
@@ -116,15 +145,22 @@ pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_mod
             let mut envelope: Value = serde_json::from_str(payload)?;
             let client = envelope.as_object_mut().and_then(|o| o.remove("client"));
             let request: RouteRequest = serde_json::from_value(envelope)?;
-            Ok(serde_json::to_string(&route_from(host, request, client.as_ref().and_then(Value::as_str)))?)
+            Ok(serde_json::to_string(&route_from(
+                host,
+                request,
+                client.as_ref().and_then(Value::as_str),
+            ))?)
         }
         "tool" => {
             let request = serde_json::from_str(payload)?;
-            let result = tools::handle(host, request).map_err(|_| moss_module_sdk::Error::new("Weather tool failed"))?;
+            let result = tools::handle(host, request)
+                .map_err(|_| moss_module_sdk::Error::new("Weather tool failed"))?;
             Ok(serde_json::to_string(&result)?)
         }
         "api" => api(host, payload),
-        _ => Err(moss_module_sdk::Error::new("Unsupported Weather invocation")),
+        _ => Err(moss_module_sdk::Error::new(
+            "Unsupported Weather invocation",
+        )),
     }
 }
 

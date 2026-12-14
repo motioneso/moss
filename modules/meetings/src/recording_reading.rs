@@ -39,7 +39,11 @@ impl Context {
     pub fn permitted(&self) -> Vec<&RecordingType> {
         self.types
             .iter()
-            .filter(|t| !t.retired || (self.type_source == "user" && self.type_id.as_deref() == Some(t.id.as_str())))
+            .filter(|t| {
+                !t.retired
+                    || (self.type_source == "user"
+                        && self.type_id.as_deref() == Some(t.id.as_str()))
+            })
             .collect()
     }
 
@@ -48,7 +52,9 @@ impl Context {
         if self.type_source != "user" {
             return None;
         }
-        self.types.iter().find(|t| Some(t.id.as_str()) == self.type_id.as_deref())
+        self.types
+            .iter()
+            .find(|t| Some(t.id.as_str()) == self.type_id.as_deref())
     }
 
     pub fn type_named(&self, id: &str) -> Option<&RecordingType> {
@@ -87,17 +93,35 @@ fn text(value: &Value, max: usize) -> Option<String> {
 }
 
 fn exact<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a serde_json::Map<String, Value>> {
-    value.as_object().filter(|m| m.len() == keys.len() && keys.iter().all(|k| m.contains_key(*k)))
+    value
+        .as_object()
+        .filter(|m| m.len() == keys.len() && keys.iter().all(|k| m.contains_key(*k)))
 }
 
 /// `None` means the reading is refused.
 pub fn validate(value: &Value, context: &Context) -> Option<Reading> {
-    let row = exact(value, &["title", "typeId", "side", "confidence", "reason", "ideaGroups"])?;
+    let row = exact(
+        value,
+        &[
+            "title",
+            "typeId",
+            "side",
+            "confidence",
+            "reason",
+            "ideaGroups",
+        ],
+    )?;
     let title = text(&row["title"], MAX_TITLE).filter(|t| t.len() <= MAX_TITLE)?;
     let type_id = text(&row["typeId"], MAX_TYPE)?;
-    let side = row["side"].as_str().filter(|s| *s == "personal" || *s == "work")?;
-    let confidence = row["confidence"].as_f64().filter(|c| c.is_finite() && (0.0..=1.0).contains(c))?;
-    let groups = row["ideaGroups"].as_array().filter(|g| g.len() <= MAX_GROUPS)?;
+    let side = row["side"]
+        .as_str()
+        .filter(|s| *s == "personal" || *s == "work")?;
+    let confidence = row["confidence"]
+        .as_f64()
+        .filter(|c| c.is_finite() && (0.0..=1.0).contains(c))?;
+    let groups = row["ideaGroups"]
+        .as_array()
+        .filter(|g| g.len() <= MAX_GROUPS)?;
     if !context.permitted().iter().any(|t| t.id == type_id) {
         return None;
     }
@@ -105,7 +129,9 @@ pub fn validate(value: &Value, context: &Context) -> Option<Reading> {
     let mut total = 0usize;
     for group in groups {
         let item = exact(group, &["title", "ideas"])?;
-        let ideas = item["ideas"].as_array().filter(|i| !i.is_empty() && i.len() <= MAX_IDEAS)?;
+        let ideas = item["ideas"]
+            .as_array()
+            .filter(|i| !i.is_empty() && i.len() <= MAX_IDEAS)?;
         let title = text(&item["title"], MAX_GROUP_TITLE)?;
         total += utf16_len(&title);
         let mut kept = vec![];
@@ -139,19 +165,29 @@ fn js_number(n: f64) -> String {
 }
 
 /// Names one reading of the side. A newer reading or a person's own change makes it stale.
-pub fn side_review_version(output_version: i64, side: &str, confidence: f64, reason: &str) -> Option<String> {
+pub fn side_review_version(
+    output_version: i64,
+    side: &str,
+    confidence: f64,
+    reason: &str,
+) -> Option<String> {
     if confidence >= REVIEW_BELOW {
         return None;
     }
     let side_json = serde_json::to_string(side).ok()?;
     let reason_json = serde_json::to_string(reason).ok()?;
     let body = format!("[{side_json},{},{reason_json}]", js_number(confidence));
-    Some(format!("{output_version}:{:x}", Sha256::digest(body.as_bytes())))
+    Some(format!(
+        "{output_version}:{:x}",
+        Sha256::digest(body.as_bytes())
+    ))
 }
 
 /// The chat message that asks the owner to check the side.
 pub fn notice_text(title: &str, side: &str, reason: Option<&str>, meeting: &str) -> String {
-    let reason = reason.filter(|r| !js_trim(r).is_empty()).unwrap_or("I am not certain which side fits.");
+    let reason = reason
+        .filter(|r| !js_trim(r).is_empty())
+        .unwrap_or("I am not certain which side fits.");
     format!(
         "I marked \u{201c}{title}\u{201d} as {side}. {reason} Review the [recording](/meetings?id={meeting}) in Meetings."
     )
@@ -215,14 +251,20 @@ mod tests {
             json!({"title": "\u{1f343}".repeat(70)}),
             json!({"ideaGroups": [{"title": "topic", "ideas": []}]}),
         ] {
-            assert!(validate(&patched(patch.clone()), &context()).is_none(), "{patch}");
+            assert!(
+                validate(&patched(patch.clone()), &context()).is_none(),
+                "{patch}"
+            );
         }
     }
 
     #[test]
     fn rejects_a_retired_type_unless_the_person_chose_it() {
         let mut retired = context();
-        retired.types.iter_mut().for_each(|t| t.retired = t.id == "brain-dump");
+        retired
+            .types
+            .iter_mut()
+            .for_each(|t| t.retired = t.id == "brain-dump");
         assert!(validate(&valid(), &retired).is_none());
         retired.type_source = "user".into();
         retired.type_id = Some("brain-dump".into());
@@ -233,9 +275,15 @@ mod tests {
     fn side_review_version_matches_the_old_app() {
         // sha256 of ["work",0.5,"unsure"], taken from the old function.
         let expected = format!("{:x}", Sha256::digest(br#"["work",0.5,"unsure"]"#));
-        assert_eq!(side_review_version(3, "work", 0.5, "unsure"), Some(format!("3:{expected}")));
+        assert_eq!(
+            side_review_version(3, "work", 0.5, "unsure"),
+            Some(format!("3:{expected}"))
+        );
         let whole = format!("{:x}", Sha256::digest(br#"["work",0,"x"]"#));
-        assert_eq!(side_review_version(1, "work", 0.0, "x"), Some(format!("1:{whole}")));
+        assert_eq!(
+            side_review_version(1, "work", 0.0, "x"),
+            Some(format!("1:{whole}"))
+        );
         assert_eq!(side_review_version(1, "work", 0.8, "x"), None);
     }
 

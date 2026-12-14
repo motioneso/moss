@@ -13,13 +13,22 @@ struct Script {
 impl Host for Script {
     fn call(&self, port: &str, _: &str, resource: &str, _: Value) -> Result<Value> {
         Ok(match (port, resource) {
-            ("db", "app.day_plans") => json!([{"id":PLAN,"local_day":"2026-03-02","time_zone":"UTC",
-                "revision":1,"source_run_id":null,"evening_intent":{}}]),
-            ("db", "app.day_plan_blocks") => json!([{"id":BLOCK,"kind":"task","task_id":null,"title":"Write",
+            ("db", "app.day_plans") => {
+                json!([{"id":PLAN,"local_day":"2026-03-02","time_zone":"UTC",
+                "revision":1,"source_run_id":null,"evening_intent":{}}])
+            }
+            ("db", "app.day_plan_blocks") => {
+                json!([{"id":BLOCK,"kind":"task","task_id":null,"title":"Write",
                 "position":0,"actual_placement":null,
-                "pending_change":{"kind":"add","startsAt":"2026-03-02T10:00:00.000Z","durationMinutes":60}}]),
+                "pending_change":{"kind":"add","startsAt":"2026-03-02T10:00:00.000Z","durationMinutes":60}}])
+            }
             ("context", _) => json!({"actorUserId":"u1"}),
-            ("api", "connectors") => return self.context.clone().map_err(|_| Error::new("no connectors")),
+            ("api", "connectors") => {
+                return self
+                    .context
+                    .clone()
+                    .map_err(|_| Error::new("no connectors"))
+            }
             _ => return Err(Error::new("unexpected call")),
         })
     }
@@ -28,7 +37,8 @@ impl Host for Script {
 fn run(host: &Script) -> Value {
     let request = json!({"method":"POST","path":"/day-plans/:id/preview","params":{"id":PLAN},"query":{},
         "body":{"expectedRevision":1,"selectedChangeBlockIds":[BLOCK]}});
-    let reply: Value = serde_json::from_str(&handle(host, "route", &request.to_string()).unwrap()).unwrap();
+    let reply: Value =
+        serde_json::from_str(&handle(host, "route", &request.to_string()).unwrap()).unwrap();
     assert_eq!(reply["status"], 200, "{reply}");
     reply["body"].clone()
 }
@@ -44,26 +54,59 @@ fn context(items: Vec<Value>, source: &str, gaps: Vec<Value>) -> Value {
 
 #[test]
 fn a_real_overlap_is_a_calendar_busy_conflict_and_a_live_read_is_available() {
-    let host = Script { context: Ok(context(vec![event("e1", "2026-03-02T10:30:00.000Z", "2026-03-02T11:30:00.000Z")], "live", vec![])) };
+    let host = Script {
+        context: Ok(context(
+            vec![event(
+                "e1",
+                "2026-03-02T10:30:00.000Z",
+                "2026-03-02T11:30:00.000Z",
+            )],
+            "live",
+            vec![],
+        )),
+    };
     let body = run(&host);
     assert_eq!(body["calendarAvailability"], "available");
     assert_eq!(body["conflicts"][0]["kind"], "calendar_busy");
     assert_eq!(body["conflicts"][0]["calendarEvent"]["eventKey"], "e1");
-    assert_eq!(body["conflicts"][0]["detail"], "Overlaps \"Standup\" on Google");
+    assert_eq!(
+        body["conflicts"][0]["detail"],
+        "Overlaps \"Standup\" on Google"
+    );
 }
 
 #[test]
 fn an_event_that_does_not_overlap_is_not_a_conflict() {
-    let host = Script { context: Ok(context(vec![event("e1", "2026-03-02T11:00:00.000Z", "2026-03-02T12:00:00.000Z")], "live", vec![])) };
+    let host = Script {
+        context: Ok(context(
+            vec![event(
+                "e1",
+                "2026-03-02T11:00:00.000Z",
+                "2026-03-02T12:00:00.000Z",
+            )],
+            "live",
+            vec![],
+        )),
+    };
     assert!(run(&host)["conflicts"].as_array().unwrap().is_empty());
 }
 
 #[test]
 fn a_cached_answer_is_stale_and_a_gap_is_unavailable_but_known_events_still_count() {
-    let cached = Script { context: Ok(context(vec![], "cache", vec![])) };
+    let cached = Script {
+        context: Ok(context(vec![], "cache", vec![])),
+    };
     assert_eq!(run(&cached)["calendarAvailability"], "stale");
     let gapped = Script {
-        context: Ok(context(vec![event("e1", "2026-03-02T10:00:00.000Z", "2026-03-02T10:30:00.000Z")], "live", vec![json!({"reason":"auth_error"})])),
+        context: Ok(context(
+            vec![event(
+                "e1",
+                "2026-03-02T10:00:00.000Z",
+                "2026-03-02T10:30:00.000Z",
+            )],
+            "live",
+            vec![json!({"reason":"auth_error"})],
+        )),
     };
     let body = run(&gapped);
     assert_eq!(body["calendarAvailability"], "unavailable");

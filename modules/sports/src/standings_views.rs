@@ -2,7 +2,10 @@
 use serde_json::{json, Value};
 
 fn label_of(section: &Value, index: usize) -> String {
-    section["label"].as_str().map(str::to_owned).unwrap_or_else(|| format!("Group {}", index + 1))
+    section["label"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("Group {}", index + 1))
 }
 
 /// "All" first, then for each conference a whole-conference view followed by its divisions. A
@@ -12,7 +15,12 @@ pub fn build_views(sections: &[Value]) -> Vec<Value> {
         return vec![];
     }
     let all = json!({"key": "all", "label": "All", "conference": null, "sections": sections});
-    let conference = |s: &Value| s["conference"].as_str().filter(|c| !c.is_empty()).map(str::to_owned);
+    let conference = |s: &Value| {
+        s["conference"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+    };
     if !sections.iter().any(|s| conference(s).is_some()) {
         if sections.len() == 1 {
             return vec![all];

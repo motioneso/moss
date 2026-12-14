@@ -121,8 +121,13 @@ fn tool_names(value: &Value) -> Result<Vec<String>, Failure> {
     Ok(names)
 }
 
-fn check_schedule(cadence: Option<&str>, metadata: &Option<Map<String, Value>>) -> Result<(), Failure> {
-    let Some(metadata) = metadata else { return Ok(()) };
+fn check_schedule(
+    cadence: Option<&str>,
+    metadata: &Option<Map<String, Value>>,
+) -> Result<(), Failure> {
+    let Some(metadata) = metadata else {
+        return Ok(());
+    };
     if let Some(zone) = metadata.get("timezone") {
         match zone.as_str() {
             Some(name) if schedule::valid_zone(name) => {}
@@ -162,9 +167,17 @@ pub fn parse(body: &Value, create: bool) -> Result<Definition, Failure> {
         out.selected_tool_names = Some(tool_names(v)?);
     } else if create {
         let kind = out.briefing_type.as_deref().unwrap_or("morning");
-        out.selected_tool_names = Some(sources::defaults(kind).into_iter().map(String::from).collect());
+        out.selected_tool_names = Some(
+            sources::defaults(kind)
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        );
     }
-    let cadence = out.cadence.clone().or_else(|| create.then(|| "manual".to_owned()));
+    let cadence = out
+        .cadence
+        .clone()
+        .or_else(|| create.then(|| "manual".to_owned()));
     check_schedule(cadence.as_deref(), &out.schedule_metadata)?;
     if let Some(v) = fields.get("title") {
         out.title = Some(read_string("title", v)?);
@@ -178,8 +191,12 @@ pub fn parse_run_key(body: &Value) -> Result<Option<String>, Failure> {
     if body.is_null() {
         return Ok(None);
     }
-    let object = body.as_object().ok_or_else(|| "body must be object".to_owned())?;
-    let Some(value) = object.get("idempotencyKey") else { return Ok(None) };
+    let object = body
+        .as_object()
+        .ok_or_else(|| "body must be object".to_owned())?;
+    let Some(value) = object.get("idempotencyKey") else {
+        return Ok(None);
+    };
     let text = coerce_text("body/idempotencyKey", value)?;
     match text.encode_utf16().count() {
         0 => return Err("body/idempotencyKey must NOT have fewer than 1 characters".into()),
