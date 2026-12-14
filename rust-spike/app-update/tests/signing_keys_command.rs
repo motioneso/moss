@@ -18,36 +18,50 @@ fn write_executable(path: &Path, script: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
+/// Builds a fake `gh` binary that supports `secret list` (returning `list_json`) and
+/// `secret set` (recording every call's exact argv and stdin into `log_dir`, optionally
+/// failing on `fail_set_on` with an error that echoes stdin to stderr).
 #[cfg(unix)]
-fn make_fake_gh(dir: &Path, log_dir: &Path) -> PathBuf {
+fn make_fake_gh(
+    dir: &Path,
+    log_dir: &Path,
+    list_json: &str,
+    fail_set_on: Option<usize>,
+) -> PathBuf {
     fs::create_dir_all(log_dir).unwrap();
     let script = dir.join("fake-gh");
+    let fail_clause = match fail_set_on {
+        Some(n) => format!(
+            "if [ \"$n\" -eq {n} ]; then\n\
+               input=$(cat \"$log_dir/call-$n.stdin\")\n\
+               printf 'simulated gh failure on call %s echoing stdin: %s\\n' \"$n\" \"$input\" >&2\n\
+               exit 2\n\
+             fi\n"
+        ),
+        None => String::new(),
+    };
     let body = format!(
         "#!/bin/sh\n\
          set -eu\n\
-         log_dir=\"{}\"\n\
+         log_dir=\"{log_dir}\"\n\
+         if [ \"${{1:-}}\" = \"secret\" ] && [ \"${{2:-}}\" = \"list\" ]; then\n\
+           printf '%s\\0' \"$@\" > \"$log_dir/list.argv\"\n\
+           printf '%s' '{list_json}'\n\
+           exit 0\n\
+         fi\n\
          count_file=\"$log_dir/count\"\n\
          n=0\n\
          if [ -f \"$count_file\" ]; then n=$(cat \"$count_file\"); fi\n\
          n=$((n + 1))\n\
          printf '%s' \"$n\" > \"$count_file\"\n\
          printf '%s\\0' \"$@\" > \"$log_dir/call-$n.argv\"\n\
-         cat > \"$log_dir/call-$n.stdin\"\n",
-        log_dir.display()
+         cat > \"$log_dir/call-$n.stdin\"\n\
+         {fail_clause}",
+        log_dir = log_dir.display(),
+        list_json = list_json,
+        fail_clause = fail_clause,
     );
     write_executable(&script, &body);
-    script
-}
-
-#[cfg(unix)]
-fn make_echoing_failing_gh(dir: &Path) -> PathBuf {
-    let script = dir.join("failing-gh");
-    let body = "#!/bin/sh\n\
-                set -eu\n\
-                input=$(cat)\n\
-                printf 'simulated gh failure echoing stdin: %s\\n' \"$input\" >&2\n\
-                exit 2\n";
-    write_executable(&script, body);
     script
 }
 
@@ -109,7 +123,7 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
     let root = temp.path();
     let keys_dir = root.join("private-keys");
     let log_dir = root.join("gh-log");
-    let fake_gh = make_fake_gh(root, &log_dir);
+    let fake_gh = make_fake_gh(root, &log_dir, "[]", None);
 
     let result = Command::new(env!("CARGO_BIN_EXE_moss-signing-keys"))
         .args(["--out"])
@@ -159,8 +173,12 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
         "registry and app update private keys must be distinct"
     );
 
-    // Check stdout reports the four secret names and public halves.
+    // Check stdout reports the four secret names and public halves (ASCII only, no em dashes).
     let stdout_str = String::from_utf8(result.stdout.clone()).unwrap();
+    assert!(
+        stdout_str.is_ascii(),
+        "stdout should stay plain ASCII for terminal portability"
+    );
     for secret_name in [
         "MOSS_RUST_REGISTRY_SIGNING_KEY_ID",
         "MOSS_RUST_REGISTRY_SIGNING_PRIVATE_KEY",
@@ -189,7 +207,28 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
     assert_eq!(app_public.len(), 44);
     assert_ne!(registry_public, app_public);
 
-    // Verify all four fake gh invocations used stdin and exact arguments.
+    // Verify `gh secret list` ran before setting secrets.
+    let list_argv: Vec<String> = fs::read(log_dir.join("list.argv"))
+        .unwrap()
+        .split(|b| *b == 0)
+        .filter(|part| !part.is_empty())
+        .map(|part| String::from_utf8(part.to_vec()).unwrap())
+        .collect();
+    assert_eq!(
+        list_argv,
+        [
+            "secret",
+            "list",
+            "--app",
+            "actions",
+            "--repo",
+            "motioneso/moss-test",
+            "--json",
+            "name",
+        ]
+    );
+
+    // Verify all four fake gh `secret set` invocations used stdin and exact arguments.
     let call_count: usize = fs::read_to_string(log_dir.join("count"))
         .unwrap()
         .parse()
@@ -329,7 +368,7 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
         String::from_utf8_lossy(&check_made.stderr)
     );
 
-    // A feed signed with a different Ed25519 key (same key ID) must FAIL against the printed public half.
+    // A feed signed with a different Ed25519 key (same key ID) must FAIL signature verification.
     let other_pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
     let other_feed = root.join("feed-other");
     let sign_other = Command::new(env!("CARGO_BIN_EXE_moss-app-update"))
@@ -360,8 +399,13 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
         !check_other.status.success(),
         "feed signed with a different key must fail verification"
     );
+    let other_stderr = String::from_utf8_lossy(&check_other.stderr);
+    assert!(
+        other_stderr.contains("The signature does not match"),
+        "expected signature mismatch error, got: {other_stderr}"
+    );
 
-    // A feed signed with the module registry key must also FAIL against the app update public half.
+    // A feed signed with the module registry key must also FAIL signature verification.
     let cross_feed = root.join("feed-registry-key");
     let sign_cross = Command::new(env!("CARGO_BIN_EXE_moss-app-update"))
         .args(["release"])
@@ -393,6 +437,11 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
         !check_cross.status.success(),
         "feed signed with the registry key must fail against the app update public key"
     );
+    let cross_stderr = String::from_utf8_lossy(&check_cross.stderr);
+    assert!(
+        cross_stderr.contains("The signature does not match"),
+        "expected signature mismatch error, got: {cross_stderr}"
+    );
 
     // Prove the module registry key parses identically to rust-spike/module-publisher/src/release.rs
     // and verifies against the printed registry public half while rejecting other keys.
@@ -416,18 +465,82 @@ fn command_generates_keys_sets_secrets_via_stdin_verifies_feeds_and_never_leaks_
 
     let other_pair = Ed25519KeyPair::from_pkcs8(other_pkcs8.as_ref()).unwrap();
     let wrong_reg_sig = STANDARD.encode(other_pair.sign(registry_payload).as_ref());
+    let wrong_reg_err = trust::verify(registry_public, registry_payload, &wrong_reg_sig)
+        .unwrap_err()
+        .to_string();
     assert!(
-        trust::verify(registry_public, registry_payload, &wrong_reg_sig).is_err(),
-        "registry index signed with a different key must fail verification"
+        wrong_reg_err.contains("The signature does not match"),
+        "unexpected registry verification error: {wrong_reg_err}"
     );
 
     let app_der = STANDARD.decode(app_private.trim()).unwrap();
     let app_pair = Ed25519KeyPair::from_pkcs8(&app_der).unwrap();
     let cross_reg_sig = STANDARD.encode(app_pair.sign(registry_payload).as_ref());
+    let cross_reg_err = trust::verify(registry_public, registry_payload, &cross_reg_sig)
+        .unwrap_err()
+        .to_string();
     assert!(
-        trust::verify(registry_public, registry_payload, &cross_reg_sig).is_err(),
-        "registry index signed with the app update key must fail verification"
+        cross_reg_err.contains("The signature does not match"),
+        "unexpected cross-key registry error: {cross_reg_err}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_to_overwrite_existing_github_secrets_unless_replace_existing_is_passed() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let log_dir = root.join("gh-log");
+    let fake_gh = make_fake_gh(
+        root,
+        &log_dir,
+        r#"[{"name":"MOSS_APP_UPDATE_SIGNING_PRIVATE_KEY"},{"name":"OTHER_SECRET"}]"#,
+        None,
+    );
+
+    let keys_dir = root.join("keys-blocked");
+    let blocked = Command::new(env!("CARGO_BIN_EXE_moss-signing-keys"))
+        .args(["--out"])
+        .arg(&keys_dir)
+        .args(["--repo", "motioneso/moss-test", "--gh"])
+        .arg(&fake_gh)
+        .output()
+        .unwrap();
+    assert!(!blocked.status.success());
+    let stderr = String::from_utf8_lossy(&blocked.stderr);
+    assert!(
+        stderr.contains("MOSS_APP_UPDATE_SIGNING_PRIVATE_KEY"),
+        "stderr must name the existing secret: {stderr}"
+    );
+    assert!(
+        !keys_dir.exists(),
+        "must not create output folder when secrets already exist"
+    );
+    assert!(
+        !log_dir.join("count").exists(),
+        "must not call gh secret set when secrets already exist"
+    );
+
+    // Explicit --replace-existing permits replacing them intentionally.
+    let replaced_dir = root.join("keys-replaced");
+    let replaced = Command::new(env!("CARGO_BIN_EXE_moss-signing-keys"))
+        .args(["--out"])
+        .arg(&replaced_dir)
+        .args([
+            "--repo",
+            "motioneso/moss-test",
+            "--replace-existing",
+            "--gh",
+        ])
+        .arg(&fake_gh)
+        .output()
+        .unwrap();
+    assert!(
+        replaced.status.success(),
+        "--replace-existing failed: {}",
+        String::from_utf8_lossy(&replaced.stderr)
+    );
+    assert_eq!(fs::read_to_string(log_dir.join("count")).unwrap(), "4");
 }
 
 #[cfg(unix)]
@@ -444,7 +557,7 @@ fn existing_empty_folder_is_tightened_to_0700_and_gh_works_via_path() {
     let bin_dir = root.join("bin");
     fs::create_dir(&bin_dir).unwrap();
     let log_dir = root.join("gh-log");
-    let fake_gh = make_fake_gh(&bin_dir, &log_dir);
+    let fake_gh = make_fake_gh(&bin_dir, &log_dir, "[]", None);
     fs::rename(&fake_gh, bin_dir.join("gh")).unwrap();
 
     let path_env = match std::env::var_os("PATH") {
@@ -489,7 +602,7 @@ fn refuses_existing_files_symlinks_git_repos_and_invalid_options() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let log_dir = root.join("gh-log");
-    let fake_gh = make_fake_gh(root, &log_dir);
+    let fake_gh = make_fake_gh(root, &log_dir, "[]", None);
 
     // 1. Existing non-empty folder (key file or unrelated file) must be refused untouched.
     let existing_dir = root.join("existing");
@@ -578,6 +691,26 @@ fn refuses_existing_files_symlinks_git_repos_and_invalid_options() {
         assert!(!fresh_dir.exists());
         assert!(!log_dir.join("count").exists(), "gh must not be called");
     }
+
+    // 5. Missing gh binary fails cleanly before creating any key files and includes the OS cause.
+    let missing_gh_dir = root.join("missing-gh-dir");
+    let missing = Command::new(env!("CARGO_BIN_EXE_moss-signing-keys"))
+        .args(["--out"])
+        .arg(&missing_gh_dir)
+        .args(["--repo", "motioneso/moss-test", "--gh"])
+        .arg(root.join("no-such-gh"))
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(
+        !missing_gh_dir.exists(),
+        "missing gh must fail before creating key folder"
+    );
+    let missing_err = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        missing_err.contains("No such file or directory"),
+        "expected underlying OS error in stderr, got: {missing_err}"
+    );
 }
 
 #[cfg(unix)]
@@ -586,7 +719,8 @@ fn failed_gh_exits_nonzero_and_redacts_echoed_private_key() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let keys_dir = root.join("keys-on-gh-error");
-    let failing_gh = make_echoing_failing_gh(root);
+    let log_dir = root.join("gh-log");
+    let failing_gh = make_fake_gh(root, &log_dir, "[]", Some(1));
 
     let out = Command::new(env!("CARGO_BIN_EXE_moss-signing-keys"))
         .args(["--out"])
@@ -610,5 +744,55 @@ fn failed_gh_exits_nonzero_and_redacts_echoed_private_key() {
     assert!(
         stderr_str.contains("[REDACTED]"),
         "expected echoed secret to be redacted in stderr, got: {stderr_str}"
+    );
+    assert!(
+        stderr_str.contains("Secrets already updated in motioneso/moss-test: none"),
+        "expected summary of already-updated secrets, got: {stderr_str}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn partial_upload_failure_reports_completed_secrets_and_redacts_echoed_key() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let keys_dir = root.join("keys-on-partial-error");
+    let log_dir = root.join("gh-log");
+    // Succeed on calls 1 and 2 (registry private + key ID), fail on call 3 (app private key).
+    let failing_gh = make_fake_gh(root, &log_dir, "[]", Some(3));
+
+    let out = Command::new(env!("CARGO_BIN_EXE_moss-signing-keys"))
+        .args(["--out"])
+        .arg(&keys_dir)
+        .args(["--repo", "motioneso/moss-test", "--gh"])
+        .arg(&failing_gh)
+        .output()
+        .unwrap();
+
+    assert!(!out.status.success());
+
+    let registry_private = fs::read_to_string(keys_dir.join("registry-private.b64")).unwrap();
+    let app_private = fs::read_to_string(keys_dir.join("app-private.b64")).unwrap();
+    for (name, secret) in [("registry", &registry_private), ("app", &app_private)] {
+        assert_no_private_material(&format!("partial stdout ({name})"), &out.stdout, secret);
+        assert_no_private_material(&format!("partial stderr ({name})"), &out.stderr, secret);
+    }
+
+    let stderr_str = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr_str.contains("Set GitHub secret: MOSS_RUST_REGISTRY_SIGNING_PRIVATE_KEY")
+            && stderr_str.contains("Set GitHub secret: MOSS_RUST_REGISTRY_SIGNING_KEY_ID"),
+        "expected completed secrets logged to stderr, got: {stderr_str}"
+    );
+    assert!(
+        stderr_str.contains(
+            "Secrets already updated in motioneso/moss-test: MOSS_RUST_REGISTRY_SIGNING_PRIVATE_KEY, MOSS_RUST_REGISTRY_SIGNING_KEY_ID"
+        ),
+        "expected already-updated summary in stderr, got: {stderr_str}"
+    );
+    assert!(
+        stderr_str.contains("MOSS_APP_UPDATE_SIGNING_PRIVATE_KEY")
+            && stderr_str.contains("[REDACTED]"),
+        "expected failed secret name and redacted stderr detail, got: {stderr_str}"
     );
 }

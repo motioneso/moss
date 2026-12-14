@@ -9,7 +9,9 @@ use ring::{
     rand::SystemRandom,
     signature::{Ed25519KeyPair, KeyPair},
 };
+use serde::Deserialize;
 use std::{
+    collections::BTreeSet,
     fs::{self, DirBuilder, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -20,6 +22,13 @@ const REGISTRY_KEY_ID_SECRET: &str = "MOSS_RUST_REGISTRY_SIGNING_KEY_ID";
 const REGISTRY_PRIVATE_KEY_SECRET: &str = "MOSS_RUST_REGISTRY_SIGNING_PRIVATE_KEY";
 const APP_KEY_ID_SECRET: &str = "MOSS_APP_UPDATE_SIGNING_KEY_ID";
 const APP_PRIVATE_KEY_SECRET: &str = "MOSS_APP_UPDATE_SIGNING_PRIVATE_KEY";
+
+const ALL_SECRET_NAMES: [&str; 4] = [
+    REGISTRY_KEY_ID_SECRET,
+    REGISTRY_PRIVATE_KEY_SECRET,
+    APP_KEY_ID_SECRET,
+    APP_PRIVATE_KEY_SECRET,
+];
 
 const DEFAULT_REGISTRY_KEY_ID: &str = "moss-registry-2026";
 const DEFAULT_APP_KEY_ID: &str = "moss-app-2026";
@@ -56,23 +65,31 @@ struct GeneratedKey {
     public_b64: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct Options {
     out: PathBuf,
     repo: String,
     registry_key_id: String,
     app_key_id: String,
     gh: PathBuf,
+    replace_existing: bool,
+}
+
+#[derive(Deserialize)]
+struct SecretListEntry {
+    name: String,
 }
 
 fn usage() -> &'static str {
     "Usage: moss-signing-keys --out <PRIVATE_DIR> --repo <OWNER/REPO> \
-     [--registry-key-id <ID>] [--app-key-id <ID>] [--gh <PATH>]\n\
+     [--registry-key-id <ID>] [--app-key-id <ID>] [--replace-existing] [--gh <PATH>]\n\
      \n\
      Generates two distinct Ed25519 PKCS#8 v2 signing keys (module registry and app update),\n\
      writes each private half to an owner-only file in <PRIVATE_DIR>, sets the four GitHub\n\
      Actions repository secrets via `gh secret set` reading stdin, and prints only the public\n\
      halves, key IDs, secret names, and backup file paths.\n\
+     \n\
+     Refuses to overwrite existing signing secrets unless --replace-existing is passed.\n\
      \n\
      Defaults:\n\
        --registry-key-id  moss-registry-2026\n\
@@ -81,7 +98,8 @@ fn usage() -> &'static str {
 }
 
 /// Exact identifier rule enforced by `rust-spike/module-host/src/manifest.rs` and
-/// `rust-spike/module-publisher/src/release.rs`.
+/// `rust-spike/module-publisher/src/release.rs`. Kept local so `moss-app-update` does
+/// not pull in `moss-module-host` and its Wasm runtime.
 fn valid_key_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 100
@@ -119,6 +137,7 @@ fn parse_args(args: &[String]) -> Result<Option<Options>> {
     let mut registry_key_id: Option<String> = None;
     let mut app_key_id: Option<String> = None;
     let mut gh: Option<PathBuf> = None;
+    let mut replace_existing = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -162,6 +181,10 @@ fn parse_args(args: &[String]) -> Result<Option<Options>> {
                 ensure!(!value.is_empty(), "Empty --gh path");
                 gh = Some(PathBuf::from(value));
             }
+            "--replace-existing" => {
+                ensure!(!replace_existing, "Duplicate --replace-existing option");
+                replace_existing = true;
+            }
             other => bail!("Unknown option: {other}\n\n{}", usage()),
         }
         i += 1;
@@ -196,6 +219,7 @@ fn parse_args(args: &[String]) -> Result<Option<Options>> {
         registry_key_id,
         app_key_id,
         gh,
+        replace_existing,
     }))
 }
 
@@ -213,7 +237,8 @@ fn ensure_outside_git_repo(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prepare_output_dir(out: &Path) -> Result<()> {
+/// Validate `--out` without creating or modifying anything on disk yet.
+fn check_output_dir(out: &Path) -> Result<()> {
     match fs::symlink_metadata(out) {
         Ok(meta) => {
             ensure!(
@@ -235,17 +260,6 @@ fn prepare_output_dir(out: &Path) -> Result<()> {
                 "Output folder must be empty (refusing to mix private keys into an existing non-empty folder): {}",
                 out.display()
             );
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(out, fs::Permissions::from_mode(0o700))
-                    .with_context(|| format!("Could not lock down folder {}", out.display()))?;
-                let mode = fs::symlink_metadata(out)?.permissions().mode() & 0o777;
-                ensure!(
-                    mode == 0o700,
-                    "Output folder permissions must be owner-only (0700), got {mode:04o}"
-                );
-            }
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             let parent = out
@@ -253,27 +267,113 @@ fn prepare_output_dir(out: &Path) -> Result<()> {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             ensure_outside_git_repo(parent)?;
-            let mut builder = DirBuilder::new();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder
-                .create(out)
-                .with_context(|| format!("Could not create output folder {}", out.display()))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let mode = fs::symlink_metadata(out)?.permissions().mode() & 0o777;
-                ensure!(
-                    mode == 0o700,
-                    "Created output folder permissions must be owner-only (0700), got {mode:04o}"
-                );
-            }
         }
         Err(err) => {
-            return Err(err).with_context(|| format!("Could not inspect {}", out.display()))
+            return Err(err).with_context(|| format!("Could not inspect {}", out.display()));
+        }
+    }
+    Ok(())
+}
+
+fn find_existing_secrets(json_bytes: &[u8]) -> Result<Vec<String>> {
+    let entries: Vec<SecretListEntry> = serde_json::from_slice(json_bytes)
+        .context("Could not parse JSON output from `gh secret list --json name`")?;
+    let present: BTreeSet<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+    Ok(ALL_SECRET_NAMES
+        .iter()
+        .filter(|name| present.contains(*name))
+        .map(|name| (*name).to_owned())
+        .collect())
+}
+
+fn check_existing_secrets(opts: &Options) -> Result<()> {
+    let output = Command::new(&opts.gh)
+        .args([
+            "secret", "list", "--app", "actions", "--repo", &opts.repo, "--json", "name",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .with_context(|| {
+            format!(
+                "Could not run {} to check existing secrets in {}",
+                opts.gh.display(),
+                opts.repo
+            )
+        })?;
+    if !output.status.success() {
+        let detail = scrub_secrets(&String::from_utf8_lossy(&output.stderr), &[]);
+        bail!(
+            "gh secret list failed (status {}): {}",
+            output.status,
+            detail.trim()
+        );
+    }
+    let existing = find_existing_secrets(&output.stdout)?;
+    if !existing.is_empty() && !opts.replace_existing {
+        bail!(
+            "Refusing to overwrite existing signing secret(s) in {}: {}. \
+             Replacing live signing keys breaks updates for existing installs and published registries. \
+             Pass --replace-existing only if you intentionally want to replace them (for example, to retry after an unfinished first setup).",
+            opts.repo,
+            existing.join(", ")
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn prepare_output_dir(out: &Path) -> Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    match fs::symlink_metadata(out) {
+        Ok(meta) => {
+            ensure!(
+                !meta.file_type().is_symlink(),
+                "Output folder must not be a symlink: {}",
+                out.display()
+            );
+            ensure!(
+                meta.is_dir(),
+                "Output path already exists and is not a directory: {}",
+                out.display()
+            );
+            ensure_outside_git_repo(out)?;
+            ensure!(
+                fs::read_dir(out)
+                    .with_context(|| format!("Could not read folder {}", out.display()))?
+                    .next()
+                    .is_none(),
+                "Output folder must be empty (refusing to mix private keys into an existing non-empty folder): {}",
+                out.display()
+            );
+            fs::set_permissions(out, fs::Permissions::from_mode(0o700))
+                .with_context(|| format!("Could not lock down folder {}", out.display()))?;
+            let mode = fs::symlink_metadata(out)?.permissions().mode() & 0o777;
+            ensure!(
+                mode == 0o700,
+                "Output folder permissions must be owner-only (0700), got {mode:04o}"
+            );
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let parent = out
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            ensure_outside_git_repo(parent)?;
+            DirBuilder::new()
+                .mode(0o700)
+                .create(out)
+                .with_context(|| format!("Could not create output folder {}", out.display()))?;
+            let mode = fs::symlink_metadata(out)?.permissions().mode() & 0o777;
+            ensure!(
+                mode == 0o700,
+                "Created output folder permissions must be owner-only (0700), got {mode:04o}"
+            );
+        }
+        Err(err) => {
+            return Err(err).with_context(|| format!("Could not inspect {}", out.display()));
         }
     }
 
@@ -336,26 +436,21 @@ fn generate_ed25519_key(rng: &SystemRandom) -> Result<GeneratedKey> {
     })
 }
 
+#[cfg(unix)]
 fn write_owner_only(path: &Path, bytes: &[u8]) -> Result<()> {
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
         .open(path)
         .with_context(|| format!("Could not create private key file {}", path.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = file.metadata()?.permissions().mode() & 0o777;
-        ensure!(
-            mode == 0o600,
-            "Private key file permissions must be owner-only (0600), got {mode:04o}"
-        );
-    }
+    let mode = file.metadata()?.permissions().mode() & 0o777;
+    ensure!(
+        mode == 0o600,
+        "Private key file permissions must be owner-only (0600), got {mode:04o}"
+    );
     file.write_all(bytes)
         .with_context(|| format!("Could not write private key file {}", path.display()))?;
     file.sync_all()
@@ -458,10 +553,20 @@ fn gh_secret_set_from_value(
     Ok(())
 }
 
+#[cfg(not(unix))]
+fn run(_args: &[String]) -> Result<()> {
+    bail!(
+        "moss-signing-keys enforces owner-only permissions with POSIX modes and currently supports macOS and Linux only"
+    );
+}
+
+#[cfg(unix)]
 fn run(args: &[String]) -> Result<()> {
     let Some(opts) = parse_args(args)? else {
         return Ok(());
     };
+    check_output_dir(&opts.out)?;
+    check_existing_secrets(&opts)?;
     prepare_output_dir(&opts.out)?;
 
     let rng = SystemRandom::new();
@@ -493,6 +598,7 @@ fn run(args: &[String]) -> Result<()> {
         app_key.seed_b64.as_str()?,
     ];
 
+    let mut updated: Vec<&'static str> = Vec::new();
     let upload_result = (|| -> Result<()> {
         gh_secret_set_from_file(
             &opts.gh,
@@ -501,6 +607,9 @@ fn run(args: &[String]) -> Result<()> {
             &registry_path,
             &redact,
         )?;
+        updated.push(REGISTRY_PRIVATE_KEY_SECRET);
+        eprintln!("Set GitHub secret: {REGISTRY_PRIVATE_KEY_SECRET}");
+
         gh_secret_set_from_value(
             &opts.gh,
             &opts.repo,
@@ -508,6 +617,9 @@ fn run(args: &[String]) -> Result<()> {
             &opts.registry_key_id,
             &redact,
         )?;
+        updated.push(REGISTRY_KEY_ID_SECRET);
+        eprintln!("Set GitHub secret: {REGISTRY_KEY_ID_SECRET}");
+
         gh_secret_set_from_file(
             &opts.gh,
             &opts.repo,
@@ -515,6 +627,9 @@ fn run(args: &[String]) -> Result<()> {
             &app_path,
             &redact,
         )?;
+        updated.push(APP_PRIVATE_KEY_SECRET);
+        eprintln!("Set GitHub secret: {APP_PRIVATE_KEY_SECRET}");
+
         gh_secret_set_from_value(
             &opts.gh,
             &opts.repo,
@@ -522,12 +637,22 @@ fn run(args: &[String]) -> Result<()> {
             &opts.app_key_id,
             &redact,
         )?;
+        updated.push(APP_KEY_ID_SECRET);
+        eprintln!("Set GitHub secret: {APP_KEY_ID_SECRET}");
         Ok(())
     })();
 
     if let Err(err) = upload_result {
+        let done_summary = if updated.is_empty() {
+            "none".to_owned()
+        } else {
+            updated.join(", ")
+        };
         bail!(
-            "{err}\nPrivate key files remain in {} (owner-only). Back them up if any earlier secret succeeded, or delete them before retrying.",
+            "{err:#}\nSecrets already updated in {}: {done_summary}.\n\
+             Private key files remain in {} (owner-only). \
+             If any secret was already updated, save these files or pass --replace-existing with a fresh empty folder to finish with a matching set.",
+            opts.repo,
             opts.out.display()
         );
     }
@@ -539,7 +664,7 @@ fn run(args: &[String]) -> Result<()> {
          \x20 {APP_KEY_ID_SECRET}\n\
          \x20 {APP_PRIVATE_KEY_SECRET}\n\
          \n\
-         Public keys (safe to share — paste these into the answer form):\n\
+         Public keys (safe to share - paste these into the answer form):\n\
          \x20 registry_key_id: {}\n\
          \x20 registry_public_key: {}\n\
          \x20 app_update_key_id: {}\n\
@@ -610,5 +735,31 @@ mod tests {
         let out = scrub_secrets("failed with SECRET123 inside", &["SECRET123"]);
         assert_eq!(out, "failed with [REDACTED] inside");
         assert!(!out.contains("SECRET123"));
+    }
+
+    #[test]
+    fn find_existing_secrets_matches_only_signing_names() {
+        let raw = br#"[{"name":"UNRELATED"},{"name":"MOSS_APP_UPDATE_SIGNING_PRIVATE_KEY"}]"#;
+        assert_eq!(
+            find_existing_secrets(raw).unwrap(),
+            vec!["MOSS_APP_UPDATE_SIGNING_PRIVATE_KEY"]
+        );
+        assert!(find_existing_secrets(b"[]").unwrap().is_empty());
+    }
+
+    #[test]
+    fn parse_args_handles_replace_existing_flag() {
+        let args: Vec<String> = [
+            "--out",
+            "/tmp/keys",
+            "--repo",
+            "owner/repo",
+            "--replace-existing",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let parsed = parse_args(&args).unwrap().unwrap();
+        assert!(parsed.replace_existing);
     }
 }
