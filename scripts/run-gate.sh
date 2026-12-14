@@ -307,8 +307,8 @@ launch_gate_postgres() {
 
 # Waits for TCP: the image's temporary init server accepts Unix-socket
 # connections before provisioning finishes, but never listens on TCP.
-# Returns nonzero on
-# timeout; the caller removes the container and fails the launch loudly.
+# Returns nonzero on timeout; the caller removes the container and fails the
+# launch loudly.
 wait_gate_postgres_ready() {
   local name="$1" waited=0
   while [ "$waited" -lt "$GATE_READY_SECS" ]; do

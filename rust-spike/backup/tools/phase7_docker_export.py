@@ -38,7 +38,7 @@ def expect_export(result, words, message):
         except (ValueError, AttributeError):
             error = None
         fence = "The old source is not fenced: a container is running or restartable with a source volume or folder mounted."
-        reason = ("the source fence found another running or restartable writable mount; set PHASE7_DOCKER_SCRATCH to a folder no other container mounts (for example under /var/tmp) or use an isolated Docker host"
+        reason = ("the source fence found another running or restartable writable mount; if those mounts are unrelated to this fixture, set PHASE7_DOCKER_SCRATCH to a folder no other container mounts (for example under /var/tmp), otherwise use an isolated Docker host"
                   if error == fence else "source export refused; private diagnostics withheld")
         raise AssertionError(f"{message}: {reason}")
     expect(bool(words), message)
