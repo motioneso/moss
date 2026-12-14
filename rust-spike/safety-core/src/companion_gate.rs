@@ -4,11 +4,8 @@
 //! hashed here and only the hash reaches the database. The device id of an admitted request
 //! goes into the shared per-request map, never the credential.
 use crate::{
-    access::AccessContext,
-    auth::read_bearer_token,
-    device_requests::DeviceRequests,
-    error::ApiError,
-    http::Platform,
+    access::AccessContext, auth::read_bearer_token, device_requests::DeviceRequests,
+    error::ApiError, http::Platform,
 };
 use axum::http::{HeaderMap, Method};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -41,7 +38,10 @@ pub fn companion_bearer(headers: &HeaderMap) -> Option<(Kind, String)> {
 
 fn shaped(token: &str, prefix: &str) -> bool {
     token.strip_prefix(prefix).is_some_and(|rest| {
-        rest.len() == 43 && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        rest.len() == 43
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     })
 }
 
@@ -95,9 +95,14 @@ pub fn ring_allowed(method: &Method, path: &str) -> bool {
         }
     }
     method == Method::GET
-        && path.strip_prefix("/api/chat/voice-requests/").is_some_and(|id| {
-            id.len() == 36 && id.bytes().all(|b| matches!(b, b'a'..=b'f' | b'0'..=b'9' | b'-'))
-        })
+        && path
+            .strip_prefix("/api/chat/voice-requests/")
+            .is_some_and(|id| {
+                id.len() == 36
+                    && id
+                        .bytes()
+                        .all(|b| matches!(b, b'a'..=b'f' | b'0'..=b'9' | b'-'))
+            })
 }
 
 /// A resolved device request.
@@ -127,17 +132,25 @@ pub async fn admit(
     if headers.contains_key(ACT_AS_HEADER) {
         return Err(ApiError::http(403, REFUSED));
     }
-    let prefix = if kind == Kind::Mac { MAC_PREFIX } else { RING_PREFIX };
+    let prefix = if kind == Kind::Mac {
+        MAC_PREFIX
+    } else {
+        RING_PREFIX
+    };
     if !shaped(token, prefix) {
         return Err(invalid());
     }
     let db = platform.app.client().await?;
     let hash = digest(token);
     let row = db
-        .query_opt("SELECT user_id, device_id, platform FROM app.resolve_companion_device($1)", &[&hash])
+        .query_opt(
+            "SELECT user_id, device_id, platform FROM app.resolve_companion_device($1)",
+            &[&hash],
+        )
         .await?
         .ok_or_else(invalid)?;
-    let (user, device, device_platform): (Uuid, Uuid, String) = (row.get(0), row.get(1), row.get(2));
+    let (user, device, device_platform): (Uuid, Uuid, String) =
+        (row.get(0), row.get(1), row.get(2));
     // A Mac credential belongs to a macOS device and a ring credential to an Android one.
     if (kind == Kind::Mac) != (device_platform == "macos") {
         return Err(invalid());
@@ -162,11 +175,18 @@ pub async fn admit(
         }
         _ => {}
     }
-    Ok(Admitted { access: AccessContext::new(user, Uuid::new_v4().to_string()), device, kind })
+    Ok(Admitted {
+        access: AccessContext::new(user, Uuid::new_v4().to_string()),
+        device,
+        kind,
+    })
 }
 
 fn invalid() -> ApiError {
-    ApiError::Http { status: 401, message: "Companion credential is missing or invalid".into() }
+    ApiError::Http {
+        status: 401,
+        message: "Companion credential is missing or invalid".into(),
+    }
 }
 
 /// Records the device for the request id and removes it when dropped.
@@ -178,7 +198,10 @@ pub struct Scoped {
 impl Scoped {
     pub fn new(map: DeviceRequests, request_id: &str, device: Uuid) -> Self {
         map.insert(request_id, device);
-        Self { map, request_id: request_id.to_owned() }
+        Self {
+            map,
+            request_id: request_id.to_owned(),
+        }
     }
 }
 
@@ -195,9 +218,18 @@ mod tests {
     #[test]
     fn ring_reaches_only_recording_and_voice_paths() {
         let get = Method::GET;
-        assert!(ring_allowed(&Method::POST, "/api/meetings/recording-uploads"));
-        assert!(ring_allowed(&Method::POST, "/api/meetings/voice-recordings/abc/finish"));
-        assert!(ring_allowed(&get, "/api/chat/voice-requests/0a1b2c3d-0000-4000-8000-000000000000"));
+        assert!(ring_allowed(
+            &Method::POST,
+            "/api/meetings/recording-uploads"
+        ));
+        assert!(ring_allowed(
+            &Method::POST,
+            "/api/meetings/voice-recordings/abc/finish"
+        ));
+        assert!(ring_allowed(
+            &get,
+            "/api/chat/voice-requests/0a1b2c3d-0000-4000-8000-000000000000"
+        ));
         for path in [
             "/api/meetings",
             "/api/meetings/recording-importsX",
@@ -208,7 +240,10 @@ mod tests {
         ] {
             assert!(!ring_allowed(&get, path), "{path}");
         }
-        assert!(!ring_allowed(&Method::POST, "/api/chat/voice-requests/0a1b2c3d-0000-4000-8000-000000000000"));
+        assert!(!ring_allowed(
+            &Method::POST,
+            "/api/chat/voice-requests/0a1b2c3d-0000-4000-8000-000000000000"
+        ));
     }
 
     #[test]
@@ -257,7 +292,15 @@ mod tests {
         let platform = platform();
         let headers = HeaderMap::new();
         let token = ring_token();
-        let off = admit(&platform, &headers, &Method::GET, "/api/me", Kind::Ring, &token).await;
+        let off = admit(
+            &platform,
+            &headers,
+            &Method::GET,
+            "/api/me",
+            Kind::Ring,
+            &token,
+        )
+        .await;
         assert!(matches!(off, Err(ApiError::Http { status: 403, .. })));
         let wrong_kind = admit(
             &platform,
@@ -268,10 +311,19 @@ mod tests {
             &format!("tm1_{}", "a".repeat(43)),
         )
         .await;
-        assert!(matches!(wrong_kind, Err(ApiError::Http { status: 403, .. })));
-        let on =
-            admit(&platform, &headers, &Method::POST, "/api/meetings/recording-uploads", Kind::Ring, &token)
-                .await;
+        assert!(matches!(
+            wrong_kind,
+            Err(ApiError::Http { status: 403, .. })
+        ));
+        let on = admit(
+            &platform,
+            &headers,
+            &Method::POST,
+            "/api/meetings/recording-uploads",
+            Kind::Ring,
+            &token,
+        )
+        .await;
         assert!(!matches!(on, Err(ApiError::Http { status: 403, .. })));
     }
 

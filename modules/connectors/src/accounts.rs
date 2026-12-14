@@ -20,7 +20,8 @@ pub fn list(host: &impl Host) -> Result<Value> {
 
 /// Mail accounts that are not revoked have a sync schedule, and revoked ones have none.
 fn keep_schedule(host: &impl Host, account: &Value) {
-    let (Some(id), Some(provider)) = (account["id"].as_str(), account["providerId"].as_str()) else {
+    let (Some(id), Some(provider)) = (account["id"].as_str(), account["providerId"].as_str())
+    else {
         return;
     };
     let google = provider == "google";
@@ -153,9 +154,19 @@ fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Vec<String>, Valu
     };
     let scopes = account["scopes"]
         .as_array()
-        .map(|scopes| scopes.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+        .map(|scopes| {
+            scopes
+                .iter()
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
-    let stored = kv(host, "get", "connectors.feature-grants", json!({"accountId":id}))?;
+    let stored = kv(
+        host,
+        "get",
+        "connectors.feature-grants",
+        json!({"accountId":id}),
+    )?;
     Ok(Some((scopes, stored)))
 }
 
@@ -204,7 +215,12 @@ pub fn admin_list(host: &impl Host) -> Result<Value> {
 
 pub fn diagnostics(host: &impl Host, limit: i64) -> Result<Value> {
     let limit = limit.clamp(1, 10);
-    let read = kv(host, "get", "connectors.diagnostics", json!({"limit":limit + 1}))?;
+    let read = kv(
+        host,
+        "get",
+        "connectors.diagnostics",
+        json!({"limit":limit + 1}),
+    )?;
     let rows = read["rows"].as_array().cloned().unwrap_or_default();
     Ok(health::section(&rows, &read["outlook"], limit))
 }

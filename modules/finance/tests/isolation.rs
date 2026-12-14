@@ -26,7 +26,11 @@ fn leaked(f: &Fake) -> Vec<String> {
     ] {
         let (_, body) = f.get(path, query);
         let text = body.to_string();
-        if text.contains(SECRET_NAME) || text.contains(SECRET_NOTE) || text.contains("hidden clinic") || text.contains("987654") {
+        if text.contains(SECRET_NAME)
+            || text.contains(SECRET_NOTE)
+            || text.contains("hidden clinic")
+            || text.contains("987654")
+        {
             out.push(path.to_owned());
         }
     }
@@ -55,9 +59,21 @@ fn a_second_person_cannot_change_the_first_persons_rows() {
     f.as_actor(B);
     let before = f.rows(TX);
     let writes = [
-        ("POST", "/finance/transactions/category", json!({"transactionId":"a1","accountId":"acct-a","month":"2026-11","categoryId":"groceries"})),
-        ("POST", "/finance/transactions/notes", json!({"transactionId":"a1","accountId":"acct-a","notes":"changed"})),
-        ("POST", "/finance/transactions/bulk-confirm", json!({"transactionIds":["a1"],"month":"2026-11"})),
+        (
+            "POST",
+            "/finance/transactions/category",
+            json!({"transactionId":"a1","accountId":"acct-a","month":"2026-11","categoryId":"groceries"}),
+        ),
+        (
+            "POST",
+            "/finance/transactions/notes",
+            json!({"transactionId":"a1","accountId":"acct-a","notes":"changed"}),
+        ),
+        (
+            "POST",
+            "/finance/transactions/bulk-confirm",
+            json!({"transactionIds":["a1"],"month":"2026-11"}),
+        ),
     ];
     for (m, p, body) in writes {
         let (status, _) = f.route(m, p, body);
@@ -65,7 +81,10 @@ fn a_second_person_cannot_change_the_first_persons_rows() {
     }
     assert_eq!(f.rows(TX), before);
     assert_eq!(f.rows(RULES).len(), 1);
-    assert!(f.rows("app.finance_activity").iter().all(|r| r["owner_user_id"] != json!(A)));
+    assert!(f
+        .rows("app.finance_activity")
+        .iter()
+        .all(|r| r["owner_user_id"] != json!(A)));
 }
 
 #[test]

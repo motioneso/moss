@@ -26,7 +26,11 @@ pub struct Failed {
 
 impl Failed {
     fn network() -> Self {
-        Self { reason: "network".into(), detail: None, status: None }
+        Self {
+            reason: "network".into(),
+            detail: None,
+            status: None,
+        }
     }
 }
 
