@@ -89,6 +89,7 @@ rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-ph
 - Gate PostgreSQL readiness must probe TCP; a socket probe can accept the image's temporary init server before provisioning finishes. Docker export needs `PHASE7_DOCKER_SCRATCH` outside every other container's mounts (for example `/var/tmp`), or its one-writer fence refuses.
 - Windows native restore opens the restored instance in a second moss-app window beside the launcher window; UI Automation helpers must select the newest visible moss-app window.
 - Real signing keys are made only by Ben with `moss-signing-keys` (rust-spike/app-update); agents run it only against a throwaway folder and a fake `gh`.
+- On protected Windows guests, wait about 3 seconds after instance-fixture.exe or service-stop closes PostgreSQL before service-start; Defender scanning fresh database files can cause a transient os error 32.
 - Finance import previews return the ledger revision as `view.revision`.
 - Browser proof on this box runs `herdr-browser` with
   `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
