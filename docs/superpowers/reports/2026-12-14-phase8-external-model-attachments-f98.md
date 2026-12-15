@@ -18,7 +18,7 @@ sign-in, cheapest Claude model, never an API key ([F97](2026-12-14-phase8-ben-an
 | Owner, DOCX attachment                     | Yes              | Yes                              | **Pass**                  |
 | Control: second user asks for owner's file | No               | Tool ran, file refused           | Check fails, as it should |
 | Control: wrong attachment id               | No               | Tool ran, file refused           | Check fails, as it should |
-| Control: attachment tool withheld          | No               | No                               | Check fails, as it should |
+| Control: attachments off, tool not offered | No               | No                               | Check fails, as it should |
 | Same conversation, tool restored           | Yes              | Yes                              | **Pass**                  |
 
 The check passes only if the marker is in the answer and the activity record for that user lists the
@@ -28,15 +28,23 @@ prompt or message, so the model cannot know it without reading the file.
 How each control was made:
 
 - Second user: a non-admin user, added by SQL because sign-up only works for the first owner,
-  sent the owner's attachment id both as an attachment (HTTP 503, "Attachment not found") and in
-  plain text. The tool returned "Attachment not found or unavailable" and no marker.
+  sent the owner's attachment id both as an attachment (HTTP 503, "Attachment not found"; the
+  server maps every refusal to 503, so a follow-up could make it a 404) and in plain text. The tool returned "Attachment not found or unavailable" and no marker.
 - Wrong id: a random UUID in the message. Same refusal text from the tool.
-- Tool withheld: the same conversation, same file, with the vault folder replaced by a regular file and
-  the service restarted, so attachments are disabled and the tool is not offered. The model
+- Attachments off: the same conversation, same file, with the vault folder replaced by a regular file and
+  the service restarted, so attachments are disabled and the tool is not offered. This switches off
+  the whole attachment feature, not only the tool. That is still a fair control, because the message
+  manifest carries only the file name, type and size, and the contents come only through the tool. The model
   searched its tool list, found nothing, and answered without the marker. Putting the folder back and
   restarting made the same question pass.
 
 ## Evidence
+
+The activity record lists fourteen turns. Seven are the runs in the table. The others are the
+first manual text run, reruns of the earlier positive runs, the two setup turns that told the model to
+reply OK, and a first tool-off attempt whose follow-up question was too weak (the model did not use
+the tool even after it was restored), so the attempt was redone with the attachment id in the
+conversation. None were dropped from the results table.
 
 - The gateway's own record is the per-turn row in the model activity log and its detail row.
   The gateway keeps no per-call log of its own. The step names are reported by the runner.
@@ -75,9 +83,12 @@ session with a fake code.
 2. The sign-in link came back doubled with a BEL byte between the copies, because the CLI prints
    it as a terminal hyperlink. The link pattern now stops at any control byte.
 
-The link test fails without the pattern fix and passes with it. The keystroke test is structural.
-The behaviour was shown by the terminal probe and then by a real code completing sign-in on this
-run (HTTP 200, flow ready, provider row created). Six earlier real codes failed before this was
+The link test fails without the pattern fix and passes with it. The typing is now one helper that
+takes a write function, and its test records the writes: two writes, code then carriage return, with
+the pause between. That test fails against the old single write (one write instead of two) and
+passes with the fix. The terminal probe with the real CLI and a real code completing sign-in on this
+run (HTTP 200, flow ready, provider row created) show the behaviour itself. rustfmt (1.95.0) reports
+both changed Rust files clean. Six earlier real codes failed before this was
 found. Some of those failures were also process mistakes (two stored copies of one secret name;
 the flow accepts only one code per link).
 
@@ -88,7 +99,6 @@ build output, bundle, scratch homes, accounts file and link files deleted. About
 
 ## Not proven
 
-- Formatting of the Rust change by rustfmt (not installed for the pinned toolchain).
 - Models other than the one Claude tier used, and any other outside provider.
 - Behaviour on the Mac and Windows, and on a production install.
 - That the agent never writes the token to a file outside the folders searched. The
