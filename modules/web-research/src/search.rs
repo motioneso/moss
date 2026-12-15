@@ -144,7 +144,7 @@ pub fn run<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value, &'static 
             Some("citations-not-available"),
         )),
         Engine::Brave => {
-            let found = brave::search(host, &query).map_err(|()| SEARCH_DOWN)?;
+            let found = brave::search(host, &query).map_err(|_| SEARCH_DOWN)?;
             let results = shaped(&found, query.limit);
             let trace = json!({
                 "provider": "brave", "count": found.len(), "resultCount": results.len(),

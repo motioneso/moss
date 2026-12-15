@@ -12,7 +12,7 @@ struct Leaky(Fake);
 impl Host for Leaky {
     fn call(&self, p: &str, o: &str, r: &str, parameters: Value) -> Result<Value> {
         if o == "insert" {
-            return Err(Error::new(&format!("database said no to {parameters}")));
+            return Err(Error::new(format!("database said no to {parameters}")));
         }
         self.0.call(p, o, r, parameters)
     }
@@ -38,13 +38,22 @@ fn marked() -> Value {
 
 #[test]
 fn a_failing_host_never_puts_screen_text_in_the_response_or_the_error() {
-    let r = moss_backtrack_module::route(&Leaky(Fake::default()), request("POST", "/ingest", marked()));
+    let r = moss_backtrack_module::route(
+        &Leaky(Fake::default()),
+        request("POST", "/ingest", marked()),
+    );
     assert_eq!(r.status, 500);
     assert!(!r.body.to_string().contains(MARKER));
-    let payload = json!({"method":"POST","path":"/ingest","params":{},"query":{},"body":marked()}).to_string();
+    let payload = json!({"method":"POST","path":"/ingest","params":{},"query":{},"body":marked()})
+        .to_string();
     let out = moss_backtrack_module::handle(&Leaky(Fake::default()), "route", &payload).unwrap();
     assert!(!out.contains(MARKER));
-    let err = moss_backtrack_module::handle(&Leaky(Fake::default()), "job", &format!("{{\"body\":\"{MARKER}\"}}")).unwrap_err();
+    let err = moss_backtrack_module::handle(
+        &Leaky(Fake::default()),
+        "job",
+        &format!("{{\"body\":\"{MARKER}\"}}"),
+    )
+    .unwrap_err();
     assert!(!err.to_string().contains(MARKER));
 }
 
@@ -64,10 +73,30 @@ fn a_stored_upload_queues_only_the_fixed_sweep_and_no_screen_text() {
 
 #[test]
 fn every_refusal_body_is_fixed_text() {
-    for host in [Fake { paused: true, ..Fake::default() }, Fake { storage: false, ..Fake::default() }, Fake { link: json!({"link":"none"}), ..Fake::default() }] {
+    for host in [
+        Fake {
+            paused: true,
+            ..Fake::default()
+        },
+        Fake {
+            storage: false,
+            ..Fake::default()
+        },
+        Fake {
+            link: json!({"link":"none"}),
+            ..Fake::default()
+        },
+    ] {
         let r = moss_backtrack_module::route(&host, request("POST", "/ingest", marked()));
         assert!(!r.body.to_string().contains(MARKER));
     }
-    let r = moss_backtrack_module::route(&Fake::default(), request("POST", "/ingest", json!({"sentAt": MARKER, "segments": [], "x": MARKER})));
+    let r = moss_backtrack_module::route(
+        &Fake::default(),
+        request(
+            "POST",
+            "/ingest",
+            json!({"sentAt": MARKER, "segments": [], "x": MARKER}),
+        ),
+    );
     assert!(!r.body.to_string().contains(MARKER));
 }

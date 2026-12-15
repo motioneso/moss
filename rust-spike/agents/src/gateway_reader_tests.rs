@@ -64,5 +64,8 @@ fn disconnect_wakes_waiters_and_preinitialize_pushes_are_not_emitted() {
     assert!(bytes.lock().unwrap().is_empty());
     let (tx, late) = mpsc::channel();
     assert!(pending.lock().unwrap().register(2, tx).is_err());
-    assert!(late.recv().is_err(), "a request after EOF must not wait forever");
+    assert!(
+        late.recv().is_err(),
+        "a request after EOF must not wait forever"
+    );
 }

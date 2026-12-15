@@ -9,10 +9,19 @@ pub type Failure = String;
 #[derive(Clone, Copy)]
 pub enum Kind {
     Uuid,
-    Text { min: usize, max: usize },
+    Text {
+        min: usize,
+        max: usize,
+    },
     /// Text that also holds a non-whitespace character (the old schema's `\S` pattern).
-    Ident { min: usize, max: usize },
-    Int { min: i64, max: i64 },
+    Ident {
+        min: usize,
+        max: usize,
+    },
+    Int {
+        min: i64,
+        max: i64,
+    },
     /// `format: "date-time"`.
     DateTime,
     /// The recording type id pattern `^[a-z][a-z0-9-]{0,63}$`.
@@ -30,7 +39,9 @@ pub enum Kind {
 }
 
 fn object<'a>(var: &str, value: &'a Value) -> Result<&'a Map<String, Value>, Failure> {
-    value.as_object().ok_or_else(|| format!("{var} must be object"))
+    value
+        .as_object()
+        .ok_or_else(|| format!("{var} must be object"))
 }
 
 fn check(var: &str, name: &str, kind: Kind, value: &Value) -> Result<(), Failure> {
@@ -42,7 +53,9 @@ fn check(var: &str, name: &str, kind: Kind, value: &Value) -> Result<(), Failure
             None => Err(format!("{at} must be string")),
         },
         Kind::Text { min, max } | Kind::Ident { min, max } => {
-            let s = value.as_str().ok_or_else(|| format!("{at} must be string"))?;
+            let s = value
+                .as_str()
+                .ok_or_else(|| format!("{at} must be string"))?;
             let n = code_points(s);
             if n > max {
                 return Err(format!("{at} must NOT have more than {max} characters"));
@@ -75,13 +88,20 @@ fn check(var: &str, name: &str, kind: Kind, value: &Value) -> Result<(), Failure
             }
         }
         Kind::DateTime => match value.as_str() {
-            Some(s) if chrono::DateTime::parse_from_rfc3339(&crate::text::with_colon_offset(s)).is_ok() => Ok(()),
+            Some(s)
+                if chrono::DateTime::parse_from_rfc3339(&crate::text::with_colon_offset(s))
+                    .is_ok() =>
+            {
+                Ok(())
+            }
             Some(_) => Err(format!("{at} must match format \"date-time\"")),
             None => Err(format!("{at} must be string")),
         },
         Kind::TypeId => match value.as_str() {
             Some(s) if crate::text::is_type_id(s) => Ok(()),
-            Some(_) => Err(format!("{at} must match pattern \"^[a-z][a-z0-9-]{{0,63}}$\"")),
+            Some(_) => Err(format!(
+                "{at} must match pattern \"^[a-z][a-z0-9-]{{0,63}}$\""
+            )),
             None => Err(format!("{at} must be string")),
         },
         Kind::Enum(allowed) => match value {
@@ -113,7 +133,9 @@ pub fn strict_object(
 ) -> Result<(), Failure> {
     let map = object(var, value)?;
     if map.len() < min_properties {
-        return Err(format!("{var} must NOT have fewer than {min_properties} items"));
+        return Err(format!(
+            "{var} must NOT have fewer than {min_properties} items"
+        ));
     }
     for name in required {
         if !map.contains_key(*name) {
@@ -163,7 +185,10 @@ pub fn id_params(request: &RouteRequest) -> Result<String, Failure> {
 
 /// An integer JSON number, including a whole-valued float such as `1.0` or `1e0`.
 pub fn int_value(value: &Value) -> Option<i64> {
-    value
-        .as_i64()
-        .or_else(|| value.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+    value.as_i64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|f| f.fract() == 0.0)
+            .map(|f| f as i64)
+    })
 }
