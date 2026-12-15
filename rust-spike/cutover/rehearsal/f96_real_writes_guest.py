@@ -140,31 +140,45 @@ def owner_split(sql, tables, uid):
     return result
 
 
-def modules_ready(client):
+def catalog_state(client):
     status, catalog = client.call("GET", "/api/modules/catalog-view")
     if status != 200 or not isinstance(catalog, dict):
         raise Fail(f"module catalog returned HTTP {status}")
     found = {m["id"]: m for m in catalog.get("modules", [])}
-    report, missing = {}, []
+    report = {}
     for mid in OPTIONAL_MODULES:
         m = found.get(mid) or {}
-        ready = bool(m.get("installedVersion")) and bool(m.get("enabled"))
         report[mid] = {"installedVersion": m.get("installedVersion"), "enabled": bool(m.get("enabled"))}
-        if not ready:
-            missing.append(mid)
+    return report
+
+
+def modules_ready(client, required=OPTIONAL_MODULES):
+    """Finance and Meals must arrive installed from the move. Any miss is a finding, never installed here."""
+    report = catalog_state(client)
+    missing = [m for m in required if not (report[m]["installedVersion"] and report[m]["enabled"])]
     if missing:
-        # A module the move did not carry would write into fresh tables, not the moved ones. That is a
-        # finding about the move, so nothing here installs it.
         raise Fail(f"the move did not bring these modules installed and enabled: {', '.join(missing)}")
     return report
 
 
-def wait_modules(client, deadline=300, pause=5):
+def install_wellness(client):
+    """Wellness is not in the old install's module list, so the owner installs it from the catalog.
+
+    This is the same review and execute route the install screen uses. Only an HTTP status is kept.
+    """
+    reason = core.install_optional(client, ["wellness"]).get("wellness")
+    if reason is None:
+        return {"installedThroughProductRoute": True}
+    found = re.search(r"HTTP (\d{3})", str(reason))
+    return {"installedThroughProductRoute": False, "httpStatus": int(found.group(1)) if found else None}
+
+
+def wait_modules(client, required=OPTIONAL_MODULES, deadline=300, pause=5):
     """The moved server loads its modules after it answers, so a miss is retried until the deadline."""
     end = time.monotonic() + deadline
     while True:
         try:
-            return modules_ready(client)
+            return modules_ready(client, required)
         except Fail:
             if time.monotonic() > end:
                 raise
@@ -315,10 +329,14 @@ def run(dest):
     uid = ((me.get("user") or me) if isinstance(me, dict) else {}).get("id")
     if status != 200 or not uid:
         raise Fail(f"/api/me returned HTTP {status}")
+    modules = wait_modules(client, ("finance", "meals"))
+    wellness_install = {"installedBefore": bool(modules["wellness"]["installedVersion"] and modules["wellness"]["enabled"])}
+    if not wellness_install["installedBefore"]:
+        wellness_install.update(install_wellness(client))
     modules = wait_modules(client)
     tables = module_tables(sql)
     before = owner_split(sql, tables, uid)
-    out = {"modules": modules, "tablesWatched": len(tables)}
+    out = {"modules": modules, "wellnessInstall": wellness_install, "tablesWatched": len(tables)}
     out["finance"] = module_write(client, sql, tables, uid, "finance")
     out["meals"] = module_write(client, sql, tables, uid, "meals")
     wellness_tables = [t for t in tables if t[0].startswith(("wellness_", "medication"))]
