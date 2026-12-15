@@ -10,7 +10,13 @@ struct NoFolder {
     tables: RefCell<Vec<String>>,
 }
 impl Host for NoFolder {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
         self.calls.borrow_mut().push(format!("{port}.{operation}"));
         match (port, operation) {
             ("vault", "notes.status") => Ok(json!({"available": false})),
@@ -46,5 +52,9 @@ fn create_without_a_people_folder_records_the_person_and_skips_notes() {
     assert!(queries.contains("Parity Person"), "{queries}");
     assert!(queries.contains("pp@example.com"), "{queries}");
     assert!(queries.contains("\"PP\""), "{queries}");
-    assert!(!host.calls.borrow().iter().any(|c| c.starts_with("vault.notes.read")));
+    assert!(!host
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.starts_with("vault.notes.read")));
 }

@@ -110,7 +110,10 @@ pub(crate) fn is_tls_error(error: &(dyn StdError + 'static)) -> bool {
             return true;
         }
         // An I/O error hides the error it wraps from `source`, so look inside it.
-        if let Some(inner) = e.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()) {
+        if let Some(inner) = e
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io| io.get_ref())
+        {
             if is_tls_error(inner) {
                 return true;
             }
@@ -217,7 +220,10 @@ async fn smtp(servers: &Servers, trust: &Trust, username: &str, password: &str) 
         Ok(_) => Outcome::Ok,
         Err(e) if is_tls_error(&e) || e.is_tls() => Outcome::TlsFailed,
         // 530, 534, 535 and 538 are the refusals of a login.
-        Err(e) if e.status().is_some_and(|code| matches!(u16::from(code), 530 | 534 | 535 | 538)) => {
+        Err(e)
+            if e.status()
+                .is_some_and(|code| matches!(u16::from(code), 530 | 534 | 535 | 538)) =>
+        {
             Outcome::AuthFailed
         }
         Err(_) => Outcome::Unreachable,

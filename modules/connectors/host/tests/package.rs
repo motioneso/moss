@@ -18,7 +18,9 @@ impl Ports for Fixed {
         assert_eq!(port, "kv");
         self.0.lock().unwrap().push(request.resource.clone());
         Ok(match request.resource.as_str() {
-            "connectors.providers" => json!([{"id":"google","providerType":"google","displayName":"Google","status":"available","defaultScopes":[],"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}]),
+            "connectors.providers" => {
+                json!([{"id":"google","providerType":"google","displayName":"Google","status":"available","defaultScopes":[],"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}])
+            }
             "connectors.accounts" => json!([]),
             _ => anyhow::bail!("Unexpected resource"),
         })
@@ -80,7 +82,11 @@ fn undeclared_resources_are_refused() {
         authorize(
             &manifest,
             "kv",
-            &Request { operation: "get".into(), resource: resource.into(), parameters: json!({}) },
+            &Request {
+                operation: "get".into(),
+                resource: resource.into(),
+                parameters: json!({}),
+            },
         )
     };
     assert!(ask("connectors.accounts").is_ok());
@@ -88,7 +94,11 @@ fn undeclared_resources_are_refused() {
     assert!(authorize(
         &manifest,
         "db",
-        &Request { operation: "query".into(), resource: "app.connector_accounts".into(), parameters: json!({}) }
+        &Request {
+            operation: "query".into(),
+            resource: "app.connector_accounts".into(),
+            parameters: json!({})
+        }
     )
     .is_err());
 }
@@ -105,12 +115,17 @@ fn package_preserves_all_eighteen_applied_sql_files_byte_for_byte() {
     .unwrap();
     assert_eq!(package.manifest.database.migrations.len(), 18);
     assert!(package.files["ui/connectors_bg.wasm"].starts_with(b"\0asm"));
-    assert_eq!(package.manifest.screens["/settings/connections"], "ui/settings.html");
+    assert_eq!(
+        package.manifest.screens["/settings/connections"],
+        "ui/settings.html"
+    );
     moss_module_host::sql::check(&package, &Default::default()).unwrap();
     for path in &package.manifest.database.migrations {
         assert_eq!(
             moss_module_host::legacy::checksum(&package, path).unwrap(),
-            moss_module_host::legacy::entry("connectors", path).unwrap().checksum
+            moss_module_host::legacy::entry("connectors", path)
+                .unwrap()
+                .checksum
         );
     }
 }
