@@ -311,6 +311,31 @@ pub fn ported_modules() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Features the old app had built in that are optional modules here. The old install list
+/// never named them, so each comes over active when any of its old tables holds rows.
+/// Returns ids in alphabetical order.
+fn built_in_with_rows(row_digests: &Value, available: &[String]) -> Vec<String> {
+    let shipped: Value =
+        serde_json::from_str(include_str!("../../data/phase8-classification.json"))
+            .unwrap_or_default();
+    shipped["modules"]["builtInOptional"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| available.iter().any(|known| known == *id))
+        .filter(|(_, tables)| {
+            tables.as_array().into_iter().flatten().any(|table| {
+                table.as_str().is_some_and(|table| {
+                    row_digests[format!("app.{table}")]["rows"]
+                        .as_u64()
+                        .is_some_and(|rows| rows > 0)
+                })
+            })
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// Returns owner-private facts only after fully opening the archive. The supplied capacity is
 /// verified free space on the selected filesystem, not a guess from the archive's header.
 pub fn preflight(
@@ -334,7 +359,7 @@ pub fn preflight(
         .cloned()
         .collect();
     // Installed in the old app and carried here. These come over active.
-    let active: Vec<_> = scan.manifest["modules"]
+    let mut active: Vec<String> = scan.manifest["modules"]
         .as_array()
         .ok_or(Error::Damaged)?
         .iter()
@@ -343,7 +368,16 @@ pub fn preflight(
         .filter(|id| plan.available_modules.iter().any(|known| known == id))
         .map(str::to_owned)
         .collect();
-    let report = json!({"modulesActive":active,"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
+    // Built into the old app, so never in its install list. Carried when it holds data.
+    let turned_on: Vec<String> = built_in_with_rows(
+        &scan.manifest["catalog"]["rowDigests"],
+        &plan.available_modules,
+    )
+    .into_iter()
+    .filter(|id| !active.contains(id))
+    .collect();
+    active.extend(turned_on.iter().cloned());
+    let report = json!({"modulesActive":active,"modulesTurnedOn":turned_on,"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
         "sourceInstallation":scan.manifest["sourceIdentity"],"sourceDatabaseLocale":scan.manifest["catalog"]["databaseLocale"],"destination":destination,
         "archiveBytes":fs::metadata(path).map_err(|_|Error::Damaged)?.len(),"payloadBytes":scan.bytes,
         "requiredFreeBytes":(scan.bytes * 4).max(scan.bytes * 2 + scan.manifest["catalog"]["databaseBytes"].as_u64().ok_or(Error::Damaged)? * 3),"accounts":scan.manifest["accountsCount"],"accountInventory":scan.manifest["catalog"]["accounts"],"modulesNotPorted":inactive,

@@ -4,6 +4,9 @@
 // Approved M7 Move from Docker. Every fact renders from the server-side import report.
 const moduleName = (item) => item.module_id || item.id || item.kind || String(item);
 const names = (items) => (items || []).map(moduleName).join(", ") || "None";
+// Features the old app had built in. They are turned on here because their data moved.
+const titled = (ids) =>
+  (ids || []).map((id) => id.charAt(0).toUpperCase() + id.slice(1)).join(", ") || "None";
 const draftWarning = () =>
   el(
     "p",
@@ -32,6 +35,7 @@ function factsList(facts) {
     ["Accounts", facts.accounts ?? "—"],
     ["Size", sizeText(facts.archiveBytes)],
     ["Space needed", sizeText(facts.requiredFreeBytes)],
+    ["Will turn on at first start", titled(facts.modulesTurnedOn)],
     ["Not carried over", names(facts.modulesNotPorted)],
     ["Files with the same name", collisions.length ? collisions.join(", ") : "None"],
     [
@@ -266,6 +270,7 @@ function importResultScreen(s) {
     ["Data", `${verified.accounts ?? "—"} accounts, ${tableCount} tables checked`],
     ["Files", `${fileCount} files match`],
     ["Keys", `${verified.credentialsOpened ?? "—"} keys open`],
+    ["Will turn on at first start", titled(before.modulesTurnedOn)],
     ["Not carried over", inactive]
   ]) {
     list.append(el("dt", {}, label), el("dd", {}, String(value)));
@@ -281,7 +286,7 @@ function importResultScreen(s) {
       el(
         "pre",
         { class: "connect-report" },
-        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nNot carried over: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
+        `Accounts checked: ${verified.accounts ?? "—"}\nTables checked: ${tableCount}\nFiles checked: ${fileCount}\nKeys opened: ${verified.credentialsOpened ?? "—"}\nWill turn on at first start: ${titled(before.modulesTurnedOn)}\nNot carried over: ${inactive}\nWorkers started: ${report.workersStarted ? "yes" : "no"}`
       )
     );
     if (s.rollbackBranch) children.push(rollbackList(s.rollbackBranch));

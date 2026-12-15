@@ -24,7 +24,52 @@
       "web",
       "wellness"
     ],
-    "preservedInactive": ["workshop", "food"]
+    "preservedInactive": ["workshop", "food"],
+    "builtInOptional": {
+      "meetings": [
+        "meeting_action_candidates",
+        "meeting_capture_connections",
+        "meeting_capture_grants",
+        "meeting_capture_links",
+        "meeting_capture_receipts",
+        "meeting_capture_start_cancellations",
+        "meeting_capture_start_limits",
+        "meeting_export_receipts",
+        "meeting_export_requests",
+        "meeting_history_segments",
+        "meeting_manual_entries",
+        "meeting_note_writes",
+        "meeting_output_artifacts",
+        "meeting_output_requests",
+        "meeting_recording_chunks",
+        "meeting_recording_imports",
+        "meeting_recording_metadata",
+        "meeting_recording_types",
+        "meeting_recording_voice_enablements",
+        "meeting_records",
+        "meeting_stop_summaries",
+        "meeting_transcript_batches"
+      ],
+      "news": [
+        "news_compilation_snapshots",
+        "news_custom_sources",
+        "news_custom_topics",
+        "news_policy_verdicts",
+        "news_prefs",
+        "news_refresh_state",
+        "news_source_credentials",
+        "news_source_exclusions"
+      ],
+      "sports": [
+        "sports_custom_sources",
+        "sports_espn_source_assignments",
+        "sports_follows",
+        "sports_headline_prefs",
+        "sports_policy_verdicts",
+        "sports_source_assignments"
+      ],
+      "wellness": ["medication_logs", "medications", "wellness_checkins", "wellness_therapy_notes"]
+    }
   },
   "roles": [
     "postgres",
