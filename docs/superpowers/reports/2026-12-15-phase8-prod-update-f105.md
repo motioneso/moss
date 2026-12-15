@@ -6,20 +6,20 @@ This run puts prod on local main `9da75d29f`, which adds the cross-site page-vis
 
 ## Result
 
-| Check                                | Result                                                          |
-| ------------------------------------ | --------------------------------------------------------------- |
-| Program swap                         | Pass                                                            |
-| Port answers after                   | Pass: https 303 to sign-in, plain http 308, page worker 200     |
-| Row counts                           | Pass: 376 tables, 4,668,014 rows before and after              |
-| Table digests                        | 374 of 376 identical; 2 explained below                         |
-| Installed modules                    | Pass: 16 before, 16 after, same versions and digests            |
-| Folder digests                       | Pass: modules 100, notes 5,440, vault 1,812 files, all equal    |
-| Module warm-up                       | Pass: done at start, no failures                                |
-| "Waiting for owner setup" lines      | 0                                                               |
-| Cross-site page visit (live)         | Pass: 403 before, 303 to sign-in after                          |
-| Cross-site POST, fetch, API, Origin  | Pass: still 403 `origin_or_sharing_refused` before and after    |
-| Claude sign-in link                  | See [Not proven](#not-proven)                                   |
-| Rollback needed                      | No                                                              |
+| Check                               | Result                                                       |
+| ----------------------------------- | ------------------------------------------------------------ |
+| Program swap                        | Pass                                                         |
+| Port answers after                  | Pass: https 303 to sign-in, plain http 308, page worker 200  |
+| Row counts                          | Pass: 376 tables, 4,668,014 rows before and after            |
+| Table digests                       | 374 of 376 identical; 2 explained below                      |
+| Installed modules                   | Pass: 16 before, 16 after, same versions and digests         |
+| Folder digests                      | Pass: modules 100, notes 5,440, vault 1,812 files, all equal |
+| Module warm-up                      | Pass: done at start, no failures                             |
+| "Waiting for owner setup" lines     | 0                                                            |
+| Cross-site page visit (live)        | Pass: 403 before, 303 to sign-in after                       |
+| Cross-site POST, fetch, API, Origin | Pass: still 403 `origin_or_sharing_refused` before and after |
+| Claude sign-in link                 | See [Not proven](#not-proven)                                |
+| Rollback needed                     | No                                                           |
 
 ## Build
 
@@ -77,14 +77,14 @@ the three data folders, read-only, against the running server. The data folder w
 
 Requests to the live server with browser-style cross-site headers. Status codes only.
 
-| Request                                  | Before | After                       |
-| ---------------------------------------- | -----: | --------------------------- |
-| Plain page visit                         |    303 | 303 to sign-in              |
-| Cross-site page visit (navigate)         |    403 | 303 to sign-in (200 there)  |
-| Cross-site POST                          |    403 | 403                         |
-| Cross-site fetch (cors)                  |    403 | 403                         |
-| Cross-site page visit to an API path     |    403 | 403                         |
-| Cross-site page visit with a bad Origin  |    403 | 403                         |
+| Request                                 | Before | After                      |
+| --------------------------------------- | -----: | -------------------------- |
+| Plain page visit                        |    303 | 303 to sign-in             |
+| Cross-site page visit (navigate)        |    403 | 303 to sign-in (200 there) |
+| Cross-site POST                         |    403 | 403                        |
+| Cross-site fetch (cors)                 |    403 | 403                        |
+| Cross-site page visit to an API path    |    403 | 403                        |
+| Cross-site page visit with a bad Origin |    403 | 403                        |
 
 The 403 bodies after are `origin_or_sharing_refused`, the same rule that refused before.
 
