@@ -42,19 +42,32 @@ fn rules() -> Rules {
 }
 
 fn joined(item: &Value, keys: &[&str]) -> String {
-    keys.iter().filter_map(|k| item[*k].as_str()).collect::<Vec<_>>().join(" ")
+    keys.iter()
+        .filter_map(|k| item[*k].as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn is_action(item: &Value) -> bool {
-    matches!(item["actionability"].as_str(), Some("needs_reply" | "needs_action" | "time_sensitive_info"))
+    matches!(
+        item["actionability"].as_str(),
+        Some("needs_reply" | "needs_action" | "time_sensitive_info")
+    )
 }
 
 fn confirmed(r: &Rules, item: &Value) -> bool {
     if is_action(item) {
         return false;
     }
-    let source = joined(item, &["subject", "snippet"]).to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
-    let requests = r.no_reply.replace_all(&r.no_action.replace_all(&source, ""), "").into_owned();
+    let source = joined(item, &["subject", "snippet"])
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let requests = r
+        .no_reply
+        .replace_all(&r.no_action.replace_all(&source, ""), "")
+        .into_owned();
     if r.requests.is_match(&requests) {
         return false;
     }
@@ -69,12 +82,19 @@ pub fn is_no_action_confirmation(item: &Value) -> bool {
 fn invoice_id(r: &Rules, item: &Value) -> Option<String> {
     // A sender or thread may hold several invoices, so only one explicit number can match.
     let text = joined(item, &["subject", "snippet"]);
-    let ids: BTreeSet<String> = r.invoice.captures_iter(&text).map(|c| c[1].to_lowercase()).collect();
+    let ids: BTreeSet<String> = r
+        .invoice
+        .captures_iter(&text)
+        .map(|c| c[1].to_lowercase())
+        .collect();
     (ids.len() == 1).then(|| ids.into_iter().next()).flatten()
 }
 
 fn stamp(item: &Value) -> Option<DateTime<Utc>> {
-    item["receivedAt"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|t| t.with_timezone(&Utc))
+    item["receivedAt"]
+        .as_str()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn millis(at: DateTime<Utc>) -> String {
@@ -98,14 +118,18 @@ pub fn assess(items: &[Value], now: DateTime<Utc>, zone: Tz) -> Assessment {
         let account = item["connectorAccountId"].as_str().unwrap_or("");
         let at = stamp(item).filter(|t| *t <= now);
         let age = at.map(|t| (today - t.with_timezone(&zone).date_naive()).num_days());
-        let billing = r.billing.is_match(&joined(item, &["subject", "summary", "snippet"]));
+        let billing = r
+            .billing
+            .is_match(&joined(item, &["subject", "summary", "snippet"]));
         let payment_unknown = billing && item["actionability"] != "needs_reply";
         let invoice = if billing { invoice_id(&r, item) } else { None };
         let receipts: Vec<&Value> = match (&invoice, at) {
             (Some(inv), Some(sent)) if !account.is_empty() => bounded
                 .iter()
                 .filter(|o| {
-                    let (Some(later), Some(a), Some(b)) = (stamp(o), item["sender"].as_str(), o["sender"].as_str()) else {
+                    let (Some(later), Some(a), Some(b)) =
+                        (stamp(o), item["sender"].as_str(), o["sender"].as_str())
+                    else {
                         return false;
                     };
                     let receipt = joined(o, &["subject", "snippet"]);
@@ -123,12 +147,23 @@ pub fn assess(items: &[Value], now: DateTime<Utc>, zone: Tz) -> Assessment {
             _ => vec![],
         };
         let confirmation = confirmed(&r, item);
-        let informational = confirmation || matches!(item["actionability"].as_str(), Some("receipt_or_notice" | "noise"));
+        let informational = confirmation
+            || matches!(
+                item["actionability"].as_str(),
+                Some("receipt_or_notice" | "noise")
+            );
         let valid = id.is_some() && !account.is_empty() && at.is_some();
         let (status, reason) = if !receipts.is_empty() {
             ("settled", "later_matching_payment_confirmation")
         } else if informational {
-            ("informational", if confirmation { "no_action_confirmation" } else { "receipt_or_noise" })
+            (
+                "informational",
+                if confirmation {
+                    "no_action_confirmation"
+                } else {
+                    "receipt_or_noise"
+                },
+            )
         } else if !valid {
             ("current_status_unknown", "missing_identity_or_date")
         } else if payment_unknown {
@@ -142,7 +177,9 @@ pub fn assess(items: &[Value], now: DateTime<Utc>, zone: Tz) -> Assessment {
             eligible.push(item.clone());
         } else if status == "current_status_unknown"
             && valid
-            && age.is_some_and(|a| (billing && a == 0) || (!billing && a > 0 && item["actionability"] == "needs_reply"))
+            && age.is_some_and(|a| {
+                (billing && a == 0) || (!billing && a > 0 && item["actionability"] == "needs_reply")
+            })
         {
             let mut flagged = item.clone();
             flagged["briefingCurrentStatusUnknown"] = json!(true);
@@ -152,7 +189,8 @@ pub fn assess(items: &[Value], now: DateTime<Utc>, zone: Tz) -> Assessment {
             eligible.push(flagged);
         }
         if let Some(id) = id {
-            let contrary: BTreeSet<&str> = receipts.iter().filter_map(|o| o["id"].as_str()).collect();
+            let contrary: BTreeSet<&str> =
+                receipts.iter().filter_map(|o| o["id"].as_str()).collect();
             rows.push(json!({
                 "messageId": id, "connectorAccountId": account,
                 "threadId": item["threadId"].as_str(),

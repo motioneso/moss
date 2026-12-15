@@ -1,7 +1,13 @@
 //! Tool proofs through the installed Wasm component and its host approval transport.
 use super::*;
 
-pub(crate) fn run(w: &World, actor: uuid::Uuid, tool: &str, parameters: Value, approve: bool) -> Value {
+pub(crate) fn run(
+    w: &World,
+    actor: uuid::Uuid,
+    tool: &str,
+    parameters: Value,
+    approve: bool,
+) -> Value {
     if approve {
         w.app
             .services
@@ -162,7 +168,10 @@ fn tools_keep_both_tables_private_and_leave_no_text_behind() {
         assert!(!view.to_string().contains(MARK), "{view}");
         assert_eq!(view["body"]["data"]["members"].as_array().unwrap().len(), 1);
         let others_before = receipts::other_owners(&w, actor);
-        assert!(receipts::snapshot(&w, actor).is_empty(), "the read must not save defaults");
+        assert!(
+            receipts::snapshot(&w, actor).is_empty(),
+            "the read must not save defaults"
+        );
         let edit = run(
             &w,
             actor,
@@ -174,14 +183,20 @@ fn tools_keep_both_tables_private_and_leave_no_text_behind() {
         assert!(edit["body"]["data"].get("changed").is_none());
         let others_after = receipts::other_owners(&w, actor);
         assert_eq!(others_before.len(), others_after.len());
-        assert!(others_before.iter().all(|row| others_after.contains(row)),
-            "a rejected edit must leave every other owner's rows unchanged");
+        assert!(
+            others_before.iter().all(|row| others_after.contains(row)),
+            "a rejected edit must leave every other owner's rows unchanged"
+        );
         let defaults = receipts::snapshot(&w, actor);
-        assert!(defaults.iter().all(|(_, row)| row["owner_user_id"] == json!(actor)));
+        assert!(defaults
+            .iter()
+            .all(|(_, row)| row["owner_user_id"] == json!(actor)));
         assert!(defaults.iter().any(|(label, row)| label == "Kitchen"
             && row["kitchen_id"] == view["body"]["data"]["kitchenId"]));
-        assert!(defaults.iter().any(|(label, row)| label == "Household member"
-            && row["member_id"] == view["body"]["data"]["members"][0]["memberId"]));
+        assert!(defaults
+            .iter()
+            .any(|(label, row)| label == "Household member"
+                && row["member_id"] == view["body"]["data"]["members"][0]["memberId"]));
         let removed = run(
             &w,
             actor,
@@ -286,9 +301,8 @@ fn plans_are_private_and_their_jobs_carry_ids_only() {
         true,
     );
     assert_eq!(again["body"]["data"]["planId"], json!(id), "{again}");
-    let count = |actor: uuid::Uuid| {
-        rows_as(&w.f, actor, "SELECT plan_id FROM app.meals_plans").len()
-    };
+    let count =
+        |actor: uuid::Uuid| rows_as(&w.f, actor, "SELECT plan_id FROM app.meals_plans").len();
     assert_eq!(count(a), 1);
     // The second person and the admin cannot read or change it.
     for actor in [b, w.f.admin] {
@@ -320,33 +334,37 @@ fn plans_are_private_and_their_jobs_carry_ids_only() {
         assert!(rows_as(&w.f, b, &sql).is_empty());
     }
     // Jobs carry ids and counts only.
-    let payloads: Vec<String> = w
-        .f
-        .rt
-        .block_on(w.f.root.query(
-            "SELECT payload::text FROM moss_queue.jobs WHERE queue LIKE '%meals-plan-day'",
-            &[],
-        ))
-        .unwrap()
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
+    let payloads: Vec<String> =
+        w.f.rt
+            .block_on(w.f.root.query(
+                "SELECT payload::text FROM moss_queue.jobs WHERE queue LIKE '%meals-plan-day'",
+                &[],
+            ))
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
     assert!(!payloads.is_empty(), "creating a plan queues a day job");
     for p in &payloads {
         assert!(!p.contains(MARK), "{p}");
     }
-    let everywhere: i64 = w
-        .f
-        .rt
-        .block_on(w.f.root.query_one(
-            "SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE $1",
-            &[&format!("%{MARK}%")],
-        ))
-        .unwrap()
-        .get(0);
+    let everywhere: i64 =
+        w.f.rt
+            .block_on(w.f.root.query_one(
+                "SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE $1",
+                &[&format!("%{MARK}%")],
+            ))
+            .unwrap()
+            .get(0);
     assert_eq!(everywhere, 0);
     for actor in [a, b, w.f.admin] {
-        let activity = serde_json::to_string(&w.app.services.activity("meals", &w.f.access(actor)).unwrap()).unwrap();
+        let activity = serde_json::to_string(
+            &w.app
+                .services
+                .activity("meals", &w.f.access(actor))
+                .unwrap(),
+        )
+        .unwrap();
         assert!(!activity.contains(MARK));
     }
     println!("PASS plans: owner-only with negative control, same key gives one plan, job payloads carry ids only");
