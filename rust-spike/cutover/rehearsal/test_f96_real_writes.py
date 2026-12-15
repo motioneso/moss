@@ -57,10 +57,31 @@ class Judges(unittest.TestCase):
         self.assertFalse(f.update_judge({"medications": []}, armed(), "m1", ["09:30"]))
 
     def test_delivered_judge_needs_every_part(self):
-        self.assertTrue(f.delivered_judge(1, True, True, True, True))
-        for args in ((0, True, True, True, True), (2, True, True, True, True), (1, False, True, True, True),
-                     (1, True, False, True, True), (1, True, True, False, True), (1, True, True, True, False)):
+        self.assertTrue(f.delivered_judge(True, True, True, True))
+        for args in ((False, True, True, True), (True, False, True, True), (True, True, False, True), (True, True, True, False)):
             self.assertFalse(f.delivered_judge(*args), args)
+
+    def test_delivery_control_needs_the_missing_result_reason(self):
+        why = "run completed but its result is missing: due reminder must save one notice"
+        self.assertTrue(f.delivery_control_failed_right(core.FAIL, why))
+        self.assertFalse(f.delivery_control_failed_right(core.FAIL, "run ended failed (x)"))
+        self.assertFalse(f.delivery_control_failed_right(core.FAIL, "the opted-in medication did not queue its reminder"))
+        self.assertFalse(f.delivery_control_failed_right(core.PASS, ""))
+
+    def test_withheld_change_control_fails_on_the_times_only(self):
+        d = f.update_detail(listing(times=["08:00"]), armed("08:00"), "m1", ["09:30"])
+        self.assertTrue(f.control_failed_on(d, ("listed", "listedEnabled", "pendingPresent"), ("listedTimes",)))
+        gone = f.update_detail({"medications": []}, armed(), "m1", ["09:30"])
+        self.assertFalse(f.control_failed_on(gone, ("listed", "listedEnabled", "pendingPresent"), ("listedTimes",)))
+
+    def test_withheld_disable_control_fails_on_the_switch_only(self):
+        d = f.update_detail(listing(enabled=True), armed(), "m1", ["09:30"], enabled=False)
+        self.assertTrue(f.control_failed_on(d, ("listed", "listedTimes", "pendingPresent"), ("listedEnabled",)))
+        gone = f.update_detail({"medications": []}, armed(), "m1", ["09:30"], enabled=False)
+        self.assertFalse(f.control_failed_on(gone, ("listed", "listedTimes", "pendingPresent"), ("listedEnabled",)))
+
+    def test_disable_judge_passes_on_empty_state_so_the_queue_row_count_must_decide(self):
+        self.assertTrue(f.update_judge(listing(enabled=False), {}, "m1", ["09:30"], enabled=False))
 
     def test_other_owners_unchanged_catches_a_changed_digest_or_table(self):
         before = {"a": (2, "x"), "b": (0, "y")}

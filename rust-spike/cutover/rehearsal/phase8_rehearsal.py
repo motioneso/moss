@@ -49,7 +49,7 @@ IMPORT_WRITES = {
     "pgboss.job": ("same", "backup/src/reconcile.rs:465-468 pending jobs held or completed"),
     "app.connector_accounts": ("same", "backup/src/reconcile.rs:471 rotated connectors paused"),
     "app.notifications": ("grow", "backup/src/import/database.rs:362 shared-computer notice"),
-    "app.better_auth_sessions": ("empty", "backup/src/import/database.rs:405 every carried sign-in ends (JS-541)"),
+    "app.better_auth_sessions": ("empty", "backup/src/import/database.rs:405 every carried sign-in ends, auth_sessions too (JS-541)"),
 }
 
 

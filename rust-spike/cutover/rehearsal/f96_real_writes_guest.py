@@ -92,8 +92,22 @@ def update_judge(listing, state, mid, times, enabled=True):
     return d["pendingPresent"] and d["pendingClockMatches"] and d["scheduleIdPresent"]
 
 
-def delivered_judge(sql_count, watermark_matches, api_visible, api_unread, read_after):
-    return sql_count == 1 and watermark_matches and api_visible and api_unread and read_after
+def delivered_judge(notice_saved, api_visible, api_unread, read_after):
+    """The saved notice reaches the owner. The worker's own result and watermark are judged by job_rows."""
+    return notice_saved and api_visible and api_unread and read_after
+
+
+DELIVERY_CONTROL_REASON = "run completed but its result is missing"
+
+
+def delivery_control_failed_right(status, reason):
+    """The deleted notice must fail the result check of a run that completed, not a run that never finished."""
+    return status == core.FAIL and str(reason).startswith(DELIVERY_CONTROL_REASON)
+
+
+def control_failed_on(detail, still_true, now_false):
+    """A withheld change fails because the named facts differ, while the other facts still hold."""
+    return all(detail.get(k) is True for k in still_true) and all(detail.get(k) is False for k in now_false)
 
 
 def other_owners_unchanged(before, after):
@@ -288,6 +302,7 @@ def wellness_updates(client, sql):
     schedule_rows = int(sql(f"SELECT count(*) FROM moss_queue.schedules WHERE id = {quote(reminder_state(sql, mid).get('scheduleId'))}")[0])
 
     # Schedule change. The control reads back without sending the change and asks for the new times.
+    control_detail_change = update_detail(listing(client), reminder_state(sql, mid), mid, second)
     control_change = update_judge(listing(client), reminder_state(sql, mid), mid, second)
     s_change, _ = client.call("PATCH", f"/api/m/wellness/wellness/medications/{mid}", {
         "frequencyType": "once_daily", "scheduleTimes": second, "remindersEnabled": True})
@@ -295,6 +310,7 @@ def wellness_updates(client, sql):
     changed = s_change == 200 and update_judge(listing(client), reminder_state(sql, mid), mid, second)
 
     # Disable. The control reads back the still-enabled reminder and asks for it to be off.
+    control_detail_disable = update_detail(listing(client), reminder_state(sql, mid), mid, second, enabled=False)
     control_disable = update_judge(listing(client), reminder_state(sql, mid), mid, second, enabled=False)
     schedule_id = reminder_state(sql, mid).get("scheduleId")
     s_off, _ = client.call("PATCH", f"/api/m/wellness/wellness/medications/{mid}", {"remindersEnabled": False})
@@ -305,9 +321,11 @@ def wellness_updates(client, sql):
         "createArmed": {"detail": detail_create, "status": s, "armedAtCreate": created, "queuedJobs": queue_rows, "scheduleRows": schedule_rows,
                         "pass": s == 201 and created and queue_rows >= 1 and schedule_rows == 1},
         "scheduleChange": {"detail": detail_change, "status": s_change, "pass": changed},
-        "controlWithheldChange": {"judgeFailedAsExpected": not control_change},
+        "controlWithheldChange": {"detail": control_detail_change, "judgeFailedAsExpected": not control_change
+                                  and control_failed_on(control_detail_change, ("listed", "listedEnabled", "pendingPresent"), ("listedTimes",))},
         "disable": {"detail": detail_off, "status": s_off, "scheduleRowsLeft": schedule_rows_left, "pass": disabled and schedule_rows_left == 0},
-        "controlWithheldDisable": {"judgeFailedAsExpected": not control_disable},
+        "controlWithheldDisable": {"detail": control_detail_disable, "judgeFailedAsExpected": not control_disable
+                                   and control_failed_on(control_detail_disable, ("listed", "listedTimes", "pendingPresent"), ("listedEnabled",))},
     }
 
 
@@ -334,12 +352,14 @@ def wellness_delivery(client, sql, uid):
         s2, again = client.call("GET", "/api/notifications")
         items2 = {n.get("id"): n for n in (again.get("notifications") if isinstance(again, dict) else None) or []}
         read_after = s_read == 200 and s2 == 200 and (items2.get(notice[0]) or {}).get("readAt") is not None
-    control_status, _ = job_rows.job_wellness_medication_reminder(client, {"sql": sql, "negative": "wellness-reminder-result"})
+    control_status, control_reason = job_rows.job_wellness_medication_reminder(
+        client, {"sql": sql, "negative": "wellness-reminder-result"})
     return {
         "workerAndSavedNotice": {"status": ok_status, "noticeVisibleToOwner": visible, "noticeUnread": unread,
                                  "noticeReadAfterMark": read_after,
-                                 "pass": ok_status == core.PASS and delivered_judge(1, True, visible, unread, read_after)},
-        "controlDeletedSavedNotice": {"status": control_status, "judgeFailedAsExpected": control_status == core.FAIL},
+                                 "pass": ok_status == core.PASS and delivered_judge(bool(notice), visible, unread, read_after)},
+        "controlDeletedSavedNotice": {"status": control_status,
+                                      "judgeFailedAsExpected": delivery_control_failed_right(control_status, control_reason)},
     }
 
 

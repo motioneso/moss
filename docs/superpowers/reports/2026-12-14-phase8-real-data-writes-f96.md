@@ -1,7 +1,7 @@
 # F96: Finance, Meals and Wellness writes on a private real-data copy
 
 JS-665, 2026-12-15. Closes three rows of the [F43 ledger](2026-12-12-phase8-row7-ledger-f43.md) in the
-stated scope below. **Row 7 stays Partly; this is not approval to move production.**
+stated scope below and adds one open row. **Row 7 stays Partly; this is not approval to move production.**
 
 ## Result
 
@@ -9,14 +9,14 @@ stated scope below. **Row 7 stays Partly; this is not approval to move productio
 | --------------------------------- | ----------------------------------- | ------------------------------------------------------- | ---- |
 | Finance                           | 2 own rows added, read back         | failed for the read-back reason, 0 rows added           | yes  |
 | Meals                             | 3 own rows added, read back         | failed for the read-back reason, 0 rows added           | yes  |
-| Wellness create with reminder on  | armed at create, 1 job, 1 schedule  | control (change not sent) fails the same judge          | yes  |
+| Wellness create with reminder on  | armed at create, 1+ job, 1 schedule | control (change not sent) fails the same judge          | yes  |
 | Wellness schedule change          | new time listed and armed           | control (change not sent) fails the same judge          | yes  |
 | Wellness reminder off             | listed off, slot and schedule gone  | control (still on) fails the same judge                 | yes  |
 | Wellness saved notification       | 1 saved, owner sees it, read clears | control (saved notice deleted) fails the delivery judge | yes  |
 
-Other owners' rows did not change. The check hashed every row of the 53 watched tables that belongs to
+Other owners' rows did not change. The check hashed every row of the 54 watched tables that belongs to
 another owner before and after: **3617 rows present, digests equal**. Watched tables: Finance 28, Meals 20,
-Wellness 5. The copy held 5 real medication rows.
+Wellness 5, plus the shared notifications table. Tables with no owner column are not watched. The copy held 5 real medication rows.
 
 ## What ran
 
@@ -28,17 +28,18 @@ Wellness 5. The copy held 5 real medication rows.
 4. The guest driver (`f96_real_writes_guest.py`) signed in as the rehearsal test account and wrote through
    the product's own HTTP routes. Each result is read back through the product and, for table counts and
    reminder state, through the database.
-5. The layer, copy, overlays and build output were deleted. Cleanup is shown in the proof.
+5. The layer, copy, overlays and build output were deleted. Cleanup is shown in the proof artifact attached to the task.
 
 ## Pass rule
 
 Finance and Meals pass when the positive write adds at least one row of the test account's own, the
 control fails with the reason "the write was accepted but the read did not show it" and adds none, and
 every watched module has rows in its watched tables. Wellness passes when create, schedule change and
-reminder off each match the judge and each control fails the same judge. The whole run passes only when
+reminder off each match the judge and each control fails the same judge for the expected fact (the withheld change fails on the listed times,
+the still-on reminder fails on the switch, the deleted notice fails on a missing result after a completed run). The whole run passes only when
 other owners are unchanged and other owners' rows are present (a zero would prove nothing).
 
-Unit tests with planted failures cover each judge (`test_f96_real_writes.py`, 16 tests). They include the
+Unit tests with planted failures cover each judge (`test_f96_real_writes.py`, 20 tests). They include the
 listing returning `HH:MM:SS` against the `HH:MM` the request sent.
 
 ## Gap found: features built into the old app do not come up installed after the move
@@ -84,5 +85,5 @@ task changes that; it needs its own decision and fix.
 ## Ledger changes
 
 Three rows move to **Closed in stated scope**: Finance writes on real data, Meals writes on real data and
-Wellness real-user-data changes. Totals move to **178 tracked, 152 closed, 12 not needed, 14 open**. Row 7
-alone moves to **134 tracked, 116 closed, 9 not needed, 9 open**.
+Wellness real-user-data changes. The install gap above is added as one new open row. Totals move to **179 tracked, 152 closed, 12 not needed,
+15 open**. Row 7 alone moves to **135 tracked, 116 closed, 9 not needed, 10 open**.
