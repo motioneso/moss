@@ -275,7 +275,7 @@ fn installed_settings_match_legacy_and_owner_privacy_fails_without_rls() {
         .is_file());
     println!("PASS unrelated account and admin cannot read/link owner's source; privacy assertion failed without RLS and passed after restore; unlink retained files");
     let screen = installer
-        .screen(&admin, "notes", "/settings/connections")
+        .screen(&admin, "notes", "/settings/notes")
         .unwrap();
     assert!(screen.src.contains("/ui/index.html"));
 }
