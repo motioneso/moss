@@ -64,6 +64,20 @@ class Judges(unittest.TestCase):
         self.assertFalse(f.other_owners_unchanged(before, {"a": (2, "x")}))
 
 
+class ImportWrites(unittest.TestCase):
+    def test_import_ending_every_carried_sign_in_is_declared(self):
+        import phase8_rehearsal as p8
+
+        md = {"differ": ["app.better_auth_sessions"], "differCounts": {"app.better_auth_sessions": [91, 0]}}
+        self.assertEqual(p8.unexpected_changes(md), [])
+
+    def test_sessions_left_behind_are_still_unexpected(self):
+        import phase8_rehearsal as p8
+
+        md = {"differ": ["app.better_auth_sessions"], "differCounts": {"app.better_auth_sessions": [91, 3]}}
+        self.assertEqual(p8.unexpected_changes(md), ["app.better_auth_sessions"])
+
+
 class Catalog(unittest.TestCase):
     class Client:
         def __init__(self, modules):

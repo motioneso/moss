@@ -42,13 +42,14 @@ PART7 = Path()
 # offline migrations record themselves, reconciliation holds or completes pending jobs and pauses
 # rotated connectors, and the shared-computer notice adds rows. Path remapping adds the tables the
 # import report names. Every other source table must match row for row.
-# "same" keeps the row count; "grow" may only add rows.
+# "same" keeps the row count; "grow" may only add rows; "empty" ends with no rows.
 IMPORT_WRITES = {
     "app.schema_migrations": ("grow", "backup/src/import/database.rs:349 offline migrations"),
     "app.module_schema_migrations": ("grow", "backup/src/import/database.rs:349 offline migrations"),
     "pgboss.job": ("same", "backup/src/reconcile.rs:465-468 pending jobs held or completed"),
     "app.connector_accounts": ("same", "backup/src/reconcile.rs:471 rotated connectors paused"),
     "app.notifications": ("grow", "backup/src/import/database.rs:362 shared-computer notice"),
+    "app.better_auth_sessions": ("empty", "backup/src/import/database.rs:405 every carried sign-in ends (JS-541)"),
 }
 
 
@@ -58,7 +59,7 @@ def unexpected_changes(md):
     for t in md["differ"]:
         rule = IMPORT_WRITES.get(t, (None,))[0]
         src, moved = md["differCounts"][t]
-        if rule is None or (rule == "same" and moved != src) or (rule == "grow" and moved < src):
+        if rule is None or (rule == "same" and moved != src) or (rule == "grow" and moved < src) or (rule == "empty" and moved != 0):
             bad.append(t)
     return bad
 GUEST = "/var/tmp/p8"
