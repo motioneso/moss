@@ -20,11 +20,24 @@ enum Outcome {
     NeedsConfiguration,
 }
 
-fn ask(host: &impl Host, resource: &str, prompt: &str, tokens: u64) -> std::result::Result<String, String> {
+fn ask(
+    host: &impl Host,
+    resource: &str,
+    prompt: &str,
+    tokens: u64,
+) -> std::result::Result<String, String> {
     let reply = host
-        .call("ai", "generate", resource, json!({"prompt":prompt,"maxOutputTokens":tokens}))
+        .call(
+            "ai",
+            "generate",
+            resource,
+            json!({"prompt":prompt,"maxOutputTokens":tokens}),
+        )
         .map_err(|e| e.message)?;
-    reply["text"].as_str().map(String::from).ok_or_else(|| "no reply".to_string())
+    reply["text"]
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| "no reply".to_string())
 }
 
 fn parsed(message: &Value, today: &str) -> Parsed {
@@ -33,7 +46,9 @@ fn parsed(message: &Value, today: &str) -> Parsed {
     Parsed {
         subject: text("subject").unwrap_or_default(),
         from: text("sender").unwrap_or_default(),
-        body: text("bodyExcerpt").or_else(|| snippet.clone()).unwrap_or_default(),
+        body: text("bodyExcerpt")
+            .or_else(|| snippet.clone())
+            .unwrap_or_default(),
         snippet,
         received_day: text("receivedDay"),
         today: today.to_string(),
@@ -42,23 +57,43 @@ fn parsed(message: &Value, today: &str) -> Parsed {
 }
 
 /// Settles a message with the sorting questions, or None when the general model must decide.
-fn sorted(host: &impl Host, p: &Parsed, sign_in: SignInCode, sent_last: UserSentLast, known: bool)
-    -> std::result::Result<Option<Extract>, String> {
-    let reply = match ask(host, "structured", &sorting::build_prompt(p), SORTING_TOKENS) {
+fn sorted(
+    host: &impl Host,
+    p: &Parsed,
+    sign_in: SignInCode,
+    sent_last: UserSentLast,
+    known: bool,
+) -> std::result::Result<Option<Extract>, String> {
+    let reply = match ask(
+        host,
+        "structured",
+        &sorting::build_prompt(p),
+        SORTING_TOKENS,
+    ) {
         Ok(reply) => reply,
         Err(error) if extract::needs_configuration(&error) => return Err(error),
         Err(_) => return Ok(None),
     };
-    let Some(answers) = sorting::parse_answers(&reply) else { return Ok(None) };
+    let Some(answers) = sorting::parse_answers(&reply) else {
+        return Ok(None);
+    };
     Ok(match sorting::decide(sign_in, sent_last, &answers) {
-        Decision::Category(category) => {
-            Some(sorting::result_for(p, category, sorting::certainty(&answers), known))
-        }
+        Decision::Category(category) => Some(sorting::result_for(
+            p,
+            category,
+            sorting::certainty(&answers),
+            known,
+        )),
         Decision::Unsure => None,
     })
 }
 
-fn analyse(host: &impl Host, message: &Value, today: &str, own: &[String]) -> std::result::Result<Extract, String> {
+fn analyse(
+    host: &impl Host,
+    message: &Value,
+    today: &str,
+    own: &[String],
+) -> std::result::Result<Extract, String> {
     let p = parsed(message, today);
     if own.contains(&sender_address(&p.from)) {
         return Ok(extract::own_sent());
@@ -76,12 +111,22 @@ fn analyse(host: &impl Host, message: &Value, today: &str, own: &[String]) -> st
     if let Some(done) = sorted(host, &p, sign_in, sent_last, known)? {
         return Ok(done);
     }
-    let reply = ask(host, "chat", &extract::build_prompt(&p, known), EXTRACT_TOKENS)?;
+    let reply = ask(
+        host,
+        "chat",
+        &extract::build_prompt(&p, known),
+        EXTRACT_TOKENS,
+    )?;
     if extract::model_says_sign_in_code(&reply, sign_in) {
         return Ok(extract::otp_skipped());
     }
     let parsed_reply = extract::safe_parse(&reply, &p);
-    if parsed_reply.signals.get("confidence").and_then(Value::as_f64).unwrap_or(0.0) <= 0.0
+    if parsed_reply
+        .signals
+        .get("confidence")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        <= 0.0
         && parsed_reply.category().is_none()
     {
         return Err("structured output".into());
@@ -93,13 +138,23 @@ fn one(host: &impl Host, message: &Value, today: &str, own: &[String]) -> Result
     let id = message["id"].clone();
     match analyse(host, message, today, own) {
         Ok(result) => {
-            kv(host, "set", "email.understand", json!({
-                "action":"result","id":id,"summary":result.summary,"signals":result.signals}))?;
+            kv(
+                host,
+                "set",
+                "email.understand",
+                json!({
+                "action":"result","id":id,"summary":result.summary,"signals":result.signals}),
+            )?;
             Ok(Outcome::Stored)
         }
         Err(error) if extract::needs_configuration(&error) => Ok(Outcome::NeedsConfiguration),
         Err(_) => {
-            kv(host, "set", "email.understand", json!({"action":"fail","id":id}))?;
+            kv(
+                host,
+                "set",
+                "email.understand",
+                json!({"action":"fail","id":id}),
+            )?;
             Ok(Outcome::Failed)
         }
     }
@@ -111,7 +166,11 @@ pub fn run(host: &impl Host, limit: i64) -> Result<Value> {
     let today = batch["today"].as_str().unwrap_or("").to_string();
     let own: Vec<String> = batch["ownAddresses"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let (mut stored, mut failed, mut needs_configuration) = (0, 0, false);
     for message in batch["messages"].as_array().into_iter().flatten() {
@@ -125,7 +184,10 @@ pub fn run(host: &impl Host, limit: i64) -> Result<Value> {
         }
     }
     if needs_configuration && stored == 0 && failed == 0 {
-        return Err(Error::new(409, "Email could not reach your AI service. Choose one in settings or try again later"));
+        return Err(Error::new(
+            409,
+            "Email could not reach your AI service. Choose one in settings or try again later",
+        ));
     }
     Ok(json!({"analysed":stored,"failed":failed,"needsConfiguration":needs_configuration}))
 }
@@ -135,12 +197,18 @@ pub fn run(host: &impl Host, limit: i64) -> Result<Value> {
 pub fn triage(host: &impl Host, input: &Value) -> Result<Value> {
     let own: Vec<String> = input["ownAddresses"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let today = input["today"].as_str().unwrap_or("");
     Ok(match analyse(host, &input["message"], today, &own) {
         Ok(result) => json!({"summary":result.summary,"signals":result.signals}),
-        Err(error) if extract::needs_configuration(&error) => json!({"error":"needs_configuration"}),
+        Err(error) if extract::needs_configuration(&error) => {
+            json!({"error":"needs_configuration"})
+        }
         Err(_) => json!({"error":"failed"}),
     })
 }

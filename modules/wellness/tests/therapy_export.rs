@@ -11,11 +11,23 @@ fn note(f: &Fake, body: Value) -> (u16, Value) {
 }
 
 fn checkin(f: &Fake, text: &str) -> Value {
-    f.route("POST", "/wellness/checkins", &[], json!({"feelingCore":"happy","note":text})).1["checkin"].clone()
+    f.route(
+        "POST",
+        "/wellness/checkins",
+        &[],
+        json!({"feelingCore":"happy","note":text}),
+    )
+    .1["checkin"]
+        .clone()
 }
 
 fn export(f: &Fake, categories: Value) -> (u16, Value) {
-    f.route("POST", "/wellness/export", &[], json!({"from":"2026-11-01","to":"2026-11-30","categories":categories}))
+    f.route(
+        "POST",
+        "/wellness/export",
+        &[],
+        json!({"from":"2026-11-01","to":"2026-11-30","categories":categories}),
+    )
 }
 
 fn build(f: &Fake, categories: Value) -> String {
@@ -26,14 +38,22 @@ fn build(f: &Fake, categories: Value) -> String {
 }
 
 fn download(f: &Fake, id: &str) -> (u16, Value) {
-    f.route("GET", "/wellness/export/:id/download", &[("id", id)], Value::Null)
+    f.route(
+        "GET",
+        "/wellness/export/:id/download",
+        &[("id", id)],
+        Value::Null,
+    )
 }
 
 #[test]
 fn notes_are_saved_listed_newest_first_and_deleted() {
     let f = Fake::new();
     let c = checkin(&f, "x");
-    let (status, made) = note(&f, json!({"body":"  first  ","linkedCheckinId":c["id"],"linkedEmotion":"sad"}));
+    let (status, made) = note(
+        &f,
+        json!({"body":"  first  ","linkedCheckinId":c["id"],"linkedEmotion":"sad"}),
+    );
     assert_eq!(status, 201, "{made}");
     assert_eq!(made["note"]["body"], "first");
     assert_eq!(made["note"]["linkedEmotion"], "sad");
@@ -42,10 +62,23 @@ fn notes_are_saved_listed_newest_first_and_deleted() {
     let (_, listed) = f.route("GET", "/wellness/therapy-notes", &[], Value::Null);
     assert_eq!(listed["notes"].as_array().unwrap().len(), 2);
     let id = made["note"]["id"].as_str().unwrap();
-    let (status, gone) = f.route("DELETE", "/wellness/therapy-notes/:id", &[("id", id)], Value::Null);
+    let (status, gone) = f.route(
+        "DELETE",
+        "/wellness/therapy-notes/:id",
+        &[("id", id)],
+        Value::Null,
+    );
     assert_eq!((status, gone), (200, json!({"deleted": true})));
-    let (status, again) = f.route("DELETE", "/wellness/therapy-notes/:id", &[("id", id)], Value::Null);
-    assert_eq!((status, again["error"].as_str().unwrap()), (404, "Therapy note not found"));
+    let (status, again) = f.route(
+        "DELETE",
+        "/wellness/therapy-notes/:id",
+        &[("id", id)],
+        Value::Null,
+    );
+    assert_eq!(
+        (status, again["error"].as_str().unwrap()),
+        (404, "Therapy note not found")
+    );
     assert_eq!(f.rows(NOTES).len(), 1);
 }
 
@@ -61,7 +94,11 @@ fn bad_note_bodies_get_the_old_wording() {
     ];
     for (body, message) in cases {
         let (status, out) = note(&f, body.clone());
-        assert_eq!((status, out["error"].as_str().unwrap()), (400, message), "{body}");
+        assert_eq!(
+            (status, out["error"].as_str().unwrap()),
+            (400, message),
+            "{body}"
+        );
     }
     assert!(f.rows(NOTES).is_empty());
 }
@@ -73,13 +110,24 @@ fn another_persons_notes_and_check_ins_stay_out_of_reach() {
     let (_, made) = note(&f, json!({"body":"private"}));
     f.as_actor(B);
     let (status, out) = note(&f, json!({"body":"x","linkedCheckinId":theirs["id"]}));
-    assert_eq!((status, out["error"].as_str().unwrap()), (404, "linked check-in not found"));
+    assert_eq!(
+        (status, out["error"].as_str().unwrap()),
+        (404, "linked check-in not found")
+    );
     let (status, out) = note(&f, json!({"body":"x","linkedCheckinId":"not-an-id"}));
-    assert_eq!((status, out["error"].as_str().unwrap()), (404, "linked check-in not found"));
+    assert_eq!(
+        (status, out["error"].as_str().unwrap()),
+        (404, "linked check-in not found")
+    );
     let (_, listed) = f.route("GET", "/wellness/therapy-notes", &[], Value::Null);
     assert_eq!(listed["notes"], json!([]));
     let id = made["note"]["id"].as_str().unwrap();
-    let (status, _) = f.route("DELETE", "/wellness/therapy-notes/:id", &[("id", id)], Value::Null);
+    let (status, _) = f.route(
+        "DELETE",
+        "/wellness/therapy-notes/:id",
+        &[("id", id)],
+        Value::Null,
+    );
     assert_eq!(status, 404);
     assert_eq!(f.rows(NOTES).len(), 1);
 }
@@ -91,19 +139,50 @@ fn export_requests_are_checked_the_old_way() {
     let ok = json!(["checkins"]);
     let cases = [
         (json!([]), "body must be object"),
-        (json!({"from":"2026-11-01","to":"2026-11-02"}), "body must have required property 'categories'"),
-        (json!({"from":"soon","to":"2026-11-02","categories":ok}), "body/from must match pattern \"^\\d{4}-\\d{2}-\\d{2}$\""),
-        (json!({"from":"2026-02-31","to":"2026-03-02","categories":ok}), "from and to must be valid dates"),
-        (json!({"from":"2026-11-05","to":"2026-11-02","categories":ok}), "from must be on or before to"),
-        (json!({"from":"2025-01-01","to":"2026-11-02","categories":ok}), "Date range must be at most 366 days"),
-        (json!({"from":"2026-11-01","to":"2026-11-02","categories":[]}), "body/categories must NOT have fewer than 1 items"),
-        (json!({"from":"2026-11-01","to":"2026-11-02","categories":["feelings"]}), "body/categories/0 must be equal to one of the allowed values"),
-        (json!({"from":"2026-11-01","to":"2026-11-02","categories":["insights"]}), "The insights export is not available yet"),
-        (json!({"from":"2026-11-01","to":"2026-11-02","categories":["checkins","medications"]}), "The medications export is not available yet"),
+        (
+            json!({"from":"2026-11-01","to":"2026-11-02"}),
+            "body must have required property 'categories'",
+        ),
+        (
+            json!({"from":"soon","to":"2026-11-02","categories":ok}),
+            "body/from must match pattern \"^\\d{4}-\\d{2}-\\d{2}$\"",
+        ),
+        (
+            json!({"from":"2026-02-31","to":"2026-03-02","categories":ok}),
+            "from and to must be valid dates",
+        ),
+        (
+            json!({"from":"2026-11-05","to":"2026-11-02","categories":ok}),
+            "from must be on or before to",
+        ),
+        (
+            json!({"from":"2025-01-01","to":"2026-11-02","categories":ok}),
+            "Date range must be at most 366 days",
+        ),
+        (
+            json!({"from":"2026-11-01","to":"2026-11-02","categories":[]}),
+            "body/categories must NOT have fewer than 1 items",
+        ),
+        (
+            json!({"from":"2026-11-01","to":"2026-11-02","categories":["feelings"]}),
+            "body/categories/0 must be equal to one of the allowed values",
+        ),
+        (
+            json!({"from":"2026-11-01","to":"2026-11-02","categories":["insights"]}),
+            "The insights export is not available yet",
+        ),
+        (
+            json!({"from":"2026-11-01","to":"2026-11-02","categories":["checkins","medications"]}),
+            "The medications export is not available yet",
+        ),
     ];
     for (body, message) in cases {
         let (status, out) = ask(body.clone());
-        assert_eq!((status, out["error"].as_str().unwrap()), (400, message), "{body}");
+        assert_eq!(
+            (status, out["error"].as_str().unwrap()),
+            (400, message),
+            "{body}"
+        );
     }
     assert!(f.queued.borrow().is_empty());
 }
@@ -128,9 +207,17 @@ fn a_stalled_export_stops_blocking_new_ones() {
     f.set_clock("2026-11-11T18:16:00.000Z");
     let (status, other) = export(&f, json!(["therapyNotes"]));
     assert_eq!(status, 202, "{other}");
-    let (_, old) = f.route("GET", "/wellness/export/:id", &[("id", first["jobId"].as_str().unwrap())], Value::Null);
+    let (_, old) = f.route(
+        "GET",
+        "/wellness/export/:id",
+        &[("id", first["jobId"].as_str().unwrap())],
+        Value::Null,
+    );
     assert_eq!(old["status"], "failed");
-    assert_eq!(old["errorMessage"], "The export did not finish. Start it again.");
+    assert_eq!(
+        old["errorMessage"],
+        "The export did not finish. Start it again."
+    );
 }
 
 #[test]
@@ -144,21 +231,33 @@ fn a_finished_export_holds_only_the_chosen_categories() {
     assert_eq!(state["expiresAt"], "2026-11-12T18:00:00.000Z");
     let (status, file) = download(&f, &id);
     assert_eq!(status, 200);
-    assert_eq!(file["filename"], "wellness-export-2026-11-01-to-2026-11-30.html");
+    assert_eq!(
+        file["filename"],
+        "wellness-export-2026-11-01-to-2026-11-30.html"
+    );
     let page = file["html"].as_str().unwrap();
     assert!(page.contains(MARK) && page.contains("Therapy notes") && page.contains("(fear)"));
-    assert!(!page.contains(CHECKIN_MARK) && !page.contains("Mood check-ins"), "unchosen category leaked");
+    assert!(
+        !page.contains(CHECKIN_MARK) && !page.contains("Mood check-ins"),
+        "unchosen category leaked"
+    );
     let id = build(&f, json!(["checkins"]));
     let page = download(&f, &id).1["html"].as_str().unwrap().to_owned();
     assert!(page.contains(CHECKIN_MARK) && page.contains("Mood check-ins"));
-    assert!(!page.contains(MARK) && !page.contains("Therapy notes"), "unchosen category leaked");
+    assert!(
+        !page.contains(MARK) && !page.contains("Therapy notes"),
+        "unchosen category leaked"
+    );
 }
 
 #[test]
 fn an_empty_chosen_category_says_so_and_text_is_escaped() {
     let f = Fake::new();
     let id = build(&f, json!(["checkins"]));
-    assert!(download(&f, &id).1["html"].as_str().unwrap().contains("No Mood check-ins in this range."));
+    assert!(download(&f, &id).1["html"]
+        .as_str()
+        .unwrap()
+        .contains("No Mood check-ins in this range."));
     note(&f, json!({"body": "<script>alert('x')</script> & more"}));
     let id = build(&f, json!(["therapyNotes"]));
     let page = download(&f, &id).1["html"].as_str().unwrap().to_owned();
@@ -170,9 +269,17 @@ fn an_empty_chosen_category_says_so_and_text_is_escaped() {
 fn notes_outside_the_window_are_left_out() {
     let f = Fake::new();
     note(&f, json!({"body": MARK}));
-    let (_, out) = f.route("POST", "/wellness/export", &[], json!({"from":"2026-10-01","to":"2026-10-31","categories":["therapyNotes"]}));
+    let (_, out) = f.route(
+        "POST",
+        "/wellness/export",
+        &[],
+        json!({"from":"2026-10-01","to":"2026-10-31","categories":["therapyNotes"]}),
+    );
     f.run_queued();
-    let page = download(&f, out["jobId"].as_str().unwrap()).1["html"].as_str().unwrap().to_owned();
+    let page = download(&f, out["jobId"].as_str().unwrap()).1["html"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(!page.contains(MARK) && page.contains("No Therapy notes in this range."));
 }
 
@@ -182,9 +289,15 @@ fn an_unfinished_export_is_not_ready_and_unknown_ids_are_missing() {
     let (_, out) = export(&f, json!(["checkins"]));
     let id = out["jobId"].as_str().unwrap();
     let (status, body) = download(&f, id);
-    assert_eq!((status, body["error"].as_str().unwrap()), (404, "Export not ready"));
+    assert_eq!(
+        (status, body["error"].as_str().unwrap()),
+        (404, "Export not ready")
+    );
     let (status, body) = download(&f, "00000000-0000-4000-8000-0000000000ff");
-    assert_eq!((status, body["error"].as_str().unwrap()), (404, "Export job not found"));
+    assert_eq!(
+        (status, body["error"].as_str().unwrap()),
+        (404, "Export job not found")
+    );
     f.as_actor(B);
     let (status, _) = f.route("GET", "/wellness/export/:id", &[("id", id)], Value::Null);
     assert_eq!(status, 404, "another person must not see the export");
@@ -199,11 +312,21 @@ fn an_export_reads_as_gone_after_24_hours() {
     assert_eq!(download(&f, &id).0, 200);
     f.set_clock("2026-11-12T18:00:00.000Z");
     let (status, body) = download(&f, &id);
-    assert_eq!((status, body["error"].as_str().unwrap()), (410, "Export has expired"));
+    assert_eq!(
+        (status, body["error"].as_str().unwrap()),
+        (410, "Export has expired")
+    );
     let (_, state) = f.route("GET", "/wellness/export/:id", &[("id", &id)], Value::Null);
     assert_eq!(state["status"], "expired");
-    let kept = f.stored.borrow().get(&(A.to_owned(), "wellness.export-files".to_owned())).cloned();
-    assert!(!kept.is_some_and(|files| files.to_string().contains(MARK)), "the file must be removed");
+    let kept = f
+        .stored
+        .borrow()
+        .get(&(A.to_owned(), "wellness.export-files".to_owned()))
+        .cloned();
+    assert!(
+        !kept.is_some_and(|files| files.to_string().contains(MARK)),
+        "the file must be removed"
+    );
 }
 
 #[test]
@@ -231,7 +354,10 @@ fn private_text_never_reaches_jobs_clocks_or_other_stores() {
         let writes_row = port == "db" && operation == "query";
         let writes_file = port == "kv" && resource == "wellness.export-files";
         if !writes_row && !writes_file {
-            assert!(!text.contains(MARK) && !text.contains(CHECKIN_MARK), "{port} {operation} {resource} carried private text");
+            assert!(
+                !text.contains(MARK) && !text.contains(CHECKIN_MARK),
+                "{port} {operation} {resource} carried private text"
+            );
         }
     }
     assert_eq!(queue, "wellness-export");
@@ -249,7 +375,10 @@ fn a_failed_build_says_so_without_echoing_text() {
     let id = out["jobId"].as_str().unwrap();
     let (_, state) = f.route("GET", "/wellness/export/:id", &[("id", id)], Value::Null);
     assert_eq!(state["status"], "failed");
-    assert_eq!(state["errorMessage"], "The export could not be built. Start it again.");
+    assert_eq!(
+        state["errorMessage"],
+        "The export could not be built. Start it again."
+    );
     assert!(!state.to_string().contains(MARK));
 }
 
@@ -273,8 +402,15 @@ fn account_sections_cover_only_the_signed_in_person() {
     checkin(&f, "theirs");
     note(&f, json!({"body": "theirs"}));
     f.as_actor(A);
-    let call = |name: &str, p: Value| moss_wellness_module::handle(&f, "api", &json!({"name": name, "parameters": p}).to_string());
-    let section: Value = serde_json::from_str(&call("collectWellnessExportSection", json!({})).unwrap()).unwrap();
+    let call = |name: &str, p: Value| {
+        moss_wellness_module::handle(
+            &f,
+            "api",
+            &json!({"name": name, "parameters": p}).to_string(),
+        )
+    };
+    let section: Value =
+        serde_json::from_str(&call("collectWellnessExportSection", json!({})).unwrap()).unwrap();
     assert_eq!(section["checkins"].as_array().unwrap().len(), 1);
     assert_eq!(section["therapy_notes"][0]["body"], MARK);
     assert!(call("collectWellnessExportSection", json!({"x": 1})).is_err());
@@ -285,6 +421,7 @@ fn account_sections_cover_only_the_signed_in_person() {
     let left = f.stored.borrow().keys().filter(|(who, _)| who == A).count();
     assert_eq!(left, 0, "saved exports must go with the account data");
     f.as_actor(B);
-    let theirs: Value = serde_json::from_str(&call("collectWellnessExportSection", json!({})).unwrap()).unwrap();
+    let theirs: Value =
+        serde_json::from_str(&call("collectWellnessExportSection", json!({})).unwrap()).unwrap();
     assert_eq!(theirs["therapy_notes"][0]["body"], "theirs");
 }

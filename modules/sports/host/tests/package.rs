@@ -31,13 +31,21 @@ fn the_component_loads_with_the_real_host() {
 
 #[test]
 fn an_unknown_route_is_a_plain_404() {
-    let out = call("route", r#"{"method":"GET","path":"/nope","params":{},"query":{},"body":null}"#).unwrap();
+    let out = call(
+        "route",
+        r#"{"method":"GET","path":"/nope","params":{},"query":{},"body":null}"#,
+    )
+    .unwrap();
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["status"], 404);
 }
 
 #[test]
 fn a_job_is_refused_with_fixed_text() {
-    let err = call("job", &json!({"queue":"sports-x","payload":{"title":"SECRET-TITLE"}}).to_string()).unwrap_err();
+    let err = call(
+        "job",
+        &json!({"queue":"sports-x","payload":{"title":"SECRET-TITLE"}}).to_string(),
+    )
+    .unwrap_err();
     assert!(!format!("{err:#}").contains("SECRET-TITLE"));
 }
 
@@ -45,7 +53,13 @@ fn a_job_is_refused_with_fixed_text() {
 fn the_package_builds_and_the_manifest_validates() {
     let files = moss_sports_host::package::files(&root(), &component()).unwrap();
     assert_eq!(files.keys().filter(|k| k.starts_with("sql/")).count(), 12);
-    for needed in ["moss.module.json", "code/module.wasm", "LICENSE", "NOTICE", "CHANGELOG.md"] {
+    for needed in [
+        "moss.module.json",
+        "code/module.wasm",
+        "LICENSE",
+        "NOTICE",
+        "CHANGELOG.md",
+    ] {
         assert!(files.contains_key(needed), "{needed} missing");
     }
     assert!(moss_sports_host::package::pack(&root(), &component()).is_ok());
@@ -63,7 +77,23 @@ fn the_package_ships_the_sports_screens() {
     for page in manifest.screens.values() {
         assert!(files.contains_key(page), "{page} missing");
     }
-    for needed in ["ui/app.mjs", "ui/page.mjs", "ui/sports.css", "ui/sports-ticker.css", "ui/sports-broadsheet.css", "ui/sports-news.css", "ui/today.css", "ui/guest-bridge.mjs", "ui/settings.css", "ui/settings-follows.css", "ui/settings-sources.css", "ui/settings.mjs", "ui/follows.mjs", "ui/sources.mjs", "ui/standings-settings.mjs"] {
+    for needed in [
+        "ui/app.mjs",
+        "ui/page.mjs",
+        "ui/sports.css",
+        "ui/sports-ticker.css",
+        "ui/sports-broadsheet.css",
+        "ui/sports-news.css",
+        "ui/today.css",
+        "ui/guest-bridge.mjs",
+        "ui/settings.css",
+        "ui/settings-follows.css",
+        "ui/settings-sources.css",
+        "ui/settings.mjs",
+        "ui/follows.mjs",
+        "ui/sources.mjs",
+        "ui/standings-settings.mjs",
+    ] {
         assert!(files.contains_key(needed), "{needed} missing");
     }
 }
@@ -72,18 +102,28 @@ fn the_package_ships_the_sports_screens() {
 fn the_package_asks_only_for_its_own_resources() {
     let manifest = moss_sports_host::package::manifest().unwrap();
     let ask = |port: &str, operation: &str, resource: &str, parameters: Value| {
-        authorize(&manifest, port, &Request {
-            operation: operation.into(),
-            resource: resource.into(),
-            parameters,
-        })
+        authorize(
+            &manifest,
+            port,
+            &Request {
+                operation: operation.into(),
+                resource: resource.into(),
+                parameters,
+            },
+        )
     };
     let select = || json!({"kind":"select"});
     assert!(ask("db", "query", "app.sports_follows", select()).is_ok());
     assert!(ask("db", "query", "app.users", select()).is_err());
     assert!(ask("db", "query", "app.preferences", select()).is_err());
     assert!(ask("kv", "preference.read", "standings-competitions", json!({})).is_ok());
-    assert!(ask("kv", "preference.write", "standings-last-viewed", json!({"value":null})).is_ok());
+    assert!(ask(
+        "kv",
+        "preference.write",
+        "standings-last-viewed",
+        json!({"value":null})
+    )
+    .is_ok());
     assert!(ask("kv", "preference.read", "locale", json!({})).is_err());
     assert!(ask("kv", "get", "memory.core", json!({})).is_err());
     assert!(ask("jobs", "schedule", "sports-x", json!({})).is_err());
@@ -102,12 +142,22 @@ fn changing_one_byte_of_the_legacy_sql_stops_the_build() {
         let entry = entry.unwrap();
         std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
     }
-    assert!(moss_sports_host::package::files(copy, &component()).is_ok(), "untouched copy builds");
-    let first = moss_sports_host::package::manifest().unwrap().database.migrations[0].clone();
+    assert!(
+        moss_sports_host::package::files(copy, &component()).is_ok(),
+        "untouched copy builds"
+    );
+    let first = moss_sports_host::package::manifest()
+        .unwrap()
+        .database
+        .migrations[0]
+        .clone();
     let target = copy.join("packages/sports").join(first);
     let mut bytes = std::fs::read(&target).unwrap();
     bytes.push(b' ');
     std::fs::write(&target, bytes).unwrap();
     let err = moss_sports_host::package::files(copy, &component()).unwrap_err();
-    assert!(format!("{err:#}").contains("Legacy Sports SQL changed"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("Legacy Sports SQL changed"),
+        "{err:#}"
+    );
 }

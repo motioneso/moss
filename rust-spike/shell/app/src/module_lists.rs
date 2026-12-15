@@ -175,7 +175,7 @@ fn preview_list(instance: &FsPath, actor: String, input: Value) -> Result<Value>
         actor,
         operations: records.iter().map(|r| r.view.id.clone()).collect(),
     };
-    private_write(&path(&instance, &id)?, &serde_json::to_vec(&saved)?)
+    private_write(&path(instance, &id)?, &serde_json::to_vec(&saved)?)
         .map_err(anyhow::Error::msg)?;
     Ok(
         json!({"preview":id,"operations":records.into_iter().map(|r|r.view).collect::<Vec<_>>(),"removals":[]}),

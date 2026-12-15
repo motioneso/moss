@@ -228,8 +228,7 @@ async fn private(
             }
             let app = server.installed(access.clone())?;
             let app = app.as_ref().unwrap();
-            if method == Method::GET
-                && matches!(uri.path(), "/" | "/finance" | "/settings/finance")
+            if method == Method::GET && matches!(uri.path(), "/" | "/finance" | "/settings/finance")
             {
                 let route = if uri.path() == "/settings/finance" {
                     "/settings/finance"
@@ -237,7 +236,8 @@ async fn private(
                     "/finance"
                 };
                 let screen = app.installer.screen(&access, "finance", route)?;
-                let html = include_str!("../../../fixture/host.html").replace("__SCREEN__", &screen.src);
+                let html =
+                    include_str!("../../../fixture/host.html").replace("__SCREEN__", &screen.src);
                 return Ok(Html(html).into_response());
             }
             if uri.path().starts_with("/api/m/finance/") {
