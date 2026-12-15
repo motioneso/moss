@@ -28,7 +28,10 @@ fn stamp<H: Host + ?Sized>(host: &H) -> Result<String> {
 }
 
 fn read_state<H: Host + ?Sized>(host: &H) -> Result<Option<Value>> {
-    Ok(Client(host).query(REFRESH, &Query::select(Filter::All))?.into_iter().next())
+    Ok(Client(host)
+        .query(REFRESH, &Query::select(Filter::All))?
+        .into_iter()
+        .next())
 }
 
 fn generation(row: &Value) -> i64 {
@@ -36,11 +39,17 @@ fn generation(row: &Value) -> i64 {
 }
 
 /// Updates the state row only while the requested generation still equals `expected`.
-fn update_if_current<H: Host + ?Sized>(host: &H, expected: i64, set: Vec<(&str, Value)>) -> Result<bool> {
+fn update_if_current<H: Host + ?Sized>(
+    host: &H,
+    expected: i64,
+    set: Vec<(&str, Value)>,
+) -> Result<bool> {
     let mut set = values(set);
     set.insert("updated_at".into(), json!(stamp(host)?));
     let filter = Filter::eq("requested_generation", json!(expected));
-    Ok(!Client(host).query(REFRESH, &Query::update(filter, set))?.is_empty())
+    Ok(!Client(host)
+        .query(REFRESH, &Query::update(filter, set))?
+        .is_empty())
 }
 
 /// Inserts the first state row at generation 1. False means another writer created it first.
@@ -72,7 +81,11 @@ pub fn bump<H: Host + ?Sized>(host: &H, ensure: bool) -> Result<String> {
         if ensure && matches!(state.as_str(), "queued" | "running") {
             return Ok(state);
         }
-        let next = if state == "running" { "running" } else { "queued" };
+        let next = if state == "running" {
+            "running"
+        } else {
+            "queued"
+        };
         let set = vec![
             ("state", json!(next)),
             ("requested_generation", json!(generation(&row) + 1)),
@@ -222,7 +235,10 @@ pub fn route_refresh<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let state = bump(host, false)?;
     let _ = reconcile_schedule(host);
     let queued = enqueue_refresh(host)?;
-    Ok(Response::new(200, json!({"queued": queued, "state": state})))
+    Ok(Response::new(
+        200,
+        json!({"queued": queued, "state": state}),
+    ))
 }
 
 /// `POST /revalidation`.
@@ -234,15 +250,26 @@ pub fn route_revalidation<H: Host + ?Sized>(host: &H) -> Result<Response> {
 /// The queue a delivery came on and the fixed word it carries.
 fn delivery(payload: &str) -> Result<(String, String)> {
     let value: Value = serde_json::from_str(payload).map_err(|_| Error::new("Invalid job"))?;
-    if !value.as_object().is_some_and(|map| map.keys().all(|key| KEYS.contains(&key.as_str()))) {
+    if !value
+        .as_object()
+        .is_some_and(|map| map.keys().all(|key| KEYS.contains(&key.as_str())))
+    {
         return Err(Error::new("Job payload is not metadata only"));
     }
-    let parameters = value["parameters"].as_object().ok_or_else(|| Error::new("Invalid job"))?;
-    let kind = parameters.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let parameters = value["parameters"]
+        .as_object()
+        .ok_or_else(|| Error::new("Invalid job"))?;
+    let kind = parameters
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if parameters.len() != 1 {
         return Err(Error::new("Invalid job"));
     }
-    Ok((value["queue"].as_str().unwrap_or_default().to_owned(), kind.to_owned()))
+    Ok((
+        value["queue"].as_str().unwrap_or_default().to_owned(),
+        kind.to_owned(),
+    ))
 }
 
 /// Runs one delivery from either queue.

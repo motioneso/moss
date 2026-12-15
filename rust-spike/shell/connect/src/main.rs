@@ -4,6 +4,7 @@
 //! The app's own screens are served from `moss-app://`. Server pages open in a separate web
 //! view with its own profile. Public-mode views use OS trust; pinned views retain the
 //! certificate checks and platform limitations documented in the trust modules.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod desktop;
 mod launch;
@@ -412,6 +413,10 @@ fn main() {
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_url(HOME);
     let connect = build(builder, &window);
+    // The web engine can take focus while it initializes. Present the welcome window
+    // once it is ready, without stealing focus again during background work.
+    #[cfg(windows)]
+    window.set_focus();
 
     let preferences = desktop::Preferences::load(&store).unwrap_or_default();
     let tray = desktop::tray(proxy.clone());
@@ -522,24 +527,6 @@ fn build(builder: WebViewBuilder, window: &Window) -> WebView {
 fn is_app_page(url: &str) -> bool {
     url.starts_with("moss-app://localhost/")
         || (cfg!(windows) && url.starts_with("http://moss-app.localhost/"))
-}
-
-#[cfg(test)]
-mod app_page_tests {
-    use super::is_app_page;
-
-    #[test]
-    fn only_the_apps_own_pages_count() {
-        assert!(is_app_page("moss-app://localhost/index.html"));
-        assert_eq!(
-            is_app_page("http://moss-app.localhost/index.html"),
-            cfg!(windows)
-        );
-        assert!(!is_app_page(
-            "http://moss-app.localhost.example.com/index.html"
-        ));
-        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
-    }
 }
 
 /// The app's own pages come from this binary; the stylesheet, fonts and theme come from the
@@ -1803,4 +1790,22 @@ fn problem_screen(target: &Target, problem: &Problem) -> Value {
     };
     state["code"] = json!(problem.code());
     state
+}
+
+#[cfg(test)]
+mod app_page_tests {
+    use super::is_app_page;
+
+    #[test]
+    fn only_the_apps_own_pages_count() {
+        assert!(is_app_page("moss-app://localhost/index.html"));
+        assert_eq!(
+            is_app_page("http://moss-app.localhost/index.html"),
+            cfg!(windows)
+        );
+        assert!(!is_app_page(
+            "http://moss-app.localhost.example.com/index.html"
+        ));
+        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
+    }
 }

@@ -46,24 +46,47 @@ pub fn categories<H: Host + ?Sized>(host: &H) -> Result<Vec<Category>> {
         .first()
         .is_some_and(|row| row["taxonomy_ready"] == true);
     let all = if ready {
-        let mut query = Query::select(Filter::Null { column: "archived_at".into(), not: false });
+        let mut query = Query::select(Filter::Null {
+            column: "archived_at".into(),
+            not: false,
+        });
         query.order = vec![
-            Order { column: "sort_order".into(), descending: false },
-            Order { column: "id".into(), descending: false },
+            Order {
+                column: "sort_order".into(),
+                descending: false,
+            },
+            Order {
+                column: "id".into(),
+                descending: false,
+            },
         ];
         client
             .query(CATEGORIES, &query)?
             .iter()
-            .map(|r| Ok(Category { id: str_of(r, "id")?, name: str_of(r, "name")? }))
+            .map(|r| {
+                Ok(Category {
+                    id: str_of(r, "id")?,
+                    name: str_of(r, "name")?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?
     } else {
-        DEFAULTS.iter().map(|(id, name)| Category { id: (*id).into(), name: (*name).into() }).collect()
+        DEFAULTS
+            .iter()
+            .map(|(id, name)| Category {
+                id: (*id).into(),
+                name: (*name).into(),
+            })
+            .collect()
     };
     Ok(all.into_iter().filter(|c| c.id != "transfers").collect())
 }
 
 fn str_of(row: &Value, key: &str) -> Result<String> {
-    row[key].as_str().map(str::to_owned).ok_or_else(|| Error::new("Invalid Finance row"))
+    row[key]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Invalid Finance row"))
 }
 
 /// Database timestamps become the `toISOString` form the old app returned.
@@ -78,9 +101,13 @@ pub(crate) fn iso(value: &Value) -> Value {
 
 /// `finance.manual.context`.
 pub fn context<H: Host + ?Sized>(host: &H) -> Result<Value> {
-    let categories: Vec<Value> =
-        categories(host)?.into_iter().map(|c| json!({"id":c.id,"name":c.name})).collect();
-    Ok(json!({"status":"ok","today":today(host)?,"currencies":CURRENCIES,"supported":true,"categories":categories}))
+    let categories: Vec<Value> = categories(host)?
+        .into_iter()
+        .map(|c| json!({"id":c.id,"name":c.name}))
+        .collect();
+    Ok(
+        json!({"status":"ok","today":today(host)?,"currencies":CURRENCIES,"supported":true,"categories":categories}),
+    )
 }
 
 fn account(row: &Value) -> Result<Value> {
@@ -95,11 +122,17 @@ fn account(row: &Value) -> Result<Value> {
     view.insert("balanceCents".into(), row["balance_cents"].clone());
     view.insert("isoCurrency".into(), row["iso_currency"].clone());
     view.insert("updatedAt".into(), iso(&row["updated_at"]));
-    view.insert("sharedToHousehold".into(), json!(row["shared_to_household"] == true));
+    view.insert(
+        "sharedToHousehold".into(),
+        json!(row["shared_to_household"] == true),
+    );
     if manual {
         view.insert("source".into(), json!("manual"));
         view.insert("openingDate".into(), row["opening_date"].clone());
-        view.insert("openingBalanceCents".into(), row["opening_balance_cents"].clone());
+        view.insert(
+            "openingBalanceCents".into(),
+            row["opening_balance_cents"].clone(),
+        );
         view.insert("archivedAt".into(), iso(&row["archived_at"]));
     }
     Ok(Value::Object(view))
@@ -109,13 +142,18 @@ fn account(row: &Value) -> Result<Value> {
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let client = Client(host);
     let mut query = Query::select(Filter::All);
-    query.order = vec![Order { column: "account_id".into(), descending: false }];
+    query.order = vec![Order {
+        column: "account_id".into(),
+        descending: false,
+    }];
     let rows = client.query(ACCOUNTS, &query)?;
     let items = client.query(ITEMS, &Query::select(Filter::All))?;
     let mut own = Vec::new();
     let mut bank_ids = Vec::new();
     for row in &rows {
-        let item = row["item_id"].as_str().and_then(|id| items.iter().find(|i| i["item_id"] == id));
+        let item = row["item_id"]
+            .as_str()
+            .and_then(|id| items.iter().find(|i| i["item_id"] == id));
         let mut view = account(row)?;
         let status = if row["source"] == "manual" {
             json!("manual")
