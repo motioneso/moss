@@ -21,7 +21,7 @@ builds. This report claims no new runtime proof. It does not approve moving prod
 | Off-box backup destination            | Deferred ("don't worry for now").                                             | Runbook row 11 stays open.                             |
 | Companion and push device             | Ben's phone, used during the move.                                    | Ledger rows stay open until run.                       |
 | Real mail, push and feed services     | Test accounts approved.                                                       | Ledger row stays open until run.                       |
-| Outside model for attachments         | Pending Ben.                                                                  | Ledger row stays open.                                 |
+| Outside model for attachments         | Claude subscription (recommended). [F98][f98]                                 | Ledger row closed: the F98 run passed.                 |
 
 ## Ledger and runbook changes
 
@@ -101,3 +101,5 @@ Run from `rust-spike`, one crate at a time, with the target folder under the sha
 - D5 real-data writes, companion and push on Ben's phone, and real mail, push and feed services have
   not run. A separate task runs them.
 - The off-box backup, the exact move window and the attachment model remain open.
+
+[f98]: 2026-12-14-phase8-external-model-attachments-f98.md
