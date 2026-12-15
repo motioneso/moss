@@ -22,6 +22,11 @@ fn plan() -> Plan {
 }
 
 fn fixture(root: &Path, names: &[&str]) -> (PathBuf, Vec<String>) {
+    fixture_rows(root, names, json!({}))
+}
+
+/// Same archive, with the old database's per-table row inventory given by `rows`.
+fn fixture_rows(root: &Path, names: &[&str], rows: Value) -> (PathBuf, Vec<String>) {
     let master = MasterKey::generate();
     let recovery = RecoveryKey::generate();
     let credentials = json!({"kind":"moss-docker-credentials","version":1,"containers":[{"environment":[format!("BETTER_AUTH_SECRET={}",hex::encode(rand::random::<[u8;32]>() ))]}]});
@@ -47,7 +52,7 @@ fn fixture(root: &Path, names: &[&str]) -> (PathBuf, Vec<String>) {
         files.push(json!({"path":name,"size":5,"sha256":hex::encode(Sha256::digest(b"bytes"))}));
     }
     let manifest = json!({"kind":"moss-docker-move","version":1,"backupId":"fixture","schemaVersion":"0330",
-        "accountsCount":2,"catalog":{"rowDigests":{},"databaseBytes":1},"modules":[{"module_id":"unported","status":"installed"},{"module_id":"tasks","status":"installed"},{"module_id":"finance","status":"installing"},{"module_id":"workshop","status":"installed"}],"credentialsNotCarried":[{"kind":"cli","reason":"sign in again"}],
+        "accountsCount":2,"catalog":{"rowDigests":rows,"databaseBytes":1},"modules":[{"module_id":"unported","status":"installed"},{"module_id":"tasks","status":"installed"},{"module_id":"finance","status":"installing"},{"module_id":"workshop","status":"installed"}],"credentialsNotCarried":[{"kind":"cli","reason":"sign in again"}],
         "database":{"roles":record(b"CREATE ROLE fixture;"),"dump":record(b"synthetic dump")},"files":files,
         "mounts":[{"archive":"source-vault","target":"/data/vaults","disposition":"transferred"}]});
     writer.begin_entry(ENTRY_MANIFEST, "manifest.json").unwrap();
@@ -875,4 +880,44 @@ fn carried_sessions_end_and_no_lookup_finds_them() {
         1,
         "accounts stay"
     );
+}
+
+/// Built-in features of the old app were never in its install list. They come over active
+/// when their old tables hold rows, and only then.
+#[test]
+fn built_in_features_with_rows_come_over_active_and_empty_ones_do_not() {
+    let root = tempfile::tempdir().unwrap();
+    let rows = json!({
+        "app.meeting_records":{"rows":3,"sha256":"x"},
+        "app.meeting_capture_links":{"rows":0,"sha256":"x"},
+        "app.medications":{"rows":2,"sha256":"x"},
+        "app.sports_follows":{"rows":0,"sha256":"x"},
+        "app.news_prefs":{"rows":1,"sha256":"x"},
+        "app.tasks":{"rows":9,"sha256":"x"}
+    });
+    let (archive, words) = fixture_rows(root.path(), &["source-vault/a"], rows);
+    let mut carried = plan();
+    carried.available_modules = ported_modules();
+    let facts = preflight(&archive, &words, &root.path().join("new"), &carried).unwrap();
+    assert_eq!(
+        facts.report["modulesActive"],
+        json!(["tasks", "meetings", "news", "wellness"])
+    );
+    assert_eq!(
+        facts.report["modulesTurnedOn"],
+        json!(["meetings", "news", "wellness"])
+    );
+}
+
+/// A module the old app already listed as installed is not reported as newly turned on.
+#[test]
+fn an_installed_module_is_not_listed_twice() {
+    let root = tempfile::tempdir().unwrap();
+    let rows = json!({"app.tasks":{"rows":9,"sha256":"x"}});
+    let (archive, words) = fixture_rows(root.path(), &["source-vault/a"], rows);
+    let mut carried = plan();
+    carried.available_modules = ported_modules();
+    let facts = preflight(&archive, &words, &root.path().join("new"), &carried).unwrap();
+    assert_eq!(facts.report["modulesActive"], json!(["tasks"]));
+    assert_eq!(facts.report["modulesTurnedOn"], json!([]));
 }
