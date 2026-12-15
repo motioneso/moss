@@ -79,7 +79,19 @@ impl Policy {
         })
     }
 
+    /// Path-blind check. A cross-site request is always refused here.
     pub fn check(&self, headers: &HeaderMap, method: &Method, peer: IpAddr) -> Result<(), u16> {
+        self.check_for(headers, method, peer, "/api/")
+    }
+
+    /// Full check. A cross-site top-level page visit to a non-API path is allowed.
+    pub fn check_for(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        peer: IpAddr,
+        path: &str,
+    ) -> Result<(), u16> {
         let authority = single(headers, "host").ok_or(421u16)?.to_ascii_lowercase();
         let (origin, _, local, front) = self
             .origins
@@ -99,11 +111,33 @@ impl Policy {
         if headers
             .get("sec-fetch-site")
             .is_some_and(|v| v == "cross-site")
+            && !(page_visit(headers, method) && !api_path(path))
         {
             return Err(403);
         }
         Ok(())
     }
+}
+
+/// A top-level page load: safe method, navigate mode, document destination, no `Origin`.
+fn page_visit(headers: &HeaderMap, method: &Method) -> bool {
+    matches!(*method, Method::GET | Method::HEAD)
+        && !headers.contains_key("origin")
+        && headers.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
+        && headers
+            .get("sec-fetch-dest")
+            .is_none_or(|v| v == "document")
+}
+
+/// True for `/api` paths and for any path whose spelling could hide one from the router
+/// (encoded characters, backslashes, repeated slashes, dot segments, other letter case).
+fn api_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower == "/api"
+        || lower.starts_with("/api/")
+        || lower.contains(['%', '\\'])
+        || lower.contains("//")
+        || lower.split('/').any(|s| s == "." || s == "..")
 }
 
 fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
