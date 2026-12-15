@@ -152,9 +152,10 @@ jobs:
           # Public values only. A mismatch means the stored signing secrets differ from the pinned key.
           pinned_key=$(sed -n 's/^pub const RELEASE_REGISTRY_PUBLIC_KEY: &str = "\(.*\)";$/\1/p' rust-spike/module-host/src/trust.rs)
           pinned_id=$(sed -n 's/^pub const RELEASE_REGISTRY_KEY_ID: &str = "\(.*\)";$/\1/p' rust-spike/module-host/src/trust.rs)
-          test -n "$pinned_key" && test -n "$pinned_id"
+          test -n "$pinned_key"
+          test -n "$pinned_id"
           grep -qF "\"$pinned_key\"" .rust-release/compiled_bundle.rs || { echo 'Registry signing key does not match the key pinned in release builds' >&2; exit 1; }
-          grep -rqE "\"signingKey\": ?\"$pinned_id\"" .rust-release/registry || { echo 'Registry signing key ID does not match the ID pinned in release builds' >&2; exit 1; }
+          grep -qE "\"signingKey\": ?\"$pinned_id\"" .rust-release/registry/index.json || { echo 'Registry signing key ID does not match the ID pinned in release builds' >&2; exit 1; }
       - name: Compile the stand-in using the approved production digests
         run: MOSS_COMPILED_BUNDLE="$GITHUB_WORKSPACE/.rust-release/compiled_bundle.rs" cargo +1.95.0 build --locked --manifest-path rust-spike/module-publisher/Cargo.toml --bin moss-bundle-bootstrap
       - name: Upload immutable packages, then swap the complete signed registry
