@@ -27,7 +27,9 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 BUNDLE_ID = "org.moss.Moss"
-PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher")
+# moss-update runs the server's scheduled update check, so a package without it
+# can never report a new release.
+PROGRAMS = ("moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update")
 DB_PROGRAMS = ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore", "psql", "pg_config")
 # The server program runs wasm modules through wasmtime, which writes machine
 # code at run time. Under the hardened runtime macOS kills it ("Code Signature
@@ -63,6 +65,8 @@ def validate(staged):
     if not any(f"postgres/lib/postgresql/vector{suffix}" in manifest["files"]
                for suffix in (".so", ".dylib")):
         raise ValueError("Missing staged pgvector library")
+    if "moss-confine" in manifest["files"] or (staged / "moss-confine").exists():
+        raise ValueError("macOS packages must not ship Linux-only moss-confine")
     for name, digest in manifest["files"].items():
         file = staged / name
         if Path(name).is_absolute() or ".." in Path(name).parts \

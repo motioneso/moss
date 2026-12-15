@@ -256,10 +256,9 @@ async fn main() {
         let root = folder.join("runner");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| die(&format!("root: {e}")));
         set_private_dir(&root);
-        let confine = exe.join(format!("moss-confine{}", std::env::consts::EXE_SUFFIX));
         let cfg = Config {
             gateway_bin: exe.join(format!("moss-tool-gateway{}", std::env::consts::EXE_SUFFIX)),
-            confine_bin: confine.is_file().then_some(confine),
+            confine_bin: instance_confine_bin(&exe, std::env::consts::OS),
             _accounts: HashMap::new(),
             root: root.clone(),
         };
@@ -551,6 +550,14 @@ fn die(msg: &str) -> ! {
     std::process::exit(2);
 }
 
+fn instance_confine_bin(exe: &std::path::Path, target_os: &str) -> Option<PathBuf> {
+    if target_os != "linux" {
+        return None;
+    }
+    let confine = exe.join(format!("moss-confine{}", std::env::consts::EXE_SUFFIX));
+    confine.is_file().then_some(confine)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,5 +676,21 @@ mod tests {
             cfg._accounts["alice"].sign_in_home,
             cfg._accounts["bob"].sign_in_home
         );
+    }
+
+    #[test]
+    fn instance_confine_bin_is_linux_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let confine = dir
+            .path()
+            .join(format!("moss-confine{}", std::env::consts::EXE_SUFFIX));
+        assert_eq!(instance_confine_bin(dir.path(), "linux"), None);
+        std::fs::write(&confine, b"stub").unwrap();
+        assert_eq!(
+            instance_confine_bin(dir.path(), "linux"),
+            Some(confine.clone())
+        );
+        assert_eq!(instance_confine_bin(dir.path(), "macos"), None);
+        assert_eq!(instance_confine_bin(dir.path(), "windows"), None);
     }
 }
