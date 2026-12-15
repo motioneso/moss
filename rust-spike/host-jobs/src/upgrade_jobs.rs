@@ -77,21 +77,35 @@ impl FeedRelease {
     }
 
     /// The feed settings the desktop app also reads. File names stay inside the program folder.
+    /// Omitting both `keyId` and `publicKey` tells `moss-update` to use Moss's pinned release key.
     fn plan(&self) -> Option<Value> {
         let config: Value =
             serde_json::from_slice(&std::fs::read(self.programs.join("update.json")).ok()?).ok()?;
         let plain = |name: &str| {
             !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
         };
-        let public_key = config["publicKey"].as_str().filter(|n| plain(n))?;
-        let ca = config["feedCa"].as_str().filter(|n| plain(n));
+        let key_id_raw = config.get("keyId").filter(|v| !v.is_null());
+        let public_key_raw = config.get("publicKey").filter(|v| !v.is_null());
+        let (key_id, public_key) = match (key_id_raw, public_key_raw) {
+            (None, None) => (None, None),
+            (Some(id), Some(key)) => {
+                let id = id.as_str().filter(|s| !s.is_empty())?;
+                let key = key.as_str().filter(|n| plain(n))?;
+                (Some(id), Some(self.programs.join(key)))
+            }
+            _ => return None,
+        };
+        let ca = match config.get("feedCa").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(self.programs.join(v.as_str().filter(|n| plain(n))?)),
+        };
         Some(json!({
             "programs": self.programs,
             "instance": self.programs,
             "feed": config["feed"].as_str()?,
-            "keyId": config["keyId"].as_str()?,
-            "publicKey": self.programs.join(public_key),
-            "feedCa": ca.map(|n| self.programs.join(n)),
+            "keyId": key_id,
+            "publicKey": public_key,
+            "feedCa": ca,
         }))
     }
 
@@ -479,5 +493,32 @@ mod tests {
         assert_eq!(compare_versions("1.0.0", "dev"), Equal);
         assert_eq!(compare_versions("1.2.3.4", "1.0.0"), Equal);
         assert_eq!(compare_versions("1..3", "1.0.0"), Equal);
+    }
+
+    #[test]
+    fn release_plan_omits_override_keys_and_refuses_partial_config() {
+        let dir = std::env::temp_dir().join(format!("upgrade-release-plan-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let release = FeedRelease::at(&dir, &dir.join("moss-update"));
+
+        std::fs::write(
+            dir.join("update.json"),
+            r#"{"feed":"https://updates.example.invalid"}"#,
+        )
+        .unwrap();
+        let plan = release.plan().expect("feed-only release config is valid");
+        assert_eq!(plan["feed"], "https://updates.example.invalid");
+        assert!(plan["keyId"].is_null());
+        assert!(plan["publicKey"].is_null());
+
+        for partial in [
+            r#"{"feed":"https://updates.example.invalid","keyId":"moss-app-2026"}"#,
+            r#"{"feed":"https://updates.example.invalid","publicKey":"public-key.txt"}"#,
+            r#"{"feed":"https://updates.example.invalid","keyId":"","publicKey":"public-key.txt"}"#,
+        ] {
+            std::fs::write(dir.join("update.json"), partial).unwrap();
+            assert!(release.plan().is_none(), "must reject {partial}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
