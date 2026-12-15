@@ -159,6 +159,18 @@ def modules_ready(client):
     return report
 
 
+def wait_modules(client, deadline=300, pause=5):
+    """The moved server loads its modules after it answers, so a miss is retried until the deadline."""
+    end = time.monotonic() + deadline
+    while True:
+        try:
+            return modules_ready(client)
+        except Fail:
+            if time.monotonic() > end:
+                raise
+            time.sleep(pause)
+
+
 def wait_read(client, mid, deadline=180):
     """The module's own read route answers 200 before any write is tried."""
     end = time.monotonic() + deadline
@@ -303,7 +315,7 @@ def run(dest):
     uid = ((me.get("user") or me) if isinstance(me, dict) else {}).get("id")
     if status != 200 or not uid:
         raise Fail(f"/api/me returned HTTP {status}")
-    modules = modules_ready(client)
+    modules = wait_modules(client)
     tables = module_tables(sql)
     before = owner_split(sql, tables, uid)
     out = {"modules": modules, "tablesWatched": len(tables)}
