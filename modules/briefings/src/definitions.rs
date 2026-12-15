@@ -31,7 +31,10 @@ pub fn dto(row: &Value) -> Result<Value> {
 }
 
 fn metadata_of(row: &Value) -> Metadata {
-    row["schedule_metadata"].as_object().cloned().unwrap_or_default()
+    row["schedule_metadata"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn reconcile_row<H: Host + ?Sized>(host: &H, row: &Value, zone: Option<&str>, keep: bool) {
@@ -56,11 +59,20 @@ pub fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
 /// counts, because the list also holds those.
 pub fn owned_of_type<H: Host + ?Sized>(host: &H, actor: &str, kind: &str) -> Result<Option<Value>> {
     let mut query = Query::select(Filter::And {
-        filters: vec![Filter::eq("owner_user_id", actor), Filter::eq("briefing_type", kind)],
+        filters: vec![
+            Filter::eq("owner_user_id", actor),
+            Filter::eq("briefing_type", kind),
+        ],
     });
     query.order = vec![
-        Order { column: "updated_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "updated_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     query.limit = Some(1);
     Ok(Client(host).query(TABLE, &query)?.into_iter().next())
@@ -69,19 +81,31 @@ pub fn owned_of_type<H: Host + ?Sized>(host: &H, actor: &str, kind: &str) -> Res
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let mut query = Query::select(Filter::All);
     query.order = vec![
-        Order { column: "updated_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "updated_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     let rows = Client(host).query(TABLE, &query)?;
     // Self-heal. Only the caller's own definitions are scheduled, because the list also
     // holds definitions shared with them.
     let context = call(host)?;
     let zone = owner_zone(host, &context.now);
-    for row in rows.iter().filter(|r| r["owner_user_id"].as_str() == Some(context.actor.as_str())) {
+    for row in rows
+        .iter()
+        .filter(|r| r["owner_user_id"].as_str() == Some(context.actor.as_str()))
+    {
         reconcile_row(host, row, zone.as_deref(), true);
     }
     let definitions = rows.iter().map(dto).collect::<Result<Vec<_>>>()?;
-    Ok(Response::new(200, json!({"definitions":definitions,"externalSources":[]})))
+    Ok(Response::new(
+        200,
+        json!({"definitions":definitions,"externalSources":[]}),
+    ))
 }
 
 pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
@@ -91,12 +115,17 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     };
     let context = call(host)?;
     let zone = owner_zone(host, &context.now);
-    let kind = input.briefing_type.clone().unwrap_or_else(|| "morning".into());
+    let kind = input
+        .briefing_type
+        .clone()
+        .unwrap_or_else(|| "morning".into());
     let metadata = match (input.schedule_metadata.clone(), zone.as_deref()) {
         (None, Some(zone)) => schedule::default_metadata_for(&kind, zone),
         (None, None) => schedule::default_metadata_for(&kind, "UTC"),
         (Some(mut metadata), Some(zone)) => {
-            metadata.entry("timezone").or_insert(Value::String(zone.to_owned()));
+            metadata
+                .entry("timezone")
+                .or_insert(Value::String(zone.to_owned()));
             metadata
         }
         (Some(metadata), None) => metadata,
@@ -105,7 +134,10 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
         ("id", json!(new_id(host)?)),
         ("title", json!(input.title)),
         ("briefing_type", json!(kind)),
-        ("cadence", json!(input.cadence.clone().unwrap_or_else(|| "manual".into()))),
+        (
+            "cadence",
+            json!(input.cadence.clone().unwrap_or_else(|| "manual".into())),
+        ),
         ("schedule_metadata", Value::Object(metadata)),
         ("enabled", json!(input.enabled.unwrap_or(true))),
         ("selected_tool_names", json!(input.selected_tool_names)),
@@ -156,9 +188,15 @@ pub fn update<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     if let Some(v) = selected_tool_names {
         set.push(("selected_tool_names", json!(v)));
     }
-    let changed = Client(host).query(TABLE, &Query::update(Filter::eq("id", id.as_str()), values(set)))?;
+    let changed = Client(host).query(
+        TABLE,
+        &Query::update(Filter::eq("id", id.as_str()), values(set)),
+    )?;
     let Some(row) = changed.into_iter().next() else {
-        return Ok(Response::new(404, json!({"error":"Briefing definition not found"})));
+        return Ok(Response::new(
+            404,
+            json!({"error":"Briefing definition not found"}),
+        ));
     };
     // A manager through a share edits the definition but never moves the owner's schedule.
     if row["owner_user_id"].as_str() == Some(context.actor.as_str()) {

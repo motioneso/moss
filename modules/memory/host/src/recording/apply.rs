@@ -205,7 +205,7 @@ async fn transition(
         };
         update_receipt(cx, owner, r, "undone", p, fact).await?;
         reject_unsupported(cx, owner, fact).await?;
-        synchronize(cx, owner, &[fact.clone()]).await?;
+        synchronize(cx, owner, std::slice::from_ref(fact)).await?;
         return Ok("undone");
     }
     if p.kind == "restore" {
@@ -225,7 +225,7 @@ async fn transition(
         if n != 1 {
             return Err(conflict());
         }
-        synchronize(cx, owner, &[fact.clone()]).await?;
+        synchronize(cx, owner, std::slice::from_ref(fact)).await?;
         embedding
             .write(cx, owner, fact, r.fact_text.as_deref().unwrap_or(""))
             .await?;
@@ -248,7 +248,7 @@ async fn transition(
                 )
                 .await?;
             update_receipt(cx, owner, r, &r.state, p, fact).await?;
-            synchronize(cx, owner, &[fact.clone()]).await?;
+            synchronize(cx, owner, std::slice::from_ref(fact)).await?;
             embedding
                 .write(cx, owner, fact, r.fact_text.as_deref().unwrap_or(""))
                 .await?;
