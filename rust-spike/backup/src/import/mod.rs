@@ -313,7 +313,7 @@ pub fn ported_modules() -> Vec<String> {
 
 /// Features the old app had built in that are optional modules here. The old install list
 /// never named them, so each comes over active when any of its old tables holds rows.
-/// Returns ids in the shipped order.
+/// Returns ids in alphabetical order.
 fn built_in_with_rows(row_digests: &Value, available: &[String]) -> Vec<String> {
     let shipped: Value =
         serde_json::from_str(include_str!("../../data/phase8-classification.json"))
@@ -369,11 +369,13 @@ pub fn preflight(
         .map(str::to_owned)
         .collect();
     // Built into the old app, so never in its install list. Carried when it holds data.
-    let turned_on: Vec<String> =
-        built_in_with_rows(&scan.manifest["catalog"]["rowDigests"], &plan.available_modules)
-            .into_iter()
-            .filter(|id| !active.contains(id))
-            .collect();
+    let turned_on: Vec<String> = built_in_with_rows(
+        &scan.manifest["catalog"]["rowDigests"],
+        &plan.available_modules,
+    )
+    .into_iter()
+    .filter(|id| !active.contains(id))
+    .collect();
     active.extend(turned_on.iter().cloned());
     let report = json!({"modulesActive":active,"modulesTurnedOn":turned_on,"sourceVersion":scan.manifest["mossVersion"],"schemaVersion":scan.manifest["schemaVersion"],
         "sourceInstallation":scan.manifest["sourceIdentity"],"sourceDatabaseLocale":scan.manifest["catalog"]["databaseLocale"],"destination":destination,
