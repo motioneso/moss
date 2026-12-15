@@ -1,9 +1,11 @@
 # F101: why the Calendar day plan row fails on the Mac (JS-669)
 
-2026-12-15. **Not closed on the Mac, but narrowed.** The committed row **passes on Linux** from
-current main, with the repo harness alone. So the repo row and the product are sound on Linux, and
-the Mac failure is specific to the Mac build or the Mac machine. No product code changed. The Mac
-row stays failing until the Mac is rebuilt and rerun (needs one Keychain click from Ben).
+2026-12-15. **Not closed on the Mac, but narrowed.** The committed row passed once on Linux, with
+a server built from current main and the module bundle from the F99 build. It needed no changes
+to the row or the product. That points away from a plain product or row bug and toward something
+in the Mac build or machine, but one pass does not prove it: a flaw that only some environments
+hit (clock, timing, account state) is still possible. No product code changed. The Mac row stays
+failing until the Mac is rebuilt and rerun (needs one Keychain click from Ben).
 
 ## What F95 retained
 
@@ -22,12 +24,12 @@ The inner error was not kept. The Mac install and its build folder are already r
 The third check covers the Calendar reservation call only. It does not cover the briefing's
 own gather and compose steps, the Mac-built host, or the stand-in Google account's state.
 
-## Linux run (step 1 of the plan, done)
+## Linux run
 
 Built a debug server with the stand-in switch from current main (the worktree base, `-j 2`), used
 the program folders and bundle from the F99 package build (module sources unchanged since), and
-ran it natively on the Linux host under a throwaway home folder, a private session bus and an
-unlocked key store. Stand-ins for Google, Outlook and Plaid and the model fixture ran on the
+ran it natively on the Linux host under a throwaway home folder and a private session bus with a key store
+unlocked by a password. Stand-ins for Google, Outlook and Plaid and the model fixture ran on the
 row's fixed local ports. The committed row `job:calendar:calendar-day-plan-apply` then ran
 unchanged: **pass**, "the other account holds automatic choices, but the owner's briefing read
 its own suggest choices: no task, no plan, no event". That covers the pass case (a plan reserved,
@@ -35,7 +37,7 @@ the apply job, one Google event written) and both controls (planning off, a seco
 
 Deviations: native run instead of a VM guest (no VM was started); the Linux host clock is also
 Pacific time, so this run also exercised a Los Angeles clock. One run only. The key-recovery
-step reported a locked key store and the server ran anyway; the row does not depend on it.
+step reported a locked key store, so the server ran without it; the row does not depend on it.
 There was no failure, so no inner error exists to capture.
 
 ## What it takes to close
