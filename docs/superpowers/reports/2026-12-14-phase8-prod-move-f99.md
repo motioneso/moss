@@ -10,12 +10,12 @@ Counts, digests, pass/fail and timings only. No names, content, hostnames, addre
 Install these modules to see your data. The data moved, but these features were built into the
 old app and are not installed on the new server yet:
 
-| Module   | Moved rows | Tables with rows | Largest tables                                                     |
-| -------- | ---------: | ---------------: | ------------------------------------------------------------------ |
-| Meetings |     14,046 |               15 | 10,692 history segments, 1,581 recording chunks, 1,325 transcripts |
-| Wellness |        331 |                3 | 288 medication logs, 38 check-ins, 5 medications                   |
-| Sports   |         24 |                6 | 8 follows                                                          |
-| News     |         23 |                6 | 9 preferences, 9 source verdicts                                   |
+| Module   | Moved rows | Tables with rows | Largest tables                                                            |
+| -------- | ---------: | ---------------: | ------------------------------------------------------------------------- |
+| Meetings |     14,046 |               15 | 10,692 history segments, 1,581 recording chunks, 1,325 transcript batches |
+| Wellness |        331 |                3 | 288 medication logs, 38 check-ins, 5 medications                          |
+| Sports   |         24 |                6 | 8 follows                                                                 |
+| News     |         23 |                6 | 9 preferences, 9 source verdicts                                          |
 
 Then, in order:
 
@@ -45,7 +45,8 @@ Then, in order:
   it again, because I haven't been using the Docker version."
 - Step 0.4 (off-box backup): **waived** by Ben under that ruling. The untouched original stays
   the fallback.
-- G1, G2 and G3 were answered by the coordinator, on every check passing. G4 waits for Ben.
+- G1, G2 and G3 were answered by the coordinator once all checks passed. G3 carried one flag,
+  ruled harmless (below). G4 waits for Ben.
 
 ## Build
 
@@ -63,8 +64,10 @@ Then, in order:
   the part 7 reference in files, bytes and digest. Notes differ (5,427 files against 5,161):
   live notes drift, accepted by the coordinator.
 - Inventory (Step 0.3): 249 tables, 2,209,921 rows, 0 differing tables, 15 roles equal,
-  1 account. The 3 remaining unclassified items were folder roots the inventory cannot measure
-  with the app stopped; each was measured separately, read-only.
+  1 account. The first run stopped on unclassified items. Coordinator classification rules
+  cleared the module, Job Search table and module queue items. The 3 folder roots the inventory
+  cannot measure with the app stopped were measured separately, read-only, and matched. None
+  stayed unexplained.
 - Old project: only its database container ran, for the export. No app or worker started.
 
 ## Findings from the dry runs
@@ -168,12 +171,12 @@ Seconds, host wall time.
 | T-modules-ready (4.2)       |     70 |
 | T-moved-digest (4.3)        |  185.7 |
 
-- Fence to modules ready: 01:15:40 to 01:57:34, 2,514 seconds (42 minutes), including about
+- Fence to modules ready: 01:15:40 to 01:57:34 (module warm-up done, server log), 2,514 seconds (42 minutes), including about
   2 minutes of waiting at G2 and G3.
 - The source digest ran inside the fence, before export, so it held the window for 252 seconds.
 - The move took 1,522 seconds against run 5's 792; the data and host load differed.
 - Media apps paused 01:16:13 to 01:56:21 (2,408 seconds). Notes units off 01:16:16 to 01:56:17.
-- Free space on the system disk fell by 8.6 GB.
+- Free space on the system disk fell by 9.2 GB (8.6 GiB).
 
 ## Not done
 
