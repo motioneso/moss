@@ -152,6 +152,14 @@ class MacPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "leaves its program folder"):
             BUILD.layout(self.root / "out4", self.stage, "7.0.0")
 
+    def test_stage_without_the_updater_is_refused(self):
+        (self.stage / "moss-update").unlink()
+        manifest = json.loads((self.stage / "install-manifest.json").read_text())
+        del manifest["files"]["moss-update"]
+        (self.stage / "install-manifest.json").write_text(json.dumps(manifest) + "\n")
+        with self.assertRaisesRegex(ValueError, "Missing staged program: moss-update"):
+            BUILD.layout(self.root / "out6", self.stage, "7.0.0")
+
     def test_linux_only_confine_helper_is_refused(self):
         target = self.stage / "moss-confine"
         target.write_bytes(MACHO)
