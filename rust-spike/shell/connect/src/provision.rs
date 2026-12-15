@@ -16,6 +16,7 @@
 //! at its own database still works.
 
 use crate::store::{private_dir, valid_instance, Store};
+use moss_app::module_settings::{module_settings, MODULES_FILE};
 use moss_network::config::{private_write, Config};
 use moss_network::instance::NETWORK_FILE;
 use moss_network::tls::local_certificate_with_command;
@@ -24,9 +25,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 pub const DATABASE_FOLDER: &str = "database";
-/// The server's module settings, written at setup. The module installer completes it.
-pub const MODULES_FILE: &str = "modules.json";
-
 /// Why a setup step failed, in words a person can act on.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -154,7 +152,7 @@ fn make_private_folder(path: &Path) -> Result<(), Failure> {
 #[cfg(windows)]
 fn owner_only_acl(path: &Path) -> Result<(), Failure> {
     // The environment can name a different account than the one running, so ask Windows.
-    let who = std::process::Command::new("whoami")
+    let who = moss_launcher::runtime::quiet_command("whoami")
         .args(["/user", "/fo", "csv", "/nh"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -169,7 +167,7 @@ fn owner_only_acl(path: &Path) -> Result<(), Failure> {
         .filter(|s| s.starts_with("S-1-"))
         .ok_or(Failure::Other)?;
     let user = format!("*{sid}");
-    let status = std::process::Command::new("icacls")
+    let status = moss_launcher::runtime::quiet_command("icacls")
         .arg(path)
         .args(["/inheritance:r", "/grant:r"])
         .arg(format!("{user}:(OI)(CI)F"))
@@ -225,6 +223,7 @@ fn prepare(store: &Store, install: &Path, folder: &Path) -> Result<(), Failure> 
         listen: std::net::SocketAddr::from(([0, 0, 0, 0], port)),
         origins,
         sharing: false,
+        redirect_plain_http: false,
         certificate: tls.join("certificate.pem"),
         private_key: tls.join("key.pem"),
         credentials: credentials_path,
@@ -285,16 +284,15 @@ fn run_credentials(install: &Path, folder: &Path) -> Result<(String, String), Fa
         "connector_key": connector_key,
     });
     // No admin exists yet. The server records the owner after signup and installs its bundle.
-    let modules = serde_json::json!({
-        "data": folder.join("modules"),
-        "migrations_url": migrations_url,
-        "producer_url": app_url,
-        "worker_url": worker_url,
-        "connector_key": connector_key,
-        "notes_base": folder.join("notes"),
-        "ai_key": field("ai_key"),
-    });
-    Ok((credentials.to_string(), modules.to_string()))
+    let mut modules = module_settings(folder);
+    modules.extend([
+        ("migrations_url".to_owned(), migrations_url.into()),
+        ("producer_url".to_owned(), app_url.into()),
+        ("worker_url".to_owned(), worker_url.into()),
+        ("connector_key".to_owned(), connector_key.into()),
+        ("ai_key".to_owned(), field("ai_key").into()),
+    ]);
+    Ok((credentials.to_string(), Value::Object(modules).to_string()))
 }
 
 pub use moss_launcher::database::stop_database;
