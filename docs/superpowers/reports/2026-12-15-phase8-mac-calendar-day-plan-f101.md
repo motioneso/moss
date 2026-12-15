@@ -1,8 +1,9 @@
 # F101: why the Calendar day plan row fails on the Mac (JS-669)
 
-2026-12-15. **Not closed.** The cause is still not isolated. Two suspects named by
-[F95](2026-12-14-phase8-mac-qualification-f95.md) are ruled out, one more is ruled out for
-the Calendar call only, and the row stays failing on the Mac. No product code changed.
+2026-12-15. **Not closed on the Mac, but narrowed.** The committed row **passes on Linux** from
+current main, with the repo harness alone. So the repo row and the product are sound on Linux, and
+the Mac failure is specific to the Mac build or the Mac machine. No product code changed. The Mac
+row stays failing until the Mac is rebuilt and rerun (needs one Keychain click from Ben).
 
 ## What F95 retained
 
@@ -21,22 +22,29 @@ The inner error was not kept. The Mac install and its build folder are already r
 The third check covers the Calendar reservation call only. It does not cover the briefing's
 own gather and compose steps, the Mac-built host, or the stand-in Google account's state.
 
-## Why the row is not a Mac verdict yet
+## Linux run (step 1 of the plan, done)
 
-The committed row has not been shown passing on any platform with the repo harness alone.
-F54 closed the Linux case with private runners on a moved install; Windows passed through a private
-adapter that plants a reserved batch. So "Mac only" is unproven: the repo row may fail anywhere.
+Built a debug server with the stand-in switch from current main (the worktree base, `-j 2`), used
+the program folders and bundle from the F99 package build (module sources unchanged since), and
+ran it natively on the Linux host under a throwaway home folder, a private session bus and an
+unlocked key store. Stand-ins for Google, Outlook and Plaid and the model fixture ran on the
+row's fixed local ports. The committed row `job:calendar:calendar-day-plan-apply` then ran
+unchanged: **pass**, "the other account holds automatic choices, but the owner's briefing read
+its own suggest choices: no task, no plan, no event". That covers the pass case (a plan reserved,
+the apply job, one Google event written) and both controls (planning off, a second account).
+
+Deviations: native run instead of a VM guest (no VM was started); the Linux host clock is also
+Pacific time, so this run also exercised a Los Angeles clock. One run only. The key-recovery
+step reported a locked key store and the server ran anyway; the row does not depend on it.
+There was no failure, so no inner error exists to capture.
 
 ## What it takes to close
 
-1. Run the committed row on a fresh Linux install (a guest) built from current main, with a
-   capture of the inner error (F65 used a kernel probe because the worker log only says
-   `module_worker_pass_failed`). If it fails there, fix the product or the row on Linux.
-2. If Linux passes, rebuild the Mac package (about an hour of compiling) and rerun only this row,
-   again capturing the inner error. The rebuild asks for one macOS Keychain click from Ben.
-
-Neither was done here. The Linux guest run needs a full server, database and bundle build plus a
-guest, and the Mac rerun needs Ben's click; both are larger than this slice.
+Rebuild the Mac package (about an hour of compiling), rerun only this row on the Mac, and capture
+the inner error if it fails again (the worker log only says `module_worker_pass_failed`; F65 used
+a kernel probe on Linux, which has no Mac equivalent, so a temporary unshipped log line at the
+place where nested errors are flattened is the likely route). The rebuild asks for one macOS
+Keychain click from Ben. Not done here.
 
 ## Ledger
 
@@ -46,5 +54,5 @@ needed, 8 open; Mac parity 113 pass, 1 fail, 4 incomplete of 118.
 
 ## Cleanup
 
-Scratch (`<F101_SCRATCH>`) holds nothing. Nothing was installed on or
+Scratch (`<F101_SCRATCH>`) was deleted after the Linux run; the stand-ins, server and dev port were stopped and released. Nothing was installed on or
 changed on the Mac (only a power and file check). Live server and old containers untouched.
