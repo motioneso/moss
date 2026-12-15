@@ -46,5 +46,5 @@ needed, 8 open; Mac parity 113 pass, 1 fail, 4 incomplete of 118.
 
 ## Cleanup
 
-Scratch (`/mnt/unity-nvme2/work/moss/js-f101/`) holds nothing. Nothing was installed on or
+Scratch (`<F101_SCRATCH>`) holds nothing. Nothing was installed on or
 changed on the Mac (only a power and file check). Live server and old containers untouched.
