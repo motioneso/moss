@@ -66,7 +66,7 @@ the three data folders, read-only, against the running server. The data folder w
 | Before   |    376 | 4,668,014 |      16 | 100 / 5,440 / 1,812               |
 | After    |    376 | 4,668,014 |      16 | 100 / 5,440 / 1,812               |
 
-- Early to before, about 95 minutes of normal running, no program change: diagnostic log
+- Early to before, about 90 minutes of normal running, no program change: diagnostic log
   records 131 → 0, job queue rows 4 → 7, and the contents of the schedules and proactive monitor
   state tables changed.
 - Before to after: job queue and schedules changed contents with equal counts. Both are the
@@ -90,8 +90,8 @@ The 403 bodies after are `origin_or_sharing_refused`, the same rule that refused
 
 ## Not proven
 
-- The Claude sign-in link on the live server. Opening it needs Ben's Moss sign-in. Ben signs in
+- The Claude sign-in link on the live server. Opening it needs the owner's Moss sign-in, and this run does not sign in. The owner signs in
   to Claude himself.
-- A real link click from another site, such as from the work laptop. The probe sends the same
+- A real link click from another site, such as from another computer. The probe sends the same
   headers a browser sends, but not a browser.
 - The system package is still not installed. Moss runs from the user-level copy, as after F99.
