@@ -61,13 +61,20 @@ def medication(listing, mid):
     return None
 
 
+def clock_list(value):
+    """The listing may return `HH:MM:SS`. Compare on `HH:MM`, the form the request sent."""
+    if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
+        return None
+    return [t[:5] for t in value]
+
+
 def update_detail(listing, state, mid, times, enabled=True):
     """Each fact the update judge needs, as booleans, so a failure says which part broke."""
     med = medication(listing, mid) or {}
     pending = ((state.get("pending") or {}).get("scheduledFor")) or ""
     return {
         "listed": bool(med),
-        "listedTimes": med.get("scheduleTimes") == times,
+        "listedTimes": clock_list(med.get("scheduleTimes")) == times,
         "listedEnabled": med.get("remindersEnabled") is enabled,
         "pendingPresent": bool(pending),
         "pendingClockMatches": len(pending) >= 16 and pending[11:16] == times[0],

@@ -32,6 +32,12 @@ class Judges(unittest.TestCase):
     def test_update_judge_sees_the_new_schedule(self):
         self.assertTrue(f.update_judge(listing(), armed(), "m1", ["09:30"]))
 
+    def test_update_judge_accepts_seconds_in_the_listing(self):
+        self.assertTrue(f.update_judge(listing(times=["09:30:00"]), armed(), "m1", ["09:30"]))
+
+    def test_update_judge_still_fails_on_other_times_with_seconds(self):
+        self.assertFalse(f.update_judge(listing(times=["08:00:00"]), armed(), "m1", ["09:30"]))
+
     def test_update_judge_fails_on_unchanged_schedule(self):
         self.assertFalse(f.update_judge(listing(times=["08:00"]), armed("08:00"), "m1", ["09:30"]))
 
