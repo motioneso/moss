@@ -221,3 +221,20 @@ stand-in; this does not prove the model's approval path or release-mode local TL
 Remove the exact saved source, snapshot or story preference to check that each
 browser result judge fails, and exercise a refused browser action too. Keep all
 scripts, private fixture state and screenshots in the task's scratch folder.
+
+## Finance, Meals and Wellness writes on the moved real-data copy (F96)
+
+`f96_run_writes.py` runs after the `import-checks` stage left `live.qcow2`. It waits for 12 GiB of free
+memory, boots a throwaway layer over the moved copy, runs the isolation probe, runs
+`f96_real_writes_guest.py` inside the VM, probes again and deletes the layer. The guest writes through the
+installed product's routes as the rehearsal test account, reads each write back, and runs a withheld-write
+control per module. It prints counts, statuses and booleans only; error detail stays in the guest's
+private log. Other owners' rows are digested before and after.
+
+```
+python3 -I f96_run_writes.py --scratch SCRATCH --part7 PART7 --run 1 --app-port PORT --import-port PORT
+```
+
+Wellness is not installed after the move. The driver makes the test account an instance admin by SQL on the
+copy and installs Wellness through the product's install route. See
+`docs/superpowers/reports/2026-12-14-phase8-real-data-writes-f96.md`.
