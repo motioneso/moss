@@ -40,11 +40,11 @@ How each control was made:
 
 ## Evidence
 
-The activity record lists fourteen turns. Seven are the runs in the table. The others are the
-first manual text run, reruns of the earlier positive runs, the two setup turns that told the model to
-reply OK, and a first tool-off attempt whose follow-up question was too weak (the model did not use
-the tool even after it was restored), so the attempt was redone with the attachment id in the
-conversation. None were dropped from the results table.
+The activity record lists fourteen turns. Seven are the runs in the table. The other seven are the
+first manual text run (1), reruns of the positive runs (2), the two setup turns that told the model to
+reply OK (2), and a first tool-off attempt (2 turns: tool off, then restored) whose question was too
+weak, so the model did not use the tool even after it was restored. The attempt was redone with the
+attachment id in the conversation. None were dropped from the results table.
 
 - The gateway's own record is the per-turn row in the model activity log and its detail row.
   The gateway keeps no per-call log of its own. The step names are reported by the runner.
