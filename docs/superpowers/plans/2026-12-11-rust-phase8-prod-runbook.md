@@ -66,7 +66,7 @@ this repo. Read those files only to fill the private file.
 | E2: prod moves to the same Linux computer, beside the kept Docker volumes | Activation checks live Docker state on the same host.                                                                               |
 | E3: keep the address                                                      | The moved server takes over the old port and addresses. Phones keep their link.                                                     |
 | E4: unsigned Mac and Windows runs count                                   | Ben's MacBook runs the unsigned app. Signing is raised again before the move.                                                       |
-| E5: prod moves only once the update feed key exists                       | **Met** (2026-12-14, F97). Keys exist; release builds pin them.                                                                      |
+| E5: prod moves only once the update feed key exists                       | **Met** (2026-12-14, F97). Keys exist; release builds pin them.                                                                     |
 | E6: no move notice in the old app                                         | No notice is added to the old app; the owner tells each user to preserve unfinished chats before fencing (Step 0.8).                |
 | Ship unsigned for now (2026-12-08)                                        | Gatekeeper and Windows warnings are expected. Not a failure.                                                                        |
 | Same-commit debug connector rows count (2026-12-12)                       | F16 recounts F13 under this ruling; failed debug rows still fail.                                                                   |
@@ -372,6 +372,9 @@ moss-docker-export check-fence <RECEIPT>
   matched on the copy), accounts needing sign-in, credentials that need re-entry, inactive
   modules (Workshop and Food preserved and inactive, as ruled), imported jobs and their
   dispositions.
+  The "Will turn on at first start" line lists the built-in features of the old app that held
+  data (Meetings, News, Sports, Wellness) and now install on first start ([F100](../reports/2026-12-15-phase8-move-installs-builtin-f100.md)).
+  A feature with no data in the old app is not listed and stays off.
 - Undo: R1.
 
 ### Step 3.2 Account and sign-in check
@@ -407,7 +410,7 @@ Digest continuity now uses server-start preference reconciliation ([F73](../repo
 ### Step 4.2 First start and module readiness
 
 - Who: Agent.
-- Check: the server logs "modules ready" with Finance listed. Run 4 fixed build: 72 seconds,
+- Check: the server logs "modules ready" with Finance listed, and the features on the report line "Will turn on at first start" are installed (a log line "Moved modules not newly installed from the shipped copy" means one did not). Run 4 fixed build: 72 seconds,
   15 checks. **A log that repeats "waiting for owner setup or module installation" for more than
   five minutes is the run 4 failure (permission denied to set a role); stop and start over from the original (R4).**
 - Timing: `T-modules-ready`.
