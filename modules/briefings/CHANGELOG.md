@@ -1,5 +1,9 @@
 # Briefings package
 
+## 0.1.4
+
+- A morning run may take up to 30 seconds per call, the longest the host allows, so a slow computer finishes the briefing instead of failing at the 5 second default.
+
 ## 0.1.3
 
 - A morning run fails and retries when Calendar is installed but cannot read the person's saved follow-through choices, as the earlier briefing did. A Calendar that is not installed or switched off still reads as suggest-only.
