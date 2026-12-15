@@ -84,7 +84,7 @@ pub fn program(runner: &Path, agent: &Agent) -> Option<PathBuf> {
 }
 
 pub fn authorization_url(output: &str, agent: &Agent) -> Option<String> {
-    let scan = regex::Regex::new(r#"https://[^\s\x1b\"'<>\)\]]+"#).ok()?;
+    let scan = regex::Regex::new(r#"https://[^\s\x00-\x1f\x7f\"'<>\)\]]+"#).ok()?;
     let found = scan
         .find_iter(output)
         .filter_map(|m| {
@@ -339,6 +339,19 @@ pub async fn install_compatible(root: &Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hyperlinked_link_loses_its_control_bytes_and_repeat() {
+        let agent = super::list(std::path::Path::new("/absent")).remove(0);
+        let url = "https://claude.com/cai/oauth/authorize?code=true&state=abc";
+        // The CLI prints the link as a terminal hyperlink: the target, a bell, the visible text.
+        let output = format!("\x1b]8;;{url}\x07{url}\x1b]8;;\x07\r\n");
+
+        assert_eq!(
+            super::authorization_url(&output, &agent).as_deref(),
+            Some(url)
+        );
+    }
+
     #[test]
     fn only_the_auth_surface_is_returned() {
         let agent = super::list(std::path::Path::new("/absent")).remove(0);

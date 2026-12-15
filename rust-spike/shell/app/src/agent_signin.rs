@@ -346,6 +346,16 @@ async fn poll(
     }
     advance(&s, &a, id, flow).await
 }
+
+/// The two writes that enter a code: the text, then Enter as a carriage return. They go in
+/// separately because the vendor screen takes text and Enter in one write as a paste.
+fn code_keystrokes(code: &str) -> (Vec<u8>, Vec<u8>) {
+    (code.as_bytes().to_vec(), b"\r".to_vec())
+}
+
+/// Pause between the pasted code and the Enter that submits it.
+const ENTER_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+
 async fn submit(
     State(s): State<Arc<Service>>,
     Extension(a): Extension<AccessContext>,
@@ -384,10 +394,16 @@ async fn submit(
         f.output.clear();
         f.url = None;
         f.submitted = true;
-        if f.terminal
-            .write(format!("{}\n", token.expose_secret()).as_bytes())
-            .is_err()
-        {
+        if f.terminal.write(code_keystrokes(token.expose_secret()).0.as_slice()).is_err() {
+            return unavailable();
+        }
+    }
+    // The vendor screen treats text and Enter that arrive together as one paste, so Enter
+    // goes in separately, as a carriage return.
+    tokio::time::sleep(ENTER_DELAY).await;
+    {
+        let mut f = flow.lock().await;
+        if f.terminal.write(code_keystrokes("").1.as_slice()).is_err() {
             return unavailable();
         }
     }
@@ -683,5 +699,16 @@ fn login_confinement(
     {
         let _ = (home, program);
         None
+    }
+}
+
+#[cfg(test)]
+mod keystroke_tests {
+    #[test]
+    fn the_code_and_enter_are_separate_writes_and_enter_is_a_carriage_return() {
+        let (text, enter) = super::code_keystrokes("abc#def");
+
+        assert_eq!(text, b"abc#def");
+        assert_eq!(enter, b"\r");
     }
 }
