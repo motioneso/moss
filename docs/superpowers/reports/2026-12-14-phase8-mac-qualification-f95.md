@@ -144,6 +144,15 @@ not require it and the Mac CI script never built it. The check job retried forev
 - Leak grep for private addresses, the Mac account name and private-key headers across the changed files: clean.
 - Mac left clean: see the cleanup check recorded with the proof.
 
+## Ben's morning items
+
+1. **One Keychain click on the MacBook.** Rebuilding the Mac image with the fixed builder makes macOS ask once for
+   permission to use the saved key. An agent cannot press that button. With the click, the fixed image can be proven
+   as it ships.
+2. **Approve installing the restore helper on the Mac.** The new-computer restore row needs the restore helper plus
+   the Playwright browser library. Both are third-party installs, so nothing was installed.
+3. **Phone sharing (optional).** The row needs Ben to answer the operating system permission prompt on the Mac.
+
 ## Not proven
 
 - The packaged image rebuilt with the fixed builder (needs a rebuild and Ben's one Keychain click).
