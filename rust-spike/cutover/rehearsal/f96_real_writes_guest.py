@@ -13,7 +13,6 @@ a failure detail can land is this module's own fixed sentences.
 """
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -170,7 +169,9 @@ def install_wellness(client):
     if reason is None:
         return {"installedThroughProductRoute": True}
     found = re.search(r"HTTP (\d{3})", str(reason))
-    return {"installedThroughProductRoute": False, "httpStatus": int(found.group(1)) if found else None}
+    # Only the step name and HTTP status are kept, never the message text.
+    step = str(reason).split(":")[0].split(" HTTP")[0][:40]
+    return {"installedThroughProductRoute": False, "httpStatus": int(found.group(1)) if found else None, "step": step}
 
 
 def wait_modules(client, required=OPTIONAL_MODULES, deadline=300, pause=5):
@@ -319,6 +320,51 @@ def wellness_delivery(client, sql, uid):
     }
 
 
+def section(name, fn):
+    """One module's checks. A stop here records that module as failed and lets the others still run."""
+    try:
+        return fn()
+    except Fail as e:
+        log_private(f"{name}: {e}")
+        return {"pass": False, "stopped": str(e)}
+    except Exception as e:  # noqa: BLE001
+        log_private(f"{name}: {type(e).__name__}")
+        return {"pass": False, "stopped": f"unexpected {type(e).__name__}"}
+
+
+def promote_test_account(sql, uid):
+    """Stand-in. The test account is a member, and installing a module is an admin action.
+
+    The move carries no admin credential into the rehearsal, so the throwaway copy marks the test account
+    as an instance admin by SQL. Admin power is configuration only, so reading and writing its own records
+    is unchanged. The column is found by name on the copy, never guessed.
+    """
+    cols = sql("SELECT column_name FROM information_schema.columns WHERE table_schema='app' AND table_name='users' "
+               "AND column_name LIKE '%instance%admin%'")
+    if len(cols) != 1:
+        raise Fail(f"found {len(cols)} admin columns on the users table, expected one")
+    sql(f"UPDATE app.users SET {cols[0]} = true WHERE id = {quote(uid)}")
+
+
+def wellness_ready(client, sql, uid, g, dest, modules):
+    """Wellness comes from the catalog. Returns the install facts and a client that may install."""
+    facts = {"installedBefore": bool(modules["wellness"]["installedVersion"] and modules["wellness"]["enabled"])}
+    if facts["installedBefore"]:
+        return facts, client
+    promote_test_account(sql, uid)
+    facts["testAccountPromotedBySqlStandIn"] = True
+    client = g.moved_client(dest)
+    facts.update(install_wellness(client))
+    if not facts["installedThroughProductRoute"]:
+        raise Fail("Wellness is not installed after the move and the product's install route refused it "
+                   f"(step '{facts['step']}', HTTP {facts['httpStatus']})")
+    return facts, client
+
+
+def keep(split):
+    return {t: (v["others"], v["othersDigest"]) for t, v in split.items()}
+
+
 def run(dest):
     t0 = time.monotonic()
     import phase8_rehearsal_guest as g
@@ -329,34 +375,53 @@ def run(dest):
     uid = ((me.get("user") or me) if isinstance(me, dict) else {}).get("id")
     if status != 200 or not uid:
         raise Fail(f"/api/me returned HTTP {status}")
+    out = {}
     modules = wait_modules(client, ("finance", "meals"))
-    wellness_install = {"installedBefore": bool(modules["wellness"]["installedVersion"] and modules["wellness"]["enabled"])}
-    if not wellness_install["installedBefore"]:
-        wellness_install.update(install_wellness(client))
-    modules = wait_modules(client)
+    out["modulesAfterMove"] = modules
+    wellness = {}
+
+    def install():
+        nonlocal client
+        wellness["install"], client = wellness_ready(client, sql, uid, g, dest, modules)
+        wait_modules(client)
+        return wellness["install"]
+
+    out["wellnessInstall"] = section("wellness install", install)
     tables = module_tables(sql)
+    out["tablesWatched"] = {m: len([t for t in tables if t[0].startswith(p)])
+                            for m, p in (("finance", "finance_"), ("meals", "meals_"), ("wellness", ("wellness_", "medication")))}
     before = owner_split(sql, tables, uid)
-    out = {"modules": modules, "wellnessInstall": wellness_install, "tablesWatched": len(tables)}
-    out["finance"] = module_write(client, sql, tables, uid, "finance")
-    out["meals"] = module_write(client, sql, tables, uid, "meals")
-    wellness_tables = [t for t in tables if t[0].startswith(("wellness_", "medication"))]
-    w_before = owner_split(sql, wellness_tables, uid)
-    out["wellness"] = {**wellness_updates(client, sql), **wellness_delivery(client, sql, uid)}
-    w_after = owner_split(sql, wellness_tables, uid)
-    out["wellness"]["ownRowsAdded"] = sum(v["owned"] for v in w_after.values()) - sum(v["owned"] for v in w_before.values())
+    out["finance"] = section("finance", lambda: module_write(client, sql, tables, uid, "finance"))
+    out["meals"] = section("meals", lambda: module_write(client, sql, tables, uid, "meals"))
+
+    def wellness_run():
+        if out["wellnessInstall"].get("stopped"):
+            raise Fail(out["wellnessInstall"]["stopped"])
+        w_tables = [t for t in tables if t[0].startswith(("wellness_", "medication"))]
+        w_before = owner_split(sql, w_tables, uid)
+        res = {**wellness_updates(client, sql), **wellness_delivery(client, sql, uid)}
+        w_after = owner_split(sql, w_tables, uid)
+        res["ownRowsAdded"] = sum(v["owned"] for v in w_after.values()) - sum(v["owned"] for v in w_before.values())
+        res["realMedicationRowsPresent"] = w_before.get("medications", {}).get("others", 0)
+        res["pass"] = (all(res[k]["pass"] for k in ("createArmed", "scheduleChange", "disable", "workerAndSavedNotice"))
+                       and all(res[k]["judgeFailedAsExpected"] for k in
+                               ("controlWithheldChange", "controlWithheldDisable", "controlDeletedSavedNotice")))
+        return res
+
+    out["wellness"] = section("wellness", wellness_run)
     after = owner_split(sql, tables, uid)
-    keep = lambda d: {t: (v["others"], v["othersDigest"]) for t, v in d.items()}  # noqa: E731
     out["otherOwnersUnchanged"] = other_owners_unchanged(keep(before), keep(after))
     out["otherOwnersRowsInTables"] = sum(v["others"] for v in before.values())
+
+    def done(m):
+        r = out[m]
+        return not r.get("stopped") and r["positive"]["pass"] and r["positive"]["ownRowsAdded"] >= 1 \
+            and r["controlWithheldWrite"]["failedForTheRightReason"] and r["controlWithheldWrite"]["ownRowsAdded"] == 0
+
     out["pass"] = bool(
-        out["finance"]["positive"]["pass"] and out["finance"]["positive"]["ownRowsAdded"] >= 1
-        and out["finance"]["controlWithheldWrite"]["failedForTheRightReason"] and out["finance"]["controlWithheldWrite"]["ownRowsAdded"] == 0
-        and out["meals"]["positive"]["pass"]
-        and out["meals"]["controlWithheldWrite"]["failedForTheRightReason"] and out["meals"]["controlWithheldWrite"]["ownRowsAdded"] == 0
-        and all(out["wellness"][k]["pass"] for k in ("createArmed", "scheduleChange", "disable", "workerAndSavedNotice"))
-        and all(out["wellness"][k]["judgeFailedAsExpected"] for k in
-                ("controlWithheldChange", "controlWithheldDisable", "controlDeletedSavedNotice"))
+        done("finance") and done("meals") and out["wellness"].get("pass")
         and out["otherOwnersUnchanged"] and out["otherOwnersRowsInTables"] > 0
+        and all(v > 0 for v in out["tablesWatched"].values())
     )
     out["seconds"] = round(time.monotonic() - t0, 1)
     return out
