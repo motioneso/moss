@@ -6,22 +6,22 @@ builds. This report claims no new runtime proof. It does not approve moving prod
 
 ## Ben's answers
 
-| Question                            | Answer                                                                    | Effect                                                 |
-| ----------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
-| E1 to E9                            | Earlier rulings stand.                                                    | None.                                                  |
-| D1 signing                          | Ship unsigned (no Apple or Windows code signing) for the move.            | Runbook row 13 closes.                                 |
-| D2 Wellness mobile and browser push | Out of scope for the move.                                                | Ledger row closes as not needed.                       |
-| D3 five lost-history items          | Accepted as unrecoverable.                                                | Five ledger rows close as not needed.                  |
-| D4 physical Windows PC              | Virtual machine results are enough.                                       | Ledger row closes as not needed.                       |
-| D5 real-data writes                 | Approved for Finance, Meals and Wellness. A separate task runs them.      | Three ledger rows stay open until that task runs.      |
-| External agent interactive sign-in  | Waived for now.                                                           | Ledger row closes as not needed.                       |
-| Production inventory                | Ben confirms it is complete.                                              | Runbook row 12 closes.                                 |
-| Recovery words                      | Ben confirms they are saved.                                              | Recorded; row 11 still needs a destination.            |
-| Move window                         | Production can be down any time. The coordinator confirms the exact time. | Runbook row 14 stays open until the time is confirmed. |
-| Off-box backup destination          | Deferred ("don't worry for now").                                         | Runbook row 11 stays open.                             |
-| Companion and push device           | Ben's phone, used during the move.                                        | Ledger rows stay open until run.                       |
-| Real mail, push and feed services   | Test accounts approved.                                                   | Ledger row stays open until run.                       |
-| Outside model for attachments       | Pending Ben.                                                              | Ledger row stays open.                                 |
+| Question                              | Answer                                                                        | Effect                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------ |
+| E1 to E9                              | Earlier rulings stand.                                                        | None.                                                  |
+| D1 signing                            | Ship unsigned (no Apple or Windows code signing) for the move.                | Runbook row 13 closes.                                 |
+| D2 Wellness mobile and browser push   | Out of scope for the move.                                                    | Ledger row closes as not needed.                       |
+| D3 five lost-history items            | Accepted as unrecoverable.                                                    | Five ledger rows close as not needed.                  |
+| D4 physical Windows PC                | Virtual machine results are enough.                                           | Ledger row closes as not needed.                       |
+| D5 real-data writes                   | Approved for Finance, Meals and Wellness. A separate task runs them.          | Three ledger rows stay open until that task runs.      |
+| External agent interactive sign-in    | Waived for now.                                                               | Ledger row closes as not needed.                       |
+| Production inventory                  | Ben confirms it is complete.                                                  | Runbook row 12 closes.                                 |
+| Recovery words                        | Ben confirms they are saved.                                                  | Recorded; row 11 still needs a destination.            |
+| Move window                           | Production can be down any time. The coordinator confirms the exact time.     | Runbook row 14 stays open until the time is confirmed. |
+| Off-box backup destination            | Deferred ("don't worry for now").                                             | Runbook row 11 stays open.                             |
+| Companion and push device             | Ben's phone, used during the move.                                    | Ledger rows stay open until run.                       |
+| Real mail, push and feed services     | Test accounts approved.                                                       | Ledger row stays open until run.                       |
+| Outside model for attachments         | Pending Ben.                                                                  | Ledger row stays open.                                 |
 
 ## Ledger and runbook changes
 
@@ -29,7 +29,8 @@ Ledger: [F43](2026-12-12-phase8-row7-ledger-f43.md).
 
 - Eight rows move from open to not needed: D2 Wellness push, the five D3 history rows, D4
   physical Windows, and external agent sign-in.
-- Three Ben-prerequisite rows move from open to closed: update-feed key (row 9), inventory (row 12) and signing (row 13).
+- Three Ben-prerequisite rows move from open to closed: update-feed key (row 9), inventory (row
+  12) and signing (row 13).
 - Totals: **178 tracked, 149 closed, 12 not needed, 17 open** (was 146 / 4 / 28). Row 7 alone:
   **134 tracked, 113 closed, 9 not needed, 12 open** (was 113 / 4 / 17). The summary table and the
   opening prose agree.
@@ -44,10 +45,10 @@ Runbook: [readiness checklist](../plans/2026-12-11-rust-phase8-prod-runbook.md#r
 
 ## Public keys wired into release builds
 
-| Key                  | Key ID               | Public key                                     | Where it is pinned                                                                   |
-| -------------------- | -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Key                  | Key ID               | Public key                                     | Where it is pinned                                                                  |
+| -------------------- | -------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
 | App update feed      | `moss-app-2026`      | `1uBvRhQOhD0JULsL6WkeMvaF5TXiUl4TnL1lXsTPCEY=` | `RELEASE_SIGNING_KEY_ID` and `RELEASE_SIGNING_PUBLIC_KEY` in `app-update/src/lib.rs` |
-| First-party registry | `moss-registry-2026` | `m7/GNptTPDpD5TBbC3AIKWruIb6R8o84JM7WvG11xbM=` | `RELEASE_REGISTRY_*` in `module-host/src/trust.rs`                                   |
+| First-party registry | `moss-registry-2026` | `m7/GNptTPDpD5TBbC3AIKWruIb6R8o84JM7WvG11xbM=` | `RELEASE_REGISTRY_*` in `module-host/src/trust.rs`                                  |
 
 Both are public values. No private key was generated, read or stored.
 
