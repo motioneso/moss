@@ -9,7 +9,12 @@ pub const UNVERIFIED: &str = "Outlook calendar availability needs verification. 
 const FRESH_MINUTES: i64 = 15;
 
 /// The refusal text, or `None` when writing is safe. `setup` is the `connectors.context-setup` answer.
-pub fn issue(setup: &Value, start: DateTime<Utc>, end: DateTime<Utc>, now: DateTime<Utc>) -> Option<&'static str> {
+pub fn issue(
+    setup: &Value,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Option<&'static str> {
     let account = setup["accounts"]
         .as_array()
         .into_iter()
@@ -26,7 +31,10 @@ pub fn issue(setup: &Value, start: DateTime<Utc>, end: DateTime<Utc>, now: DateT
 }
 
 fn covers(health: &Value, start: DateTime<Utc>, end: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-    let Some(finished) = health["lastCompleteAt"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()) else {
+    let Some(finished) = health["lastCompleteAt"]
+        .as_str()
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+    else {
         return false;
     };
     let age = now - finished.with_timezone(&Utc);
@@ -35,8 +43,12 @@ fn covers(health: &Value, start: DateTime<Utc>, end: DateTime<Utc>, now: DateTim
     }
     let zone = health["timeZone"].as_str().unwrap_or("");
     let (Some(from), Some(to)) = (
-        health["windowStart"].as_str().and_then(|d| crate::outlook_source::day_start(d, zone)),
-        health["windowEnd"].as_str().and_then(|d| crate::outlook_source::day_start(d, zone)),
+        health["windowStart"]
+            .as_str()
+            .and_then(|d| crate::outlook_source::day_start(d, zone)),
+        health["windowEnd"]
+            .as_str()
+            .and_then(|d| crate::outlook_source::day_start(d, zone)),
     ) else {
         return false;
     };

@@ -29,7 +29,10 @@ fn text_field(
         Some(Value::Number(n)) => js_number(n),
         Some(Value::Bool(b)) => b.to_string(),
         Some(_) => {
-            return Err(format!("{at} must be {}", if nullable { "string,null" } else { "string" }))
+            return Err(format!(
+                "{at} must be {}",
+                if nullable { "string,null" } else { "string" }
+            ))
         }
     };
     if !nullable && text.is_empty() {
