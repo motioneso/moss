@@ -58,6 +58,8 @@ With F51-F55, F63 timing, F58, [F61](2026-12-12-phase8-model-path-jobs-f61.md) a
 
 [F101](2026-12-15-phase8-mac-calendar-day-plan-f101.md) investigates the one Mac parity failure. It rules out the F65 fuel fix being absent (it is in the Mac build), the model peer, and a Calendar-call problem at a Mac-like clock and zone, and shows the committed row passed once on Linux from current main, which points toward the Mac build or machine without proving it. No count changes. The Mac day-plan row stays failing until the Mac package is rebuilt and the row rerun with the inner error captured (needs Ben's Keychain click).
 
+[F103][f103] rebuilds the Mac image and reruns the day-plan row. The rerun found the cause: the Briefings module did not ask for the longest call time the host allows, so its 5 second default expired on the slow Mac. Briefings now asks for 30 seconds (new version 0.1.4, with a test seen failing first). On a freshly built image from that fix, with fresh stand-in accounts, the row passes, so the Mac parity matrix is **114 pass, 0 fail, 4 incomplete of 118**. The rebuilt image also contains the F95 update helper. The new-computer restore on the Mac passes up to the restored copy being ready (wrong words and a damaged archive are refused with nothing written), but the sign-in step after it was not proven, so the Mac evidence row stays open. No ledger counts change: full ledger **179 tracked, 155 closed, 13 not needed, 11 open**; Row 7 alone **135 tracked, 118 closed, 9 not needed, 8 open**.
+
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
 [f49]: 2026-12-12-phase8-installed-documents-follow-up-f49.md
@@ -69,6 +71,7 @@ With F51-F55, F63 timing, F58, [F61](2026-12-12-phase8-model-path-jobs-f61.md) a
 [f97]: 2026-12-14-phase8-ben-answers-f97.md
 [f99]: 2026-12-14-phase8-prod-move-f99.md
 [f95]: 2026-12-14-phase8-mac-qualification-f95.md
+[f103]: 2026-12-15-phase8-mac-rebuild-restore-f103.md
 
 Owner ruling, 2026-12-12: **no rollback after an accepted move; start over from the
 untouched original instead**. Three rollback-only rows are **Not needed**, separately
