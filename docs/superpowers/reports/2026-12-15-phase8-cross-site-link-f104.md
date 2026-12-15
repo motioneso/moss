@@ -12,7 +12,8 @@ policy refused every request labelled `Sec-Fetch-Site: cross-site`. Typing the a
 - `Sec-Fetch-Mode: navigate`
 - `Sec-Fetch-Dest` is `document` or absent
 - no `Origin` header
-- path is not `/api` or under `/api/`
+- path is not `/api` or under `/api/`, in any letter case, and has no encoded characters,
+  backslashes, repeated slashes or dot segments (anything odd is treated as an API path)
 
 The boundary middleware passes the request path. `check` (no path) keeps the old strict behaviour.
 Host and sharing checks still run first and are unchanged.
@@ -36,12 +37,14 @@ safety-core still refuses a cross-site navigation sign-in.
 
 ## Proof
 `cross_site_page_visit_is_allowed_but_everything_else_cross_site_is_refused` in
-rust-spike/network/tests/boundary.rs failed before the fix (403 where Ok was expected) and passes
+rust-spike/network/tests/boundary.rs was written first and failed against the unfixed policy (403 where Ok was expected) and passes
 after. It covers page visit pass, fetch/no-cors/iframe/POST/API-path/Origin/bad-host refusals.
 Whole network crate suite passes.
+
+## GET route audit
+Review read every non-API GET route (sign-in, setup, settings pages, notifications, module static files, theme assets, the app page fallback). All return static pages or files and write nothing. Nothing enforces this, so a future state-changing GET outside `/api` would be reachable from a cross-site link.
 
 ## Not proven
 - Not deployed; Ben's live server untouched. The coordinator updates after merge.
 - Not checked against a real browser link click.
-- Private-router GET routes outside the network crate were not audited for state change.
 - No fix-ledger exists for these follow-ups, so no ledger row was added.

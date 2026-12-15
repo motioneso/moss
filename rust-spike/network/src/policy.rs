@@ -129,8 +129,15 @@ fn page_visit(headers: &HeaderMap, method: &Method) -> bool {
             .is_none_or(|v| v == "document")
 }
 
+/// True for `/api` paths and for any path whose spelling could hide one from the router
+/// (encoded characters, backslashes, repeated slashes, dot segments, other letter case).
 fn api_path(path: &str) -> bool {
-    path == "/api" || path.starts_with("/api/")
+    let lower = path.to_ascii_lowercase();
+    lower == "/api"
+        || lower.starts_with("/api/")
+        || lower.contains(['%', '\\'])
+        || lower.contains("//")
+        || lower.split('/').any(|s| s == "." || s == "..")
 }
 
 fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

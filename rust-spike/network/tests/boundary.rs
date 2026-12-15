@@ -144,7 +144,18 @@ fn cross_site_page_visit_is_allowed_but_everything_else_cross_site_is_refused() 
     assert_eq!(p.check_for(&cross_site("no-cors", None), &Method::GET, peer, "/"), Err(403));
     assert_eq!(p.check_for(&cross_site("navigate", Some("iframe")), &Method::GET, peer, "/"), Err(403));
     assert_eq!(p.check_for(&nav, &Method::POST, peer, "/"), Err(403));
-    for path in ["/api/network", "/api", "/api/auth/get-session"] {
+    for path in [
+        "/api/network",
+        "/api",
+        "/api/auth/get-session",
+        "//api/network",
+        "/API/network",
+        "/%61pi/network",
+        "/api%2fnetwork",
+        "/x/../api/network",
+        "/./api/network",
+        "/x\\api",
+    ] {
         assert_eq!(p.check_for(&nav, &Method::GET, peer, path), Err(403));
     }
     let mut with_origin = nav.clone();
