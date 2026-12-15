@@ -152,6 +152,15 @@ class MacPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "leaves its program folder"):
             BUILD.layout(self.root / "out4", self.stage, "7.0.0")
 
+    def test_linux_only_confine_helper_is_refused(self):
+        target = self.stage / "moss-confine"
+        target.write_bytes(MACHO)
+        manifest = json.loads((self.stage / "install-manifest.json").read_text())
+        manifest["files"]["moss-confine"] = hashlib.sha256(MACHO).hexdigest()
+        (self.stage / "install-manifest.json").write_text(json.dumps(manifest) + "\n")
+        with self.assertRaisesRegex(ValueError, "Linux-only moss-confine"):
+            BUILD.layout(self.root / "out5", self.stage, "7.0.0")
+
 
 if __name__ == "__main__":
     unittest.main()

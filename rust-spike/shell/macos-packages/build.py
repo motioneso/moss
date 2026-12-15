@@ -63,6 +63,8 @@ def validate(staged):
     if not any(f"postgres/lib/postgresql/vector{suffix}" in manifest["files"]
                for suffix in (".so", ".dylib")):
         raise ValueError("Missing staged pgvector library")
+    if "moss-confine" in manifest["files"] or (staged / "moss-confine").exists():
+        raise ValueError("macOS packages must not ship Linux-only moss-confine")
     for name, digest in manifest["files"].items():
         file = staged / name
         if Path(name).is_absolute() or ".." in Path(name).parts \
