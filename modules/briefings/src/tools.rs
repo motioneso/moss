@@ -1,10 +1,10 @@
 //! Chat tools. `briefings.rerun` queues one manual run of the caller's own briefing and
 //! `briefings.getRunStatus` reports one run. The host picks the person and applies the approval
 //! rules, so nothing here takes a person from the request. Run text is outside text.
+use crate::definitions;
 use crate::queue::{self, Job, JobState, Started};
 use crate::runs::{self, is_fallback, is_uuid, TABLE as RUNS};
 use crate::util::{call, iso};
-use crate::definitions;
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Error, Host, Result,
@@ -46,9 +46,16 @@ pub fn handle<H: Host + ?Sized>(host: &H, request: ToolRequest) -> Result<Value>
 }
 
 /// The keys a re-run names, or the message that says what was wrong.
-pub(crate) fn selector(input: &Value) -> std::result::Result<(Option<&str>, Option<&str>), &'static str> {
-    let Some(fields) = input.as_object() else { return Err("Invalid Briefings tool input") };
-    if fields.keys().any(|k| k != "definitionId" && k != "briefingType") {
+pub(crate) fn selector(
+    input: &Value,
+) -> std::result::Result<(Option<&str>, Option<&str>), &'static str> {
+    let Some(fields) = input.as_object() else {
+        return Err("Invalid Briefings tool input");
+    };
+    if fields
+        .keys()
+        .any(|k| k != "definitionId" && k != "briefingType")
+    {
         return Err("Invalid Briefings tool input");
     }
     let text = |key: &str| match fields.get(key) {
@@ -74,8 +81,10 @@ pub(crate) fn resolve_owned<H: Host + ?Sized>(
     kind: Option<&str>,
 ) -> Result<Option<Value>> {
     match (id, kind) {
-        (Some(id), _) if is_uuid(id) => Ok(definitions::find(host, id)?
-            .filter(|row| row["owner_user_id"].as_str() == Some(actor))),
+        (Some(id), _) if is_uuid(id) => {
+            Ok(definitions::find(host, id)?
+                .filter(|row| row["owner_user_id"].as_str() == Some(actor)))
+        }
         (Some(_), _) => Ok(None),
         (None, Some(kind)) => definitions::owned_of_type(host, actor, kind),
         (None, None) => Ok(None),
@@ -85,8 +94,15 @@ pub(crate) fn resolve_owned<H: Host + ?Sized>(
 /// Binds an approval to the briefing it showed. A changed definition needs a fresh card.
 pub(crate) fn version(definition: &Value) -> Result<String> {
     // A hash keeps the version inside the host's length limit however many tools are selected.
-    let parts = json!([definition["id"], iso(&definition["updated_at"])?, definition["selected_tool_names"]]);
-    Ok(format!("{:x}", sha2::Sha256::digest(parts.to_string().as_bytes())))
+    let parts = json!([
+        definition["id"],
+        iso(&definition["updated_at"])?,
+        definition["selected_tool_names"]
+    ]);
+    Ok(format!(
+        "{:x}",
+        sha2::Sha256::digest(parts.to_string().as_bytes())
+    ))
 }
 
 fn outcome(status: &str, definition: &Value, job: Option<(&str, Option<&str>)>) -> Value {
@@ -100,7 +116,11 @@ fn outcome(status: &str, definition: &Value, job: Option<(&str, Option<&str>)>) 
 }
 
 fn running(definition: &Value, job: &Job) -> Value {
-    outcome("already_running", definition, Some((&job.id, job.run_id.as_deref())))
+    outcome(
+        "already_running",
+        definition,
+        Some((&job.id, job.run_id.as_deref())),
+    )
 }
 
 fn rerun<H: Host + ?Sized>(host: &H, request: &ToolRequest) -> Result<Value> {
@@ -117,7 +137,9 @@ fn rerun<H: Host + ?Sized>(host: &H, request: &ToolRequest) -> Result<Value> {
     };
     // The approval named one version of this briefing. Anything newer needs a new card.
     if request.approval_version.as_deref() != Some(version(&definition)?.as_str()) {
-        return Ok(refusal("Briefing changed since approval. Prepare the action again."));
+        return Ok(refusal(
+            "Briefing changed since approval. Prepare the action again.",
+        ));
     }
     let definition_id = definition["id"].as_str().unwrap_or_default();
     if let Some(job) = queue::find_open(host, definition_id)? {
@@ -125,7 +147,11 @@ fn rerun<H: Host + ?Sized>(host: &H, request: &ToolRequest) -> Result<Value> {
     }
     let kind = definition["briefing_type"].as_str().unwrap_or("morning");
     match queue::start_manual(host, definition_id, kind, None)? {
-        Started::Queued { job_id, run_id } => Ok(outcome("queued", &definition, Some((&job_id, Some(&run_id))))),
+        Started::Queued { job_id, run_id } => Ok(outcome(
+            "queued",
+            &definition,
+            Some((&job_id, Some(&run_id))),
+        )),
         Started::InFlight => match queue::find_open(host, definition_id)? {
             Some(job) => Ok(running(&definition, &job)),
             None => Err(Error::new("Briefing run could not be queued")),
@@ -164,13 +190,22 @@ fn owned_run<H: Host + ?Sized>(host: &H, actor: &str, id: &str) -> Result<Option
 /// person's run and a missing one look the same. A scheduled run has no run id while queued, so
 /// it is followed by its job id and definition id.
 fn status<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
-    let Some(fields) = input.as_object() else { return Ok(refusal("Invalid Briefings tool input")) };
-    if fields.keys().any(|k| !["runId", "jobId", "definitionId"].contains(&k.as_str()))
+    let Some(fields) = input.as_object() else {
+        return Ok(refusal("Invalid Briefings tool input"));
+    };
+    if fields
+        .keys()
+        .any(|k| !["runId", "jobId", "definitionId"].contains(&k.as_str()))
         || fields.values().any(|v| !v.is_string())
     {
         return Ok(refusal("Invalid Briefings tool input"));
     }
-    let text = |key: &str| fields.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
+    let text = |key: &str| {
+        fields
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    };
     let (run_id, definition_id) = (text("runId"), text("definitionId"));
     let job_id = text("jobId").filter(|id| is_uuid(id));
     if run_id.is_none() && (job_id.is_none() || definition_id.is_none()) {
@@ -199,7 +234,10 @@ fn status<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
     if let (None, Some(id)) = (run_id, definition_id.filter(|id| is_uuid(id))) {
         if let Some(owned) = resolve_owned(host, &actor, Some(id), None)? {
             let newest = runs::run_rows(host, owned["id"].as_str().unwrap_or_default())?;
-            if let Some(row) = newest.first().filter(|r| r["owner_user_id"].as_str() == Some(actor.as_str())) {
+            if let Some(row) = newest
+                .first()
+                .filter(|r| r["owner_user_id"].as_str() == Some(actor.as_str()))
+            {
                 return read_run(row);
             }
         }

@@ -171,7 +171,7 @@
     },
     {
       "id": "scratchpad.account-data",
-      "description": "Account export includes only your stored Scratchpad text, version, shortcut, notes-copying setting and save time. Account deletion removes only your note, is safe to repeat, and preserves every other person\u2019s note. Public account APIs and authenticated account data routes are available; account-wide export and deletion screens are not joined here."
+      "description": "The screen and chat tools share one note that only your signed-in account can read or change. Account export includes only your stored Scratchpad text, version, shortcut, notes-copying setting and save time. Account deletion removes only your note, is safe to repeat, and preserves every other person\u2019s note. Public account APIs and authenticated account data routes are available; account-wide export and deletion screens are not joined here."
     }
   ],
   "tools": {

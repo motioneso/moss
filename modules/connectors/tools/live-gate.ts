@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { getMossDatabaseUrls } from "@moss/db";
+import { ciFirewallApproval } from "../../../rust-spike/module-host/tools/firewall-approval.js";
 
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 for (const name of [
@@ -90,6 +91,7 @@ cargo(
     "--nocapture"
   ],
   {
+    ...(process.env.MOSS_CALENDAR_PUBLIC_HOST ? ciFirewallApproval(target) : {}),
     MOSS_MODULE_SHARED_DIR: sharedDir,
     MOSS_CONNECTORS_BROWSER_SCRIPT: join(
       process.cwd(),

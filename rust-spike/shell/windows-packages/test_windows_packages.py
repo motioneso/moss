@@ -127,7 +127,7 @@ class WindowsPackageTests(unittest.TestCase):
         dist, pg, openssl, crt = [self.root / name for name in ("dist", "pg", "openssl", "crt")]
         for folder in (dist, pg, openssl, crt):
             folder.mkdir()
-        for name in ("moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update"):
+        for name in ("moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "moss-runner", "moss-tool-gateway"):
             (dist / (name + ".exe")).write_bytes(b"program")
         (dist / "web").mkdir()
         (dist / "web/index.html").write_text("page")
@@ -181,6 +181,12 @@ class WindowsPackageTests(unittest.TestCase):
 
     def test_stage_without_launcher_is_refused(self):
         self.refuse("moss-launcher.exe")
+
+    def test_stage_without_the_chat_runner_is_refused(self):
+        self.refuse("moss-runner.exe")
+
+    def test_stage_without_the_tool_gateway_is_refused(self):
+        self.refuse("moss-tool-gateway.exe")
 
     def refuse(self, name):
         manifest_path = self.stage / "install-manifest.json"
