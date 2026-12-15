@@ -100,6 +100,6 @@ Run from `rust-spike`, one crate at a time, with the target folder under the sha
 - The registry's real install path routes through the pinned key. Only the fallback defaults and the publication check do.
 - D5 real-data writes, companion and push on Ben's phone, and real mail, push and feed services have
   not run. A separate task runs them.
-- The off-box backup, the exact move window and the attachment model remain open.
+- The off-box backup and the exact move window remain open. The attachment model closed in [F98][f98].
 
 [f98]: 2026-12-14-phase8-external-model-attachments-f98.md
