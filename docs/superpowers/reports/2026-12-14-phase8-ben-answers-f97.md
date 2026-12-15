@@ -19,7 +19,7 @@ builds. This report claims no new runtime proof. It does not approve moving prod
 | Recovery words                        | Ben confirms they are saved.                                                  | Recorded; row 11 still needs a destination.            |
 | Move window                           | Production can be down any time. The coordinator confirms the exact time.     | Runbook row 14 stays open until the time is confirmed. |
 | Off-box backup destination            | Deferred ("don't worry for now").                                             | Runbook row 11 stays open.                             |
-| Companion and push device             | Ben's Android phone, used during the move.                                    | Ledger rows stay open until run.                       |
+| Companion and push device             | Ben's phone, used during the move.                                    | Ledger rows stay open until run.                       |
 | Real mail, push and feed services     | Test accounts approved.                                                       | Ledger row stays open until run.                       |
 | Outside model for attachments         | Pending Ben.                                                                  | Ledger row stays open.                                 |
 
@@ -57,9 +57,11 @@ Both are public values. No private key was generated, read or stored.
   `update.json` without `keyId` and `publicKey` as "use the pinned release key". Supplying only one
   of the two is refused. Supplying both still works, which keeps test and CI feeds on their own keys.
 - **Module registry.** `TrustedRegistry::bundled_release`, `open_release` and
-  `Catalog::fetch_release` pin the real root, first-party and index keys. The bundled release
+  `Catalog::fetch_release` pin the real root, first-party and index keys. The bundled-release
   default in the publisher build script and the desktop app's first-party key fallback now use the
-  real key instead of an empty one.
+  real key instead of an empty one. A real release build still takes its first-party key from
+  the key that signed the bundle, and an administrator still supplies a registry's root key. The
+  pinned key is a default and a publication check (below), not a gate every install passes through.
 - **Key IDs.** A key ID is a label chosen when the key command runs, not a value derived from the
   public key. The command's defaults are `moss-app-2026` and `moss-registry-2026`, and the pinned
   IDs match those defaults. The secret values cannot be read, so this task could not compare them to
@@ -68,14 +70,21 @@ Both are public values. No private key was generated, read or stored.
   the published feed's `signingKey` must read `moss-app-2026` and the registry index's must read
   `moss-registry-2026`.
 - **Release workflows.** Both workflows already read the four secrets by name and echo no value.
-  They need no change.
+  Each now has one added step before publication. It compares the public key and key ID of what
+  was just signed with the pinned constants, and fails on a mismatch without printing a secret.
+  A wrong stored secret therefore stops the release instead of shipping a feed no client accepts.
+  The steps are not run in this task.
+- **Installs that ran with an explicit key.** A test or virtual machine install that already saved
+  the old key's fingerprint refuses updates once its `update.json` drops to feed-only
+  ("App update trust changed"). Production installs start on the pinned key, so this does not
+  touch them.
 
 ## Tests
 
 Run from `rust-spike`, one crate at a time, with the target folder under the shared work area.
 
 - `app-update/tests/release_trust.rs`: the release client pins the exact key, ID and fingerprints,
-  differs from the registry key, accepts a feed only from the real key, and rejects a feed signed by
+  differs from the registry key, checks the key shape and rejects a feed signed by
   a throwaway test key under a test ID and under the real ID.
 - `module-host/tests/release_trust.rs`: the release registry pins the exact ID, key and
   fingerprint. A registry, catalog fetch, and bundled package signed by a throwaway key are all
@@ -87,7 +96,8 @@ Run from `rust-spike`, one crate at a time, with the target folder under the sha
 ## Not proven
 
 - The four stored key ID secrets equal the pinned IDs. No secret value was read.
-- A real configured-key release run produces a feed the pinned client accepts. No such run was made.
+- A real configured-key release run produces a feed the pinned client accepts, and the two new workflow checks pass. No such run was made. No test signs with the real private key.
+- The registry's real install path routes through the pinned key. Only the fallback defaults and the publication check do.
 - D5 real-data writes, companion and push on Ben's phone, and real mail, push and feed services have
   not run. A separate task runs them.
 - The off-box backup, the exact move window and the attachment model remain open.
