@@ -61,15 +61,28 @@ def medication(listing, mid):
     return None
 
 
+def update_detail(listing, state, mid, times, enabled=True):
+    """Each fact the update judge needs, as booleans, so a failure says which part broke."""
+    med = medication(listing, mid) or {}
+    pending = ((state.get("pending") or {}).get("scheduledFor")) or ""
+    return {
+        "listed": bool(med),
+        "listedTimes": med.get("scheduleTimes") == times,
+        "listedEnabled": med.get("remindersEnabled") is enabled,
+        "pendingPresent": bool(pending),
+        "pendingClockMatches": len(pending) >= 16 and pending[11:16] == times[0],
+        "scheduleIdPresent": bool(state.get("scheduleId")),
+    }
+
+
 def update_judge(listing, state, mid, times, enabled=True):
     """The saved schedule and the armed reminder both show the wanted times."""
-    med = medication(listing, mid)
-    if med is None or med.get("scheduleTimes") != times or med.get("remindersEnabled") is not enabled:
+    d = update_detail(listing, state, mid, times, enabled)
+    if not (d["listed"] and d["listedTimes"] and d["listedEnabled"]):
         return False
     if not enabled:
-        return state.get("pending") is None and state.get("scheduleId") is None
-    pending = ((state.get("pending") or {}).get("scheduledFor")) or ""
-    return len(pending) >= 16 and pending[11:16] == times[0] and bool(state.get("scheduleId"))
+        return not d["pendingPresent"] and not d["scheduleIdPresent"]
+    return d["pendingPresent"] and d["pendingClockMatches"] and d["scheduleIdPresent"]
 
 
 def delivered_judge(sql_count, watermark_matches, api_visible, api_unread, read_after):
@@ -261,6 +274,7 @@ def wellness_updates(client, sql):
     if s != 201 or not isinstance(made, dict) or not (made.get("medication") or {}).get("id"):
         raise Fail(f"opted-in medication create returned HTTP {s}")
     mid = made["medication"]["id"]
+    detail_create = update_detail(listing(client), reminder_state(sql, mid), mid, first)
     created = update_judge(listing(client), reminder_state(sql, mid), mid, first)
     queue_rows = int(sql("SELECT count(*) FROM moss_queue.jobs WHERE queue LIKE '%wellness-medication-reminder' "
                          f"AND payload->'params'->>'medication-id' = {quote(mid)}")[0])
@@ -270,20 +284,22 @@ def wellness_updates(client, sql):
     control_change = update_judge(listing(client), reminder_state(sql, mid), mid, second)
     s_change, _ = client.call("PATCH", f"/api/m/wellness/wellness/medications/{mid}", {
         "frequencyType": "once_daily", "scheduleTimes": second, "remindersEnabled": True})
+    detail_change = update_detail(listing(client), reminder_state(sql, mid), mid, second)
     changed = s_change == 200 and update_judge(listing(client), reminder_state(sql, mid), mid, second)
 
     # Disable. The control reads back the still-enabled reminder and asks for it to be off.
     control_disable = update_judge(listing(client), reminder_state(sql, mid), mid, second, enabled=False)
     schedule_id = reminder_state(sql, mid).get("scheduleId")
     s_off, _ = client.call("PATCH", f"/api/m/wellness/wellness/medications/{mid}", {"remindersEnabled": False})
+    detail_off = update_detail(listing(client), reminder_state(sql, mid), mid, second, enabled=False)
     disabled = s_off == 200 and update_judge(listing(client), reminder_state(sql, mid), mid, second, enabled=False)
     schedule_rows_left = int(sql(f"SELECT count(*) FROM moss_queue.schedules WHERE id = {quote(schedule_id)}")[0]) if schedule_id else -1
     return {
-        "createArmed": {"status": s, "armedAtCreate": created, "queuedJobs": queue_rows, "scheduleRows": schedule_rows,
+        "createArmed": {"detail": detail_create, "status": s, "armedAtCreate": created, "queuedJobs": queue_rows, "scheduleRows": schedule_rows,
                         "pass": s == 201 and created and queue_rows >= 1 and schedule_rows == 1},
-        "scheduleChange": {"status": s_change, "pass": changed},
+        "scheduleChange": {"detail": detail_change, "status": s_change, "pass": changed},
         "controlWithheldChange": {"judgeFailedAsExpected": not control_change},
-        "disable": {"status": s_off, "scheduleRowsLeft": schedule_rows_left, "pass": disabled and schedule_rows_left == 0},
+        "disable": {"detail": detail_off, "status": s_off, "scheduleRowsLeft": schedule_rows_left, "pass": disabled and schedule_rows_left == 0},
         "controlWithheldDisable": {"judgeFailedAsExpected": not control_disable},
     }
 
