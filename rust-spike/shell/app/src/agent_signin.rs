@@ -347,14 +347,23 @@ async fn poll(
     advance(&s, &a, id, flow).await
 }
 
-/// The two writes that enter a code: the text, then Enter as a carriage return. They go in
-/// separately because the vendor screen takes text and Enter in one write as a paste.
-fn code_keystrokes(code: &str) -> (Vec<u8>, Vec<u8>) {
-    (code.as_bytes().to_vec(), b"\r".to_vec())
-}
-
 /// Pause between the pasted code and the Enter that submits it.
 const ENTER_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Types a code into the vendor screen as two writes, text then Enter as a carriage return.
+/// The screen takes text and Enter that arrive together as one paste and waits, so a pause
+/// separates them. `write` returns false when the terminal is gone.
+async fn type_code<F, Fut>(code: &str, delay: std::time::Duration, mut write: F) -> bool
+where
+    F: FnMut(Vec<u8>) -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    if !write(code.as_bytes().to_vec()).await {
+        return false;
+    }
+    tokio::time::sleep(delay).await;
+    write(b"\r".to_vec()).await
+}
 
 async fn submit(
     State(s): State<Arc<Service>>,
@@ -394,18 +403,14 @@ async fn submit(
         f.output.clear();
         f.url = None;
         f.submitted = true;
-        if f.terminal.write(code_keystrokes(token.expose_secret()).0.as_slice()).is_err() {
-            return unavailable();
-        }
     }
-    // The vendor screen treats text and Enter that arrive together as one paste, so Enter
-    // goes in separately, as a carriage return.
-    tokio::time::sleep(ENTER_DELAY).await;
-    {
-        let mut f = flow.lock().await;
-        if f.terminal.write(code_keystrokes("").1.as_slice()).is_err() {
-            return unavailable();
-        }
+    let typed = type_code(token.expose_secret(), ENTER_DELAY, |bytes| {
+        let flow = flow.clone();
+        async move { flow.lock().await.terminal.write(&bytes).is_ok() }
+    })
+    .await;
+    if !typed {
+        return unavailable();
     }
     advance(&s, &a, id, flow).await
 }
@@ -704,11 +709,44 @@ fn login_confinement(
 
 #[cfg(test)]
 mod keystroke_tests {
-    #[test]
-    fn the_code_and_enter_are_separate_writes_and_enter_is_a_carriage_return() {
-        let (text, enter) = super::code_keystrokes("abc#def");
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
-        assert_eq!(text, b"abc#def");
-        assert_eq!(enter, b"\r");
+    #[tokio::test]
+    async fn the_code_and_enter_are_separate_writes_with_a_pause_between() {
+        let log = Arc::new(Mutex::new(Vec::<(Vec<u8>, Instant)>::new()));
+        let sink = log.clone();
+        let delay = Duration::from_millis(60);
+
+        let ok = super::type_code("abc#def", delay, |bytes| {
+            let sink = sink.clone();
+            async move {
+                sink.lock().unwrap().push((bytes, Instant::now()));
+                true
+            }
+        })
+        .await;
+
+        let log = log.lock().unwrap();
+        assert!(ok);
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].0, b"abc#def");
+        assert_eq!(log[1].0, b"\r");
+        assert!(log[1].1.duration_since(log[0].1) >= delay);
+    }
+
+    #[tokio::test]
+    async fn a_failed_code_write_sends_no_enter() {
+        let writes = Arc::new(Mutex::new(0));
+        let count = writes.clone();
+
+        let ok = super::type_code("abc", Duration::ZERO, |_| {
+            *count.lock().unwrap() += 1;
+            async { false }
+        })
+        .await;
+
+        assert!(!ok);
+        assert_eq!(*writes.lock().unwrap(), 1);
     }
 }
