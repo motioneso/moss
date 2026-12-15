@@ -59,7 +59,7 @@ class ScreenRunner(RestoreRunner):
         checked = self.post(port, {"do": "import-check", "words": " ".join(words)})
         facts = checked.get("facts") or checked.get("reconciliation") or checked
         print("check screen keys:", sorted(checked.keys()), flush=True)
-        expect(json.dumps(checked).count("modulesTurnedOn") >= 0, "check answered")
+        expect("facts" in checked, "check answered")
         moved = self.post(port, {"do": "import-move"})
         report = self.post(port, {"do": "import-report"})
         preflight = report["reconciliation"]["preflight"]

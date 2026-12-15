@@ -893,12 +893,15 @@ fn built_in_features_with_rows_come_over_active_and_empty_ones_do_not() {
         "app.medications":{"rows":2,"sha256":"x"},
         "app.sports_follows":{"rows":0,"sha256":"x"},
         "app.news_prefs":{"rows":1,"sha256":"x"},
-        "app.tasks":{"rows":9,"sha256":"x"}
+        "app.tasks":{"rows":9,"sha256":"x"},
+        "app.food_items":{"rows":4,"sha256":"x"},
+        "app.job_search_postings":{"rows":4,"sha256":"x"}
     });
     let (archive, words) = fixture_rows(root.path(), &["source-vault/a"], rows);
     let mut carried = plan();
     carried.available_modules = ported_modules();
     let facts = preflight(&archive, &words, &root.path().join("new"), &carried).unwrap();
+    // Food and Job Search hold rows but are not built-in features, so they stay off.
     assert_eq!(
         facts.report["modulesActive"],
         json!(["tasks", "meetings", "news", "wellness"])
