@@ -30,8 +30,10 @@ const ALL_SECRET_NAMES: [&str; 4] = [
     APP_PRIVATE_KEY_SECRET,
 ];
 
+/// Must match `moss_module_host::trust::RELEASE_REGISTRY_KEY_ID` (kept local so `moss-app-update`
+/// stays free of `moss-module-host` and its Wasm runtime).
 const DEFAULT_REGISTRY_KEY_ID: &str = "moss-registry-2026";
-const DEFAULT_APP_KEY_ID: &str = "moss-app-2026";
+const DEFAULT_APP_KEY_ID: &str = moss_app_update::RELEASE_SIGNING_KEY_ID;
 
 const REGISTRY_PRIVATE_FILE: &str = "registry-private.b64";
 const APP_PRIVATE_FILE: &str = "app-private.b64";

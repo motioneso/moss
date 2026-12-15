@@ -87,9 +87,12 @@ pub fn next(state: &Value, manual: bool, automatic: bool) -> Next {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Config {
     feed: String,
-    key_id: String,
+    /// Omit both `keyId` and `publicKey` for release builds to use Moss's pinned production key.
+    #[serde(default)]
+    key_id: Option<String>,
     /// File names inside the program folder, never paths.
-    public_key: String,
+    #[serde(default)]
+    public_key: Option<String>,
     feed_ca: Option<String>,
 }
 
@@ -169,7 +172,14 @@ impl Updates {
     fn config(&self) -> Option<Config> {
         serde_json::from_slice::<Config>(&std::fs::read(self.programs.join("update.json")).ok()?)
             .ok()
-            .filter(|c| plain_name(&c.public_key) && c.feed_ca.as_deref().is_none_or(plain_name))
+            .filter(|c| {
+                let trust_ok = match (&c.key_id, &c.public_key) {
+                    (None, None) => true,
+                    (Some(id), Some(key)) => !id.is_empty() && plain_name(key),
+                    _ => false,
+                };
+                trust_ok && c.feed_ca.as_deref().is_none_or(plain_name)
+            })
     }
 
     fn plan(&self, config: &Config) -> Result<PathBuf, String> {
@@ -178,7 +188,7 @@ impl Updates {
             "instance": self.instance,
             "feed": config.feed,
             "keyId": config.key_id,
-            "publicKey": self.programs.join(&config.public_key),
+            "publicKey": config.public_key.as_ref().map(|n| self.programs.join(n)),
             "feedCa": config.feed_ca.as_ref().map(|n| self.programs.join(n)),
         });
         let path = self.programs.join("update-plan.json");
@@ -380,8 +390,8 @@ mod tests {
         }
         let config = Config {
             feed: "https://updates.example.invalid".into(),
-            key_id: "fixture".into(),
-            public_key: "public-key.txt".into(),
+            key_id: Some("fixture".into()),
+            public_key: Some("public-key.txt".into()),
             feed_ca: None,
         };
         for (current, expected) in [
@@ -495,8 +505,8 @@ mod tests {
         let plan = updates
             .plan(&Config {
                 feed: "https://example.invalid/test".into(),
-                key_id: "fixture".into(),
-                public_key: "fixture-public-key".into(),
+                key_id: Some("fixture".into()),
+                public_key: Some("fixture-public-key".into()),
                 feed_ca: None,
             })
             .unwrap();
@@ -513,6 +523,40 @@ mod tests {
             }],
         };
         assert!(Updates::from_store(&install, &store, &remote_only).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn release_update_config_defaults_to_pinned_trust_and_refuses_partial_overrides() {
+        let root = std::env::temp_dir().join(format!(
+            "moss-update-release-config-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let install = root.join("versions/7.0.0");
+        std::fs::create_dir_all(&install).unwrap();
+        let updates = Updates::new(&install, &root.join("instance")).unwrap();
+
+        std::fs::write(
+            root.join("update.json"),
+            r#"{"feed":"https://updates.example.invalid"}"#,
+        )
+        .unwrap();
+        let cfg = updates.config().expect("feed-only release config is valid");
+        assert!(cfg.key_id.is_none() && cfg.public_key.is_none());
+        let plan = updates.plan(&cfg).unwrap();
+        let plan: Value = serde_json::from_slice(&private_read(&plan).unwrap()).unwrap();
+        assert_eq!(plan["feed"], "https://updates.example.invalid");
+        assert!(plan["keyId"].is_null());
+        assert!(plan["publicKey"].is_null());
+
+        for partial in [
+            r#"{"feed":"https://updates.example.invalid","keyId":"moss-app-2026"}"#,
+            r#"{"feed":"https://updates.example.invalid","publicKey":"public-key.txt"}"#,
+            r#"{"feed":"https://updates.example.invalid","keyId":"","publicKey":"public-key.txt"}"#,
+        ] {
+            std::fs::write(root.join("update.json"), partial).unwrap();
+            assert!(updates.config().is_none(), "must reject {partial}");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 }
