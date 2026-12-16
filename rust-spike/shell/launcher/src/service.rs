@@ -207,7 +207,10 @@ pub fn refresh_registration(install: &Path, folder: &Path) -> Result<(), String>
         let path = registration(&folder)?;
         let launcher = crate::launcher(install).canonicalize().map_err(|_| REMEDY)?;
         private_write(&path, unit_text(&launcher, &folder).as_bytes())?;
-        checked(quiet_command("systemctl").args(["--user", "daemon-reload"]))
+        checked(quiet_command("systemctl").args(["--user", "daemon-reload"]))?;
+        // A unit that already hit the old limit stays latched until reset.
+        let _ = reset_failure(&folder);
+        Ok(())
     }
     #[cfg(not(target_os = "linux"))]
     {
