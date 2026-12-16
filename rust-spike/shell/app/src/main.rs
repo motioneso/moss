@@ -35,9 +35,12 @@ mod chat_approvals;
 mod chat_attachment_setup;
 mod chat_completed;
 mod chat_mute;
+mod chat_provenance;
 mod chat_replay;
 mod chat_saved;
 mod data_export;
+#[cfg(test)]
+mod f116_security_tests;
 mod push;
 mod shell_routes;
 use shell_routes::router;
@@ -149,6 +152,11 @@ impl Accounts {
                             ),
                         )
                         .with_attachments(self.attachments.clone(), access.clone())
+                        .with_provenance(chat_provenance::PgProvenance::new(
+                            self.platform.app.clone(),
+                            access.clone(),
+                        ))
+                        .with_app_actions(self.app_actions.clone(), access.clone())
                         .with_instructions(chat_instructions::source(
                             self.modules.clone(),
                             access.clone(),

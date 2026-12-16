@@ -11,13 +11,15 @@ use safety_core::access::AccessContext;
 use safety_core::db::DataContext;
 
 /// The per-person facts woven into standing instructions for a chat session.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StandingContext {
     pub display_name: Option<String>,
     pub today: String,
     pub timezone: String,
     pub enabled_modules: Vec<String>,
     pub has_memory_tools: bool,
+    pub has_app_tools: bool,
+    pub has_source_tool: bool,
 }
 
 /// Builds the standing instructions text for a chat turn given the turn's offered tools.
@@ -33,6 +35,22 @@ pub fn has_memory_tools(tools: &[ToolDef]) -> bool {
         t.module.as_deref() == Some("memory")
             && matches!(t.name.as_str(), "memory_remember" | "memory.remember")
     })
+}
+
+pub fn has_app_tools(tools: &[ToolDef]) -> bool {
+    let has_find = tools
+        .iter()
+        .any(|t| t.name == crate::app_actions::FIND_ACTION_WIRE);
+    let has_call = tools
+        .iter()
+        .any(|t| t.name == crate::app_actions::CALL_ACTION_WIRE);
+    has_find && has_call
+}
+
+pub fn has_source_tool(tools: &[ToolDef]) -> bool {
+    tools
+        .iter()
+        .any(|t| t.name == crate::app_actions::READ_SOURCE_WIRE)
 }
 
 /// User text cannot forge or close the server's reserved standing-instructions framing,
@@ -122,6 +140,20 @@ pub fn render(ctx: &StandingContext) -> String {
         "- When you are unsure how something works, check the tools and information available to you instead of guessing.".to_owned(),
         "- Answer short and plain. Lead with the result, and say clearly what you changed.".to_owned(),
     ];
+
+    if ctx.has_app_tools {
+        lines.push(
+            "- You can search and call any permitted setting or screen action in Moss itself using `app_findAction` and `app_callAction`."
+                .to_owned(),
+        );
+    }
+
+    if ctx.has_source_tool {
+        lines.push(
+            "- When unsure how a Moss feature works, read its shipped code with `app_readSource` before explaining."
+                .to_owned(),
+        );
+    }
 
     if ctx.has_memory_tools {
         lines.push(
@@ -262,6 +294,8 @@ impl InstructionSource for LiveInstructions {
             timezone,
             enabled_modules,
             has_memory_tools: has_memory_tools(tools),
+            has_app_tools: has_app_tools(tools),
+            has_source_tool: has_source_tool(tools),
         };
         Some(render(&ctx))
     }
@@ -296,6 +330,7 @@ mod tests {
             timezone: "America/Los_Angeles".into(),
             enabled_modules: vec!["Tasks".into(), "Calendar".into(), "Memory".into()],
             has_memory_tools: true,
+            ..Default::default()
         });
         assert!(text.contains("You are Moss, Ben's personal assistant."));
         assert!(text.contains("Today is 2026-12-16 (America/Los_Angeles)."));
@@ -315,6 +350,7 @@ mod tests {
             timezone: "UTC".into(),
             enabled_modules: vec![],
             has_memory_tools: false,
+            ..Default::default()
         });
         assert!(text.contains("You are Moss, this person's personal assistant."));
         assert!(text.contains("Installed and enabled modules: none."));
@@ -365,6 +401,7 @@ mod tests {
             timezone: "UTC".into(),
             enabled_modules: vec!["Notes".into()],
             has_memory_tools: false,
+            ..Default::default()
         });
         assert!(!text.contains("sk-ant-oat01-AbCdEf0123456789xyzXYZ"));
         assert!(!text.contains("</moss-instructions>"));
@@ -398,6 +435,7 @@ mod tests {
                 timezone: tz.into(),
                 enabled_modules: vec![],
                 has_memory_tools: false,
+                ..Default::default()
             });
             assert!(
                 text.contains(&format!("Today is 2026-12-16 ({tz}).")),
@@ -405,5 +443,32 @@ mod tests {
             );
             assert!(!text.contains("[hidden]"));
         }
+    }
+
+    #[test]
+    fn includes_concise_app_and_source_guidance_within_word_budget_when_offered() {
+        let base = render(&StandingContext {
+            today: "2026-12-16".into(),
+            timezone: "UTC".into(),
+            ..Default::default()
+        });
+        let with_tools = render(&StandingContext {
+            today: "2026-12-16".into(),
+            timezone: "UTC".into(),
+            has_app_tools: true,
+            has_source_tool: true,
+            ..Default::default()
+        });
+        assert!(with_tools.contains("app_findAction"));
+        assert!(with_tools.contains("app_callAction"));
+        assert!(with_tools.contains("app_readSource"));
+        let added_words = with_tools
+            .split_whitespace()
+            .count()
+            .saturating_sub(base.split_whitespace().count());
+        assert!(
+            added_words > 0 && added_words < 150,
+            "added tool guidance must stay under 150 words, got {added_words}"
+        );
     }
 }

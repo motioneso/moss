@@ -31,7 +31,7 @@
 //!   -> {"op":"tool_result","call_id":"<turn>:1","ok":true,"text":"..."}
 //!   <- {"event":"done","text":"...","tools_used":[...],"usage":{"inputTokens":n,"outputTokens":n}|null,"model":"..."|null} | {"event":"error","message":"..."}
 
-use moss_agents::gateway::{Confirmation, PreparationError};
+use moss_agents::gateway::{Confirmation, PreparationError, ResolvedToolCall};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -93,6 +93,11 @@ enum Op {
         call_id: String,
         ok: bool,
         text: String,
+    },
+    #[serde(rename = "tool_resolved")]
+    ToolResolved {
+        resolve_id: String,
+        resolved: Option<ResolvedToolCall>,
     },
     Answer {
         id: u64,
@@ -475,6 +480,16 @@ async fn serve(
                 if !accepted {
                     eprintln!("moss-runner: refused unmatched tool result");
                 }
+            }
+            Ok(Op::ToolResolved {
+                resolve_id,
+                resolved,
+            }) => {
+                let _ = active
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|b| b.resolved(&resolve_id, resolved));
             }
             Ok(Op::Answer { id, allow, error }) => {
                 if let Some(tx) = pending.lock().unwrap().remove(&id) {

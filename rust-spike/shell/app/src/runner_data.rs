@@ -123,6 +123,12 @@ struct Inner {
         Arc<moss_chat_attachments::Store>,
         safety_core::access::AccessContext,
     )>,
+    app_actions: Option<(
+        crate::app_actions::AppActionCaller,
+        safety_core::access::AccessContext,
+        tokio::runtime::Handle,
+    )>,
+    provenance: crate::chat_provenance::Source,
     root: PathBuf,
     account: String,
     tools: crate::chat_tools::Source,
@@ -183,6 +189,27 @@ impl RunnerShellData {
         self
     }
 
+    pub fn with_provenance(mut self, provenance: crate::chat_provenance::Source) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.provenance = provenance;
+        }
+        self
+    }
+
+    pub fn with_app_actions(
+        mut self,
+        caller: crate::app_actions::AppActionCaller,
+        access: safety_core::access::AccessContext,
+    ) -> Self {
+        if let (Ok(runtime), Some(inner)) = (
+            tokio::runtime::Handle::try_current(),
+            Arc::get_mut(&mut self.inner),
+        ) {
+            inner.app_actions = Some((caller, access, runtime));
+        }
+        self
+    }
+
     /// Saves and reads the conversation through `store`.
     pub fn with_store(
         root: PathBuf,
@@ -196,6 +223,8 @@ impl RunnerShellData {
             inner: Arc::new(Inner {
                 activity: None,
                 attachments: None,
+                app_actions: None,
+                provenance: crate::chat_provenance::MemoryProvenance::clean(),
                 root,
                 account,
                 tools,
@@ -381,12 +410,12 @@ impl Inner {
         let shutdown: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = stopper.shutdown();
         });
-        let cancelled = {
+        let (cancelled, turn_thread) = {
             let mut st = self.state.lock().expect("chat lock");
             let open = st.turn.as_mut().ok_or("the turn is not open")?;
             open.writer = writer.clone();
             open.shutdown = Some(shutdown);
-            open.cancelled.clone()
+            (open.cancelled.clone(), open.thread)
         };
         if cancelled.load(Ordering::SeqCst) {
             let _ = stream.shutdown();
@@ -401,6 +430,10 @@ impl Inner {
             .iter()
             .any(|m| !m.attachments.is_empty());
         if outside {
+            self.provenance.mark_outside(
+                turn_thread,
+                crate::chat_provenance::OutsideSource::Attachment,
+            );
             moss_chat_attachments::require_write_approval(&mut tools);
         }
         let namer = crate::chat_steps::StepNamer::from_tools(&tools);
@@ -480,6 +513,14 @@ impl Inner {
                     if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
                         open.live.start_tool(id, name, &namer);
                     }
+                    if let Some(name) = m["name"].as_str() {
+                        if moss_agents::policy::family(name) == moss_agents::policy::Family::Web {
+                            self.provenance.mark_outside(
+                                turn_thread,
+                                crate::chat_provenance::OutsideSource::Web,
+                            );
+                        }
+                    }
                 }
                 Some("tool_finished") => {
                     let id = m["id"].as_str().unwrap_or_default();
@@ -496,9 +537,63 @@ impl Inner {
                         }
                     }
                 }
+                Some("tool_resolve") => {
+                    let resolve_id = m["resolve_id"].as_str().unwrap_or_default();
+                    let name = m["name"].as_str().unwrap_or_default();
+                    let resolved = crate::chat_provenance::resolve_turn_call(
+                        &turn.defs,
+                        &*self.provenance,
+                        turn_thread,
+                        self.app_actions.as_ref().map(|(c, _, _)| c),
+                        self.app_actions.as_ref().map(|(_, a, _)| a),
+                        self.app_actions.as_ref().map(|(_, _, r)| r),
+                        name,
+                        &m["arguments"],
+                    );
+                    if let Err(e) = send_line(
+                        &writer,
+                        &json!({"op": "tool_resolved", "resolve_id": resolve_id, "resolved": resolved}),
+                    ) {
+                        break Err(e);
+                    }
+                }
                 Some("tool_call") => {
-                    let (ok, text) =
-                        match turn.dispatch_with(&m, &*self.tools, |module, tool, parameters| {
+                    let wire_name = m["name"].as_str().unwrap_or_default();
+                    let matched_app_entry = if wire_name == crate::app_actions::CALL_ACTION_WIRE {
+                        self.app_actions.as_ref().and_then(|(caller, _, _)| {
+                            let parsed =
+                                crate::app_actions::parse_call_input(&m["arguments"]).ok()?;
+                            let guard = caller.catalog.read().unwrap_or_else(|e| e.into_inner());
+                            guard
+                                .match_request(&parsed.method, &parsed.path)
+                                .map(|(e, _)| e.clone())
+                        })
+                    } else {
+                        None
+                    };
+                    let server_requires_approval = crate::chat_provenance::resolve_turn_call(
+                        &turn.defs,
+                        &*self.provenance,
+                        turn_thread,
+                        self.app_actions.as_ref().map(|(c, _, _)| c),
+                        self.app_actions.as_ref().map(|(_, a, _)| a),
+                        self.app_actions.as_ref().map(|(_, _, r)| r),
+                        wire_name,
+                        &m["arguments"],
+                    )
+                    .is_some_and(|r| {
+                        r.refusal.is_none()
+                            && matches!(
+                                moss_agents::approvals::route(&r.tool_facts, &r.call_facts),
+                                moss_agents::approvals::Route::Confirm
+                                    | moss_agents::approvals::Route::YoloConfirm
+                            )
+                    });
+                    let (ok, text) = match turn.dispatch_checked(
+                        &m,
+                        &*self.tools,
+                        server_requires_approval,
+                        |module, tool, parameters| {
                             self.state.lock().expect("chat lock").book.consume(
                                 &self.account,
                                 turn_id,
@@ -506,31 +601,50 @@ impl Inner {
                                 tool,
                                 parameters,
                             )
-                        }) {
-                            Ok(text) => {
-                                if turn
-                                    .plain_writes
-                                    .contains(m["name"].as_str().unwrap_or_default())
+                        },
+                    ) {
+                        Ok(text) => {
+                            if let Some(module) = turn.offered.get(wire_name) {
+                                if let Some(source) =
+                                    crate::chat_provenance::tool_admits_outside_content(
+                                        module,
+                                        wire_name,
+                                        matched_app_entry.as_ref(),
+                                    )
                                 {
-                                    if let Some(done) = crate::chat_completed::from_reply(
-                                        m["call_id"].as_str().unwrap_or_default(),
-                                        &text,
-                                    ) {
-                                        let mut st = self.state.lock().expect("chat lock");
-                                        st.completed.push(done);
-                                        if st.completed.len() > 200 {
-                                            st.completed.remove(0);
-                                        }
+                                    self.provenance.mark_outside(turn_thread, source);
+                                }
+                            }
+                            if let Some(ref entry) = matched_app_entry {
+                                if let Some(done) = crate::chat_provenance::receipt_for_app_write(
+                                    m["call_id"].as_str().unwrap_or_default(),
+                                    entry,
+                                    &m["arguments"],
+                                    &text,
+                                ) {
+                                    let mut st = self.state.lock().expect("chat lock");
+                                    st.completed.push(done);
+                                    if st.completed.len() > 200 {
+                                        st.completed.remove(0);
                                     }
                                 }
-                                self.save_mute_result(
-                                    m["name"].as_str().unwrap_or_default(),
+                            } else if turn.plain_writes.contains(wire_name) {
+                                if let Some(done) = crate::chat_completed::from_reply(
+                                    m["call_id"].as_str().unwrap_or_default(),
                                     &text,
-                                );
-                                (true, text)
+                                ) {
+                                    let mut st = self.state.lock().expect("chat lock");
+                                    st.completed.push(done);
+                                    if st.completed.len() > 200 {
+                                        st.completed.remove(0);
+                                    }
+                                }
                             }
-                            Err(e) => (false, e),
-                        };
+                            self.save_mute_result(wire_name, &text);
+                            (true, text)
+                        }
+                        Err(e) => (false, e),
+                    };
                     if let Err(e) = send_line(
                         &writer,
                         &json!({"op":"tool_result", "call_id":m["call_id"], "ok":ok, "text":text}),
@@ -539,7 +653,7 @@ impl Inner {
                     }
                 }
                 Some("approval") => {
-                    if let Err(error) = self.raise_approval(&m, &turn) {
+                    if let Err(error) = self.raise_approval(&m, &turn, turn_thread) {
                         if let Err(e) = send_line(
                             &writer,
                             &json!({"op": "answer", "id": m["id"], "allow": false,"error":error}),
@@ -585,6 +699,7 @@ impl Inner {
         &self,
         m: &Value,
         turn: &ToolTurn,
+        turn_thread: uuid::Uuid,
     ) -> Result<(), moss_agents::gateway::PreparationError> {
         let failure = |message: &str| moss_agents::gateway::PreparationError {
             code: "approval_preparation_failed".into(),
@@ -612,7 +727,10 @@ impl Inner {
                         return Err(failure("Approval request is not available for this turn"));
                     };
                     let name = tool.replace('_', ".");
-                    let card = self.tools.card(module, &name, parameters)?;
+                    let tainted = self.provenance.is_tainted(turn_thread);
+                    let card = self
+                        .tools
+                        .card_with_taint(module, &name, parameters, tainted)?;
                     let action = chat_approvals::Action {
                         module: module.clone(),
                         tool: name,
@@ -912,6 +1030,7 @@ impl ShellData for RunnerShellData {
 /// can select a module; the runner never supplies a module id or an actor.
 struct ToolTurn {
     id: String,
+    defs: Vec<moss_agents::gateway::ToolDef>,
     offered: std::collections::HashMap<String, String>,
     used: std::collections::HashSet<String>,
     plain_writes: std::collections::HashSet<String>,
@@ -921,6 +1040,7 @@ impl ToolTurn {
         let mut names = std::collections::HashSet::new();
         let mut offered = std::collections::HashMap::new();
         let mut plain_writes = std::collections::HashSet::new();
+        let defs = tools.clone();
         for def in tools {
             if def.facts.risk == moss_agents::approvals::Risk::Write && def.facts.execution_auto {
                 plain_writes.insert(def.name.clone());
@@ -934,6 +1054,7 @@ impl ToolTurn {
         }
         Ok(Self {
             id,
+            defs,
             offered,
             used: Default::default(),
             plain_writes,
@@ -945,12 +1066,13 @@ impl ToolTurn {
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
     ) -> Result<String, String> {
-        self.dispatch_with(event, tools, |_, _, _| None)
+        self.dispatch_checked(event, tools, false, |_, _, _| None)
     }
-    fn dispatch_with(
+    fn dispatch_checked(
         &mut self,
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
+        requires_approval: bool,
         approved: impl FnOnce(&str, &str, &Value) -> Option<chat_approvals::Action>,
     ) -> Result<String, String> {
         let id = event["call_id"].as_str().unwrap_or_default();
@@ -971,6 +1093,8 @@ impl ToolTurn {
         let parameters = event["arguments"].clone();
         if let Some(action) = approved(module, &tool, &parameters) {
             tools.run_approved(module, &tool, parameters, action.version.as_deref())
+        } else if requires_approval {
+            Err("This action requires an approved card before it can run.".into())
         } else {
             tools.run(module, &tool, parameters)
         }

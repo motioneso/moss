@@ -279,17 +279,6 @@ impl SourcePack {
     }
 
     #[cfg(test)]
-    pub fn from_bytes_for_test(bytes: Vec<u8>) -> Result<Self, SourcePackError> {
-        let len = bytes.len() as u64;
-        let (version, entries) = parse_header_and_index(std::io::Cursor::new(&bytes), len)?;
-        Ok(Self {
-            version,
-            entries,
-            backing: Backing::Memory(bytes),
-        })
-    }
-
-    #[cfg(test)]
     pub fn from_raw_entries_for_test(version: &str, raw_entries: &[(&str, &str)]) -> Self {
         let mut entries = BTreeMap::new();
         let mut payload = Vec::new();

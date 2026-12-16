@@ -250,13 +250,26 @@ fn outside_content_requires_write_cards_even_for_previously_automatic_tools() {
         stored_tier: None,
     }));
     assert_eq!(route(&write.facts, &CallFacts::default()), Route::AutoRun);
-    let mut defs = vec![tool(), write];
+    let mut destructive = write.clone();
+    destructive.name = "tasks_delete".into();
+    destructive.facts.risk = Risk::Destructive;
+    let mut defs = vec![tool(), write, destructive];
     require_write_approval(&mut defs);
     assert_eq!(route(&defs[0].facts, &CallFacts::default()), Route::AutoRun);
     assert_eq!(route(&defs[1].facts, &CallFacts::default()), Route::Confirm);
     assert_eq!(
         route(
             &defs[1].facts,
+            &CallFacts {
+                yolo: true,
+                ..Default::default()
+            }
+        ),
+        Route::YoloRun
+    );
+    assert_eq!(
+        route(
+            &defs[2].facts,
             &CallFacts {
                 yolo: true,
                 ..Default::default()

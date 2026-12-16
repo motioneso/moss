@@ -24,6 +24,15 @@ pub trait ChatTools: Send + Sync {
     ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
         Err(preparation_error("Approval details are unavailable"))
     }
+    fn card_with_taint(
+        &self,
+        module: &str,
+        tool: &str,
+        arguments: &serde_json::Value,
+        _tainted: bool,
+    ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
+        self.card(module, tool, arguments)
+    }
     fn run_approved(
         &self,
         _: &str,
@@ -149,6 +158,15 @@ impl ChatTools for InstalledTools {
         tool: &str,
         arguments: &serde_json::Value,
     ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
+        self.card_with_taint(module, tool, arguments, false)
+    }
+    fn card_with_taint(
+        &self,
+        module: &str,
+        tool: &str,
+        arguments: &serde_json::Value,
+        tainted: bool,
+    ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
         if module == crate::app_actions::APP_MODULE_ID
             && tool.replace('.', "_") == crate::app_actions::CALL_ACTION_WIRE
         {
@@ -176,7 +194,7 @@ impl ChatTools for InstalledTools {
                     .into(),
             })?;
             return Ok(crate::app_actions::build_approval_card(
-                &entry, &parsed, false,
+                &entry, &parsed, tainted,
             ));
         }
         let app = self

@@ -391,16 +391,31 @@ pub fn tool() -> moss_agents::gateway::ToolDef {
 }
 
 /// Attachment content is outside content for the whole saved conversation, including after
-/// a restart. The server and gateway receive these same definitions before each turn.
+/// a restart. With YOLO off, writes ask; with YOLO on, plain writes run while destructive
+/// actions and outbound sends still ask (F116 §3.4 / #3417).
 pub fn require_write_approval(tools: &mut [moss_agents::gateway::ToolDef]) {
     use moss_agents::approvals::{FamilyFacts, Risk, Tier};
     for tool in tools.iter_mut().filter(|t| t.facts.risk != Risk::Read) {
-        tool.facts.execution_auto = false;
-        tool.facts.confirm_under_yolo = true;
-        tool.facts.family = Some(Some(FamilyFacts {
-            default_tier: Tier::AlwaysConfirm,
-            allowed_tiers: vec![Tier::AlwaysConfirm],
-            stored_tier: None,
-        }));
+        if tool.facts.risk == Risk::Write && !tool.facts.confirm_under_yolo {
+            let allowed_tiers = match &tool.facts.family {
+                Some(Some(f)) if f.allowed_tiers.contains(&Tier::TrustedAuto) => {
+                    vec![Tier::TrustedAuto, Tier::AlwaysConfirm]
+                }
+                _ => vec![Tier::AlwaysConfirm],
+            };
+            tool.facts.family = Some(Some(FamilyFacts {
+                default_tier: Tier::AlwaysConfirm,
+                allowed_tiers,
+                stored_tier: Some(Tier::AlwaysConfirm),
+            }));
+        } else {
+            tool.facts.execution_auto = false;
+            tool.facts.confirm_under_yolo = true;
+            tool.facts.family = Some(Some(FamilyFacts {
+                default_tier: Tier::AlwaysConfirm,
+                allowed_tiers: vec![Tier::AlwaysConfirm],
+                stored_tier: None,
+            }));
+        }
     }
 }

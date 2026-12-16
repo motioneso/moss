@@ -55,10 +55,6 @@ pub struct ParsedCall {
 pub struct CallActionOutcome {
     pub status: u16,
     pub ok: bool,
-    pub class: RouteChatClass,
-    pub content: RouteContentOrigin,
-    pub outbound: bool,
-    pub title: String,
     pub cleaned_json: Value,
 }
 
@@ -431,6 +427,30 @@ fn enabled_modules_for_actor(caller: &AppActionCaller, actor: &AccessContext) ->
     }
 }
 
+pub fn check_entry_permissions(
+    entry: &CatalogEntry,
+    is_admin: bool,
+    wellness_consent: bool,
+) -> Result<(), Value> {
+    if entry.admin_only && !is_admin {
+        return Err(json!({
+            "ok": false,
+            "error": "forbidden",
+            "status": 403,
+            "message": "Administrator permission is required for this setting."
+        }));
+    }
+    if entry.consent == RouteConsentGate::Ai && !wellness_consent {
+        return Err(json!({
+            "ok": false,
+            "error": "consent_off",
+            "code": "WELLNESS_CONSENT_REQUIRED",
+            "message": "Wellness assistant access is turned off for your account."
+        }));
+    }
+    Ok(())
+}
+
 pub async fn preflight_call(
     caller: &AppActionCaller,
     actor: &AccessContext,
@@ -486,22 +506,7 @@ pub async fn preflight_call(
             entry.consent == RouteConsentGate::Ai,
         )
         .await?;
-        if entry.admin_only && !is_admin {
-            return Err(json!({
-                "ok": false,
-                "error": "forbidden",
-                "status": 403,
-                "message": "Administrator permission is required for this setting."
-            }));
-        }
-        if entry.consent == RouteConsentGate::Ai && !wellness_ok {
-            return Err(json!({
-                "ok": false,
-                "error": "consent_off",
-                "code": "WELLNESS_CONSENT_REQUIRED",
-                "message": "Wellness assistant access is turned off for your account."
-            }));
-        }
+        check_entry_permissions(&entry, is_admin, wellness_ok)?;
     }
 
     Ok(entry)
@@ -770,10 +775,6 @@ pub async fn execute_call_action(
     Ok(CallActionOutcome {
         status,
         ok,
-        class: entry.class,
-        content: entry.content,
-        outbound: entry.outbound,
-        title: entry.title.unwrap_or_else(|| parsed.path.clone()),
         cleaned_json,
     })
 }
