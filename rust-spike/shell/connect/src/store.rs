@@ -118,7 +118,20 @@ impl Store {
     /// What to show when no server was chosen yet, given the servers already on this computer
     /// or saved. A server made by the importer or a restore has no saved choice but must still open.
     pub fn opening(&self, servers: &Servers) -> Opening {
-        let mut found = self.targets(servers);
+        self.pick(self.targets(servers))
+    }
+
+    /// Like `opening`, but only servers on this computer count ("This computer" was chosen).
+    pub fn opening_local(&self, servers: &Servers) -> Opening {
+        let local = self
+            .targets(servers)
+            .into_iter()
+            .filter(|t| matches!(t, Target::Local { .. }))
+            .collect();
+        self.pick(local)
+    }
+
+    fn pick(&self, mut found: Vec<Target>) -> Opening {
         match found.len() {
             0 => Opening::FirstRun,
             1 => Opening::Open(found.remove(0).id()),
@@ -311,6 +324,29 @@ mod tests {
         private_dir(&folder).unwrap();
         std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
         assert_eq!(store.opening(&servers), Opening::List);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn this_computer_ignores_saved_remote_servers() {
+        let dir = scratch();
+        let store = Store::new(dir.clone());
+        let servers = Servers {
+            last: None,
+            remotes: vec![Remote {
+                id: "r1".into(),
+                name: "far".into(),
+                origin: "https://far.example:5201".into(),
+                pin: "AB".into(),
+            }],
+        };
+        assert_eq!(store.opening_local(&servers), Opening::FirstRun);
+        private_dir(&store.servers_dir()).unwrap();
+        let folder = store.instance_folder("imported-1");
+        private_dir(&folder).unwrap();
+        std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
+        assert_eq!(store.opening(&servers), Opening::List);
+        assert_eq!(store.opening_local(&servers), Opening::Open("local:imported-1".into()));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

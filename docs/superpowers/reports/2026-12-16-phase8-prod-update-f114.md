@@ -51,8 +51,12 @@ another local server exists.
 
 Fix (`store.rs`, `main.rs`). With no saved choice, the app opens the only server it finds, shows the
 server list when it finds several, and shows first-run only when it finds none. "This computer"
-follows the same rule before it creates anything. Test:
-`an_existing_server_opens_before_first_run` passes (6 store and restore tests pass).
+follows the same rule, counting only servers on this computer, before it creates anything. Review
+found that first version counted saved remote servers too; fixed. Tests
+`an_existing_server_opens_before_first_run` and `this_computer_ignores_saved_remote_servers` pass
+(7 store and restore tests pass). A launch with no saved choice and several servers now shows the
+server list instead of first-run. The live server runs the first version of the fix (swap 2); the
+remote-server correction ships with the next combined update.
 
 Reset, approved by the owner. The `default` server made at 09:52 had no service, no server log, 0
 sessions and 0 chat rows. The app was closed, its own database stopped with the product's stop
@@ -61,4 +65,5 @@ server was untouched.
 
 ## Not proven
 - The fixed app opening the live server by hand-click: the owner has not opened it yet.
+- The launch and This computer paths themselves are not tested, only the choice they call.
 - Backup folder move: needs the owner to press Change folder in Settings, Backups.

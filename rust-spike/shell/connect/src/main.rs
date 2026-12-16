@@ -1158,15 +1158,18 @@ impl App {
             return self.choose(id);
         }
         // A server that already exists here (imported or restored) opens instead of a new one.
-        let others = self
-            .store
-            .targets(&self.servers)
-            .iter()
-            .any(|t| matches!(t, Target::Local { .. }));
-        if others {
-            return self.open_first();
+        if self.store.opening_local(&self.servers) != store::Opening::FirstRun {
+            return self.open_local();
         }
         self.create("default".into());
+    }
+
+    fn open_local(&mut self) {
+        match self.store.opening_local(&self.servers) {
+            store::Opening::Open(id) => self.choose(id),
+            store::Opening::List => self.list_servers(),
+            store::Opening::FirstRun => self.show(json!({"screen":"first-run"})),
+        }
     }
 
     /// Opens the only server this app can see, lists several, or asks the first-run question.
