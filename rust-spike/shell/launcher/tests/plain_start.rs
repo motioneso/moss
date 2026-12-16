@@ -48,7 +48,14 @@ fn no_arguments_opens_the_app() {
 fn moss_app_still_opens_the_app() {
     let (status, marker) = run(&["moss-app"]);
     assert!(status.success());
-    assert!(marker.is_some());
+    assert_eq!(marker.as_deref(), Some("started \n"));
+}
+
+#[test]
+fn a_finder_process_serial_argument_opens_the_app() {
+    let (status, marker) = run(&["-psn_0_12345"]);
+    assert!(status.success());
+    assert_eq!(marker.as_deref(), Some("started \n"));
 }
 
 #[test]

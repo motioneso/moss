@@ -13,13 +13,13 @@ service actions are unchanged, and an unknown action is still refused.
 | -------- | ---------------- | ----------------- | -------------- |
 | Mac      | Finder runs `Contents/MacOS/Moss` | No | Yes (this fix) |
 | Windows  | Start Menu shortcut and post-install run, both `moss-launcher.exe` | Yes, `moss-app` (`moss.iss.in`) | No, but a bare double-click on `moss-launcher.exe` now works too |
-| Linux    | Desktop entry `Exec=moss` runs a script that starts the Python bootstrap, not the launcher | n/a | No |
+| Linux    | Desktop entry `Exec=moss` runs a script that starts the Python bootstrap, which starts the launcher with `moss-app` | Yes, `moss-app` | No |
 
 ## Proof
 
 - Host test `launcher/tests/plain_start.rs` starts a copy of the launcher with no arguments inside
   a fake install. Before the fix it failed (`assertion failed: status.success()`); after, the three
-  tests pass (no action, `moss-app`, unknown action refused).
+  tests pass (no action, `moss-app`, a Finder `-psn_` serial argument, unknown action refused; review round 1 asked for the `-psn_` case, which older macOS passes on a first open).
 - Mac (macOS 26.5.2, arm64): built the launcher before and after the fix, put each into a small
   throwaway `.app` (stand-in app program that writes a marker file) in a scratch folder, and
   started each with `open <copy>.app` and no `--args`, as Finder does.
