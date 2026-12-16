@@ -72,8 +72,9 @@ header cog, which stays the only way into module settings.
 | Allowed during quiet hours                          | `alerts-allowed-quiet`     | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
 | Check-ins                                           | `alerts-checkins`          | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
 | Moss check-ins (heartbeat) and proactive monitoring | `alerts-checkins`          | Briefings module serves the heartbeat and proactive monitoring settings | moved   | Briefings cog                  |
-| Automatic email alerts (digest)                     | `alerts`                   | Digest saved and sent by the server; no screen                          | partial | You / Alerts                   |
-| Push level (Quiet, Balanced, Proactive)             | `alerts`                   | Saved by the server; no screen                                          | partial | You / Alerts                   |
+| Automatic email alerts                              | `alerts`                   | Switch in the Briefings cog check-ins view                              | moved   | Briefings cog                  |
+| Email digest (time, time zone)                      | `alerts`                   | Digest saved and sent by the server; no screen                          | partial | You / Alerts                   |
+| Push level (Quiet, Balanced, Proactive)             | `alerts`                   | Read by the server when sending pushes; no screen                       | partial | You / Alerts                   |
 | Connections                                         | `connections`              | Connections cog                                                         | moved   | Connections cog                |
 | Connections: app panel                              | `connections-app-panel`    | Connections cog                                                         | moved   | Connections cog                |
 | Connections: tools                                  | `connections-tools`        | Connections cog                                                         | moved   | Connections cog                |
