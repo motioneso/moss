@@ -243,9 +243,11 @@ Wave two, a background job:
 
 Keep everything that exists, and wire what is missing:
 
-- Route classes decide. Reads run. Writes run unless the conversation read outside content.
-  Destructive actions and outside sends always ask, YOLO included.
-- Wire YOLO and the outside-content mark into Rust. Today's runner passes neither.
+- Route classes decide. Reads run. Writes run, except that with YOLO off they ask once the
+  conversation read outside content. Destructive actions and outside sends always ask, YOLO
+  included.
+- Wire YOLO and the outside-content mark into Rust. Today's runner passes neither. The Rust
+  approval rules also make marked writes ask under YOLO; align them with Ben's 2026-10-11 ruling.
 - Mark the conversation when outside content enters: web pages, notes, mail, attachments,
   connected services, recalled memory.
 - Approval cards stay as they are. A call-action card shows the action in plain words and the exact
