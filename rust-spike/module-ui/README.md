@@ -4,6 +4,8 @@ Initial Leptos versions of Park Press Button, Field, FormLabel, EmptyState and
 Masthead. Markup and options follow `packages/ui`; styling comes from its authored
 CSS and the app tokens. This is a starting set, not a complete React component port.
 Use `ssr` for native rendering tests and `csr` for browser WebAssembly builds.
+The `markup` test declares `ssr` as a required feature. A plain native test run
+does not run the rendering test; use the first command below to include it.
 
 ```sh
 cargo test --manifest-path rust-spike/module-ui/Cargo.toml --features ssr

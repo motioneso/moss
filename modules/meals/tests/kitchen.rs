@@ -131,12 +131,19 @@ fn household_members_can_be_added_changed_cleared_and_removed() {
         .collect();
     assert_eq!(names, ["You", "Ana B"], "self first, then by order added");
 
-    let before: Vec<_> = f.rows(MEMBERS).into_iter().filter(|row| row["member_id"] == id).collect();
+    let before: Vec<_> = f
+        .rows(MEMBERS)
+        .into_iter()
+        .filter(|row| row["member_id"] == id)
+        .collect();
     let mut removed = f.ok("meals.household.remove", json!({"memberId":id}));
     assert_eq!(before.len(), 1);
-    assert_eq!(removed.as_object_mut().unwrap().remove("changed").unwrap(), json!([
-        {"label":"Household member","before":json!(before).to_string(),"after":"[]"}
-    ]));
+    assert_eq!(
+        removed.as_object_mut().unwrap().remove("changed").unwrap(),
+        json!([
+            {"label":"Household member","before":json!(before).to_string(),"after":"[]"}
+        ])
+    );
     assert!(!f.rows(MEMBERS).iter().any(|row| row["member_id"] == id));
     assert_eq!(removed, json!({"removed":true}));
     assert_eq!(
@@ -379,10 +386,15 @@ fn the_screen_route_runs_tools_without_chat_approval_and_gates_destructive_ones(
         json!({"tool":"meals.kitchen.save","parameters":{"unitsSystem":"metric"}}),
     );
     assert_eq!(status, 200);
-    assert_eq!(f.rows(KITCHENS).len(), 1, "a screen write lands without chat approval");
+    assert_eq!(
+        f.rows(KITCHENS).len(),
+        1,
+        "a screen write lands without chat approval"
+    );
     let remove = json!({"tool":"meals.household.remove","parameters":{"memberId":B}});
     assert_eq!(f.route("POST", "/meals/screen/tool", remove).0, 409);
-    let confirmed = json!({"tool":"meals.household.remove","parameters":{"memberId":B},"confirmed":true});
+    let confirmed =
+        json!({"tool":"meals.household.remove","parameters":{"memberId":B},"confirmed":true});
     assert_eq!(f.route("POST", "/meals/screen/tool", confirmed).0, 200);
     for bad in [
         json!({"tool":"meals.not.a.tool","parameters":{}}),
