@@ -233,11 +233,10 @@ pub fn tool_admits_outside_content(
                 Some(OutsideSource::RecalledMemory)
             }
         }
-        "connectors" | "news" | "weather" | "sports" | "people" | "backtrack" | "meetings"
-        | "commitments" | "briefings" | "calendar" | "finance" => {
-            Some(OutsideSource::ConnectedService)
-        }
-        _ => None,
+        // Modules that only hold the person's own typed data.
+        "tasks" | "goals" | "meals" | "scratchpad" | "wellness" => None,
+        // Every other module (including third-party ones) may carry outside content.
+        _ => Some(OutsideSource::ConnectedService),
     }
 }
 

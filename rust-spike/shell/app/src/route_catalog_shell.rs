@@ -259,7 +259,8 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/modules/plan",
             "Preview module installation plan",
         ),
-        admin_write("POST", "/api/modules/install", "Install module package"),
+        admin_destructive(
+            "POST", "/api/modules/install", "Install module package"),
         read(
             "GET",
             "/api/modules/catalog-view",
@@ -342,7 +343,8 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/modules/list/preview",
             "Preview module list import",
         ),
-        admin_write("POST", "/api/modules/list/import", "Import module list"),
+        admin_destructive(
+            "POST", "/api/modules/list/import", "Import module list"),
         blocked("POST", "/api/modules/local/sign", SecretBearing),
         blocked("POST", "/api/modules/local/verify", SecretBearing),
         read("GET", "/api/modules/catalog", "Read module catalog"),
@@ -361,7 +363,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/modules/operations/{id}/execute",
             "Confirm and execute module operation",
         ),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/modules/packages/import",
             "Import offline module package",
@@ -398,12 +400,12 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "List configured module registries",
         ),
         admin_write("POST", "/api/modules/registries", "Add module registry"),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/modules/registries/import",
             "Import offline module registry",
         ),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/modules/registries/{id}/confirm",
             "Confirm module registry trust",
@@ -423,13 +425,13 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/modules/local/review",
             "Review local module package",
         ),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/modules/local/install",
             "Install local module package",
         ),
         admin_write("POST", "/api/modules/update-review", "Review module update"),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/modules/{module}/update",
             "Update installed module",
@@ -653,7 +655,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/network",
             "Read LAN and tailnet sharing settings",
         ),
-        admin_write(
+        admin_destructive(
             "PUT",
             "/api/network",
             "Change LAN and tailnet sharing settings",
@@ -676,7 +678,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         // Admin user management (safety-core/src/admin.rs)
         admin_read("GET", "/api/admin/users", "List instance user accounts"),
         admin_destructive("DELETE", "/api/admin/users/{id}", "Delete user account"),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/admin/users/{id}/approve",
             "Approve pending user account",
@@ -696,7 +698,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/admin/users/{id}/revoke-sessions",
             "Sign user out everywhere",
         ),
-        admin_write(
+        admin_destructive(
             "POST",
             "/api/admin/users/{id}/promote",
             "Promote user to instance admin",
