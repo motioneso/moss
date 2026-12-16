@@ -25,11 +25,18 @@ pub fn decide(url: &str, inside: bool) -> Decision {
     }
 }
 
+/// The parsed, normalized form of an address that may open outside, or `None`.
+fn normalized(url: &str) -> Option<url::Url> {
+    if decide(url, false) != Decision::OpenExternally {
+        return None;
+    }
+    url::Url::parse(url).ok()
+}
+
 /// Opens an http(s) address in the default browser. Anything else is ignored.
 pub fn open(url: &str) {
-    if decide(url, false) != Decision::OpenExternally {
-        return;
-    }
+    let Some(url) = normalized(url) else { return };
+    let url = url.as_str();
     // The address is passed as one argument, never through a shell.
     #[cfg(target_os = "macos")]
     let spawned = std::process::Command::new("open").arg(url).spawn();
@@ -79,6 +86,13 @@ mod tests {
         ] {
             assert_eq!(decide(url, false), Decision::Refuse, "{url}");
         }
+    }
+
+    #[test]
+    fn launched_address_is_the_normalized_one() {
+        let parsed = normalized(" https://a.example/\n-x").expect("opens");
+        assert_eq!(parsed.as_str(), "https://a.example/-x");
+        assert!(normalized("file:///etc/passwd").is_none());
     }
 
     #[test]
