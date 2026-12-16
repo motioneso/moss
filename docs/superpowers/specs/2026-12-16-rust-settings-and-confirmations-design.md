@@ -1,7 +1,7 @@
 # Rust Moss Settings, brought back, plus confirmation on every action
 
 - **Task:** JS-686 (F118)
-- **Status:** design, awaiting Ben
+- **Status:** approved by Ben 2026-12-16 (all five questions answered, mockups agreed)
 - **Date:** 2026-12-16
 - **Mockups:** `docs/superpowers/specs/mockups/rust-settings/` (open `index.html`)
 - **Scope:** design only. No product code in this PR.
@@ -302,6 +302,9 @@ Each slice fits one session and updates the app map in the same PR.
 | 7     | Updates actions and server health; You / Activity; This server / Server log; What's new                                                                                                                                               |
 
 ## 6. Questions for Ben
+
+**Answered 2026-12-16.** Ben chose the recommended option on all five questions and agreed the
+mockups ("Yes, build it"). The recommendations below are the decisions.
 
 1. **Settings shape.** One page with You, This server and This computer groups, with admin panes
    hidden from members, or the old Personal and Admin switch?
