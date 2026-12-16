@@ -37,7 +37,12 @@ process.env.MOSS_CHAT_BRIDGE_RUNNER = runnerRoot;
 let runner: ReturnType<typeof spawn> | undefined;
 mkdirSync(proof, { recursive: true });
 const urls = getMossDatabaseUrls();
+// MOSS_BUILD_LOCK serialises builds on a shared box; the fixture itself runs outside the lock.
 function run(command: string, args: string[], extra = {}) {
+  if (process.env.MOSS_BUILD_LOCK) {
+    args = [process.env.MOSS_BUILD_LOCK, command, ...args];
+    command = "flock";
+  }
   const result = spawnSync(command, args, { stdio: "inherit", env: { ...process.env, ...extra } });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
@@ -119,6 +124,7 @@ run("python3", [
 ]);
 cargo("rust-spike/agents/Cargo.toml", ["build", "--bins"]);
 cargo("rust-spike/network/Cargo.toml", ["build", "--bin", "moss-network"]);
+cargo("rust-spike/module-host/Cargo.toml", ["test", "--no-run", "--test", "scratchpad_server"]);
 const web = join(proof, "web");
 run("bash", ["modules/scratchpad/tools/screen-build.sh"], { MOSS_SCRATCHPAD_SCREEN_WEB: web });
 const fixture = spawn(

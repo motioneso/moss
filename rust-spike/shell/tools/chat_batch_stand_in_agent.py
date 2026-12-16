@@ -55,7 +55,7 @@ def tool_reply(prompt):
         send(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                "clientInfo": {"name": "batch-proof", "version": "1"}})
         wait_for({1})
-        send(2, "tools/call", {"name": "commitments_list", "arguments": {"limit": 500}})
+        send(2, "tools/call", {"name": "commitments_list", "arguments": {}})
         listing = wait_for({2})[2]
         ids = list(dict.fromkeys(re.findall(
             r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", json.dumps(listing))))
