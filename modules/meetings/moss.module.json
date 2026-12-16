@@ -170,252 +170,57 @@
     ],
     "ledger": "core-legacy"
   },
+  "chatDefaults": {"content": "outside"},
   "routes": [
-    {
-      "method": "GET",
-      "path": "/records",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/records/:id",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/records/:id/title",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/records/:id/notes",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/transcript",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/transcript",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/transcript/evidence",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/history/search",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/history/:id",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/recording-types",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/recording-types",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/recording",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/records/:id/recording/type",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/manual-transcripts",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/preferences",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/preferences",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/output-availability",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/outputs",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/outputs",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/records/:id/outputs",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/outputs/:version",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/actions/:candidate_id/review",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/exports",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/exports",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/recording-uploads",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/recording-uploads/:id",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/recording-uploads/:id/:kind/:index",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/recording-uploads/:id/finalize",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/recording-imports/:id",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/voice-enablement",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/voice-enablement/:id/disable",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/voice-recordings",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/voice-recordings/:id",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/voice-recordings/:id/retry",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/capture/connection",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/capture/commands",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/capture/claim",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/capture/devices",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/capture/start",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/capture/cancel-start",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/capture/status",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/capture/control",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/capture/audio",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/records/:id/capture",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/records/:id/capture/control",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/recording-capability/attempt",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/recording-capability/decide",
-      "signIn": true
-    }
+    {"method": "GET", "path": "/records", "signIn": true, "chat": {"class": "read", "title": "List meeting records"}},
+    {"method": "POST", "path": "/records", "signIn": true, "chat": {"class": "write", "title": "Create meeting record"}},
+    {"method": "GET", "path": "/records/:id", "signIn": true, "chat": {"class": "read", "title": "Read meeting record"}},
+    {"method": "DELETE", "path": "/records/:id", "signIn": true, "chat": {"class": "destructive", "title": "Delete meeting record"}},
+    {"method": "PUT", "path": "/records/:id/title", "signIn": true, "chat": {"class": "write", "title": "Rename meeting record", "content": "own"}},
+    {"method": "PUT", "path": "/records/:id/notes", "signIn": true, "chat": {"class": "write", "title": "Save meeting personal notes", "content": "own"}},
+    {"method": "POST", "path": "/records/:id/transcript", "signIn": true, "chat": {"class": "write", "title": "Add transcript to meeting"}},
+    {"method": "GET", "path": "/records/:id/transcript", "signIn": true, "chat": {"class": "read", "title": "Read meeting transcript"}},
+    {"method": "GET", "path": "/records/:id/transcript/evidence", "signIn": true, "chat": {"class": "read", "title": "Read meeting transcript evidence"}},
+    {"method": "POST", "path": "/history/search", "signIn": true, "chat": {"class": "write", "title": "Search meeting transcript history"}},
+    {"method": "GET", "path": "/history/:id", "signIn": true, "chat": {"class": "read", "title": "Read meeting history segment"}},
+    {"method": "GET", "path": "/recording-types", "signIn": true, "chat": {"class": "read", "title": "List meeting recording types", "content": "own"}},
+    {"method": "PUT", "path": "/recording-types", "signIn": true, "chat": {"class": "write", "title": "Update meeting recording types", "content": "own"}},
+    {"method": "GET", "path": "/records/:id/recording", "signIn": true, "chat": {"class": "read", "title": "Read meeting recording details"}},
+    {"method": "PUT", "path": "/records/:id/recording/type", "signIn": true, "chat": {"class": "write", "title": "Set meeting recording type", "content": "own"}},
+    {"method": "POST", "path": "/manual-transcripts", "signIn": true, "chat": {"class": "write", "title": "Create meeting from pasted transcript"}},
+    {"method": "GET", "path": "/preferences", "signIn": true, "chat": {"class": "read", "title": "Read meeting recording preferences", "content": "own"}},
+    {"method": "PUT", "path": "/preferences", "signIn": true, "chat": {"class": "write", "title": "Update meeting recording preferences", "content": "own"}},
+    {"method": "GET", "path": "/output-availability", "signIn": true, "chat": {"class": "read", "title": "Check meeting summary availability", "content": "own"}},
+    {"method": "GET", "path": "/records/:id/outputs", "signIn": true, "chat": {"class": "read", "title": "Read meeting summaries"}},
+    {"method": "POST", "path": "/records/:id/outputs", "signIn": true, "chat": {"class": "write", "title": "Generate meeting summary"}},
+    {"method": "PUT", "path": "/records/:id/outputs", "signIn": true, "chat": {"class": "write", "title": "Save edited meeting summary"}},
+    {"method": "GET", "path": "/records/:id/outputs/:version", "signIn": true, "chat": {"class": "read", "title": "Read meeting summary version"}},
+    {"method": "POST", "path": "/records/:id/actions/:candidate_id/review", "signIn": true, "chat": {"class": "write", "title": "Accept or dismiss meeting action item"}},
+    {"method": "GET", "path": "/records/:id/exports", "signIn": true, "chat": {"class": "read", "title": "List saved meeting note exports"}},
+    {"method": "POST", "path": "/records/:id/exports", "signIn": true, "chat": {"class": "write", "title": "Save meeting summary to notes"}},
+    {"method": "POST", "path": "/recording-uploads", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}},
+    {"method": "GET", "path": "/recording-uploads/:id", "signIn": true, "chat": {"class": "read", "title": "Check meeting recording upload status"}},
+    {"method": "PUT", "path": "/recording-uploads/:id/:kind/:index", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}},
+    {"method": "POST", "path": "/recording-uploads/:id/finalize", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}},
+    {"method": "GET", "path": "/recording-imports/:id", "signIn": true, "chat": {"class": "read", "title": "Read meeting recording import status"}},
+    {"method": "POST", "path": "/voice-enablement", "signIn": true, "chat": {"class": "write", "title": "Enable voice processing for meetings"}},
+    {"method": "POST", "path": "/voice-enablement/:id/disable", "signIn": true, "chat": {"class": "write", "title": "Disable voice processing for meetings"}},
+    {"method": "GET", "path": "/voice-recordings", "signIn": true, "chat": {"class": "read", "title": "List meeting voice recordings"}},
+    {"method": "GET", "path": "/voice-recordings/:id", "signIn": true, "chat": {"class": "read", "title": "Read meeting voice recording status"}},
+    {"method": "POST", "path": "/voice-recordings/:id/retry", "signIn": true, "chat": {"class": "write", "title": "Retry meeting voice transcription"}},
+    {"method": "POST", "path": "/capture/connection", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "POST", "path": "/capture/commands", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "POST", "path": "/capture/claim", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "GET", "path": "/capture/devices", "signIn": true, "chat": {"class": "read", "title": "List meeting capture devices", "content": "own"}},
+    {"method": "POST", "path": "/records/:id/capture/start", "signIn": true, "chat": {"class": "write", "title": "Start meeting recording on linked device"}},
+    {"method": "POST", "path": "/records/:id/capture/cancel-start", "signIn": true, "chat": {"class": "write", "title": "Cancel pending meeting recording start"}},
+    {"method": "POST", "path": "/capture/status", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "POST", "path": "/capture/control", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "POST", "path": "/capture/audio", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "GET", "path": "/records/:id/capture", "signIn": true, "chat": {"class": "read", "title": "Read active meeting capture state"}},
+    {"method": "POST", "path": "/records/:id/capture/control", "signIn": true, "chat": {"class": "write", "title": "Pause, resume or stop meeting recording"}},
+    {"method": "POST", "path": "/recording-capability/attempt", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}},
+    {"method": "POST", "path": "/recording-capability/decide", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "companion_protocol"}}
   ],
   "requires": {
     "calendar": ">=0.1.0, <1.0.0",

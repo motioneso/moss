@@ -56,37 +56,65 @@
     {
       "method": "GET",
       "path": "/goals",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List your goals"
+      }
     },
     {
       "method": "POST",
       "path": "/goals",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create goal"
+      }
     },
     {
       "method": "GET",
       "path": "/goals/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read goal details"
+      }
     },
     {
       "method": "PATCH",
       "path": "/goals/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update goal"
+      }
     },
     {
       "method": "POST",
       "path": "/goals/:id/evidence",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add evidence to goal"
+      }
     },
     {
       "method": "GET",
       "path": "/goals/today",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Today goals focus"
+      }
     },
     {
       "method": "POST",
       "path": "/goals/tools/run",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     }
   ],
   "requires": {},
@@ -351,5 +379,8 @@
         ]
       }
     }
+  },
+  "chatDefaults": {
+    "content": "own"
   }
 }

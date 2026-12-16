@@ -264,27 +264,49 @@
     {
       "method": "GET",
       "path": "/notes-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read linked notes folder status",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/notes-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "GET",
       "path": "/notes-source/directories",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/notes-last-sync",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read notes last sync status",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/notes/sync",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Sync linked notes folder now"
+      }
     }
   ],
   "tools": {
@@ -404,5 +426,8 @@
   },
   "jobRetentions": {
     "notes.sync": 300
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

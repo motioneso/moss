@@ -134,97 +134,175 @@
     {
       "method": "GET",
       "path": "/providers",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List available connector providers",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/accounts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List connected accounts"
+      }
     },
     {
       "method": "POST",
       "path": "/accounts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create connector account entry"
+      }
     },
     {
       "method": "PATCH",
       "path": "/accounts/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update connected account label or settings"
+      }
     },
     {
       "method": "POST",
       "path": "/accounts/:id/revoke",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Disconnect and revoke connected account"
+      }
     },
     {
       "method": "GET",
       "path": "/accounts/:id/feature-grants",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read connected account feature permissions",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/accounts/:id/feature-grants",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "POST",
       "path": "/google/authorize",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/google/complete",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/google/sync",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Sync connected Google account now"
+      }
     },
     {
       "method": "POST",
       "path": "/imap/test-connection",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/imap/connect",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/email-refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh connected email inbox"
+      }
     },
     {
       "method": "GET",
       "path": "/email-refresh/:refresh_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Check email refresh status"
+      }
     },
     {
       "method": "GET",
       "path": "/outlook-calendar",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Outlook calendar helper status"
+      }
     },
     {
       "method": "POST",
       "path": "/outlook-calendar/connect",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/outlook-calendar/refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh Outlook calendar events"
+      }
     },
     {
       "method": "POST",
       "path": "/outlook-calendar/disconnect",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Disconnect Outlook calendar"
+      }
     },
     {
       "method": "GET",
       "path": "/admin/accounts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List connector accounts for administration"
+      }
     }
   ],
   "requires": {
@@ -890,5 +968,8 @@
     "email-refresh-google": 300,
     "email-refresh-imap": 300,
     "email-refresh-sweep": 300
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

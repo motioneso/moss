@@ -93,12 +93,15 @@ mod modules;
 mod proactive_feedback;
 mod proactive_scan;
 mod proactive_sources;
+mod route_catalog;
+mod route_catalog_shell;
 mod runner_config;
 mod runner_credential;
 mod runner_data;
 mod runner_relay;
 mod settings_limit;
 mod updates;
+mod yolo_routes;
 
 type Data = Arc<dyn ShellData>;
 type AccountData = (Data, Option<Arc<runner_data::RunnerShellData>>);
@@ -108,6 +111,7 @@ struct Accounts {
     attachments: Option<Arc<moss_chat_attachments::Store>>,
     runner: Option<PathBuf>,
     modules: modules::Slot,
+    route_catalog: Arc<std::sync::RwLock<route_catalog::RouteCatalog>>,
     /// True when the server has an instance folder the module installer can work in.
     can_install_modules: bool,
     module_admin: Option<Arc<module_admin::Admin>>,
@@ -658,11 +662,15 @@ fn main() {
             .instance
             .clone()
             .map(|folder| Arc::new(module_admin::Admin::new(platform.clone(), folder)));
+        let startup_catalog = Arc::new(std::sync::RwLock::new(
+            route_catalog_shell::build_shipping_catalog()?,
+        ));
         let attachments =
             chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
         let data = Arc::new(Accounts {
             attachments,
             platform: platform.clone(),
+            route_catalog: startup_catalog,
             can_install_modules: args.instance.is_some(),
             module_admin: admin.clone(),
             runner: args.runner,
@@ -682,6 +690,7 @@ fn main() {
         let private = private.merge(ai_settings::routes(ai_settings::Settings {
             database: platform.app.clone(), cipher: ai_cipher.map(Arc::new), runner: data.runner.clone(),
         }));
+        let private = private.merge(yolo_routes::routes(platform.app.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path

@@ -42,6 +42,7 @@ pub mod proactive_cards;
 pub mod proactive_settings;
 pub mod public_web;
 pub mod robots;
+pub mod route_chat;
 pub mod route_image;
 pub mod services;
 pub mod usefulness_feedback;
