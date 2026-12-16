@@ -213,3 +213,27 @@ server was down about 3 seconds.
 372 tables are identical. The one new row is a queued job. Three more tables changed content at the
 same count: job schedules, the proactive monitor state and the desktop notification devices, which a
 running server updates on its own.
+
+### Live proof
+
+Ben used chat on the live server after the update, at 22:41 and 22:42.
+
+| Check                                                  | Result                         | Pass |
+| ------------------------------------------------------ | ------------------------------ | ---- |
+| Ben reports chat answers                               | Confirmed by Ben               | Yes  |
+| Ben reports the model picker lists only Claude         | Confirmed by Ben               | Yes  |
+| Chat turns requested / started / finished (server log) | 2 / 2 / 2                      | Yes  |
+| Credential lines for the Claude agent, owner path      | 2 of 2 turns                   | Yes  |
+| Runner "agent not signed in" lines since the update    | 0 (runner log has no new line) | Yes  |
+| Server error or warning lines since the update         | 0                              | Yes  |
+
+### Not proven
+
+- The log cannot show whether a token went with the credential. The diag log redacts any field named
+  `token`, so the line reads `[redacted]` instead of `present`. Chat answering is the evidence that it
+  did.
+- The sign-in target query and the model picker filter have no database test. Only the live run and
+  Ben's report cover them.
+- The 422 that chat returned before this fix was traced to the tokenless imported entry from the
+  config and the runner log. No request line names the route, so the link is inferred.
+- Review minors 3 and 4 above are left as they were.
