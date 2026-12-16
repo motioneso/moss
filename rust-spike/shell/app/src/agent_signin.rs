@@ -833,9 +833,10 @@ async fn persist(
     sealed: Value,
     models: Vec<String>,
 ) -> anyhow::Result<()> {
-    let fresh = crate::runner_config::read_choice(&s.settings.database, a)
-        .await
-        .is_none();
+    let fresh =
+        crate::runner_config::read_choice(&s.settings.database, a, s.settings.runner.as_deref())
+            .await
+            .is_none();
     let cx = DataContext::open(&s.settings.database, a)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
@@ -846,11 +847,12 @@ async fn persist(
             .get::<_, bool>(0),
         "Administrator required"
     );
-    let existing=cx.db().query_opt("SELECT id FROM app.ai_provider_configs WHERE owner_user_id=$1 AND acp_agent_id=$2 AND auth_method='cli' ORDER BY created_at LIMIT 1 FOR UPDATE",&[&a.actor_user_id(),&agent.id]).await?;
+    // The token goes on the entry chat already uses: an active one first, newest first.
+    let existing=cx.db().query_opt("SELECT id FROM app.ai_provider_configs WHERE owner_user_id=$1 AND acp_agent_id=$2 AND auth_method='cli' ORDER BY (status='active') DESC, updated_at DESC, created_at LIMIT 1 FOR UPDATE",&[&a.actor_user_id(),&agent.id]).await?;
     let provider = existing
         .map(|r| r.get::<_, Uuid>(0))
         .unwrap_or_else(Uuid::new_v4);
-    cx.db().execute("INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential,auth_method,acp_agent_id) VALUES($1,$2,$3::text::app.ai_provider_kind,$4,$5,$6,'cli',$7) ON CONFLICT(id) DO UPDATE SET encrypted_credential=EXCLUDED.encrypted_credential,status='active',revoked_at=NULL,updated_at=now()",&[&provider,&a.actor_user_id(),&agent.provider_kind,&agent.name,&agent.address,&sealed,&agent.id]).await?;
+    cx.db().execute("INSERT INTO app.ai_provider_configs(id,owner_user_id,provider_kind,display_name,base_url,encrypted_credential,auth_method,acp_agent_id) VALUES($1,$2,$3::text::app.ai_provider_kind,$4,$5,$6,'cli',$7) ON CONFLICT(id) DO UPDATE SET encrypted_credential=EXCLUDED.encrypted_credential,display_name=EXCLUDED.display_name,status='active',revoked_at=NULL,updated_at=now()",&[&provider,&a.actor_user_id(),&agent.provider_kind,&agent.name,&agent.address,&sealed,&agent.id]).await?;
     let mut candidates = Vec::new();
     for model in models {
         let tier = agent_catalog::model_tier(&model);

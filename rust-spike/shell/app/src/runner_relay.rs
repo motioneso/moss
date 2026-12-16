@@ -280,7 +280,7 @@ async fn request(
     let provider = grant.provider;
     let model = grant.model.as_str();
     let kind = grant.kind;
-    let choice = crate::runner_config::read_choice(&relay.database, access)
+    let choice = crate::runner_config::read_choice(&relay.database, access, Some(&relay.root))
         .await
         .ok_or_else(|| anyhow::anyhow!("Chat choice unavailable"))?;
     anyhow::ensure!(

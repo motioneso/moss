@@ -1,5 +1,6 @@
 //! Opens the selected provider under its requesting actor and configures only that runner
 //! account. No credential is written to the runner configuration file.
+use safety_core::diag;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -32,6 +33,7 @@ pub async fn sync(
         // Explicit shared-login exception: members can read their copy (Ben, 2026-12-09).
         // Refresh promotion checks signed identity/issue time; no raw login enters this socket.
         crate::codex_shared::sync(root, owner, access.actor_user_id()).await?;
+        noted(choice, "shared-login", false);
         return send(root, &access.actor_user_id().to_string(), Value::Null).await;
     }
     let cipher = cipher(root).ok();
@@ -43,6 +45,7 @@ pub async fn sync(
             "Shared imported sign-in must be reconnected by its owner"
         );
         let credential = crate::runner_relay::credential(db, root, access, choice).await?;
+        noted(choice, "relay", !credential.is_null());
         return send(root, &access.actor_user_id().to_string(), credential).await;
     }
     let credential = open_credential(
@@ -54,7 +57,21 @@ pub async fn sync(
         &auth,
         cipher.as_ref(),
     )?;
+    noted(choice, "owner", !credential.is_null());
     send(root, &access.actor_user_id().to_string(), credential).await
+}
+
+/// Logs how the chat agent was set up, never the credential itself.
+fn noted(choice: &crate::runner_config::Choice, path: &str, token: bool) {
+    diag::note(
+        "chat-agent",
+        "credential-sent",
+        &[
+            ("agent", choice.kind),
+            ("path", path),
+            ("token", if token { "present" } else { "absent" }),
+        ],
+    );
 }
 
 pub(crate) fn cipher(root: &Path) -> anyhow::Result<SecretCipher> {

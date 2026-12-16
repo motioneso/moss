@@ -57,6 +57,38 @@ pub async fn overrides_enabled(cx: &DataContext) -> Result<bool, tokio_postgres:
         .await?
         .is_some_and(|row| row.get::<_, Value>(0)["value"].as_bool() == Some(true)))
 }
+/// The saved entry behind a model, read as five columns for `row_ready`.
+const ENTRY_COLUMNS: &str =
+    "p.acp_agent_id, p.provider_kind::text, p.auth_method, p.encrypted_credential, p.owner_user_id";
+
+/// Whether chat can run the entry whose five columns start at `at`.
+fn row_ready(row: &tokio_postgres::Row, at: usize, settings: &Settings) -> bool {
+    let stored: Value = row.get(at + 3);
+    let entry = crate::runner_config::Entry {
+        agent: row.get(at),
+        kind: row.get(at + 1),
+        auth: row.get(at + 2),
+        stored: &stored,
+        owner: row.get(at + 4),
+    };
+    crate::runner_config::ready(
+        &entry,
+        settings.runner.as_deref(),
+        settings.cipher.as_deref(),
+    )
+}
+
+async fn model_ready(cx: &DataContext, settings: &Settings, id: Uuid) -> anyhow::Result<bool> {
+    let row = cx
+        .db()
+        .query_opt(
+            format!("SELECT {ENTRY_COLUMNS} FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1").as_str(),
+            &[&id],
+        )
+        .await?;
+    Ok(row.is_some_and(|row| row_ready(&row, 0, settings)))
+}
+
 pub(crate) async fn view(settings: &Settings, access: &AccessContext) -> anyhow::Result<Value> {
     let cx = DataContext::open(&settings.database, access)
         .await
@@ -68,7 +100,9 @@ pub(crate) async fn view(settings: &Settings, access: &AccessContext) -> anyhow:
         .await?
         .get(0);
     let override_enabled = overrides_enabled(&cx).await?;
-    let mut models = cx.db().query("SELECT m.id, m.display_name, p.display_name, m.status='disabled' FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE p.status='active' AND p.purpose='assistant' AND (m.allow_user_override OR (m.owner_user_id=$1 AND app.current_actor_is_admin())) AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$1 AND app.current_actor_is_admin())) ORDER BY p.display_name,m.display_name,m.id", &[&access.actor_user_id()]).await?;
+    let mut models = cx.db().query(format!("SELECT m.id, m.display_name, p.display_name, m.status='disabled', {ENTRY_COLUMNS} FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE p.status='active' AND p.purpose='assistant' AND (m.allow_user_override OR (m.owner_user_id=$1 AND app.current_actor_is_admin())) AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$1 AND app.current_actor_is_admin())) ORDER BY p.display_name,m.display_name,m.id").as_str(), &[&access.actor_user_id()]).await?;
+    // The picker lists only models chat can run now.
+    models.retain(|row| row_ready(row, 4, settings));
     if !override_enabled && !admin {
         models.clear();
     }
@@ -96,9 +130,10 @@ pub(crate) async fn view(settings: &Settings, access: &AccessContext) -> anyhow:
     cx.commit()
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
-    let chat_ready = crate::runner_config::read_choice(&settings.database, access)
-        .await
-        .is_some();
+    let chat_ready =
+        crate::runner_config::read_choice(&settings.database, access, settings.runner.as_deref())
+            .await
+            .is_some();
     Ok(
         json!({"chatReady":chat_ready,"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2),"authMethod":r.get::<_,String>(3)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled}),
     )
@@ -301,17 +336,20 @@ async fn add(
     }
     read(State(settings), Extension(access)).await
 }
+const REFUSED: &str = "the model is locked, unavailable, or its provider is not signed in";
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Choice {
     model_id: Option<Uuid>,
 }
-async fn is_codex_model(settings: &Settings, access: &AccessContext, id: Uuid) -> bool {
+/// Chat with a Claude or Codex sign-in runs the agent program, not an HTTP endpoint.
+async fn runs_through_agent(settings: &Settings, access: &AccessContext, id: Uuid) -> bool {
     let Ok(cx) = DataContext::open(&settings.database, access).await else {
         return false;
     };
     cx.db()
-        .query_opt("SELECT 1 FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.acp_agent_id='codex-acp'", &[&id])
+        .query_opt("SELECT 1 FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.auth_method='cli' AND p.acp_agent_id IN ('claude-acp','codex-acp')", &[&id])
         .await
         .ok()
         .flatten()
@@ -329,13 +367,17 @@ pub(crate) async fn choose_default(
         let Some(cipher) = &settings.cipher else {
             return unavailable();
         };
-        // A Codex model is answered by the Codex program, not an HTTP endpoint, so the HTTP
-        // probe does not apply to it.
-        if !is_codex_model(&settings, &access, id).await
+        // The HTTP probe does not test the path an agent sign-in chats through.
+        if !runs_through_agent(&settings, &access, id).await
             && crate::module_ai::probe(settings.database.clone(), cipher.clone(), &access, id)
                 .await
                 .is_err()
         {
+            diag::fail(
+                "ai-settings",
+                "model-choice-refused",
+                "the model did not answer the chat and summary checks",
+            );
             return failure(StatusCode::UNPROCESSABLE_ENTITY,"That model did not answer the chat and summary checks. Choose another model or try again.");
         }
     }
@@ -347,6 +389,7 @@ pub(crate) async fn choose_default(
         if let Some(id) = choice.model_id {
             let row = cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND m.owner_user_id=$2 AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities)", &[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(), "Model unavailable");
+            anyhow::ensure!(model_ready(&cx, &settings, id).await?, "Provider not signed in");
             cx.db().execute("UPDATE app.ai_configured_models m SET status='active',capabilities=CASE WHEN p.acp_agent_id='codex-acp' THEN ARRAY['chat'] ELSE ARRAY['chat','summarization'] END,updated_at=now() FROM app.ai_provider_configs p WHERE m.id=$1 AND p.id=m.provider_config_id", &[&id]).await?;
         }
         for (key,value) in [("ai.admin_pinned_model_id",json!(choice.model_id)), ("ai.admin_pinned_provider_id",Value::Null)] {
@@ -356,6 +399,7 @@ pub(crate) async fn choose_default(
         Ok::<_,anyhow::Error>(())
     }.await;
     if result.is_err() {
+        diag::fail("ai-settings", "model-choice-refused", REFUSED);
         return failure(
             StatusCode::UNPROCESSABLE_ENTITY,
             "That model is unavailable for your account.",
@@ -384,6 +428,7 @@ async fn choose(
             anyhow::ensure!(overrides_enabled(&cx).await?, "Personal model choice disabled");
             let row=cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.status='active' AND p.purpose='assistant' AND m.allow_user_override AND 'chat'=ANY(m.capabilities) AND (m.status='active' OR (m.status='disabled' AND m.owner_user_id=$2 AND app.current_actor_is_admin()))",&[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(),"Model unavailable");
+            anyhow::ensure!(model_ready(&cx, &settings, id).await?, "Provider not signed in");
             // The administrator explicitly enables a discovered model for chat when saving it.
             cx.db().execute("UPDATE app.ai_configured_models SET status='active',updated_at=now() WHERE id=$1 AND owner_user_id=$2 AND status='disabled' AND app.current_actor_is_admin()", &[&id,&access.actor_user_id()]).await?;
         }
@@ -392,6 +437,7 @@ async fn choose(
         Ok::<_,anyhow::Error>(())
     }.await;
     if result.is_err() {
+        diag::fail("ai-settings", "model-choice-refused", REFUSED);
         return failure(
             StatusCode::UNPROCESSABLE_ENTITY,
             "That model is unavailable or locked by an administrator. Reload the list and choose again.",
