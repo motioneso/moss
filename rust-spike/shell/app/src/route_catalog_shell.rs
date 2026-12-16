@@ -627,6 +627,8 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("POST", "/api/chat/threads/{id}/select", SelfAuthority),
         blocked("POST", "/api/chat/messages", SelfAuthority),
         blocked("POST", "/api/chat/approvals/{id}", SelfAuthority),
+        blocked("POST", "/api/chat/approvals/batch", SelfAuthority),
+        blocked("POST", "/api/chat/stop", SelfAuthority),
         // App updates (updates.rs)
         blocked("GET", "/settings/updates", InternalTransport),
         blocked("GET", "/updates-screen.js", InternalTransport),
