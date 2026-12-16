@@ -765,10 +765,13 @@ pub async fn execute_call_action(
             let body = std::mem::take(&mut parsed_body);
             parsed_body = tokio::task::spawn_blocking(move || {
                 let mut body = body;
-                let _ = application
+                match application
                     .installer
-                    .sanitize_module_reply(&actor, &mod_id, &mut body);
-                body
+                    .sanitize_module_reply(&actor, &mod_id, &mut body)
+                {
+                    Ok(()) => body,
+                    Err(_) => Value::String(REDACTED.to_owned()),
+                }
             })
             .await
             .unwrap_or_else(|_| Value::String(REDACTED.to_owned()));
