@@ -280,7 +280,7 @@ def p_notifications() -> dict:
             row("Send to", sel("alex@example.com", "Digest address")),
             row("Last digest", '<span class="mk-plain">Today 07:00</span>' + btn("Send one now", "quiet")),
         ]))
-        return pane("You", "Notifications", body)
+        return pane("You", "Alerts", body)
     return {
         "default": build(),
         "unknown": build(st("unknown", "Couldn't confirm", "Check again")),
@@ -521,7 +521,7 @@ GROUPS = [
     ("you", "You", [("profile", "Profile", "USER", p_profile, False),
                     ("appearance", "Appearance", "PALETTE", p_appearance, False),
                     ("assistant", "Assistant", "SPARKLES", p_assistant, False),
-                    ("notifications", "Notifications", "BELL", p_notifications, False),
+                    ("notifications", "Alerts", "BELL", p_notifications, False),
                     ("data", "Your data", "DOWNLOAD", p_data, False),
                     ("activity", "Activity", "ACTIVITY", p_activity, False),
                     ("whatsnew", "What's new", "STAR", p_whatsnew, False)]),
@@ -695,6 +695,7 @@ def defined_classes(css: str) -> set:
 
 # Pages.
 
+# Viewer chrome for the board pages only; not part of the proposed product UI.
 BOARD_CSS = """
 :root { color-scheme: light; --ink: #282c25; --muted: #5d6257; --rule: #d9d4c7; --paper: #f2eee4; }
 * { box-sizing: border-box; }
@@ -778,7 +779,7 @@ BOARDS = [
         ("pane=assistant", "Assistant: name, answers, standing instructions, auto-approve", True),
         ("pane=assistant&state=saved", "Assistant: instructions saved", False),
         ("pane=assistant&state=confirm", "Assistant: turning on auto-approve asks first", False),
-        ("pane=notifications", "Notifications: push level and email digest", True),
+        ("pane=notifications", "Alerts: push level and email digest", True),
         ("pane=data", "Your data: export and delete", True),
         ("pane=data&state=building", "Your data: export building", False),
         ("pane=data&state=delete", "Your data: delete asks for typed confirmation", False),

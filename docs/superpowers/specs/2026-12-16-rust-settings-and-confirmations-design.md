@@ -37,46 +37,48 @@ header cog, which stays the only way into module settings.
 
 ### 2.2 Old Settings page, personal side
 
-| Old pane / setting                      | App map id                 | Rust today                                            | Status  | Where it goes                  |
-| --------------------------------------- | -------------------------- | ----------------------------------------------------- | ------- | ------------------------------ |
-| Account and preferences                 | `profile`                  | None                                                  | missing | You / Profile                  |
-| Display name                            | `profile`                  | None (no profile route)                               | missing | You / Profile                  |
-| Time zone                               | `profile`                  | None                                                  | missing | You / Profile                  |
-| Date and time format                    | `profile`                  | None                                                  | missing | You / Profile                  |
-| Language and region                     | `profile`                  | None                                                  | missing | You / Profile                  |
-| Location for weather                    | `profile`                  | Weather cog, saved per person                         | moved   | Weather cog                    |
-| Active sessions, sign out elsewhere     | `profile`                  | Admin can sign a person out everywhere (server only)  | partial | You / Profile                  |
-| Your data export                        | `profile-data-export`      | Standalone page, Prepare and Download with status     | partial | You / Your data                |
-| Delete account                          | `profile`                  | Admin delete exists (server only); no self-delete     | missing | You / Your data                |
-| Trail Marker link                       | `profile-trail-marker`     | Link page exists; no list of linked devices           | partial | This server / Devices          |
-| Mac app link                            | `profile-mac-app`          | Replaced by the desktop app and Switch server         | partial | This server / Devices          |
-| Backtrack link                          | `profile-backtrack`        | Backtrack cog                                         | moved   | Backtrack cog                  |
-| Appearance: theme                       | `appearance`               | None                                                  | missing | You / Appearance               |
-| Appearance: colour mode                 | `appearance`               | None                                                  | missing | You / Appearance               |
-| Appearance: custom theme editor         | `appearance`               | None                                                  | missing | You / Appearance (later slice) |
-| Your assistant                          | `assistant`                | None                                                  | missing | You / Assistant                |
-| Assistant name                          | `assistant-name`           | Fixed "Moss" in the standing instructions             | missing | You / Assistant                |
-| Behaviour (tone, length)                | `assistant-behavior`       | None                                                  | missing | You / Assistant                |
-| Chat panel position                     | `assistant-chat-panel`     | Chat drawer, no setting                               | moved   | Chat drawer behaviour          |
-| Approvals and approved scopes           | `assistant-approvals`      | Auto-approve section coming in Settings / AI (JS-684) | partial | You / Assistant                |
-| Fast model                              | `assistant-fast-model`     | Settings / AI chooses the chat model                  | partial | This server / AI               |
-| Priorities                              | `priorities`               | None                                                  | missing | Parked (question 5)            |
-| Memory and context                      | `memory`                   | Memory cog                                            | moved   | Memory cog                     |
-| Activity                                | `activity`                 | None                                                  | missing | You / Activity                 |
-| What's new                              | `released`                 | None                                                  | missing | You / What's new               |
-| Scheduled tasks                         | `scheduled`                | None                                                  | missing | Parked (question 5)            |
-| Alerts and quiet hours                  | `alerts`                   | Phase 8 moved it to the Briefings cog                 | moved   | Briefings cog                  |
-| Quiet hours                             | `alerts-quiet-hours`       | Phase 8 moved it to the Briefings cog                 | moved   | Briefings cog                  |
-| Schedule conflict warning               | `alerts-schedule-conflict` | Phase 8 moved it to the Briefings cog                 | moved   | Briefings cog                  |
-| Allowed during quiet hours              | `alerts-allowed-quiet`     | Phase 8 moved it to the Briefings cog                 | moved   | Briefings cog                  |
-| Check-ins                               | `alerts-checkins`          | Phase 8 moved it to the Briefings cog                 | moved   | Briefings cog                  |
-| Automatic email alerts (digest)         | `alerts`                   | Digest saved and sent by the server; no screen        | partial | You / Notifications            |
-| Push level (Quiet, Balanced, Proactive) | `alerts`                   | Saved by the server; no screen                        | partial | You / Notifications            |
-| Connections                             | `connections`              | Connections cog                                       | moved   | Connections cog                |
-| Connections: app panel                  | `connections-app-panel`    | Connections cog                                       | moved   | Connections cog                |
-| Connections: tools                      | `connections-tools`        | Connections cog                                       | moved   | Connections cog                |
-| Modules                                 | `modules`                  | Modules page in the app frame                         | present | This server / Modules          |
-| Skills                                  | `skills`                   | None                                                  | missing | Parked (question 5)            |
+| Old pane / setting                                  | App map id                 | Rust today                                                              | Status  | Where it goes                  |
+| --------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------- | ------- | ------------------------------ |
+| Account and preferences                             | `profile`                  | None                                                                    | missing | You / Profile                  |
+| Display name                                        | `profile`                  | None (no profile route)                                                 | missing | You / Profile                  |
+| Time zone                                           | `profile`                  | None                                                                    | missing | You / Profile                  |
+| Date and time format                                | `profile`                  | None                                                                    | missing | You / Profile                  |
+| Language and region                                 | `profile`                  | None                                                                    | missing | You / Profile                  |
+| Location for weather                                | `profile`                  | Weather cog, saved per person                                           | moved   | Weather cog                    |
+| Active sessions, sign out elsewhere                 | `profile`                  | Admin can sign a person out everywhere (server only)                    | partial | You / Profile                  |
+| Your data export                                    | `profile-data-export`      | Standalone page, Prepare and Download with status                       | partial | You / Your data                |
+| Delete account                                      | `profile`                  | Admin delete exists (server only); no self-delete                       | missing | You / Your data                |
+| Trail Marker link                                   | `profile-trail-marker`     | Link page exists; no list of linked devices                             | partial | This server / Devices          |
+| Mac app link                                        | `profile-mac-app`          | Replaced by the desktop app and Switch server                           | partial | This server / Devices          |
+| Backtrack link                                      | `profile-backtrack`        | Backtrack cog                                                           | moved   | Backtrack cog                  |
+| Appearance: theme                                   | `appearance`               | None                                                                    | missing | You / Appearance               |
+| Appearance: colour mode                             | `appearance`               | None                                                                    | missing | You / Appearance               |
+| Appearance: custom theme editor                     | `appearance`               | None                                                                    | missing | You / Appearance (later slice) |
+| Your assistant                                      | `assistant`                | None                                                                    | missing | You / Assistant                |
+| Assistant name                                      | `assistant-name`           | Fixed "Moss" in the standing instructions                               | missing | You / Assistant                |
+| Behaviour (tone, length)                            | `assistant-behavior`       | None                                                                    | missing | You / Assistant                |
+| Chat panel position                                 | `assistant-chat-panel`     | Chat drawer, no setting                                                 | moved   | Chat drawer behaviour          |
+| Approvals and approved scopes                       | `assistant-approvals`      | Auto-approve section coming in Settings / AI (JS-684)                   | partial | You / Assistant                |
+| Fast model                                          | `assistant-fast-model`     | Settings / AI chooses the chat model                                    | partial | This server / AI               |
+| Priorities                                          | `priorities`               | None                                                                    | missing | Parked (question 5)            |
+| Memory and context                                  | `memory`                   | Memory cog                                                              | moved   | Memory cog                     |
+| Activity                                            | `activity`                 | None                                                                    | missing | You / Activity                 |
+| What's new                                          | `released`                 | None                                                                    | missing | You / What's new               |
+| Search settings                                     | `settings`                 | None                                                                    | missing | Settings index search box      |
+| Scheduled tasks                                     | `scheduled`                | None                                                                    | missing | Parked (question 5)            |
+| Alerts and quiet hours                              | `alerts`                   | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
+| Quiet hours                                         | `alerts-quiet-hours`       | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
+| Schedule conflict warning                           | `alerts-schedule-conflict` | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
+| Allowed during quiet hours                          | `alerts-allowed-quiet`     | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
+| Check-ins                                           | `alerts-checkins`          | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
+| Moss check-ins (heartbeat) and proactive monitoring | `alerts-checkins`          | Briefings module serves the heartbeat and proactive monitoring settings | moved   | Briefings cog                  |
+| Automatic email alerts (digest)                     | `alerts`                   | Digest saved and sent by the server; no screen                          | partial | You / Alerts                   |
+| Push level (Quiet, Balanced, Proactive)             | `alerts`                   | Saved by the server; no screen                                          | partial | You / Alerts                   |
+| Connections                                         | `connections`              | Connections cog                                                         | moved   | Connections cog                |
+| Connections: app panel                              | `connections-app-panel`    | Connections cog                                                         | moved   | Connections cog                |
+| Connections: tools                                  | `connections-tools`        | Connections cog                                                         | moved   | Connections cog                |
+| Modules                                             | `modules`                  | Modules page in the app frame                                           | present | This server / Modules          |
+| Skills                                              | `skills`                   | None                                                                    | missing | Parked (question 5)            |
 
 ### 2.3 Old Settings page, admin side
 
@@ -169,11 +171,19 @@ These stay behind each module's header cog. The Settings page never links to the
 | `/settings/backups`            | none yet               | Standalone page                              | This server / Backups |
 | `/settings/updates`            | none yet               | Standalone page                              | This server / Updates |
 
+Rust routes outside `/settings` that touch settings:
+
+| Route            | What it is                                      | Where it goes                                                         |
+| ---------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
+| `/notifications` | The notification list, opened from account menu | Stays as the list. The settings pane is named Alerts to avoid a clash |
+
 ### 2.7 Coverage check
 
 `docs/superpowers/specs/mockups/rust-settings/check_inventory.py` fails if any app map settings id,
-any module manifest settings id, or any Rust settings route is missing from this file. Run it
-after editing the inventory.
+any module manifest settings id, or any `/settings` route string in the Rust shell is missing from
+this file. Run it after editing the inventory. It does not see settings that only exist as server
+routes or as controls inside a pane, such as the heartbeat settings; those were checked by hand
+against the old panes and the Rust server routes.
 
 ## 3. Confirmation on every action
 
@@ -192,7 +202,7 @@ Every action a person takes shows, in the place they took it, that it worked or 
   fix. The line uses `role="alert"`.
 - **Unknown.** If the request times out or the connection drops, the line says "Couldn't confirm"
   with Check again, which re-reads the server.
-- **Long actions.** Anything that can take more than a few seconds shows progress with steps or a
+- **Long actions.** Anything that can take more than 2 seconds shows progress with steps or a
   count ("Copying 12 of 40 backups"). The person can leave the page; the work carries on.
 - **Toast only after leaving.** A toast appears only when the result arrives after the person has
   left the place they acted, or when background work finishes (a backup, an update ready).
@@ -215,7 +225,8 @@ before the server answers. A swapped value with no line is silent.
 | Standalone pages (until moved)  | `status.js` with the same markup and states | same classes                       |
 | Desktop app                     | Same helper in `connect.js`                 | same classes                       |
 
-Today every Leptos screen hand-builds its own status line, and there is no shared component.
+None of these pieces exists yet; slice 1 builds them. Today every Leptos screen hand-builds its
+own status line.
 `ActionStatus` replaces those lines so every screen behaves the same. Module cog pages get it
 through `module-ui`. Its styles are a new shared primitive in `packages/ui/src/styles/`, which the
 Rust shell CSS build already pulls in, so the standalone pages and the desktop app use the same
@@ -266,7 +277,7 @@ The server needs a progress report for the move. Today the move runs inside one 
 
 | Group         | Who sees it                 | Panes                                                                                   |
 | ------------- | --------------------------- | --------------------------------------------------------------------------------------- |
-| You           | Everyone                    | Profile, Appearance, Assistant, Notifications, Your data, Activity, What's new          |
+| You           | Everyone                    | Profile, Appearance, Assistant, Alerts, Your data, Activity, What's new                 |
 | This server   | Admins; members see Devices | AI, People, Modules, Sharing, Backups, Updates, Devices, Server log                     |
 | This computer | Desktop app only            | Desktop (start at login, updates, notifications, disk encryption, recovery key), Server |
 
@@ -279,15 +290,15 @@ cards, no coloured left border. Short labels, no explanatory lines on screen.
 
 Each slice fits one session and updates the app map in the same PR.
 
-| Slice | Work                                                                                                                                                                                                                                         |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | `ActionStatus`, `ActionProgress`, `Toast`; `status.js`; fix every silent action in 3.4 except the backup folder move; audit module cogs                                                                                                      |
-| 2     | Backup folder move with progress, folder picker in the desktop app, check before move                                                                                                                                                        |
-| 3     | `/settings` shell with the index and groups; move Sharing, Backups, Updates, Your data into the frame                                                                                                                                        |
-| 4     | You / Profile and Appearance, with their server routes                                                                                                                                                                                       |
-| 5     | You / Assistant (name, standing instructions, auto-approve) and Notifications (digest, push level). JS-684 ships auto-approve in Settings / AI; this slice moves the personal switch to You / Assistant and leaves the instance switch in AI |
-| 6     | This server / People and Devices                                                                                                                                                                                                             |
-| 7     | Updates actions and server health; You / Activity; This server / Server log; What's new                                                                                                                                                      |
+| Slice | Work                                                                                                                                                                                                                                  |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `ActionStatus`, `ActionProgress`, `Toast`; `status.js`; fix every silent action in 3.4 except the backup folder move; audit module cogs                                                                                               |
+| 2     | Backup folder move with progress, folder picker in the desktop app, check before move                                                                                                                                                 |
+| 3     | `/settings` shell with the index and groups; move Sharing, Backups, Updates, Your data into the frame                                                                                                                                 |
+| 4     | You / Profile and Appearance, with their server routes                                                                                                                                                                                |
+| 5     | You / Assistant (name, standing instructions, auto-approve) and Alerts (digest, push level). JS-684 ships auto-approve in Settings / AI; this slice moves the personal switch to You / Assistant and leaves the instance switch in AI |
+| 6     | This server / People and Devices                                                                                                                                                                                                      |
+| 7     | Updates actions and server health; You / Activity; This server / Server log; What's new                                                                                                                                               |
 
 ## 6. Questions for Ben
 
