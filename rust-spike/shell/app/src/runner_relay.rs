@@ -508,6 +508,7 @@ mod tests {
             model: Some("selected-model".into()),
             provider: Some(Uuid::new_v4()),
             shared: true,
+            ready: true,
         };
         let result = credential(
             &Database::unconnected("postgres://unused/moss", safety_core::db::RuntimeRole::App),

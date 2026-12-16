@@ -33,8 +33,9 @@ pub async fn sync(
         // Explicit shared-login exception: members can read their copy (Ben, 2026-12-09).
         // Refresh promotion checks signed identity/issue time; no raw login enters this socket.
         crate::codex_shared::sync(root, owner, access.actor_user_id()).await?;
+        send(root, &access.actor_user_id().to_string(), Value::Null).await?;
         noted(choice, "shared-login", false);
-        return send(root, &access.actor_user_id().to_string(), Value::Null).await;
+        return Ok(());
     }
     let cipher = cipher(root).ok();
     if owner != access.actor_user_id() {
@@ -45,8 +46,10 @@ pub async fn sync(
             "Shared imported sign-in must be reconnected by its owner"
         );
         let credential = crate::runner_relay::credential(db, root, access, choice).await?;
-        noted(choice, "relay", !credential.is_null());
-        return send(root, &access.actor_user_id().to_string(), credential).await;
+        let token = !credential.is_null();
+        send(root, &access.actor_user_id().to_string(), credential).await?;
+        noted(choice, "relay", token);
+        return Ok(());
     }
     let credential = open_credential(
         owner,
@@ -57,8 +60,10 @@ pub async fn sync(
         &auth,
         cipher.as_ref(),
     )?;
-    noted(choice, "owner", !credential.is_null());
-    send(root, &access.actor_user_id().to_string(), credential).await
+    let token = !credential.is_null();
+    send(root, &access.actor_user_id().to_string(), credential).await?;
+    noted(choice, "owner", token);
+    Ok(())
 }
 
 /// Logs how the chat agent was set up, never the credential itself.
@@ -184,6 +189,7 @@ mod tests {
                 model: Some("test-model".into()),
                 provider: Some(uuid::Uuid::new_v4()),
                 shared: false,
+                ready: true,
             };
             let open = |actor| {
                 open_credential(
@@ -244,6 +250,7 @@ mod tests {
                 model: None,
                 provider: None,
                 shared: false,
+                ready: false,
             };
             assert!(open_credential(
                 owner,

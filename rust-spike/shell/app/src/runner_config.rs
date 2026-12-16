@@ -40,6 +40,8 @@ pub struct Choice {
     pub model: Option<String>,
     pub provider: Option<uuid::Uuid>,
     pub shared: bool,
+    /// Chat can run this entry now. False for an entry that only names its agent.
+    pub ready: bool,
 }
 
 /// One saved chat entry, as the chat runner and the model picker see it.
@@ -115,7 +117,7 @@ pub async fn read_choice(
         .await
         .ok()?;
     let cipher = runner.and_then(|root| crate::runner_credential::cipher(root).ok());
-    let rows = prefer_ready(rows.iter(), |row| {
+    let rows = rows.iter().map(|row| {
         let stored: Value = row.get(6);
         let entry = Entry {
             agent: row.get(0),
@@ -124,19 +126,22 @@ pub async fn read_choice(
             stored: &stored,
             owner: row.get(7),
         };
-        ready(&entry, runner, cipher.as_ref())
+        (ready(&entry, runner, cipher.as_ref()), row)
     });
-    rows.into_iter().find_map(|row| {
-        let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
-        let model = row.get::<_, Option<String>>(1)?;
-        Some(Choice {
-            kind,
-            program_name,
-            model: Some(model),
-            provider: Some(row.get(2)),
-            shared: row.get(3),
+    prefer_ready(rows, |(ready, _)| *ready)
+        .into_iter()
+        .find_map(|(ready, row)| {
+            let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
+            let model = row.get::<_, Option<String>>(1)?;
+            Some(Choice {
+                kind,
+                program_name,
+                model: Some(model),
+                provider: Some(row.get(2)),
+                shared: row.get(3),
+                ready,
+            })
         })
-    })
 }
 
 /// File names an agent program can have. Windows cannot start a bare name, so its installs are
@@ -349,6 +354,7 @@ mod tests {
             model: Some(model.into()),
             provider: None,
             shared: false,
+            ready: true,
         }
     }
 

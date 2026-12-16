@@ -834,9 +834,9 @@ async fn persist(
     models: Vec<String>,
 ) -> anyhow::Result<()> {
     let fresh =
-        crate::runner_config::read_choice(&s.settings.database, a, s.settings.runner.as_deref())
+        !crate::runner_config::read_choice(&s.settings.database, a, s.settings.runner.as_deref())
             .await
-            .is_none();
+            .is_some_and(|choice| choice.ready);
     let cx = DataContext::open(&s.settings.database, a)
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
@@ -848,7 +848,7 @@ async fn persist(
         "Administrator required"
     );
     // The token goes on the entry chat already uses: an active one first, newest first.
-    let existing=cx.db().query_opt("SELECT id FROM app.ai_provider_configs WHERE owner_user_id=$1 AND acp_agent_id=$2 AND auth_method='cli' ORDER BY (status='active') DESC, updated_at DESC, created_at LIMIT 1 FOR UPDATE",&[&a.actor_user_id(),&agent.id]).await?;
+    let existing=cx.db().query_opt("SELECT id FROM app.ai_provider_configs WHERE owner_user_id=$1 AND acp_agent_id=$2 AND auth_method='cli' AND purpose='assistant' ORDER BY (status='active') DESC, updated_at DESC, created_at LIMIT 1 FOR UPDATE",&[&a.actor_user_id(),&agent.id]).await?;
     let provider = existing
         .map(|r| r.get::<_, Uuid>(0))
         .unwrap_or_else(Uuid::new_v4);

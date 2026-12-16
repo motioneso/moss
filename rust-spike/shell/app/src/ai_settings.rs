@@ -133,7 +133,7 @@ pub(crate) async fn view(settings: &Settings, access: &AccessContext) -> anyhow:
     let chat_ready =
         crate::runner_config::read_choice(&settings.database, access, settings.runner.as_deref())
             .await
-            .is_some();
+            .is_some_and(|choice| choice.ready);
     Ok(
         json!({"chatReady":chat_ready,"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2),"authMethod":r.get::<_,String>(3)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled}),
     )
@@ -343,17 +343,15 @@ const REFUSED: &str = "the model is locked, unavailable, or its provider is not 
 struct Choice {
     model_id: Option<Uuid>,
 }
-/// Chat with a Claude or Codex sign-in runs the agent program, not an HTTP endpoint.
-async fn runs_through_agent(settings: &Settings, access: &AccessContext, id: Uuid) -> bool {
-    let Ok(cx) = DataContext::open(&settings.database, access).await else {
-        return false;
-    };
+/// The agent a Claude or Codex sign-in chats through. Chat runs that program, not an HTTP endpoint.
+async fn sign_in_agent(settings: &Settings, access: &AccessContext, id: Uuid) -> Option<String> {
+    let cx = DataContext::open(&settings.database, access).await.ok()?;
     cx.db()
-        .query_opt("SELECT 1 FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.auth_method='cli' AND p.acp_agent_id IN ('claude-acp','codex-acp')", &[&id])
+        .query_opt("SELECT p.acp_agent_id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND p.auth_method='cli' AND p.acp_agent_id IN ('claude-acp','codex-acp')", &[&id])
         .await
         .ok()
         .flatten()
-        .is_some()
+        .map(|row| row.get(0))
 }
 pub(crate) async fn choose_default(
     State(settings): State<Arc<Settings>>,
@@ -363,22 +361,32 @@ pub(crate) async fn choose_default(
     let Ok(choice) = serde_json::from_slice::<Choice>(&body) else {
         return failure(StatusCode::BAD_REQUEST, "Choose a model from the list.");
     };
+    // Summaries always go over HTTP. A sign-in chats through its agent program, so a failed probe
+    // only withholds summaries from it. Codex has no HTTP path to probe.
+    let mut summarizes = false;
     if let Some(id) = choice.model_id {
         let Some(cipher) = &settings.cipher else {
             return unavailable();
         };
-        // The HTTP probe does not test the path an agent sign-in chats through.
-        if !runs_through_agent(&settings, &access, id).await
+        let agent = sign_in_agent(&settings, &access, id).await;
+        summarizes = agent.as_deref() != Some("codex-acp")
             && crate::module_ai::probe(settings.database.clone(), cipher.clone(), &access, id)
                 .await
-                .is_err()
-        {
+                .is_ok();
+        if agent.is_none() && !summarizes {
             diag::fail(
                 "ai-settings",
                 "model-choice-refused",
                 "the model did not answer the chat and summary checks",
             );
             return failure(StatusCode::UNPROCESSABLE_ENTITY,"That model did not answer the chat and summary checks. Choose another model or try again.");
+        }
+        if agent.is_some() && !summarizes {
+            diag::note(
+                "ai-settings",
+                "model-chat-only",
+                &[("reason", "the sign-in did not answer the summary check")],
+            );
         }
     }
     let Ok(cx) = DataContext::open(&settings.database, &access).await else {
@@ -390,7 +398,7 @@ pub(crate) async fn choose_default(
             let row = cx.db().query_opt("SELECT m.id FROM app.ai_configured_models m JOIN app.ai_provider_configs p ON p.id=m.provider_config_id WHERE m.id=$1 AND m.owner_user_id=$2 AND p.status='active' AND p.purpose='assistant' AND 'chat'=ANY(m.capabilities)", &[&id,&access.actor_user_id()]).await?;
             anyhow::ensure!(row.is_some(), "Model unavailable");
             anyhow::ensure!(model_ready(&cx, &settings, id).await?, "Provider not signed in");
-            cx.db().execute("UPDATE app.ai_configured_models m SET status='active',capabilities=CASE WHEN p.acp_agent_id='codex-acp' THEN ARRAY['chat'] ELSE ARRAY['chat','summarization'] END,updated_at=now() FROM app.ai_provider_configs p WHERE m.id=$1 AND p.id=m.provider_config_id", &[&id]).await?;
+            cx.db().execute("UPDATE app.ai_configured_models m SET status='active',capabilities=CASE WHEN $2 THEN ARRAY['chat','summarization'] ELSE ARRAY['chat'] END,updated_at=now() WHERE id=$1", &[&id,&summarizes]).await?;
         }
         for (key,value) in [("ai.admin_pinned_model_id",json!(choice.model_id)), ("ai.admin_pinned_provider_id",Value::Null)] {
             cx.db().execute("INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,$2,$3) ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json,revision=app.preferences.revision+1,updated_at=now()", &[&access.actor_user_id(),&key,&value]).await?;
