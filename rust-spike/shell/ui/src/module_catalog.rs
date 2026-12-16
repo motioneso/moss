@@ -1,5 +1,6 @@
 //! Same-origin catalog API. Account identity is always supplied by the session cookie.
 use gloo_net::http::Request;
+use moss_module_ui::ActionFailure;
 use moss_shell_contract::catalog_view::CatalogView;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -22,27 +23,40 @@ pub async fn read() -> Result<CatalogView, String> {
         .map_err(|_| "Reply could not be read".into())
 }
 pub async fn post<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, String> {
+    send(path, body).await.map_err(|failure| match failure {
+        ActionFailure::Refused(message) => message,
+        ActionFailure::Unconfirmed => "Connection unavailable".into(),
+    })
+}
+
+/// Seconds a change may take before the screen stops waiting and says it couldn't confirm.
+const SEND_TIMEOUT_MS: u32 = 15_000;
+
+/// Posts a change. A refusal carries the server's reason; no answer at all, or an answer
+/// that cannot be read, is `Unconfirmed` because the change may still have happened.
+pub async fn send<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, ActionFailure> {
+    let signal = web_sys::AbortSignal::timeout_with_u32(SEND_TIMEOUT_MS);
     let response = Request::post(path)
+        .abort_signal(Some(&signal))
         .json(&body)
-        .map_err(|_| "Choice could not be saved")?
+        .map_err(|_| ActionFailure::Refused("Choice could not be saved".into()))?
         .send()
         .await
-        .map_err(|_| "Connection unavailable")?;
+        .map_err(|_| ActionFailure::Unconfirmed)?;
     if !response.ok() {
-        return Err(response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_owned))
-            .unwrap_or("Choice could not be saved".into()));
+        return Err(ActionFailure::Refused(
+            response
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| v["error"].as_str().map(str::to_owned))
+                .unwrap_or("Choice could not be saved".into()),
+        ));
     }
-    response
-        .json()
-        .await
-        .map_err(|_| "Reply could not be read".into())
+    response.json().await.map_err(|_| ActionFailure::Unconfirmed)
 }
-pub async fn switch(module: &str, server: bool, enabled: bool) -> Result<(), String> {
-    post::<Value>(
+pub async fn switch(module: &str, server: bool, enabled: bool) -> Result<(), ActionFailure> {
+    send::<Value>(
         &format!(
             "/api/modules/{module}/{}-switch",
             if server { "server" } else { "account" }

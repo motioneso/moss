@@ -4,7 +4,7 @@
 // ActionStatus for pages outside the Leptos frame: the same markup, states and timing.
 // One line sits under the control a person used. Working, then done, which settles into a
 // quiet "Saved 11:02" that stays until the next change; failed with Retry; unknown with
-// Check again when the server never answered.
+// Check again when the server never answered. A failure may carry the server's error code.
 
 (() => {
   const SETTLE_MS = 4000;
@@ -53,6 +53,8 @@
       host.className = `jds-action-status jds-action-status--${kind}`;
       host.setAttribute("role", kind === "failed" ? "alert" : "status");
       host.dataset.state = kind;
+      if (opts.code) host.dataset.code = opts.code;
+      else delete host.dataset.code;
       host.replaceChildren();
       if (kind === "idle") return;
       const msg = document.createElement("span");
@@ -88,8 +90,11 @@
         if (Date.now() - at >= SETTLE_MS) settle();
         else timer = window.setTimeout(settle, SETTLE_MS - (Date.now() - at));
       },
-      failed: (text, retry) =>
-        paint("failed", text, retry ? { action: { label: "Retry", run: retry } } : {}),
+      failed: (text, retry, code) =>
+        paint("failed", text, {
+          code,
+          ...(retry ? { action: { label: "Retry", run: retry } } : {})
+        }),
       unknown: (check) =>
         paint(
           "unknown",
