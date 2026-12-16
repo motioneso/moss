@@ -9,7 +9,10 @@ use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
 };
-use moss_news_reader::{html::{extract_listing_headlines, sample_feed_headlines}, subreddit_name_from_url};
+use moss_news_reader::{
+    html::{extract_listing_headlines, sample_feed_headlines},
+    subreddit_name_from_url,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -30,7 +33,12 @@ fn sample<H: Host + ?Sized>(host: &H, source: &Value) -> Option<Vec<String>> {
     if source["retrieval_method"] == "reddit" {
         let name = subreddit_name_from_url(Some(address))?;
         let read = crate::resolve::read_subreddit_for_compile(host, &name)?;
-        return Some(read.into_iter().take(HEADLINE_SAMPLE_CAP).map(|item| item.title).collect());
+        return Some(
+            read.into_iter()
+                .take(HEADLINE_SAMPLE_CAP)
+                .map(|item| item.title)
+                .collect(),
+        );
     }
     let fetched = web::get(host, address, None).ok()?;
     let found = if source["retrieval_method"] == "feed" {
@@ -41,7 +49,12 @@ fn sample<H: Host + ?Sized>(host: &H, source: &Value) -> Option<Vec<String>> {
     Some(found.into_iter().map(|item| item.headline).collect())
 }
 
-fn update<H: Host + ?Sized>(host: &H, table: &str, id: &str, mut set: Vec<(&str, Value)>) -> Result<()> {
+fn update<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    id: &str,
+    mut set: Vec<(&str, Value)>,
+) -> Result<()> {
     let at = now(host)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     set.push(("updated_at", json!(at)));
     Client(host).query(table, &Query::update(Filter::eq("id", id), values(set)))?;
@@ -49,7 +62,10 @@ fn update<H: Host + ?Sized>(host: &H, table: &str, id: &str, mut set: Vec<(&str,
 }
 
 fn validation(status: &str, fingerprint: Option<&str>, at: &str) -> Vec<(&'static str, Value)> {
-    let mut set = vec![("validation_status", json!(status)), ("validated_at", json!(at))];
+    let mut set = vec![
+        ("validation_status", json!(status)),
+        ("validated_at", json!(at)),
+    ];
     if let Some(fingerprint) = fingerprint {
         set.push(("validation_fingerprint", json!(fingerprint)));
     }
@@ -74,9 +90,19 @@ fn check_source<H: Host + ?Sized>(host: &H, source: &Value, at: &str) -> Result<
     }
     let Some(headlines) = sample(host, source) else {
         if health != "authentication_failed" {
-            update(host, SOURCES, id, vec![("health_status", json!("temporarily_unavailable"))])?;
+            update(
+                host,
+                SOURCES,
+                id,
+                vec![("health_status", json!("temporarily_unavailable"))],
+            )?;
         }
-        update(host, SOURCES, id, validation("needs_revalidation", Some(policy::FINGERPRINT), at))?;
+        update(
+            host,
+            SOURCES,
+            id,
+            validation("needs_revalidation", Some(policy::FINGERPRINT), at),
+        )?;
         return Ok(true);
     };
     let subject = Subject {
@@ -87,14 +113,29 @@ fn check_source<H: Host + ?Sized>(host: &H, source: &Value, at: &str) -> Result<
     };
     match policy::decide(host, &subject, true)? {
         Verdict::Approved => {
-            update(host, SOURCES, id, validation("approved", Some(policy::FINGERPRINT), at))?;
+            update(
+                host,
+                SOURCES,
+                id,
+                validation("approved", Some(policy::FINGERPRINT), at),
+            )?;
             if health != "authentication_failed" {
                 update(host, SOURCES, id, vec![("health_status", json!("healthy"))])?;
             }
         }
-        Verdict::Rejected => update(host, SOURCES, id, validation("rejected", Some(policy::FINGERPRINT), at))?,
+        Verdict::Rejected => update(
+            host,
+            SOURCES,
+            id,
+            validation("rejected", Some(policy::FINGERPRINT), at),
+        )?,
         // The model gave no answer. The stored fingerprint stays, so nothing claims a new check.
-        Verdict::Unavailable => update(host, SOURCES, id, validation("needs_revalidation", None, at))?,
+        Verdict::Unavailable => update(
+            host,
+            SOURCES,
+            id,
+            validation("needs_revalidation", None, at),
+        )?,
     }
     Ok(true)
 }
@@ -106,7 +147,11 @@ fn check_topic<H: Host + ?Sized>(host: &H, topic: &Value, at: &str) -> Result<bo
         return Ok(false);
     }
     let id = topic["id"].as_str().unwrap_or_default();
-    let verdict = policy::decide_topic(host, topic["label"].as_str().unwrap_or_default(), topic["guidance"].as_str())?;
+    let verdict = policy::decide_topic(
+        host,
+        topic["label"].as_str().unwrap_or_default(),
+        topic["guidance"].as_str(),
+    )?;
     let set = match verdict {
         Verdict::Approved => validation("approved", Some(policy::FINGERPRINT), at),
         Verdict::Rejected => validation("rejected", Some(policy::FINGERPRINT), at),
@@ -117,7 +162,10 @@ fn check_topic<H: Host + ?Sized>(host: &H, topic: &Value, at: &str) -> Result<bo
 }
 
 fn ids(rows: &[Value], needs: fn(&Value) -> bool) -> BTreeSet<String> {
-    rows.iter().filter(|row| needs(row)).filter_map(|row| row["id"].as_str().map(str::to_owned)).collect()
+    rows.iter()
+        .filter(|row| needs(row))
+        .filter_map(|row| row["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// Runs the check for the person and returns counts only.
