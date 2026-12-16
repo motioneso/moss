@@ -122,8 +122,14 @@ mod tests {
             let row = json!({"external_metadata":{"attendeeCount":count}});
             assert_eq!(serialize(&row)["attendeeCount"].as_u64(), Some(count));
         }
-        for metadata in [json!({}), json!({"attendeeCount":null}), json!({"attendeeCount":0.0}),
-            json!({"attendeeCount":1.0}), json!({"attendeeCount":-1}), json!({"attendeeCount":"0"})] {
+        for metadata in [
+            json!({}),
+            json!({"attendeeCount":null}),
+            json!({"attendeeCount":0.0}),
+            json!({"attendeeCount":1.0}),
+            json!({"attendeeCount":-1}),
+            json!({"attendeeCount":"0"}),
+        ] {
             assert!(serialize(&json!({"external_metadata":metadata}))["attendeeCount"].is_null());
         }
     }
