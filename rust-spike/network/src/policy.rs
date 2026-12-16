@@ -113,7 +113,10 @@ impl Policy {
             .find(|(_, a, _, _)| a == &authority)
             .ok_or((421u16, "Host is not a configured address"))?;
         if !self.sharing() && (!loopback(peer) || !(*local || *front)) {
-            return Err((403, "sharing is off and the request is not from this computer"));
+            return Err((
+                403,
+                "sharing is off and the request is not from this computer",
+            ));
         }
         if headers.contains_key("origin") {
             if single(headers, "origin") != Some(origin.as_str()) {
@@ -137,7 +140,9 @@ impl Policy {
 fn page_visit(headers: &HeaderMap, method: &Method) -> bool {
     matches!(*method, Method::GET | Method::HEAD)
         && !headers.contains_key("origin")
-        && headers.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
+        && headers
+            .get("sec-fetch-mode")
+            .is_some_and(|v| v == "navigate")
         && headers
             .get("sec-fetch-dest")
             .is_none_or(|v| v == "document")

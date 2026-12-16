@@ -8,7 +8,7 @@ use moss_module_host::network::{Network, Outbound, Response, Transport};
 use moss_module_host::runtime::Request;
 use portability::secrets::JsonSecretCipher;
 use reqwest::{header::HeaderMap, Method};
-use safety_core::db::DataContext;
+use safety_core::{db::DataContext, diag};
 use serde_json::{json, Map, Value};
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
@@ -209,8 +209,29 @@ pub async fn run(
 ) -> Result<Value> {
     let p = &request.parameters;
     match (request.operation.as_str(), request.resource.as_str()) {
-        ("set", "connectors.google-authorize") => authorize(cx, cipher, p).await,
-        ("set", "connectors.google-complete") => complete(cx, cipher, config, p).await,
+        ("set", "connectors.google-authorize") => {
+            let result = authorize(cx, cipher, p).await;
+            match &result {
+                Ok(_) => diag::step("connector-signin", "google-authorize-started"),
+                Err(_) => diag::fail(
+                    "connector-signin",
+                    "google-authorize-started",
+                    "the sign-in could not be prepared",
+                ),
+            }
+            result
+        }
+        ("set", "connectors.google-complete") => {
+            let result = complete(cx, cipher, config, p).await;
+            if let Err(_) = &result {
+                diag::fail(
+                    "connector-signin",
+                    "google-complete",
+                    "the sign-in failed before it finished",
+                );
+            }
+            result
+        }
         _ => bail!("Unknown connectors resource"),
     }
 }
@@ -290,7 +311,13 @@ async fn complete(
             "statusCode":429,"error":"Too Many Requests",
             "message":"Rate limit exceeded, retry in 1 minute"}}}));
     }
-    let (code, state) = parse_redirect(store::text(p, "redirectUrl")?)?;
+    let (code, state) = parse_redirect(store::text(p, "redirectUrl")?).inspect_err(|_| {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "the pasted address was not usable",
+        );
+    })?;
     let pending = cx
         .db()
         .query_opt(
@@ -299,11 +326,21 @@ async fn complete(
         )
         .await?;
     let Some(pending) = pending else {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "no sign-in was waiting",
+        );
         return Ok(failure(
             "No pending Google authorization found \u{2014} start the connect flow again",
         ));
     };
     if pending.get::<_, String>(0) != state {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "the sign-in state did not match",
+        );
         return Ok(failure(
             "Authorization state did not match \u{2014} please retry the connect flow",
         ));
@@ -322,8 +359,21 @@ async fn complete(
         ],
     )
     .await?
-    .map_err(|status| anyhow!("Google token endpoint returned {status}"))?;
+    .map_err(|status| {
+        diag::fail_with(
+            "connector-signin",
+            "google-complete",
+            "Google's token endpoint refused the code",
+            &[("status", &status.to_string())],
+        );
+        anyhow!("Google token endpoint returned {status}")
+    })?;
     let Some(refresh) = tokens.refresh_token else {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "Google sent no refresh token",
+        );
         return Ok(failure(
             "Google did not return a refresh token \u{2014} re-consent with prompt=consent",
         ));
@@ -369,6 +419,7 @@ async fn complete(
             &[&PROVIDER],
         )
         .await?;
+    diag::step("connector-signin", "google-complete");
     Ok(json!({"account":account}))
 }
 
@@ -443,11 +494,24 @@ pub async fn fresh_access_token_traced(
     }
     let tokens = match refreshed {
         Ok(Ok(tokens)) => tokens,
-        Ok(Err(400 | 401 | 403)) => {
+        Ok(Err(status @ (400 | 401 | 403))) => {
+            diag::fail_with(
+                "connector-signin",
+                "google-token-refresh",
+                "Google refused the saved sign-in",
+                &[("status", &status.to_string())],
+            );
             mark_needs_sign_in(cx, id).await?;
             return Ok((Err(RefreshFailure::NeedsSignIn), true));
         }
-        _ => return Ok((Err(RefreshFailure::Unreachable), true)),
+        _ => {
+            diag::fail(
+                "connector-signin",
+                "google-token-refresh",
+                "Google could not be reached or answered with an error",
+            );
+            return Ok((Err(RefreshFailure::Unreachable), true));
+        }
     };
     bundle.insert("accessToken".into(), json!(tokens.access_token));
     bundle.insert(

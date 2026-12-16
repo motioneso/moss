@@ -19,8 +19,8 @@ use safety_core::{
     auth, companion_gate,
     db::DataContext,
     device_requests::DeviceRequests,
-    error::ApiError,
     diag,
+    error::ApiError,
     http::{log, Platform},
 };
 use serde::Deserialize;
@@ -196,7 +196,14 @@ fn refused(peer: SocketAddr, status: u16, code: &'static str, reason: &'static s
         &[
             ("code", code),
             ("status", &status.to_string()),
-            ("peer", if loopback(peer.ip()) { "this computer" } else { "another device" }),
+            (
+                "peer",
+                if loopback(peer.ip()) {
+                    "this computer"
+                } else {
+                    "another device"
+                },
+            ),
         ],
     );
     denied(status, code)
@@ -260,7 +267,12 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
         return denied(403, "peer_required");
     };
     if request.uri().authority().is_some() || request.uri().scheme().is_some() {
-        return refused(peer, 421, "host_refused", "request target carried its own host");
+        return refused(
+            peer,
+            421,
+            "host_refused",
+            "request target carried its own host",
+        );
     }
     // Opaque module frames load their own public static files without credentials. Their
     // requests carry `Origin: null` and a cross-site fetch label, so only the host and
@@ -270,7 +282,10 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
         checked.remove("origin");
         checked.remove("sec-fetch-site");
     }
-    if let Err((status, reason)) = n.policy.check_why(&checked, request.method(), peer.ip(), request.uri().path()) {
+    if let Err((status, reason)) =
+        n.policy
+            .check_why(&checked, request.method(), peer.ip(), request.uri().path())
+    {
         return refused(
             peer,
             status,
@@ -287,21 +302,43 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
     let signing_in = signup || path == "/api/auth/sign-in/email";
     let _permit = if signing_in {
         if !n.limits.lock().await.allow(peer.ip(), Instant::now()) {
-            diag::fail("network", "sign-in-refused", "too many tries from this address");
+            diag::fail(
+                "network",
+                "sign-in-refused",
+                "too many tries from this address",
+            );
             return limited();
         }
         // Bound body reads before taking scarce hashing slots or the owner-setup mutex.
         let body = std::mem::replace(request.body_mut(), Body::empty());
         let bytes = match timeout(Duration::from_secs(3), to_bytes(body, 16 * 1024)).await {
-            Err(_) => return refused(peer, 408, "sign_in_body_timeout", "sign-in body was too slow"),
-            Ok(Err(_)) => return refused(peer, 413, "sign_in_body_too_large", "sign-in body was too large"),
+            Err(_) => {
+                return refused(
+                    peer,
+                    408,
+                    "sign_in_body_timeout",
+                    "sign-in body was too slow",
+                )
+            }
+            Ok(Err(_)) => {
+                return refused(
+                    peer,
+                    413,
+                    "sign_in_body_too_large",
+                    "sign-in body was too large",
+                )
+            }
             Ok(Ok(bytes)) => bytes,
         };
         *request.body_mut() = Body::from(bytes);
         match n.hashing.try_acquire() {
             Ok(p) => Some(p),
             Err(_) => {
-                diag::fail("network", "sign-in-refused", "all password-check slots busy");
+                diag::fail(
+                    "network",
+                    "sign-in-refused",
+                    "all password-check slots busy",
+                );
                 return limited();
             }
         }
@@ -310,7 +347,12 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
     };
     let _setup = if signup {
         if !loopback(peer.ip()) || !n.policy.local_authority(request.headers()) {
-            return refused(peer, 403, "setup_is_local_only", "first-owner setup came from outside this computer");
+            return refused(
+                peer,
+                403,
+                "setup_is_local_only",
+                "first-owner setup came from outside this computer",
+            );
         }
         let guard = n.setup.lock().await;
         match owner_exists(&n.platform).await {
@@ -460,10 +502,7 @@ async fn require_admin(n: &Network, access: &AccessContext) -> Result<(), ApiErr
     let admin: bool = row.get(0);
     cx.commit().await?;
     if !admin {
-        return Err(ApiError::http(
-            403,
-            "Only an administrator can change this",
-        ));
+        return Err(ApiError::http(403, "Only an administrator can change this"));
     }
     Ok(())
 }
@@ -603,7 +642,11 @@ async fn set_sharing(
     Json(body): Json<Sharing>,
 ) -> Result<Response, ApiError> {
     require_admin(&n, &access).await?;
-    diag::note("network", "sharing-change-requested", &[("on", if body.sharing { "yes" } else { "no" })]);
+    diag::note(
+        "network",
+        "sharing-change-requested",
+        &[("on", if body.sharing { "yes" } else { "no" })],
+    );
     let mut config = n.config.lock().await;
     let previous = config.sharing;
     let mut saved = config.clone();
@@ -639,11 +682,19 @@ async fn set_sharing(
             Ok(firewall_refused(refusal, false))
         }
         Err(Failure::Save) => {
-            diag::fail("network", "sharing-change-failed", "could not save the sharing choice");
+            diag::fail(
+                "network",
+                "sharing-change-failed",
+                "could not save the sharing choice",
+            );
             Err(ApiError::http(500, "Sharing was not saved. Try again."))
         }
         Err(Failure::Switch) => {
-            diag::fail("network", "sharing-change-failed", "could not switch the listener");
+            diag::fail(
+                "network",
+                "sharing-change-failed",
+                "could not switch the listener",
+            );
             Err(ApiError::http(500, "Sharing could not change. Try again."))
         }
     }

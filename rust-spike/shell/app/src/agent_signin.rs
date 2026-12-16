@@ -12,6 +12,7 @@ use axum::{
     Extension, Json, Router,
 };
 use moss_agents::terminal::{Terminal, TerminalSpec};
+use safety_core::diag;
 use safety_core::{access::AccessContext, db::DataContext, secret::Secret};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -170,12 +171,29 @@ async fn install(
     else {
         return failure(StatusCode::NOT_FOUND, "Agent unavailable.");
     };
-    if agent_catalog::install(root, &agent).await.is_err() {
+    diag::note("agent-install", "install-started", &[("agent", &agent.id)]);
+    if let Err(error) = agent_catalog::install(root, &agent).await {
+        // Only these fixed phrases are logged, never the error text.
+        let reason = match error.to_string().as_str() {
+            "Agent unavailable" => "no download is listed for this agent",
+            "Download unavailable" => "the download server refused the request",
+            "Download too large" => "the download was larger than allowed",
+            "Package verification failed" => "the download did not match its checksum",
+            "Installer unavailable" => "the unpacking tool did not run",
+            _ => "the program could not be downloaded, unpacked or saved",
+        };
+        diag::fail_with(
+            "agent-install",
+            "install-failed",
+            reason,
+            &[("agent", &agent.id)],
+        );
         return failure(
             StatusCode::UNPROCESSABLE_ENTITY,
             "The agent could not be installed. Check the connection and try again.",
         );
     }
+    diag::note("agent-install", "installed", &[("agent", &agent.id)]);
     status(State(s), Extension(a)).await
 }
 async fn begin(
@@ -202,8 +220,15 @@ async fn begin(
         return failure(StatusCode::NOT_FOUND, "Agent unavailable.");
     };
     let Some(program) = agent_catalog::program(root, &agent) else {
+        diag::fail_with(
+            "agent-signin",
+            "begin-refused",
+            "agent program is not installed",
+            &[("agent", &agent.id)],
+        );
         return failure(StatusCode::UNPROCESSABLE_ENTITY, "Install the agent first.");
     };
+    diag::note("agent-signin", "begin", &[("agent", &agent.id)]);
     let id = Uuid::new_v4();
     let mut extra = Vec::new();
     let home = if agent.polls() {
@@ -224,6 +249,11 @@ async fn begin(
             )
             .is_err()
         {
+            diag::fail(
+                "agent-signin",
+                "begin-failed",
+                "could not prepare the private sign-in folder",
+            );
             return unavailable();
         }
         extra.push((
@@ -237,6 +267,11 @@ async fn begin(
             .join(a.actor_user_id().to_string())
             .join("home");
         if crate::runner_config::make_private_dir(&home).is_err() {
+            diag::fail(
+                "agent-signin",
+                "begin-failed",
+                "could not prepare the agent's home folder",
+            );
             return unavailable();
         }
         home
@@ -269,10 +304,16 @@ async fn begin(
     }) {
         Ok(v) => v,
         Err(_) => {
+            diag::fail(
+                "agent-signin",
+                "begin-failed",
+                "the agent's sign-in program did not start",
+            );
             discard(root, id);
             return unavailable();
         }
     };
+    diag::step("agent-signin", "sign-in-program-started");
     let polls = agent.polls();
     let flow = Arc::new(tokio::sync::Mutex::new(Flow {
         owner: a.actor_user_id(),
@@ -294,6 +335,11 @@ async fn begin(
             if polls {
                 discard(root, id);
             }
+            diag::fail(
+                "agent-signin",
+                "begin-refused",
+                "eight sign-ins are already open",
+            );
             return failure(
                 StatusCode::TOO_MANY_REQUESTS,
                 "Finish or cancel an open sign-in first.",
@@ -377,6 +423,11 @@ async fn submit(
         return unavailable();
     };
     let Some((id, flow)) = find(&s, &a, &input) else {
+        diag::fail(
+            "agent-signin",
+            "code-refused",
+            "the sign-in is gone or expired",
+        );
         return failure(StatusCode::NOT_FOUND, "Sign-in expired. Start again.");
     };
     let token = Secret::new(input.token.take().unwrap_or_default());
@@ -384,6 +435,11 @@ async fn submit(
         || token.expose_secret().len() > 4096
         || token.expose_secret().chars().any(char::is_control)
     {
+        diag::fail(
+            "agent-signin",
+            "code-refused",
+            "the pasted code was empty, too long or had control characters",
+        );
         return failure(
             StatusCode::BAD_REQUEST,
             "Paste the code from the sign-in page.",
@@ -409,7 +465,13 @@ async fn submit(
         async move { flow.lock().await.terminal.write(&bytes).is_ok() }
     })
     .await;
+    diag::step("agent-signin", "code-sent");
     if !typed {
+        diag::fail(
+            "agent-signin",
+            "code-failed",
+            "the sign-in program closed before taking the code",
+        );
         return unavailable();
     }
     advance(&s, &a, id, flow).await
@@ -452,6 +514,11 @@ async fn advance(
         if let Some(root) = s.settings.runner.as_deref().filter(|_| f.agent.polls()) {
             discard(root, id);
         }
+        diag::fail(
+            "agent-signin",
+            "sign-in-expired",
+            "no result within ten minutes",
+        );
         return failure(StatusCode::GONE, "Sign-in expired. Start again.");
     }
     // Read for at most half a second. Polling does not hold a database transaction.
@@ -461,11 +528,26 @@ async fn advance(
             Ok(Some(bytes)) => {
                 if f.output.len() + bytes.len() > 1024 * 1024 {
                     f.terminal.kill();
+                    diag::fail(
+                        "agent-signin",
+                        "sign-in-failed",
+                        "the sign-in program wrote more than 1 MB",
+                    );
                     return unavailable();
                 }
                 f.output.push_str(&String::from_utf8_lossy(&bytes));
             }
             Ok(None) => {
+                if !f.closed {
+                    diag::note(
+                        "agent-signin",
+                        "sign-in-program-ended",
+                        &[
+                            ("agent", &f.agent.id),
+                            ("had_link", if f.url.is_some() { "yes" } else { "no" }),
+                        ],
+                    );
+                }
                 f.closed = true;
                 break;
             }
@@ -476,7 +558,11 @@ async fn advance(
         return advance_device(s, a, id, &mut f).await;
     }
     if !f.submitted {
+        let had = f.url.is_some();
         f.url = agent_catalog::authorization_url(&f.output, &f.agent);
+        if !had && f.url.is_some() {
+            diag::step("agent-signin", "authorization-link-ready");
+        }
     }
     let pattern = regex::Regex::new(r"(sk-ant-oat[A-Za-z0-9_-]{20,300})[\r\n\x1b\s]")
         .expect("fixed token pattern");
@@ -488,7 +574,13 @@ async fn advance(
             f.terminal.kill();
             f.output.clear();
             f.url = None;
+            diag::step("agent-signin", "token-received");
             if save(s, a, &f.agent, token).await.is_err() {
+                diag::fail(
+                    "agent-signin",
+                    "token-not-saved",
+                    "the models could not be read or saved with the new token",
+                );
                 s.flows.lock().unwrap().remove(&id);
                 return failure(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -496,6 +588,7 @@ async fn advance(
                 );
             }
             f.ready = true;
+            diag::step("agent-signin", "signed-in");
         }
     }
     Json(json!({"providerKind":f.agent.id,"loginId":id,"status":if f.ready {"ready"} else if f.url.is_some(){"awaiting_token"} else {"awaiting_authorization"},"authorizationUrl":f.url,"installState":if f.ready {"ready"}else{"needs_login"}})).into_response()
@@ -519,8 +612,14 @@ async fn short_circuit(
     let crate::codex_login::Verdict::Accepted(models) =
         crate::codex_login::check(root, program, &login).await
     else {
+        diag::fail(
+            "agent-signin",
+            "existing-login-check",
+            "the saved login did not pass; opening a new sign-in",
+        );
         return None;
     };
+    diag::step("agent-signin", "existing-login-accepted");
     Some(match settle_codex(s, a, agent, models).await {
         Ok(()) => device_reply(agent, id, true, None, None),
         Err(_) => failure(
@@ -574,11 +673,28 @@ async fn advance_device(s: &Service, a: &AccessContext, id: Uuid, f: &mut Flow) 
             };
             discard(root, id);
             if let Some(message) = failed {
+                diag::fail(
+                    "agent-signin",
+                    "device-sign-in-failed",
+                    if message.contains("share") {
+                        "the sign-in could not be shared"
+                    } else if message.contains("models") {
+                        "the models could not be saved"
+                    } else {
+                        "the new sign-in did not pass its check"
+                    },
+                );
                 s.flows.lock().unwrap().remove(&id);
                 return failure(StatusCode::UNPROCESSABLE_ENTITY, message);
             }
             f.ready = true;
+            diag::step("agent-signin", "signed-in");
         } else if f.closed {
+            diag::fail(
+                "agent-signin",
+                "device-sign-in-failed",
+                "the sign-in program ended without a login",
+            );
             f.terminal.kill();
             discard(root, id);
             s.flows.lock().unwrap().remove(&id);

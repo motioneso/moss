@@ -9,6 +9,7 @@ use axum::{
     routing::{get, put},
     Extension, Json, Router,
 };
+use safety_core::diag;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -140,6 +141,36 @@ pub(crate) fn seal_credential(cipher: &SecretCipher, key: Secret) -> Value {
 
 // No provider error body is returned: it may echo the submitted credential.
 pub(crate) async fn discover(address: &str, key: &Secret) -> anyhow::Result<Vec<String>> {
+    let found = discover_models(address, key).await;
+    match &found {
+        Ok(ids) => diag::note(
+            "model-discovery",
+            "model-list-read",
+            &[("models", &ids.len().to_string())],
+        ),
+        Err(error) => {
+            // Only fixed phrases go to the log, never the error text.
+            let reason = match error.downcast_ref::<reqwest::Error>() {
+                Some(e) if e.is_timeout() => "the provider did not answer in 20 seconds",
+                Some(e) if e.is_connect() => "could not connect to the provider",
+                Some(_) => "the request to the provider failed",
+                None => match error.to_string().as_str() {
+                    "Invalid endpoint" => "the provider address is not allowed",
+                    "Discovery failed" => "the provider returned an error status",
+                    "Model list too large" | "Too many models" => "the model list was too large",
+                    "Missing model list" | "Invalid model list" => {
+                        "the model list had the wrong shape"
+                    }
+                    "No models available" => "the provider listed no models",
+                    _ => "the model list could not be read",
+                },
+            };
+            diag::fail("model-discovery", "model-list-failed", reason);
+        }
+    }
+    found
+}
+async fn discover_models(address: &str, key: &Secret) -> anyhow::Result<Vec<String>> {
     let url = endpoint(address).ok_or_else(|| anyhow::anyhow!("Invalid endpoint"))?;
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -155,6 +186,14 @@ pub(crate) async fn discover(address: &str, key: &Secret) -> anyhow::Result<Vec<
         .header("anthropic-beta", "oauth-2025-04-20")
         .send()
         .await?;
+    if !response.status().is_success() {
+        diag::fail_with(
+            "model-discovery",
+            "model-list-refused",
+            "the provider refused the model list request",
+            &[("status", response.status().as_str())],
+        );
+    }
     anyhow::ensure!(response.status().is_success(), "Discovery failed");
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {

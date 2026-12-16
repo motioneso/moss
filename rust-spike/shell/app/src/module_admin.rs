@@ -219,9 +219,34 @@ pub(crate) fn run_bundled(
 }
 
 fn collect(mut command: Command) -> Result<String, String> {
-    let output = command
-        .output()
-        .map_err(|_| "Cannot start the installer".to_owned())?;
+    let kind = if command.get_args().any(|a| a == "--bundled") {
+        "bundled"
+    } else {
+        "registry"
+    };
+    safety_core::diag::note("modules", "installer-started", &[("kind", kind)]);
+    let output = command.output().map_err(|_| {
+        safety_core::diag::fail(
+            "modules",
+            "installer-failed",
+            "the installer program could not be started",
+        );
+        "Cannot start the installer".to_owned()
+    })?;
+    if output.status.success() {
+        safety_core::diag::note("modules", "installer-finished", &[("kind", kind)]);
+    } else {
+        let code = output
+            .status
+            .code()
+            .map_or_else(|| "signal".to_owned(), |c| c.to_string());
+        safety_core::diag::fail_with(
+            "modules",
+            "installer-failed",
+            "the installer program exited with an error; its own message is not logged",
+            &[("kind", kind), ("exit", &code)],
+        );
+    }
     // Real-server fixtures need full helper errors, including successful refreshes
     // reporting individual failures. This private stderr never changes the API error.
     if std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some() {
@@ -251,6 +276,12 @@ pub(crate) fn failure_line(label: &str, error: impl std::fmt::Display) -> String
 /// Always-on host log of why a module screen request failed.
 pub(crate) fn log_failure(label: &str, error: impl std::fmt::Display) {
     eprintln!("{}", failure_line(label, error));
+    safety_core::diag::fail_with(
+        "modules",
+        "request-failed",
+        "a module screen request failed; the line above names the cause",
+        &[("what", label)],
+    );
 }
 
 pub(crate) fn run_json(

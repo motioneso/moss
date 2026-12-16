@@ -1,6 +1,7 @@
 //! M6 update states. Asks the installed updater for the signed release, then runs it and
 //! reports progress from its journal. The updater, not this file, decides what is safe.
 use moss_network::config::{private_read, private_write};
+use safety_core::diag;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -235,10 +236,21 @@ impl Updates {
             json!({"screen":"update-status","status":"error","current":current,
                    "code":code,"message":message(code)})
         };
+        diag::step("app-update", "check-started");
         let Some(config) = self.config() else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "this install has no update settings",
+            );
             return failed("app_update_check_failed");
         };
         let Ok(plan) = self.plan(&config) else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "the update plan could not be written",
+            );
             return failed("app_update_check_failed");
         };
         let Ok(mut child) = moss_launcher::runtime::quiet_command(self.updater())
@@ -249,6 +261,11 @@ impl Updates {
             .stderr(Stdio::piped())
             .spawn()
         else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "the updater program could not be started",
+            );
             return failed("app_update_check_failed");
         };
         let started = Instant::now();
@@ -261,6 +278,11 @@ impl Updates {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    diag::fail(
+                        "app-update",
+                        "check-failed",
+                        "the updater timed out or could not be watched",
+                    );
                     return failed("app_update_check_failed");
                 }
             }
@@ -275,15 +297,28 @@ impl Updates {
             .map(|o| String::from_utf8_lossy(&o.stderr).into_owned())
             .unwrap_or_default();
         if !status.success() {
-            return failed(code_from(&stderr));
+            let code = code_from(&stderr);
+            diag::fail_with(
+                "app-update",
+                "check-failed",
+                "the updater exited with an error",
+                &[("code", code)],
+            );
+            return failed(code);
         }
         let version = serde_json::from_str::<Value>(stdout.trim())
             .ok()
             .and_then(|v| v["version"].as_str().map(str::to_owned));
         let Some(version) = version else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "the updater reply named no version",
+            );
             return failed("app_update_check_failed");
         };
         self.save_check(Some(&version), false);
+        diag::note("app-update", "check-finished", &[("version", &version)]);
         let state = if version == current {
             "current"
         } else {
@@ -320,10 +355,21 @@ impl Updates {
     pub fn apply(&self, mut progress: impl FnMut(usize)) -> Value {
         let failed =
             |code: &str| json!({"screen":"update-failed","code":code,"message":message(code)});
+        diag::step("app-update", "apply-started");
         let Some(config) = self.config() else {
+            diag::fail(
+                "app-update",
+                "apply-failed",
+                "this install has no update settings",
+            );
             return failed("app_update_check_failed");
         };
         let Ok(plan) = self.plan(&config) else {
+            diag::fail(
+                "app-update",
+                "apply-failed",
+                "the update plan could not be written",
+            );
             return failed("app_update_check_failed");
         };
         let before = self.journals();
@@ -335,6 +381,11 @@ impl Updates {
             .stderr(Stdio::piped())
             .spawn()
         else {
+            diag::fail(
+                "app-update",
+                "apply-failed",
+                "the updater program could not be started",
+            );
             return failed("app_update_check_failed");
         };
         let mut shown = 0usize;
@@ -344,6 +395,11 @@ impl Updates {
                 let done = finished(&Self::records(&path));
                 if done != shown {
                     shown = done;
+                    diag::note(
+                        "app-update",
+                        "apply-step",
+                        &[("finished", &done.to_string())],
+                    );
                     progress(done);
                 }
             }
@@ -359,10 +415,20 @@ impl Updates {
             .unwrap_or_default();
         match status {
             Some(status) if status.success() => {
+                diag::step("app-update", "apply-finished");
                 progress(STEPS.len());
                 json!({"screen":"update-done","version":self.current()})
             }
-            _ => failed(code_from(&stderr)),
+            _ => {
+                let code = code_from(&stderr);
+                diag::fail_with(
+                    "app-update",
+                    "apply-failed",
+                    "the updater exited with an error",
+                    &[("code", code)],
+                );
+                failed(code)
+            }
         }
     }
 }

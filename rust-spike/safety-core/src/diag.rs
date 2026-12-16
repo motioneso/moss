@@ -23,6 +23,9 @@ use crate::redact::{redact_json, redact_text};
 /// File in the instance folder that remembers the switch. A missing or unreadable file means on.
 pub const SETTING_FILE: &str = "logging.json";
 
+/// The desktop app's own log, written next to its data.
+pub const APP_LOG_FILE: &str = "moss-app.log";
+
 /// A log file past this size is copied to `<name>.1` and emptied.
 pub const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -71,14 +74,22 @@ pub fn init(folder: &Path) {
             }
             std::thread::sleep(Duration::from_secs(60));
         });
-    note("logging", "detailed-logging-state", &[("on", if detailed() { "yes" } else { "no" })]);
+    note(
+        "logging",
+        "detailed-logging-state",
+        &[("on", if detailed() { "yes" } else { "no" })],
+    );
 }
 
 /// Changes the switch now and saves it. Returns false when the choice could not be saved, in
 /// which case it still applies until the server restarts.
 pub fn set_detailed(on: bool) -> bool {
     // The change is written down even when detailed lines are off.
-    log_always("logging", "detailed-logging-changed", &[("on", if on { "yes" } else { "no" })]);
+    log_always(
+        "logging",
+        "detailed-logging-changed",
+        &[("on", if on { "yes" } else { "no" })],
+    );
     DETAILED.store(on, Ordering::Relaxed);
     match FOLDER.get() {
         Some(folder) => write_setting(folder, on).is_ok(),
@@ -265,7 +276,11 @@ mod tests {
     fn a_rotated_log_keeps_taking_appended_lines() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("server.log");
-        let mut writer = OpenOptions::new().create(true).append(true).open(&log).unwrap();
+        let mut writer = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .unwrap();
         writer.write_all(&[b'x'; 100]).unwrap();
         assert!(rotate(&log, 50, 2).unwrap());
         writer.write_all(b"after\n").unwrap();
@@ -278,7 +293,10 @@ mod tests {
             "agent",
             "start",
             Some("no token"),
-            &[("url", "https://u:SENTINEL-pw@host/x"), ("long", &"z".repeat(500))],
+            &[
+                ("url", "https://u:SENTINEL-pw@host/x"),
+                ("long", &"z".repeat(500)),
+            ],
         );
         let text = redact_json(&value).to_string();
         assert!(!text.contains("SENTINEL-pw"), "{text}");
