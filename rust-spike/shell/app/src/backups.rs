@@ -58,6 +58,10 @@ fn failure(code: &str) -> Response {
         "app_backup_wrong_key" => "These words do not open this backup.",
         "app_backup_damaged" => "This backup is damaged.",
         "app_backup_busy" => "Reading backups…",
+        "app_backup_disk_full" => "The backups drive is full. Free some space and try again.",
+        "app_backup_permission" => "Moss is not allowed to write to the backups folder.",
+        "app_backup_database" => "Moss could not read its data to back it up.",
+        "app_backup_failed" => "The backup failed. The server log says why.",
         _ => "The backups folder is not reachable.",
     };
     (
@@ -65,6 +69,68 @@ fn failure(code: &str) -> Response {
         Json(json!({"code":code,"message":message})),
     )
         .into_response()
+}
+fn operation_error(code: &str) -> Box<Response> {
+    Box::new(failure(code))
+}
+/// Sorts a failed backup into a plain cause. The raw error text can carry file names, so only
+/// the stage, the category and the operating system's error number are ever logged.
+pub(crate) fn backup_cause(error: &str) -> &'static str {
+    let text = error.to_ascii_lowercase();
+    // The same number means different things on Windows and Linux.
+    let (full, denied): (&[i32], &[i32]) = if cfg!(windows) {
+        (&[39, 112], &[5])
+    } else {
+        (&[28], &[1, 13])
+    };
+    let os = os_error(&text);
+    if os.is_some_and(|n| full.contains(&n))
+        || text.contains("no space left")
+        || text.contains("not enough space")
+        || text.contains("disk full")
+    {
+        "app_backup_disk_full"
+    } else if os.is_some_and(|n| denied.contains(&n))
+        || text.contains("permission denied")
+        || text.contains("access is denied")
+    {
+        "app_backup_permission"
+    } else if [
+        "database",
+        "postgres",
+        "connection",
+        "error connecting",
+        "fatal:",
+        "error:",
+        "lock timeout",
+        "app tables",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
+    {
+        "app_backup_database"
+    } else {
+        "app_backup_failed"
+    }
+}
+fn os_error(text: &str) -> Option<i32> {
+    let rest = text.split("os error ").nth(1)?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+/// One log line for a failed backup, with no paths, names or contents.
+pub(crate) fn failure_line(stage: &str, error: &str) -> String {
+    let os = os_error(&error.to_ascii_lowercase())
+        .map(|n| format!(" os_error={n}"))
+        .unwrap_or_default();
+    format!(
+        "moss-server: backup failed at {stage}: {}{os}",
+        backup_cause(error)
+    )
+}
+fn log_failure(stage: &str, error: &str) -> &'static str {
+    eprintln!("{}", failure_line(stage, error));
+    backup_cause(error)
 }
 fn key_status(instance: &Path) -> Result<(), &'static str> {
     use keystore::custody::CustodyError;
@@ -75,20 +141,20 @@ fn key_status(instance: &Path) -> Result<(), &'static str> {
             _ => "app_keystore_unavailable",
         })
 }
-fn key_ready(instance: &Path) -> Result<(), Response> {
-    key_status(instance).map_err(failure)
+fn key_ready(instance: &Path) -> Result<(), Box<Response>> {
+    key_status(instance).map_err(operation_error)
 }
-fn installation() -> Result<PathBuf, Response> {
+fn installation() -> Result<PathBuf, Box<Response>> {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
-        .ok_or_else(|| failure("app_backup_unavailable"))
+        .ok_or_else(|| operation_error("app_backup_unavailable"))
 }
-fn listing(instance: &Path) -> Result<Value, Response> {
-    let settings =
-        moss_backup::settings::read(instance).map_err(|_| failure("app_backup_unavailable"))?;
-    let mut entries =
-        moss_backup::ledger::list(instance).map_err(|_| failure("app_backup_unavailable"))?;
+fn listing(instance: &Path) -> Result<Value, Box<Response>> {
+    let settings = moss_backup::settings::read(instance)
+        .map_err(|_| operation_error("app_backup_unavailable"))?;
+    let mut entries = moss_backup::ledger::list(instance)
+        .map_err(|_| operation_error("app_backup_unavailable"))?;
     entries.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
     let backups = entries
         .iter()
@@ -110,7 +176,7 @@ async fn list(
     let instance = admin.instance.clone();
     match tokio::task::spawn_blocking(move || listing(&instance)).await {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
 }
@@ -141,29 +207,31 @@ async fn action(
         }
         let bundle = || {
             bundled_db::cluster::Bundle::new(&installation()?.join("postgres"))
-                .map_err(|_| failure("app_backup_unavailable"))
+                .map_err(|_| operation_error("app_backup_unavailable"))
         };
         match pick.action.as_str() {
-            "dismiss-restore" => crate::backup_restore::dismiss(&instance).map_err(failure)?,
+            "dismiss-restore" => {
+                crate::backup_restore::dismiss(&instance).map_err(operation_error)?
+            }
             "backup" => {
-                crate::backup_restore::dismiss(&instance).map_err(failure)?;
+                crate::backup_restore::dismiss(&instance).map_err(operation_error)?;
                 moss_backup::capture::backup(&instance, &bundle()?, None)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|e| operation_error(log_failure("capture", &e)))?;
                 moss_backup::ledger::prune(&instance)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|e| operation_error(log_failure("prune", &e)))?;
                 let mut saved = moss_backup::settings::read(&instance)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|_| operation_error("app_backup_unavailable"))?;
                 saved.problem = None;
                 saved
                     .save(&instance)
-                    .map_err(|_| failure("app_backup_unavailable"))?;
+                    .map_err(|_| operation_error("app_backup_unavailable"))?;
             }
             "verify" => {
                 let id = pick
                     .id
                     .as_deref()
                     .filter(|id| moss_backup::valid_id(id))
-                    .ok_or_else(|| failure("app_backup_damaged"))?;
+                    .ok_or_else(|| operation_error("app_backup_damaged"))?;
                 moss_backup::drill::verify(
                     &instance,
                     &bundle()?,
@@ -171,7 +239,7 @@ async fn action(
                     &moss_backup::drill::default_scratch(),
                     None,
                 )
-                .map_err(|_| failure("app_backup_verify_failed"))?;
+                .map_err(|_| operation_error("app_backup_verify_failed"))?;
             }
             "pin" | "unpin" => {
                 moss_backup::ledger::set_pinned(
@@ -179,20 +247,20 @@ async fn action(
                     pick.id.as_deref().unwrap_or(""),
                     pick.action == "pin",
                 )
-                .map_err(|_| failure("app_backup_unavailable"))?;
+                .map_err(|_| operation_error("app_backup_unavailable"))?;
             }
-            _ => return Err(failure("app_backup_damaged")),
+            _ => return Err(operation_error("app_backup_damaged")),
         }
         listing(&instance)
     })
     .await;
     match result {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
 }
-pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Response> {
+pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Box<Response>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -202,9 +270,9 @@ pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Response>
     }
     let file = options
         .open(instance.join("backup-operation.lock"))
-        .map_err(|_| failure("app_backup_unavailable"))?;
+        .map_err(|_| operation_error("app_backup_unavailable"))?;
     if !portability::file_lock::try_exclusive(&file).unwrap_or(false) {
-        return Err(failure("app_backup_busy"));
+        return Err(operation_error("app_backup_busy"));
     }
     Ok(file)
 }
@@ -226,25 +294,25 @@ async fn settings(
     match tokio::task::spawn_blocking(move || {
         let _lock = operation_lock(&instance)?;
         if pick.hour.is_some_and(|h| ![3, 23].contains(&h)) {
-            return Err(failure("app_backup_unavailable"));
+            return Err(operation_error("app_backup_unavailable"));
         }
         let mut saved = moss_backup::settings::read(&instance)
-            .map_err(|_| failure("app_backup_unavailable"))?;
+            .map_err(|_| operation_error("app_backup_unavailable"))?;
         if let Some(parent) = pick.folder {
             moss_backup::settings::relocate(&instance, &parent, &mut saved)
-                .map_err(|_| failure("app_backup_unavailable"))?;
+                .map_err(|_| operation_error("app_backup_unavailable"))?;
         } else {
             saved.hour = pick.hour;
         }
         saved
             .save(&instance)
-            .map_err(|_| failure("app_backup_unavailable"))?;
+            .map_err(|_| operation_error("app_backup_unavailable"))?;
         listing(&instance)
     })
     .await
     {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
 }
@@ -304,7 +372,7 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
                     let _ = settings.save(&instance);
                     return last_attempt;
                 }
-                if !settings.hour.is_some_and(|h| now.hour() >= h)
+                if settings.hour.is_none_or(|h| now.hour() < h)
                     || settings.last_day == Some(day)
                     || last_attempt == Some(attempt)
                 {
@@ -314,9 +382,10 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
                     let install = installation().map_err(|_| "app_backup_unavailable")?;
                     let bundle = bundled_db::cluster::Bundle::new(&install.join("postgres"))
                         .map_err(|_| "app_backup_unavailable")?;
-                    moss_backup::capture::backup(&instance, &bundle, None)
-                        .map_err(|_| "app_backup_unavailable")?;
-                    moss_backup::ledger::prune(&instance).map_err(|_| "app_backup_unavailable")
+                    scheduled_capture(
+                        || moss_backup::capture::backup(&instance, &bundle, None).map(|_| ()),
+                        || moss_backup::ledger::prune(&instance).map(|_| ()),
+                    )
                 });
                 settings.problem = captured.err();
                 if settings.problem.is_none() {
@@ -330,4 +399,69 @@ pub fn schedule(admin: Arc<Admin>, stop: Arc<std::sync::atomic::AtomicBool>) {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         }
     });
+}
+/// Runs the scheduled capture and prune, logging and returning the cause of a failure.
+fn scheduled_capture(
+    capture: impl FnOnce() -> Result<(), String>,
+    prune: impl FnOnce() -> Result<(), String>,
+) -> Result<(), &'static str> {
+    capture().map_err(|e| log_failure("capture", &e))?;
+    prune().map_err(|e| log_failure("prune", &e))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forced_capture_failure_records_its_cause_without_the_path() {
+        let error =
+            "C:\\Users\\someone\\backups\\x.partial: There is not enough space (os error 112)";
+        let result = scheduled_capture(|| Err(error.into()), || Ok(()));
+        assert_eq!(result, Err("app_backup_disk_full"));
+        let line = failure_line("capture", error);
+        assert!(line.contains("app_backup_disk_full") && line.contains("os_error=112"));
+        assert!(!line.contains("someone") && !line.contains("partial"));
+    }
+    #[test]
+    fn failure_causes_are_sorted_plainly() {
+        assert_eq!(
+            backup_cause("x: Permission denied"),
+            "app_backup_permission"
+        );
+        assert_eq!(
+            backup_cause("database connection refused"),
+            "app_backup_database"
+        );
+        assert_eq!(
+            backup_cause("FATAL: terminating connection"),
+            "app_backup_database"
+        );
+        assert_eq!(
+            backup_cause("hold the app tables for the backup: ERROR: lock timeout"),
+            "app_backup_database"
+        );
+        assert_eq!(backup_cause("archive: broken pipe"), "app_backup_failed");
+        assert_eq!(backup_cause("write fence: busy"), "app_backup_failed");
+    }
+    #[test]
+    fn a_recorded_cause_survives_saving_and_reading_the_settings() {
+        let instance =
+            std::env::temp_dir().join(format!("moss-backup-cause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&instance).unwrap();
+        for code in [
+            "app_backup_disk_full",
+            "app_backup_permission",
+            "app_backup_database",
+            "app_backup_failed",
+        ] {
+            let settings = moss_backup::settings::Settings {
+                problem: Some(code),
+                ..Default::default()
+            };
+            settings.save(&instance).unwrap();
+            let read = moss_backup::settings::read(&instance).unwrap();
+            assert_eq!(read.problem, Some(code));
+            assert_eq!(read.json(&instance)["problem"], code);
+        }
+        std::fs::remove_dir_all(instance).unwrap();
+    }
 }

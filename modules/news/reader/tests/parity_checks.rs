@@ -10,7 +10,10 @@ use serde_json::{json, Value};
 
 pub const FIXTURES: [(&str, &str); 4] = [
     ("bbc-feed.xml", include_str!("fixtures/bbc-feed.xml")),
-    ("guardian-feed.xml", include_str!("fixtures/guardian-feed.xml")),
+    (
+        "guardian-feed.xml",
+        include_str!("fixtures/guardian-feed.xml"),
+    ),
     ("npr-feed.xml", include_str!("fixtures/npr-feed.xml")),
     ("verge-feed.xml", include_str!("fixtures/verge-feed.xml")),
 ];
@@ -22,7 +25,9 @@ fn s(v: &Value) -> Option<&str> {
 }
 
 fn strs(v: &Value) -> Vec<&str> {
-    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+        .unwrap_or_default()
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Value {
@@ -67,45 +72,93 @@ impl Report {
             let mut b = got.to_string();
             a.truncate(600);
             b.truncate(600);
-            self.failures.push(format!("{label} [{name}]\n  old: {a}\n  new: {b}"));
+            self.failures
+                .push(format!("{label} [{name}]\n  old: {a}\n  new: {b}"));
         }
     }
 }
 
 pub fn run_all() -> Report {
     let g: Value = serde_json::from_str(GOLDEN).expect("golden parses");
-    let mut r = Report { checked: 0, failures: vec![] };
+    let mut r = Report {
+        checked: 0,
+        failures: vec![],
+    };
 
     for case in g["feeds"].as_array().unwrap() {
         let file = s(&case["fixture"]).unwrap();
-        let xml = FIXTURES.iter().find(|(n, _)| *n == file).expect("fixture").1;
+        let xml = FIXTURES
+            .iter()
+            .find(|(n, _)| *n == file)
+            .expect("fixture")
+            .1;
         let hosts = strs(&case["imageHosts"]);
-        r.check("fixture feed", file, &case["items"], to_value(&to_feed_items(xml, &hosts)));
+        r.check(
+            "fixture feed",
+            file,
+            &case["items"],
+            to_value(&to_feed_items(xml, &hosts)),
+        );
     }
     for case in g["synthetic"].as_array().unwrap() {
         let name = s(&case["name"]).unwrap();
         let xml = s(&case["xml"]).unwrap();
         let hosts = strs(&case["imageHosts"]);
-        r.check("feed items", name, &case["items"], to_value(&to_feed_items(xml, &hosts)));
-        r.check("public items", name, &case["public"], to_value(&parse_public_feed_items(xml)));
-        r.check("is feed", name, &case["isFeed"], json!(is_public_feed_document(xml)));
+        r.check(
+            "feed items",
+            name,
+            &case["items"],
+            to_value(&to_feed_items(xml, &hosts)),
+        );
+        r.check(
+            "public items",
+            name,
+            &case["public"],
+            to_value(&parse_public_feed_items(xml)),
+        );
+        r.check(
+            "is feed",
+            name,
+            &case["isFeed"],
+            json!(is_public_feed_document(xml)),
+        );
     }
     for case in g["docs"].as_array().unwrap() {
         let xml = s(&case["xml"]).unwrap();
-        r.check("document check", xml, &case["isFeed"], json!(is_public_feed_document(xml)));
+        r.check(
+            "document check",
+            xml,
+            &case["isFeed"],
+            json!(is_public_feed_document(xml)),
+        );
     }
     for case in g["text"].as_array().unwrap() {
         let cap = case["cap"].as_u64().unwrap() as usize;
         let got = sanitize_feed_text(s(&case["raw"]), cap);
-        r.check("feed text", &case["raw"].to_string(), &case["out"], json!(got));
+        r.check(
+            "feed text",
+            &case["raw"].to_string(),
+            &case["out"],
+            json!(got),
+        );
     }
     for case in g["urls"].as_array().unwrap() {
         let got = sanitize_item_url(s(&case["raw"]));
-        r.check("item url", &case["raw"].to_string(), &case["out"], opt_str(got));
+        r.check(
+            "item url",
+            &case["raw"].to_string(),
+            &case["out"],
+            opt_str(got),
+        );
     }
     for case in g["images"].as_array().unwrap() {
         let got = sanitize_image_url(s(&case["raw"]), &strs(&case["hosts"]));
-        r.check("image url", &case["raw"].to_string(), &case["out"], opt_str(got));
+        r.check(
+            "image url",
+            &case["raw"].to_string(),
+            &case["out"],
+            opt_str(got),
+        );
     }
     for case in g["dates"].as_array().unwrap() {
         let got = sanitize_published_at(s(&case["raw"]));
@@ -113,11 +166,21 @@ pub fn run_all() -> Report {
     }
     for case in g["ids"].as_array().unwrap() {
         let got = stable_id_for_url(s(&case["raw"]).unwrap());
-        r.check("stable id", &case["raw"].to_string(), &case["out"], json!(got));
+        r.check(
+            "stable id",
+            &case["raw"].to_string(),
+            &case["out"],
+            json!(got),
+        );
     }
     for case in g["identity"].as_array().unwrap() {
         let host = s(&case["host"]).unwrap();
-        r.check("publisher", host, &case["identity"], opt_str(publisher_identity(host)));
+        r.check(
+            "publisher",
+            host,
+            &case["identity"],
+            opt_str(publisher_identity(host)),
+        );
     }
 
     for case in g["subredditInputs"].as_array().unwrap() {
@@ -126,23 +189,46 @@ pub fn run_all() -> Report {
             Some(SubredditInput::Invalid) => json!({"kind": "invalid"}),
             Some(SubredditInput::Subreddit { name }) => json!({"kind": "subreddit", "name": name}),
         };
-        r.check("subreddit input", &case["raw"].to_string(), &case["out"], got);
+        r.check(
+            "subreddit input",
+            &case["raw"].to_string(),
+            &case["out"],
+            got,
+        );
     }
     for case in g["nameUrls"].as_array().unwrap() {
         let got = subreddit_name_from_url(s(&case["raw"]));
-        r.check("name from url", &case["raw"].to_string(), &case["out"], opt_str(got));
+        r.check(
+            "name from url",
+            &case["raw"].to_string(),
+            &case["out"],
+            opt_str(got),
+        );
     }
     for case in g["urlHelpers"].as_array().unwrap() {
         let name = s(&case["name"]).unwrap();
-        r.check("subreddit home", name, &case["home"], json!(reddit_subreddit_url(name)));
-        r.check("hot feed", name, &case["hot"], json!(reddit_hot_feed_url(name)));
+        r.check(
+            "subreddit home",
+            name,
+            &case["home"],
+            json!(reddit_subreddit_url(name)),
+        );
+        r.check(
+            "hot feed",
+            name,
+            &case["hot"],
+            json!(reddit_hot_feed_url(name)),
+        );
     }
     for case in g["entries"].as_array().unwrap() {
         let name = s(&case["name"]).unwrap();
         let domain = s(&case["publisherDomain"]).map(String::from);
         let map = |_: &str| domain.clone();
         let options = if domain.is_some() {
-            RedditReaderOptions { publisher_domain: Some(&map), ..Default::default() }
+            RedditReaderOptions {
+                publisher_domain: Some(&map),
+                ..Default::default()
+            }
         } else {
             RedditReaderOptions::default()
         };
@@ -155,7 +241,11 @@ pub fn run_all() -> Report {
             limit: case["limit"].as_u64().map(|n| n as usize),
             ..Default::default()
         };
-        let got = match parse_reddit_feed(s(&case["body"]).unwrap(), s(&case["fallback"]).unwrap(), &options) {
+        let got = match parse_reddit_feed(
+            s(&case["body"]).unwrap(),
+            s(&case["fallback"]).unwrap(),
+            &options,
+        ) {
             None => json!({"ok": false}),
             Some(feed) => json!({"ok": true, "feed": to_value(&feed)}),
         };
@@ -163,7 +253,12 @@ pub fn run_all() -> Report {
     }
     for case in g["failures"].as_array().unwrap() {
         let got = reason(reddit_failure_reason(&fetch_failure(case)));
-        r.check("reddit failure", &case.to_string(), &case["out"], json!(got));
+        r.check(
+            "reddit failure",
+            &case.to_string(),
+            &case["out"],
+            json!(got),
+        );
     }
 
     let expected = "https://www.reddit.com/r/NFL/hot.rss";
@@ -174,7 +269,12 @@ pub fn run_all() -> Report {
             redirect_count: case["redirectCount"].as_u64().unwrap() as u32,
         });
         let got = hop.map(|h| guard(&h)).unwrap_or(false);
-        r.check("reddit hop", &case["url"].to_string(), &case["out"], json!(got));
+        r.check(
+            "reddit hop",
+            &case["url"].to_string(),
+            &case["out"],
+            json!(got),
+        );
     }
 
     let o = reddit_fetch_options(expected, None);
@@ -209,7 +309,11 @@ pub fn run_all() -> Report {
             &RedditReaderOptions::default(),
         );
         let got = match result {
-            ReadSubredditResult::Ok { subreddit, headlines, feed_url } => {
+            ReadSubredditResult::Ok {
+                subreddit,
+                headlines,
+                feed_url,
+            } => {
                 json!({"ok": true, "subreddit": to_value(&subreddit), "headlines": to_value(&headlines), "feedUrl": feed_url})
             }
             ReadSubredditResult::Failed(why) => json!({"ok": false, "reason": reason(why)}),

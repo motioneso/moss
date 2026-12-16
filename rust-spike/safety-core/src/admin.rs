@@ -14,11 +14,12 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{delete, get, post};
-use axum::Router;
+use axum::{Extension, Router};
 use serde_json::{json, Value};
 use tokio_postgres::Row;
 use uuid::Uuid;
 
+use crate::access::AccessContext;
 use crate::auth::{is_uuid, resolve_access, serialize_user, USER_FIELDS};
 use crate::db::{DataContext, Database, RuntimeRole};
 use crate::error::{json_reply, ApiError};
@@ -34,7 +35,10 @@ pub fn routes() -> Router<Arc<Platform>> {
         .route("/api/admin/users/{id}/approve", post(approve))
         .route("/api/admin/users/{id}/reactivate", post(reactivate))
         .route("/api/admin/users/{id}/deactivate", post(deactivate))
-        .route("/api/admin/users/{id}/revoke-sessions", post(revoke_sessions))
+        .route(
+            "/api/admin/users/{id}/revoke-sessions",
+            post(revoke_sessions),
+        )
         .route("/api/admin/users/{id}/promote", post(promote))
         .route("/api/admin/users/{id}/demote", post(demote))
         .route("/api/admin/users/{id}/reject", post(reject))
@@ -59,7 +63,9 @@ pub fn set_device_revoker(revoker: Arc<dyn DeviceRevoker>) {
 /// left linked by a silent skip.
 pub async fn revoke_user_sessions(auth: &Database, user_id: Uuid) -> Result<u64, ApiError> {
     if auth.role() != RuntimeRole::Auth {
-        return Err(ApiError::Internal("revoking sessions needs the auth role".into()));
+        return Err(ApiError::Internal(
+            "revoking sessions needs the auth role".into(),
+        ));
     }
     let revoker = DEVICE_REVOKER
         .get()
@@ -68,8 +74,15 @@ pub async fn revoke_user_sessions(auth: &Database, user_id: Uuid) -> Result<u64,
 }
 
 /// `assertAdminUser`. An actor with no user row is signed out; a member is refused.
-async fn open_as_admin(platform: &Platform, headers: &HeaderMap) -> Result<DataContext, ApiError> {
-    let access = resolve_access(platform, headers).await?;
+async fn open_as_admin(
+    platform: &Platform,
+    pre_verified: Option<Extension<AccessContext>>,
+    headers: &HeaderMap,
+) -> Result<DataContext, ApiError> {
+    let access = match pre_verified {
+        Some(Extension(access)) => access,
+        None => resolve_access(platform, headers).await?,
+    };
     let cx = DataContext::open(&platform.app, &access).await?;
     let row = cx
         .db()
@@ -122,13 +135,21 @@ async fn ensure_another_active_admin(cx: &DataContext, excluding: Uuid) -> Resul
 /// taken before the lock cannot skip the check.
 async fn removing_admin_is_safe(cx: &DataContext, target: Uuid) -> Result<(), ApiError> {
     cx.db().execute(LAST_ADMIN_LOCK, &[]).await?;
-    if require_user(cx, target).await?.get::<_, bool>("is_instance_admin") {
+    if require_user(cx, target)
+        .await?
+        .get::<_, bool>("is_instance_admin")
+    {
         ensure_another_active_admin(cx, target).await?;
     }
     Ok(())
 }
 
-async fn audit(cx: &DataContext, action: &str, target: Uuid, metadata: Value) -> Result<(), ApiError> {
+async fn audit(
+    cx: &DataContext,
+    action: &str,
+    target: Uuid,
+    metadata: Value,
+) -> Result<(), ApiError> {
     cx.db()
         .execute(
             "INSERT INTO app.admin_audit_events \
@@ -148,14 +169,25 @@ async fn audit(cx: &DataContext, action: &str, target: Uuid, metadata: Value) ->
 }
 
 /// `setUserStatus`.
-async fn set_status(cx: &DataContext, target: Uuid, status: &str, action: &str) -> Result<Row, ApiError> {
+async fn set_status(
+    cx: &DataContext,
+    target: Uuid,
+    status: &str,
+    action: &str,
+) -> Result<Row, ApiError> {
     let user = require_user(cx, target).await?;
     let deactivating = status == "deactivated";
     if deactivating && user.get::<_, bool>("is_bootstrap_owner") {
-        return Err(ApiError::http(409, "The bootstrap owner cannot be deactivated"));
+        return Err(ApiError::http(
+            409,
+            "The bootstrap owner cannot be deactivated",
+        ));
     }
     if deactivating && target == cx.actor_user_id() {
-        return Err(ApiError::http(422, "You cannot deactivate your own account"));
+        return Err(ApiError::http(
+            422,
+            "You cannot deactivate your own account",
+        ));
     }
     if deactivating {
         removing_admin_is_safe(cx, target).await?;
@@ -182,7 +214,11 @@ async fn set_admin(cx: &DataContext, target: Uuid, is_admin: bool) -> Result<Row
          RETURNING {USER_FIELDS}"
     );
     let updated = cx.db().query_one(&sql, &[&target, &is_admin]).await?;
-    let action = if is_admin { "user.promote" } else { "user.demote" };
+    let action = if is_admin {
+        "user.promote"
+    } else {
+        "user.demote"
+    };
     audit(cx, action, target, json!({ "isInstanceAdmin": is_admin })).await?;
     Ok(updated)
 }
@@ -193,9 +229,10 @@ fn user_reply(row: &Row) -> Response {
 
 async fn list_users(
     State(platform): State<Arc<Platform>>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let cx = open_as_admin(&platform, &headers).await?;
+    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
     let sql = format!("SELECT {USER_FIELDS} FROM app.list_all_users()");
     let rows = cx.db().query(&sql, &[]).await?;
     cx.commit().await?;
@@ -206,9 +243,10 @@ async fn list_users(
 async fn approve(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let cx = open_as_admin(&platform, &headers).await?;
+    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
     let target = parse_target(&id)?;
     if require_user(&cx, target).await?.get::<_, String>("status") != "pending" {
         return Err(ApiError::http(409, "Only pending accounts can be approved"));
@@ -220,12 +258,13 @@ async fn approve(
 
 async fn change_status(
     platform: &Platform,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: &HeaderMap,
     id: &str,
     status: &str,
     action: &str,
 ) -> Result<Row, ApiError> {
-    let cx = open_as_admin(platform, headers).await?;
+    let cx = open_as_admin(platform, pre_verified, headers).await?;
     let updated = set_status(&cx, parse_target(id)?, status, action).await?;
     cx.commit().await?;
     Ok(updated)
@@ -234,9 +273,18 @@ async fn change_status(
 async fn reactivate(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let updated = change_status(&platform, &headers, &id, "active", "user.reactivate").await?;
+    let updated = change_status(
+        &platform,
+        pre_verified,
+        &headers,
+        &id,
+        "active",
+        "user.reactivate",
+    )
+    .await?;
     Ok(user_reply(&updated))
 }
 
@@ -244,9 +292,18 @@ async fn reactivate(
 async fn deactivate(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let updated = change_status(&platform, &headers, &id, "deactivated", "user.deactivate").await?;
+    let updated = change_status(
+        &platform,
+        pre_verified,
+        &headers,
+        &id,
+        "deactivated",
+        "user.deactivate",
+    )
+    .await?;
     revoke_user_sessions(&platform.auth, updated.get("id")).await?;
     Ok(user_reply(&updated))
 }
@@ -255,9 +312,10 @@ async fn deactivate(
 async fn revoke_sessions(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let cx = open_as_admin(&platform, &headers).await?;
+    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
     let target = parse_target(&id)?;
     require_user(&cx, target).await?;
     cx.commit().await?;
@@ -267,11 +325,12 @@ async fn revoke_sessions(
 
 async fn change_admin(
     platform: &Platform,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: &HeaderMap,
     id: &str,
     is_admin: bool,
 ) -> Result<Response, ApiError> {
-    let cx = open_as_admin(platform, headers).await?;
+    let cx = open_as_admin(platform, pre_verified, headers).await?;
     let updated = set_admin(&cx, parse_target(id)?, is_admin).await?;
     cx.commit().await?;
     Ok(user_reply(&updated))
@@ -280,27 +339,30 @@ async fn change_admin(
 async fn promote(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    change_admin(&platform, &headers, &id, true).await
+    change_admin(&platform, pre_verified, &headers, &id, true).await
 }
 
 async fn demote(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    change_admin(&platform, &headers, &id, false).await
+    change_admin(&platform, pre_verified, &headers, &id, false).await
 }
 
 /// `tearDownAccount`'s guards. Nothing is deleted: a request that passes them gets 501.
 async fn tear_down(
     platform: &Platform,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: &HeaderMap,
     id: &str,
     require_pending: bool,
 ) -> Result<Response, ApiError> {
-    let cx = open_as_admin(platform, headers).await?;
+    let cx = open_as_admin(platform, pre_verified, headers).await?;
     let target = parse_target(id)?;
     let user = require_user(&cx, target).await?;
     if require_pending && user.get::<_, String>("status") != "pending" {
@@ -317,23 +379,28 @@ async fn tear_down(
         ensure_another_active_admin(&cx, target).await?;
     }
     cx.commit().await?;
-    Err(ApiError::http(501, "Deleting an account is not available on this server yet"))
+    Err(ApiError::http(
+        501,
+        "Deleting an account is not available on this server yet",
+    ))
 }
 
 async fn reject(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    tear_down(&platform, &headers, &id, true).await
+    tear_down(&platform, pre_verified, &headers, &id, true).await
 }
 
 async fn delete_user(
     State(platform): State<Arc<Platform>>,
     Path(id): Path<String>,
+    pre_verified: Option<Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    tear_down(&platform, &headers, &id, false).await
+    tear_down(&platform, pre_verified, &headers, &id, false).await
 }
 
 #[cfg(test)]
@@ -342,9 +409,18 @@ mod tests {
 
     #[test]
     fn malformed_ids_name_nobody() {
-        for id in ["", "me", "00000000-0000-0000-0000-00000000000", "{00000000-0000-0000-0000-000000000000}"] {
+        for id in [
+            "",
+            "me",
+            "00000000-0000-0000-0000-00000000000",
+            "{00000000-0000-0000-0000-000000000000}",
+        ] {
             let (status, body) = parse_target(id).unwrap_err().status_and_body();
-            assert_eq!((status, body), (404, json!({ "error": "User not found" })), "{id}");
+            assert_eq!(
+                (status, body),
+                (404, json!({ "error": "User not found" })),
+                "{id}"
+            );
         }
         let id = "0F8FAD5B-D9CB-469F-A165-70867728950E";
         assert_eq!(parse_target(id).unwrap(), Uuid::parse_str(id).unwrap());
