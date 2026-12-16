@@ -12,7 +12,9 @@ fn mapping(csv: &str) -> Value {
 /// A CSV of `rows` data rows, padded in an unmapped column to exactly `bytes` bytes.
 fn fixture(rows: usize, bytes: usize) -> String {
     let head = "date,name,amount,notes,filler\n";
-    let lines: Vec<String> = (1..=rows).map(|n| format!("2026-11-01,Shop {n},1.00,note {n},")).collect();
+    let lines: Vec<String> = (1..=rows)
+        .map(|n| format!("2026-11-01,Shop {n},1.00,note {n},"))
+        .collect();
     let used: usize = head.len() + lines.iter().map(|l| l.len() + 1).sum::<usize>();
     let spare = bytes - used;
     let mut out = String::from(head);
@@ -47,26 +49,65 @@ fn a_file_at_both_caps_parses_and_one_step_over_each_is_refused() {
     let at_caps = through_a_file("at-caps.csv", &fixture(200, MIB));
     assert_eq!(at_caps.len(), MIB);
     let (s, out) = parse(&f, &at_caps);
-    assert_eq!(s, 200, "{}", out.to_string().chars().take(300).collect::<String>());
+    assert_eq!(
+        s,
+        200,
+        "{}",
+        out.to_string().chars().take(300).collect::<String>()
+    );
     assert_eq!(out["rows"].as_array().unwrap().len(), 200);
-    assert_eq!(out["rows"][0], json!({"sourceRow":1,"date":"2026-11-01","name":"Shop 1","amountCents":100,"notes":"note 1","allowDuplicate":false}));
+    assert_eq!(
+        out["rows"][0],
+        json!({"sourceRow":1,"date":"2026-11-01","name":"Shop 1","amountCents":100,"notes":"note 1","allowDuplicate":false})
+    );
     let (s, out) = parse(&f, &through_a_file("too-many.csv", &fixture(201, 100_000)));
-    assert_eq!((s, out["code"].clone(), out["message"].clone()), (400, json!("invalid_csv"), json!("Import at most 200 data rows at a time.")));
+    assert_eq!(
+        (s, out["code"].clone(), out["message"].clone()),
+        (
+            400,
+            json!("invalid_csv"),
+            json!("Import at most 200 data rows at a time.")
+        )
+    );
     let (s, out) = parse(&f, &through_a_file("too-big.csv", &fixture(200, MIB + 1)));
-    assert_eq!((s, out["message"].clone()), (400, json!("Choose a CSV file no larger than 1 MiB.")));
+    assert_eq!(
+        (s, out["message"].clone()),
+        (400, json!("Choose a CSV file no larger than 1 MiB."))
+    );
 }
 
 #[test]
 fn parse_reports_the_row_and_reason_for_each_bad_file() {
     let f = Fake::new();
-    let msg = |csv: &str| parse(&f, csv).1["message"].as_str().unwrap_or("ok").to_owned();
-    assert_eq!(msg("date,name,amount,notes\n2026-13-40,Shop,1.00,\n"), "Data row 1: Use a valid calendar date on every row.");
-    assert_eq!(msg("date,name,amount,notes\n2026-11-01,,1.00,\n"), "Data row 1: Payee is required (up to 640 bytes); notes allow up to 4000 bytes.");
+    let msg = |csv: &str| {
+        parse(&f, csv).1["message"]
+            .as_str()
+            .unwrap_or("ok")
+            .to_owned()
+    };
+    assert_eq!(
+        msg("date,name,amount,notes\n2026-13-40,Shop,1.00,\n"),
+        "Data row 1: Use a valid calendar date on every row."
+    );
+    assert_eq!(
+        msg("date,name,amount,notes\n2026-11-01,,1.00,\n"),
+        "Data row 1: Payee is required (up to 640 bytes); notes allow up to 4000 bytes."
+    );
     assert!(msg("date,name,amount,notes\n2026-11-01,Shop,0.00,\n").starts_with("Data row 1:"));
     assert!(msg("date,name,amount,notes\n2026-11-01,Shop,1,000.00,\n").len() > 3);
-    assert_eq!(msg("date,name,amount,notes\n"), "Include a header and at least one data row.");
-    assert_eq!(parse(&f, "date,name,amount,notes\n2026-11-01,\"Sh\"op,1.00,\n").0, 400);
-    let (s, out) = f.route("POST", "/finance/import/parse", json!({"csv":"a,b\n1,2\n","isoCurrency":"USD"}));
+    assert_eq!(
+        msg("date,name,amount,notes\n"),
+        "Include a header and at least one data row."
+    );
+    assert_eq!(
+        parse(&f, "date,name,amount,notes\n2026-11-01,\"Sh\"op,1.00,\n").0,
+        400
+    );
+    let (s, out) = f.route(
+        "POST",
+        "/finance/import/parse",
+        json!({"csv":"a,b\n1,2\n","isoCurrency":"USD"}),
+    );
     assert_eq!(s, 400, "{out}");
 }
 
@@ -85,14 +126,22 @@ fn imported(f: &Fake) -> Vec<Value> {
     f.rows("app.finance_transactions")
 }
 fn balance(f: &Fake) -> i64 {
-    f.rows("app.finance_accounts")[0]["balance_cents"].as_i64().unwrap()
+    f.rows("app.finance_accounts")[0]["balance_cents"]
+        .as_i64()
+        .unwrap()
 }
 
 #[test]
 fn an_import_saved_twice_by_replay_stays_one_set_of_rows() {
     let f = setup();
     let (s, out) = f.route("POST", "/finance/import/apply", body(OP2, 0, rows(3)));
-    assert_eq!((s, out), (200, json!({"status":"ok","id":format!("manual:{OP2}"),"entryCount":3,"unchanged":false})));
+    assert_eq!(
+        (s, out),
+        (
+            200,
+            json!({"status":"ok","id":format!("manual:{OP2}"),"entryCount":3,"unchanged":false})
+        )
+    );
     assert_eq!(imported(&f).len(), 3);
     assert_eq!(balance(&f), 100_000 - 600);
     let (s, again) = f.route("POST", "/finance/import/apply", body(OP2, 0, rows(3)));
@@ -100,47 +149,98 @@ fn an_import_saved_twice_by_replay_stays_one_set_of_rows() {
     assert_eq!(imported(&f).len(), 3, "a replay adds no row");
     assert_eq!(balance(&f), 100_000 - 600, "a replay moves no balance");
     assert_eq!(f.rows("app.finance_imports").len(), 1);
-    assert_eq!(f.rows("app.finance_activity").iter().filter(|r| r["kind"] == "transaction.import").count(), 1);
-    let ids: Vec<String> = imported(&f).iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(
+        f.rows("app.finance_activity")
+            .iter()
+            .filter(|r| r["kind"] == "transaction.import")
+            .count(),
+        1
+    );
+    let ids: Vec<String> = imported(&f)
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect();
     assert_eq!(ids, [1, 2, 3].map(|i| format!("manual:{OP2}:{i}")));
     let (s, other) = f.route("POST", "/finance/import/apply", body(OP2, 0, rows(2)));
-    assert_eq!((s, other["code"].clone()), (409, json!("stale_import")), "the same id with other rows is refused");
+    assert_eq!(
+        (s, other["code"].clone()),
+        (409, json!("stale_import")),
+        "the same id with other rows is refused"
+    );
 }
 
 #[test]
 fn a_stored_duplicate_needs_a_choice_and_the_preview_names_it() {
     let f = setup();
     f.route("POST", "/finance/manual/entries", json!({"operationId":OP3,"accountId":ACCT,"name":"shop  1","date":"2026-11-01","amountCents":100,"isoCurrency":"USD","cleared":true}));
-    let revision = f.rows("app.finance_accounts")[0]["ledger_revision"].as_i64().unwrap();
-    let (s, p) = f.route("POST", "/finance/import/preview", body(OP2, revision, rows(2)));
+    let revision = f.rows("app.finance_accounts")[0]["ledger_revision"]
+        .as_i64()
+        .unwrap();
+    let (s, p) = f.route(
+        "POST",
+        "/finance/import/preview",
+        body(OP2, revision, rows(2)),
+    );
     assert_eq!(s, 200, "{p}");
     assert_eq!(p["view"]["duplicateRows"], json!([1]));
-    let (s, out) = f.route("POST", "/finance/import/apply", body(OP2, revision, rows(2)));
+    let (s, out) = f.route(
+        "POST",
+        "/finance/import/apply",
+        body(OP2, revision, rows(2)),
+    );
     assert_eq!((s, out["code"].clone()), (409, json!("stale_import")));
     assert_eq!(imported(&f).len(), 1, "a refused import writes nothing");
     let mut keep = rows(2);
     keep[0]["allowDuplicate"] = json!(true);
-    assert_eq!(f.route("POST", "/finance/import/apply", body(OP2, revision, keep)).0, 200);
+    assert_eq!(
+        f.route("POST", "/finance/import/apply", body(OP2, revision, keep))
+            .0,
+        200
+    );
     assert_eq!(imported(&f).len(), 3);
 }
 
 #[test]
 fn an_old_revision_a_bad_date_and_a_wrong_account_are_refused_without_writes() {
     let f = setup();
-    assert_eq!(f.route("POST", "/finance/import/apply", body(OP2, 5, rows(1))).0, 409);
+    assert_eq!(
+        f.route("POST", "/finance/import/apply", body(OP2, 5, rows(1)))
+            .0,
+        409
+    );
     let mut early = rows(1);
     early[0]["date"] = json!("2025-12-31");
-    assert_eq!(f.route("POST", "/finance/import/apply", body(OP2, 0, early)).0, 409);
+    assert_eq!(
+        f.route("POST", "/finance/import/apply", body(OP2, 0, early))
+            .0,
+        409
+    );
     let mut wrong = body(OP2, 0, rows(1));
     wrong["accountId"] = json!("manual:nope");
     assert_eq!(f.route("POST", "/finance/import/apply", wrong).0, 409);
-    let (s, out) = f.route("POST", "/finance/import/preview", json!({"accountId":"manual:nope","isoCurrency":"USD","rows":rows(1)}));
+    let (s, out) = f.route(
+        "POST",
+        "/finance/import/preview",
+        json!({"accountId":"manual:nope","isoCurrency":"USD","rows":rows(1)}),
+    );
     assert_eq!((s, out["code"].clone()), (404, json!("manual_unavailable")));
     assert!(imported(&f).is_empty());
     assert_eq!(balance(&f), 100_000);
     let mut zero = rows(1);
     zero[0]["amountCents"] = json!(0);
-    assert_eq!(f.route("POST", "/finance/import/apply", body(OP2, 0, zero)).0, 400);
-    assert_eq!(f.route("POST", "/finance/import/apply", body(OP2, 0, json!([]))).0, 400);
-    assert_eq!(f.route("POST", "/finance/import/apply", body(OP2, 0, rows(201))).0, 400);
+    assert_eq!(
+        f.route("POST", "/finance/import/apply", body(OP2, 0, zero))
+            .0,
+        400
+    );
+    assert_eq!(
+        f.route("POST", "/finance/import/apply", body(OP2, 0, json!([])))
+            .0,
+        400
+    );
+    assert_eq!(
+        f.route("POST", "/finance/import/apply", body(OP2, 0, rows(201)))
+            .0,
+        400
+    );
 }

@@ -33,7 +33,11 @@ fn import_dto(row: &Value) -> Value {
 }
 
 fn id_param(request: &RouteRequest) -> Option<String> {
-    request.params.get("id").filter(|id| is_uuid(id)).map(|id| id.to_lowercase())
+    request
+        .params
+        .get("id")
+        .filter(|id| is_uuid(id))
+        .map(|id| id.to_lowercase())
 }
 
 fn not_found(name: RingCode) -> Response {
@@ -62,7 +66,15 @@ pub fn enable<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     client.query(
         ENABLEMENTS,
         &Query::update(
-            Filter::And { filters: vec![Filter::eq("source_device_id", device.as_str()), Filter::Null { column: "disabled_at".into(), not: false }] },
+            Filter::And {
+                filters: vec![
+                    Filter::eq("source_device_id", device.as_str()),
+                    Filter::Null {
+                        column: "disabled_at".into(),
+                        not: false,
+                    },
+                ],
+            },
             values(vec![("disabled_at", json!(at))]),
         ),
     )?;
@@ -77,13 +89,18 @@ pub fn enable<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
             ("enabled_at", json!(at)),
         ])),
     )?;
-    let row = rows.into_iter().next().ok_or_else(|| moss_module_sdk::Error::new("Enablement not stored"))?;
+    let row = rows
+        .into_iter()
+        .next()
+        .ok_or_else(|| moss_module_sdk::Error::new("Enablement not stored"))?;
     Ok(Response::new(201, enablement_dto(&row)))
 }
 
 /// `POST /voice-enablement/:id/disable`.
 pub fn disable<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let Some(id) = id_param(request) else { return Ok(code(400, RingCode::ImportInvalid.as_str())) };
+    let Some(id) = id_param(request) else {
+        return Ok(code(400, RingCode::ImportInvalid.as_str()));
+    };
     if !request.body.is_null() {
         return Ok(code(400, RingCode::ImportInvalid.as_str()));
     }
@@ -97,15 +114,33 @@ pub fn disable<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
         return Ok(Response::new(200, enablement_dto(&row)));
     }
     let at = stamp(now(host)?);
-    let rows = client.query(ENABLEMENTS, &Query::update(Filter::eq("id", id.as_str()), values(vec![("disabled_at", json!(at))])))?;
-    Ok(Response::new(200, enablement_dto(rows.first().unwrap_or(&row))))
+    let rows = client.query(
+        ENABLEMENTS,
+        &Query::update(
+            Filter::eq("id", id.as_str()),
+            values(vec![("disabled_at", json!(at))]),
+        ),
+    )?;
+    Ok(Response::new(
+        200,
+        enablement_dto(rows.first().unwrap_or(&row)),
+    ))
 }
 
 fn voice_rows<H: Host + ?Sized>(host: &H, filter: Filter, limit: u32) -> Result<Vec<Value>> {
     let mut query = Query::select(Filter::And {
-        filters: vec![Filter::Null { column: "voice_enablement_id".into(), not: true }, filter],
+        filters: vec![
+            Filter::Null {
+                column: "voice_enablement_id".into(),
+                not: true,
+            },
+            filter,
+        ],
     });
-    query.order = vec![Order { column: "created_at".into(), descending: true }];
+    query.order = vec![Order {
+        column: "created_at".into(),
+        descending: true,
+    }];
     query.limit = Some(limit);
     Client(host).query(IMPORTS, &query)
 }
@@ -113,22 +148,34 @@ fn voice_rows<H: Host + ?Sized>(host: &H, filter: Filter, limit: u32) -> Result<
 /// `GET /voice-recordings`.
 pub fn list<H: Host + ?Sized>(host: &H, _request: &RouteRequest) -> Result<Response> {
     let rows = voice_rows(host, Filter::All, 100)?;
-    Ok(Response::new(200, json!({"recordings": rows.iter().map(import_dto).collect::<Vec<_>>()})))
+    Ok(Response::new(
+        200,
+        json!({"recordings": rows.iter().map(import_dto).collect::<Vec<_>>()}),
+    ))
 }
 
 /// `GET /voice-recordings/:id`.
 pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let Some(id) = id_param(request) else { return Ok(code(400, RingCode::ImportInvalid.as_str())) };
-    Ok(match voice_rows(host, Filter::eq("id", id.as_str()), 1)?.first() {
-        Some(row) => Response::new(200, import_dto(row)),
-        None => not_found(RingCode::VoiceNotFound),
-    })
+    let Some(id) = id_param(request) else {
+        return Ok(code(400, RingCode::ImportInvalid.as_str()));
+    };
+    Ok(
+        match voice_rows(host, Filter::eq("id", id.as_str()), 1)?.first() {
+            Some(row) => Response::new(200, import_dto(row)),
+            None => not_found(RingCode::VoiceNotFound),
+        },
+    )
 }
 
 /// `POST /voice-recordings/:id/retry`. Only a failed recording that may be retried starts again.
 pub fn retry<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let Some(id) = id_param(request) else { return Ok(code(400, RingCode::ImportInvalid.as_str())) };
-    let Some(row) = voice_rows(host, Filter::eq("id", id.as_str()), 1)?.into_iter().next() else {
+    let Some(id) = id_param(request) else {
+        return Ok(code(400, RingCode::ImportInvalid.as_str()));
+    };
+    let Some(row) = voice_rows(host, Filter::eq("id", id.as_str()), 1)?
+        .into_iter()
+        .next()
+    else {
         return Ok(not_found(RingCode::VoiceNotFound));
     };
     if row["state"] != json!("failed") || row["retryable"] != json!(true) {
@@ -139,8 +186,11 @@ pub fn retry<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respo
         &Query::update(
             Filter::eq("id", id.as_str()),
             values(vec![
-                ("state", json!("queued")), ("code", Value::Null), ("retryable", json!(false)),
-                ("next_window_ms", json!(0)), ("voice_transcript", json!("")),
+                ("state", json!("queued")),
+                ("code", Value::Null),
+                ("retryable", json!(false)),
+                ("next_window_ms", json!(0)),
+                ("voice_transcript", json!("")),
             ]),
         ),
     )?;
@@ -159,7 +209,9 @@ pub fn retry<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respo
 
 /// `GET /recording-imports/:id`, for meeting and voice imports alike.
 pub fn import_status<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let Some(id) = id_param(request) else { return Ok(code(400, RingCode::ImportInvalid.as_str())) };
+    let Some(id) = id_param(request) else {
+        return Ok(code(400, RingCode::ImportInvalid.as_str()));
+    };
     let mut find = Query::select(Filter::eq("id", id.as_str()));
     find.limit = Some(1);
     Ok(match Client(host).query(IMPORTS, &find)?.first() {

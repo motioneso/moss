@@ -24,7 +24,8 @@ const run = spawnSync(
       CARGO_TARGET_DIR: target,
       CALENDAR_CORE_WASM: `${target}/calendar-guest/wasm32-unknown-unknown/release/moss_calendar.wasm`,
       JS48_APP_URL: urls.app,
-      JS48_BOOTSTRAP_URL: urls.bootstrap
+      JS48_BOOTSTRAP_URL: urls.bootstrap,
+      JS48_WORKER_URL: urls.worker
     }
   }
 );

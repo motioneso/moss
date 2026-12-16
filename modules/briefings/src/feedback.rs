@@ -34,10 +34,17 @@ pub struct Stored {
 }
 
 fn version(parts: Value) -> String {
-    Sha256::digest(parts.to_string().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(parts.to_string().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
-pub(crate) fn owned_run<H: Host + ?Sized>(host: &H, actor: &str, id: &str) -> Result<Option<Value>> {
+pub(crate) fn owned_run<H: Host + ?Sized>(
+    host: &H,
+    actor: &str,
+    id: &str,
+) -> Result<Option<Value>> {
     if !is_uuid(id) {
         return Ok(None);
     }
@@ -58,7 +65,9 @@ fn item_label(run: &Value, target_ref: &str) -> Option<String> {
     };
     for (kind, key) in [("calendar", "calendarSignals"), ("email", "emailSignals")] {
         for signal in metadata[key].as_array().into_iter().flatten() {
-            let (Some(kind_of), Some(summary)) = (signal["type"].as_str(), signal["summary"].as_str()) else {
+            let (Some(kind_of), Some(summary)) =
+                (signal["type"].as_str(), signal["summary"].as_str())
+            else {
                 continue;
             };
             if signal_item_id(kind, kind_of, summary) == target_ref {
@@ -66,8 +75,14 @@ fn item_label(run: &Value, target_ref: &str) -> Option<String> {
             }
         }
     }
-    for entry in metadata["structuredPayload"]["catchUp"]["entries"].as_array().into_iter().flatten() {
-        let (Some(id), Some(summary)) = (entry["id"].as_str(), entry["summary"].as_str()) else { continue };
+    for entry in metadata["structuredPayload"]["catchUp"]["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let (Some(id), Some(summary)) = (entry["id"].as_str(), entry["summary"].as_str()) else {
+            continue;
+        };
         if id != target_ref {
             continue;
         }
@@ -83,9 +98,15 @@ fn card<H: Host + ?Sized>(host: &H, request: &Verify) -> Result<Value> {
     let actor = call(host)?.actor;
     match (request.target_kind.as_str(), request.surface.as_str()) {
         ("briefing_run", "briefing") => {
-            let Some(run) = owned_run(host, &actor, &request.target_ref)? else { return Ok(Value::Null) };
+            let Some(run) = owned_run(host, &actor, &request.target_ref)? else {
+                return Ok(Value::Null);
+            };
             // A run written without the model has no reader-facing text.
-            let shown = if is_fallback(&run["source_metadata"]) { "" } else { run["summary_text"].as_str().unwrap_or("") };
+            let shown = if is_fallback(&run["source_metadata"]) {
+                ""
+            } else {
+                run["summary_text"].as_str().unwrap_or("")
+            };
             Ok(json!({
                 "ownerUserId": actor,
                 "targetKind": request.target_kind,
@@ -99,10 +120,16 @@ fn card<H: Host + ?Sized>(host: &H, request: &Verify) -> Result<Value> {
             }))
         }
         ("briefing_item", _) => {
-            let Some(stored) = &request.stored else { return Ok(Value::Null) };
-            let Some(run_id) = stored.metadata["briefingRunId"].as_str() else { return Ok(Value::Null) };
+            let Some(stored) = &request.stored else {
+                return Ok(Value::Null);
+            };
+            let Some(run_id) = stored.metadata["briefingRunId"].as_str() else {
+                return Ok(Value::Null);
+            };
             let run = owned_run(host, &actor, run_id)?;
-            let label = run.as_ref().and_then(|run| item_label(run, &request.target_ref));
+            let label = run
+                .as_ref()
+                .and_then(|run| item_label(run, &request.target_ref));
             let mut out = json!({
                 "ownerUserId": actor,
                 "targetKind": request.target_kind,
@@ -136,12 +163,21 @@ pub fn verify<H: Host + ?Sized>(host: &H, request: &Verify) -> Value {
 /// The refs the caller has an active rating of this kind on, for the briefing surface. The
 /// host fills in the caller. A refused or failed read returns no refs, so the reader still
 /// loads but previously dismissed things show again until the read works.
-pub(crate) fn active_refs<H: Host + ?Sized>(host: &H, target_kind: &str, rating: &str) -> HashSet<String> {
-    host.call("feedback", "active", target_kind, json!({"surface":"briefing","kind":rating}))
-        .ok()
-        .and_then(|reply| reply["refs"].as_array().cloned())
-        .into_iter()
-        .flatten()
-        .filter_map(|r| r.as_str().map(str::to_owned))
-        .collect()
+pub(crate) fn active_refs<H: Host + ?Sized>(
+    host: &H,
+    target_kind: &str,
+    rating: &str,
+) -> HashSet<String> {
+    host.call(
+        "feedback",
+        "active",
+        target_kind,
+        json!({"surface":"briefing","kind":rating}),
+    )
+    .ok()
+    .and_then(|reply| reply["refs"].as_array().cloned())
+    .into_iter()
+    .flatten()
+    .filter_map(|r| r.as_str().map(str::to_owned))
+    .collect()
 }

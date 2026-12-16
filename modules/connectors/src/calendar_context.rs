@@ -18,7 +18,9 @@ fn iso(time: DateTime<Utc>) -> String {
 }
 
 fn instant(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// Why a live read failed, as the old classifier decided it. `None` means a sign-in problem.
@@ -49,7 +51,10 @@ pub fn flags(items: &[Value], zone: chrono_tz::Tz) -> Vec<Vec<&'static str>> {
         .map(|(index, item)| {
             let mut out = Vec::new();
             let all_day = item["allDay"] == true;
-            let (starts, ends) = (item["startsAt"].as_str().unwrap_or(""), item["endsAt"].as_str().unwrap_or(""));
+            let (starts, ends) = (
+                item["startsAt"].as_str().unwrap_or(""),
+                item["endsAt"].as_str().unwrap_or(""),
+            );
             if !all_day
                 && items.iter().enumerate().any(|(other, o)| {
                     other != index
@@ -69,7 +74,10 @@ pub fn flags(items: &[Value], zone: chrono_tz::Tz) -> Vec<Vec<&'static str>> {
                     out.push("late");
                 }
             }
-            if item["location"].as_str().is_some_and(|l| !l.trim().is_empty()) {
+            if item["location"]
+                .as_str()
+                .is_some_and(|l| !l.trim().is_empty())
+            {
                 out.push("has_location");
             }
             if item["attendeeCount"].as_u64().unwrap_or(0) >= 2 {
@@ -88,14 +96,22 @@ struct Window {
 /// Keeps events still running or ahead, starting before the window ends. An all-day banner
 /// that spans the whole window with no place and no guests is routine noise and is dropped.
 fn in_window(item: &Value, now: DateTime<Utc>, window: &Window) -> bool {
-    let (starts, ends) = (item["startsAt"].as_str().unwrap_or(""), item["endsAt"].as_str().unwrap_or(""));
-    if ends < iso(now).as_str() || ends < iso(window.start).as_str() || starts >= iso(window.end).as_str() {
+    let (starts, ends) = (
+        item["startsAt"].as_str().unwrap_or(""),
+        item["endsAt"].as_str().unwrap_or(""),
+    );
+    if ends < iso(now).as_str()
+        || ends < iso(window.start).as_str()
+        || starts >= iso(window.end).as_str()
+    {
         return false;
     }
     let routine = item["allDay"] == true
         && starts <= iso(window.start).as_str()
         && ends >= iso(window.end).as_str()
-        && item["location"].as_str().map_or(true, |l| l.trim().is_empty())
+        && item["location"]
+            .as_str()
+            .is_none_or(|l| l.trim().is_empty())
         && item["attendeeCount"].as_u64().unwrap_or(0) == 0;
     !routine
 }
@@ -170,12 +186,18 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
     let clock = host.call("context", "read", "call", json!({}))?;
     let now = instant(clock["now"].as_str().unwrap_or(""))
         .ok_or_else(|| Error::new(503, "Calendar clock is unavailable"))?;
-    let start = input["windowStart"].as_str().and_then(instant).unwrap_or(now);
+    let start = input["windowStart"]
+        .as_str()
+        .and_then(instant)
+        .unwrap_or(now);
     let end = input["windowEnd"]
         .as_str()
         .and_then(instant)
         .unwrap_or(start + Duration::hours(DEFAULT_LOOKAHEAD_HOURS));
-    let limit = input["limit"].as_i64().unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
+    let limit = input["limit"]
+        .as_i64()
+        .unwrap_or(DEFAULT_LIMIT)
+        .clamp(1, MAX_LIMIT) as usize;
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
     let capable: Vec<&Value> = setup["accounts"]
         .as_array()
@@ -185,7 +207,11 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
         .filter(|a| {
             let scopes: Vec<String> = a["scopes"]
                 .as_array()
-                .map(|s| s.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|s| s.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             grants::effective(&scopes, &Value::Null)["calendar"] == true
         })
@@ -193,8 +219,17 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
     if capable.is_empty() {
         return Ok(json!({"items":[],"accounts":[],"gaps":[],"truncated":false,"asOf":null}));
     }
-    let mut reader = Reader { host, cached: None, now, window: Window { start, end } };
-    let (mut items, mut accounts, mut gaps) = (Vec::<Value>::new(), Vec::<Value>::new(), Vec::<Value>::new());
+    let mut reader = Reader {
+        host,
+        cached: None,
+        now,
+        window: Window { start, end },
+    };
+    let (mut items, mut accounts, mut gaps) = (
+        Vec::<Value>::new(),
+        Vec::<Value>::new(),
+        Vec::<Value>::new(),
+    );
     let mut more = false;
     for account in capable {
         let id = account["id"].as_str().unwrap_or("");
@@ -203,7 +238,15 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
         let granted = grants::is_granted(stored, "calendar");
         if account["providerId"] == health::OUTLOOK_PROVIDER {
             if granted {
-                outlook(&mut reader, account, &setup["outlook"][id], &meta, &mut items, &mut accounts, &mut gaps)?;
+                outlook(
+                    &mut reader,
+                    account,
+                    &setup["outlook"][id],
+                    &meta,
+                    &mut items,
+                    &mut accounts,
+                    &mut gaps,
+                )?;
             } else {
                 gaps.push(gap(account, "feature_grant_disabled"));
             }
@@ -236,9 +279,14 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
                 more = true;
             }
             items.extend(
-                events.iter().map(|e| live_item(e, &meta)).filter(|i| in_window(i, now, &reader.window)),
+                events
+                    .iter()
+                    .map(|e| live_item(e, &meta))
+                    .filter(|i| in_window(i, now, &reader.window)),
             );
-            accounts.push(json!({"account":meta,"source":"live","degradedReason":null,"asOf":iso(now)}));
+            accounts.push(
+                json!({"account":meta,"source":"live","degradedReason":null,"asOf":iso(now)}),
+            );
             continue;
         }
         let Some(reason) = degraded_reason(&live) else {
@@ -258,10 +306,7 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
     items.sort_by(|a, b| a["startsAt"].as_str().cmp(&b["startsAt"].as_str()));
     let truncated = more || items.len() > limit;
     items.truncate(limit);
-    let zone = setup["timezone"]
-        .as_str()
-        .and_then(|name| name.parse::<chrono_tz::Tz>().ok())
-        .unwrap_or(chrono_tz::America::Los_Angeles);
+    let zone = setup_zone(&setup);
     let marks = flags(&items, zone);
     for (item, mark) in items.iter_mut().zip(marks) {
         item["flags"] = json!(mark);
@@ -300,10 +345,39 @@ fn outlook<H: Host>(
             items.push(item);
         }
     }
-    let reason = if fresh { Value::Null } else { json!("source_stale") };
+    let reason = if fresh {
+        Value::Null
+    } else {
+        json!("source_stale")
+    };
     accounts.push(json!({"account":meta,"source":"cache","asOf":health["lastCompleteAt"],"degradedReason":reason}));
     if !fresh {
         gaps.push(gap(account, "service_unavailable"));
     }
     Ok(())
+}
+
+/// The saved calendar zone, read ignoring case, else the product default.
+fn setup_zone(setup: &Value) -> chrono_tz::Tz {
+    setup["timezone"]
+        .as_str()
+        .and_then(moss_zone::parse)
+        .unwrap_or(chrono_tz::America::Los_Angeles)
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_saved_zone_reads_as_the_proper_one() {
+        assert_eq!(
+            setup_zone(&json!({"timezone": "europe/paris"})),
+            chrono_tz::Europe::Paris
+        );
+        assert_eq!(
+            setup_zone(&json!({"timezone": "Not/AZone"})),
+            chrono_tz::America::Los_Angeles
+        );
+    }
 }
