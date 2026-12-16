@@ -8,6 +8,7 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
+use moss_launcher::runtime::quiet_command;
 use safety_core::{access::AccessContext, db::DataContext, http::Platform};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -53,6 +54,7 @@ pub fn routes(admin: Arc<Admin>) -> Router {
         .merge(crate::module_install_requests::routes())
         .merge(crate::module_updates::routes())
         .merge(crate::module_policy::routes())
+        .merge(crate::module_keys::routes())
         .merge(crate::module_registries::routes())
         .merge(crate::module_lists::routes())
         .merge(crate::module_lifecycle::routes())
@@ -130,11 +132,11 @@ fn program(name: &str) -> Command {
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     if cfg!(target_os = "linux") && dir.join("runtime").exists() {
-        let mut command = Command::new(dir.join("moss-run"));
+        let mut command = quiet_command(dir.join("moss-run"));
         command.arg(name);
         command
     } else {
-        Command::new(dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        quiet_command(dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
     }
 }
 
@@ -142,7 +144,7 @@ fn program(name: &str) -> Command {
 pub(crate) fn elevated_url(instance: &Path) -> Result<String, &'static str> {
     // A gate points this at a stand-in; a real install always uses the bundled program.
     let mut supervisor = match std::env::var_os("MOSS_DB_PROGRAM") {
-        Some(path) => Command::new(path),
+        Some(path) => quiet_command(path),
         None => program("moss-db"),
     };
     let output = supervisor
@@ -171,7 +173,7 @@ fn run(
 ) -> Result<String, String> {
     let url = elevated_url(instance).map_err(str::to_owned)?;
     let exe = std::env::current_exe().map_err(|_| "Cannot find the installer".to_owned())?;
-    let mut command = Command::new(exe);
+    let mut command = quiet_command(exe);
     command
         .arg("install-module")
         .arg("--instance")
@@ -190,9 +192,61 @@ fn run(
         .args(modules)
         .env(crate::module_install::INSTALL_URL_VARIABLE, url)
         .stdin(Stdio::null());
-    let output = command
-        .output()
-        .map_err(|_| "Cannot start the installer".to_owned())?;
+    collect(command)
+}
+
+/// Installs a reviewed cached module through the same one-shot child, with no registry.
+pub(crate) fn run_bundled(
+    instance: &Path,
+    operation: &str,
+    module: &str,
+    actor: &str,
+) -> Result<String, String> {
+    let url = elevated_url(instance).map_err(str::to_owned)?;
+    let exe = std::env::current_exe().map_err(|_| "Cannot find the installer".to_owned())?;
+    let mut command = quiet_command(exe);
+    command
+        .arg("install-module")
+        .arg("--bundled")
+        .arg("--instance")
+        .arg(instance)
+        .args(["--actor", actor])
+        .args(["--operation", operation])
+        .arg(module)
+        .env(crate::module_install::INSTALL_URL_VARIABLE, url)
+        .stdin(Stdio::null());
+    collect(command)
+}
+
+fn collect(mut command: Command) -> Result<String, String> {
+    let kind = if command.get_args().any(|a| a == "--bundled") {
+        "bundled"
+    } else {
+        "registry"
+    };
+    safety_core::diag::note("modules", "installer-started", &[("kind", kind)]);
+    let output = command.output().map_err(|_| {
+        safety_core::diag::fail(
+            "modules",
+            "installer-failed",
+            "the installer program could not be started",
+        );
+        "Cannot start the installer".to_owned()
+    })?;
+    if output.status.success() {
+        safety_core::diag::note("modules", "installer-finished", &[("kind", kind)]);
+    } else {
+        let code = output
+            .status
+            .code()
+            .map_or_else(|| "signal".to_owned(), |c| c.to_string());
+        safety_core::diag::fail_with(
+            "modules",
+            "installer-failed",
+            "the installer program exited with an error; its own message is not logged",
+            &[("kind", kind), ("exit", &code)],
+        );
+    }
     // Real-server fixtures need full helper errors, including successful refreshes
     // reporting individual failures. This private stderr never changes the API error.
     if std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some() {
@@ -222,6 +276,12 @@ pub(crate) fn failure_line(label: &str, error: impl std::fmt::Display) -> String
 /// Always-on host log of why a module screen request failed.
 pub(crate) fn log_failure(label: &str, error: impl std::fmt::Display) {
     eprintln!("{}", failure_line(label, error));
+    safety_core::diag::fail_with(
+        "modules",
+        "request-failed",
+        "a module screen request failed; the line above names the cause",
+        &[("what", label)],
+    );
 }
 
 pub(crate) fn run_json(

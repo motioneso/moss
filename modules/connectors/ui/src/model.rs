@@ -46,10 +46,16 @@ pub const CALENDAR_SCOPES: [&str; 4] = [
 
 /// Whether the account holds any scope for the feature at all.
 pub fn offers(account: &Value, feature: &str) -> bool {
-    let wanted: &[&str] = if feature == "email" { &EMAIL_SCOPES } else { &CALENDAR_SCOPES };
-    account["scopes"]
-        .as_array()
-        .is_some_and(|scopes| scopes.iter().any(|s| s.as_str().is_some_and(|s| wanted.contains(&s))))
+    let wanted: &[&str] = if feature == "email" {
+        &EMAIL_SCOPES
+    } else {
+        &CALENDAR_SCOPES
+    };
+    account["scopes"].as_array().is_some_and(|scopes| {
+        scopes
+            .iter()
+            .any(|s| s.as_str().is_some_and(|s| wanted.contains(&s)))
+    })
 }
 
 /// A missing choice means on.
@@ -66,7 +72,11 @@ pub fn audit_phrase(action: &str, metadata: &Value) -> Option<String> {
                 Some("calendar") => "Calendar",
                 _ => "a feature",
             };
-            let state = if metadata["enabled"].as_bool().unwrap_or(false) { "on" } else { "off" };
+            let state = if metadata["enabled"].as_bool().unwrap_or(false) {
+                "on"
+            } else {
+                "off"
+            };
             Some(format!("turned {feature} {state} for a connection"))
         }
         _ => None,
@@ -97,7 +107,10 @@ pub fn google_credentials_ok(client_id: &str, client_secret: &str) -> bool {
 /// True when the pasted address is the localhost page Google sent the browser to, with a code.
 pub fn google_redirect_ok(pasted: &str) -> bool {
     let pasted = pasted.trim();
-    let rest = match pasted.strip_prefix("http://").or_else(|| pasted.strip_prefix("https://")) {
+    let rest = match pasted
+        .strip_prefix("http://")
+        .or_else(|| pasted.strip_prefix("https://"))
+    {
         Some(rest) => rest,
         None => return false,
     };
@@ -108,8 +121,14 @@ pub fn google_redirect_ok(pasted: &str) -> bool {
 /// Client ID and secret from a downloaded client JSON file, when it has both.
 pub fn google_client_from_json(text: &str) -> Option<(String, String)> {
     let value: Value = serde_json::from_str(text).ok()?;
-    let inner = value.get("installed").or_else(|| value.get("web")).unwrap_or(&value);
-    Some((inner["client_id"].as_str()?.to_string(), inner["client_secret"].as_str()?.to_string()))
+    let inner = value
+        .get("installed")
+        .or_else(|| value.get("web"))
+        .unwrap_or(&value);
+    Some((
+        inner["client_id"].as_str()?.to_string(),
+        inner["client_secret"].as_str()?.to_string(),
+    ))
 }
 
 /// Plain words for a failed Google step, from the server's status and message.

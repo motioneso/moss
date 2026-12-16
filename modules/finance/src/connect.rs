@@ -20,7 +20,10 @@ const POLL_EVERY_SECONDS: i64 = 15;
 pub type Outcome = std::result::Result<Value, Refusal>;
 
 fn unavailable() -> Refusal {
-    refuse("bank_unavailable", "The bank service could not start the link. Try again in a moment")
+    refuse(
+        "bank_unavailable",
+        "The bank service could not start the link. Try again in a moment",
+    )
 }
 
 /// `finance.connect.start`. A bank that needs a new sign-in is fixed in place, with no new bank.
@@ -36,14 +39,26 @@ pub fn start<H: Host + ?Sized>(host: &H) -> Result<Outcome> {
         let id = item["item_id"].as_str().unwrap_or_default();
         match bank::link(host, id)?.and_then(|l| l["slot"].as_str().map(str::to_owned)) {
             Some(slot) => update = Some((id.to_owned(), slot)),
-            None => return Ok(Err(refuse("token_read_failed", "The saved bank sign-in could not be read. Try again"))),
+            None => {
+                return Ok(Err(refuse(
+                    "token_read_failed",
+                    "The saved bank sign-in could not be read. Try again",
+                )))
+            }
         }
     }
-    let reply = match plaid::link_token_create(host, &client_user, update.as_ref().map(|u| u.1.as_str()))? {
+    let reply = match plaid::link_token_create(
+        host,
+        &client_user,
+        update.as_ref().map(|u| u.1.as_str()),
+    )? {
         Ok(reply) => reply,
         Err(_) => return Ok(Err(unavailable())),
     };
-    let (Some(token), Some(url)) = (reply["link_token"].as_str(), reply["hosted_link_url"].as_str()) else {
+    let (Some(token), Some(url)) = (
+        reply["link_token"].as_str(),
+        reply["hosted_link_url"].as_str(),
+    ) else {
         return Ok(Err(unavailable()));
     };
     Client(host).query(
@@ -72,11 +87,19 @@ struct Tally {
 /// link is still waiting, which only the job does.
 pub fn poll<H: Host + ?Sized>(host: &H, chain: bool) -> Result<Value> {
     let now = bank::now(host)?;
-    let mut tally = Tally { completed: 0, pending: 0, abandoned: 0 };
+    let mut tally = Tally {
+        completed: 0,
+        pending: 0,
+        abandoned: 0,
+    };
     let sessions = Client(host).query(SESSIONS, &Query::select(Filter::All))?;
     for session in &sessions {
-        let Some(token) = session["link_token"].as_str() else { continue };
-        if age_seconds(&now, session["started_at"].as_str().unwrap_or_default()) > ABANDON_AFTER_SECONDS {
+        let Some(token) = session["link_token"].as_str() else {
+            continue;
+        };
+        if age_seconds(&now, session["started_at"].as_str().unwrap_or_default())
+            > ABANDON_AFTER_SECONDS
+        {
             drop_session(host, token)?;
             tally.abandoned += 1;
             continue;
@@ -123,11 +146,16 @@ pub fn poll<H: Host + ?Sized>(host: &H, chain: bool) -> Result<Value> {
     } else {
         "No pending connections. Start one with finance.connect.start."
     };
-    Ok(json!({"status":"ok","completed":tally.completed,"pending":tally.pending,"abandoned":tally.abandoned,"nextStep":next}))
+    Ok(
+        json!({"status":"ok","completed":tally.completed,"pending":tally.pending,"abandoned":tally.abandoned,"nextStep":next}),
+    )
 }
 
 fn age_seconds(now: &str, then: &str) -> i64 {
-    match (DateTime::parse_from_rfc3339(now), DateTime::parse_from_rfc3339(then)) {
+    match (
+        DateTime::parse_from_rfc3339(now),
+        DateTime::parse_from_rfc3339(then),
+    ) {
         (Ok(now), Ok(then)) => (now - then).num_seconds(),
         _ => 0,
     }
@@ -139,7 +167,11 @@ fn drop_session<H: Host + ?Sized>(host: &H, token: &str) -> Result<()> {
 }
 
 /// Saves one finished bank link. A failure leaves the link waiting, so the next poll retries.
-fn complete<H: Host + ?Sized>(host: &H, public: &str, update_item: Option<&str>) -> Result<std::result::Result<(), PlaidError>> {
+fn complete<H: Host + ?Sized>(
+    host: &H,
+    public: &str,
+    update_item: Option<&str>,
+) -> Result<std::result::Result<(), PlaidError>> {
     let slot = bank::slot_for(public);
     let item_id = match plaid::exchange(host, &slot, public)? {
         Ok(id) => id,
@@ -179,7 +211,10 @@ fn complete<H: Host + ?Sized>(host: &H, public: &str, update_item: Option<&str>)
         None => {
             client.query(
                 LINKS,
-                &Query::insert(values(vec![("item_id", json!(item_id)), ("slot", json!(slot))])),
+                &Query::insert(values(vec![
+                    ("item_id", json!(item_id)),
+                    ("slot", json!(slot)),
+                ])),
             )?;
         }
     }
@@ -198,10 +233,24 @@ fn complete<H: Host + ?Sized>(host: &H, public: &str, update_item: Option<&str>)
         client.query(ITEMS, &Query::insert(row))?;
     }
     bank::store_accounts(host, &item_id, &listing.accounts, &at)?;
-    log_as(host, "user", if update_item.is_some() { "bank.reconnect" } else { "bank.connect" }, json!({"itemId":item_id}), None)?;
+    log_as(
+        host,
+        "user",
+        if update_item.is_some() {
+            "bank.reconnect"
+        } else {
+            "bank.connect"
+        },
+        json!({"itemId":item_id}),
+        None,
+    )?;
     Ok(Ok(()))
 }
 
 fn failed(code: String) -> PlaidError {
-    PlaidError { code, status: 0, detail: Value::Null }
+    PlaidError {
+        code,
+        status: 0,
+        detail: Value::Null,
+    }
 }

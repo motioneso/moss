@@ -65,6 +65,8 @@ docs/superpowers/mockups/theme-editor-park-press/
 docs/superpowers/mockups/moss-extensions/
 # Remote access mockups: static pages, stylesheet and fonts, frozen for review.
 docs/superpowers/mockups/remote-access/
+# Rust phase 8 screens mockups: static pages, frozen for review.
+docs/superpowers/mockups/rust-phase8-screens/
 
 # Preserve the historical Meetings critique without reformatting its original review.
 docs/superpowers/mockups/meetings-minimal/critique.md
@@ -136,3 +138,6 @@ modules/sports/moss.module.json
 
 # Finance's single wire manifest keeps each declaration compact to stay under 1000 lines.
 modules/finance/moss.module.json
+
+# Moss chat like Claude Code mockups (JS-681): generated self-contained pages, frozen for review.
+docs/superpowers/specs/mockups/moss-chat-like-claude-code/
