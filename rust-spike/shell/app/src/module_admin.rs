@@ -28,6 +28,8 @@ pub struct Admin {
     /// One install at a time; a second request waits.
     pub(crate) gate: tokio::sync::Mutex<()>,
     pub(crate) active: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// The running or last backup folder move, shown on the Backups page.
+    pub(crate) folder_move: std::sync::Mutex<Option<crate::backups::FolderMove>>,
 }
 
 impl Admin {
@@ -39,6 +41,7 @@ impl Admin {
             instance,
             gate: tokio::sync::Mutex::new(()),
             active: Default::default(),
+            folder_move: Default::default(),
         }
     }
 }
