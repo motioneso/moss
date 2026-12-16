@@ -6,6 +6,13 @@ export const RUST_CHAT_FEATURES: readonly (AppMapItem & {
 })[] = [
   {
     moduleId: "core",
+    id: "rust-chat-standing-instructions",
+    runtime: "rust",
+    description:
+      "Every chat agent session starts with standing instructions sent by the server, regardless of which agent kind runs the turn. The instructions tell Moss who it is talking to (the signed-in person's own display name, when set), today's date in their time zone, which modules are installed and enabled for them, to act with available tools rather than only describing what to do, to answer short and plain leading with the result and stating what changed, and to save facts to memory when asked if memory tools are available for that person. Standing instructions never include credentials, tokens, or another person's private data."
+  },
+  {
+    moduleId: "core",
     id: "rust-chat-attachments",
     runtime: "rust",
     description:
