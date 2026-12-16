@@ -1,10 +1,11 @@
 //! M6 update states. Asks the installed updater for the signed release, then runs it and
 //! reports progress from its journal. The updater, not this file, decides what is safe.
 use moss_network::config::{private_read, private_write};
+use safety_core::diag;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The six lines of the progress list, and the journal record that finishes each one.
@@ -41,6 +42,10 @@ pub fn message(code: &str) -> &'static str {
 
 /// Maps the updater's stderr to one of its fixed public codes.
 pub fn code_from(stderr: &str) -> &'static str {
+    // A rate-limited or erroring feed is only a failed check for the person at the desktop.
+    if stderr.contains("app_update_feed_skip") {
+        return "app_update_check_failed";
+    }
     for code in [
         "app_update_failed_rolled_back",
         "app_update_verify_failed",
@@ -83,9 +88,12 @@ pub fn next(state: &Value, manual: bool, automatic: bool) -> Next {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Config {
     feed: String,
-    key_id: String,
+    /// Omit both `keyId` and `publicKey` for release builds to use Moss's pinned production key.
+    #[serde(default)]
+    key_id: Option<String>,
     /// File names inside the program folder, never paths.
-    public_key: String,
+    #[serde(default)]
+    public_key: Option<String>,
     feed_ca: Option<String>,
 }
 
@@ -165,7 +173,14 @@ impl Updates {
     fn config(&self) -> Option<Config> {
         serde_json::from_slice::<Config>(&std::fs::read(self.programs.join("update.json")).ok()?)
             .ok()
-            .filter(|c| plain_name(&c.public_key) && c.feed_ca.as_deref().is_none_or(plain_name))
+            .filter(|c| {
+                let trust_ok = match (&c.key_id, &c.public_key) {
+                    (None, None) => true,
+                    (Some(id), Some(key)) => !id.is_empty() && plain_name(key),
+                    _ => false,
+                };
+                trust_ok && c.feed_ca.as_deref().is_none_or(plain_name)
+            })
     }
 
     fn plan(&self, config: &Config) -> Result<PathBuf, String> {
@@ -174,7 +189,7 @@ impl Updates {
             "instance": self.instance,
             "feed": config.feed,
             "keyId": config.key_id,
-            "publicKey": self.programs.join(&config.public_key),
+            "publicKey": config.public_key.as_ref().map(|n| self.programs.join(n)),
             "feedCa": config.feed_ca.as_ref().map(|n| self.programs.join(n)),
         });
         let path = self.programs.join("update-plan.json");
@@ -221,13 +236,24 @@ impl Updates {
             json!({"screen":"update-status","status":"error","current":current,
                    "code":code,"message":message(code)})
         };
+        diag::step("app-update", "check-started");
         let Some(config) = self.config() else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "this install has no update settings",
+            );
             return failed("app_update_check_failed");
         };
         let Ok(plan) = self.plan(&config) else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "the update plan could not be written",
+            );
             return failed("app_update_check_failed");
         };
-        let Ok(mut child) = Command::new(self.updater())
+        let Ok(mut child) = moss_launcher::runtime::quiet_command(self.updater())
             .args(["check"])
             .arg(&plan)
             .stdin(Stdio::null())
@@ -235,6 +261,11 @@ impl Updates {
             .stderr(Stdio::piped())
             .spawn()
         else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "the updater program could not be started",
+            );
             return failed("app_update_check_failed");
         };
         let started = Instant::now();
@@ -247,6 +278,11 @@ impl Updates {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    diag::fail(
+                        "app-update",
+                        "check-failed",
+                        "the updater timed out or could not be watched",
+                    );
                     return failed("app_update_check_failed");
                 }
             }
@@ -261,15 +297,28 @@ impl Updates {
             .map(|o| String::from_utf8_lossy(&o.stderr).into_owned())
             .unwrap_or_default();
         if !status.success() {
-            return failed(code_from(&stderr));
+            let code = code_from(&stderr);
+            diag::fail_with(
+                "app-update",
+                "check-failed",
+                "the updater exited with an error",
+                &[("code", code)],
+            );
+            return failed(code);
         }
         let version = serde_json::from_str::<Value>(stdout.trim())
             .ok()
             .and_then(|v| v["version"].as_str().map(str::to_owned));
         let Some(version) = version else {
+            diag::fail(
+                "app-update",
+                "check-failed",
+                "the updater reply named no version",
+            );
             return failed("app_update_check_failed");
         };
         self.save_check(Some(&version), false);
+        diag::note("app-update", "check-finished", &[("version", &version)]);
         let state = if version == current {
             "current"
         } else {
@@ -306,14 +355,25 @@ impl Updates {
     pub fn apply(&self, mut progress: impl FnMut(usize)) -> Value {
         let failed =
             |code: &str| json!({"screen":"update-failed","code":code,"message":message(code)});
+        diag::step("app-update", "apply-started");
         let Some(config) = self.config() else {
+            diag::fail(
+                "app-update",
+                "apply-failed",
+                "this install has no update settings",
+            );
             return failed("app_update_check_failed");
         };
         let Ok(plan) = self.plan(&config) else {
+            diag::fail(
+                "app-update",
+                "apply-failed",
+                "the update plan could not be written",
+            );
             return failed("app_update_check_failed");
         };
         let before = self.journals();
-        let Ok(mut child) = Command::new(self.updater())
+        let Ok(mut child) = moss_launcher::runtime::quiet_command(self.updater())
             .arg("apply")
             .arg(&plan)
             .stdin(Stdio::null())
@@ -321,6 +381,11 @@ impl Updates {
             .stderr(Stdio::piped())
             .spawn()
         else {
+            diag::fail(
+                "app-update",
+                "apply-failed",
+                "the updater program could not be started",
+            );
             return failed("app_update_check_failed");
         };
         let mut shown = 0usize;
@@ -330,6 +395,11 @@ impl Updates {
                 let done = finished(&Self::records(&path));
                 if done != shown {
                     shown = done;
+                    diag::note(
+                        "app-update",
+                        "apply-step",
+                        &[("finished", &done.to_string())],
+                    );
                     progress(done);
                 }
             }
@@ -345,10 +415,20 @@ impl Updates {
             .unwrap_or_default();
         match status {
             Some(status) if status.success() => {
+                diag::step("app-update", "apply-finished");
                 progress(STEPS.len());
                 json!({"screen":"update-done","version":self.current()})
             }
-            _ => failed(code_from(&stderr)),
+            _ => {
+                let code = code_from(&stderr);
+                diag::fail_with(
+                    "app-update",
+                    "apply-failed",
+                    "the updater exited with an error",
+                    &[("code", code)],
+                );
+                failed(code)
+            }
         }
     }
 }
@@ -376,8 +456,8 @@ mod tests {
         }
         let config = Config {
             feed: "https://updates.example.invalid".into(),
-            key_id: "fixture".into(),
-            public_key: "public-key.txt".into(),
+            key_id: Some("fixture".into()),
+            public_key: Some("public-key.txt".into()),
             feed_ca: None,
         };
         for (current, expected) in [
@@ -432,6 +512,10 @@ mod tests {
         );
         assert_eq!(code_from("anything else"), "app_update_recovery_needed");
         assert_eq!(code_from("app_update_busy"), "app_update_check_failed");
+        assert_eq!(
+            code_from("app_update_feed_skip:503: Keep"),
+            "app_update_check_failed"
+        );
     }
 
     #[test]
@@ -487,8 +571,8 @@ mod tests {
         let plan = updates
             .plan(&Config {
                 feed: "https://example.invalid/test".into(),
-                key_id: "fixture".into(),
-                public_key: "fixture-public-key".into(),
+                key_id: Some("fixture".into()),
+                public_key: Some("fixture-public-key".into()),
                 feed_ca: None,
             })
             .unwrap();
@@ -505,6 +589,40 @@ mod tests {
             }],
         };
         assert!(Updates::from_store(&install, &store, &remote_only).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn release_update_config_defaults_to_pinned_trust_and_refuses_partial_overrides() {
+        let root = std::env::temp_dir().join(format!(
+            "moss-update-release-config-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let install = root.join("versions/7.0.0");
+        std::fs::create_dir_all(&install).unwrap();
+        let updates = Updates::new(&install, &root.join("instance")).unwrap();
+
+        std::fs::write(
+            root.join("update.json"),
+            r#"{"feed":"https://updates.example.invalid"}"#,
+        )
+        .unwrap();
+        let cfg = updates.config().expect("feed-only release config is valid");
+        assert!(cfg.key_id.is_none() && cfg.public_key.is_none());
+        let plan = updates.plan(&cfg).unwrap();
+        let plan: Value = serde_json::from_slice(&private_read(&plan).unwrap()).unwrap();
+        assert_eq!(plan["feed"], "https://updates.example.invalid");
+        assert!(plan["keyId"].is_null());
+        assert!(plan["publicKey"].is_null());
+
+        for partial in [
+            r#"{"feed":"https://updates.example.invalid","keyId":"moss-app-2026"}"#,
+            r#"{"feed":"https://updates.example.invalid","publicKey":"public-key.txt"}"#,
+            r#"{"feed":"https://updates.example.invalid","keyId":"","publicKey":"public-key.txt"}"#,
+        ] {
+            std::fs::write(root.join("update.json"), partial).unwrap();
+            assert!(updates.config().is_none(), "must reject {partial}");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 }

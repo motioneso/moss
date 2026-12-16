@@ -35,16 +35,10 @@ fn approvals_manifest(id: &str) -> Manifest {
     m.id = id.into();
     m.capabilities = vec![Capability {
         port: "approvals".into(),
-        operations: [
-            "create",
-            "get",
-            "confirm",
-            "find-pending",
-            "find-confirmed",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect(),
+        operations: ["create", "get", "confirm", "find-pending", "find-confirmed"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
         resources: ["day-plan-change"].into_iter().map(String::from).collect(),
         allow_private: false,
     }];
@@ -104,7 +98,7 @@ struct Proof {
 impl Drop for Proof {
     fn drop(&mut self) {
         let users = [self.a, self.b];
-        let _ = self.runtime.block_on(async {
+        self.runtime.block_on(async {
             for id in users {
                 let _ = self
                     .bootstrap
@@ -165,7 +159,8 @@ fn proof() -> Proof {
         b,
         host: Host::new(Limits::default()).unwrap(),
         wasm: wat::parse_str(
-            include_str!("../sample/module.wat").replace("moss:module/kv@", "moss:module/approvals@"),
+            include_str!("../sample/module.wat")
+                .replace("moss:module/kv@", "moss:module/approvals@"),
         )
         .unwrap(),
         module_a: approvals_manifest("sample.counter"),
@@ -219,7 +214,12 @@ fn another_accounts_record_is_not_found_and_changes_nothing() {
     let summary = binding(proof.a, "operation-1");
     // A proposes a change; the record is pending and owned by A.
     let created = proof
-        .call(proof.a, &proof.module_a, "create", json!({"inputSummary": summary}))
+        .call(
+            proof.a,
+            &proof.module_a,
+            "create",
+            json!({"inputSummary": summary}),
+        )
         .unwrap();
     let id = created["id"].as_str().unwrap().to_owned();
     assert_eq!(created["status"], "pending");
@@ -254,7 +254,10 @@ fn another_accounts_record_is_not_found_and_changes_nothing() {
     assert_eq!(canonical(&still["inputSummary"]), canonical(&summary));
     let (owner, status) = proof.stored(&id);
     assert_eq!(owner, proof.a, "the host pinned the caller as the owner");
-    assert_eq!(status, "pending", "the other account's confirm changed nothing");
+    assert_eq!(
+        status, "pending",
+        "the other account's confirm changed nothing"
+    );
 
     // A finds her own pending record through the operation bound in the summary.
     let found = proof
@@ -279,7 +282,9 @@ fn another_accounts_record_is_not_found_and_changes_nothing() {
         json!({"approval": null}),
         "a different operation has no approval"
     );
-    println!("approvals port: other account blind, owner pinned, pending record found by operation");
+    println!(
+        "approvals port: other account blind, owner pinned, pending record found by operation"
+    );
 }
 
 #[test]
@@ -313,7 +318,10 @@ fn a_second_confirm_is_refused_and_executes_nothing() {
         .unwrap();
     assert_eq!(stored["status"], "confirmed");
     let (_, status) = proof.stored(&id);
-    assert_eq!(status, "confirmed", "a replayed confirm never executes twice");
+    assert_eq!(
+        status, "confirmed",
+        "a replayed confirm never executes twice"
+    );
 
     // The confirmed record is found for its operation; the pending search no longer matches.
     let found = proof
@@ -336,7 +344,9 @@ fn a_second_confirm_is_refused_and_executes_nothing() {
             .unwrap(),
         json!({"approval": null})
     );
-    println!("approvals port: one confirm flips once, replays refused, confirmed found by operation");
+    println!(
+        "approvals port: one confirm flips once, replays refused, confirmed found by operation"
+    );
 }
 
 #[test]
@@ -381,7 +391,10 @@ fn a_modules_record_cannot_be_read_by_another_module() {
         "pending"
     );
     let (_, status) = proof.stored(&id);
-    assert_eq!(status, "pending", "another module's confirm changed nothing");
+    assert_eq!(
+        status, "pending",
+        "another module's confirm changed nothing"
+    );
 
     // The other module can still propose its own approval under the same declared family.
     let own = proof
@@ -402,6 +415,9 @@ fn a_modules_record_cannot_be_read_by_another_module() {
             json!({"operationId": "operation-3b"}),
         )
         .unwrap();
-    assert_eq!(found["approval"]["id"], own["id"], "each module sees only its own");
+    assert_eq!(
+        found["approval"]["id"], own["id"],
+        "each module sees only its own"
+    );
     println!("approvals port: one module cannot read or spend another module's approval");
 }

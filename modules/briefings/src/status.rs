@@ -21,7 +21,9 @@ pub struct Facts<'a> {
 
 pub fn resolve(facts: &Facts<'_>) -> Resolved {
     if facts.row {
-        return Resolved::Ready { latest: facts.first_run_id == Some(facts.run_id) };
+        return Resolved::Ready {
+            latest: facts.first_run_id == Some(facts.run_id),
+        };
     }
     match facts.job {
         Some(job)
