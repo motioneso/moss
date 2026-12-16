@@ -57,7 +57,7 @@ header cog, which stays the only way into module settings.
 | Your assistant                          | `assistant`                | None                                                  | missing | You / Assistant                |
 | Assistant name                          | `assistant-name`           | Fixed "Moss" in the standing instructions             | missing | You / Assistant                |
 | Behaviour (tone, length)                | `assistant-behavior`       | None                                                  | missing | You / Assistant                |
-| Chat panel position                     | `assistant-chat-panel`     | Chat drawer, no setting                               | missing | You / Assistant                |
+| Chat panel position                     | `assistant-chat-panel`     | Chat drawer, no setting                               | moved   | Chat drawer behaviour          |
 | Approvals and approved scopes           | `assistant-approvals`      | Auto-approve section coming in Settings / AI (JS-684) | partial | You / Assistant                |
 | Fast model                              | `assistant-fast-model`     | Settings / AI chooses the chat model                  | partial | This server / AI               |
 | Priorities                              | `priorities`               | None                                                  | missing | Parked (question 5)            |
@@ -80,33 +80,33 @@ header cog, which stays the only way into module settings.
 
 ### 2.3 Old Settings page, admin side
 
-| Old pane / setting            | App map id                                                | Rust today                                              | Status  | Where it goes          |
-| ----------------------------- | --------------------------------------------------------- | ------------------------------------------------------- | ------- | ---------------------- |
-| People and access: members    | `people`                                                  | Server has list, approve, promote, deactivate, sign out | partial | This server / People   |
-| Pending approval              | `people`                                                  | Server has approve and reject                           | partial | This server / People   |
-| Allow new registrations       | `people`                                                  | None                                                    | missing | This server / People   |
-| AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check            | present | This server / AI       |
-| Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                           | present | This server / AI       |
-| Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                          | partial | This server / AI       |
-| Decision models and their use | `aiproviders-decision-models`, `aiproviders-decision-use` | None                                                    | missing | This server / AI       |
-| Classifier                    | `aiproviders-classifier`                                  | None                                                    | missing | This server / AI       |
-| Transcription                 | `aiproviders-transcription`                               | Meetings cog                                            | moved   | Meetings cog           |
-| Meeting chat                  | `aiproviders-meeting-chat`                                | Meetings cog                                            | moved   | Meetings cog           |
-| Web search key                | `aiproviders-web-search`                                  | Web research setting points at Settings / AI            | partial | This server / AI       |
-| CLI chat sign-in              | `aiproviders-cli-chat`                                    | Agent sign-in in Settings / AI                          | present | This server / AI       |
-| Codex connection              | `aiproviders-codex-connection`                            | Agent sign-in in Settings / AI                          | present | This server / AI       |
-| CLI software install          | `aiproviders-cli-software`                                | The desktop app ships the agents                        | drop    | Docker only            |
-| Instance modules              | `instmods`                                                | Modules page: On or Off for everyone, registries        | present | This server / Modules  |
-| Connector oversight           | `oversight`                                               | None                                                    | missing | Parked (question 5)    |
-| Audit: recent activity        | `audit`                                                   | None                                                    | missing | This server / Activity |
-| Audit: export instance data   | `audit`                                                   | Replaced by Backups                                     | drop    | Docker only            |
-| Audit: backup and restore     | `audit`                                                   | Backups page                                            | partial | This server / Backups  |
-| Restart app                   | `host`                                                    | Desktop app Start and Stop                              | partial | This computer / Server |
-| Check system health           | `host`                                                    | None                                                    | missing | This server / Updates  |
-| Advanced host setup           | `host`                                                    | No host to set up                                       | drop    | Docker only            |
-| Runtime: session multiplexer  | `host`                                                    | No equivalent                                           | drop    | Docker only            |
-| Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                         | drop    | Docker only            |
-| Shadow report                 | `shadowreport`                                            | Hidden trial                                            | drop    | Not ported             |
+| Old pane / setting            | App map id                                                | Rust today                                              | Status  | Where it goes            |
+| ----------------------------- | --------------------------------------------------------- | ------------------------------------------------------- | ------- | ------------------------ |
+| People and access: members    | `people`                                                  | Server has list, approve, promote, deactivate, sign out | partial | This server / People     |
+| Pending approval              | `people`                                                  | Server has approve and reject                           | partial | This server / People     |
+| Allow new registrations       | `people`                                                  | None                                                    | missing | This server / People     |
+| AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check            | present | This server / AI         |
+| Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                           | present | This server / AI         |
+| Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                          | partial | This server / AI         |
+| Decision models and their use | `aiproviders-decision-models`, `aiproviders-decision-use` | None                                                    | missing | This server / AI         |
+| Classifier                    | `aiproviders-classifier`                                  | None                                                    | missing | This server / AI         |
+| Transcription                 | `aiproviders-transcription`                               | Meetings cog                                            | moved   | Meetings cog             |
+| Meeting chat                  | `aiproviders-meeting-chat`                                | Meetings cog                                            | moved   | Meetings cog             |
+| Web search key                | `aiproviders-web-search`                                  | Web research setting points at Settings / AI            | partial | This server / AI         |
+| CLI chat sign-in              | `aiproviders-cli-chat`                                    | Agent sign-in in Settings / AI                          | present | This server / AI         |
+| Codex connection              | `aiproviders-codex-connection`                            | Agent sign-in in Settings / AI                          | present | This server / AI         |
+| CLI software install          | `aiproviders-cli-software`                                | The desktop app ships the agents                        | drop    | Docker only              |
+| Instance modules              | `instmods`                                                | Modules page: On or Off for everyone, registries        | present | This server / Modules    |
+| Connector oversight           | `oversight`                                               | None                                                    | missing | Parked (question 5)      |
+| Audit: recent activity        | `audit`                                                   | None                                                    | missing | This server / Server log |
+| Audit: export instance data   | `audit`                                                   | Replaced by Backups                                     | drop    | Docker only              |
+| Audit: backup and restore     | `audit`                                                   | Backups page                                            | partial | This server / Backups    |
+| Restart app                   | `host`                                                    | Desktop app Start and Stop                              | partial | This computer / Server   |
+| Check system health           | `host`                                                    | None                                                    | missing | This server / Updates    |
+| Advanced host setup           | `host`                                                    | No host to set up                                       | drop    | Docker only              |
+| Runtime: session multiplexer  | `host`                                                    | No equivalent                                           | drop    | Docker only              |
+| Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                         | drop    | Docker only              |
+| Shadow report                 | `shadowreport`                                            | Hidden trial                                            | drop    | Not ported               |
 
 ### 2.4 Rust Moss settings the old page never had
 
@@ -188,7 +188,8 @@ Every action a person takes shows, in the place they took it, that it worked or 
 - **Done.** A short line names what changed: "Saved", "Backups now go to Backups drive",
   "Sharing on". It settles into a quiet timestamp ("Saved 11:02") and stays until the next change.
 - **Failed.** The control goes back to the value the server actually holds. A line in plain words
-  says why, with Retry. The line uses `role="alert"`.
+  says why. Retry appears when trying again could help; a rejected value stays in the field to
+  fix. The line uses `role="alert"`.
 - **Unknown.** If the request times out or the connection drops, the line says "Couldn't confirm"
   with Check again, which re-reads the server.
 - **Long actions.** Anything that can take more than a few seconds shows progress with steps or a
@@ -216,7 +217,9 @@ before the server answers. A swapped value with no line is silent.
 
 Today every Leptos screen hand-builds its own status line, and there is no shared component.
 `ActionStatus` replaces those lines so every screen behaves the same. Module cog pages get it
-through `module-ui`.
+through `module-ui`. Its styles are a new shared primitive in `packages/ui/src/styles/`, which the
+Rust shell CSS build already pulls in, so the standalone pages and the desktop app use the same
+classes.
 
 ### 3.4 Silent actions today
 
@@ -264,7 +267,7 @@ The server needs a progress report for the move. Today the move runs inside one 
 | Group         | Who sees it                 | Panes                                                                                   |
 | ------------- | --------------------------- | --------------------------------------------------------------------------------------- |
 | You           | Everyone                    | Profile, Appearance, Assistant, Notifications, Your data, Activity, What's new          |
-| This server   | Admins; members see Devices | AI, People, Modules, Sharing, Backups, Updates, Devices, Activity                       |
+| This server   | Admins; members see Devices | AI, People, Modules, Sharing, Backups, Updates, Devices, Server log                     |
 | This computer | Desktop app only            | Desktop (start at login, updates, notifications, disk encryption, recovery key), Server |
 
 ### 4.3 Look
@@ -276,15 +279,15 @@ cards, no coloured left border. Short labels, no explanatory lines on screen.
 
 Each slice fits one session and updates the app map in the same PR.
 
-| Slice | Work                                                                                                                                    |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | `ActionStatus`, `ActionProgress`, `Toast`; `status.js`; fix every silent action in 3.4 except the backup folder move; audit module cogs |
-| 2     | Backup folder move with progress, folder picker in the desktop app, check before move                                                   |
-| 3     | `/settings` shell with the index and groups; move Sharing, Backups, Updates, Your data into the frame                                   |
-| 4     | You / Profile and Appearance, with their server routes                                                                                  |
-| 5     | You / Assistant (name, standing instructions, auto-approve) and Notifications (digest, push level)                                      |
-| 6     | This server / People and Devices                                                                                                        |
-| 7     | Updates actions and server health; Activity; What's new                                                                                 |
+| Slice | Work                                                                                                                                                                                                                                         |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `ActionStatus`, `ActionProgress`, `Toast`; `status.js`; fix every silent action in 3.4 except the backup folder move; audit module cogs                                                                                                      |
+| 2     | Backup folder move with progress, folder picker in the desktop app, check before move                                                                                                                                                        |
+| 3     | `/settings` shell with the index and groups; move Sharing, Backups, Updates, Your data into the frame                                                                                                                                        |
+| 4     | You / Profile and Appearance, with their server routes                                                                                                                                                                                       |
+| 5     | You / Assistant (name, standing instructions, auto-approve) and Notifications (digest, push level). JS-684 ships auto-approve in Settings / AI; this slice moves the personal switch to You / Assistant and leaves the instance switch in AI |
+| 6     | This server / People and Devices                                                                                                                                                                                                             |
+| 7     | Updates actions and server health; You / Activity; This server / Server log; What's new                                                                                                                                                      |
 
 ## 6. Questions for Ben
 
