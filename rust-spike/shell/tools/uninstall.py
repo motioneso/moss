@@ -74,7 +74,7 @@ def uninstall(root: Path, validate_only: bool = False) -> list[str]:
         # Fixed install namespaces; a manifest can never inventory servers/ or app/ data.
         allowed = relative.parts and relative.parts[0] in {
             "moss-app", "moss-server", "moss-db", "moss-launcher", "moss-update", "moss-runner",
-            "moss-tool-gateway", "moss-confine", "moss-run", "uninstall.py",
+            "moss-tool-gateway", "moss-confine", "moss-run", "source.pack", "uninstall.py",
             "postgres", "schema", "web", "runtime",
         }
         # The updater requires this target metadata; rollback retains its candidate too.

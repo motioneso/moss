@@ -100,6 +100,7 @@ mod runner_credential;
 mod runner_data;
 mod runner_relay;
 mod settings_limit;
+mod source_pack;
 mod updates;
 mod yolo_routes;
 
@@ -112,6 +113,7 @@ struct Accounts {
     runner: Option<PathBuf>,
     modules: modules::Slot,
     route_catalog: Arc<std::sync::RwLock<route_catalog::RouteCatalog>>,
+    source_pack: Option<Arc<source_pack::SourcePack>>,
     /// True when the server has an instance folder the module installer can work in.
     can_install_modules: bool,
     module_admin: Option<Arc<module_admin::Admin>>,
@@ -665,12 +667,14 @@ fn main() {
         let startup_catalog = Arc::new(std::sync::RwLock::new(
             route_catalog_shell::build_shipping_catalog()?,
         ));
+        let shipped_source = source_pack::SourcePack::open_default().map(Arc::new);
         let attachments =
             chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
         let data = Arc::new(Accounts {
             attachments,
             platform: platform.clone(),
             route_catalog: startup_catalog,
+            source_pack: shipped_source,
             can_install_modules: args.instance.is_some(),
             module_admin: admin.clone(),
             runner: args.runner,
