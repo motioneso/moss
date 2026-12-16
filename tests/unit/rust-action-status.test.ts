@@ -240,4 +240,31 @@ describe("backups page confirms the schedule at the schedule row", () => {
     expect((document.getElementById("schedule") as HTMLSelectElement).value).toBe("3");
     expect(document.getElementById("status")?.textContent).toBe("");
   });
+
+  it("says once, at Back up now, why a backup was refused", async () => {
+    let problem: string | null = null;
+    open("backups", {
+      "GET /api/backups": () => ({
+        body: { ...backups(3), settings: { folder: "/backups", hour: 3, problem } }
+      }),
+      "POST /api/backups": () => {
+        problem = "app_keystore_locked";
+        return {
+          status: 422,
+          body: { message: "Your key store is locked.", code: "app_keystore_locked" }
+        };
+      }
+    });
+    await settle();
+    (document.getElementById("back-up") as HTMLButtonElement).click();
+    expect((document.getElementById("back-up") as HTMLButtonElement).disabled).toBe(true);
+    await settle();
+    expect(line("backup-status")).toMatchObject({
+      state: "failed",
+      role: "alert",
+      text: "Your key store is locked."
+    });
+    expect(document.querySelectorAll('[data-code="app_keystore_locked"]')).toHaveLength(1);
+    expect((document.getElementById("back-up") as HTMLButtonElement).disabled).toBe(false);
+  });
 });

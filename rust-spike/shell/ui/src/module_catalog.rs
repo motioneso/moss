@@ -22,22 +22,33 @@ pub async fn read() -> Result<CatalogView, String> {
         .await
         .map_err(|_| "Reply could not be read".into())
 }
+/// Posts a long-running operation (install, update, lifecycle) with no time limit.
 pub async fn post<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, String> {
-    send(path, body).await.map_err(|failure| match failure {
-        ActionFailure::Refused(message) => message,
-        ActionFailure::Unconfirmed => "Connection unavailable".into(),
-    })
+    request(path, body, None)
+        .await
+        .map_err(|failure| match failure {
+            ActionFailure::Refused(message) => message,
+            ActionFailure::Unconfirmed => "Connection unavailable".into(),
+        })
 }
 
-/// Seconds a change may take before the screen stops waiting and says it couldn't confirm.
+/// How long a quick change may take before the screen stops waiting and says it couldn't confirm.
 const SEND_TIMEOUT_MS: u32 = 15_000;
 
 /// Posts a change. A refusal carries the server's reason; no answer at all, or an answer
 /// that cannot be read, is `Unconfirmed` because the change may still have happened.
 pub async fn send<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, ActionFailure> {
-    let signal = web_sys::AbortSignal::timeout_with_u32(SEND_TIMEOUT_MS);
+    request(path, body, Some(SEND_TIMEOUT_MS)).await
+}
+
+async fn request<T: DeserializeOwned>(
+    path: &str,
+    body: Value,
+    timeout_ms: Option<u32>,
+) -> Result<T, ActionFailure> {
+    let signal = timeout_ms.map(web_sys::AbortSignal::timeout_with_u32);
     let response = Request::post(path)
-        .abort_signal(Some(&signal))
+        .abort_signal(signal.as_ref())
         .json(&body)
         .map_err(|_| ActionFailure::Refused("Choice could not be saved".into()))?
         .send()
@@ -53,7 +64,10 @@ pub async fn send<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, Act
                 .unwrap_or("Choice could not be saved".into()),
         ));
     }
-    response.json().await.map_err(|_| ActionFailure::Unconfirmed)
+    response
+        .json()
+        .await
+        .map_err(|_| ActionFailure::Unconfirmed)
 }
 pub async fn switch(module: &str, server: bool, enabled: bool) -> Result<(), ActionFailure> {
     send::<Value>(

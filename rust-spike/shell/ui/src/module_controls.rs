@@ -2,8 +2,12 @@
 use crate::module_catalog;
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
-    ActionFailure, ActionState, ActionStore, Badge, Button, ButtonVariant, StoredActionStatus, Switch,
+    ActionFailure, ActionState, ActionStore, Badge, Button, ButtonVariant, StoredActionStatus,
+    Switch,
 };
+
+/// Policy switches share one saved object, so only one may save at a time.
+const POLICY_KEYS: [&str; 2] = ["automatic", "quietTime"];
 use moss_shell_contract::catalog_view::{ModuleControl, ModuleView};
 
 /// Flips one module switch and records the outcome on `key`. The switch shows the change at
@@ -53,13 +57,25 @@ pub fn AccountSwitch(module: ModuleView, reload: Callback<()>) -> impl IntoView 
     let disabled = !module.supports_user_disable
         || module.status == "Blocked"
         || module.status == "Off for everyone";
-    let busy = Signal::derive(move || matches!(store.state(&key.get_value()).get(), ActionState::Working(_)));
+    let busy = Signal::derive(move || {
+        matches!(store.state(&key.get_value()).get(), ActionState::Working(_))
+    });
     let run = move |next: bool| {
         if store.is_busy(&key.get_value()) {
             return;
         }
         let previous = enabled.get_untracked();
-        flip(store, key.get_value(), name.get_value(), id.get_value(), false, next, previous, enabled, reload);
+        flip(
+            store,
+            key.get_value(),
+            name.get_value(),
+            id.get_value(),
+            false,
+            next,
+            previous,
+            enabled,
+            reload,
+        );
     };
     view! {
         <div class="catalog-choice">
@@ -67,7 +83,11 @@ pub fn AccountSwitch(module: ModuleView, reload: Callback<()>) -> impl IntoView 
                 on_change=Callback::new(run)/>
             <StoredActionStatus key=key.get_value()
                 on_retry=Callback::new(move |_| run(!enabled.get_untracked()))
-                on_check=Callback::new(move |_| reload.run(()))/>
+                on_check=Callback::new(move |_| {
+                    // The reloaded switch shows what the server kept.
+                    store.set(&key.get_value(), ActionState::Idle);
+                    reload.run(());
+                })/>
         </div>
     }
 }
@@ -82,13 +102,25 @@ pub fn ServerControl(
     let key = StoredValue::new(format!("module:{}:{}:everyone", module.source, module.id));
     let id = StoredValue::new(module.id);
     let name = StoredValue::new(module.name.clone());
-    let busy = Signal::derive(move || matches!(store.state(&key.get_value()).get(), ActionState::Working(_)));
+    let busy = Signal::derive(move || {
+        matches!(store.state(&key.get_value()).get(), ActionState::Working(_))
+    });
     let run = move |next: bool| {
         if store.is_busy(&key.get_value()) {
             return;
         }
         let previous = enabled.get_untracked();
-        flip(store, key.get_value(), name.get_value(), id.get_value(), true, next, previous, enabled, reload);
+        flip(
+            store,
+            key.get_value(),
+            name.get_value(),
+            id.get_value(),
+            true,
+            next,
+            previous,
+            enabled,
+            reload,
+        );
     };
     view! {
         <div class="catalog-row">
@@ -99,7 +131,11 @@ pub fn ServerControl(
             </div>
             <StoredActionStatus key=key.get_value()
                 on_retry=Callback::new(move |_| run(!enabled.get_untracked()))
-                on_check=Callback::new(move |_| reload.run(()))/>
+                on_check=Callback::new(move |_| {
+                    // The reloaded switch shows what the server kept.
+                    store.set(&key.get_value(), ActionState::Idle);
+                    reload.run(());
+                })/>
         </div>
     }
 }
@@ -127,13 +163,17 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
         let Some(mut next) = policy.get_untracked() else {
             return;
         };
-        if store.is_busy(&line) {
+        if POLICY_KEYS
+            .iter()
+            .any(|k| store.is_busy(&format!("modules:policy:{k}")))
+        {
             return;
         }
         next[key] = value.into();
         store.working(&line, "Saving");
         spawn_local(async move {
-            let outcome = module_catalog::send::<serde_json::Value>("/api/modules/policy", next).await;
+            let outcome =
+                module_catalog::send::<serde_json::Value>("/api/modules/policy", next).await;
             let outcome = match outcome {
                 Ok(saved) => {
                     policy.set(Some(saved));
@@ -147,19 +187,29 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
             store.finish(&line, outcome, "Saved", true, "Module management");
         });
     };
-    let busy = move |key: &'static str| {
-        Signal::derive(move || matches!(store.state(&format!("modules:policy:{key}")).get(), ActionState::Working(_)))
-    };
+    let busy = Signal::derive(move || {
+        POLICY_KEYS.iter().any(|k| {
+            matches!(
+                store.state(&format!("modules:policy:{k}")).get(),
+                ActionState::Working(_)
+            )
+        })
+    });
     let loaded = Memo::new(move |_| policy.with(Option::is_some));
-    let checked = move |key: &'static str| Signal::derive(move || policy.get().is_some_and(|p| p[key] == true));
+    let checked = move |key: &'static str| {
+        Signal::derive(move || policy.get().is_some_and(|p| p[key] == true))
+    };
     let row = move |key: &'static str, label: &'static str| {
         view! {
             <div class="catalog-row">
                 <span>{label}</span>
-                <Switch aria_label=label checked=checked(key) disabled=busy(key) on_change=Callback::new(move |v| save(key, label, v))/>
+                <Switch aria_label=label checked=checked(key) disabled=busy on_change=Callback::new(move |v| save(key, label, v))/>
                 <StoredActionStatus key=format!("modules:policy:{key}")
                     on_retry=Callback::new(move |_| save(key, label, !checked(key).get_untracked()))
-                    on_check=Callback::new(move |_| read())/>
+                    on_check=Callback::new(move |_| {
+                        store.set(&format!("modules:policy:{key}"), ActionState::Idle);
+                        read();
+                    })/>
             </div>
         }
     };

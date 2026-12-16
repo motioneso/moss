@@ -135,7 +135,12 @@ function paint(result) {
     rowStatus.setAttribute("aria-live", "polite");
     const rowLine = MossStatus.line(rowStatus);
     const failure = rowFailures.get(backup.id);
-    if (failure) rowLine.failed(failure.text, failure.retry, failure.code);
+    if (failure?.unknown)
+      rowLine.unknown(() => {
+        rowFailures.delete(backup.id);
+        load();
+      });
+    else if (failure) rowLine.failed(failure.text, failure.retry, failure.code);
     if (backup.verifyFailed)
       actions.append(
         button("Show details", () =>
@@ -169,7 +174,7 @@ function paint(result) {
   }
   setBusy(false);
   operation(result.operation);
-  if (!busy && settings.problem) {
+  if (!busy && settings.problem && byId("backup-status").dataset.code !== settings.problem) {
     const message =
       settings.problem === "app_keystore_locked"
         ? "Your key store is locked."
@@ -206,8 +211,7 @@ async function reread() {
 }
 async function backUp() {
   if (busy) return;
-  const node = byId("back-up");
-  node.disabled = true;
+  setBusy(true);
   say("");
   backupLine.working("Backing up");
   try {
@@ -215,14 +219,14 @@ async function backUp() {
     backupLine.done("Backup finished", "Backed up");
   } catch (error) {
     if (MossStatus.unconfirmed(error)) {
+      setBusy(false);
       backupLine.unknown(checkBackups);
-      node.disabled = busy;
       return;
     }
-    await reread();
+    // Set the line first so the repaint leaves the same problem off the page status.
     backupLine.failed(error.message, retryable(error.code) ? backUp : undefined, error.code);
+    await reread();
   }
-  node.disabled = busy;
 }
 async function checkBackups() {
   backupLine.working("Checking");
@@ -235,7 +239,7 @@ async function checkBackups() {
 }
 async function act(action, id) {
   if (busy) return;
-  if (action === "dismiss-restore") setBusy(true);
+  setBusy(true);
   say(action === "dismiss-restore" ? "Reading backups…" : "");
   try {
     const result = await call("/api/backups", "POST", { action, id });
@@ -244,11 +248,16 @@ async function act(action, id) {
   } catch (error) {
     const unconfirmed = MossStatus.unconfirmed(error);
     if (id) {
-      rowFailures.set(id, {
-        text: unconfirmed ? "Couldn't confirm. Reload to check." : error.message,
-        retry: retryable(error.code) && !unconfirmed ? () => act(action, id) : undefined,
-        code: error.code
-      });
+      rowFailures.set(
+        id,
+        unconfirmed
+          ? { unknown: true }
+          : {
+              text: error.message,
+              retry: retryable(error.code) ? () => act(action, id) : undefined,
+              code: error.code
+            }
+      );
       await reread();
     } else {
       await reread();
@@ -305,7 +314,7 @@ async function save(folder) {
     folderLine.done("Folder changed");
   } catch (error) {
     await reread();
-    if (MossStatus.unconfirmed(error)) folderLine.unknown(reread);
+    if (MossStatus.unconfirmed(error)) folderLine.unknown(checkFolder);
     else folderLine.failed(error.message, undefined, error.code || "app_backup_unavailable");
   }
 }
@@ -320,7 +329,9 @@ async function saveSchedule() {
     saveSchedule();
   };
   try {
-    paint(await call("/api/backups/settings", "PUT", { hour }, 15000));
+    const result = await call("/api/backups/settings", "PUT", { hour }, 15000);
+    if (busy) settings = result.settings;
+    else paint(result);
     scheduleLine.done(scheduleText(hour));
   } catch (error) {
     if (MossStatus.unconfirmed(error)) scheduleLine.unknown(checkSchedule(hour));
@@ -331,6 +342,16 @@ async function saveSchedule() {
     }
   }
   select.disabled = busy;
+}
+// The folder path on screen shows where backups now go.
+async function checkFolder() {
+  folderLine.working("Checking");
+  try {
+    paint(await call("/api/backups"));
+    folderLine.clear();
+  } catch {
+    folderLine.unknown(checkFolder);
+  }
 }
 const checkSchedule = (hour) => async () => {
   scheduleLine.working("Checking");

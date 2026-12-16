@@ -18,7 +18,10 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
     let store = expect_context::<ActionStore>();
     let pin_key = StoredValue::new(format!("module:{}:{}:pin", module.source, module.id));
     let pending = Signal::derive(move || {
-        matches!(store.state(&pin_key.get_value()).get(), ActionState::Working(_))
+        matches!(
+            store.state(&pin_key.get_value()).get(),
+            ActionState::Working(_)
+        )
     });
     let m = StoredValue::new(module.clone());
     let name = module.name.clone();
@@ -36,7 +39,14 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
             return;
         }
         let module = m.get_value();
-        store.working(&key, if module.pinned { "Unpinning" } else { "Pinning" });
+        store.working(
+            &key,
+            if module.pinned {
+                "Unpinning"
+            } else {
+                "Pinning"
+            },
+        );
         spawn_local(async move {
             let version = if module.pinned {
                 None
@@ -90,7 +100,10 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
             </div>
             <StoredActionStatus key=pin_key.get_value()
                 on_retry=Callback::new(move |_| pin(()))
-                on_check=Callback::new(move |_| reload.run(()))/>
+                on_check=Callback::new(move |_| {
+                    store.set(&pin_key.get_value(), ActionState::Idle);
+                    reload.run(());
+                })/>
         </div>
         {if module.screenshots.is_empty() { view!{<EmptyState title="No screenshots provided."/>}.into_any() } else {
             view! {
