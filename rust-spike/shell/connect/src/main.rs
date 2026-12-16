@@ -993,7 +993,7 @@ impl App {
             }
             "retry" => match self.current.clone().or_else(|| self.servers.last.clone()) {
                 Some(id) => self.choose(id),
-                None => self.show(json!({"screen":"first-run"})),
+                None => self.open_first(),
             },
             "start" => {
                 let id = if text("id").is_empty() {
@@ -1157,7 +1157,25 @@ impl App {
         if set_up {
             return self.choose(id);
         }
+        // A server that already exists here (imported or restored) opens instead of a new one.
+        let others = self
+            .store
+            .targets(&self.servers)
+            .iter()
+            .any(|t| matches!(t, Target::Local { .. }));
+        if others {
+            return self.open_first();
+        }
         self.create("default".into());
+    }
+
+    /// Opens the only server this app can see, lists several, or asks the first-run question.
+    fn open_first(&mut self) {
+        match self.store.opening(&self.servers) {
+            store::Opening::Open(id) => self.choose(id),
+            store::Opening::List => self.list_servers(),
+            store::Opening::FirstRun => self.show(json!({"screen":"first-run"})),
+        }
     }
 
     /// Makes a local server (folder, certificate, database) and opens it.

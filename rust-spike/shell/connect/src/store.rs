@@ -50,6 +50,14 @@ impl Target {
     }
 }
 
+/// The first screen when the saved list names no chosen server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opening {
+    FirstRun,
+    Open(String),
+    List,
+}
+
 #[derive(Clone)]
 pub struct Store {
     pub data: PathBuf,
@@ -105,6 +113,17 @@ impl Store {
         locals.sort_by_key(|t| t.id());
         locals.extend(servers.remotes.iter().cloned().map(Target::Remote));
         locals
+    }
+
+    /// What to show when no server was chosen yet, given the servers already on this computer
+    /// or saved. A server made by the importer or a restore has no saved choice but must still open.
+    pub fn opening(&self, servers: &Servers) -> Opening {
+        let mut found = self.targets(servers);
+        match found.len() {
+            0 => Opening::FirstRun,
+            1 => Opening::Open(found.remove(0).id()),
+            _ => Opening::List,
+        }
     }
 
     pub fn find(&self, servers: &Servers, id: &str) -> Option<Target> {
@@ -269,6 +288,29 @@ mod tests {
             let mode = std::fs::metadata(profile).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0);
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_existing_server_opens_before_first_run() {
+        let dir = scratch();
+        let store = Store::new(dir.clone());
+        let servers = Servers::default();
+        assert_eq!(store.opening(&servers), Opening::FirstRun);
+        private_dir(&store.servers_dir()).unwrap();
+        for name in ["imported-1460e232"] {
+            let folder = store.instance_folder(name);
+            private_dir(&folder).unwrap();
+            std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
+        }
+        assert_eq!(
+            store.opening(&servers),
+            Opening::Open("local:imported-1460e232".into())
+        );
+        let folder = store.instance_folder("default");
+        private_dir(&folder).unwrap();
+        std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
+        assert_eq!(store.opening(&servers), Opening::List);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
