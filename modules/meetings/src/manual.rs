@@ -1,8 +1,8 @@
 //! Pasted transcripts. One request creates the meeting, its recording identity and its single
 //! transcript segment, and a repeated request key returns the first answer.
 use crate::js::utf16_len;
-use crate::records::{Created, Records};
 use crate::recording::{code, Recording};
+use crate::records::{Created, Records};
 use crate::schema::{strict_object, Kind};
 use crate::stop_summary;
 use crate::store;
@@ -41,10 +41,15 @@ struct Input {
 
 /// The strict check that ran before the schema. `None` means the input is refused.
 fn clean(body: &Value) -> Option<Input> {
-    let map = body.as_object().filter(|m| m.keys().all(|k| KEYS.contains(&k.as_str())))?;
+    let map = body
+        .as_object()
+        .filter(|m| m.keys().all(|k| KEYS.contains(&k.as_str())))?;
     let key = map.get("requestKey")?.as_str().filter(|k| is_uuid(k))?;
     let transcript = map.get("transcript")?.as_str()?;
-    if js_trim(transcript).is_empty() || transcript.contains('\0') || utf16_len(transcript) > 100_000 {
+    if js_trim(transcript).is_empty()
+        || transcript.contains('\0')
+        || utf16_len(transcript) > 100_000
+    {
         return None;
     }
     let title = match map.get("title") {
@@ -68,7 +73,10 @@ fn clean(body: &Value) -> Option<Input> {
             match DateTime::parse_from_rfc3339(&crate::text::with_colon_offset(text)) {
                 // A leap second is valid for the schema but not for `Date.parse`.
                 Ok(at) if at.timestamp_subsec_nanos() >= 1_000_000_000 => return None,
-                Ok(at) => Some(at.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true)),
+                Ok(at) => Some(
+                    at.with_timezone(&Utc)
+                        .to_rfc3339_opts(SecondsFormat::Millis, true),
+                ),
                 // JavaScript's parser accepts looser dates, which the schema check then refuses.
                 Err(_) if loosely_a_date(text) => Some(String::new()),
                 Err(_) => return None,
@@ -87,10 +95,17 @@ fn clean(body: &Value) -> Option<Input> {
 /// An approximation of what `Date.parse` accepts beyond RFC 3339 (date-only and zoneless forms).
 fn loosely_a_date(text: &str) -> bool {
     let b = text.as_bytes();
-    let digits = |from: usize, n: usize| b.len() >= from + n && b[from..from + n].iter().all(u8::is_ascii_digit);
-    let month = |at: usize| digits(at, 2) && (1..=12).contains(&((b[at] - b'0') * 10 + (b[at + 1] - b'0')));
-    digits(0, 4) && (b.len() == 4 || (matches!(b[4], b'-' | b'/') && month(5)))
-        && (b.len() <= 7 || (matches!(b[7], b'-' | b'/') && digits(8, 2) && (b.len() == 10 || matches!(b[10], b'T' | b't' | b' '))))
+    let digits = |from: usize, n: usize| {
+        b.len() >= from + n && b[from..from + n].iter().all(u8::is_ascii_digit)
+    };
+    let month =
+        |at: usize| digits(at, 2) && (1..=12).contains(&((b[at] - b'0') * 10 + (b[at + 1] - b'0')));
+    digits(0, 4)
+        && (b.len() == 4 || (matches!(b[4], b'-' | b'/') && month(5)))
+        && (b.len() <= 7
+            || (matches!(b[7], b'-' | b'/')
+                && digits(8, 2)
+                && (b.len() == 10 || matches!(b[10], b'T' | b't' | b' '))))
 }
 
 pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
@@ -108,13 +123,22 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
             ("title", Kind::Text { min: 1, max: 240 }),
             ("typeId", Kind::TypeId),
             ("recordedAt", Kind::DateTime),
-            ("transcript", Kind::Text { min: 1, max: 100_000 }),
+            (
+                "transcript",
+                Kind::Text {
+                    min: 1,
+                    max: 100_000,
+                },
+            ),
         ],
         0,
     ) {
         return Ok(Response::new(400, json!({ "error": failure })));
     }
-    let hash = format!("{:x}", Sha256::digest(serde_json::to_string(&input)?.as_bytes()));
+    let hash = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_string(&input)?.as_bytes())
+    );
     let records = Records::new(host);
     let title = input.title.as_deref().unwrap_or("Untitled meeting");
     let (meeting, fresh) = match records.create_record(&input.request_key, title)? {
@@ -142,14 +166,22 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     }
     let recording = Recording::new(host);
     if let Some(type_id) = &input.type_id {
-        let known = recording.configuration(false)?.types.iter().any(|t| &t.id == type_id && !t.retired);
+        let known = recording
+            .configuration(false)?
+            .types
+            .iter()
+            .any(|t| &t.id == type_id && !t.retired);
         if !known {
             return Ok(refuse(400, "recording_type_unavailable"));
         }
     }
     recording.create(
         &meeting,
-        if input.title.is_none() { "automatic" } else { "user" },
+        if input.title.is_none() {
+            "automatic"
+        } else {
+            "user"
+        },
         input.type_id.as_deref(),
         input.recorded_at.as_deref(),
     )?;
@@ -178,11 +210,20 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
         None => "general".to_owned(),
     };
     stop_summary::schedule_manual(host, &meeting, revision, &template)?;
-    Ok(Response::new(201, json!({"meetingId": meeting, "replayed": false})))
+    Ok(Response::new(
+        201,
+        json!({"meetingId": meeting, "replayed": false}),
+    ))
 }
 
 /// Saves the single pasted segment as transcript version one, or `None` when the ledger refuses it.
-fn ingest<H: Host + ?Sized>(host: &H, meeting: &str, request_key: &str, transcript: &str, mut state: store::Stored) -> Result<Option<i64>> {
+fn ingest<H: Host + ?Sized>(
+    host: &H,
+    meeting: &str,
+    request_key: &str,
+    transcript: &str,
+    mut state: store::Stored,
+) -> Result<Option<i64>> {
     let mut input = Map::new();
     input.insert("meetingId".into(), json!(meeting));
     input.insert("requestKey".into(), json!(request_key));
