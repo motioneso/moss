@@ -412,19 +412,29 @@ async fn actor_is_admin_and_wellness_consent(
     Ok((is_admin, wellness_consent))
 }
 
-fn enabled_modules_for_actor(caller: &AppActionCaller, actor: &AccessContext) -> BTreeSet<String> {
+/// Runs on a blocking thread because the module host's per-account check blocks on its own
+/// runtime, which panics inside an async task.
+async fn enabled_modules_for_actor(
+    caller: &AppActionCaller,
+    actor: &AccessContext,
+) -> BTreeSet<String> {
     let app = caller
         .modules
         .lock()
         .ok()
         .and_then(|g| g.as_ref().map(|m| m.application.clone()));
-    match app {
-        Some(application) => application
+    let Some(application) = app else {
+        return BTreeSet::new();
+    };
+    let actor = actor.clone();
+    tokio::task::spawn_blocking(move || {
+        application
             .installer
-            .enabled_module_ids(actor)
-            .unwrap_or_default(),
-        None => BTreeSet::new(),
-    }
+            .enabled_module_ids(&actor)
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 pub fn check_entry_permissions(
@@ -490,7 +500,7 @@ pub async fn preflight_call(
 
     if let RouteOwner::Module(mod_id) = &entry.owner {
         let has_host = caller.modules.lock().ok().is_some_and(|g| g.is_some());
-        if has_host && !enabled_modules_for_actor(caller, actor).contains(mod_id) {
+        if has_host && !enabled_modules_for_actor(caller, actor).await.contains(mod_id) {
             return Err(json!({
                 "ok": false,
                 "error": "module_disabled",
@@ -587,7 +597,7 @@ pub async fn execute_find_action(
         .await
         .map(|(admin, _)| admin)
         .unwrap_or(false);
-    let enabled = enabled_modules_for_actor(caller, actor);
+    let enabled = enabled_modules_for_actor(caller, actor).await;
     let matches = {
         let guard = caller.catalog.read().unwrap_or_else(|e| e.into_inner());
         guard.find_actions(query, area, &enabled, is_admin, limit)
@@ -750,9 +760,18 @@ pub async fn execute_call_action(
             .ok()
             .and_then(|g| g.as_ref().map(|m| m.application.clone()));
         if let Some(application) = app {
-            let _ = application
-                .installer
-                .sanitize_module_reply(actor, mod_id, &mut parsed_body);
+            // The host's reply cleaner can block on its own runtime, so it runs off the async task.
+            let (actor, mod_id) = (actor.clone(), mod_id.to_owned());
+            let body = std::mem::take(&mut parsed_body);
+            parsed_body = tokio::task::spawn_blocking(move || {
+                let mut body = body;
+                let _ = application
+                    .installer
+                    .sanitize_module_reply(&actor, &mod_id, &mut body);
+                body
+            })
+            .await
+            .unwrap_or_else(|_| Value::String(REDACTED.to_owned()));
         }
     }
 

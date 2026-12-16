@@ -28,7 +28,7 @@ def texts(value):
 def tool_reply(prompt):
     # Replayed history may contain older commands; only the latest command applies.
     commands = list(re.finditer(
-        r"ACT_(FIND|SOURCE|CALL): ([^\n<]{1,2000})", prompt))
+        r"ACT_(FIND|SOURCE|CALL|RAW): ([^\n<]{1,2000})", prompt))
     if not commands:
         return "Acts-through-app stand-in ready. Send ACT_FIND: <words>, ACT_SOURCE: <words or path>, or ACT_CALL: <METHOD> <path> [json body]."
     verb, rest = commands[-1].group(1), commands[-1].group(2).strip()
@@ -62,6 +62,8 @@ def tool_reply(prompt):
         elif verb == "SOURCE":
             name = "app_readSource"
             args = {"path": rest, "lineCount": 40} if "/" in rest else {"query": rest, "limit": 5}
+        elif verb == "RAW":
+            name, args = rest.split(" ", 1)[0], json.loads(rest.split(" ", 1)[1]) if " " in rest else {}
         else:
             parts = rest.split(" ", 2)
             args = {"method": parts[0], "path": parts[1]}
