@@ -756,9 +756,13 @@ fn installed_scratchpad_package_serves_routes_from_the_real_server() {
                     let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
                     tokio::spawn(async move { let _ = connection.await; });
                     let mut ids = Vec::new();
-                    for name in ["Desktop approve report", "Desktop decline report", "Phone approve report", "Phone decline report"] {
+                    let mut names: Vec<String> = ["Desktop approve report", "Desktop decline report", "Phone approve report", "Phone decline report"].iter().map(|n| n.to_string()).collect();
+                    // Optional extra pending suggestions for the batched-approval proof.
+                    let extra: usize = std::env::var("MOSS_COMMITMENTS_EXTRA").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    names.extend((1..=extra).map(|n| format!("Follow-up promise {n}")));
+                    for name in names.iter() {
                         let id = uuid::Uuid::new_v4();
-                        db.execute("INSERT INTO app.commitment_candidates(id,owner_user_id,candidate_signature,kind,title,confidence,status,source_count,last_seen_at) VALUES($1,$2,$3,'promise',$4,'high','pending_review',1,now())", &[&id,&owner,&format!("js383-{id}"),&name]).await.unwrap();
+                        db.execute("INSERT INTO app.commitment_candidates(id,owner_user_id,candidate_signature,kind,title,confidence,status,source_count,last_seen_at) VALUES($1,$2,$3,'promise',$4,'high','pending_review',1,now())", &[&id,&owner,&format!("js383-{id}"),name]).await.unwrap();
                         ids.push(id);
                     }
                     ids
