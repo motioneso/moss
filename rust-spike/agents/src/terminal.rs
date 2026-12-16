@@ -90,11 +90,7 @@ impl Terminal {
 
     /// The exit code once the program has ended, reaping it. None while it runs.
     pub fn exit_code(&mut self) -> Option<u32> {
-        self.child
-            .try_wait()
-            .ok()
-            .flatten()
-            .map(|s| s.exit_code())
+        self.child.try_wait().ok().flatten().map(|s| s.exit_code())
     }
 
     pub fn kill(&mut self) {
