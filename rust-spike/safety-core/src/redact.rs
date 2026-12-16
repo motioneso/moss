@@ -23,6 +23,7 @@ const SECRET_MARKERS: &[&str] = &[
     "credential",
     "sessionid",
     "bearer",
+    "actasgrant",
 ];
 
 /// Ordinary words that start with a marker ("secretary").

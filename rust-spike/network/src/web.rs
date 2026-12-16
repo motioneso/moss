@@ -16,6 +16,7 @@ use axum::{
 };
 use safety_core::{
     access::AccessContext,
+    act_as::{InternalFrontDoorMark, ACT_AS_HEADER},
     auth, companion_gate,
     db::DataContext,
     device_requests::DeviceRequests,
@@ -365,7 +366,54 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
         None
     };
     let mut scoped = None;
-    if path == NOTIFIER_PATH {
+    let is_act_as = request.headers().contains_key(ACT_AS_HEADER);
+    if is_act_as {
+        if request
+            .extensions()
+            .get::<InternalFrontDoorMark>()
+            .is_none()
+        {
+            return access_refused(
+                ApiError::Unauthorized,
+                "act-as grant rejected on external socket",
+            );
+        }
+        if request.headers().contains_key(header::COOKIE)
+            || request.headers().contains_key(header::AUTHORIZATION)
+        {
+            return access_refused(
+                ApiError::Unauthorized,
+                "act-as grant cannot combine with sign-in headers",
+            );
+        }
+        let mut values = request.headers().get_all(ACT_AS_HEADER).iter();
+        let Some(raw_header) = values.next() else {
+            return access_refused(ApiError::Unauthorized, "missing act-as grant");
+        };
+        if values.next().is_some() {
+            return access_refused(ApiError::Unauthorized, "duplicate act-as grant header");
+        }
+        let Ok(raw_token) = raw_header.to_str().map(str::to_owned) else {
+            return access_refused(ApiError::Unauthorized, "malformed act-as grant header");
+        };
+        request.headers_mut().remove(ACT_AS_HEADER);
+        request.headers_mut().remove(header::COOKIE);
+        request.headers_mut().remove(header::AUTHORIZATION);
+        let Ok(claim) = n
+            .platform
+            .act_as
+            .consume(&raw_token, request.method(), &path)
+        else {
+            return access_refused(ApiError::Unauthorized, "act-as grant invalid or expired");
+        };
+        let req_id = format!("act-as:{}:{}", claim.thread_id, claim.turn_id);
+        match auth::check_active_user(&n.platform, claim.actor_user_id, req_id).await {
+            Ok(access) => {
+                request.extensions_mut().insert(access);
+            }
+            Err(error) => return access_refused(error, "act-as actor account is not active"),
+        }
+    } else if path == NOTIFIER_PATH {
         // The notifier program holds a device token, not a session. The token opens only
         // this path.
         match notifier_access(&n.platform, request.headers(), request.uri().query()).await {
@@ -413,9 +461,12 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
         }
     }
     let request = std::mem::replace(request, Request::new(Body::empty()));
-    let response = next.run(request).await;
+    let mut response = next.run(request).await;
+    if is_act_as {
+        response.headers_mut().remove(header::SET_COOKIE);
+    }
     drop(scoped);
-    if signing_in && response.status().is_success() {
+    if !is_act_as && signing_in && response.status().is_success() {
         browser_auth_response(response).await
     } else {
         response
@@ -705,5 +756,89 @@ async fn set_sharing(
             );
             Err(ApiError::http(500, "Sharing could not change. Try again."))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use safety_core::act_as::{GrantClaim, DEFAULT_GRANT_TTL};
+    use safety_core::auth::SessionCookies;
+    use safety_core::db::{Database, RuntimeRole};
+    use safety_core::origin::TrustedOrigins;
+    use safety_core::secret::SecretCipher;
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    fn test_app() -> (Arc<Platform>, Router) {
+        let pool = |role| Database::unconnected("postgres://nobody@127.0.0.1:1/none", role);
+        let mut env = std::collections::HashMap::new();
+        env.insert("NODE_ENV".to_owned(), "test".to_owned());
+        let platform = Arc::new(Platform {
+            app: pool(RuntimeRole::App),
+            auth: pool(RuntimeRole::Auth),
+            sessions: SessionCookies::from_env(&env).unwrap(),
+            connectors: SecretCipher::connectors(&std::collections::HashMap::new()).unwrap(),
+            origins: TrustedOrigins::from_env(&std::collections::HashMap::new(), 5199).unwrap(),
+            act_as: Default::default(),
+        });
+        let config = Config {
+            listen: "127.0.0.1:5199".parse().unwrap(),
+            origins: vec!["https://localhost:5199".into()],
+            sharing: false,
+            redirect_plain_http: false,
+            certificate: PathBuf::from("cert.pem"),
+            private_key: PathBuf::from("key.pem"),
+            credentials: PathBuf::from("creds.json"),
+        };
+        let network =
+            Network::new(platform.clone(), config, PathBuf::from("network.json")).unwrap();
+        let app = router(network, Router::new(), PathBuf::from("."));
+        (platform, app)
+    }
+
+    #[tokio::test]
+    async fn external_socket_and_cookie_mixed_act_as_grants_are_refused() {
+        let (platform, app) = test_app();
+        let token = platform.act_as.issue(
+            GrantClaim {
+                actor_user_id: Uuid::new_v4(),
+                thread_id: Uuid::new_v4(),
+                turn_id: "t1".into(),
+                method: Method::GET,
+                path: "/api/hello".into(),
+            },
+            DEFAULT_GRANT_TTL,
+        );
+
+        // 1. External connection (no InternalFrontDoorMark) presenting x-moss-act-as-grant -> 401.
+        let mut ext_req = Request::builder()
+            .method(Method::GET)
+            .uri("/api/hello")
+            .header(header::HOST, "localhost:5199")
+            .header(ACT_AS_HEADER, token.as_str())
+            .body(Body::empty())
+            .unwrap();
+        ext_req
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        let ext_resp = app.clone().oneshot(ext_req).await.unwrap();
+        assert_eq!(ext_resp.status(), StatusCode::UNAUTHORIZED);
+
+        // 2. Internal dispatch mixing Cookie + x-moss-act-as-grant -> 401.
+        let mut mixed_req = Request::builder()
+            .method(Method::GET)
+            .uri("/api/hello")
+            .header(header::HOST, "localhost:5199")
+            .header(header::COOKIE, "session=abc")
+            .header(ACT_AS_HEADER, token.as_str())
+            .body(Body::empty())
+            .unwrap();
+        mixed_req
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+        mixed_req.extensions_mut().insert(InternalFrontDoorMark);
+        let mixed_resp = app.oneshot(mixed_req).await.unwrap();
+        assert_eq!(mixed_resp.status(), StatusCode::UNAUTHORIZED);
     }
 }

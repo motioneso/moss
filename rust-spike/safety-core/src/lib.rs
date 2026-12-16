@@ -15,6 +15,7 @@
 //!   private reads; [`http`] mounts them.
 
 pub mod access;
+pub mod act_as;
 pub mod admin;
 pub mod auth;
 pub mod companion_gate;

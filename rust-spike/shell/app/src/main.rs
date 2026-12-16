@@ -28,6 +28,7 @@ use tower_http::services::ServeDir;
 mod agent_catalog;
 mod agent_signin;
 mod ai_settings;
+mod app_actions;
 mod backup_restore;
 mod backups;
 mod chat_approvals;
@@ -112,8 +113,7 @@ struct Accounts {
     attachments: Option<Arc<moss_chat_attachments::Store>>,
     runner: Option<PathBuf>,
     modules: modules::Slot,
-    route_catalog: Arc<std::sync::RwLock<route_catalog::RouteCatalog>>,
-    source_pack: Option<Arc<source_pack::SourcePack>>,
+    app_actions: app_actions::AppActionCaller,
     /// True when the server has an instance folder the module installer can work in.
     can_install_modules: bool,
     module_admin: Option<Arc<module_admin::Admin>>,
@@ -132,11 +132,12 @@ impl Accounts {
                         runner_data::RunnerShellData::with_store(
                             root.clone(),
                             access.actor_user_id().to_string(),
-                            chat_tools::source(
+                            chat_tools::source_with_app_actions(
                                 self.modules.clone(),
                                 access.clone(),
                                 self.platform.app.clone(),
                                 self.attachments.clone(),
+                                Some(self.app_actions.clone()),
                             ),
                             runner_data::Limits::default(),
                             Arc::new(
@@ -643,6 +644,19 @@ fn main() {
             firewall,
             port,
         };
+        let local_origin = config
+            .origins
+            .iter()
+            .map(|s| s.trim_end_matches('/'))
+            .find(|s| {
+                s.starts_with("https://localhost:")
+                    || s.starts_with("https://127.0.0.1:")
+                    || s.starts_with("https://[::1]:")
+            })
+            .or_else(|| config.origins.first().map(|s| s.trim_end_matches('/')))
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("https://localhost:{port}"));
+        let local_authority = local_origin.trim_start_matches("https://").to_owned();
         let network = Network::with_control(platform.clone(), config, args.network, Some(control))?;
         // The registry and file-import paths do not run install-module. Prepare the core
         // device lookup before loading modules or accepting a pairing request.
@@ -668,13 +682,22 @@ fn main() {
             route_catalog_shell::build_shipping_catalog()?,
         ));
         let shipped_source = source_pack::SourcePack::open_default().map(Arc::new);
+        let front_door_slot = Arc::new(std::sync::OnceLock::new());
+        let app_action_caller = app_actions::AppActionCaller {
+            catalog: startup_catalog,
+            source_pack: shipped_source,
+            front_door: front_door_slot.clone(),
+            local_origin,
+            local_authority,
+            platform: platform.clone(),
+            modules: modules.clone(),
+        };
         let attachments =
             chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
         let data = Arc::new(Accounts {
             attachments,
             platform: platform.clone(),
-            route_catalog: startup_catalog,
-            source_pack: shipped_source,
+            app_actions: app_action_caller,
             can_install_modules: args.instance.is_some(),
             module_admin: admin.clone(),
             runner: args.runner,
@@ -804,6 +827,7 @@ fn main() {
                 next.run(request).await
             }
         }));
+        let _ = front_door_slot.set(app.clone());
         Ok::<_, String>((listening, acceptor, app, running, modules, loader))
     });
     let (listening, acceptor, app, running, modules, loader) = match prepared {

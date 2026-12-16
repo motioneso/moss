@@ -611,6 +611,7 @@ mod tests {
             sessions: SessionCookies::from_env(&env(&[("NODE_ENV", "test")])).unwrap(),
             connectors: SecretCipher::connectors(&Env::new()).unwrap(),
             origins: enforced(),
+            act_as: Default::default(),
         };
         app(Arc::new(platform), Router::new())
     }

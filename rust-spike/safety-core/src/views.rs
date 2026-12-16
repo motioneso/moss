@@ -81,9 +81,13 @@ fn serialize_account(row: &Row) -> Value {
 
 async fn list_accounts(
     State(platform): State<Arc<Platform>>,
+    pre_verified: Option<axum::Extension<crate::access::AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let access = resolve_access(&platform, &headers).await?;
+    let access = match pre_verified {
+        Some(axum::Extension(access)) => access,
+        None => resolve_access(&platform, &headers).await?,
+    };
     let cx = DataContext::open(&platform.app, &access).await?;
     let sql = format!("{ACCOUNT_SELECT} ORDER BY accounts.created_at DESC, accounts.id");
     let rows = cx.db().query(&sql, &[]).await?;
@@ -164,10 +168,14 @@ fn seal_ready(payload: Map<String, Value>) -> Result<SecretFields, ApiError> {
 
 async fn create_account(
     State(platform): State<Arc<Platform>>,
+    pre_verified: Option<axum::Extension<crate::access::AccessContext>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let access = resolve_access(&platform, &headers).await?;
+    let access = match pre_verified {
+        Some(axum::Extension(access)) => access,
+        None => resolve_access(&platform, &headers).await?,
+    };
     let account = parse_new_account(&body)?;
     if account.provider_id == OUTLOOK_BROWSER_PROVIDER {
         return Err(ApiError::http(

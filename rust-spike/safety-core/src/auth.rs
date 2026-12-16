@@ -944,6 +944,14 @@ pub async fn resolve_access(
                 .ok_or(ApiError::Unauthorized)?
         }
     };
+    check_active_user(platform, actor_user_id, request_id).await
+}
+
+pub async fn check_active_user(
+    platform: &Platform,
+    actor_user_id: Uuid,
+    request_id: String,
+) -> Result<AccessContext, ApiError> {
     let client = platform.app.client().await?;
     let row = client
         .query_opt(
@@ -1018,9 +1026,13 @@ async fn bearer_user(app: &Database, token: &str) -> Result<Uuid, ApiError> {
 /// and whether they have a password, which only the auth role can see.
 async fn me(
     State(platform): State<Arc<Platform>>,
+    pre_verified: Option<axum::Extension<AccessContext>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let access = resolve_access(&platform, &headers).await?;
+    let access = match pre_verified {
+        Some(axum::Extension(access)) => access,
+        None => resolve_access(&platform, &headers).await?,
+    };
     let cx = DataContext::open(&platform.app, &access).await?;
     let sql = format!("SELECT {USER_FIELDS} FROM app.get_user_by_id($1::uuid)");
     let row = cx
