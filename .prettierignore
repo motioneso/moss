@@ -138,3 +138,6 @@ modules/sports/moss.module.json
 
 # Finance's single wire manifest keeps each declaration compact to stay under 1000 lines.
 modules/finance/moss.module.json
+
+# Moss chat like Claude Code mockups (JS-681): generated self-contained pages, frozen for review.
+docs/superpowers/specs/mockups/moss-chat-like-claude-code/
