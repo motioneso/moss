@@ -50,6 +50,7 @@
         "commitments.get",
         "commitments.accept",
         "commitments.reject",
+        "commitments.rejectMany",
         "commitments.snooze"
       ]
     }
@@ -195,7 +196,7 @@
     },
     {
       "id": "commitments.review-in-chat",
-      "description": "Chat can list saved suggestions, show their evidence and ask for approval before accepting, rejecting or snoozing one. Each card shows the saved suggestion and the proposed action."
+      "description": "Chat can list saved suggestions, show their evidence and ask for approval before accepting, rejecting one or many, or snoozing one. Each card shows the saved suggestion or every listed suggestion in the batch and the proposed action."
     },
     {
       "id": "commitments.heartbeat_source",
@@ -210,7 +211,7 @@
     },
     {
       "id": "commitments.chat_app_actions",
-      "description": "Ask Moss in chat to list suggestions and their evidence, accept one, reject one or snooze it. Every change shows the saved suggestion in an approval card first. Resolving a suggestion is still unavailable."
+      "description": "Ask Moss in chat to list suggestions and their evidence, accept one, reject one or reject many at once, or snooze one. Every change shows the saved suggestion or full batch in an approval card first. Resolving a suggestion is still unavailable."
     },
     {
       "id": "structured.commitments.email-judgement",
@@ -370,6 +371,36 @@
         "examples": [
           {
             "candidateId": "00000000-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "commitments.rejectMany": {
+      "description": "Reject multiple commitment suggestions at once after the person approves.",
+      "risk": "write",
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "candidateIds": {
+            "type": "array",
+            "description": "The saved suggestion ids to reject, returned by commitments.list.",
+            "items": {
+              "type": "string",
+              "description": "A saved suggestion id.",
+              "maxLength": 36
+            },
+            "maxItems": 250
+          }
+        },
+        "required": ["candidateIds"],
+        "examples": [
+          {
+            "candidateIds": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000002"
+            ]
           }
         ]
       },

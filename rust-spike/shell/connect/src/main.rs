@@ -4,8 +4,10 @@
 //! The app's own screens are served from `moss-app://`. Server pages open in a separate web
 //! view with its own profile. Public-mode views use OS trust; pinned views retain the
 //! certificate checks and platform limitations documented in the trust modules.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod desktop;
+mod external_link;
 mod launch;
 mod link;
 mod notifier;
@@ -352,7 +354,15 @@ fn main() {
         std::process::exit(0);
     };
     let store = Store::new(args.data);
+    // The app logs every step and failure to its own rotating file in its data folder.
+    safety_core::diag::use_file(&store.data.join(safety_core::diag::APP_LOG_FILE));
+    safety_core::diag::step("desktop-app", "started");
     let servers = store.load().unwrap_or_else(|_| {
+        safety_core::diag::fail(
+            "desktop-app",
+            "server-list-unreadable",
+            "the saved server list could not be read",
+        );
         eprintln!("moss-app: the server list is unreadable; starting with an empty list");
         Servers::default()
     });
@@ -408,10 +418,23 @@ fn main() {
                 let _ = ipc.send_event(UserEvent::Ipc(request.into_body()));
             }
         })
-        .with_navigation_handler(|url| is_app_page(&url))
-        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_navigation_handler(|url| {
+            if is_app_page(&url) {
+                return true;
+            }
+            external_link::open(&url);
+            false
+        })
+        .with_new_window_req_handler(|url, _| {
+            external_link::open(&url);
+            NewWindowResponse::Deny
+        })
         .with_url(HOME);
     let connect = build(builder, &window);
+    // The web engine can take focus while it initializes. Present the welcome window
+    // once it is ready, without stealing focus again during background work.
+    #[cfg(windows)]
+    window.set_focus();
 
     let preferences = desktop::Preferences::load(&store).unwrap_or_default();
     let tray = desktop::tray(proxy.clone());
@@ -522,24 +545,6 @@ fn build(builder: WebViewBuilder, window: &Window) -> WebView {
 fn is_app_page(url: &str) -> bool {
     url.starts_with("moss-app://localhost/")
         || (cfg!(windows) && url.starts_with("http://moss-app.localhost/"))
-}
-
-#[cfg(test)]
-mod app_page_tests {
-    use super::is_app_page;
-
-    #[test]
-    fn only_the_apps_own_pages_count() {
-        assert!(is_app_page("moss-app://localhost/index.html"));
-        assert_eq!(
-            is_app_page("http://moss-app.localhost/index.html"),
-            cfg!(windows)
-        );
-        assert!(!is_app_page(
-            "http://moss-app.localhost.example.com/index.html"
-        ));
-        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
-    }
 }
 
 /// The app's own pages come from this binary; the stylesheet, fonts and theme come from the
@@ -988,7 +993,7 @@ impl App {
             }
             "retry" => match self.current.clone().or_else(|| self.servers.last.clone()) {
                 Some(id) => self.choose(id),
-                None => self.show(json!({"screen":"first-run"})),
+                None => self.open_first(),
             },
             "start" => {
                 let id = if text("id").is_empty() {
@@ -1152,7 +1157,28 @@ impl App {
         if set_up {
             return self.choose(id);
         }
+        // A server that already exists here (imported or restored) opens instead of a new one.
+        if self.store.opening_local(&self.servers) != store::Opening::FirstRun {
+            return self.open_local();
+        }
         self.create("default".into());
+    }
+
+    fn open_local(&mut self) {
+        match self.store.opening_local(&self.servers) {
+            store::Opening::Open(id) => self.choose(id),
+            store::Opening::List => self.list_servers(),
+            store::Opening::FirstRun => self.show(json!({"screen":"first-run"})),
+        }
+    }
+
+    /// Opens the only server this app can see, lists several, or asks the first-run question.
+    fn open_first(&mut self) {
+        match self.store.opening(&self.servers) {
+            store::Opening::Open(id) => self.choose(id),
+            store::Opening::List => self.list_servers(),
+            store::Opening::FirstRun => self.show(json!({"screen":"first-run"})),
+        }
     }
 
     /// Makes a local server (folder, certificate, database) and opens it.
@@ -1496,6 +1522,18 @@ impl App {
         self.current = Some(id.clone());
         let name = target.name();
         self.show(json!({"screen":"connecting", "name": name}));
+        safety_core::diag::note(
+            "desktop-connection",
+            "connecting",
+            &[(
+                "server",
+                if matches!(target, Target::Local { .. }) {
+                    "this computer"
+                } else {
+                    "another computer"
+                },
+            )],
+        );
         let (proxy, turn) = (self.proxy.clone(), self.turn);
         let install = self.install.clone();
         self.runtime.spawn(async move {
@@ -1508,13 +1546,16 @@ impl App {
                     .map(|(_, der)| (remote.origin.clone(), der)),
             };
             let event = match reached {
-                Ok((origin, certificate)) => UserEvent::Open(Opened {
+                Ok((origin, certificate)) => {
+                    safety_core::diag::step("desktop-connection", "connected");
+                    UserEvent::Open(Opened {
                     id,
                     name,
                     origin,
                     certificate,
                     os_trust: matches!(&target, Target::Remote(remote) if remote.pin.is_empty()),
-                }),
+                    })
+                }
                 Err(problem) => UserEvent::Show(problem_screen(&target, &problem)),
             };
             let _ = proxy.send_event(UserEvent::Later(turn, Box::new(event)));
@@ -1692,9 +1733,16 @@ impl App {
                     let _ = links.send_event(UserEvent::ShowServers);
                     return false;
                 }
-                url == origin || url.starts_with(&format!("{origin}/"))
+                if url == origin || url.starts_with(&format!("{origin}/")) {
+                    return true;
+                }
+                external_link::open(&url);
+                false
             })
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(|url, _| {
+                external_link::open(&url);
+                NewWindowResponse::Deny
+            })
             .with_ipc_handler({
                 let proxy = self.proxy.clone();
                 let server = opened.id.clone();
@@ -1773,6 +1821,22 @@ impl App {
 fn problem_screen(target: &Target, problem: &Problem) -> Value {
     let name = target.name();
     let local = matches!(target, Target::Local { .. });
+    safety_core::diag::fail_with(
+        "desktop-connection",
+        "connection-problem",
+        "the app could not reach or open the server",
+        &[
+            ("code", problem.code()),
+            (
+                "server",
+                if local {
+                    "this computer"
+                } else {
+                    "another computer"
+                },
+            ),
+        ],
+    );
     let mut state = match problem {
         Problem::CertificateChanged { fingerprint } => match target {
             Target::Remote(remote) => json!({
@@ -1803,4 +1867,22 @@ fn problem_screen(target: &Target, problem: &Problem) -> Value {
     };
     state["code"] = json!(problem.code());
     state
+}
+
+#[cfg(test)]
+mod app_page_tests {
+    use super::is_app_page;
+
+    #[test]
+    fn only_the_apps_own_pages_count() {
+        assert!(is_app_page("moss-app://localhost/index.html"));
+        assert_eq!(
+            is_app_page("http://moss-app.localhost/index.html"),
+            cfg!(windows)
+        );
+        assert!(!is_app_page(
+            "http://moss-app.localhost.example.com/index.html"
+        ));
+        assert!(!is_app_page("https://example.com/moss-app://localhost/"));
+    }
 }

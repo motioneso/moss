@@ -58,12 +58,7 @@ pub mod ports {
         "attachments",
         "moss:module/attachments@1.0.0"
     );
-    port!(
-        FEEDBACK,
-        feedback,
-        "feedback",
-        "moss:module/feedback@1.0.0"
-    );
+    port!(FEEDBACK, feedback, "feedback", "moss:module/feedback@1.0.0");
     port!(
         APPROVALS,
         approvals,

@@ -97,7 +97,8 @@ try {
   const note = async (page: Page, shot: string) => {
     await page.goto(`${origin}/`);
     await page.locator(".today-hero__title").waitFor({ timeout: 60_000 });
-    await page.waitForLoadState("networkidle");
+    // The rendered title is the data-ready signal; the live shell keeps polling.
+    // Waiting for global network idleness can time out on a healthy page.
     await delay(1500);
     for (const [label, size] of [
       ["desktop", { width: 1440, height: 900 }],
@@ -157,7 +158,7 @@ try {
   const theirs = await note(otherPage, "other-no-run");
   console.log(`other person, own briefing, no run: ${JSON.stringify(theirs)}`);
   assert(
-    theirs !== null && /^It (runs|should have run) at /.test(theirs),
+    theirs !== null && /^Not ready yet\. It (runs|should have run) at /.test(theirs),
     "the other person's hero shows their own schedule, not the owner's run"
   );
 
@@ -166,7 +167,7 @@ try {
   assert.equal(off.status(), 200, "owner switches the briefing off");
   const offNote = await note(ownerPage, "owner-switched-off");
   console.log(`owner switched off: ${JSON.stringify(offNote)}`);
-  assert.equal(offNote, "Your morning briefing is switched off.");
+  assert.equal(offNote, "Not ready yet. Your morning briefing is switched off.");
 
   assert.deepEqual(failedCalls, [], "no server errors during the proof");
   console.log("HERO LIVE PASS");

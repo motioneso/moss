@@ -20,7 +20,11 @@ fn main() {
             }
             Some("health") => {
                 let rows: Vec<Value> = serde_json::from_value(case["rows"].clone()).unwrap();
-                out.push(moss_connectors::health::section(&rows, &case["outlook"], case["limit"].as_i64().unwrap()));
+                out.push(moss_connectors::health::section(
+                    &rows,
+                    &case["outlook"],
+                    case["limit"].as_i64().unwrap(),
+                ));
                 continue;
             }
             _ => {}

@@ -42,7 +42,9 @@ pub fn reconcile(host: &impl Host, account: &str, calendar: bool) {
 /// the stable row id to cancel.
 pub fn cancel(host: &impl Host, account: &str, calendar: bool) {
     for (queue, cron) in schedules(calendar) {
-        let Ok(saved) = schedule(host, queue, cron, account) else { continue };
+        let Ok(saved) = schedule(host, queue, cron, account) else {
+            continue;
+        };
         if let Some(id) = saved["id"].as_str() {
             let _ = host.call("jobs", "unschedule", queue, json!({"id":id}));
         }
@@ -53,9 +55,12 @@ pub fn cancel(host: &impl Host, account: &str, calendar: bool) {
 fn status_of(context: &Value) -> &'static str {
     if context["gaps"].as_array().is_some_and(|g| !g.is_empty()) {
         "gap"
-    } else if context["accounts"].as_array().into_iter().flatten().any(|a| {
-        a["source"] == "cache" || !a["degradedReason"].is_null()
-    }) {
+    } else if context["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|a| a["source"] == "cache" || !a["degradedReason"].is_null())
+    {
         "degraded"
     } else {
         "ok"
@@ -73,19 +78,24 @@ fn planned(context: &Value) -> u64 {
 
 pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
     let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid monitor job")?;
-    let account = job["parameters"]["account-id"].as_str().ok_or("Invalid monitor job")?;
+    let account = job["parameters"]["account-id"]
+        .as_str()
+        .ok_or("Invalid monitor job")?;
     let (status, planned) = match job["queue"].as_str() {
         Some(EMAIL_QUEUE) => {
             let context = email_context::list_saved(host, account).map_err(|e| e.message)?;
             (status_of(&context), planned(&context))
         }
         Some(CALENDAR_QUEUE) => {
-            let context = calendar_context::list(host, &json!({"accountId":account})).map_err(|e| e.message)?;
+            let context = calendar_context::list(host, &json!({"accountId":account}))
+                .map_err(|e| e.message)?;
             (status_of(&context), 0)
         }
         _ => return Err("Connectors job is unavailable".into()),
     };
-    let clock = host.call("context", "read", "call", json!({})).map_err(|e| e.message.to_string())?;
+    let clock = host
+        .call("context", "read", "call", json!({}))
+        .map_err(|e| e.message.to_string())?;
     kv(
         host,
         "set",
