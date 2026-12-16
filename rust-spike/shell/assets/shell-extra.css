@@ -92,6 +92,22 @@ moss-goals-today {
 }
 
 /* One complete module disclosure scrolls independently; its decision controls stay outside. */
+.action-request-card {
+  margin: 0 0 var(--space-4);
+}
+.action-request-card .action-request-preview__label {
+  font-size: 11px;
+}
+.chatd-receipt {
+  margin-bottom: var(--space-3);
+}
+.chatd-receipt .chatd-status {
+  padding: 0 0 var(--space-1);
+}
+.chatd-was {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
 .action-request-details {
   max-block-size: min(55vh, 32rem);
   overflow-y: auto;
