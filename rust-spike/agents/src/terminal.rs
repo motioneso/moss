@@ -88,6 +88,11 @@ impl Terminal {
             .map_err(other)
     }
 
+    /// The exit code once the program has ended, reaping it. None while it runs.
+    pub fn exit_code(&mut self) -> Option<u32> {
+        self.child.try_wait().ok().flatten().map(|s| s.exit_code())
+    }
+
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -144,5 +149,29 @@ mod tests {
         let out = read_until(&mut t, "no-db-2").await;
         assert!(out.contains("40 120"), "{out}");
         t.kill();
+    }
+
+    #[tokio::test]
+    async fn reports_the_exit_code_once_the_program_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut t = Terminal::spawn(&TerminalSpec {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "exit 3".into()],
+            cwd: dir.path().into(),
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            confinement: None,
+            rows: 24,
+            cols: 80,
+        })
+        .unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let code = loop {
+            if let Some(code) = t.exit_code() {
+                break code;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "never ended");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(code, 3);
     }
 }

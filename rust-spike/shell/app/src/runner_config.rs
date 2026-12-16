@@ -12,6 +12,7 @@
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
+    secret::SecretCipher,
 };
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -39,11 +40,51 @@ pub struct Choice {
     pub model: Option<String>,
     pub provider: Option<uuid::Uuid>,
     pub shared: bool,
+    /// Chat can run this entry now. False for an entry that only names its agent.
+    pub ready: bool,
+}
+
+/// One saved chat entry, as the chat runner and the model picker see it.
+pub(crate) struct Entry<'a> {
+    pub agent: Option<&'a str>,
+    pub kind: &'a str,
+    pub auth: &'a str,
+    pub stored: &'a Value,
+    pub owner: uuid::Uuid,
+}
+
+/// Whether chat can run this entry now. An agent sign-in counts only with a real token, because
+/// imported rows carry a marker with none. Codex keeps its login in the shared file.
+pub(crate) fn ready(entry: &Entry, runner: Option<&Path>, cipher: Option<&SecretCipher>) -> bool {
+    let compatible = entry.kind == "openai-compatible";
+    let id = entry.agent.or(compatible.then_some("opencode"));
+    if !(entry.auth == "cli" || compatible) || id.and_then(agent).is_none() {
+        return false;
+    }
+    if id == Some("codex-acp") {
+        return runner.is_some_and(|root| {
+            crate::codex_shared::canonical_usable(root, entry.owner).is_some()
+        });
+    }
+    !crate::runner_credential::needs_sign_in(entry.auth, entry.stored, cipher)
+}
+
+/// Ready entries first, each group in saved order. An unready entry stays in the list, so a lone
+/// one still names the agent and its failure can ask for a fresh sign-in.
+fn prefer_ready<T>(rows: impl IntoIterator<Item = T>, ready: impl Fn(&T) -> bool) -> Vec<T> {
+    let (mut first, rest): (Vec<T>, Vec<T>) = rows.into_iter().partition(|row| ready(row));
+    first.extend(rest);
+    first
 }
 
 /// The account's chat agent, including administrator-shared providers visible under RLS.
 /// A shared choice uses the server relay; it never grants the member its owner's credential.
-pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice> {
+/// An entry chat can run now wins over one that only names an agent.
+pub async fn read_choice(
+    db: &Database,
+    access: &AccessContext,
+    runner: Option<&Path>,
+) -> Option<Choice> {
     let cx = DataContext::open(db, access).await.ok()?;
     let rows = cx
         .db()
@@ -52,7 +93,8 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
                     (SELECT m.provider_model_id FROM app.ai_configured_models m \
                       WHERE m.provider_config_id = p.id AND m.status = 'active' AND 'chat'=ANY(m.capabilities) \
                         AND (pin.model IS NULL OR m.id::text = pin.model) \
-                      ORDER BY m.created_at, m.id LIMIT 1), p.id, p.owner_user_id <> app.current_actor_user_id() \
+                      ORDER BY m.created_at, m.id LIMIT 1), p.id, p.owner_user_id <> app.current_actor_user_id(), \
+                    p.provider_kind::text, p.auth_method, p.encrypted_credential, p.owner_user_id \
              FROM app.ai_provider_configs p \
              CROSS JOIN (SELECT COALESCE( \
                   (SELECT value_json #>> '{}' FROM app.preferences WHERE owner_user_id = app.current_actor_user_id() AND key = 'ai.admin_pinned_model_id'), \
@@ -74,17 +116,32 @@ pub async fn read_choice(db: &Database, access: &AccessContext) -> Option<Choice
         )
         .await
         .ok()?;
-    rows.iter().find_map(|row| {
-        let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
-        let model = row.get::<_, Option<String>>(1)?;
-        Some(Choice {
-            kind,
-            program_name,
-            model: Some(model),
-            provider: Some(row.get(2)),
-            shared: row.get(3),
+    let cipher = runner.and_then(|root| crate::runner_credential::cipher(root).ok());
+    let rows = rows.iter().map(|row| {
+        let stored: Value = row.get(6);
+        let entry = Entry {
+            agent: row.get(0),
+            kind: row.get(4),
+            auth: row.get(5),
+            stored: &stored,
+            owner: row.get(7),
+        };
+        (ready(&entry, runner, cipher.as_ref()), row)
+    });
+    prefer_ready(rows, |(ready, _)| *ready)
+        .into_iter()
+        .find_map(|(ready, row)| {
+            let (kind, program_name) = agent(&row.get::<_, Option<String>>(0)?)?;
+            let model = row.get::<_, Option<String>>(1)?;
+            Some(Choice {
+                kind,
+                program_name,
+                model: Some(model),
+                provider: Some(row.get(2)),
+                shared: row.get(3),
+                ready,
+            })
         })
-    })
 }
 
 /// File names an agent program can have. Windows cannot start a bare name, so its installs are
@@ -178,7 +235,7 @@ pub fn apply(
 /// there is no runner folder or the choice has not changed.
 pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool {
     let account = access.actor_user_id().to_string();
-    let choice = read_choice(db, access).await;
+    let choice = read_choice(db, access, Some(runner)).await;
     let home = person_home();
     if choice.as_ref().is_some_and(|c| {
         c.kind == "opencode" && find_program(runner, c.program_name, home.as_deref()).is_none()
@@ -225,7 +282,7 @@ pub async fn sync(db: &Database, runner: &Path, access: &AccessContext) -> bool 
 }
 
 pub async fn failure_message(db: &Database, root: &Path, access: &AccessContext) -> &'static str {
-    if let Some(choice) = read_choice(db, access).await {
+    if let Some(choice) = read_choice(db, access, Some(root)).await {
         if choice.kind == "codex" {
             return if choice.shared {
                 "Ask an administrator to reconnect Codex in AI settings, then try again."
@@ -297,6 +354,7 @@ mod tests {
             model: Some(model.into()),
             provider: None,
             shared: false,
+            ready: true,
         }
     }
 
@@ -403,5 +461,69 @@ mod tests {
         assert_eq!(find_program_on(&dir, "zzz-agent", None, false), None);
         assert_eq!(find_program_on(&dir, "zzz-npm", Some(&home), false), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn chat_prefers_the_signed_in_entry_over_an_imported_default() {
+        let order = prefer_ready(["imported default", "signed in"], |row| *row == "signed in");
+        assert_eq!(order, ["signed in", "imported default"]);
+        let order = prefer_ready(["imported only"], |_| false);
+        assert_eq!(
+            order,
+            ["imported only"],
+            "a lone unready entry still names the agent"
+        );
+    }
+
+    #[test]
+    fn only_entries_chat_can_run_now_are_ready() {
+        use safety_core::secret::{Secret, SecretFields};
+        let env = crate::modules::ai_keyring_env(&"42".repeat(32));
+        let cipher = SecretCipher::ai(&env).unwrap();
+        let keys = portability::secrets::resolve_keyring(
+            "JARVIS_AI_SECRET_KEY",
+            "JARVIS_AI_SECRET_KEY_ID",
+            "JARVIS_AI_SECRET_KEYS",
+            "jarv1s-development-ai-secret",
+            &env,
+        )
+        .unwrap();
+        let marker = portability::secrets::JsonSecretCipher::new(keys, "AI credential")
+            .encrypt_json(json!({"cli":true}).as_object().unwrap());
+        let token =
+            cipher.seal(&SecretFields::new().with("apiKey", Secret::new("synthetic-token")));
+        let owner = uuid::Uuid::new_v4();
+        let entry = |agent, kind, auth, stored| Entry {
+            agent,
+            kind,
+            auth,
+            stored,
+            owner,
+        };
+        let check = |e: Entry| ready(&e, None, Some(&cipher));
+        assert!(check(entry(Some("claude-acp"), "anthropic", "cli", &token)));
+        assert!(
+            !check(entry(Some("claude-acp"), "anthropic", "cli", &marker)),
+            "imported marker"
+        );
+        assert!(!check(entry(
+            Some("opencode"),
+            "openai-compatible",
+            "cli",
+            &marker
+        )));
+        assert!(check(entry(None, "openai-compatible", "api_key", &token)));
+        assert!(
+            !check(entry(Some("antigravity-acp"), "google", "cli", &token)),
+            "no chat agent"
+        );
+        assert!(
+            !check(entry(None, "system-one", "api_key", &token)),
+            "no chat agent"
+        );
+        assert!(
+            !check(entry(Some("codex-acp"), "openai-compatible", "cli", &token)),
+            "no runner"
+        );
     }
 }

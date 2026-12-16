@@ -280,7 +280,7 @@ async fn request(
     let provider = grant.provider;
     let model = grant.model.as_str();
     let kind = grant.kind;
-    let choice = crate::runner_config::read_choice(&relay.database, access)
+    let choice = crate::runner_config::read_choice(&relay.database, access, Some(&relay.root))
         .await
         .ok_or_else(|| anyhow::anyhow!("Chat choice unavailable"))?;
     anyhow::ensure!(
@@ -508,6 +508,7 @@ mod tests {
             model: Some("selected-model".into()),
             provider: Some(Uuid::new_v4()),
             shared: true,
+            ready: true,
         };
         let result = credential(
             &Database::unconnected("postgres://unused/moss", safety_core::db::RuntimeRole::App),
