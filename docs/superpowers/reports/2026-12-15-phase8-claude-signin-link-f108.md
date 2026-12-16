@@ -133,4 +133,83 @@ Claude's real sign-in page.
   the old code. The sandbox test in the agents package was observed failing first.
 - Codex sign-in was not exercised. It shares the sandbox change and the closed-program handling.
 - macOS and Windows have no sandbox launcher, so they are unaffected and were not tested.
-- The merged code (this fix folded into JS-677's log) had no third review round.
+- The merged code (this fix folded into JS-677's log) was reviewed in round 3, after the live
+  sign-in, not before it.
+
+## Follow-up: chat failed after the sign-in
+
+### Symptom
+
+- After the owner signed in to Claude, every chat message failed within half a second.
+- The model picker listed models from providers that were not connected.
+- The picker showed both "Claude" and "Anthropic" groups, and choosing a model from either failed.
+
+### Cause
+
+- The server held two active Claude subscription entries for the owner.
+  - "Anthropic", imported from the old server. It is the instance default and holds only the old
+    "signed in elsewhere" marker, with no token.
+  - "Claude", an older entry the new sign-in reactivated. It holds the real token.
+- Neither entry is an API key. Both are the same Claude subscription.
+- Chat ranks the instance default first, so it chose the tokenless "Anthropic" entry. Claude
+  started with no token and stopped with "not signed in".
+- The sign-in saved its token on the oldest Claude entry of any status, not on the one chat uses.
+- The picker listed every model on every active provider. That included entries chat cannot run
+  (Google, the decision model, a signed-out OpenCode entry) and the tokenless entry.
+- Choosing a model ran an HTTP check against the plain model API and refused the model if it
+  failed. Chat with a Claude sign-in runs the Claude program, so that check tests a path chat
+  never uses. The two refusals in the log after the sign-in were most likely this check.
+
+### Fix
+
+- One rule decides whether chat can run an entry now. A chat agent must exist for it, and it must
+  hold a real token. Codex counts when its shared login file is usable.
+- Chat prefers entries that pass the rule. A lone entry that fails still names the agent, so the
+  error still says to sign in again.
+- The picker lists only models on entries that pass, and "chat ready" means the same. Both
+  model-choice routes refuse the rest.
+- A Claude sign-in model still runs the HTTP check, but a failure no longer refuses it. Summaries
+  go over HTTP, so a pass lets the model write summaries and a failure keeps it chat-only. Codex
+  stays chat-only, as before.
+- A sign-in saves its token on the active, most recently used assistant entry for that agent and
+  gives it the agent's name. When no entry chat can run existed, the sign-in switches on a default
+  model.
+- The log records which way chat got its credential and whether a token was present, after the
+  chat program accepts it, and each refused or chat-only model choice. It never records the value.
+
+### Tests
+
+- Two new tests were observed failing against stubs, then passing.
+  - Chat prefers a signed-in entry over an imported default, and keeps a lone unready entry.
+  - Only entries chat can run count: a real token passes; the imported marker, an agent with no
+    chat program, a provider kind chat cannot use, and Codex without a login fail.
+- Full server test set: 130 passed, 3 ignored. Clippy is clean with warnings denied.
+
+### Review
+
+Round 3 (agy, Gemini 4 Neon) covered the merge into JS-677's log and this follow-up. It found no
+secret in any log line.
+
+| Level | Finding                                                                        | Outcome |
+| ----- | ------------------------------------------------------------------------------ | ------- |
+| Major | A Claude sign-in model got summaries with no check                             | Fixed   |
+| Major | A new sign-in kept chat on a tokenless entry when no new model was switched on | Fixed   |
+| Minor | The credential line was logged before the chat program accepted it             | Fixed   |
+| Minor | The sign-in target did not exclude non-assistant entries                       | Fixed   |
+| Minor | A typed-in API key entry counts as ready before anyone checks the key opens    | Left    |
+| Minor | A Codex personal login counts only after it is copied to the shared login file | Left    |
+
+### Live update
+
+Same recipe as above, commit 56d8c596c. The staged version folder matched its manifest (2,068 files,
+no mismatch). Only the server program and the manifest differed from the installed folder. The
+server was down about 3 seconds.
+
+| Snapshot | Tables |      Rows | Modules | Folders (modules / notes / vault) |
+| -------- | -----: | --------: | ------: | --------------------------------- |
+| Before   |    376 | 4,667,932 |      16 | 100 / 5,440 / 1,812               |
+| After    |    376 | 4,667,933 |      16 | 100 / 5,440 / 1,812               |
+
+372 tables are identical. The one new row is a queued job. Three more tables changed content at the
+same count: job schedules, the proactive monitor state and the desktop notification devices, which a
+running server updates on its own.
