@@ -173,9 +173,9 @@ These stay behind each module's header cog. The Settings page never links to the
 
 Rust routes outside `/settings` that touch settings:
 
-| Route            | What it is                                      | Where it goes                                                         |
-| ---------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
-| `/notifications` | The notification list, opened from account menu | Stays as the list. The settings pane is named Alerts to avoid a clash |
+| Route            | What it is                                      | Where it goes                                                                                           |
+| ---------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `/notifications` | The notification list, opened from account menu | Stays as the list, and the account menu entry stays. The settings pane is named Alerts to avoid a clash |
 
 ### 2.7 Coverage check
 
