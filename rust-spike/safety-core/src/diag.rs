@@ -33,7 +33,9 @@ pub const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 pub const KEEP_ROTATED: u32 = 2;
 
 /// Logs in the instance folder that the sweep keeps small.
-const SWEPT: [&str; 3] = ["server.log", "runner.log", "database.log"];
+/// Logs a launcher opens for appending. `database.log` is reopened empty at each start, so a
+/// copy-and-empty would leave its writer at a stale offset.
+const SWEPT: [&str; 2] = ["server.log", "runner.log"];
 
 /// Longest value a named field may carry.
 const FIELD_LIMIT: usize = 120;
@@ -90,6 +92,8 @@ pub fn set_detailed(on: bool) -> bool {
         "detailed-logging-changed",
         &[("on", if on { "yes" } else { "no" })],
     );
+    // One change at a time, so two saves never share the temporary file.
+    let _one = SETTING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     DETAILED.store(on, Ordering::Relaxed);
     match FOLDER.get() {
         Some(folder) => write_setting(folder, on).is_ok(),
@@ -97,8 +101,18 @@ pub fn set_detailed(on: bool) -> bool {
     }
 }
 
+static SETTING_LOCK: Mutex<()> = Mutex::new(());
+
 fn write_setting(folder: &Path, on: bool) -> std::io::Result<()> {
     let tmp = folder.join("logging.json.tmp");
+    let result = write_temp(&tmp, on).and_then(|()| fs::rename(&tmp, folder.join(SETTING_FILE)));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn write_temp(tmp: &Path, on: bool) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.create(true).write(true).truncate(true);
     #[cfg(unix)]
@@ -106,10 +120,9 @@ fn write_setting(folder: &Path, on: bool) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&tmp)?;
+    let mut file = options.open(tmp)?;
     file.write_all(json!({ "detailed": on }).to_string().as_bytes())?;
-    file.sync_all()?;
-    fs::rename(tmp, folder.join(SETTING_FILE))
+    file.sync_all()
 }
 
 /// One step went by.
@@ -228,14 +241,19 @@ pub fn rotate(path: &Path, max: u64, keep: u32) -> std::io::Result<bool> {
         name.push(format!(".{n}"));
         PathBuf::from(name)
     };
-    let _ = fs::remove_file(numbered(keep));
-    for n in (1..keep).rev() {
-        let from = numbered(n);
-        if from.exists() {
-            fs::rename(from, numbered(n + 1))?;
+    if keep > 0 {
+        // The copy is made first, so a failed copy leaves the older copies in place.
+        let pending = numbered(0);
+        fs::copy(path, &pending)?;
+        let _ = fs::remove_file(numbered(keep));
+        for n in (1..keep).rev() {
+            let from = numbered(n);
+            if from.exists() {
+                fs::rename(from, numbered(n + 1))?;
+            }
         }
+        fs::rename(pending, numbered(1))?;
     }
-    fs::copy(path, numbered(1))?;
     OpenOptions::new().write(true).open(path)?.set_len(0)?;
     Ok(true)
 }

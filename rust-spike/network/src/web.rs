@@ -491,6 +491,14 @@ async fn setup_status(
 }
 
 async fn require_admin(n: &Network, access: &AccessContext) -> Result<(), ApiError> {
+    require_admin_to(n, access, "Only an administrator can change sharing").await
+}
+
+async fn require_admin_to(
+    n: &Network,
+    access: &AccessContext,
+    refusal: &'static str,
+) -> Result<(), ApiError> {
     let cx = DataContext::open(&n.platform.app, access).await?;
     let row = cx
         .db()
@@ -502,7 +510,7 @@ async fn require_admin(n: &Network, access: &AccessContext) -> Result<(), ApiErr
     let admin: bool = row.get(0);
     cx.commit().await?;
     if !admin {
-        return Err(ApiError::http(403, "Only an administrator can change this"));
+        return Err(ApiError::http(403, refusal));
     }
     Ok(())
 }
@@ -626,7 +634,7 @@ async fn set_logging(
     Extension(access): Extension<AccessContext>,
     Json(body): Json<Logging>,
 ) -> Result<Response, ApiError> {
-    require_admin(&n, &access).await?;
+    require_admin_to(&n, &access, "Only an administrator can change logging").await?;
     if !diag::set_detailed(body.detailed) {
         return Err(ApiError::http(
             500,

@@ -16,9 +16,9 @@ It ships on by default.
 | Why not `Config`  | The network config refuses unknown fields, so a new key there would break a rollback to an older build.     |
 | Failure text      | Every failure carries a fixed phrase. Error text, URLs, queries, headers and reply bodies are never logged. |
 | Named values      | Short kinds, counts and status numbers only. Each is passed through the text redactor and cut to 120 chars. |
-| Rotation          | A file past 8 MiB is copied to `<name>.1` (then `.2`) and emptied. A 60-second sweep covers three files.    |
+| Rotation          | A file past 8 MiB is copied to `<name>.1` (then `.2`) and emptied. A 60-second sweep covers two files.      |
 
-The sweep covers `server.log`, `runner.log` and `database.log`. Copy-then-empty is used because the
+The sweep covers `server.log` and `runner.log`. `database.log` is not swept because its launcher reopens it empty at each start instead of appending. Copy-then-empty is used because the
 launchers hand an append-mode file handle to the child, so a rename would leave the child writing
 to the old file.
 
@@ -28,12 +28,12 @@ to the old file.
 | ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
 | Agent sign-in       | `agent-signin`       | begin, program started, code sent, link ready, token received and saved, each refusal with its reason.  |
 | Agent install       | `agent-install`      | started, installed, failed with a fixed reason.                                                         |
-| Agent model list    | `ai-settings`        | list read with count, list refused with the HTTP status, timeout, connect failure.                      |
+| Agent model list    | `model-discovery`    | list read with count, list refused with the HTTP status, timeout, connect failure.                      |
 | Connector sign-ins  | `connector-signin`   | Google start, finish, each refusal branch, token refresh needing sign-in; mail check result (no login). |
 | Modules             | `modules`            | startup attempt, success, failure; installer child started, finished, exit code; request failures.      |
 | Updates             | `app-update`         | check and apply start, each step finished, each failure with the updater's fixed code.                  |
 | Sharing and network | `network`            | which check refused (Host, sharing off, Origin, cross-site, no Origin), status, this computer or other. |
-| Chat model calls    | `chat-model`         | call started, finished, refused (status), failed with a fixed reason; turn start, finish, failure.      |
+| Chat model calls    | `chat-model`, `chat` | call started, finished, refused (status), failed with a fixed reason; turn start, finish, failure.      |
 | Desktop connection  | `desktop-connection` | connecting, connected, problem code, local server start failures.                                       |
 
 ## Desktop app log
@@ -79,5 +79,6 @@ reason.
   removed from the staged copy during an update, as `server.log` already is.
 - Nothing was run against a live server, and nothing was deployed.
 - The Windows and macOS desktop builds were not compiled here. The new code uses no platform calls.
-- The Sharing page switch was not clicked in a browser. The server route and the page script are
-  covered by compile and unit checks only.
+- The Sharing page switch was not clicked in a browser. The server route, the status field and the
+  page script were compile-checked only. Saving the setting is covered by unit tests of the
+  setting file.

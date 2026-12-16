@@ -465,7 +465,9 @@ async fn submit(
         async move { flow.lock().await.terminal.write(&bytes).is_ok() }
     })
     .await;
-    diag::step("agent-signin", "code-sent");
+    if typed {
+        diag::step("agent-signin", "code-sent");
+    }
     if !typed {
         diag::fail(
             "agent-signin",
