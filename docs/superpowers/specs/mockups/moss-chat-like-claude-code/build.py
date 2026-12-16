@@ -259,7 +259,7 @@ EARLIER = (me("What's on tomorrow?")
            + moss("<p>Boiler service at 15:30, then the school run. Two tasks are due.</p>"))
 
 ASK_RECEIPTS = "Go through my November receipts and match each one to a card payment. Flag any that don't match."
-JOB_START = moss("<p>That will take a while, so it runs as a job. Close the chat any time.</p>")
+JOB_START = moss("<p>Starting that as a job.</p>")
 
 
 # States. Each one is a whole thread; "expanded" opens the drawer wide on desktop.
@@ -387,7 +387,7 @@ NAV = [("HOUSE", "Today", True), ("SQUARE_CHECK_BIG", "Tasks", False),
        ("NEWSPAPER", "News", False), ("BELL", "Notifications", False), ("PACKAGE", "Modules", False)]
 
 PLAN = [("School drop-off", "08:30"), ("Call the tile supplier", "10:00"),
-        ("Boiler service", "15:30"), ("School run", "15:15"), ("Pay invoice 1042", "Due Fri")]
+        ("Boiler service", "15:30"), ("School run", "16:15"), ("Pay invoice 1042", "Due Fri")]
 
 
 def frame() -> str:
