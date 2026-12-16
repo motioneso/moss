@@ -175,6 +175,7 @@ impl ClaudeSession {
                                 if !streamed_text {
                                     let t = block["text"].as_str().unwrap_or_default();
                                     if !t.is_empty() {
+                                        streamed_text = true;
                                         events(AgentEvent::Text {
                                             delta: t.to_string(),
                                         });

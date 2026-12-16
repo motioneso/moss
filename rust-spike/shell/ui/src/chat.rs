@@ -37,6 +37,7 @@ pub fn ChatDrawer(
     let body_ref = NodeRef::<html::Div>::new();
     let last_pending_approval = StoredValue::new(None::<String>);
     let last_scroll_sig = StoredValue::new((0usize, 0usize, 0usize, false));
+    let pinned_to_bottom = StoredValue::new(true);
     let poll_gen = StoredValue::new(0u64);
 
     on_cleanup(move || {
@@ -140,12 +141,16 @@ pub fn ChatDrawer(
             return;
         }
         let force = msg_len != prev.0 || (is_waiting && !prev.3) || new_approval;
+        if force {
+            pinned_to_bottom.set_value(true);
+        }
+        let follow = force || pinned_to_bottom.get_value();
+        if !follow {
+            return;
+        }
         request_animation_frame(move || {
             if let Some(body) = body_ref.get_untracked() {
-                let distance = body.scroll_height() - body.scroll_top() - body.client_height();
-                if force || distance <= 96 {
-                    body.set_scroll_top(body.scroll_height());
-                }
+                body.set_scroll_top(body.scroll_height());
             }
         });
     });
@@ -444,7 +449,17 @@ pub fn ChatDrawer(
             </div>
 
             <div class="chatd__body-wrap">
-                <div class="chatd__body" node_ref=body_ref>
+                <div
+                    class="chatd__body"
+                    node_ref=body_ref
+                    on:scroll=move |_| {
+                        if let Some(body) = body_ref.get_untracked() {
+                            let distance =
+                                body.scroll_height() - body.scroll_top() - body.client_height();
+                            pinned_to_bottom.set_value(distance <= 96);
+                        }
+                    }
+                >
                     {move || load_error.get().map(|e| view! { <p class="form-error">{format!("Chat couldn't load. {e}")}</p> })}
                     <div class="chatd-thread">
                         <Show when=move ||!connected.get() && messages.get().is_empty()><div class="jds-empty"><p class="jds-empty__title">"Connect an AI to start chatting"</p><div class="jds-empty__actions"><a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a></div></div></Show>
@@ -472,7 +487,7 @@ pub fn ChatDrawer(
                             <crate::chat_cards::DoneRow done=done />
                         </For>
                         <Show when=move || has_live_text.get()>
-                            <div class="chatd-msg" aria-live="polite">
+                            <div class="chatd-msg">
                                 <span class="chatd-msg__av"><BrandMark size=14 /></span>
                                 <div class="chatd-bubble">
                                     <div class="chatd-md">

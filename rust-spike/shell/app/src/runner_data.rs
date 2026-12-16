@@ -218,10 +218,10 @@ impl Inner {
         // a poll that observes `running == false` is guaranteed to see the committed reply, while
         // `last_assistant_turn_id` prevents showing live progress beside an already-committed reply.
         let (turn_snapshot, has_pending, approvals, completed) = {
-            let st = self.state.lock().expect("chat lock");
+            let mut st = self.state.lock().expect("chat lock");
             (
                 st.turn
-                    .as_ref()
+                    .as_mut()
                     .map(|open| (open.turn_id.clone(), open.live.snapshot())),
                 st.book.has_pending(),
                 st.book.views(&self.account),
@@ -242,7 +242,7 @@ impl Inner {
         ChatThread {
             status: if unavailable {
                 "Chat history is unavailable".into()
-            } else if has_pending {
+            } else if running && has_pending {
                 "Waiting for your approval".into()
             } else if running {
                 "Working".into()
@@ -645,6 +645,9 @@ impl Inner {
     ) {
         let (thread, steps) = {
             let mut st = self.state.lock().expect("chat lock");
+            // Void this turn's approvals BEFORE committing the reply so a concurrent poll never
+            // sees the committed reply beside a still-pending approval card.
+            st.book.void_turn(turn_id);
             match st.turn.as_mut() {
                 Some(open) => (Some(open.thread), open.live.finalize(result.is_ok())),
                 None => (None, Vec::new()),

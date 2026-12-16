@@ -263,6 +263,8 @@ fn concise_sentence(raw: &str) -> String {
         ("the signed-in person's ", "your "),
         ("the active actor's own ", "your "),
         ("the active actor's ", "your "),
+        ("the actor's own ", "your "),
+        ("the actor's ", "your "),
         ("the person's own ", "your "),
         ("the person's ", "your "),
         ("the account's own ", "your "),
@@ -482,12 +484,13 @@ fn redact_pem_blocks(text: &str) -> String {
 }
 
 /// Redacts standalone provider keys, tokens, and JWTs even when adjacent to punctuation (`!`,
-/// `?`, `:`, quotes), without touching ordinary paths, filenames, or Unicode whitespace.
+/// `?`, `:`, quotes), anchored at word boundaries with required provider delimiters so ordinary
+/// English words (`sketchbook`, `desktop-app`, `tasks_create`) are never corrupted.
 fn redact_known_credentials(text: &str) -> String {
     static CRED: OnceLock<regex::Regex> = OnceLock::new();
     let cred = CRED.get_or_init(|| {
         regex::Regex::new(
-            r"(?:(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|(?:sk-ant|sk-proj|sk|ghp|gho|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})",
+            r"\b(?:(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|sk-(?:ant|proj|live|test|svcacct)[-_A-Za-z0-9]{8,}|sk-[A-Za-z0-9]{20,}|(?:ghp|gho|github_pat)_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b",
         )
         .expect("constant credential regex")
     });
@@ -507,6 +510,7 @@ struct LiveStep {
 pub struct LiveTurn {
     steps: Vec<LiveStep>,
     raw_text: String,
+    cleaned_text: Option<String>,
     next_synthetic_id: u64,
 }
 
@@ -528,6 +532,7 @@ impl LiveTurn {
         // and the final reply streams below once tools finish.
         if !self.raw_text.is_empty() {
             self.raw_text.clear();
+            self.cleaned_text = None;
         }
         let labels = namer.labels_for(raw_name);
         self.steps.push(LiveStep {
@@ -578,16 +583,20 @@ impl LiveTurn {
             }
             self.raw_text.push_str(&delta[..end]);
         }
+        self.cleaned_text = None;
     }
 
-    pub fn snapshot(&self) -> ChatLiveProgress {
+    pub fn snapshot(&mut self) -> ChatLiveProgress {
+        let text = if self.raw_text.is_empty() {
+            String::new()
+        } else {
+            self.cleaned_text
+                .get_or_insert_with(|| clean_streamed_text(&self.raw_text))
+                .clone()
+        };
         ChatLiveProgress {
             steps: self.steps.iter().map(|s| s.step.clone()).collect(),
-            text: if self.raw_text.is_empty() {
-                String::new()
-            } else {
-                clean_streamed_text(&self.raw_text)
-            },
+            text,
         }
     }
 
@@ -713,11 +722,37 @@ mod tests {
         ] {
             assert!(!text.contains(forbidden), "leaked {forbidden}: {text}");
         }
-        // Ordinary markdown, paths, filenames, and Unicode whitespace survive intact.
+        // Ordinary markdown, paths, filenames, prose containing "sk"/"gho" substrings, and
+        // Unicode whitespace survive intact.
         assert!(text.contains("Done\u{00A0}at\u{202F}15:30.\n\n"), "{text}");
         assert!(text.contains("docs/2026-12-16-design.md"), "{text}");
         assert!(text.contains("invoice-2026-12-16-paid.pdf"), "{text}");
         assert!(text.contains("- **Moved 5 tasks** to Mon 22 Dec"), "{text}");
+
+        // Regression check: ordinary English words & hyphenated identifiers survive untouched,
+        // while real provider credentials and JWTs are redacted.
+        let safe = "Checked sketchbook, skepticism, ghostwriter, desktop-app, task-management, and tasks_create.";
+        assert_eq!(clean_streamed_text(safe), safe);
+        for secret in [
+            "sk-proj-AbCdEf0123456789xyz",
+            "ghp_AbCdEf0123456789xyz",
+            "xoxb-1234567890-abcdef",
+            "AKIAIOSFODNN7EXAMPLE",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+        ] {
+            let cleaned = clean_streamed_text(&format!("Value:{secret}!"));
+            assert!(!cleaned.contains(secret), "secret leaked: {cleaned}");
+            assert!(cleaned.contains("[redacted]"), "{cleaned}");
+        }
+    }
+
+    #[test]
+    fn rewrites_actor_jargon_in_tool_descriptions() {
+        let labels = labels_from_description(
+            "Background cache-only read of the actor's own upcoming events.",
+        );
+        assert_eq!(labels.active, "Reading your upcoming events");
+        assert_eq!(labels.done, "Read your upcoming events");
     }
 
     #[test]
