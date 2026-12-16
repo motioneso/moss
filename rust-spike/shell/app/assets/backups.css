@@ -34,6 +34,16 @@
 .backup-head > .jds-action-status {
   justify-content: flex-end;
 }
+.backup-row > .jds-action-progress {
+  flex-basis: 100%;
+}
+.backup-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
 .backup-meta {
   color: var(--text-muted);
   margin: var(--space-1) 0 0;
