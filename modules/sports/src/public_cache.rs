@@ -13,7 +13,15 @@ pub const SCHEDULE: &str = "espn-schedule";
 pub const RESULTS: &str = "espn-results";
 pub const ARTICLE_BODY: &str = "espn-article-body";
 /// Every namespace the manifest lists as install-wide.
-pub const NAMESPACES: [&str; 7] = [TEAMS, SCOREBOARD, STANDINGS, HEADLINES, SCHEDULE, RESULTS, ARTICLE_BODY];
+pub const NAMESPACES: [&str; 7] = [
+    TEAMS,
+    SCOREBOARD,
+    STANDINGS,
+    HEADLINES,
+    SCHEDULE,
+    RESULTS,
+    ARTICLE_BODY,
+];
 
 pub const TEAMS_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 pub const SCOREBOARD_TTL_MS: i64 = 3 * 60 * 1000;
@@ -34,8 +42,11 @@ fn max_entries(namespace: &str) -> usize {
 /// The host's clock in milliseconds. Only the time is read from the context, never the actor.
 pub fn now_ms<H: Host + ?Sized>(host: &H) -> Result<i64> {
     let context = host.call("context", "read", "call", json!({}))?;
-    let at = context["now"].as_str().ok_or_else(|| Error::new("The host sent no time"))?;
-    let at = DateTime::parse_from_rfc3339(at).map_err(|_| Error::new("The host sent a bad time"))?;
+    let at = context["now"]
+        .as_str()
+        .ok_or_else(|| Error::new("The host sent no time"))?;
+    let at =
+        DateTime::parse_from_rfc3339(at).map_err(|_| Error::new("The host sent a bad time"))?;
     Ok(at.with_timezone(&Utc).timestamp_millis())
 }
 
@@ -53,7 +64,11 @@ impl Store {
             Value::Object(map) => map,
             _ => Map::new(),
         };
-        Ok(Self { namespace, entries, dirty: false })
+        Ok(Self {
+            namespace,
+            entries,
+            dirty: false,
+        })
     }
 
     /// A live entry, or `None` when it is missing or expired.
@@ -70,10 +85,12 @@ impl Store {
     }
 
     pub fn put(&mut self, key: &str, value: Value, ttl_ms: i64, now: i64) {
-        self.entries.insert(key.to_owned(), json!({"e": now + ttl_ms, "v": value}));
+        self.entries
+            .insert(key.to_owned(), json!({"e": now + ttl_ms, "v": value}));
         let max = max_entries(self.namespace);
         if self.entries.len() > max {
-            self.entries.retain(|_, e| e["e"].as_i64().is_some_and(|x| x > now));
+            self.entries
+                .retain(|_, e| e["e"].as_i64().is_some_and(|x| x > now));
         }
         while self.entries.len() > max {
             let soonest = self
@@ -91,7 +108,16 @@ impl Store {
 
     /// Writes back only when something changed. A failed write loses cache, never the answer.
     pub fn save<H: Host + ?Sized>(&mut self, host: &H) {
-        if self.dirty && host.call("kv", "set", self.namespace, Value::Object(self.entries.clone())).is_ok() {
+        if self.dirty
+            && host
+                .call(
+                    "kv",
+                    "set",
+                    self.namespace,
+                    Value::Object(self.entries.clone()),
+                )
+                .is_ok()
+        {
             self.dirty = false;
         }
     }

@@ -25,7 +25,11 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
     match (request.operation.as_str(), request.resource.as_str()) {
         ("get", "email.understand") => {
             // A context-only read returns the date and own addresses with no messages.
-            let limit = if p["contextOnly"] == true { 0 } else { p["limit"].as_i64().unwrap_or(10).clamp(1, 50) };
+            let limit = if p["contextOnly"] == true {
+                0
+            } else {
+                p["limit"].as_i64().unwrap_or(10).clamp(1, 50)
+            };
             pending(cx, limit).await
         }
         ("set", "email.understand") => write(cx, p).await,
@@ -110,11 +114,18 @@ async fn pending(cx: &DataContext, limit: i64) -> Result<Value> {
 
 /// Stores a result, counts a failure, or marks a message as sent by the person.
 async fn write(cx: &DataContext, p: &Value) -> Result<Value> {
-    let id = Uuid::parse_str(p["id"].as_str().unwrap_or("")).map_err(|_| anyhow::anyhow!("Invalid message id"))?;
+    let id = Uuid::parse_str(p["id"].as_str().unwrap_or(""))
+        .map_err(|_| anyhow::anyhow!("Invalid message id"))?;
     let changed = match p["action"].as_str() {
         Some("result") => {
-            let summary = p["summary"].as_str().map(|s| s.chars().take(600).collect::<String>());
-            let signals = if p["signals"].is_object() { p["signals"].clone() } else { json!({}) };
+            let summary = p["summary"]
+                .as_str()
+                .map(|s| s.chars().take(600).collect::<String>());
+            let signals = if p["signals"].is_object() {
+                p["signals"].clone()
+            } else {
+                json!({})
+            };
             cx.db()
                 .execute(
                     "UPDATE app.email_messages SET summary = $2, signals = $3,
@@ -142,7 +153,11 @@ async fn suppression(cx: &DataContext, p: &Value) -> Result<Value> {
     require(cx, "app.email_action_suppression").await?;
     let signatures: Vec<String> = p["signatures"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     // Row-level security alone limits these reads to the signed-in person.
     let sql = "SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -165,7 +180,9 @@ async fn suppression(cx: &DataContext, p: &Value) -> Result<Value> {
 async fn suppression_set(cx: &DataContext, p: &Value) -> Result<Value> {
     require(cx, "app.email_action_suppression").await?;
     let sig = p["signature"].as_str().unwrap_or("");
-    let key = p["key"].as_str().map(|k| k.chars().take(500).collect::<String>());
+    let key = p["key"]
+        .as_str()
+        .map(|k| k.chars().take(500).collect::<String>());
     let db = cx.db();
     match p["action"].as_str() {
         Some("dismiss") => {
@@ -197,7 +214,9 @@ async fn suppression_set(cx: &DataContext, p: &Value) -> Result<Value> {
             }
         }
         Some(kind @ ("context" | "deadline")) => {
-            let Some(key) = key else { bail!("Evidence key required") };
+            let Some(key) = key else {
+                bail!("Evidence key required")
+            };
             db.execute(
                 "INSERT INTO app.email_action_suppression_evidence
                    (owner_user_id, subject_signature, evidence_kind, evidence_key)
@@ -205,7 +224,11 @@ async fn suppression_set(cx: &DataContext, p: &Value) -> Result<Value> {
                 &[&sig, &kind, &key],
             )
             .await?;
-            let column = if kind == "context" { "last_context_message_key" } else { "last_deadline_evidence_key" };
+            let column = if kind == "context" {
+                "last_context_message_key"
+            } else {
+                "last_deadline_evidence_key"
+            };
             db.execute(
                 &format!(
                     "UPDATE app.email_action_suppression SET {column} = $2, updated_at = now()
@@ -230,9 +253,16 @@ async fn feedback_record(cx: &DataContext, p: &Value) -> Result<Value> {
     let (Some(actionability), Some(sender)) = (text("actionability"), text("sender")) else {
         bail!("Actionability and sender required");
     };
-    let domain = sender.rsplit('@').next().unwrap_or("").trim_end_matches('>').to_lowercase();
+    let domain = sender
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('>')
+        .to_lowercase();
     let prefix = text("subject").map(|s| s.chars().take(120).collect::<String>());
-    let account = p["connectorAccountId"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+    let account = p["connectorAccountId"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok());
     let confidence = p["confidence"].as_f64().map(|c| c as f32);
     cx.db()
         .execute(

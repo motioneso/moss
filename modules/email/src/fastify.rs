@@ -8,7 +8,8 @@ fn invalid(message: impl Into<String>) -> Error {
 }
 
 pub fn object(body: &Value) -> Result<&Map<String, Value>> {
-    body.as_object().ok_or_else(|| invalid("body must be object"))
+    body.as_object()
+        .ok_or_else(|| invalid("body must be object"))
 }
 
 pub fn required(body: &Map<String, Value>, names: &[&str]) -> Result<()> {
