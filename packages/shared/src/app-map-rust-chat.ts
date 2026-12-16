@@ -16,7 +16,7 @@ export const RUST_CHAT_FEATURES: readonly (AppMapItem & {
     id: "rust-chat-live-steps",
     runtime: "rust",
     description:
-      "While a Rust chat turn runs, the chat drawer shows live steps in plain words under the person's message—derived from each tool's description—ticking as each step finishes, with streamed reply text appearing below. The waiting indicator shows only until the first step or streamed text arrives. Once the turn finishes, completed steps fold into an expandable summary above the formatted reply, and remain attached to the saved message. Works across every agent kind supported by the runner (Claude, Codex, OpenCode). Streamed text and step labels pass through the secret cleaner before reaching the drawer, and background follow-up job payloads carry IDs only."
+      "While a Rust chat turn runs, the chat drawer shows live steps in plain words under the person's message—derived from each tool's description—ticking as each step finishes, with streamed reply text appearing below. The waiting indicator shows only until the first step or streamed text arrives. Once the turn finishes, completed steps fold into an expandable summary above the formatted reply, and remain attached to the saved message. Works across every agent kind supported by the runner (Claude, Codex, OpenCode). Streamed text, step labels, and saved replies pass through the secret cleaner before reaching the drawer or storage, and background follow-up job payloads carry IDs only."
   },
   {
     moduleId: "core",

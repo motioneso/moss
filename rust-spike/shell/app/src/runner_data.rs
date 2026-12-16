@@ -213,6 +213,21 @@ fn send_line(writer: &Mutex<Box<dyn Write + Send>>, v: &Value) -> Result<(), Str
 
 impl Inner {
     fn thread(&self) -> ChatThread {
+        // Snapshot in-memory turn state BEFORE reading the database. `finish_turn` commits the
+        // saved reply to Postgres before setting `st.turn = None`, so reading state first ensures
+        // a poll that observes `running == false` is guaranteed to see the committed reply, while
+        // `last_assistant_turn_id` prevents showing live progress beside an already-committed reply.
+        let (turn_snapshot, has_pending, approvals, completed) = {
+            let st = self.state.lock().expect("chat lock");
+            (
+                st.turn
+                    .as_ref()
+                    .map(|open| (open.turn_id.clone(), open.live.snapshot())),
+                st.book.has_pending(),
+                st.book.views(&self.account),
+                st.completed.clone(),
+            )
+        };
         let (messages, last_assistant_turn_id, unavailable) = match self.store.view() {
             Ok(view) => (view.messages, view.last_assistant_turn_id, false),
             Err(e) => {
@@ -220,17 +235,14 @@ impl Inner {
                 (Vec::new(), None, true)
             }
         };
-        let st = self.state.lock().expect("chat lock");
-        let active_turn = st
-            .turn
-            .as_ref()
-            .filter(|open| last_assistant_turn_id.as_deref() != Some(open.turn_id.as_str()));
-        let running = active_turn.is_some();
-        let live = active_turn.map(|open| open.live.snapshot());
+        let live = turn_snapshot.and_then(|(turn_id, snap)| {
+            (last_assistant_turn_id.as_deref() != Some(turn_id.as_str())).then_some(snap)
+        });
+        let running = live.is_some();
         ChatThread {
             status: if unavailable {
                 "Chat history is unavailable".into()
-            } else if st.book.has_pending() {
+            } else if has_pending {
                 "Waiting for your approval".into()
             } else if running {
                 "Working".into()
@@ -240,8 +252,8 @@ impl Inner {
             model_label: "Your agent".into(),
             messages,
             running,
-            approvals: st.book.views(&self.account),
-            completed: st.completed.clone(),
+            approvals,
+            completed,
             live,
         }
     }
@@ -638,6 +650,7 @@ impl Inner {
                 None => (None, Vec::new()),
             }
         };
+        let result = result.map(|reply| crate::chat_steps::clean_streamed_text(&reply));
         // Save first, with no lock held. The turn closes even when saving fails, so the
         // account never stays busy.
         if let Some(thread) = thread {

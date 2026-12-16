@@ -311,6 +311,20 @@ pub fn parse_inlines(input: &str) -> Vec<Inline> {
             }
         }
 
+        // Bold + italic: ***...***
+        if let Some(after) = rest.strip_prefix("***") {
+            if let Some(end) = after.find("***") {
+                if end > 0 {
+                    flush(&mut buf, &mut nodes);
+                    nodes.push(Inline::Strong(vec![Inline::Em(parse_inlines(
+                        &after[..end],
+                    ))]));
+                    rest = &after[end + 3..];
+                    continue;
+                }
+            }
+        }
+
         // Bold: **...**
         if let Some(after) = rest.strip_prefix("**") {
             if let Some(end) = after.find("**") {
@@ -345,6 +359,8 @@ pub fn parse_inlines(input: &str) -> Vec<Inline> {
                 if let Some(close_paren) = url_rest.find(')') {
                     let href = url_rest[..close_paren].trim();
                     if !label.is_empty()
+                        && !label.contains(']')
+                        && !label.contains('[')
                         && (href.starts_with("https://") || href.starts_with("http://"))
                         && !href.chars().any(char::is_whitespace)
                     {
@@ -404,6 +420,26 @@ mod tests {
                     href: "https://example.com".into()
                 }
             ]
+        );
+    }
+
+    #[test]
+    fn handles_brackets_before_links_and_bold_italic() {
+        assert_eq!(
+            parse_inlines("[done] see [report](https://example.com)"),
+            vec![
+                Inline::Text("[done] see ".into()),
+                Inline::Link {
+                    label: "report".into(),
+                    href: "https://example.com".into()
+                }
+            ]
+        );
+        assert_eq!(
+            parse_inlines("***bold italic***"),
+            vec![Inline::Strong(vec![Inline::Em(vec![Inline::Text(
+                "bold italic".into()
+            )])])]
         );
     }
 }

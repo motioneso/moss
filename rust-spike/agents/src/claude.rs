@@ -116,23 +116,33 @@ impl ClaudeSession {
 
         let mut tools_used = Vec::new();
         let mut started_tools = std::collections::HashSet::new();
+        let mut unnamed_tools_started_in_msg: usize = 0;
+        let mut saw_stream_event = false;
         let mut streamed_text = false;
         let mut text_out = String::new();
         loop {
             let v = self.lines.recv(TURN_QUIET).await?;
             match v["type"].as_str() {
                 Some("stream_event") => {
+                    saw_stream_event = true;
                     let ev = &v["event"];
                     match ev["type"].as_str() {
                         Some("message_start") => {
                             streamed_text = false;
+                            unnamed_tools_started_in_msg = 0;
                         }
                         Some("content_block_start") => {
                             let block = &ev["content_block"];
                             if block["type"] == "tool_use" {
                                 let id = block["id"].as_str().unwrap_or_default().to_string();
                                 let name = block["name"].as_str().unwrap_or_default().to_string();
-                                if id.is_empty() || started_tools.insert(id.clone()) {
+                                let is_new = if id.is_empty() {
+                                    unnamed_tools_started_in_msg += 1;
+                                    true
+                                } else {
+                                    started_tools.insert(id.clone())
+                                };
+                                if is_new {
                                     events(AgentEvent::ToolStarted {
                                         id,
                                         name: name.clone(),
@@ -158,6 +168,7 @@ impl ClaudeSession {
                     }
                 }
                 Some("assistant") => {
+                    let mut unnamed_seen = 0usize;
                     for block in v["message"]["content"].as_array().into_iter().flatten() {
                         match block["type"].as_str() {
                             Some("text") => {
@@ -174,7 +185,18 @@ impl ClaudeSession {
                             Some("tool_use") => {
                                 let id = block["id"].as_str().unwrap_or_default().to_string();
                                 let name = block["name"].as_str().unwrap_or_default().to_string();
-                                if id.is_empty() || started_tools.insert(id.clone()) {
+                                let is_new = if id.is_empty() {
+                                    unnamed_seen += 1;
+                                    if unnamed_seen > unnamed_tools_started_in_msg {
+                                        unnamed_tools_started_in_msg = unnamed_seen;
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                } else {
+                                    started_tools.insert(id.clone())
+                                };
+                                if is_new {
                                     events(AgentEvent::ToolStarted {
                                         id,
                                         name: name.clone(),
@@ -185,7 +207,13 @@ impl ClaudeSession {
                             _ => {}
                         }
                     }
-                    streamed_text = false;
+                    // When `--include-partial-messages` is active, `message_start` resets
+                    // `streamed_text` between messages; keeping it true here prevents duplicate
+                    // emissions if multiple `assistant` snapshots arrive for the same message.
+                    if !saw_stream_event {
+                        streamed_text = false;
+                        unnamed_tools_started_in_msg = 0;
+                    }
                 }
                 Some("user") => {
                     for block in v["message"]["content"].as_array().into_iter().flatten() {

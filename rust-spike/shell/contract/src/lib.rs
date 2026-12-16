@@ -64,7 +64,7 @@ pub struct ChatAttachment {
     pub size_bytes: usize,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus {
     Now,

@@ -984,7 +984,7 @@ mod socket {
             runner.send(json!({"event": "text", "delta": "**Moved 4 tasks.**\n\nAuth Bea"}));
             runner.send(json!({"event": "text", "delta": "rer TOP_SECRET_TOKEN_777"}));
             gate_rx.recv().unwrap();
-            runner.send(json!({"event": "done", "text": "**Moved 4 tasks.**"}));
+            runner.send(json!({"event": "done", "text": "**Moved 4 tasks.**\n\nAuth Bearer TOP_SECRET_TOKEN_777\nUpdated docs/2026-12-16-design.md"}));
         });
 
         let initial = data
@@ -1033,11 +1033,21 @@ mod socket {
         );
         gate_tx.send(()).unwrap();
 
-        // Wait for turn to finish and fold steps into the saved assistant reply.
+        // Wait for turn to finish and fold steps into the saved assistant reply (redacted too).
         let done = wait_for(&data, "finished reply", |t| !t.running);
         assert!(done.live.is_none());
         let reply = done.messages.last().unwrap();
-        assert_eq!(reply.text, "**Moved 4 tasks.**");
+        assert!(reply.text.contains("**Moved 4 tasks.**"), "{}", reply.text);
+        assert!(
+            reply.text.contains("docs/2026-12-16-design.md"),
+            "{}",
+            reply.text
+        );
+        assert!(
+            !reply.text.contains("TOP_SECRET_TOKEN_777"),
+            "secret leaked in final saved reply: {}",
+            reply.text
+        );
         assert_eq!(reply.steps.len(), 2);
         assert_eq!(reply.steps[0].text, "Read your open tasks");
         assert_eq!(reply.steps[1].text, "Moved 4 tasks to Monday");

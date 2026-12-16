@@ -71,7 +71,10 @@ impl StepNamer {
             return builtin;
         }
         let bare = strip_server_prefix(raw_name);
-        let human = humanize_tool_name(bare);
+        // Clean secrets BEFORE splitting/humanizing so key=value, URL credentials, and
+        // provider tokens are redacted intact rather than fragmented.
+        let redacted = clean_step_text(bare);
+        let human = humanize_tool_name(&redacted);
         let cleaned = clean_step_text(&human);
         if cleaned.is_empty() {
             StepLabels {
@@ -159,23 +162,34 @@ fn builtin_agent_labels(raw_name: &str) -> Option<StepLabels> {
 }
 
 fn humanize_tool_name(bare: &str) -> String {
-    let mut out = String::new();
-    let mut prev_lower = false;
-    for ch in bare.chars() {
-        if matches!(ch, '_' | '.' | '-' | '/' | ':') {
-            if !out.ends_with(' ') && !out.is_empty() {
-                out.push(' ');
-            }
-            prev_lower = false;
+    let mut parts = Vec::new();
+    for word in bare.split_whitespace() {
+        if word == safety_core::redact::REDACTED || word == "[hidden]" {
+            parts.push(word.to_owned());
             continue;
         }
-        if ch.is_ascii_uppercase() && prev_lower && !out.ends_with(' ') {
-            out.push(' ');
+        let mut out = String::new();
+        let mut prev_lower = false;
+        for ch in word.chars() {
+            if matches!(ch, '_' | '.' | '-' | '/' | ':') {
+                if !out.ends_with(' ') && !out.is_empty() {
+                    out.push(' ');
+                }
+                prev_lower = false;
+                continue;
+            }
+            if ch.is_ascii_uppercase() && prev_lower && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            out.push(ch.to_ascii_lowercase());
+            prev_lower = ch.is_ascii_lowercase();
         }
-        out.push(ch.to_ascii_lowercase());
-        prev_lower = ch.is_ascii_lowercase();
+        let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !cleaned.is_empty() {
+            parts.push(cleaned);
+        }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    parts.join(" ")
 }
 
 /// Converts a tool's manifest/builtin description into concise, plain-English active, done, and
@@ -428,8 +442,8 @@ fn conjugate_verb(lower: &str) -> Option<(&'static str, &'static str, &'static s
     })
 }
 
-/// Cleans a single-line step label through both existing secret cleaners (`safety-core` and
-/// `moss-agents`), collapsing line breaks.
+/// Cleans a single-line step label through the existing secret cleaners (`safety-core`,
+/// known credential patterns, and `moss-agents`), collapsing line breaks.
 pub fn clean_step_text(raw: &str) -> String {
     let single_line: String = raw
         .chars()
@@ -441,17 +455,18 @@ pub fn clean_step_text(raw: &str) -> String {
             }
         })
         .collect();
-    let stage1 = safety_core::redact::redact_text(&single_line);
+    let stage1 = clean_streamed_text(&single_line);
     let stage2 = moss_agents::redact::redact_line(&stage1);
     stage2.trim().to_owned()
 }
 
-/// Cleans multi-line streamed reply text through the existing `safety-core` secret cleaner plus
-/// bare-token and PEM private-key redaction, preserving markdown newlines and whitespace.
+/// Cleans multi-line streamed reply text and final replies through the existing `safety-core`
+/// secret cleaner plus PEM private-key and known credential-prefix/JWT redaction, preserving
+/// markdown newlines, Unicode whitespace, and ordinary paths/filenames.
 pub fn clean_streamed_text(raw: &str) -> String {
     let without_pem = redact_pem_blocks(raw);
     let stage1 = safety_core::redact::redact_text(&without_pem);
-    redact_bare_tokens_preserving_whitespace(&stage1)
+    redact_known_credentials(&stage1)
 }
 
 fn redact_pem_blocks(text: &str) -> String {
@@ -466,75 +481,18 @@ fn redact_pem_blocks(text: &str) -> String {
         .into_owned()
 }
 
-fn redact_bare_tokens_preserving_whitespace(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut idx = 0;
-    let bytes = text.as_bytes();
-    while idx < bytes.len() {
-        if bytes[idx].is_ascii_whitespace() {
-            let start = idx;
-            while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
-                idx += 1;
-            }
-            out.push_str(&text[start..idx]);
-        } else {
-            let start = idx;
-            while idx < text.len() {
-                let ch = text[idx..].chars().next().unwrap();
-                if ch.is_whitespace() {
-                    break;
-                }
-                idx += ch.len_utf8();
-            }
-            let word = &text[start..idx];
-            if is_bare_secret_token(word) {
-                out.push_str(safety_core::redact::REDACTED);
-            } else {
-                out.push_str(word);
-            }
-        }
-    }
-    out
-}
-
-fn is_bare_secret_token(word: &str) -> bool {
-    let core = word.trim_matches(|c: char| "\"'`,;()[]{}<>.*_".contains(c));
-    if core.len() < 12 {
-        return false;
-    }
-    // Known credential prefixes (OpenAI/Anthropic/Stripe/GitHub/Slack/AWS).
-    const PREFIXES: &[&str] = &[
-        "sk-",
-        "sk_live_",
-        "sk_test_",
-        "pk_live_",
-        "pk_test_",
-        "rk_live_",
-        "rk_test_",
-        "ghp_",
-        "gho_",
-        "github_pat_",
-        "xoxb-",
-        "xoxp-",
-        "xoxa-",
-        "xoxr-",
-        "xoxs-",
-        "AKIA",
-    ];
-    if PREFIXES.iter().any(|p| core.starts_with(p))
-        && core
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-    {
-        return true;
-    }
-    // Long mixed letter+digit opaque tokens (e.g. JWTs, bearer values echoed standalone).
-    core.len() >= 20
-        && core
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_.=+/".contains(c))
-        && core.chars().any(|c| c.is_ascii_digit())
-        && core.chars().any(|c| c.is_ascii_alphabetic())
+/// Redacts standalone provider keys, tokens, and JWTs even when adjacent to punctuation (`!`,
+/// `?`, `:`, quotes), without touching ordinary paths, filenames, or Unicode whitespace.
+fn redact_known_credentials(text: &str) -> String {
+    static CRED: OnceLock<regex::Regex> = OnceLock::new();
+    let cred = CRED.get_or_init(|| {
+        regex::Regex::new(
+            r"(?:(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|(?:sk-ant|sk-proj|sk|ghp|gho|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})",
+        )
+        .expect("constant credential regex")
+    });
+    cred.replace_all(text, safety_core::redact::REDACTED)
+        .into_owned()
 }
 
 struct LiveStep {
@@ -717,34 +675,48 @@ mod tests {
         let mut live = LiveTurn::default();
         let namer = StepNamer::from_tools(&[]);
 
-        // Secret embedded in an unknown tool name never leaks into step text.
+        // Secrets embedded in an unknown tool name / OpenCode title never leak, even in
+        // lowercase/fragment form.
         live.start_tool(
             "t1",
-            "tool_token=MOSS_SECRET_999 sk-ant-oat01-AbCdEf0123456789xyz",
+            "fetch postgres://moss:MYPASS99@db.internal/app api_key:TOPVAL88 sk-ant-oat01-AbCdEf0123456789xyz!",
             &namer,
         );
-        let snap = live.snapshot();
-        assert!(!snap.steps[0].text.contains("MOSS_SECRET_999"));
-        assert!(!snap.steps[0].text.contains("sk-ant-oat01"));
+        let step_lower = live.snapshot().steps[0].text.to_ascii_lowercase();
+        for forbidden in ["mypass99", "topval88", "oat01", "ef0123456789xyz"] {
+            assert!(
+                !step_lower.contains(forbidden),
+                "secret fragment {forbidden:?} leaked in step: {step_lower}"
+            );
+        }
 
-        // Secrets split across multiple streaming text deltas are redacted when accumulated.
-        live.push_text("Done.\n\nAuthorization: Bea");
+        // Secrets split across multiple streaming text deltas (including punctuation-adjacent
+        // keys and Unicode whitespace like NBSP / narrow no-break space) are redacted cleanly
+        // while normal paths and markdown survive.
+        live.push_text("Done\u{00A0}at\u{202F}15:30.\n\nAuthorization: Bea");
         live.push_text("rer MOSS-SPLIT-SECRET-42\n");
         live.push_text("postgres://moss:SUP3R_S3CR3T@db.internal/app\n");
-        live.push_text("Key sk-ant-oat01-");
-        live.push_text("AbCdEf0123456789xyzXYZ\n");
+        live.push_text("Key:sk-ant-oat01-");
+        live.push_text("AbCdEf0123456789xyzXYZ!\n");
         live.push_text(
             "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n",
         );
+        live.push_text("Updated docs/2026-12-16-design.md and invoice-2026-12-16-paid.pdf\n");
         live.push_text("- **Moved 5 tasks** to Mon 22 Dec");
 
         let text = live.snapshot().text;
-        assert!(!text.contains("MOSS-SPLIT-SECRET-42"), "{text}");
-        assert!(!text.contains("SUP3R_S3CR3T"), "{text}");
-        assert!(!text.contains("AbCdEf0123456789xyzXYZ"), "{text}");
-        assert!(!text.contains("MIIEowIBAAKCAQEA"), "{text}");
-        // Ordinary markdown and newlines survive intact.
-        assert!(text.contains("Done.\n\n"), "{text}");
+        for forbidden in [
+            "MOSS-SPLIT-SECRET-42",
+            "SUP3R_S3CR3T",
+            "AbCdEf0123456789xyzXYZ",
+            "MIIEowIBAAKCAQEA",
+        ] {
+            assert!(!text.contains(forbidden), "leaked {forbidden}: {text}");
+        }
+        // Ordinary markdown, paths, filenames, and Unicode whitespace survive intact.
+        assert!(text.contains("Done\u{00A0}at\u{202F}15:30.\n\n"), "{text}");
+        assert!(text.contains("docs/2026-12-16-design.md"), "{text}");
+        assert!(text.contains("invoice-2026-12-16-paid.pdf"), "{text}");
         assert!(text.contains("- **Moved 5 tasks** to Mon 22 Dec"), "{text}");
     }
 
