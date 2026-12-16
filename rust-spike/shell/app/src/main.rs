@@ -20,7 +20,7 @@ use moss_network::{
 };
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ChatError, ChatThread, DecideApproval, SendMessage, ShellData, ShellView,
+    ChatError, ChatThread, DecideApproval, DecideApprovalBatch, SendMessage, ShellData, ShellView,
 };
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;

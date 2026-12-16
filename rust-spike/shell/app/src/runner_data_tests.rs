@@ -698,6 +698,8 @@ mod socket {
                 turn_id: "t".into(),
                 thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(mine))),
+                shutdown: None,
+                cancelled: Arc::new(AtomicBool::new(false)),
                 live: crate::chat_steps::LiveTurn::default(),
             });
             st.book.add(crate::chat_approvals::Record {
@@ -1051,6 +1053,241 @@ mod socket {
         assert_eq!(reply.steps.len(), 2);
         assert_eq!(reply.steps[0].text, "Read your open tasks");
         assert_eq!(reply.steps[1].text, "Moved 4 tasks to Monday");
+        task.join().unwrap();
+    }
+
+    #[test]
+    fn batched_module_approvals_run_only_ticked_items_and_refuse_unlisted_calls() {
+        struct BatchCommitments(Arc<Mutex<Vec<String>>>);
+        impl ChatTools for BatchCommitments {
+            fn list(&self) -> Result<Vec<ToolDef>, String> {
+                let mut def = read();
+                def.name = "commitments_reject".into();
+                def.module = Some("commitments".into());
+                def.facts.risk = moss_agents::approvals::Risk::Write;
+                def.facts.execution_auto = false;
+                Ok(vec![def])
+            }
+            fn run(&self, _: &str, _: &str, _: Value) -> Result<String, String> {
+                Err("Needs an approval card".into())
+            }
+            fn card(
+                &self,
+                _: &str,
+                _: &str,
+                args: &Value,
+            ) -> Result<
+                moss_module_host::chat_tools::ApprovalCardRecord,
+                moss_agents::gateway::PreparationError,
+            > {
+                let id = args["candidateId"].as_str().unwrap();
+                Ok(moss_module_host::chat_tools::ApprovalCardRecord {
+                    batch: false,
+                    title: "Action request".into(),
+                    target: "Commitments: Reject a suggestion".into(),
+                    fields: vec![moss_shell_contract::CardField {
+                        label: "Item".into(),
+                        value: format!("Suggestion {id}"),
+                    }
+                    .into_host()],
+                    version: Some(format!("ver-{id}")),
+                    content: None,
+                    danger: false,
+                })
+            }
+            fn run_approved(
+                &self,
+                _: &str,
+                _: &str,
+                args: Value,
+                version: Option<&str>,
+            ) -> Result<String, String> {
+                let id = args["candidateId"].as_str().unwrap().to_owned();
+                assert_eq!(version, Some(format!("ver-{id}").as_str()));
+                self.0.lock().unwrap().push(id);
+                Ok("rejected".into())
+            }
+        }
+        trait IntoHostField {
+            fn into_host(self) -> moss_module_host::chat_tools::CardField;
+        }
+        impl IntoHostField for moss_shell_contract::CardField {
+            fn into_host(self) -> moss_module_host::chat_tools::CardField {
+                moss_module_host::chat_tools::CardField {
+                    label: self.label,
+                    value: self.value,
+                }
+            }
+        }
+
+        let rig = Rig::new();
+        let executed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let data = RunnerShellData::with_limits(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(BatchCommitments(executed.clone())),
+            Limits::default(),
+        );
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            let turn_id = runner.chat["turn_id"].as_str().unwrap().to_owned();
+            for n in 1..=110u64 {
+                runner.send(json!({
+                    "event": "approval",
+                    "id": n,
+                    "card": {
+                        "source": "moss",
+                        "tool": "commitments_reject",
+                        "title": "PLANTED",
+                        "input": {"candidateId": format!("c-{n}")}
+                    }
+                }));
+            }
+            let mut answers = std::collections::HashMap::new();
+            for _ in 0..110 {
+                let ans = runner.next().unwrap();
+                assert_eq!(ans["op"], "answer");
+                answers.insert(ans["id"].as_u64().unwrap(), ans["allow"].as_bool().unwrap());
+            }
+            let mut call_seq = 0u64;
+            for n in 1..=110u64 {
+                if answers[&n] {
+                    call_seq += 1;
+                    runner.send(json!({
+                        "event": "tool_call",
+                        "call_id": format!("{turn_id}:{call_seq}"),
+                        "name": "commitments_reject",
+                        "arguments": {"candidateId": format!("c-{n}")}
+                    }));
+                    assert_eq!(runner.next().unwrap()["ok"], true);
+                }
+            }
+            // Unticked item c-2 and an unlisted item c-999 must both be refused even if forged.
+            for forged in ["c-2", "c-999"] {
+                call_seq += 1;
+                runner.send(json!({
+                    "event": "tool_call",
+                    "call_id": format!("{turn_id}:{call_seq}"),
+                    "name": "commitments_reject",
+                    "arguments": {"candidateId": forged}
+                }));
+                assert_eq!(runner.next().unwrap()["ok"], false);
+            }
+            runner.send(json!({"event": "done", "text": "Cleared 108 commitments."}));
+        });
+
+        data.send_message(&SendMessage {
+            text: "clear my pending commitments".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let thread = wait_for(&data, "110-item grouped approval card", |t| {
+            t.approvals.len() == 1 && t.approvals[0].items.len() == 110
+        });
+        let card = &thread.approvals[0];
+        assert_eq!(card.title, "Clear 110 commitments");
+        let mut approved_ids = Vec::new();
+        let mut declined_ids = Vec::new();
+        for item in &card.items {
+            if item.label == "Suggestion c-2" || item.label == "Suggestion c-50" {
+                declined_ids.push(item.id.clone());
+            } else {
+                approved_ids.push(item.id.clone());
+            }
+        }
+        data.decide_approval_batch(ME, &approved_ids, &declined_ids)
+            .unwrap();
+
+        let finished = wait_for(&data, "turn finish", |t| !t.running);
+        let ran = executed.lock().unwrap();
+        assert_eq!(ran.len(), 108);
+        assert!(!ran.contains(&"c-2".to_string()));
+        assert!(!ran.contains(&"c-50".to_string()));
+        assert!(!ran.contains(&"c-999".to_string()));
+        assert_eq!(finished.approvals.len(), 1);
+        assert_eq!(
+            finished.approvals[0].title,
+            "Clear 110 commitments (108 of 110 approved)"
+        );
+        task.join().unwrap();
+    }
+
+    #[test]
+    fn stopping_chat_while_approvals_are_pending_ends_the_turn_and_clears_every_pending_card() {
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            // Send 3 pending approval cards (2 grouped commitments + 1 permission request).
+            for (id, cand) in [(1, "c-1"), (2, "c-2")] {
+                runner.send(json!({
+                    "event": "approval",
+                    "id": id,
+                    "card": {
+                        "source": "moss",
+                        "tool": "commitments_accept",
+                        "title": "PLANTED",
+                        "input": {"candidateId": cand}
+                    }
+                }));
+            }
+            runner.send(ask(3));
+            // Stopping refuses every pending runner id and closes the socket.
+            let mut denied = Vec::new();
+            while let Some(msg) = runner.next() {
+                if msg["op"] == "answer" {
+                    assert_eq!(msg["allow"], false);
+                    denied.push(msg["id"].as_u64().unwrap());
+                }
+            }
+            denied.sort();
+            assert_eq!(denied, vec![1, 2, 3]);
+        });
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let data = RunnerShellData::with_limits(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(ActionTools(calls.clone())),
+            Limits::default(),
+        );
+        data.send_message(&SendMessage {
+            text: "clear commitments".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let pending = wait_for(&data, "pending approval cards", |t| {
+            t.running && t.approvals.len() == 2 && t.approvals[0].items.len() == 2
+        });
+        assert_eq!(pending.status, "Waiting for your approval");
+        let card_id = pending.approvals[0].items[0].id.clone();
+
+        // Another account cannot stop this turn.
+        assert_eq!(
+            data.stop_chat_turn("someone-else").unwrap_err(),
+            ChatError::NotFound
+        );
+        assert!(data.chat_thread().running);
+
+        // Owner stops the turn while cards are pending.
+        let stopped = data.stop_chat_turn(ME).unwrap();
+        assert!(!stopped.running, "turn must stop immediately: {stopped:?}");
+        assert!(
+            stopped.approvals.is_empty(),
+            "every pending card for the stopped turn must be cleared: {:?}",
+            stopped.approvals
+        );
+        assert_eq!(stopped.status, "Connected");
+        // Previously pending card can no longer be approved.
+        assert_eq!(
+            data.decide_approval(ME, &card_id, Decision::Approve)
+                .unwrap_err(),
+            ChatError::Closed
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
         task.join().unwrap();
     }
 }

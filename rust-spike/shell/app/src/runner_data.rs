@@ -8,7 +8,8 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::chat_approvals::{self, Book, Record};
@@ -73,6 +74,10 @@ struct OpenTurn {
     thread: uuid::Uuid,
     /// The held socket's write half. Answers to the runner go through it.
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// Shuts down the runner socket when the person stops the turn mid-flight.
+    shutdown: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Set when the person explicitly stops the running turn.
+    cancelled: Arc<AtomicBool>,
     /// Live steps and streamed text accumulated while this turn runs.
     live: crate::chat_steps::LiveTurn,
 }
@@ -125,6 +130,7 @@ struct Inner {
     limits: Limits,
     store: Arc<dyn ChatStore>,
     state: Mutex<State>,
+    turn_done: Condvar,
 }
 
 pub struct RunnerShellData {
@@ -197,6 +203,7 @@ impl RunnerShellData {
                 limits,
                 store,
                 state: Mutex::new(State::default()),
+                turn_done: Condvar::new(),
             }),
         }
     }
@@ -284,6 +291,70 @@ impl Inner {
         Ok(self.thread())
     }
 
+    fn decide_batch(
+        &self,
+        actor: &str,
+        approved_ids: &[String],
+        declined_ids: &[String],
+    ) -> Result<ChatThread, ChatError> {
+        let now = Instant::now();
+        self.expire(now);
+        {
+            let mut st = self.state.lock().expect("chat lock");
+            let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
+            let answers = st.book.decide_batch(actor, approved_ids, declined_ids)?;
+            for (runner_id, allow) in answers {
+                send_line(
+                    &writer,
+                    &json!({"op":"answer","id":runner_id,"allow":allow}),
+                )
+                .map_err(|_| ChatError::Closed)?;
+            }
+        }
+        Ok(self.thread())
+    }
+
+    /// Stops the active turn for `actor`, refuses and clears every pending approval card for it,
+    /// closes the runner socket so the agent stops, and returns the settled thread.
+    fn stop_turn(&self, actor: &str) -> Result<ChatThread, ChatError> {
+        if actor != self.account {
+            return Err(ChatError::NotFound);
+        }
+        let target_turn = {
+            let mut st = self.state.lock().expect("chat lock");
+            let Some(open) = st.turn.as_mut() else {
+                return Ok(self.thread());
+            };
+            let turn_id = open.turn_id.clone();
+            open.cancelled.store(true, Ordering::SeqCst);
+            let writer = open.writer.clone();
+            let shutdown = open.shutdown.clone();
+            let refused = st.book.cancel_turn(actor, &turn_id);
+            Some((turn_id, writer, shutdown, refused))
+        };
+        if let Some((turn_id, writer, shutdown, refused)) = target_turn {
+            for id in refused {
+                let _ = send_line(&writer, &json!({"op":"answer","id":id,"allow":false}));
+            }
+            if let Some(shutdown) = shutdown {
+                shutdown();
+            }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut st = self.state.lock().expect("chat lock");
+            while st.turn.as_ref().is_some_and(|open| open.turn_id == turn_id) {
+                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                let (next, wait) = self.turn_done.wait_timeout(st, rem).expect("chat lock");
+                st = next;
+                if wait.timed_out() {
+                    break;
+                }
+            }
+        }
+        Ok(self.thread())
+    }
+
     /// True when the runner's secret is readable and its address accepts a connection.
     fn runner_ready(&self) -> bool {
         std::fs::read_to_string(self.root.join("runner.secret")).is_ok()
@@ -306,10 +377,20 @@ impl Inner {
         let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(
             stream.try_clone().map_err(|e| e.to_string())?,
         )));
-        {
+        let stopper = stream.try_clone().map_err(|e| e.to_string())?;
+        let shutdown: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = stopper.shutdown();
+        });
+        let cancelled = {
             let mut st = self.state.lock().expect("chat lock");
             let open = st.turn.as_mut().ok_or("the turn is not open")?;
             open.writer = writer.clone();
+            open.shutdown = Some(shutdown);
+            open.cancelled.clone()
+        };
+        if cancelled.load(Ordering::SeqCst) {
+            let _ = stream.shutdown();
+            return Err("Stopped.".to_string());
         }
         send_line(&writer, &json!({"op": "hello", "secret": secret.trim()}))?;
         let mut tools = self.tools.list()?;
@@ -357,6 +438,9 @@ impl Inner {
         let started = Instant::now();
         let mut last_heard = started;
         let outcome = loop {
+            if cancelled.load(Ordering::SeqCst) {
+                break Err("Stopped.".to_string());
+            }
             self.expire(Instant::now());
             if started.elapsed() >= self.limits.turn {
                 break Err("this turn ran longer than the 15 minute limit".to_string());
@@ -371,11 +455,24 @@ impl Inner {
             }
             let m = match events.recv_timeout(self.limits.tick) {
                 Ok(Ok(m)) => m,
-                Ok(Err(e)) => break Err(e),
+                Ok(Err(e)) => {
+                    if cancelled.load(Ordering::SeqCst) {
+                        break Err("Stopped.".to_string());
+                    }
+                    break Err(e);
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => break Err("the runner closed the chat".into()),
+                Err(_) => {
+                    if cancelled.load(Ordering::SeqCst) {
+                        break Err("Stopped.".to_string());
+                    }
+                    break Err("the runner closed the chat".into());
+                }
             };
             last_heard = Instant::now();
+            if cancelled.load(Ordering::SeqCst) {
+                break Err("Stopped.".to_string());
+            }
             match m["event"].as_str() {
                 Some("tool_started") => {
                     let id = m["id"].as_str().unwrap_or_default();
@@ -682,6 +779,7 @@ impl Inner {
         // No approval outlives its turn.
         st.book.void_turn(turn_id);
         st.turn = None;
+        self.turn_done.notify_all();
         let waiting: Vec<uuid::Uuid> = st.waiting.drain().collect();
         let wake = st.wake.clone();
         drop(st);
@@ -778,6 +876,19 @@ impl ShellData for RunnerShellData {
         decision: Decision,
     ) -> Result<ChatThread, ChatError> {
         self.inner.decide(actor, id, decision)
+    }
+
+    fn decide_approval_batch(
+        &self,
+        actor: &str,
+        approved_ids: &[String],
+        declined_ids: &[String],
+    ) -> Result<ChatThread, ChatError> {
+        self.inner.decide_batch(actor, approved_ids, declined_ids)
+    }
+
+    fn stop_chat_turn(&self, actor: &str) -> Result<ChatThread, ChatError> {
+        self.inner.stop_turn(actor)
     }
 
     fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {

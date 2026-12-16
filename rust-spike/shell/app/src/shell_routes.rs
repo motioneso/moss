@@ -158,6 +158,34 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
             ),
         )
         .route(
+            "/api/chat/stop",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                    let actor = access.actor_user_id().to_string();
+                    match d.for_actor(&access).stop_chat_turn(&actor) {
+                        Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/chat/approvals/batch",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<DecideApprovalBatch>| async move {
+                    let actor = access.actor_user_id().to_string();
+                    match d.for_actor(&access).decide_approval_batch(
+                        &actor,
+                        &body.approved_ids,
+                        &body.declined_ids,
+                    ) {
+                        Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
             "/api/chat/approvals/{id}",
             post(
                 |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>, Json(body): Json<DecideApproval>| async move {

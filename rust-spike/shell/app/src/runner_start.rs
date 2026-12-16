@@ -45,6 +45,8 @@ impl RunnerShellData {
                 turn_id: turn_id.clone(),
                 thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
+                shutdown: None,
+                cancelled: Arc::new(AtomicBool::new(false)),
                 live: crate::chat_steps::LiveTurn::default(),
             });
         }
@@ -54,6 +56,7 @@ impl RunnerShellData {
             if agent_unsure {
                 st.agent_thread = None;
             }
+            self.inner.turn_done.notify_all();
         };
         let attachments = match self.resolve_attachments(&message.attachment_ids) {
             Ok(metas) => metas,
