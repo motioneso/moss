@@ -122,6 +122,9 @@ if (sharing) {
     resume.disabled = false;
     box.checked = result.sharing || paused || blocked;
     box.disabled = false;
+    const logging = document.getElementById("detailed-logging");
+    logging.checked = result.detailed_logging === true;
+    logging.disabled = false;
     document.getElementById("firewall").textContent =
       paused || blocked
         ? "Paused"
@@ -193,6 +196,19 @@ if (sharing) {
     } else {
       say("Open your firewall settings and look for Moss in the list of allowed programs.");
     }
+  });
+  const logging = document.getElementById("detailed-logging");
+  logging.addEventListener("change", async () => {
+    const wanted = logging.checked;
+    logging.disabled = true;
+    try {
+      await call("/api/network/logging", "PUT", { detailed: wanted });
+      say("");
+    } catch (error) {
+      logging.checked = !wanted;
+      sayAlert(error.message);
+    }
+    logging.disabled = false;
   });
   box.addEventListener("change", () => {
     if (box.checked) {

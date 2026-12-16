@@ -578,6 +578,8 @@ fn main() {
             .or_else(|| args.network.parent().map(Path::to_path_buf))
             .ok_or("The network file needs a folder")?;
         portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
+        safety_core::diag::init(&folder);
+        safety_core::diag::step("server", "starting");
         let firewall = firewall::Firewall::new(
             &folder,
             std::env::current_exe().map_err(|_| "Cannot find the server program")?,
