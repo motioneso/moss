@@ -7,6 +7,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod desktop;
+mod external_link;
 mod launch;
 mod link;
 mod notifier;
@@ -409,8 +410,17 @@ fn main() {
                 let _ = ipc.send_event(UserEvent::Ipc(request.into_body()));
             }
         })
-        .with_navigation_handler(|url| is_app_page(&url))
-        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_navigation_handler(|url| {
+            if is_app_page(&url) {
+                return true;
+            }
+            external_link::open(&url);
+            false
+        })
+        .with_new_window_req_handler(|url, _| {
+            external_link::open(&url);
+            NewWindowResponse::Deny
+        })
         .with_url(HOME);
     let connect = build(builder, &window);
     // The web engine can take focus while it initializes. Present the welcome window
@@ -1679,9 +1689,16 @@ impl App {
                     let _ = links.send_event(UserEvent::ShowServers);
                     return false;
                 }
-                url == origin || url.starts_with(&format!("{origin}/"))
+                if url == origin || url.starts_with(&format!("{origin}/")) {
+                    return true;
+                }
+                external_link::open(&url);
+                false
             })
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(|url, _| {
+                external_link::open(&url);
+                NewWindowResponse::Deny
+            })
             .with_ipc_handler({
                 let proxy = self.proxy.clone();
                 let server = opened.id.clone();
