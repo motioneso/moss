@@ -16,8 +16,11 @@ fn install() -> std::path::PathBuf {
     )
     .unwrap();
     let app = root.join("versions/1.0.0/moss-app");
-    std::fs::write(&app, "#!/bin/sh\necho \"started $*\" > \"$(dirname \"$0\")/../../marker\"\n")
-        .unwrap();
+    std::fs::write(
+        &app,
+        "#!/bin/sh\necho \"started $*\" > \"$(dirname \"$0\")/../../marker\"\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
     root
 }
