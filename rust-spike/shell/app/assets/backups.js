@@ -257,7 +257,7 @@ async function checkBackups() {
   try {
     paint(await call("/api/backups"));
     backupLine.clear();
-  } catch (error) {
+  } catch {
     backupLine.unknown(checkBackups);
   }
 }
