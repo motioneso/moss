@@ -1,6 +1,6 @@
 # Moss chat should feel like talking to Claude Code
 
-- Status: first draft for Ben to react to. No build until Ben approves it and agrees mockups.
+- Status: Approved by Ben 2026-12-16; screens need agreed mockups before UI build
 - Task: JS-679 (F111)
 - Date: 2026-12-16
 - Scope: Rust Moss (`rust-spike/`)
@@ -287,28 +287,30 @@ of the gap.
 
 ## 4. Questions for Ben
 
-1. **Shell on the server.**
+Ben answered all five questions with the recommended choice on 2026-12-16.
+
+1. **Shell on the server.** — **Decision (2026-12-16): (a) None.**
    - (a) None. Moss uses its own API, source and diagnostics only. Recommended, matches "Moss runs
-     itself".
+     itself". **(Chosen)**
    - (b) Allowed inside Moss's own work folder, asking every time. On macOS and Windows nothing
      holds it to that folder yet, so it could reach other accounts' files.
    - A shell for admins across the whole server is not offered. It would let an admin's Moss read
      other people's private data, which the project rules forbid.
-2. **When Moss looks in its memory.**
+2. **When Moss looks in its memory.** — **Decision (2026-12-16): (a) On every message.**
    - (a) On every message, searching with what you asked. Recommended, closest to Claude Code. Costs
-     a little time and model use per message.
+     a little time and model use per message. **(Chosen)**
    - (b) Only when a chat starts, as today.
-3. **Long jobs.**
+3. **Long jobs.** — **Decision (2026-12-16): (a) No time limit, with stop button and warning.**
    - (a) No time limit, a stop button and a warning on long or costly jobs. Recommended, matches
-     "no caps that block features".
+     "no caps that block features". **(Chosen)**
    - (b) Keep a limit but raise it to an hour.
-4. **Where Moss's source comes from.**
+4. **Where Moss's source comes from.** — **Decision (2026-12-16): (a) Shipped inside the app.**
    - (a) Shipped inside the app as a read-only pack for that exact version. Recommended, works
-     offline, always matches.
+     offline, always matches. **(Chosen)**
    - (b) Fetched from the public repository at the running version. Smaller download, needs the
      internet.
-5. **Which agents get this first.**
-   - (a) All agent kinds together, because the new pieces are server tools. Recommended.
+5. **Which agents get this first.** — **Decision (2026-12-16): (a) All agent kinds together.**
+   - (a) All agent kinds together, because the new pieces are server tools. Recommended. **(Chosen)**
    - (b) Claude first, the others later.
 
 ## 5. Screens
