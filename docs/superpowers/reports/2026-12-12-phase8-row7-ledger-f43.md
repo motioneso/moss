@@ -62,6 +62,8 @@ With F51-F55, F63 timing, F58, [F61](2026-12-12-phase8-model-path-jobs-f61.md) a
 
 [F103][f103] rebuilds the Mac image and reruns the day-plan row. The rerun found the cause: the Briefings module did not ask for the longest call time the host allows, so its 5 second default expired on the slow Mac. Briefings now asks for 30 seconds (new version 0.1.4, with a test seen failing first). On a freshly built image from that fix, with fresh stand-in accounts, the row passes, so the Mac parity matrix is **114 pass, 0 fail, 4 incomplete of 118**. The rebuilt image also contains the F95 update helper. The new-computer restore on the Mac passes up to the restored copy being ready (wrong words and a damaged archive are refused with nothing written), but the sign-in step after it was not proven, so the Mac evidence row stays open. No ledger counts change: full ledger **179 tracked, 155 closed, 13 not needed, 11 open**; Row 7 alone **135 tracked, 118 closed, 9 not needed, 8 open**.
 
+[F107][f107] makes links that leave Moss work in the desktop app: an outside web link opens in the user's normal browser, Moss's own pages stay in the window, and file:, javascript: and custom-scheme addresses are refused. Proved on the Mac with a stand-in window; no row changes.
+
 [f47]: 2026-12-12-phase8-browser-follow-up-f47.md
 [f48]: 2026-12-12-phase8-notifications-follow-up-f48.md
 [f49]: 2026-12-12-phase8-installed-documents-follow-up-f49.md
@@ -75,6 +77,7 @@ With F51-F55, F63 timing, F58, [F61](2026-12-12-phase8-model-path-jobs-f61.md) a
 [f99]: 2026-12-14-phase8-prod-move-f99.md
 [f95]: 2026-12-14-phase8-mac-qualification-f95.md
 [f103]: 2026-12-15-phase8-mac-rebuild-restore-f103.md
+[f107]: 2026-12-15-phase8-desktop-external-links-f107.md
 
 Owner ruling, 2026-12-12: **no rollback after an accepted move; start over from the
 untouched original instead**. Three rollback-only rows are **Not needed**, separately
