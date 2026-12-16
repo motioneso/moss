@@ -45,6 +45,9 @@ pub const PAPERCLIP: &str = r##"<path d="M13.234 20.252 21 12.3"></path><path d=
 
 pub const ARROW_UP: &str = r##"<path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path>"##;
 
+pub const SQUARE: &str =
+    r##"<rect width="18" height="18" x="3" y="3" rx="2" fill="currentColor"></rect>"##;
+
 pub const CHEVRONS_RIGHT: &str =
     r##"<path d="m6 17 5-5-5-5"></path><path d="m13 17 5-5-5-5"></path>"##;
 

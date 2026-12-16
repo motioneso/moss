@@ -227,3 +227,243 @@ fn a_complete_batch_record_keeps_every_value_and_binds_array_order() {
         .consume("a", "t1", "finance", "finance.import.apply", &parameters)
         .is_none());
 }
+
+fn commitment_reject(actor: &str, turn: &str, n: usize, runner_id: u64) -> Record {
+    let mut r = record(actor, turn, ApprovalKind::Action, runner_id);
+    r.title = "Action request".into();
+    r.target = "Commitments: Reject a commitment suggestion after the person approves.".into();
+    r.fields = vec![
+        moss_shell_contract::CardField {
+            label: "Item".into(),
+            value: format!("Follow up #{n}"),
+        },
+        moss_shell_contract::CardField {
+            label: "Action".into(),
+            value: "Reject suggestion".into(),
+        },
+    ];
+    r.action = Some(Action {
+        module: "commitments".into(),
+        tool: "commitments.reject".into(),
+        parameters: serde_json::json!({"candidateId": format!("cand-{n}")}),
+        version: Some(format!("v-{n}")),
+    });
+    r
+}
+
+#[test]
+fn hundred_ten_same_tool_calls_group_into_one_card_and_approving_runs_all() {
+    let mut book = Book::default();
+    for n in 1..=110 {
+        book.add(commitment_reject("alice", "t1", n, n as u64));
+    }
+    let views = book.views("alice");
+    assert_eq!(views.len(), 1, "110 same-tool calls must group into 1 card");
+    let card = &views[0];
+    assert!(card.batch);
+    assert_eq!(card.title, "Clear 110 commitments");
+    assert_eq!(card.items.len(), 110);
+    assert_eq!(card.items[0].label, "Follow up #1");
+    assert_eq!(card.items[109].label, "Follow up #110");
+    // Shared redundant Action field is omitted from per-item rows; no raw parameters leak.
+    assert!(card.items.iter().all(|i| i.fields.is_empty()));
+    assert!(!serde_json::to_string(&views)
+        .unwrap()
+        .contains("candidateId"));
+
+    let approved_ids: Vec<String> = card.items.iter().map(|i| i.id.clone()).collect();
+    let answers = book.decide_batch("alice", &approved_ids, &[]).unwrap();
+    assert_eq!(answers.len(), 110);
+    assert!(answers.iter().all(|(_, allow)| *allow));
+
+    for n in 1..=110 {
+        let matched = book
+            .consume(
+                "alice",
+                "t1",
+                "commitments",
+                "commitments.reject",
+                &serde_json::json!({"candidateId": format!("cand-{n}")}),
+            )
+            .unwrap_or_else(|| panic!("expected approval for cand-{n}"));
+        assert_eq!(matched.version.as_deref(), Some(format!("v-{n}").as_str()));
+    }
+    // Single settled outcome row rather than 110 outcome rows.
+    let settled = book.views("alice");
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0].state, ApprovalState::Used);
+    assert_eq!(settled[0].title, "Clear 110 commitments");
+}
+
+#[test]
+fn unticked_items_are_declined_and_unlisted_calls_are_never_covered() {
+    let mut book = Book::default();
+    for n in 1..=110 {
+        book.add(commitment_reject("alice", "t1", n, n as u64));
+    }
+    // A 111th pending call of the same tool that was not in the person's submitted list.
+    let extra = commitment_reject("alice", "t1", 111, 111);
+    let extra_id = extra.id.to_string();
+    let views = book.views("alice");
+    let shown_ids: Vec<String> = views[0].items.iter().map(|i| i.id.clone()).collect();
+    book.add(extra);
+
+    // Person unticks items 10, 55, and 110 from the 110 items they saw.
+    let mut approved_ids = Vec::new();
+    let mut declined_ids = Vec::new();
+    for (idx, id) in shown_ids.into_iter().enumerate() {
+        let n = idx + 1;
+        if matches!(n, 10 | 55 | 110) {
+            declined_ids.push(id);
+        } else {
+            approved_ids.push(id);
+        }
+    }
+
+    let answers = book
+        .decide_batch("alice", &approved_ids, &declined_ids)
+        .unwrap();
+    assert_eq!(answers.len(), 110);
+    assert_eq!(answers.iter().filter(|(_, allow)| *allow).count(), 107);
+    assert_eq!(answers.iter().filter(|(_, allow)| !*allow).count(), 3);
+    assert!(
+        !answers.iter().any(|(rid, _)| *rid == 111),
+        "unlisted pending call must not be answered by the batch decision"
+    );
+
+    // Unticked items cannot consume an approval.
+    for n in [10, 55, 110] {
+        assert!(book
+            .consume(
+                "alice",
+                "t1",
+                "commitments",
+                "commitments.reject",
+                &serde_json::json!({"candidateId": format!("cand-{n}")}),
+            )
+            .is_none());
+    }
+    // Unlisted call #111 and a fabricated parameter #999 are not covered.
+    for n in [111, 999] {
+        assert!(book
+            .consume(
+                "alice",
+                "t1",
+                "commitments",
+                "commitments.reject",
+                &serde_json::json!({"candidateId": format!("cand-{n}")}),
+            )
+            .is_none());
+    }
+    // Every ticked item still consumes cleanly (even though > MAX_RECORDS were approved and #111 was added).
+    for n in 1..=110 {
+        if matches!(n, 10 | 55 | 110) {
+            continue;
+        }
+        assert!(book
+            .consume(
+                "alice",
+                "t1",
+                "commitments",
+                "commitments.reject",
+                &serde_json::json!({"candidateId": format!("cand-{n}")}),
+            )
+            .is_some());
+    }
+    // Unlisted call #111 remains pending in its own card.
+    let views = book.views("alice");
+    let pending: Vec<_> = views
+        .iter()
+        .filter(|v| v.state == ApprovalState::Pending)
+        .collect();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, extra_id);
+}
+
+#[test]
+fn destructive_and_outbound_batches_keep_danger_previews_and_reject_mixed_tools() {
+    let mut book = Book::default();
+    for (n, to) in [(1, "dana@example.com"), (2, "alex@example.com")] {
+        let mut r = record("alice", "t1", ApprovalKind::Action, n);
+        r.danger = true;
+        r.target = "Email: Send an email".into();
+        r.fields = vec![
+            moss_shell_contract::CardField {
+                label: "To".into(),
+                value: to.into(),
+            },
+            moss_shell_contract::CardField {
+                label: "Subject".into(),
+                value: format!("Update {n}"),
+            },
+        ];
+        r.content = Some(format!("Body for {to}"));
+        r.action = Some(Action {
+            module: "connectors".into(),
+            tool: "connectors.sendEmail".into(),
+            parameters: serde_json::json!({"to": to}),
+            version: None,
+        });
+        book.add(r);
+    }
+    let other = commitment_reject("alice", "t1", 1, 99);
+    let other_id = other.id.to_string();
+    book.add(other);
+
+    let views = book.views("alice");
+    assert_eq!(
+        views.len(),
+        2,
+        "different tools must stay in separate cards"
+    );
+    let email_card = &views[0];
+    assert!(email_card.danger);
+    assert_eq!(email_card.items.len(), 2);
+    assert_eq!(
+        email_card.items[0].content.as_deref(),
+        Some("Body for dana@example.com")
+    );
+    assert_eq!(email_card.items[1].fields[0].value, "Update 2");
+
+    // Mixing a benign tool id with an outbound tool id must fail atomically.
+    assert_eq!(
+        book.decide_batch("alice", &[email_card.items[0].id.clone(), other_id], &[]),
+        Err(ChatError::Closed)
+    );
+    // Another account cannot decide alice's batch.
+    assert_eq!(
+        book.decide_batch("bob", &[email_card.items[0].id.clone()], &[]),
+        Err(ChatError::NotFound)
+    );
+    // All records remained pending after the rejected attempts.
+    assert_eq!(book.views("alice")[0].items.len(), 2);
+}
+
+#[test]
+fn cancelling_a_turn_clears_every_pending_card_for_that_turn_only() {
+    let mut book = Book::default();
+    let settled = commitment_reject("alice", "t0", 1, 1);
+    let settled_id = settled.id.to_string();
+    book.add(settled);
+    book.decide("alice", &settled_id, Decision::Reject).unwrap();
+
+    // Two pending groups in turn t1, plus another account's pending card.
+    for n in 1..=5 {
+        book.add(commitment_reject("alice", "t1", n, 10 + n as u64));
+    }
+    book.add(record("alice", "t1", ApprovalKind::Permission, 99));
+    book.add(commitment_reject("bob", "t1", 1, 200));
+
+    let refused = book.cancel_turn("alice", "t1");
+    assert_eq!(refused, vec![11, 12, 13, 14, 15, 99]);
+    assert!(!book
+        .views("alice")
+        .iter()
+        .any(|v| v.state == ApprovalState::Pending));
+    // Earlier settled outcome stays; t1 pending cards are completely cleared.
+    assert_eq!(book.views("alice").len(), 1);
+    assert_eq!(book.views("alice")[0].id, settled_id);
+    // Another account's pending card is untouched.
+    assert_eq!(book.views("bob").len(), 1);
+    assert_eq!(book.views("bob")[0].state, ApprovalState::Pending);
+}

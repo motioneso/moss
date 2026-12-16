@@ -20,6 +20,13 @@ export const RUST_CHAT_FEATURES: readonly (AppMapItem & {
   },
   {
     moduleId: "core",
+    id: "rust-chat-batched-approvals",
+    runtime: "rust",
+    description:
+      "When one chat turn asks to run the same action on multiple items, Moss forwards parallel tool calls together and groups pending approvals for that tool into one card instead of showing one card per item. The card shows a scrollable checklist of every listed item with checkboxes so you can untick any item you want to skip, along with Approve all (or Approve N of M) and Decline all. Destructive actions and outside sends still ask once per batch with their full details and previews. Approving covers only the exact ticked items shown on the card; unticked items are declined and do not run, and any call not listed in the batch is never authorised by it. Stopping a running chat turn with the Stop button works even while approval cards are waiting, ends the turn, and clears every pending approval card for that turn. Works across every agent kind supported by the runner."
+  },
+  {
+    moduleId: "core",
     id: "rust-chat-attachments",
     runtime: "rust",
     description:

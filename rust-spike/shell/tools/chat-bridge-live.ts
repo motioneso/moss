@@ -23,6 +23,7 @@ const proof = process.env.MOSS_CHAT_BRIDGE_PROOF!;
 const suppliedRunner = process.env.MOSS_CHAT_BRIDGE_RUNNER;
 if (
   !suppliedRunner &&
+  !process.env.MOSS_CHAT_BRIDGE_STAND_IN &&
   ["COMMITMENTS", "PART4D", "NOTES", "NEWS", "PART4B", "FINANCE"].some(
     (name) => process.env[`MOSS_CHAT_${name}_PROOF`] === "1"
   )
@@ -36,7 +37,12 @@ process.env.MOSS_CHAT_BRIDGE_RUNNER = runnerRoot;
 let runner: ReturnType<typeof spawn> | undefined;
 mkdirSync(proof, { recursive: true });
 const urls = getMossDatabaseUrls();
+// MOSS_BUILD_LOCK serialises builds on a shared box; the fixture itself runs outside the lock.
 function run(command: string, args: string[], extra = {}) {
+  if (process.env.MOSS_BUILD_LOCK) {
+    args = [process.env.MOSS_BUILD_LOCK, command, ...args];
+    command = "flock";
+  }
   const result = spawnSync(command, args, { stdio: "inherit", env: { ...process.env, ...extra } });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
@@ -118,6 +124,7 @@ run("python3", [
 ]);
 cargo("rust-spike/agents/Cargo.toml", ["build", "--bins"]);
 cargo("rust-spike/network/Cargo.toml", ["build", "--bin", "moss-network"]);
+cargo("rust-spike/module-host/Cargo.toml", ["test", "--no-run", "--test", "scratchpad_server"]);
 const web = join(proof, "web");
 run("bash", ["modules/scratchpad/tools/screen-build.sh"], { MOSS_SCRATCHPAD_SCREEN_WEB: web });
 const fixture = spawn(
@@ -180,7 +187,11 @@ const timer = setInterval(async () => {
           owner: string;
           other: string;
         };
-        const stand = join(process.cwd(), "rust-spike/shell/tools/chat_bridge_stand_in_agent.py");
+        const stand = join(
+          process.cwd(),
+          process.env.MOSS_CHAT_BRIDGE_STAND_IN ??
+            "rust-spike/shell/tools/chat_bridge_stand_in_agent.py"
+        );
         chmodSync(stand, 0o755);
         const accounts = Object.fromEntries(
           [owner, other].map((id) => {

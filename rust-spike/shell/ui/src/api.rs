@@ -155,6 +155,21 @@ pub async fn select_thread(id: &str) -> Result<ChatThread, String> {
     post_thread(&format!("/api/chat/threads/{id}/select")).await
 }
 
+/// Stops the running turn and clears any pending approval cards for it.
+pub async fn stop_turn() -> Result<ChatThread, String> {
+    let response = Request::post("/api/chat/stop")
+        .send()
+        .await
+        .map_err(|_| "Could not stop the chat. Try again.".to_string())?;
+    if !response.ok() {
+        return Err("Could not stop the chat. Try again.".into());
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "Could not read the chat state. Try again.".into())
+}
+
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
 pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<ChatThread, String> {
     let response = Request::post("/api/chat/messages")
@@ -285,6 +300,32 @@ pub async fn decide_approval(
 ) -> Result<ChatThread, String> {
     let response = Request::post(&format!("/api/chat/approvals/{id}"))
         .json(&moss_shell_contract::DecideApproval { decision })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|_| "Could not resolve. Try again.".to_string())?;
+    if matches!(response.status(), 404 | 409) {
+        return Err("Approval no longer available. Ask Moss again.".into());
+    }
+    if !response.ok() {
+        return Err("Could not resolve. Try again.".into());
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "Could not read the approval result. Try again.".into())
+}
+
+/// Answer a grouped approval card with the exact approved and declined item ids.
+pub async fn decide_approval_batch(
+    approved_ids: Vec<String>,
+    declined_ids: Vec<String>,
+) -> Result<ChatThread, String> {
+    let response = Request::post("/api/chat/approvals/batch")
+        .json(&moss_shell_contract::DecideApprovalBatch {
+            approved_ids,
+            declined_ids,
+        })
         .map_err(|e| e.to_string())?
         .send()
         .await

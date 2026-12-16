@@ -27,6 +27,7 @@ pub fn ChatDrawer(
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);
     let waiting = RwSignal::new(false);
+    let stopping = RwSignal::new(false);
     let connected = RwSignal::new(true);
     let draft = RwSignal::new(drafts::load(&owner_id));
     let owner = StoredValue::new(owner_id);
@@ -39,6 +40,7 @@ pub fn ChatDrawer(
     let last_scroll_sig = StoredValue::new((0usize, 0usize, 0usize, false));
     let pinned_to_bottom = StoredValue::new(true);
     let poll_gen = StoredValue::new(0u64);
+    let unticked_approvals = RwSignal::new(std::collections::HashSet::<String>::new());
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
@@ -293,6 +295,32 @@ pub fn ChatDrawer(
         });
     };
 
+    let stop = move || {
+        if stopping.get_untracked() || !waiting.get_untracked() {
+            return;
+        }
+        stopping.set(true);
+        send_error.set(None);
+        spawn_local(async move {
+            match api::stop_turn().await {
+                Ok(t) => {
+                    unticked_approvals.update(|set| set.clear());
+                    messages.set(t.messages.clone());
+                    let running = t.running;
+                    waiting.set(running);
+                    thread.set(Some(t));
+                    let next = poll_gen.get_value().wrapping_add(1);
+                    poll_gen.set_value(next);
+                    if running {
+                        poll_soon(thread, messages, waiting, poll_gen, next);
+                    }
+                }
+                Err(e) => send_error.set(Some(e)),
+            }
+            stopping.set(false);
+        });
+    };
+
     let status = move || {
         let server_status = thread
             .get()
@@ -478,10 +506,14 @@ pub fn ChatDrawer(
                             </ol>
                         </Show>
                         <For each=move || thread.get().map(|t| t.approvals).unwrap_or_default()
-                            key=|a| format!("{}:{:?}", a.id, a.state) let:card>
-                            <crate::chat_cards::ApprovalCard card=card on_thread=Callback::new(move |t: ChatThread| {
-                                messages.set(t.messages.clone()); waiting.set(t.running); thread.set(Some(t));
-                            }) />
+                            key=|a| format!("{}:{:?}:{}", a.id, a.state, a.items.len()) let:card>
+                            <crate::chat_cards::ApprovalCard
+                                card=card
+                                unticked=unticked_approvals
+                                on_thread=Callback::new(move |t: ChatThread| {
+                                    messages.set(t.messages.clone()); waiting.set(t.running); thread.set(Some(t));
+                                })
+                            />
                         </For>
                         <For each=move || thread.get().map(|t| t.completed).unwrap_or_default() key=|d| d.id.clone() let:done>
                             <crate::chat_cards::DoneRow done=done />
@@ -561,12 +593,29 @@ pub fn ChatDrawer(
                         </button>
                         <button
                             class="chatd-send"
-                            aria-label="Send"
+                            aria-label=move || if waiting.get() { "Stop generating" } else { "Send" }
+                            title=move || if waiting.get() { "Stop" } else { "Send" }
                             type="button"
-                            disabled=move || !files::can_send(&draft.get(), waiting.get(), &pending.get())
-                            on:click=move |_| send()
+                            disabled=move || {
+                                if waiting.get() {
+                                    stopping.get()
+                                } else {
+                                    !files::can_send(&draft.get(), false, &pending.get())
+                                }
+                            }
+                            on:click=move |_| {
+                                if waiting.get_untracked() {
+                                    stop();
+                                } else {
+                                    send();
+                                }
+                            }
                         >
-                            <Icon svg=icons::ARROW_UP name="arrow-up" size=17 />
+                            {move || if waiting.get() {
+                                view! { <Icon svg=icons::SQUARE name="square" size=15 /> }
+                            } else {
+                                view! { <Icon svg=icons::ARROW_UP name="arrow-up" size=17 /> }
+                            }}
                         </button>
                     </div>
                 </div>

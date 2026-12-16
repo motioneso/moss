@@ -179,7 +179,7 @@ pub struct ChatThread {
 }
 
 /// `action` is a module tool card (part 3b). `permission` is the agent's own ask.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalKind {
     Action,
@@ -203,6 +203,18 @@ pub struct CardField {
     pub value: String,
 }
 
+/// One pending request inside a grouped multi-call approval card.
+/// Never carries raw tool parameters.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ApprovalItem {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<CardField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
 /// What the browser may see of an approval. It never carries raw tool parameters.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ApprovalView {
@@ -218,6 +230,9 @@ pub struct ApprovalView {
     pub target: String,
     #[serde(default)]
     pub content: Option<String>,
+    /// Individual pending calls grouped into this card (empty for single-call cards).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ApprovalItem>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -243,6 +258,15 @@ pub enum Decision {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DecideApproval {
     pub decision: Decision,
+}
+
+/// Resolves a grouped approval card, naming every item the person approved or declined.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct DecideApprovalBatch {
+    #[serde(default)]
+    pub approved_ids: Vec<String>,
+    #[serde(default)]
+    pub declined_ids: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,6 +317,20 @@ pub trait ShellData: Send + Sync + 'static {
         id: &str,
         decision: Decision,
     ) -> Result<ChatThread, ChatError>;
+    /// Resolves a grouped batch of pending approvals on behalf of `actor`, approving only
+    /// `approved_ids` and declining only `declined_ids`. Any record not listed is untouched.
+    fn decide_approval_batch(
+        &self,
+        _actor: &str,
+        _approved_ids: &[String],
+        _declined_ids: &[String],
+    ) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Stops the currently running turn for `actor` and clears every pending approval card for it.
+    fn stop_chat_turn(&self, _actor: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
     /// The owner's saved conversations: Main first, then side chats, newest first.
     fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {
         Ok(Vec::new())
