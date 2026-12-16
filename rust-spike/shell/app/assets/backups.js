@@ -383,9 +383,11 @@ function showMove(move) {
   byId("change-folder").disabled = busy || moving;
   if (moving) {
     watching = true;
+    moveFolder = move.requested;
     folderLine.clear();
     const percent = move.total ? Math.round((100 * move.done) / move.total) : 0;
-    const text = `Moving backups. ${move.done} of ${move.total}`;
+    const text = move.total ? `Moving backups. ${move.done} of ${move.total}` : "Moving backups";
+    byId("folder-bar").hidden = !move.total;
     byId("folder-fill").style.width = `${percent}%`;
     byId("folder-bar").setAttribute("aria-valuenow", String(percent));
     byId("folder-bar").setAttribute("aria-label", text);
@@ -393,7 +395,8 @@ function showMove(move) {
     followMove(1000);
     return;
   }
-  if (!watching || !move) return;
+  // An outcome left from an earlier move is not this move's result.
+  if (!watching || !move || move.requested !== moveFolder) return;
   watching = false;
   if (move.state === "done")
     folderLine.done(

@@ -343,11 +343,12 @@ impl FolderMove {
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
-fn set_move(admin: &Admin, state: FolderMove) {
+fn set_move(admin: &Admin, requested: &Path, state: FolderMove) {
     *admin
         .folder_move
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(state);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((requested.to_path_buf(), state));
 }
 fn with_move(admin: &Admin, mut value: Value) -> Value {
     let state = admin
@@ -355,7 +356,12 @@ fn with_move(admin: &Admin, mut value: Value) -> Value {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
-        .map_or(Value::Null, FolderMove::json);
+        .map_or(Value::Null, |(requested, state)| {
+            let mut value = state.json();
+            // The page reports only the outcome of the folder it asked for.
+            value["requested"] = json!(requested);
+            value
+        });
     value["move"] = state;
     value
 }
@@ -408,6 +414,7 @@ async fn move_folder(
             .map_err(|problem| operation_error(problem.code()))?;
         set_move(
             &worker,
+            &pick.folder,
             FolderMove::Moving {
                 done: 0,
                 total: check.count,
@@ -420,7 +427,9 @@ async fn move_folder(
                 moss_backup::settings::relocate_with(
                     &worker.instance,
                     &pick.folder,
-                    &mut |done, total| set_move(&worker, FolderMove::Moving { done, total }),
+                    &mut |done, total| {
+                        set_move(&worker, &pick.folder, FolderMove::Moving { done, total })
+                    },
                 )
             }));
             let state = match outcome {
@@ -441,7 +450,7 @@ async fn move_folder(
                     at: now_ms(),
                 },
             };
-            set_move(&worker, state);
+            set_move(&worker, &pick.folder, state);
         });
         Ok::<_, Box<Response>>(started)
     })

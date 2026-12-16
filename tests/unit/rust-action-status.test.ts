@@ -291,3 +291,116 @@ describe("backups page confirms the schedule at the schedule row", () => {
     expect(backUp.disabled).toBe(false);
   });
 });
+
+describe("backups page checks a new folder, then shows the move", () => {
+  const listing = (move: unknown) => ({ ...backups(3), move });
+  const choose = async (folder: string) => {
+    (document.getElementById("change-folder") as HTMLButtonElement).click();
+    (document.getElementById("folder-input") as HTMLInputElement).value = folder;
+    (document.getElementById("folder-form") as HTMLFormElement).requestSubmit();
+    await settle();
+  };
+  const confirm = async () => {
+    (document.getElementById("move-form") as HTMLFormElement).requestSubmit();
+    await settle();
+  };
+
+  it("says why a folder was refused and moves nothing", async () => {
+    const { calls } = open("backups", {
+      "GET /api/backups": () => ({ body: listing(null) }),
+      "POST /api/backups/folder/check": () => ({
+        status: 422,
+        body: { message: "Folder not found.", code: "app_backup_folder_missing" }
+      })
+    });
+    await settle();
+    await choose("/nowhere");
+    expect(line("folder-check")).toMatchObject({ state: "failed", text: "Folder not found." });
+    expect(document.getElementById("folder-input")?.getAttribute("aria-invalid")).toBe("true");
+    expect((document.getElementById("folder-dialog") as HTMLDialogElement).open).toBe(true);
+    expect((document.getElementById("move-dialog") as HTMLDialogElement).open).toBeFalsy();
+    expect(calls.some((call) => call.key === "POST /api/backups/folder")).toBe(false);
+  });
+
+  it("shows the move's progress, then where backups now go", async () => {
+    let move: unknown = null;
+    open("backups", {
+      "GET /api/backups": () => ({ body: listing(move) }),
+      "POST /api/backups/folder/check": () => ({
+        body: { destination: "/new/Moss backups", count: 4, bytes: 2048, free: 1e9, fresh: false }
+      }),
+      "POST /api/backups/folder": (body) => {
+        expect(body).toEqual({ folder: "/new" });
+        move = { state: "moving", done: 1, total: 4, requested: "/new" };
+        return { status: 202, body: { count: 4, bytes: 2048, fresh: false } };
+      }
+    });
+    await settle();
+    await choose("/new");
+    expect(document.getElementById("move-title")?.textContent).toBe("Move 4 backups?");
+    expect(document.getElementById("move-confirm")?.textContent).toBe("Move backups");
+    await confirm();
+    expect(document.getElementById("folder-move")?.hidden).toBe(false);
+    expect(document.getElementById("folder-moving")?.textContent).toBe("Moving backups. 1 of 4");
+    expect(document.getElementById("folder-bar")?.getAttribute("aria-valuenow")).toBe("25");
+    expect((document.getElementById("change-folder") as HTMLButtonElement).disabled).toBe(true);
+    move = {
+      state: "done",
+      moved: 4,
+      folder: "/new/Moss backups",
+      at: Date.now(),
+      requested: "/new"
+    };
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(document.getElementById("folder-move")?.hidden).toBe(true);
+    expect(line("folder-status")).toMatchObject({ state: "done" });
+    expect(line("folder-status").text).toContain("Backups now go to /new/Moss backups. 4 moved.");
+    expect((document.getElementById("change-folder") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("never reports a move with a copy that did not match as done", async () => {
+    let move: unknown = null;
+    open("backups", {
+      "GET /api/backups": () => ({ body: listing(move) }),
+      "POST /api/backups/folder/check": () => ({
+        body: { destination: "/new/Moss backups", count: 2, bytes: 10, free: 1e9, fresh: false }
+      }),
+      "POST /api/backups/folder": () => {
+        move = { state: "moving", done: 0, total: 2, requested: "/new" };
+        return { status: 202, body: { count: 2, bytes: 10, fresh: false } };
+      }
+    });
+    await settle();
+    await choose("/new");
+    await confirm();
+    move = {
+      state: "failed",
+      code: "app_backup_copy_mismatch",
+      message: "A copied backup did not match the original.",
+      at: Date.now(),
+      requested: "/new"
+    };
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(line("folder-status")).toMatchObject({
+      state: "failed",
+      role: "alert",
+      text: "A copied backup did not match the original. Still using the old folder. Retry"
+    });
+    expect(document.querySelector('#folder-status[data-state="done"]')).toBeNull();
+  });
+
+  it("does not report an earlier move's outcome as this one's", async () => {
+    const stale = {
+      state: "done",
+      moved: 3,
+      folder: "/old/Moss backups",
+      at: 1,
+      requested: "/old"
+    };
+    open("backups", { "GET /api/backups": () => ({ body: listing(stale) }) });
+    await settle();
+    expect(line("folder-status").state).not.toBe("done");
+  });
+});
