@@ -81,13 +81,14 @@ try {
     }
     return result;
   }
-  async function action(button, status, actor = page) {
+  async function action(button, status, actor = page, timeout = 180_000) {
     const response = actor.waitForResponse(
-      (r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST"
+      (r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST",
+      { timeout }
     );
     await button.click();
     assert.ok((await response).status() === status, "backup action returns expected status");
-    await actor.locator("#back-up:not([disabled])").waitFor();
+    await actor.locator("#back-up:not([disabled])").waitFor({ timeout });
   }
   const folderRow = page.locator(".backup-row", { has: page.locator("#change-folder") });
   async function chooseFolder(folder) {
@@ -477,7 +478,8 @@ try {
   if (config.bulk) {
     // A larger real archive makes the move last long enough to watch.
     await writeFile(path.join(config.instance, "vault/bulk.bin"), randomBytes(config.bulk));
-    await action(page.getByRole("button", { name: "Back up now", exact: true }), 200);
+    const backUp = page.getByRole("button", { name: "Back up now", exact: true });
+    await action(backUp, 200, page, 900_000);
   }
   const before = await listing();
   const original = before.settings.folder;
