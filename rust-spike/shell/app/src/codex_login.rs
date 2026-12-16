@@ -130,9 +130,35 @@ pub fn listable(json: &Value) -> Vec<String> {
 /// No redirect is followed and no response body or header is ever returned or logged.
 pub async fn check(root: &Path, program: &Path, login: &Usable) -> Verdict {
     let Some(version) = version(program).await else {
+        safety_core::diag::fail(
+            "agent-signin",
+            "login-check",
+            "the agent program would not report its version",
+        );
         return Verdict::Unknown;
     };
-    check_at(&models_url(root), &version, login).await
+    let verdict = check_at(&models_url(root), &version, login).await;
+    match &verdict {
+        Verdict::Accepted(models) => safety_core::diag::note(
+            "agent-signin",
+            "login-check",
+            &[
+                ("result", "accepted"),
+                ("models", &models.len().to_string()),
+            ],
+        ),
+        Verdict::Refused => safety_core::diag::fail(
+            "agent-signin",
+            "login-check",
+            "the vendor refused the saved login",
+        ),
+        Verdict::Unknown => safety_core::diag::fail(
+            "agent-signin",
+            "login-check",
+            "the vendor could not be reached or sent an unreadable answer",
+        ),
+    }
+    verdict
 }
 
 pub(crate) async fn check_at(url: &str, version: &str, login: &Usable) -> Verdict {

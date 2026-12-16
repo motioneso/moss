@@ -70,6 +70,38 @@ pub struct Trust {
 const LIMIT: Duration = Duration::from_secs(15);
 
 pub async fn probe(servers: &Servers, trust: &Trust, username: &str, password: &str) -> Outcome {
+    let outcome = probe_servers(servers, trust, username, password).await;
+    // The host name and port are fixed provider presets; the account name and password never
+    // reach the log.
+    let port = servers.imap_port.to_string();
+    let fields = [
+        ("imap_host", servers.imap_host.as_str()),
+        ("imap_port", port.as_str()),
+        ("result", outcome.as_str()),
+    ];
+    if outcome == Outcome::Ok {
+        safety_core::diag::note("connector-signin", "mail-sign-in-checked", &fields);
+    } else {
+        safety_core::diag::fail_with(
+            "connector-signin",
+            "mail-sign-in-checked",
+            match outcome {
+                Outcome::AuthFailed => "the mail server refused the account name or password",
+                Outcome::TlsFailed => "the mail server's certificate was not trusted",
+                _ => "the mail server could not be reached in time",
+            },
+            &fields,
+        );
+    }
+    outcome
+}
+
+async fn probe_servers(
+    servers: &Servers,
+    trust: &Trust,
+    username: &str,
+    password: &str,
+) -> Outcome {
     match tokio::time::timeout(LIMIT, async {
         match imap(servers, trust, username, password).await {
             Outcome::Ok => smtp(servers, trust, username, password).await,

@@ -11,7 +11,9 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
+use moss_agents::confine::program_folder;
 use moss_agents::terminal::{Terminal, TerminalSpec};
+use safety_core::diag;
 use safety_core::{access::AccessContext, db::DataContext, secret::Secret};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -32,45 +34,49 @@ struct Flow {
     code: Option<String>,
     closed: bool,
     submitted: bool,
+    /// A sign-in link appeared at some point, even if it was later cleared.
+    saw_url: bool,
     started: Instant,
     ready: bool,
-    /// A sign-in link appeared at some point. Kept after the code is sent, unlike `url`.
-    saw_url: bool,
-}
-
-/// Writes one sign-in step to the server log. Callers never pass a link, a code, a token or
-/// the program's screen output; launcher lines come only through `launcher_lines`.
-fn note(agent: &str, id: Option<Uuid>, step: impl std::fmt::Display) {
-    match id {
-        Some(id) => eprintln!("moss-server: agent sign-in {agent} {}: {step}", short(id)),
-        None => eprintln!("moss-server: agent sign-in {agent}: {step}"),
-    }
-}
-
-fn short(id: Uuid) -> String {
-    id.simple().to_string()[..8].to_string()
 }
 
 /// The exit code `moss-confine` uses when it cannot confine or start the agent.
 const LAUNCH_FAILED: u32 = 126;
 
-/// The `moss-confine` launcher's own error lines, capped in length. They name a path and an
-/// OS error. Only a launch that failed before the agent ran qualifies: nothing was typed in and
-/// no link appeared, so the screen holds only the launcher's words.
-fn launcher_lines(output: &str, code: Option<u32>, submitted: bool, saw_url: bool) -> Vec<&str> {
+/// Why the sandbox launcher refused to run the agent, as a fixed phrase. Only a launch that
+/// failed before the agent ran qualifies: nothing was typed in and no link appeared, so the
+/// screen holds only the launcher's own words.
+fn launch_refusal(
+    output: &str,
+    code: Option<u32>,
+    submitted: bool,
+    saw_url: bool,
+) -> Option<&'static str> {
     if code != Some(LAUNCH_FAILED) || submitted || saw_url {
-        return Vec::new();
+        return None;
     }
-    output
-        .lines()
-        .map(str::trim)
-        .filter(|l| l.starts_with("moss-confine: could not ") && !l.contains("://"))
-        .map(|l| l.get(..300).unwrap_or(l))
-        .collect()
+    output.lines().map(str::trim).find_map(|l| {
+        let rest = l.strip_prefix("moss-confine: ")?;
+        Some(if rest.starts_with("could not start") {
+            if rest.contains("Permission denied") {
+                "the sandbox could not start the program: permission denied"
+            } else if rest.contains("No such file") {
+                "the sandbox could not start the program: not found"
+            } else {
+                "the sandbox could not start the program"
+            }
+        } else if rest.starts_with("could not confine") {
+            "the system refused the sandbox"
+        } else if rest.contains("not built") {
+            "the sandbox is not available on this system"
+        } else {
+            "the sandbox launcher refused to run the program"
+        })
+    })
 }
 
 /// Reaps an ended program and logs how it ended.
-async fn note_end(f: &mut Flow, id: Uuid) {
+async fn note_end(f: &mut Flow) {
     let mut code = f.terminal.exit_code();
     for _ in 0..20 {
         if code.is_some() {
@@ -80,14 +86,22 @@ async fn note_end(f: &mut Flow, id: Uuid) {
         code = f.terminal.exit_code();
     }
     let shown = code.map_or_else(|| "unknown".to_string(), |c| c.to_string());
-    let link = if f.saw_url { "yes" } else { "no" };
-    note(
-        &f.agent.id,
-        Some(id),
-        format!("program ended, exit code {shown}, sign-in link found: {link}"),
+    diag::note(
+        "agent-signin",
+        "sign-in-program-ended",
+        &[
+            ("agent", &f.agent.id),
+            ("exit_code", &shown),
+            ("had_link", if f.saw_url { "yes" } else { "no" }),
+        ],
     );
-    for line in launcher_lines(&f.output, code, f.submitted, f.saw_url) {
-        note(&f.agent.id, Some(id), line);
+    if let Some(reason) = launch_refusal(&f.output, code, f.submitted, f.saw_url) {
+        diag::fail_with(
+            "agent-signin",
+            "sign-in-program-refused",
+            reason,
+            &[("agent", &f.agent.id)],
+        );
     }
 }
 
@@ -226,12 +240,29 @@ async fn install(
     else {
         return failure(StatusCode::NOT_FOUND, "Agent unavailable.");
     };
-    if agent_catalog::install(root, &agent).await.is_err() {
+    diag::note("agent-install", "install-started", &[("agent", &agent.id)]);
+    if let Err(error) = agent_catalog::install(root, &agent).await {
+        // Only these fixed phrases are logged, never the error text.
+        let reason = match error.to_string().as_str() {
+            "Agent unavailable" => "no download is listed for this agent",
+            "Download unavailable" => "the download server refused the request",
+            "Download too large" => "the download was larger than allowed",
+            "Package verification failed" => "the download did not match its checksum",
+            "Installer unavailable" => "the unpacking tool did not run",
+            _ => "the program could not be downloaded, unpacked or saved",
+        };
+        diag::fail_with(
+            "agent-install",
+            "install-failed",
+            reason,
+            &[("agent", &agent.id)],
+        );
         return failure(
             StatusCode::UNPROCESSABLE_ENTITY,
             "The agent could not be installed. Check the connection and try again.",
         );
     }
+    diag::note("agent-install", "installed", &[("agent", &agent.id)]);
     status(State(s), Extension(a)).await
 }
 async fn begin(
@@ -243,42 +274,42 @@ async fn begin(
         return forbidden();
     }
     if s.settings.cipher.is_none() {
-        note("any", None, "refused, the credential key is unavailable");
         return unavailable();
     }
     let Some(input) = parse(&body) else {
         return failure(StatusCode::BAD_REQUEST, "Choose an agent.");
     };
     let Some(root) = &s.settings.runner else {
-        note("any", None, "refused, no runner folder is set");
         return unavailable();
     };
     let Some(agent) = agent_catalog::list(root)
         .into_iter()
         .find(|v| v.id == input.provider_kind)
     else {
-        note("unknown", None, "refused, unknown agent");
+        diag::fail("agent-signin", "begin-refused", "unknown agent");
         return failure(StatusCode::NOT_FOUND, "Agent unavailable.");
     };
     let Some(program) = agent_catalog::program(root, &agent) else {
-        note(
-            &agent.id,
-            None,
-            format_args!("program {} not found, sign-in refused", agent.program),
+        diag::fail_with(
+            "agent-signin",
+            "begin-refused",
+            "agent program is not installed",
+            &[("agent", &agent.id)],
         );
         return failure(StatusCode::UNPROCESSABLE_ENTITY, "Install the agent first.");
     };
-    let id = Uuid::new_v4();
-    note(
-        &agent.id,
-        Some(id),
-        format_args!(
-            "program found at {}, real folder {}",
-            program.display(),
-            moss_agents::confine::program_folder(&program)
-                .map_or_else(|| "unresolved".to_string(), |d| d.display().to_string())
-        ),
+    let real_folder =
+        program_folder(&program).map_or_else(|| "unknown".to_string(), |p| p.display().to_string());
+    diag::note(
+        "agent-signin",
+        "begin",
+        &[
+            ("agent", &agent.id),
+            ("program", &program.display().to_string()),
+            ("real_folder", &real_folder),
+        ],
     );
+    let id = Uuid::new_v4();
     let mut extra = Vec::new();
     let home = if agent.polls() {
         // Legacy login-service.ts `start`: a working login short-circuits. This is a real
@@ -298,10 +329,10 @@ async fn begin(
             )
             .is_err()
         {
-            note(
-                &agent.id,
-                Some(id),
-                "could not make the private sign-in folder",
+            diag::fail(
+                "agent-signin",
+                "begin-failed",
+                "could not prepare the private sign-in folder",
             );
             return unavailable();
         }
@@ -316,10 +347,10 @@ async fn begin(
             .join(a.actor_user_id().to_string())
             .join("home");
         if crate::runner_config::make_private_dir(&home).is_err() {
-            note(
-                &agent.id,
-                Some(id),
-                "could not make the account's sign-in folder",
+            diag::fail(
+                "agent-signin",
+                "begin-failed",
+                "could not prepare the agent's home folder",
             );
             return unavailable();
         }
@@ -353,22 +384,18 @@ async fn begin(
     }) {
         Ok(v) => v,
         Err(e) => {
-            note(
-                &agent.id,
-                Some(id),
-                format_args!("could not start the program: {e}"),
+            diag::fail_with(
+                "agent-signin",
+                "begin-failed",
+                "the agent's sign-in program did not start",
+                &[("error", diag::io_reason(&e))],
             );
             discard(root, id);
             return unavailable();
         }
     };
-    note(
-        &agent.id,
-        Some(id),
-        format_args!("started `{} {}`", agent.program, agent.login_args.join(" ")),
-    );
+    diag::step("agent-signin", "sign-in-program-started");
     let polls = agent.polls();
-    let agent_id = agent.id.clone();
     let flow = Arc::new(tokio::sync::Mutex::new(Flow {
         owner: a.actor_user_id(),
         agent,
@@ -379,18 +406,22 @@ async fn begin(
         code: None,
         closed: false,
         submitted: false,
+        saw_url: false,
         started: Instant::now(),
         ready: false,
-        saw_url: false,
     }));
     {
         let mut flows = s.flows.lock().unwrap();
         // Bound login processes; expired sessions are removed by the timeout below.
         if flows.len() >= 8 {
-            note(&agent_id, Some(id), "refused, eight sign-ins already open");
             if polls {
                 discard(root, id);
             }
+            diag::fail(
+                "agent-signin",
+                "begin-refused",
+                "eight sign-ins are already open",
+            );
             return failure(
                 StatusCode::TOO_MANY_REQUESTS,
                 "Finish or cancel an open sign-in first.",
@@ -474,6 +505,11 @@ async fn submit(
         return unavailable();
     };
     let Some((id, flow)) = find(&s, &a, &input) else {
+        diag::fail(
+            "agent-signin",
+            "code-refused",
+            "the sign-in is gone or expired",
+        );
         return failure(StatusCode::NOT_FOUND, "Sign-in expired. Start again.");
     };
     let token = Secret::new(input.token.take().unwrap_or_default());
@@ -481,6 +517,11 @@ async fn submit(
         || token.expose_secret().len() > 4096
         || token.expose_secret().chars().any(char::is_control)
     {
+        diag::fail(
+            "agent-signin",
+            "code-refused",
+            "the pasted code was empty, too long or had control characters",
+        );
         return failure(
             StatusCode::BAD_REQUEST,
             "Paste the code from the sign-in page.",
@@ -500,22 +541,20 @@ async fn submit(
         f.output.clear();
         f.url = None;
         f.submitted = true;
-        note(
-            &f.agent.id,
-            Some(id),
-            "code received, sending it to the program",
-        );
     }
     let typed = type_code(token.expose_secret(), ENTER_DELAY, |bytes| {
         let flow = flow.clone();
         async move { flow.lock().await.terminal.write(&bytes).is_ok() }
     })
     .await;
+    if typed {
+        diag::step("agent-signin", "code-sent");
+    }
     if !typed {
-        note(
-            &input.provider_kind,
-            Some(id),
-            "could not send the code, the program is gone",
+        diag::fail(
+            "agent-signin",
+            "code-failed",
+            "the sign-in program closed before taking the code",
         );
         return unavailable();
     }
@@ -536,7 +575,6 @@ async fn cancel(
     if f.owner != a.actor_user_id() || f.agent.id != input.provider_kind {
         return failure(StatusCode::NOT_FOUND, "Sign-in unavailable.");
     }
-    note(&f.agent.id, Some(id), "cancelled");
     f.terminal.kill();
     s.flows.lock().unwrap().remove(&id);
     if let Some(root) = s.settings.runner.as_deref().filter(|_| f.agent.polls()) {
@@ -555,12 +593,16 @@ async fn advance(
         return failure(StatusCode::NOT_FOUND, "Sign-in unavailable.");
     }
     if f.started.elapsed() > Duration::from_secs(600) {
-        note(&f.agent.id, Some(id), "expired after ten minutes");
         f.terminal.kill();
         s.flows.lock().unwrap().remove(&id);
         if let Some(root) = s.settings.runner.as_deref().filter(|_| f.agent.polls()) {
             discard(root, id);
         }
+        diag::fail(
+            "agent-signin",
+            "sign-in-expired",
+            "no result within ten minutes",
+        );
         return failure(StatusCode::GONE, "Sign-in expired. Start again.");
     }
     // Read for at most half a second. Polling does not hold a database transaction.
@@ -569,17 +611,20 @@ async fn advance(
         match tokio::time::timeout_at(end, f.terminal.output.recv()).await {
             Ok(Some(bytes)) => {
                 if f.output.len() + bytes.len() > 1024 * 1024 {
-                    note(
-                        &f.agent.id,
-                        Some(id),
-                        "stopped, the program printed over 1 MB",
-                    );
                     f.terminal.kill();
+                    diag::fail(
+                        "agent-signin",
+                        "sign-in-failed",
+                        "the sign-in program wrote more than 1 MB",
+                    );
                     return unavailable();
                 }
                 f.output.push_str(&String::from_utf8_lossy(&bytes));
             }
             Ok(None) => {
+                if !f.closed {
+                    note_end(&mut f).await;
+                }
                 f.closed = true;
                 break;
             }
@@ -594,7 +639,7 @@ async fn advance(
         f.url = agent_catalog::authorization_url(&f.output, &f.agent);
         if !had && f.url.is_some() {
             f.saw_url = true;
-            note(&f.agent.id, Some(id), "sign-in link found");
+            diag::step("agent-signin", "authorization-link-ready");
         }
     }
     let pattern = regex::Regex::new(r"(sk-ant-oat[A-Za-z0-9_-]{20,300})[\r\n\x1b\s]")
@@ -607,9 +652,13 @@ async fn advance(
             f.terminal.kill();
             f.output.clear();
             f.url = None;
-            note(&f.agent.id, Some(id), "token received, saving models");
+            diag::step("agent-signin", "token-received");
             if save(s, a, &f.agent, token).await.is_err() {
-                note(&f.agent.id, Some(id), "models could not be saved");
+                diag::fail(
+                    "agent-signin",
+                    "token-not-saved",
+                    "the models could not be read or saved with the new token",
+                );
                 s.flows.lock().unwrap().remove(&id);
                 return failure(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -617,9 +666,8 @@ async fn advance(
                 );
             }
             f.ready = true;
-            note(&f.agent.id, Some(id), "signed in");
+            diag::step("agent-signin", "signed-in");
         } else if f.closed {
-            note_end(&mut f, id).await;
             s.flows.lock().unwrap().remove(&id);
             return failure(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -652,28 +700,20 @@ async fn short_circuit(
     let crate::codex_login::Verdict::Accepted(models) =
         crate::codex_login::check(root, program, &login).await
     else {
+        diag::fail(
+            "agent-signin",
+            "existing-login-check",
+            "the saved login did not pass; opening a new sign-in",
+        );
         return None;
     };
+    diag::step("agent-signin", "existing-login-accepted");
     Some(match settle_codex(s, a, agent, models).await {
-        Ok(()) => {
-            note(
-                &agent.id,
-                Some(id),
-                "existing sign-in still works, no new sign-in started",
-            );
-            device_reply(agent, id, true, None, None)
-        }
-        Err(_) => {
-            note(
-                &agent.id,
-                Some(id),
-                "existing sign-in works, but its models could not be saved",
-            );
-            failure(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Codex is signed in, but its models could not be saved. Try again.",
-            )
-        }
+        Ok(()) => device_reply(agent, id, true, None, None),
+        Err(_) => failure(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Codex is signed in, but its models could not be saved. Try again.",
+        ),
     })
 }
 fn device_reply(
@@ -694,16 +734,14 @@ fn discard(root: &std::path::Path, id: Uuid) {
 /// before it is ready, and only then replaces the shared login (`onLoginReady`).
 async fn advance_device(s: &Service, a: &AccessContext, id: Uuid, f: &mut Flow) -> Response {
     let Some(root) = s.settings.runner.as_deref() else {
-        note(&f.agent.id, Some(id), "refused, no runner folder is set");
         return unavailable();
     };
     if !f.ready {
-        let had = f.url.is_some();
         f.url = agent_catalog::authorization_url(&crate::codex_login::plain(&f.output), &f.agent);
         f.code = crate::codex_login::device_code(&f.output);
-        if !had && f.url.is_some() {
+        if f.url.is_some() && !f.saw_url {
             f.saw_url = true;
-            note(&f.agent.id, Some(id), "sign-in link found");
+            diag::step("agent-signin", "authorization-link-ready");
         }
         if let Some((raw, login)) = crate::codex_shared::flow_login(root, id) {
             f.terminal.kill();
@@ -727,14 +765,28 @@ async fn advance_device(s: &Service, a: &AccessContext, id: Uuid, f: &mut Flow) 
             };
             discard(root, id);
             if let Some(message) = failed {
-                note(&f.agent.id, Some(id), message);
+                diag::fail(
+                    "agent-signin",
+                    "device-sign-in-failed",
+                    if message.contains("share") {
+                        "the sign-in could not be shared"
+                    } else if message.contains("models") {
+                        "the models could not be saved"
+                    } else {
+                        "the new sign-in did not pass its check"
+                    },
+                );
                 s.flows.lock().unwrap().remove(&id);
                 return failure(StatusCode::UNPROCESSABLE_ENTITY, message);
             }
             f.ready = true;
-            note(&f.agent.id, Some(id), "signed in");
+            diag::step("agent-signin", "signed-in");
         } else if f.closed {
-            note_end(f, id).await;
+            diag::fail(
+                "agent-signin",
+                "device-sign-in-failed",
+                "the sign-in program ended without a login",
+            );
             f.terminal.kill();
             discard(root, id);
             s.flows.lock().unwrap().remove(&id);
@@ -838,7 +890,7 @@ fn login_confinement(
 ) -> Option<moss_agents::confine::Confinement> {
     #[cfg(target_os = "linux")]
     {
-        use moss_agents::confine::{program_folder, Confinement, SYSTEM_READ, SYSTEM_WRITE};
+        use moss_agents::confine::{Confinement, SYSTEM_READ, SYSTEM_WRITE};
         let launcher = std::env::current_exe().ok()?.parent()?.join("moss-confine");
         let mut read: Vec<_> = SYSTEM_READ.iter().map(std::path::PathBuf::from).collect();
         read.extend(program_folder(program));
@@ -926,23 +978,33 @@ mod keystroke_tests {
         "moss-confine: could not start /usr/local/bin/claude: Permission denied (os error 13)";
 
     #[test]
-    fn a_failed_launch_logs_only_the_launchers_own_lines() {
-        let output =
-            format!("{REFUSED}\r\nmoss-confine: could not open https://x.test/a\r\nother\r\n");
+    fn a_refused_launch_is_named_by_a_fixed_reason() {
+        let output = format!("{REFUSED}\r\n");
 
         assert_eq!(
-            super::launcher_lines(&output, Some(126), false, false),
-            vec![REFUSED]
+            super::launch_refusal(&output, Some(126), false, false),
+            Some("the sandbox could not start the program: permission denied")
+        );
+        assert_eq!(
+            super::launch_refusal(
+                "moss-confine: could not confine the agent: x\n",
+                Some(126),
+                false,
+                false
+            ),
+            Some("the system refused the sandbox")
         );
     }
 
     #[test]
-    fn nothing_from_the_screen_is_logged_once_the_agent_ran_or_a_code_was_typed() {
-        let echoed = "moss-confine: could not pasted-code-123";
-
-        assert!(super::launcher_lines(echoed, Some(126), true, false).is_empty());
-        assert!(super::launcher_lines(echoed, Some(126), false, true).is_empty());
-        assert!(super::launcher_lines(echoed, Some(1), false, false).is_empty());
-        assert!(super::launcher_lines(echoed, None, false, false).is_empty());
+    fn no_refusal_is_reported_once_the_agent_ran_or_a_code_was_typed() {
+        assert_eq!(super::launch_refusal(REFUSED, Some(126), true, false), None);
+        assert_eq!(super::launch_refusal(REFUSED, Some(126), false, true), None);
+        assert_eq!(super::launch_refusal(REFUSED, Some(1), false, false), None);
+        assert_eq!(super::launch_refusal(REFUSED, None, false, false), None);
+        assert_eq!(
+            super::launch_refusal("other\n", Some(126), false, false),
+            None
+        );
     }
 }
