@@ -206,7 +206,7 @@
   padding: 0;
 }
 
-.chatd-job__steps .chatd-peek__body {
+.chatd-peek--quiet .chatd-peek__body {
   padding: var(--space-3) 0 0;
 }
 
@@ -251,9 +251,14 @@
   column-gap: var(--space-4);
 }
 
+.chatd-receipt .action-request-fields {
+  margin-top: var(--space-1);
+}
+
 @media (max-width: 600px) {
   .chatd-receipt .action-request-field {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
   }
 }
 

@@ -589,7 +589,7 @@ def board(slug: str, name: str, states: list) -> str:
                    for key, label in states)
     phone = "".join(f'<figure><h3>{esc(label)}</h3><iframe class="p" loading="lazy" '
                     f'title="{esc(label)}, phone" src="chat.html?s={key}"></iframe></figure>'
-                    for key, label in states)
+                    for key, label in states if not key.endswith("-wide"))
     body = (f'<p><a href="index.html">All pieces</a></p><h1>{esc(name)}</h1><nav>{nav}</nav>'
             f'<h2>Desktop</h2><div class="desktop">{desk}</div>'
             f'<h2>Phone</h2><div class="phones">{phone}</div>')
