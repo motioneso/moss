@@ -332,6 +332,8 @@ Any new chat ability or setting updates the app map in the same pull request.
 Mockups of each piece, desktop and phone, must be agreed with Ben before any build. Use the design
 system skill and the existing chat drawer as the base.
 
+Draft mockups, for Ben to agree: [mockups/moss-chat-like-claude-code/](mockups/moss-chat-like-claude-code/README.md).
+
 ## Not in scope
 
 - Building anything. This is a draft for discussion.
