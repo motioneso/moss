@@ -12,6 +12,7 @@ use axum::{
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
+    diag,
     secret::Secret,
 };
 use serde_json::{json, Value};
@@ -179,26 +180,85 @@ async fn forward(
         .and_then(|v| v.strip_prefix("Bearer "))
         .and_then(|v| v.parse::<Uuid>().ok());
     let Some(token) = token else {
+        diag::fail(
+            "chat-model",
+            "call-refused",
+            "the model call carried no valid token",
+        );
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+        diag::fail(
+            "chat-model",
+            "call-refused",
+            "the model call body was not JSON",
+        );
         return StatusCode::BAD_REQUEST.into_response();
     };
     let mut grants = relay.grants.lock().await;
     let Some(grant) = grants.get_mut(&token) else {
+        diag::fail("chat-model", "call-refused", "no live grant for this token");
         return StatusCode::UNAUTHORIZED.into_response();
     };
     if let Err(status) = grant.authorize(&uri, &body) {
+        diag::fail_with(
+            "chat-model",
+            "call-refused",
+            if status == StatusCode::UNAUTHORIZED {
+                "the grant expired"
+            } else {
+                "the call used a path, query or model the grant does not allow"
+            },
+            &[("status", status.as_str())],
+        );
         return status.into_response();
     }
     let grant = grant.clone();
     drop(grants);
     let Ok(_permit) = relay.requests.try_acquire() else {
+        diag::fail("chat-model", "call-refused", "too many model calls at once");
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
+    diag::note("chat-model", "call-started", &[("kind", grant.kind)]);
     match request(&relay, &grant, uri.path(), body, &headers).await {
-        Ok((content_type, output)) => ([("content-type", content_type)], output).into_response(),
-        Err(_) => failure(),
+        Ok((content_type, output)) => {
+            diag::note("chat-model", "call-finished", &[("kind", grant.kind)]);
+            ([("content-type", content_type)], output).into_response()
+        }
+        Err(error) => {
+            diag::fail_with(
+                "chat-model",
+                "call-failed",
+                call_failure_reason(&error),
+                &[("kind", grant.kind)],
+            );
+            failure()
+        }
+    }
+}
+/// A fixed phrase for why a model call failed. The error text itself is never logged.
+fn call_failure_reason(error: &anyhow::Error) -> &'static str {
+    if let Some(error) = error.downcast_ref::<reqwest::Error>() {
+        return if error.is_timeout() {
+            "the model service timed out"
+        } else if error.is_connect() {
+            "the model service could not be reached"
+        } else {
+            "the connection to the model service broke"
+        };
+    }
+    match error.to_string().as_str() {
+        "Chat choice unavailable" => "the chosen chat model could not be read",
+        "Chat choice changed" => "the chat model changed during the turn",
+        "Database unavailable" => "the database was unavailable",
+        "Provider unavailable" => "the model provider is missing, inactive or not allowed",
+        "Provider changed" => "the provider no longer matches the chosen model type",
+        "Credential unavailable" => "the saved model sign-in could not be opened",
+        "Endpoint unavailable" => "the model address is missing or not allowed",
+        "Model unavailable" => "the model service refused the call",
+        "Model reply too large" => "the model reply was too large",
+        "Model reply refused" => "the model reply was refused",
+        _ => "the model call failed",
     }
 }
 fn allowed_path(kind: &str, path: &str) -> bool {
@@ -307,6 +367,14 @@ async fn transmit(
         );
     }
     let mut response = request.send().await?;
+    if !response.status().is_success() {
+        diag::fail_with(
+            "chat-model",
+            "model-refused",
+            "the model service answered with an error status",
+            &[("status", response.status().as_str())],
+        );
+    }
     anyhow::ensure!(response.status().is_success(), "Model unavailable");
     let content_type = if response
         .headers()
@@ -355,6 +423,25 @@ fn echoes(output: &[u8], key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_failed_model_call_is_logged_with_a_fixed_reason_never_the_error_text() {
+        let marker = "SENTINEL-bearer-9d41";
+        for error in [
+            anyhow::anyhow!("upstream rejected Bearer {marker}"),
+            anyhow::anyhow!("Model unavailable"),
+            anyhow::anyhow!("Credential unavailable"),
+        ] {
+            assert!(!call_failure_reason(&error).contains(marker));
+        }
+        assert_eq!(
+            call_failure_reason(&anyhow::anyhow!("upstream rejected Bearer {marker}")),
+            "the model call failed"
+        );
+        assert_eq!(
+            call_failure_reason(&anyhow::anyhow!("Model unavailable")),
+            "the model service refused the call"
+        );
+    }
     #[test]
     fn allowed_model_calls_renew_idle_expiry_but_denied_calls_do_not() {
         let mut grant = Grant {

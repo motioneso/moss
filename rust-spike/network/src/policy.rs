@@ -92,28 +92,45 @@ impl Policy {
         peer: IpAddr,
         path: &str,
     ) -> Result<(), u16> {
-        let authority = single(headers, "host").ok_or(421u16)?.to_ascii_lowercase();
+        self.check_why(headers, method, peer, path)
+            .map_err(|(status, _)| status)
+    }
+
+    /// The full check, with a fixed phrase naming the rule that refused the request.
+    pub fn check_why(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        peer: IpAddr,
+        path: &str,
+    ) -> Result<(), (u16, &'static str)> {
+        let authority = single(headers, "host")
+            .ok_or((421u16, "no single Host header"))?
+            .to_ascii_lowercase();
         let (origin, _, local, front) = self
             .origins
             .iter()
             .find(|(_, a, _, _)| a == &authority)
-            .ok_or(421u16)?;
+            .ok_or((421u16, "Host is not a configured address"))?;
         if !self.sharing() && (!loopback(peer) || !(*local || *front)) {
-            return Err(403);
+            return Err((
+                403,
+                "sharing is off and the request is not from this computer",
+            ));
         }
         if headers.contains_key("origin") {
             if single(headers, "origin") != Some(origin.as_str()) {
-                return Err(403);
+                return Err((403, "Origin does not match the Host address"));
             }
         } else if !matches!(*method, Method::GET | Method::HEAD) {
-            return Err(403);
+            return Err((403, "a change request carried no Origin"));
         }
         if headers
             .get("sec-fetch-site")
             .is_some_and(|v| v == "cross-site")
             && !(page_visit(headers, method) && !api_path(path))
         {
-            return Err(403);
+            return Err((403, "cross-site request"));
         }
         Ok(())
     }
@@ -123,7 +140,9 @@ impl Policy {
 fn page_visit(headers: &HeaderMap, method: &Method) -> bool {
     matches!(*method, Method::GET | Method::HEAD)
         && !headers.contains_key("origin")
-        && headers.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
+        && headers
+            .get("sec-fetch-mode")
+            .is_some_and(|v| v == "navigate")
         && headers
             .get("sec-fetch-dest")
             .is_none_or(|v| v == "document")

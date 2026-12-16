@@ -354,7 +354,15 @@ fn main() {
         std::process::exit(0);
     };
     let store = Store::new(args.data);
+    // The app logs every step and failure to its own rotating file in its data folder.
+    safety_core::diag::use_file(&store.data.join(safety_core::diag::APP_LOG_FILE));
+    safety_core::diag::step("desktop-app", "started");
     let servers = store.load().unwrap_or_else(|_| {
+        safety_core::diag::fail(
+            "desktop-app",
+            "server-list-unreadable",
+            "the saved server list could not be read",
+        );
         eprintln!("moss-app: the server list is unreadable; starting with an empty list");
         Servers::default()
     });
@@ -1493,6 +1501,18 @@ impl App {
         self.current = Some(id.clone());
         let name = target.name();
         self.show(json!({"screen":"connecting", "name": name}));
+        safety_core::diag::note(
+            "desktop-connection",
+            "connecting",
+            &[(
+                "server",
+                if matches!(target, Target::Local { .. }) {
+                    "this computer"
+                } else {
+                    "another computer"
+                },
+            )],
+        );
         let (proxy, turn) = (self.proxy.clone(), self.turn);
         let install = self.install.clone();
         self.runtime.spawn(async move {
@@ -1505,13 +1525,16 @@ impl App {
                     .map(|(_, der)| (remote.origin.clone(), der)),
             };
             let event = match reached {
-                Ok((origin, certificate)) => UserEvent::Open(Opened {
+                Ok((origin, certificate)) => {
+                    safety_core::diag::step("desktop-connection", "connected");
+                    UserEvent::Open(Opened {
                     id,
                     name,
                     origin,
                     certificate,
                     os_trust: matches!(&target, Target::Remote(remote) if remote.pin.is_empty()),
-                }),
+                    })
+                }
                 Err(problem) => UserEvent::Show(problem_screen(&target, &problem)),
             };
             let _ = proxy.send_event(UserEvent::Later(turn, Box::new(event)));
@@ -1777,6 +1800,22 @@ impl App {
 fn problem_screen(target: &Target, problem: &Problem) -> Value {
     let name = target.name();
     let local = matches!(target, Target::Local { .. });
+    safety_core::diag::fail_with(
+        "desktop-connection",
+        "connection-problem",
+        "the app could not reach or open the server",
+        &[
+            ("code", problem.code()),
+            (
+                "server",
+                if local {
+                    "this computer"
+                } else {
+                    "another computer"
+                },
+            ),
+        ],
+    );
     let mut state = match problem {
         Problem::CertificateChanged { fingerprint } => match target {
             Target::Remote(remote) => json!({

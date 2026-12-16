@@ -22,9 +22,11 @@ impl RunnerShellData {
         begin: Begin<'_>,
     ) -> Result<Start, ChatError> {
         let mut message = message.clone();
+        safety_core::diag::step("chat", "turn-requested");
         {
             let mut st = self.inner.state.lock().expect("chat lock");
             if st.turn.is_some() {
+                safety_core::diag::fail("chat", "turn-refused", "another turn is still running");
                 return match begin {
                     Begin::Drawer => Err(ChatError::Busy),
                     Begin::Voice(request, _) => {
@@ -60,12 +62,22 @@ impl RunnerShellData {
         };
         if message.text.trim().is_empty() && attachments.is_empty() {
             release(false);
+            safety_core::diag::fail(
+                "chat",
+                "turn-refused",
+                "the message and attachments were empty",
+            );
             return Err(ChatError::Refused("Write a message or attach a file."));
         }
         let thread = match self.inner.store.current() {
             Ok(thread) => thread,
             Err(e) => {
                 eprintln!("moss-server: could not open the conversation: {e}");
+                safety_core::diag::fail(
+                    "chat",
+                    "turn-failed",
+                    "the conversation could not be opened",
+                );
                 release(false);
                 return Err(ChatError::Unavailable);
             }
@@ -116,6 +128,11 @@ impl RunnerShellData {
                 }
                 Err(e) => {
                     eprintln!("moss-server: could not replay saved chat: {e}");
+                    safety_core::diag::fail(
+                        "chat",
+                        "turn-failed",
+                        "the saved chat could not be replayed",
+                    );
                     release(true);
                     return Err(ChatError::Unavailable);
                 }
@@ -156,6 +173,7 @@ impl RunnerShellData {
             Ok(thread) => thread,
             Err(e) => {
                 eprintln!("moss-server: could not save the message: {e}");
+                safety_core::diag::fail("chat", "turn-failed", "the message could not be saved");
                 release(false);
                 return Err(ChatError::Unavailable);
             }
@@ -193,7 +211,17 @@ impl RunnerShellData {
                 started: Some(Instant::now()),
                 ..Default::default()
             };
+            safety_core::diag::step("chat", "turn-started");
             let result = inner.run_turn(&message, &turn_id, &mut report);
+            if result.is_err() {
+                safety_core::diag::fail(
+                    "chat",
+                    "turn-failed",
+                    "the agent turn ended with an error",
+                );
+            } else {
+                safety_core::diag::step("chat", "turn-finished");
+            }
             inner.finish_turn(&turn_id, result, &quote, report);
         });
         Ok(Start::Started)

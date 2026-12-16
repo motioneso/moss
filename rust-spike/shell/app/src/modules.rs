@@ -1008,12 +1008,28 @@ pub fn load_when_ready(
     let diagnostics = std::env::var_os("MOSS_TEST_REFRESH_DIAGNOSTICS").is_some();
     let host = retry_until_open(
         || {
+            safety_core::diag::step("modules", "startup-attempt");
             let result =
                 crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
                     .and_then(|()| {
                         crate::module_bootstrap::set_failure(None);
                         open(&path, database.clone())
                     });
+            match &result {
+                Ok(_) => safety_core::diag::step("modules", "startup-succeeded"),
+                Err(error) if error.is::<crate::module_bootstrap::InstallFailed>() => {
+                    safety_core::diag::fail(
+                        "modules",
+                        "startup-failed",
+                        "the first-start install failed; the server log names the cause",
+                    )
+                }
+                Err(_) => safety_core::diag::fail(
+                    "modules",
+                    "startup-failed",
+                    "the module host could not be prepared or opened",
+                ),
+            }
             if diagnostics {
                 if let Err(error) = &result {
                     eprintln!("Module startup failed: {error:#}");
