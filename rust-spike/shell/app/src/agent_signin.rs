@@ -35,6 +35,52 @@ struct Flow {
     started: Instant,
     ready: bool,
 }
+
+/// Writes one sign-in step to the server log. Callers never pass a link, a code, a token or
+/// the program's screen output; launcher lines come only through `launcher_lines`.
+fn note(agent: &str, id: Option<Uuid>, step: impl std::fmt::Display) {
+    match id {
+        Some(id) => eprintln!("moss-server: agent sign-in {agent} {}: {step}", short(id)),
+        None => eprintln!("moss-server: agent sign-in {agent}: {step}"),
+    }
+}
+
+fn short(id: Uuid) -> String {
+    id.simple().to_string()[..8].to_string()
+}
+
+/// The `moss-confine` launcher's own error lines. They name a path and an OS error, never
+/// anything the agent printed.
+fn launcher_lines(output: &str) -> Vec<&str> {
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("moss-confine:"))
+        .collect()
+}
+
+/// Reaps an ended program and logs how it ended.
+async fn note_end(f: &mut Flow, id: Uuid) {
+    let mut code = f.terminal.exit_code();
+    for _ in 0..20 {
+        if code.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        code = f.terminal.exit_code();
+    }
+    let code = code.map_or_else(|| "unknown".to_string(), |c| c.to_string());
+    let link = if f.url.is_some() { "yes" } else { "no" };
+    note(
+        &f.agent.id,
+        Some(id),
+        format!("program ended, exit code {code}, sign-in link found: {link}"),
+    );
+    for line in launcher_lines(&f.output) {
+        note(&f.agent.id, Some(id), line);
+    }
+}
+
 struct Service {
     settings: Arc<Settings>,
     flows: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Flow>>>>,
@@ -199,18 +245,35 @@ async fn begin(
         .into_iter()
         .find(|v| v.id == input.provider_kind)
     else {
+        note(&input.provider_kind, None, "refused, unknown agent");
         return failure(StatusCode::NOT_FOUND, "Agent unavailable.");
     };
     let Some(program) = agent_catalog::program(root, &agent) else {
+        note(
+            &agent.id,
+            None,
+            format_args!("program {} not found, sign-in refused", agent.program),
+        );
         return failure(StatusCode::UNPROCESSABLE_ENTITY, "Install the agent first.");
     };
     let id = Uuid::new_v4();
+    note(
+        &agent.id,
+        Some(id),
+        format_args!(
+            "program found at {}, real folder {}",
+            program.display(),
+            moss_agents::confine::program_folder(&program)
+                .map_or_else(|| "unresolved".to_string(), |d| d.display().to_string())
+        ),
+    );
     let mut extra = Vec::new();
     let home = if agent.polls() {
         // Legacy login-service.ts `start`: a working login short-circuits. This is a real
         // check, never a saved answer, so a person fixing a broken login always gets a fresh
         // place to sign in.
         if let Some(response) = short_circuit(&s, &a, root, &agent, &program, id).await {
+            note(&agent.id, Some(id), "existing sign-in still works, no new sign-in started");
             return response;
         }
         // The sign-in runs in its own private folder, so a failed or cancelled one can never
@@ -224,6 +287,7 @@ async fn begin(
             )
             .is_err()
         {
+            note(&agent.id, Some(id), "could not make the private sign-in folder");
             return unavailable();
         }
         extra.push((
@@ -237,6 +301,7 @@ async fn begin(
             .join(a.actor_user_id().to_string())
             .join("home");
         if crate::runner_config::make_private_dir(&home).is_err() {
+            note(&agent.id, Some(id), "could not make the account's sign-in folder");
             return unavailable();
         }
         home
@@ -268,12 +333,19 @@ async fn begin(
         cols: 120,
     }) {
         Ok(v) => v,
-        Err(_) => {
+        Err(e) => {
+            note(&agent.id, Some(id), format_args!("could not start the program: {e}"));
             discard(root, id);
             return unavailable();
         }
     };
+    note(
+        &agent.id,
+        Some(id),
+        format_args!("started `{} {}`", agent.program, agent.login_args.join(" ")),
+    );
     let polls = agent.polls();
+    let agent_id = agent.id.clone();
     let flow = Arc::new(tokio::sync::Mutex::new(Flow {
         owner: a.actor_user_id(),
         agent,
@@ -291,6 +363,7 @@ async fn begin(
         let mut flows = s.flows.lock().unwrap();
         // Bound login processes; expired sessions are removed by the timeout below.
         if flows.len() >= 8 {
+            note(&agent_id, Some(id), "refused, eight sign-ins already open");
             if polls {
                 discard(root, id);
             }
@@ -403,6 +476,7 @@ async fn submit(
         f.output.clear();
         f.url = None;
         f.submitted = true;
+        note(&f.agent.id, Some(id), "code received, sending it to the program");
     }
     let typed = type_code(token.expose_secret(), ENTER_DELAY, |bytes| {
         let flow = flow.clone();
@@ -410,6 +484,7 @@ async fn submit(
     })
     .await;
     if !typed {
+        note(&input.provider_kind, Some(id), "could not send the code, the program is gone");
         return unavailable();
     }
     advance(&s, &a, id, flow).await
@@ -429,6 +504,7 @@ async fn cancel(
     if f.owner != a.actor_user_id() || f.agent.id != input.provider_kind {
         return failure(StatusCode::NOT_FOUND, "Sign-in unavailable.");
     }
+    note(&f.agent.id, Some(id), "cancelled");
     f.terminal.kill();
     s.flows.lock().unwrap().remove(&id);
     if let Some(root) = s.settings.runner.as_deref().filter(|_| f.agent.polls()) {
@@ -447,6 +523,7 @@ async fn advance(
         return failure(StatusCode::NOT_FOUND, "Sign-in unavailable.");
     }
     if f.started.elapsed() > Duration::from_secs(600) {
+        note(&f.agent.id, Some(id), "expired after ten minutes");
         f.terminal.kill();
         s.flows.lock().unwrap().remove(&id);
         if let Some(root) = s.settings.runner.as_deref().filter(|_| f.agent.polls()) {
@@ -460,6 +537,7 @@ async fn advance(
         match tokio::time::timeout_at(end, f.terminal.output.recv()).await {
             Ok(Some(bytes)) => {
                 if f.output.len() + bytes.len() > 1024 * 1024 {
+                    note(&f.agent.id, Some(id), "stopped, the program printed over 1 MB");
                     f.terminal.kill();
                     return unavailable();
                 }
@@ -476,7 +554,11 @@ async fn advance(
         return advance_device(s, a, id, &mut f).await;
     }
     if !f.submitted {
+        let had = f.url.is_some();
         f.url = agent_catalog::authorization_url(&f.output, &f.agent);
+        if !had && f.url.is_some() {
+            note(&f.agent.id, Some(id), "sign-in link found");
+        }
     }
     let pattern = regex::Regex::new(r"(sk-ant-oat[A-Za-z0-9_-]{20,300})[\r\n\x1b\s]")
         .expect("fixed token pattern");
@@ -488,7 +570,9 @@ async fn advance(
             f.terminal.kill();
             f.output.clear();
             f.url = None;
+            note(&f.agent.id, Some(id), "token received, saving models");
             if save(s, a, &f.agent, token).await.is_err() {
+                note(&f.agent.id, Some(id), "models could not be saved");
                 s.flows.lock().unwrap().remove(&id);
                 return failure(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -496,6 +580,18 @@ async fn advance(
                 );
             }
             f.ready = true;
+            note(&f.agent.id, Some(id), "signed in");
+        } else if f.closed {
+            note_end(&mut f, id).await;
+            s.flows.lock().unwrap().remove(&id);
+            return failure(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                if f.submitted {
+                    "The sign-in ended without a login. Start again."
+                } else {
+                    "The sign-in program stopped before it gave a sign-in link. Start again."
+                },
+            );
         }
     }
     Json(json!({"providerKind":f.agent.id,"loginId":id,"status":if f.ready {"ready"} else if f.url.is_some(){"awaiting_token"} else {"awaiting_authorization"},"authorizationUrl":f.url,"installState":if f.ready {"ready"}else{"needs_login"}})).into_response()
@@ -550,8 +646,12 @@ async fn advance_device(s: &Service, a: &AccessContext, id: Uuid, f: &mut Flow) 
         return unavailable();
     };
     if !f.ready {
+        let had = f.url.is_some();
         f.url = agent_catalog::authorization_url(&crate::codex_login::plain(&f.output), &f.agent);
         f.code = crate::codex_login::device_code(&f.output);
+        if !had && f.url.is_some() {
+            note(&f.agent.id, Some(id), "sign-in link found");
+        }
         if let Some((raw, login)) = crate::codex_shared::flow_login(root, id) {
             f.terminal.kill();
             f.output.clear();
@@ -574,11 +674,14 @@ async fn advance_device(s: &Service, a: &AccessContext, id: Uuid, f: &mut Flow) 
             };
             discard(root, id);
             if let Some(message) = failed {
+                note(&f.agent.id, Some(id), message);
                 s.flows.lock().unwrap().remove(&id);
                 return failure(StatusCode::UNPROCESSABLE_ENTITY, message);
             }
             f.ready = true;
+            note(&f.agent.id, Some(id), "signed in");
         } else if f.closed {
+            note_end(f, id).await;
             f.terminal.kill();
             discard(root, id);
             s.flows.lock().unwrap().remove(&id);
@@ -682,12 +785,10 @@ fn login_confinement(
 ) -> Option<moss_agents::confine::Confinement> {
     #[cfg(target_os = "linux")]
     {
-        use moss_agents::confine::{Confinement, SYSTEM_READ, SYSTEM_WRITE};
+        use moss_agents::confine::{program_folder, Confinement, SYSTEM_READ, SYSTEM_WRITE};
         let launcher = std::env::current_exe().ok()?.parent()?.join("moss-confine");
         let mut read: Vec<_> = SYSTEM_READ.iter().map(std::path::PathBuf::from).collect();
-        if let Some(parent) = program.parent() {
-            read.push(parent.to_owned());
-        }
+        read.extend(program_folder(program));
         let mut write: Vec<_> = SYSTEM_WRITE
             .iter()
             .map(std::path::PathBuf::from)
@@ -748,5 +849,35 @@ mod keystroke_tests {
 
         assert!(!ok);
         assert_eq!(*writes.lock().unwrap(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_sign_in_confinement_reads_a_linked_programs_real_folder() {
+        let dir = std::env::temp_dir().join(format!("moss sign-in link {}", uuid::Uuid::new_v4()));
+        let versions = dir.join("versions");
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&versions).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(versions.join("2.0.0"), "").unwrap();
+        std::os::unix::fs::symlink(versions.join("2.0.0"), bin.join("claude")).unwrap();
+
+        let c = super::login_confinement(&dir, &bin.join("claude")).unwrap();
+
+        let real = std::fs::canonicalize(&versions).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(c.read.contains(&real), "{:?}", c.read);
+    }
+
+    #[test]
+    fn only_the_launchers_own_lines_reach_the_log() {
+        let output = "Visit https://claude.ai/oauth/authorize?code=true&state=s\r\n\
+            moss-confine: could not start /usr/local/bin/claude: Permission denied (os error 13)\r\n\
+            Paste code here if prompted >";
+
+        assert_eq!(
+            super::launcher_lines(output),
+            vec!["moss-confine: could not start /usr/local/bin/claude: Permission denied (os error 13)"]
+        );
     }
 }

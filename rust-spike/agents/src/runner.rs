@@ -394,12 +394,7 @@ impl Runner {
         let confinement = self.cfg.confine_bin.as_ref().map(|launcher| {
             let mut read: Vec<PathBuf> = SYSTEM_READ.iter().map(PathBuf::from).collect();
             for p in [&setup.program, &self.cfg.gateway_bin] {
-                if let Some(dir) = std::fs::canonicalize(p)
-                    .ok()
-                    .and_then(|c| c.parent().map(Path::to_path_buf))
-                {
-                    read.push(dir);
-                }
+                read.extend(crate::confine::program_folder(p));
             }
             let mut write: Vec<PathBuf> = SYSTEM_WRITE
                 .iter()

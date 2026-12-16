@@ -49,6 +49,17 @@ pub const SYSTEM_WRITE: &[&str] = &[
     "/dev/urandom",
 ];
 
+/// The folder an agent's program must be readable from.
+///
+/// Landlock checks the file a link points to, and installers often place a link in a `bin`
+/// folder that points into a versions folder. So this is the real file's folder.
+pub fn program_folder(program: &std::path::Path) -> Option<PathBuf> {
+    std::fs::canonicalize(program)
+        .ok()?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+}
+
 impl Confinement {
     /// Rewrites a launch so the launcher confines itself first, then runs the agent.
     pub fn wrap(&self, program: &std::path::Path, args: &[String]) -> (PathBuf, Vec<String>) {
