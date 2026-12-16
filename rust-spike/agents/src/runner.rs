@@ -51,6 +51,7 @@ pub struct TurnOptions {
     pub tools: Vec<ToolDef>,
     pub bridge: Option<Arc<dyn ToolHost>>,
     pub fresh_conversation: bool,
+    pub instructions: Option<String>,
 }
 
 /// One account's private folders.
@@ -97,6 +98,7 @@ struct Account {
     _gateway: GatewayHost,
     slot: Slot,
     tools: Arc<TurnTools>,
+    instructions_sent: bool,
 }
 
 pub struct Runner {
@@ -510,6 +512,7 @@ impl Runner {
             _gateway: gateway,
             slot,
             tools: account_tools,
+            instructions_sent: false,
         })))
     }
 
@@ -551,6 +554,7 @@ impl Runner {
             tools,
             bridge,
             fresh_conversation,
+            instructions,
         } = options;
         let turn_lock = self
             .turns
@@ -570,7 +574,34 @@ impl Runner {
         }
         a.tools.set_bridge(bridge);
         *a.slot.lock().unwrap() = Some(ask);
-        let out = a.session.prompt(text, events).await;
+        let mut applied_instructions = false;
+        let prompt_text: std::borrow::Cow<'_, str> = if !a.instructions_sent {
+            if let Some(instr) = instructions
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                applied_instructions = true;
+                let lines = instr.lines().count();
+                let bytes = instr.len();
+                let digest = instructions_digest(instr);
+                eprintln!(
+                    "moss-runner: standing instructions attached to session for {account} (kind={}, lines={lines}, bytes={bytes}, fnv64={digest})",
+                    setup.kind.label()
+                );
+                std::borrow::Cow::Owned(format!(
+                    "<moss-instructions>\n{instr}\n</moss-instructions>\n\n{text}"
+                ))
+            } else {
+                std::borrow::Cow::Borrowed(text)
+            }
+        } else {
+            std::borrow::Cow::Borrowed(text)
+        };
+        let out = a.session.prompt(&prompt_text, events).await;
+        if out.is_ok() && applied_instructions {
+            a.instructions_sent = true;
+        }
         *a.slot.lock().unwrap() = None;
         a.tools.set_bridge(None);
         if out.is_err() {
@@ -638,6 +669,15 @@ impl Runner {
             a.into_inner().session.shutdown().await;
         }
     }
+}
+
+/// Short non-reversible digest for metadata-only logging of standing instructions.
+fn instructions_digest(text: &str) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in text.as_bytes() {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
 }
 
 /// The agent's own permission asks. The policy settles most; the rest become approval cards.

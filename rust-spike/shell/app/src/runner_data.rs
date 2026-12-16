@@ -117,6 +117,7 @@ struct Inner {
     root: PathBuf,
     account: String,
     tools: crate::chat_tools::Source,
+    instructions: Option<crate::chat_instructions::Source>,
     limits: Limits,
     store: Arc<dyn ChatStore>,
     state: Mutex<State>,
@@ -163,6 +164,15 @@ impl RunnerShellData {
         self
     }
 
+    /// Builds standing instructions for each agent session from the person's own profile and
+    /// enabled modules.
+    pub fn with_instructions(mut self, source: crate::chat_instructions::Source) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.instructions = Some(source);
+        }
+        self
+    }
+
     /// Saves and reads the conversation through `store`.
     pub fn with_store(
         root: PathBuf,
@@ -179,6 +189,7 @@ impl RunnerShellData {
                 root,
                 account,
                 tools,
+                instructions: None,
                 limits,
                 store,
                 state: Mutex::new(State::default()),
@@ -287,9 +298,13 @@ impl Inner {
             moss_chat_attachments::require_write_approval(&mut tools);
         }
         let mut turn = ToolTurn::new(tools.clone(), turn_id.to_owned())?;
+        let instructions = self
+            .instructions
+            .as_ref()
+            .and_then(|source| source.build(&tools));
         send_line(
             &writer,
-            &json!({"op": "chat", "account": self.account, "text": message.text, "tools": tools, "turn_id": turn.id, "fresh_conversation": message.fresh_conversation}),
+            &json!({"op": "chat", "account": self.account, "text": message.text, "tools": tools, "turn_id": turn.id, "fresh_conversation": message.fresh_conversation, "instructions": instructions}),
         )?;
 
         let (lines, events) = std::sync::mpsc::channel::<Result<Value, String>>();

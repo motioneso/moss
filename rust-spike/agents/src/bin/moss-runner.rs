@@ -85,6 +85,8 @@ enum Op {
         turn_id: String,
         #[serde(default)]
         fresh_conversation: bool,
+        #[serde(default)]
+        instructions: Option<String>,
     },
     #[serde(rename = "tool_result")]
     ToolResult {
@@ -382,6 +384,7 @@ async fn serve(
                 tools,
                 turn_id,
                 fresh_conversation,
+                instructions,
             }) => {
                 if active.lock().unwrap().is_some() {
                     let _ = out_tx.send(
@@ -439,6 +442,7 @@ async fn serve(
                                 tools,
                                 bridge: Some(bridge.clone()),
                                 fresh_conversation,
+                                instructions,
                             },
                         )
                         .await

@@ -88,7 +88,9 @@ impl RunnerShellData {
         // The unsaved store has one conversation (nil id) and never resets.
         let question = message.text.clone();
         // Only user text is defused. A generated manifest from saved history must survive.
-        message.text = moss_chat_attachments::neutralize_framing(&message.text);
+        message.text = crate::chat_instructions::neutralize_framing(
+            &moss_chat_attachments::neutralize_framing(&message.text),
+        );
         let (unseen, session_due) = {
             let st = self.inner.state.lock().expect("chat lock");
             let unseen = !thread.is_nil() && st.agent_thread != Some(thread);

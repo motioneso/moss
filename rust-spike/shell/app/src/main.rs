@@ -40,6 +40,7 @@ mod data_export;
 mod push;
 mod shell_routes;
 use shell_routes::router;
+mod chat_instructions;
 mod chat_tools;
 mod companion;
 mod companion_links;
@@ -140,6 +141,11 @@ impl Accounts {
                             ),
                         )
                         .with_attachments(self.attachments.clone(), access.clone())
+                        .with_instructions(chat_instructions::source(
+                            self.modules.clone(),
+                            access.clone(),
+                            self.platform.app.clone(),
+                        ))
                         .with_activity(Arc::new(
                             module_embedding::ActivityRows {
                                 database: self.platform.app.clone(),
