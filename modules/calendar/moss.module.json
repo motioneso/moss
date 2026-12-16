@@ -111,87 +111,163 @@
     {
       "method": "GET",
       "path": "/events",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List calendar events"
+      }
     },
     {
       "method": "GET",
       "path": "/events/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read calendar event details"
+      }
     },
     {
       "method": "GET",
       "path": "/day-plan",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Today day plan"
+      }
     },
     {
       "method": "POST",
       "path": "/day-plans",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create day plan"
+      }
     },
     {
       "method": "PATCH",
       "path": "/day-plans/:id/draft",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update day plan draft"
+      }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/preview",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Preview day plan changes"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read calendar briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/source-behaviors",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read calendar source behavior settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/source-behaviors",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update calendar source behavior settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/display-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read calendar display settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/display-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update calendar display settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update calendar briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/day-plans/:id/operations/:operation_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read day plan operation status"
+      }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/apply",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Apply day plan to calendar",
+        "outbound": true
+      }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/operations/:operation_id/retry",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Retry day plan calendar operation",
+        "outbound": true
+      }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/operations/:operation_id/recover",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Recover day plan calendar operation"
+      }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/operations/:operation_id/confirm",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     }
   ],
   "requires": {
@@ -778,5 +854,8 @@
   "jobRetentions": {
     "calendar-cache-evict-event": 300,
     "calendar-day-plan-apply": 600
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

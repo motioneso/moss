@@ -682,6 +682,8 @@ impl ChatStore for Pg {
         }
         // Recalled memory comes first, as in the old launch. A database error stops the launch.
         let seed = self.memory_seed()?;
+        let has_recalled_memory = !seed.trim().is_empty();
+        let actor_id = self.access.actor_user_id();
         let seed_tokens = chat_replay::estimate_tokens(&seed);
         let read = self.run(move |db| {
             Box::pin(async move {
@@ -689,6 +691,15 @@ impl ChatStore for Pg {
                 // an earlier run left unfinished. It replays as the question plus the interrupted note.
                 if store::repair_interrupted(db, thread).await? > 0 {
                     eprintln!("moss-server: stored interrupted-reply notes for unfinished turns");
+                }
+                if has_recalled_memory {
+                    let _ = crate::chat_provenance::mark_outside_in_tx(
+                        db,
+                        thread,
+                        actor_id,
+                        crate::chat_provenance::OutsideSource::RecalledMemory,
+                    )
+                    .await;
                 }
                 let Some(state) = store::summary_state(db, thread).await? else {
                     return Ok(Read::Block(None));

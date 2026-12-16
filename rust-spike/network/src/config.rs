@@ -228,6 +228,7 @@ impl Config {
             sessions: SessionCookies::from_env(&env)?,
             connectors: SecretCipher::connectors(&env).map_err(|_| "Invalid connector key")?,
             origins: TrustedOrigins::from_env(&env, self.listen.port())?,
+            act_as: Default::default(),
         }))
     }
 }

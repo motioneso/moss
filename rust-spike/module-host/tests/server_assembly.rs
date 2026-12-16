@@ -262,6 +262,7 @@ fn module_worker_and_https_feed_assemble_without_a_desktop() {
         method: "POST".into(),
         path: "/alert".into(),
         sign_in: true,
+        chat: None,
     });
     let mut files = common::files(&manifest);
     let install = |files: &std::collections::BTreeMap<String, Vec<u8>>| {

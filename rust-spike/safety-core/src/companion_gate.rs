@@ -277,6 +277,7 @@ mod tests {
             sessions: SessionCookies::from_env(&env).unwrap(),
             connectors: SecretCipher::connectors(&Env::new()).unwrap(),
             origins: TrustedOrigins::from_env(&Env::new(), 3000).unwrap(),
+            act_as: Default::default(),
         }
     }
 

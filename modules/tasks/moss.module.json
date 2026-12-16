@@ -243,142 +243,254 @@
     {
       "method": "GET",
       "path": "/tasks/local-day",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Tasks Today view"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/focus",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List focused tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/at-risk",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List at-risk tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/overdue",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List overdue tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task details"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/:id/subtasks",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List subtasks for a task"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/preferences",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task display and planning preferences"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/lists",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List task lists"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/lists/:list_id/tags",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List tags in a task list"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/:id/activity",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task activity log"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create task"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/lists",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create task list"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/search/interpret",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Interpret natural-language task search"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/lists/:list_id/tags",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create task tag"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/tags",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Assign tag to task"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/activity",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add comment or activity to task"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update task"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/preferences",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update task preferences"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/lists/:list_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Rename or update task list"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/lists/:list_id/tags/:tag_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update task tag"
+      }
     },
     {
       "method": "DELETE",
       "path": "/tasks/:id/tags/:tag_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Remove tag from task"
+      }
     },
     {
       "method": "DELETE",
       "path": "/tasks/lists/:list_id/tags/:tag_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete task tag"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/breakdown",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Break task down into subtasks"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/deferred-status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Snooze or defer task"
+      }
     },
     {
       "method": "DELETE",
       "path": "/tasks/lists/:list_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete task list"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/agency-auto-execute",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task automatic execution setting"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/agency-auto-execute",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     }
   ],
   "tools": {
@@ -1006,5 +1118,8 @@
   "jobRetentions": {
     "tasks-recurrence": 60,
     "tasks-deferred-status": 60
+  },
+  "chatDefaults": {
+    "content": "own"
   }
 }

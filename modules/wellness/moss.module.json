@@ -96,102 +96,182 @@
     {
       "method": "GET",
       "path": "/wellness/local-day",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Wellness Today summary"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/ai-consent",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Wellness AI consent status"
+      }
     },
     {
       "method": "PUT",
       "path": "/wellness/ai-consent",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/checkins",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Record Wellness check-in"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/checkins",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List Wellness check-ins"
+      }
     },
     {
       "method": "PATCH",
       "path": "/wellness/checkins/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update Wellness check-in"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/medications",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/medications",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "PATCH",
       "path": "/wellness/medications/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/medications/schedule",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/medications/logs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/medications/:id/logs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/insights",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Wellness trends and insights"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/tools/run",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/therapy-notes",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/therapy-notes",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "DELETE",
       "path": "/wellness/therapy-notes/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/export",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Start Wellness data export"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/export/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Check Wellness data export status"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/export/:id/download",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "binary_stream"
+      }
     }
   ],
   "requires": {},
@@ -410,5 +490,9 @@
   },
   "jobRetentions": {
     "wellness-export": 300
+  },
+  "chatDefaults": {
+    "content": "own",
+    "consent": "ai"
   }
 }

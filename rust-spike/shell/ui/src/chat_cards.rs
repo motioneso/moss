@@ -342,13 +342,19 @@ fn GroupedApprovalCard(
 #[component]
 pub fn DoneRow(done: CompletedWrite) -> impl IntoView {
     view! {
-        <div class="action-request-outcome" data-completed-write-id=done.id>
+        <div class="action-request-outcome chatd-receipt" data-completed-write-id=done.id>
             <p class="chatd-status" role="status">"Done"</p>
             <dl class="action-request-fields">
                 {done.changed.into_iter().map(|f| view! {
                     <div class="action-request-field">
                         <dt>{f.label}</dt>
-                        <dd>{format!("{} → {}", f.before, f.after)}</dd>
+                        <dd>{
+                            if f.before.is_empty() {
+                                f.after.into_any()
+                            } else {
+                                view! { <span class="chatd-was">{f.before}</span>" → "{f.after} }.into_any()
+                            }
+                        }</dd>
                     </div>
                 }).collect_view()}
             </dl>

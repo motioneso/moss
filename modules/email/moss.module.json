@@ -63,57 +63,109 @@
     {
       "method": "GET",
       "path": "/messages",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List email messages"
+      }
     },
     {
       "method": "GET",
       "path": "/messages/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email message"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email draft policy",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email draft policy",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/understand",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Analyze email thread"
+      }
     }
   ],
   "provides": {
@@ -240,5 +292,8 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

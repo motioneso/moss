@@ -84,107 +84,201 @@
     {
       "method": "GET",
       "path": "/heartbeat/settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read briefing check-in settings",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/heartbeat/settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update briefing check-in settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/heartbeat/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read briefing check-in status",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/heartbeat/mutes",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List briefing muted check-in topics",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/heartbeat/mutes",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Mute a briefing check-in topic",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/heartbeat/mutes/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Unmute a briefing check-in topic",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/proactive-monitoring-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read briefing proactive monitoring settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/proactive-monitoring-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update briefing proactive monitoring settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/definitions",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List briefing definitions"
+      }
     },
     {
       "method": "POST",
       "path": "/definitions",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create briefing definition"
+      }
     },
     {
       "method": "PATCH",
       "path": "/definitions/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update briefing definition"
+      }
     },
     {
       "method": "GET",
       "path": "/source-signals",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read briefing source signal settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/source-signals",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update briefing source signal settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/definitions/:id/runs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List briefing runs"
+      }
     },
     {
       "method": "GET",
       "path": "/definitions/:id/runs/:run_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read briefing run output"
+      }
     },
     {
       "method": "POST",
       "path": "/definitions/:id/run",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Run briefing now"
+      }
     },
     {
       "method": "GET",
       "path": "/today",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Today briefing view"
+      }
     },
     {
       "method": "POST",
       "path": "/today/rows/:task_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update Today briefing task row"
+      }
     },
     {
       "method": "POST",
       "path": "/today/runs/:run_id/catch-up/:item_id/add",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add briefing catch-up item to tasks"
+      }
     },
     {
       "method": "POST",
       "path": "/today/runs/:run_id/catch-up/:item_id/dismiss",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Dismiss briefing catch-up item"
+      }
     },
     {
       "method": "POST",
       "path": "/today/runs/:run_id/catch-up/:item_id/undo",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Undo briefing catch-up item action"
+      }
     }
   ],
   "requires": {},
@@ -458,5 +552,8 @@
   },
   "jobRetentions": {
     "briefings-run": 60
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

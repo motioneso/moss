@@ -357,7 +357,7 @@ mod socket {
         let turn = ToolTurn::new(offered, "turn".into()).unwrap();
         let data =
             RunnerShellData::with_limits(rig.root.clone(), ME.into(), tools, Limits::default());
-        assert!(data.inner.raise_approval(&json!({"id":4,"card":{"source":"moss","tool":"commitments_accept","input":{"candidateId":"one"}}}), &turn).is_err());
+        assert!(data.inner.raise_approval(&json!({"id":4,"card":{"source":"moss","tool":"commitments_accept","input":{"candidateId":"one"}}}), &turn, uuid::Uuid::nil()).is_err());
         assert!(data.chat_thread().approvals.is_empty());
     }
 
@@ -391,7 +391,7 @@ mod socket {
         let turn = ToolTurn::new(tools.list().unwrap(), "turn".into()).unwrap();
         let data =
             RunnerShellData::with_limits(rig.root.clone(), ME.into(), tools, Limits::default());
-        assert!(data.inner.raise_approval(&json!({"id":4,"card":{"source":"moss","tool":"commitments_accept","input":{"candidateId":"one"}}}), &turn).is_err());
+        assert!(data.inner.raise_approval(&json!({"id":4,"card":{"source":"moss","tool":"commitments_accept","input":{"candidateId":"one"}}}), &turn, uuid::Uuid::nil()).is_err());
         assert!(data.chat_thread().approvals.is_empty());
     }
 
@@ -433,6 +433,11 @@ mod socket {
             write.name = "scratchpad_append".into();
             write.facts.risk = moss_agents::approvals::Risk::Write;
             write.facts.execution_auto = true;
+            write.facts.family = Some(Some(moss_agents::approvals::FamilyFacts {
+                default_tier: moss_agents::approvals::Tier::TrustedAuto,
+                allowed_tiers: vec![moss_agents::approvals::Tier::TrustedAuto],
+                stored_tier: None,
+            }));
             Ok(vec![read(), write])
         }
         fn run(&self, _: &str, _: &str, args: Value) -> Result<String, String> {
@@ -884,6 +889,7 @@ mod socket {
                         timezone: "America/Los_Angeles".into(),
                         enabled_modules: vec!["Memory".into(), "Tasks".into()],
                         has_memory_tools: crate::chat_instructions::has_memory_tools(tools),
+                        ..Default::default()
                     },
                 ))
             }

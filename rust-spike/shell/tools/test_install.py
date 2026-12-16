@@ -184,8 +184,13 @@ class InstallTests(unittest.TestCase):
         shutil.copy2("/bin/true", updater)
         load_stage()(dist, pg, target, updater=updater)
         self.assertEqual((target / "moss-update").read_bytes(), updater.read_bytes())
+        self.assertTrue((target / "source.pack").is_file())
         manifest = json.loads((target / "install-manifest.json").read_text())
         self.assertEqual(manifest["files"]["moss-update"], hashlib.sha256(updater.read_bytes()).hexdigest())
+        self.assertEqual(
+            manifest["files"]["source.pack"],
+            hashlib.sha256((target / "source.pack").read_bytes()).hexdigest(),
+        )
 
     def test_stage_refuses_each_missing_backup_tool(self):
         dist, pg = self.root / "dist", self.root / "pg"

@@ -162,6 +162,45 @@ impl Installer {
             .upgrade()
             .context("Chat services are not connected")
     }
+    pub fn enabled_module_ids(&self, access: &AccessContext) -> Result<BTreeSet<String>> {
+        let _fence = self
+            .fence
+            .read()
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
+        let _disk = self.disk_lock(false)?;
+        let state = self.catalog.load()?;
+        let mut enabled = BTreeSet::new();
+        for (id, installed) in &state.installed {
+            let manifest = &installed.manifest;
+            if installed.visible_to(access)
+                && !installed.is_blocked()
+                && self
+                    .lifecycle
+                    .account_enabled(id, access, manifest.accounts.default_enabled)?
+            {
+                enabled.insert(id.clone());
+            }
+        }
+        Ok(enabled)
+    }
+    pub fn sanitize_module_reply(
+        &self,
+        access: &AccessContext,
+        module_id: &str,
+        value: &mut Value,
+    ) -> Result<()> {
+        let _fence = self
+            .fence
+            .read()
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
+        let _disk = self.disk_lock(false)?;
+        let state = self.catalog.load()?;
+        if let Some(installed) = state.installed.get(module_id) {
+            self.chat_services()?
+                .sanitize_chat(&installed.manifest, access, value)?;
+        }
+        Ok(())
+    }
     pub fn chat_tools(&self, access: &AccessContext) -> Result<Vec<ChatToolDef>> {
         let _fence = self
             .fence

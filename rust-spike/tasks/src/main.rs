@@ -71,6 +71,7 @@ async fn run() -> Result<(), String> {
         sessions,
         connectors,
         origins,
+        act_as: Default::default(),
     });
 
     let (stop, stopped) = tokio::sync::watch::channel(false);

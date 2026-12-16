@@ -1,6 +1,7 @@
 mod agent_signin;
 mod ai_chat_check;
 mod ai_settings;
+mod ai_yolo;
 mod api;
 mod chat;
 mod chat_attachments;

@@ -6,6 +6,7 @@ No system changes, downloads, signing, or database creation. The app provisions 
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,15 @@ def stage(dist: Path, postgres: Path, out: Path, server_runtime: bool = False,
             shutil.copy2(dist / (name + exe), temporary / (name + exe))
         if updater is not None:
             shutil.copy2(updater, temporary / ("moss-update" + exe))
+        if (dist / "source.pack").is_file():
+            shutil.copy2(dist / "source.pack", temporary / "source.pack")
+        else:
+            pack_spec = importlib.util.spec_from_file_location(
+                "build_source_pack", Path(__file__).with_name("build-source-pack.py")
+            )
+            pack_mod = importlib.util.module_from_spec(pack_spec)
+            pack_spec.loader.exec_module(pack_mod)
+            pack_mod.build_pack(repo, temporary / "source.pack")
         shutil.copytree(dist / "web", temporary / "web")
         shutil.copytree(postgres, temporary / "postgres", symlinks=True)
         for file in (temporary / "postgres").rglob("*"):

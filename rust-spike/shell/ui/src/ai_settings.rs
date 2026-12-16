@@ -203,7 +203,7 @@ pub fn AiSettings() -> impl IntoView {
                         </select></Field>
                         <div class="catalog-actions"><Show when=move ||settings.get().is_some_and(|s|s.can_add_provider)><Button variant=ButtonVariant::Quiet disabled=pending on_click=refresh_models>"Refresh models"</Button></Show><Button disabled=Signal::derive(move ||pending.get() ||settings.get().is_none()) on_click=save>"Save as chat model"</Button></div>
                     </div>
-                </section><crate::ai_chat_check::ChatCheck passed=checked ready=Signal::derive(move ||settings.get().is_some_and(|v|v.chat_ready))/></div>
+                </section><crate::ai_chat_check::ChatCheck passed=checked ready=Signal::derive(move ||settings.get().is_some_and(|v|v.chat_ready))/><Show when=move || !setup><crate::ai_yolo::YoloSettings is_admin=Signal::derive(move || settings.get().is_some_and(|v| v.can_add_provider))/></Show></div>
             </div>
             <Show when=move ||setup><div class="catalog-actions">
                 <a class="jds-btn jds-btn--secondary" href="/settings/sharing">"Skip for now"</a>

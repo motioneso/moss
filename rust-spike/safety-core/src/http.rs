@@ -30,6 +30,7 @@ pub struct Platform {
     pub sessions: SessionCookies,
     pub connectors: SecretCipher,
     pub origins: TrustedOrigins,
+    pub act_as: crate::act_as::ActAsGrants,
 }
 
 /// Writes one redacted JSON line to stderr, with the time added.

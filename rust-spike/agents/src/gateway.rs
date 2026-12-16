@@ -30,9 +30,25 @@ pub struct ToolDef {
 
 pub type ToolFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedToolCall {
+    pub tool_facts: ToolFacts,
+    pub call_facts: CallFacts,
+    /// Immediate deterministic refusal (e.g. blocked route, unknown route, consent off) returned
+    /// directly without raising an approval card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
+}
+
+pub type ResolveFuture = Pin<Box<dyn Future<Output = Option<ResolvedToolCall>> + Send>>;
+
 /// Where tools come from. The app supplies these; the gateway only routes.
 pub trait ToolHost: Send + Sync + 'static {
     fn tools(&self, account: &str) -> Vec<ToolDef>;
+    /// Optional per-call policy resolution from the server (live YOLO, taint, and per-route risk).
+    fn resolve(&self, _account: &str, _name: &str, _args: &Value) -> ResolveFuture {
+        Box::pin(async { None })
+    }
     /// `account` is the account whose gateway accepted the call, so the host can scope it.
     fn call(&self, account: &str, name: &str, args: Value) -> ToolFuture;
 }
@@ -259,7 +275,16 @@ pub async fn call_tool(
     let Some(def) = host.tools(account).into_iter().find(|t| t.name == name) else {
         return json!({"isError": true, "text": format!("Moss has no tool called {name}.")});
     };
-    let decision = route(&def.facts, &facts());
+    let (tool_facts, call_facts) = match host.resolve(account, name, &arguments).await {
+        Some(resolved) => {
+            if let Some(refusal) = resolved.refusal {
+                return json!({"isError": true, "route": Route::AutoRun, "text": refusal});
+            }
+            (resolved.tool_facts, resolved.call_facts)
+        }
+        None => (def.facts.clone(), facts()),
+    };
+    let decision = route(&tool_facts, &call_facts);
     let allowed = match decision {
         Route::AutoRun | Route::YoloRun => true,
         Route::Confirm | Route::YoloConfirm => {
@@ -279,7 +304,7 @@ pub async fn call_tool(
     let approval = match decision {
         Route::Confirm | Route::YoloConfirm => Some("approved"),
         Route::YoloRun => Some("policy"),
-        Route::AutoRun if def.facts.risk != Risk::Read => Some("policy"),
+        Route::AutoRun if tool_facts.risk != Risk::Read => Some("policy"),
         Route::AutoRun => None,
     };
     let (is_error, text) = match host.call(account, name, arguments).await {

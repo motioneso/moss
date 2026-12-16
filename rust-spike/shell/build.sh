@@ -38,6 +38,7 @@ for digest in $(grep -o 'packages/[0-9a-f]\{64\}' "$MOSS_COMPILED_BUNDLE" | sed 
   grep -q -a -F "$digest" "$CARGO_TARGET_DIR/release/moss-server" || { echo "moss-server lacks bundled package $digest" >&2; exit 1; }
 done
 cp "$CARGO_TARGET_DIR/release/moss-server" "$CARGO_TARGET_DIR/release/moss-app" "$CARGO_TARGET_DIR/release/moss-launcher" "$out/"
+PYTHONDONTWRITEBYTECODE=1 python3 tools/build-source-pack.py --out "$out/source.pack"
 # The chat runner and the programs it launches. On Windows the runner and gateway are built
 # by windows-packages/ci-build.ps1; on macOS and Windows there is no confinement helper yet
 # (moss-confine is Linux Landlock only and exits 126 on other OSes).

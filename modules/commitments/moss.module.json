@@ -87,37 +87,66 @@
     {
       "method": "GET",
       "path": "/candidates",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List commitment candidates"
+      }
     },
     {
       "method": "GET",
       "path": "/candidates/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read commitment candidate details"
+      }
     },
     {
       "method": "PATCH",
       "path": "/candidates/:id/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update commitment candidate status"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/resolve",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Resolve commitment"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/suppress",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Suppress commitment candidate"
+      }
     },
     {
       "method": "POST",
       "path": "/extract",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Scan messages for commitments"
+      }
     },
     {
       "method": "GET",
       "path": "/extraction-state",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read commitment extraction status",
+        "content": "own"
+      }
     }
   ],
   "requires": {},
@@ -434,5 +463,8 @@
       },
       "card": "prepareChatAction"
     }
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

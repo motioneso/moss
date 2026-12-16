@@ -1,3 +1,7 @@
+pub use crate::route_chat::{
+    BlockedReason, RouteChat, RouteChatClass, RouteChatDefaults, RouteConsentGate,
+    RouteContentOrigin,
+};
 use anyhow::{bail, ensure, Result};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -109,6 +113,8 @@ pub struct Manifest {
     pub job_fixed_retry_delays: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub policy_routes: BTreeMap<String, crate::account_contracts::PolicyRoute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_defaults: Option<RouteChatDefaults>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -158,6 +164,8 @@ pub struct Route {
     pub method: String,
     pub path: String,
     pub sign_in: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<RouteChat>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
