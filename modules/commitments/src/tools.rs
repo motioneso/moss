@@ -7,6 +7,8 @@ use moss_module_sdk::{
     Client, Error, Host, Result,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 
 pub const LIST_STATUSES: [&str; 6] = [
     "pending_review",
@@ -17,6 +19,7 @@ pub const LIST_STATUSES: [&str; 6] = [
     "explicit_non_action",
 ];
 pub const THREAD_LOOKUP_CAP: usize = 50;
+pub const BULK_REJECT_CAP: usize = 250;
 
 fn bad() -> Error {
     Error::new("Invalid Commitments tool input")
@@ -36,6 +39,65 @@ fn version_of(row: &Value) -> Result<String> {
         row["id"].as_str().ok_or_else(bad)?,
         iso(&row["updated_at"])?
     ))
+}
+
+fn candidate_ids(input: &Value) -> Result<Vec<String>> {
+    let raw = input["candidateIds"].as_array().ok_or_else(bad)?;
+    if raw.is_empty() || raw.len() > BULK_REJECT_CAP {
+        return Err(bad());
+    }
+    let mut seen = HashSet::with_capacity(raw.len());
+    let mut ids = Vec::with_capacity(raw.len());
+    for item in raw {
+        let id = item.as_str().filter(|s| is_uuid(s)).ok_or_else(bad)?;
+        if !seen.insert(id) {
+            return Err(bad());
+        }
+        ids.push(id.to_owned());
+    }
+    Ok(ids)
+}
+
+fn find_ordered<H: Host + ?Sized>(host: &H, ids: &[String]) -> Result<Vec<Value>> {
+    let query = Query::select(Filter::In {
+        column: "id".into(),
+        values: ids.iter().map(|id| json!(id)).collect(),
+    });
+    let mut by_id: HashMap<String, Value> = HashMap::with_capacity(ids.len());
+    for row in Client(host).query(CANDIDATES, &query)? {
+        if let Some(id) = row["id"].as_str() {
+            by_id.insert(id.to_owned(), row);
+        }
+    }
+    let mut ordered = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row = by_id
+            .remove(id)
+            .ok_or_else(|| Error::new("Candidate not found"))?;
+        ordered.push(row);
+    }
+    Ok(ordered)
+}
+
+/// Fixed-length digest covering the exact ordered candidate ids and their current timestamps.
+fn bulk_version(rows: &[Value]) -> Result<String> {
+    let mut hasher = Sha256::new();
+    for row in rows {
+        let id = row["id"].as_str().ok_or_else(bad)?;
+        let updated = iso(&row["updated_at"])?;
+        hasher.update(id.as_bytes());
+        hasher.update(b"\x1f");
+        hasher.update(updated.as_bytes());
+        hasher.update(b"\n");
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(3 + digest.len() * 2);
+    hex.push_str("v1:");
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    Ok(hex)
 }
 
 fn list<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
@@ -160,6 +222,43 @@ fn change<H: Host + ?Sized>(
     Ok(json!({"data": data}))
 }
 
+/// Rejects every listed candidate once the exact batch approval version still matches all rows.
+fn reject_many<H: Host + ?Sized>(host: &H, input: &Value, approval: Option<&str>) -> Result<Value> {
+    let ids = candidate_ids(input)?;
+    let ordered = find_ordered(host, &ids)?;
+    let expected = bulk_version(&ordered)?;
+    if approval != Some(expected.as_str()) {
+        return Err(Error::new("One or more candidates changed since approval"));
+    }
+    let at = now(host)?;
+    let mut updated_ids = Vec::with_capacity(ordered.len());
+    for current in ordered {
+        let id = current["id"].as_str().ok_or_else(bad)?;
+        let updated = Client(host).query(
+            CANDIDATES,
+            &Query::update(
+                Filter::And {
+                    filters: vec![
+                        Filter::eq("id", id),
+                        compare("updated_at", Compare::Eq, current["updated_at"].clone()),
+                    ],
+                },
+                values(vec![
+                    ("status", json!("rejected")),
+                    ("snoozed_until", Value::Null),
+                    ("updated_at", json!(at)),
+                ]),
+            ),
+        )?;
+        let row = updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::new("One or more candidates changed since approval"))?;
+        updated_ids.push(row["id"].clone());
+    }
+    Ok(json!({"data": {"rejectedCount": updated_ids.len(), "ids": updated_ids}}))
+}
+
 pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<Value> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -178,6 +277,7 @@ pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<Value> {
         "commitments.get" => get(host, p),
         "commitments.accept" => change(host, p, "accepted", approval),
         "commitments.reject" => change(host, p, "rejected", approval),
+        "commitments.rejectMany" => reject_many(host, p, approval),
         "commitments.snooze" => change(host, p, "snoozed", approval),
         _ => Err(Error::new("Unknown Commitments tool")),
     }
@@ -203,6 +303,22 @@ pub fn prepare<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
 
 /// Adapt the chat host's common envelope to the saved-record card builder.
 pub fn prepare_chat<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
+    if input["tool"].as_str() == Some("commitments.rejectMany") {
+        let ids = candidate_ids(&input["parameters"])?;
+        let ordered = find_ordered(host, &ids)?;
+        let mut fields = Vec::with_capacity(ordered.len() + 1);
+        fields.push(json!({"label": "Action", "value": "Reject suggestions"}));
+        for (idx, row) in ordered.iter().enumerate() {
+            let title = row["title"].as_str().ok_or_else(bad)?;
+            fields.push(json!({"label": format!("Item {}", idx + 1), "value": title}));
+        }
+        return Ok(json!({
+            "batch": true,
+            "target": format!("Clear {} commitments", ordered.len()),
+            "fields": fields,
+            "version": bulk_version(&ordered)?,
+        }));
+    }
     let action = match input["tool"].as_str() {
         Some("commitments.accept") => "accept",
         Some("commitments.reject") => "reject",

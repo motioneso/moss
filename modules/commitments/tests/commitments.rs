@@ -377,3 +377,140 @@ fn a_second_person_sees_and_changes_none_of_it() {
         "pending_review"
     );
 }
+
+#[test]
+fn reject_many_prepares_one_batch_card_enforces_exact_version_and_clears_all() {
+    let f = Fake::new();
+    let ids: Vec<String> = (1..=112)
+        .map(|n| {
+            candidate(
+                &f,
+                A,
+                &format!("Pending commitment #{n}"),
+                "pending_review",
+                "2026-11-09T10:00:00.000Z",
+            )
+        })
+        .collect();
+    let other_id = candidate(
+        &f,
+        A,
+        "Unlisted commitment",
+        "pending_review",
+        "2026-11-09T10:00:00.000Z",
+    );
+    let b_id = candidate(
+        &f,
+        B,
+        "Second person commitment",
+        "pending_review",
+        "2026-11-09T10:00:00.000Z",
+    );
+
+    // Invalid inputs are refused.
+    assert!(f
+        .api(
+            "prepareChatAction",
+            json!({"tool":"commitments.rejectMany","parameters":{"candidateIds":[]}})
+        )
+        .is_err());
+    assert!(f
+        .api(
+            "prepareChatAction",
+            json!({"tool":"commitments.rejectMany","parameters":{"candidateIds":[ids[0], ids[0]]}})
+        )
+        .is_err());
+    assert!(f
+        .api(
+            "prepareChatAction",
+            json!({"tool":"commitments.rejectMany","parameters":{"candidateIds":[ids[0], b_id]}})
+        )
+        .is_err());
+
+    let card = f
+        .api(
+            "prepareChatAction",
+            json!({"tool":"commitments.rejectMany","parameters":{"candidateIds":ids}}),
+        )
+        .unwrap();
+    assert_eq!(card["batch"], true);
+    assert_eq!(card["target"], "Clear 112 commitments");
+    // 1 Action field + 112 item fields, none omitted.
+    assert_eq!(card["fields"].as_array().unwrap().len(), 113);
+    let version = card["version"].as_str().unwrap().to_owned();
+    assert!(version.len() <= 256, "version too long: {}", version.len());
+
+    // Without approval, with wrong version, with reordered ids, or with an unlisted id: refused.
+    assert!(f
+        .tool("commitments.rejectMany", json!({"candidateIds":ids}), None)
+        .is_err());
+    let mut with_extra = ids.clone();
+    with_extra.push(other_id.clone());
+    assert!(f
+        .tool(
+            "commitments.rejectMany",
+            json!({"candidateIds":with_extra}),
+            Some(&version)
+        )
+        .is_err());
+    let mut reordered = ids.clone();
+    reordered.swap(0, 1);
+    assert!(f
+        .tool(
+            "commitments.rejectMany",
+            json!({"candidateIds":reordered}),
+            Some(&version)
+        )
+        .is_err());
+
+    // A stale row invalidates the batch version and leaves every row untouched.
+    set(
+        &f,
+        &ids[50],
+        "updated_at",
+        json!("2026-11-10T01:00:00.000Z"),
+    );
+    assert!(f
+        .tool(
+            "commitments.rejectMany",
+            json!({"candidateIds":ids}),
+            Some(&version)
+        )
+        .is_err());
+    assert_eq!(
+        f.route("GET", "/candidates/:id", &[("id", &ids[0])], json!(null))
+            .1["status"],
+        "pending_review"
+    );
+
+    // Re-prepare after the row changed, then approve and run all 112.
+    let fresh_version = f
+        .api(
+            "prepareChatAction",
+            json!({"tool":"commitments.rejectMany","parameters":{"candidateIds":ids}}),
+        )
+        .unwrap()["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let done = f
+        .tool(
+            "commitments.rejectMany",
+            json!({"candidateIds":ids}),
+            Some(&fresh_version),
+        )
+        .unwrap();
+    assert_eq!(done["data"]["rejectedCount"], 112);
+
+    // Only the 112 listed items were rejected; the unlisted item stays pending_review.
+    let (_, remaining) = f.route_query(
+        "GET",
+        "/candidates",
+        &[],
+        &[("status", "pending_review")],
+        json!(null),
+    );
+    let remaining = remaining.as_array().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["id"], other_id);
+}
