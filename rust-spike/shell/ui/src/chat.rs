@@ -6,7 +6,7 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{ApprovalState, ChatMessage, ChatRole, ChatThread};
+use moss_shell_contract::{ApprovalState, ChatMessage, ChatRole, ChatStep, ChatThread, StepStatus};
 
 use crate::frame::{BrandMark, Icon};
 use crate::{api, chat_attachments as files, icons};
@@ -36,6 +36,13 @@ pub fn ChatDrawer(
     let input_ref = NodeRef::<html::Textarea>::new();
     let body_ref = NodeRef::<html::Div>::new();
     let last_pending_approval = StoredValue::new(None::<String>);
+    let poll_gen = StoredValue::new(0u64);
+
+    let start_poll = move || {
+        let next = poll_gen.get_value().wrapping_add(1);
+        poll_gen.set_value(next);
+        poll_soon(thread, messages, waiting, poll_gen, next);
+    };
 
     // Load the thread the first time the drawer opens, and focus the composer on every open.
     Effect::new(move |_| {
@@ -57,7 +64,7 @@ pub fn ChatDrawer(
                         let running = t.running;
                         thread.set(Some(t));
                         if running {
-                            poll_soon(thread, messages, waiting);
+                            start_poll();
                         }
                     }
                     Err(e) => load_error.set(Some(e)),
@@ -75,6 +82,7 @@ pub fn ChatDrawer(
     Effect::new(move |_| {
         messages.track();
         waiting.track();
+        let _live = thread.with(|t| t.as_ref().and_then(|t| t.live.clone()));
         let pending = thread.with(|t| {
             t.as_ref().and_then(|t| {
                 t.approvals
@@ -137,9 +145,15 @@ pub fn ChatDrawer(
     let show = move |t: ChatThread| {
         send_error.set(None);
         messages.set(t.messages.clone());
-        waiting.set(t.running);
+        let running = t.running;
+        waiting.set(running);
         thread.set(Some(t));
         conv_open.set(false);
+        let next = poll_gen.get_value().wrapping_add(1);
+        poll_gen.set_value(next);
+        if running {
+            poll_soon(thread, messages, waiting, poll_gen, next);
+        }
     };
     let choose = move |id: String| {
         spawn_local(async move {
@@ -186,6 +200,7 @@ pub fn ChatDrawer(
                 text: text.clone(),
                 failed: false,
                 mute: None,
+                steps: Vec::new(),
             })
         });
         spawn_local(async move {
@@ -203,7 +218,7 @@ pub fn ChatDrawer(
                     let running = t.running;
                     thread.set(Some(t));
                     if running {
-                        poll_soon(thread, messages, waiting);
+                        start_poll();
                     }
                 }
                 Err(e) => {
@@ -227,10 +242,15 @@ pub fn ChatDrawer(
     };
 
     let status = move || {
-        thread
+        let server_status = thread
             .get()
             .map(|t| t.status)
-            .unwrap_or_else(|| "Here when you need me".into())
+            .unwrap_or_else(|| "Here when you need me".into());
+        if waiting.get() && server_status == "Connected" {
+            "Working".into()
+        } else {
+            server_status
+        }
     };
     let model_label = move || thread.get().map(|t| t.model_label).unwrap_or_default();
     let name = assistant_name.clone();
@@ -381,9 +401,21 @@ pub fn ChatDrawer(
                     {move || load_error.get().map(|e| view! { <p class="form-error">{format!("Chat couldn't load. {e}")}</p> })}
                     <div class="chatd-thread">
                         <Show when=move ||!connected.get() && messages.get().is_empty()><div class="jds-empty"><p class="jds-empty__title">"Connect an AI to start chatting"</p><div class="jds-empty__actions"><a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a></div></div></Show>
-                        <For each=move || messages.get() key=|m| m.id.clone() let:message>
+                        <For each=move || messages.get() key=|m| format!("{}:{}", m.id, m.steps.len()) let:message>
                             <MessageRow message=message />
                         </For>
+                        {move || {
+                            if !waiting.get() {
+                                return None;
+                            }
+                            let steps = thread.with(|t| {
+                                t.as_ref()
+                                    .and_then(|t| t.live.as_ref())
+                                    .map(|l| l.steps.clone())
+                                    .unwrap_or_default()
+                            });
+                            (!steps.is_empty()).then(|| view! { <StepList steps=steps /> })
+                        }}
                         <For each=move || thread.get().map(|t| t.approvals).unwrap_or_default()
                             key=|a| format!("{}:{:?}", a.id, a.state) let:card>
                             <crate::chat_cards::ApprovalCard card=card on_thread=Callback::new(move |t: ChatThread| {
@@ -393,14 +425,37 @@ pub fn ChatDrawer(
                         <For each=move || thread.get().map(|t| t.completed).unwrap_or_default() key=|d| d.id.clone() let:done>
                             <crate::chat_cards::DoneRow done=done />
                         </For>
-                        <Show when=move || waiting.get()>
-                            <div class="chatd-loading" aria-live="polite" aria-label=thinking_label.get_value()>
-                                <span class="chatd-msg__av"><BrandMark size=14 /></span>
-                                <svg class="chatd-loading__bar" xmlns="http://www.w3.org/2000/svg" viewBox="0 14 32 4"
-                                    fill="currentColor" preserveAspectRatio="none" aria-hidden="true"
-                                    inner_html=LOADING_BAR></svg>
-                            </div>
-                        </Show>
+                        {move || {
+                            if !waiting.get() {
+                                return None;
+                            }
+                            let live = thread.with(|t| t.as_ref().and_then(|t| t.live.clone()));
+                            let has_steps = live.as_ref().is_some_and(|l| !l.steps.is_empty());
+                            let streamed = live.map(|l| l.text).unwrap_or_default();
+                            if !streamed.is_empty() {
+                                Some(view! {
+                                    <div class="chatd-msg" aria-live="polite">
+                                        <span class="chatd-msg__av"><BrandMark size=14 /></span>
+                                        <div class="chatd-bubble">
+                                            <div class="chatd-md">
+                                                <crate::chat_md::Markdown text=streamed streaming=true />
+                                            </div>
+                                        </div>
+                                    </div>
+                                }.into_any())
+                            } else if !has_steps {
+                                Some(view! {
+                                    <div class="chatd-loading" aria-live="polite" aria-label=thinking_label.get_value()>
+                                        <span class="chatd-msg__av"><BrandMark size=14 /></span>
+                                        <svg class="chatd-loading__bar" xmlns="http://www.w3.org/2000/svg" viewBox="0 14 32 4"
+                                            fill="currentColor" preserveAspectRatio="none" aria-hidden="true"
+                                            inner_html=LOADING_BAR></svg>
+                                    </div>
+                                }.into_any())
+                            } else {
+                                None
+                            }
+                        }}
                     </div>
                 </div>
             </div>
@@ -473,30 +528,41 @@ pub fn ChatDrawer(
     }
 }
 
-/// How often the drawer asks for the thread while a turn runs.
-const POLL: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How often the drawer asks for the thread while a turn runs so steps and streamed text stay live.
+const POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Reloads the thread after a short wait, and again until the turn stops running.
 fn poll_soon(
     thread: RwSignal<Option<ChatThread>>,
     messages: RwSignal<Vec<ChatMessage>>,
     waiting: RwSignal<bool>,
+    poll_gen: StoredValue<u64>,
+    generation: u64,
 ) {
     set_timeout(
         move || {
+            if poll_gen.get_value() != generation {
+                return;
+            }
             spawn_local(async move {
+                if poll_gen.get_value() != generation {
+                    return;
+                }
                 match api::chat_thread().await {
                     Ok(t) => {
+                        if poll_gen.get_value() != generation {
+                            return;
+                        }
                         messages.set(t.messages.clone());
                         waiting.set(t.running);
                         let running = t.running;
                         thread.set(Some(t));
                         if running {
-                            poll_soon(thread, messages, waiting);
+                            poll_soon(thread, messages, waiting, poll_gen, generation);
                         }
                     }
                     // A failed poll is retried, so a dropped connection does not strand the drawer.
-                    Err(_) => poll_soon(thread, messages, waiting),
+                    Err(_) => poll_soon(thread, messages, waiting, poll_gen, generation),
                 }
             });
         },
@@ -505,6 +571,55 @@ fn poll_soon(
 }
 
 const LOADING_BAR: &str = r##"<path opacity="0.8" d="M2 14 V18 H6 V14z"><animateTransform attributeName="transform" type="translate" values="0 0; 24 0; 0 0" dur="2s" begin="0" repeatCount="indefinite" keySplines="0.2 0.2 0.4 0.8;0.2 0.2 0.4 0.8" calcMode="spline"></animateTransform></path><path opacity="0.5" d="M0 14 V18 H8 V14z"><animateTransform attributeName="transform" type="translate" values="0 0; 24 0; 0 0" dur="2s" begin="0.1s" repeatCount="indefinite" keySplines="0.2 0.2 0.4 0.8;0.2 0.2 0.4 0.8" calcMode="spline"></animateTransform></path>"##;
+
+#[component]
+fn StepList(steps: Vec<ChatStep>) -> impl IntoView {
+    view! {
+        <ol class="chatd-steps" aria-label="Steps">
+            {steps.into_iter().map(|step| {
+                let class = match step.status {
+                    StepStatus::Now => "chatd-step chatd-step--now",
+                    StepStatus::Done => "chatd-step chatd-step--done",
+                    StepStatus::Failed => "chatd-step chatd-step--failed",
+                };
+                view! {
+                    <li class=class>
+                        <span class="chatd-step__icon">
+                            {match step.status {
+                                StepStatus::Now => view! { <span class="chatd-spin"></span> }.into_any(),
+                                StepStatus::Done => view! { <Icon svg=icons::CHECK name="check" size=14 /> }.into_any(),
+                                StepStatus::Failed => view! { <Icon svg=icons::X name="x" size=14 /> }.into_any(),
+                            }}
+                        </span>
+                        <span class="chatd-step__text">{step.text}</span>
+                        {step.meta.map(|meta| view! { <span class="chatd-step__meta">{meta}</span> })}
+                    </li>
+                }
+            }).collect_view()}
+        </ol>
+    }
+}
+
+#[component]
+fn FoldedSteps(steps: Vec<ChatStep>) -> impl IntoView {
+    let count = steps.len();
+    let label = if count == 1 {
+        "1 step".to_owned()
+    } else {
+        format!("{count} steps")
+    };
+    view! {
+        <details class="chatd-peek chatd-peek--quiet">
+            <summary class="chatd-peek__summary chatd-peek__summary--quiet">
+                <span class="chatd-peek__label">{label}</span>
+                <Icon svg=icons::CHEVRON_DOWN name="chevron-down" size=12 class="chatd-peek__chev" />
+            </summary>
+            <div class="chatd-peek__body">
+                <StepList steps=steps />
+            </div>
+        </details>
+    }
+}
 
 #[component]
 fn MessageRow(message: ChatMessage) -> impl IntoView {
@@ -519,22 +634,24 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
         }
         .into_any(),
         ChatRole::Assistant if message.mute.is_some() => view! {
+            {(!message.steps.is_empty()).then(|| view! { <FoldedSteps steps=message.steps.clone() /> })}
             <div class="chatd-msg">
                 <span class="chatd-msg__av"><BrandMark size=14 /></span>
                 <div>
                     <crate::chat_mute::MuteRecord result=message.mute.clone().unwrap() />
                     {(!message.text.is_empty() && message.text != message.mute.as_ref().unwrap().text()).then(|| view! {
-                        <div class="chatd-bubble"><div class="chatd-md"><p>{message.text.clone()}</p></div></div>
+                        <div class="chatd-bubble"><div class="chatd-md"><crate::chat_md::Markdown text=message.text.clone() /></div></div>
                     })}
                 </div>
             </div>
         }
         .into_any(),
         ChatRole::Assistant => view! {
+            {(!message.steps.is_empty()).then(|| view! { <FoldedSteps steps=message.steps.clone() /> })}
             <div class="chatd-msg">
                 <span class="chatd-msg__av"><BrandMark size=14 /></span>
                 <div class="chatd-bubble">
-                    <div class="chatd-md"><p>{message.text}</p></div>
+                    <div class="chatd-md"><crate::chat_md::Markdown text=message.text /></div>
                 </div>
             </div>
         }

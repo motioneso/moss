@@ -43,6 +43,9 @@ pub struct Summaries {
 /// What the drawer shows: one conversation and its messages.
 pub struct View {
     pub messages: Vec<ChatMessage>,
+    /// The `turnId` of the newest saved assistant message, so `thread()` never renders live
+    /// progress beside an already-committed reply.
+    pub last_assistant_turn_id: Option<String>,
 }
 
 /// How a voice turn's start went.
@@ -81,6 +84,16 @@ pub trait ChatStore: Send + Sync {
     /// Saves the end of a turn. A failed turn is saved as the old app's interrupted-reply note;
     /// the runner's own error text stays out of the database.
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String>;
+    /// Saves the end of a turn along with its completed plain-word steps.
+    fn finish_turn_with_steps(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        _steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
+        self.finish_turn(thread, turn, outcome)
+    }
     /// Saves the result of a mute request in the turn's conversation, so the pill or the choices
     /// stay there after a reload.
     fn record_mute(
@@ -131,8 +144,13 @@ fn role(r: store::Role) -> ChatRole {
 }
 
 async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, tokio_postgres::Error> {
-    let messages = store::messages(db, thread)
-        .await?
+    let stored = store::messages(db, thread).await?;
+    let last_assistant_turn_id = stored
+        .iter()
+        .rev()
+        .find(|m| matches!(m.role, store::Role::Assistant) && m.turn_id.is_some())
+        .and_then(|m| m.turn_id.clone());
+    let messages = stored
         .into_iter()
         .map(|m| ChatMessage {
             id: m.id.to_string(),
@@ -147,9 +165,16 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
                 .mute
                 .as_ref()
                 .and_then(moss_shell_contract::MuteResult::read),
+            steps: m
+                .steps
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default(),
         })
         .collect();
-    Ok(View { messages })
+    Ok(View {
+        messages,
+        last_assistant_turn_id,
+    })
 }
 
 pub struct Pg {
@@ -534,7 +559,18 @@ impl ChatStore for Pg {
     }
 
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
+        self.finish_turn_with_steps(thread, turn, outcome, &[])
+    }
+
+    fn finish_turn_with_steps(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
         let turn = turn.to_owned();
+        let steps = steps.to_vec();
         let reply = match outcome {
             Outcome::Reply(r) => Some(r.to_owned()),
             Outcome::Failed(why) => {
@@ -557,7 +593,7 @@ impl ChatStore for Pg {
                 moss_chat_store::voice::interrupt(db, v.id, chrono::Utc::now()).await?;
             }
             let reserved = voice.filter(|v| replied && matches!(v.state.as_str(), "dispatching" | "interrupted"));
-            let (body, status, tools) = match reply.as_deref().filter(|r| !r.trim().is_empty()) {
+            let (body, status, mut tools) = match reply.as_deref().filter(|r| !r.trim().is_empty()) {
                 Some(r) => (r, store::Status::Stored, serde_json::json!({"selectedTools": [], "turnId": turn})),
                 None => (
                     store::INTERRUPTED_REPLY_TEXT,
@@ -565,6 +601,11 @@ impl ChatStore for Pg {
                     serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true}),
                 ),
             };
+            if !steps.is_empty() {
+                if let Some(obj) = tools.as_object_mut() {
+                    obj.insert("steps".into(), serde_json::json!(steps));
+                }
+            }
             let reply_id = store::insert_message(db, &store::NewMessage {
                 id: reserved.as_ref().map_or_else(Uuid::new_v4, |v| v.assistant_message), thread, role: store::Role::Assistant, status,
                 body, origin: None, tool_metadata: Some(&tools), created_at: None,
@@ -723,6 +764,7 @@ impl ChatStore for Pg {
 #[derive(Default)]
 pub struct Memory {
     messages: Mutex<Vec<ChatMessage>>,
+    last_assistant_turn_id: Mutex<Option<String>>,
 }
 
 #[cfg(test)]
@@ -730,6 +772,11 @@ impl ChatStore for Memory {
     fn view(&self) -> Result<View, String> {
         Ok(View {
             messages: self.messages.lock().expect("memory chat").clone(),
+            last_assistant_turn_id: self
+                .last_assistant_turn_id
+                .lock()
+                .expect("memory turn")
+                .clone(),
         })
     }
     fn current(&self) -> Result<Uuid, String> {
@@ -745,6 +792,7 @@ impl ChatStore for Memory {
             failed: false,
             attachments: Vec::new(),
             mute: None,
+            steps: Vec::new(),
         });
         Ok(Uuid::nil())
     }
@@ -763,6 +811,7 @@ impl ChatStore for Memory {
             failed: false,
             attachments: attachments.to_vec(),
             mute: None,
+            steps: Vec::new(),
         });
         Ok(Uuid::nil())
     }
@@ -776,10 +825,20 @@ impl ChatStore for Memory {
             text: result.text(),
             failed: false,
             mute: Some(result.clone()),
+            steps: Vec::new(),
         });
         Ok(())
     }
-    fn finish_turn(&self, _: Uuid, _: &str, outcome: Outcome<'_>) -> Result<(), String> {
+    fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
+        self.finish_turn_with_steps(thread, turn, outcome, &[])
+    }
+    fn finish_turn_with_steps(
+        &self,
+        _: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
         let failed = matches!(outcome, Outcome::Failed(_));
@@ -794,7 +853,9 @@ impl ChatStore for Memory {
             text,
             failed,
             mute: None,
+            steps: steps.to_vec(),
         });
+        *self.last_assistant_turn_id.lock().expect("memory turn") = Some(turn.to_owned());
         Ok(())
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
@@ -830,6 +891,8 @@ mod follow_up_tests {
             failed: false,
             mute: None,
             attachments: None,
+            steps: None,
+            turn_id: None,
         }
     }
 

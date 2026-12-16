@@ -30,6 +30,7 @@ impl ClaudeSession {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--include-partial-messages",
             "--permission-prompt-tool",
             "stdio",
             "--permission-mode",
@@ -114,31 +115,77 @@ impl ClaudeSession {
             .await?;
 
         let mut tools_used = Vec::new();
+        let mut started_tools = std::collections::HashSet::new();
+        let mut streamed_text = false;
         let mut text_out = String::new();
         loop {
             let v = self.lines.recv(TURN_QUIET).await?;
             match v["type"].as_str() {
+                Some("stream_event") => {
+                    let ev = &v["event"];
+                    match ev["type"].as_str() {
+                        Some("message_start") => {
+                            streamed_text = false;
+                        }
+                        Some("content_block_start") => {
+                            let block = &ev["content_block"];
+                            if block["type"] == "tool_use" {
+                                let id = block["id"].as_str().unwrap_or_default().to_string();
+                                let name = block["name"].as_str().unwrap_or_default().to_string();
+                                if id.is_empty() || started_tools.insert(id.clone()) {
+                                    events(AgentEvent::ToolStarted {
+                                        id,
+                                        name: name.clone(),
+                                    });
+                                    tools_used.push(name);
+                                }
+                            }
+                        }
+                        Some("content_block_delta") => {
+                            let delta = &ev["delta"];
+                            if delta["type"] == "text_delta" {
+                                let t = delta["text"].as_str().unwrap_or_default();
+                                if !t.is_empty() {
+                                    streamed_text = true;
+                                    events(AgentEvent::Text {
+                                        delta: t.to_string(),
+                                    });
+                                    text_out.push_str(t);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 Some("assistant") => {
                     for block in v["message"]["content"].as_array().into_iter().flatten() {
                         match block["type"].as_str() {
                             Some("text") => {
-                                let t = block["text"].as_str().unwrap_or_default();
-                                events(AgentEvent::Text {
-                                    delta: t.to_string(),
-                                });
-                                text_out.push_str(t);
+                                if !streamed_text {
+                                    let t = block["text"].as_str().unwrap_or_default();
+                                    if !t.is_empty() {
+                                        events(AgentEvent::Text {
+                                            delta: t.to_string(),
+                                        });
+                                        text_out.push_str(t);
+                                    }
+                                }
                             }
                             Some("tool_use") => {
+                                let id = block["id"].as_str().unwrap_or_default().to_string();
                                 let name = block["name"].as_str().unwrap_or_default().to_string();
-                                events(AgentEvent::ToolStarted {
-                                    id: block["id"].as_str().unwrap_or_default().into(),
-                                    name: name.clone(),
-                                });
-                                tools_used.push(name);
+                                if id.is_empty() || started_tools.insert(id.clone()) {
+                                    events(AgentEvent::ToolStarted {
+                                        id,
+                                        name: name.clone(),
+                                    });
+                                    tools_used.push(name);
+                                }
                             }
                             _ => {}
                         }
                     }
+                    streamed_text = false;
                 }
                 Some("user") => {
                     for block in v["message"]["content"].as_array().into_iter().flatten() {
