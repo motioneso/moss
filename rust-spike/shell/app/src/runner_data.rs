@@ -67,10 +67,14 @@ pub enum Start {
 }
 
 struct OpenTurn {
+    /// The turn id for this open turn.
+    turn_id: String,
     /// The saved conversation this turn belongs to.
     thread: uuid::Uuid,
     /// The held socket's write half. Answers to the runner go through it.
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// Live steps and streamed text accumulated while this turn runs.
+    live: crate::chat_steps::LiveTurn,
 }
 
 /// Rough tokens one agent session may hold before the next turn hands off to a fresh one.
@@ -209,27 +213,48 @@ fn send_line(writer: &Mutex<Box<dyn Write + Send>>, v: &Value) -> Result<(), Str
 
 impl Inner {
     fn thread(&self) -> ChatThread {
-        let (messages, unavailable) = match self.store.view() {
-            Ok(view) => (view.messages, false),
+        // Snapshot in-memory turn state BEFORE reading the database. `finish_turn` commits the
+        // saved reply to Postgres before setting `st.turn = None`, so reading state first ensures
+        // a poll that observes `running == false` is guaranteed to see the committed reply, while
+        // `last_assistant_turn_id` prevents showing live progress beside an already-committed reply.
+        let (turn_snapshot, has_pending, approvals, completed) = {
+            let mut st = self.state.lock().expect("chat lock");
+            (
+                st.turn
+                    .as_mut()
+                    .map(|open| (open.turn_id.clone(), open.live.snapshot())),
+                st.book.has_pending(),
+                st.book.views(&self.account),
+                st.completed.clone(),
+            )
+        };
+        let (messages, last_assistant_turn_id, unavailable) = match self.store.view() {
+            Ok(view) => (view.messages, view.last_assistant_turn_id, false),
             Err(e) => {
                 eprintln!("moss-server: chat history unavailable: {e}");
-                (Vec::new(), true)
+                (Vec::new(), None, true)
             }
         };
-        let st = self.state.lock().expect("chat lock");
+        let live = turn_snapshot.and_then(|(turn_id, snap)| {
+            (last_assistant_turn_id.as_deref() != Some(turn_id.as_str())).then_some(snap)
+        });
+        let running = live.is_some();
         ChatThread {
             status: if unavailable {
                 "Chat history is unavailable".into()
-            } else if st.book.has_pending() {
+            } else if running && has_pending {
                 "Waiting for your approval".into()
+            } else if running {
+                "Working".into()
             } else {
                 "Connected".into()
             },
             model_label: "Your agent".into(),
             messages,
-            running: st.turn.is_some(),
-            approvals: st.book.views(&self.account),
-            completed: st.completed.clone(),
+            running,
+            approvals,
+            completed,
+            live,
         }
     }
 
@@ -297,6 +322,7 @@ impl Inner {
         if outside {
             moss_chat_attachments::require_write_approval(&mut tools);
         }
+        let namer = crate::chat_steps::StepNamer::from_tools(&tools);
         let mut turn = ToolTurn::new(tools.clone(), turn_id.to_owned())?;
         let instructions = self
             .instructions
@@ -351,6 +377,28 @@ impl Inner {
             };
             last_heard = Instant::now();
             match m["event"].as_str() {
+                Some("tool_started") => {
+                    let id = m["id"].as_str().unwrap_or_default();
+                    let name = m["name"].as_str().unwrap_or_default();
+                    if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                        open.live.start_tool(id, name, &namer);
+                    }
+                }
+                Some("tool_finished") => {
+                    let id = m["id"].as_str().unwrap_or_default();
+                    let ok = m["ok"].as_bool().unwrap_or(true);
+                    if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                        open.live.finish_tool(id, ok);
+                    }
+                }
+                Some("text") => {
+                    let delta = m["delta"].as_str().unwrap_or_default();
+                    if !delta.is_empty() {
+                        if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                            open.live.push_text(delta);
+                        }
+                    }
+                }
                 Some("tool_call") => {
                     let (ok, text) =
                         match turn.dispatch_with(&m, &*self.tools, |module, tool, parameters| {
@@ -595,13 +643,17 @@ impl Inner {
         quote: &str,
         report: TurnReport,
     ) {
-        let thread = self
-            .state
-            .lock()
-            .expect("chat lock")
-            .turn
-            .as_ref()
-            .map(|t| t.thread);
+        let (thread, steps) = {
+            let mut st = self.state.lock().expect("chat lock");
+            // Void this turn's approvals BEFORE committing the reply so a concurrent poll never
+            // sees the committed reply beside a still-pending approval card.
+            st.book.void_turn(turn_id);
+            match st.turn.as_mut() {
+                Some(open) => (Some(open.thread), open.live.finalize(result.is_ok())),
+                None => (None, Vec::new()),
+            }
+        };
+        let result = result.map(|reply| crate::chat_steps::clean_streamed_text(&reply));
         // Save first, with no lock held. The turn closes even when saving fails, so the
         // account never stays busy.
         if let Some(thread) = thread {
@@ -609,7 +661,10 @@ impl Inner {
                 Ok(reply) => Outcome::Reply(reply),
                 Err(why) => Outcome::Failed(why),
             };
-            match self.store.finish_turn(thread, turn_id, outcome) {
+            match self
+                .store
+                .finish_turn_with_steps(thread, turn_id, outcome, &steps)
+            {
                 Ok(_) => {
                     if result.is_ok() {
                         self.record_activity(turn_id, quote, &report);

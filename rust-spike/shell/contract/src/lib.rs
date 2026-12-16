@@ -64,6 +64,32 @@ pub struct ChatAttachment {
     pub size_bytes: usize,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Now,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChatStep {
+    pub id: String,
+    pub text: String,
+    pub status: StepStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<String>,
+}
+
+/// Live steps and streamed reply text for a turn that is currently running.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChatLiveProgress {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ChatStep>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ChatMessage {
     pub id: String,
@@ -77,6 +103,9 @@ pub struct ChatMessage {
     /// The saved result of "stop telling me about X", shown as a pill or as choices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mute: Option<MuteResult>,
+    /// Completed steps for this reply, shown folded above the final answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ChatStep>,
 }
 
 /// One saved check-in mute, as the old `HeartbeatMute` in `heartbeat-api.ts`.
@@ -144,6 +173,9 @@ pub struct ChatThread {
     pub approvals: Vec<ApprovalView>,
     #[serde(default)]
     pub completed: Vec<CompletedWrite>,
+    /// Live steps and streamed reply text while a turn is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<ChatLiveProgress>,
 }
 
 /// `action` is a module tool card (part 3b). `permission` is the agent's own ask.
@@ -305,6 +337,7 @@ mod chat_result_tests {
             text: "Moss was interrupted before finishing this reply.".into(),
             failed: true,
             mute: None,
+            steps: Vec::new(),
         };
         assert!(!reply.is_successful_reply());
         reply.text = "A vendor refused this request".into();

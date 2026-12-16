@@ -28,6 +28,15 @@ impl ChatStore for Saved {
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
         self.0.finish_turn(thread, turn, outcome)
     }
+    fn finish_turn_with_steps(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
+        self.0.finish_turn_with_steps(thread, turn, outcome, steps)
+    }
     fn record_mute(
         &self,
         thread: Uuid,
@@ -98,7 +107,9 @@ fn saved_attachments_reach_a_fresh_session_and_still_use_the_owner_reader() {
             b"foreign-content-must-not-escape",
         )
         .unwrap();
-    files.mark_sent(&owner, std::slice::from_ref(&owned)).unwrap();
+    files
+        .mark_sent(&owner, std::slice::from_ref(&owned))
+        .unwrap();
     let stored = Arc::new(Saved(Memory::default()));
     stored
         .begin_attached(

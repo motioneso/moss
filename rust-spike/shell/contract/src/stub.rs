@@ -21,6 +21,7 @@ impl Default for StubShellData {
                 attachments: Vec::new(),
                 failed: false,
                 mute: None,
+                steps: Vec::new(),
                 text: "Morning. Your day is light: one planning block and a call at two. \
                        I moved the grocery run to after the call so it doesn't clash."
                     .into(),
@@ -88,6 +89,7 @@ impl ShellData for StubShellData {
             running: false,
             approvals: Vec::new(),
             completed: Vec::new(),
+            live: None,
         }
     }
 
@@ -109,6 +111,7 @@ impl ShellData for StubShellData {
             attachments: Vec::new(),
             failed: false,
             mute: None,
+            steps: Vec::new(),
             text: message.text.clone(),
         });
         messages.push(ChatMessage {
@@ -117,6 +120,7 @@ impl ShellData for StubShellData {
             attachments: Vec::new(),
             failed: false,
             mute: None,
+            steps: Vec::new(),
             text: "This is a sample reply. Real answers arrive when the chat runner is ported."
                 .into(),
         });

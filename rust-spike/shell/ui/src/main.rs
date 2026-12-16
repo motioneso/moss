@@ -5,6 +5,7 @@ mod api;
 mod chat;
 mod chat_attachments;
 mod chat_cards;
+mod chat_md;
 mod chat_mute;
 mod email_refresh;
 mod focus;

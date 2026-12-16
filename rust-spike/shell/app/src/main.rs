@@ -41,6 +41,7 @@ mod push;
 mod shell_routes;
 use shell_routes::router;
 mod chat_instructions;
+mod chat_steps;
 mod chat_tools;
 mod companion;
 mod companion_links;

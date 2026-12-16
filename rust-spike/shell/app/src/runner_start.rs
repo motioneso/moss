@@ -42,8 +42,10 @@ impl RunnerShellData {
             // The turn is claimed before saving, so two sends cannot both start. Saving takes
             // a database round trip, so it runs with the claim held but not the lock's contents.
             st.turn = Some(OpenTurn {
+                turn_id: turn_id.clone(),
                 thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
+                live: crate::chat_steps::LiveTurn::default(),
             });
         }
         let release = |agent_unsure: bool| {

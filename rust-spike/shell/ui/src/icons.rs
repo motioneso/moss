@@ -26,6 +26,8 @@ pub const HEART_PULSE: &str = r##"<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5
 
 pub const CHEVRON_UP: &str = r##"<path d="m18 15-6-6-6 6"></path>"##;
 
+pub const CHEVRON_DOWN: &str = r##"<path d="m6 9 6 6 6-6"></path>"##;
+
 pub const MENU: &str = r##"<line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line>"##;
 
 pub const MESSAGE_SQUARE: &str =

@@ -262,6 +262,10 @@ pub struct StoredMessage {
     pub attachments: Option<Value>,
     /// The saved result of a "stop telling me about X" request, when this message carries one.
     pub mute: Option<Value>,
+    /// Saved completed steps for an assistant reply, when present.
+    pub steps: Option<Value>,
+    /// The turn id recorded in `tool_metadata->>'turnId'`, when present.
+    pub turn_id: Option<String>,
 }
 
 /// The activity stamp that sorts after every thread the owner has on the drawer surface.
@@ -366,7 +370,7 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .query(
             "SELECT id, role::text, body, status <> 'stored', COALESCE(tool_metadata->'heartbeatMuteV1',
                      (SELECT e->'result' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(tool_metadata->'activity') = 'array' THEN tool_metadata->'activity' ELSE '[]'::jsonb END) e
-                       WHERE e->>'kind' = 'action_result' AND e->>'toolName' = 'chat.heartbeatMute' AND e->'result'->>'status' IN ('muted', 'choose') LIMIT 1)), tool_metadata->'attachments'
+                       WHERE e->>'kind' = 'action_result' AND e->>'toolName' = 'chat.heartbeatMute' AND e->'result'->>'status' IN ('muted', 'choose') LIMIT 1)), tool_metadata->'attachments', tool_metadata->'steps', tool_metadata->>'turnId'
                 FROM app.chat_messages
               WHERE thread_id = $1 AND owner_user_id = app.current_actor_user_id()
                 AND NOT COALESCE(body = '' AND role = 'assistant' AND status = 'stored' AND tool_metadata->'actionOutcomeOnly' = 'true'::jsonb AND tool_metadata->'actionOutcomeHidden' = 'true'::jsonb, false)
@@ -389,6 +393,8 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
                 failed: r.get(3),
                 mute: r.get(4),
                 attachments: r.get(5),
+                steps: r.get(6),
+                turn_id: r.get(7),
             }
         })
         .collect())

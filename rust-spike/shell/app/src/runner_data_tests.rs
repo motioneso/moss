@@ -695,8 +695,10 @@ mod socket {
         {
             let mut st = data.inner.state.lock().unwrap();
             st.turn = Some(OpenTurn {
+                turn_id: "t".into(),
                 thread: uuid::Uuid::nil(),
                 writer: Arc::new(Mutex::new(Box::new(mine))),
+                live: crate::chat_steps::LiveTurn::default(),
             });
             st.book.add(crate::chat_approvals::Record {
                 batch: false,
@@ -935,6 +937,120 @@ mod socket {
         .unwrap();
         let thread = wait_for(&data, "instructions reply", |t| !t.running);
         assert_eq!(thread.messages.last().unwrap().text, "Got it.");
+        task.join().unwrap();
+    }
+
+    #[test]
+    fn live_steps_and_streamed_text_forward_redact_and_fold_into_reply() {
+        struct StepTools;
+        impl crate::chat_tools::ChatTools for StepTools {
+            fn list(&self) -> Result<Vec<ToolDef>, String> {
+                let mut read = moss_agents::builtins::current_time();
+                read.name = "tasks_list".into();
+                read.module = Some("tasks".into());
+                read.description = "Read your open tasks.".into();
+                let mut move_t = moss_agents::builtins::current_time();
+                move_t.name = "tasks_move".into();
+                move_t.module = Some("tasks".into());
+                move_t.description = "Move 4 tasks to Monday.".into();
+                Ok(vec![read, move_t])
+            }
+            fn run(&self, _: &str, _: &str, _: Value) -> Result<String, String> {
+                Err("unused".into())
+            }
+        }
+        let rig = Rig::new();
+        let data = RunnerShellData::with_limits(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(StepTools),
+            Limits::default(),
+        );
+        let listener = rig.listener.try_clone().unwrap();
+        let (gate_tx, gate_rx) = std::sync::mpsc::channel::<()>();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            // Step 1 starts (Claude/Codex prefix).
+            runner.send(
+                json!({"event": "tool_started", "id": "s1", "name": "mcp__moss__tasks_list"}),
+            );
+            gate_rx.recv().unwrap();
+            // Step 1 finishes, Step 2 starts (OpenCode prefix).
+            runner.send(json!({"event": "tool_finished", "id": "s1", "ok": true}));
+            runner.send(json!({"event": "tool_started", "id": "s2", "name": "moss_tasks_move"}));
+            gate_rx.recv().unwrap();
+            // Step 2 finishes, reply streams with a secret split across deltas.
+            runner.send(json!({"event": "tool_finished", "id": "s2", "ok": true}));
+            runner.send(json!({"event": "text", "delta": "**Moved 4 tasks.**\n\nAuth Bea"}));
+            runner.send(json!({"event": "text", "delta": "rer TOP_SECRET_TOKEN_777"}));
+            gate_rx.recv().unwrap();
+            runner.send(json!({"event": "done", "text": "**Moved 4 tasks.**\n\nAuth Bearer TOP_SECRET_TOKEN_777\nUpdated docs/2026-12-16-design.md"}));
+        });
+
+        let initial = data
+            .send_message(&SendMessage {
+                text: "Move my tasks".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(initial.running);
+        assert_eq!(initial.status, "Working");
+
+        // Wait for step 1 to appear in progress.
+        let t1 = wait_for(&data, "first live step", |t| {
+            t.live.as_ref().is_some_and(|l| l.steps.len() == 1)
+        });
+        let live1 = t1.live.unwrap();
+        assert_eq!(live1.steps[0].text, "Reading your open tasks");
+        assert_eq!(live1.steps[0].status, moss_shell_contract::StepStatus::Now);
+        gate_tx.send(()).unwrap();
+
+        // Wait for step 1 to tick and step 2 to start.
+        let t2 = wait_for(&data, "second live step", |t| {
+            t.live.as_ref().is_some_and(|l| l.steps.len() == 2)
+        });
+        let live2 = t2.live.unwrap();
+        assert_eq!(live2.steps[0].text, "Read your open tasks");
+        assert_eq!(live2.steps[0].status, moss_shell_contract::StepStatus::Done);
+        assert_eq!(live2.steps[1].text, "Moving 4 tasks to Monday");
+        assert_eq!(live2.steps[1].status, moss_shell_contract::StepStatus::Now);
+        gate_tx.send(()).unwrap();
+
+        // Wait for streamed text to arrive, with secret redacted.
+        let t3 = wait_for(&data, "streamed text", |t| {
+            t.live
+                .as_ref()
+                .is_some_and(|l| l.text.contains("Auth") && l.text.contains("redacted"))
+        });
+        let live3 = t3.live.unwrap();
+        assert_eq!(live3.steps[1].text, "Moved 4 tasks to Monday");
+        assert_eq!(live3.steps[1].status, moss_shell_contract::StepStatus::Done);
+        assert!(live3.text.contains("**Moved 4 tasks.**"), "{}", live3.text);
+        assert!(
+            !live3.text.contains("TOP_SECRET_TOKEN_777"),
+            "secret leaked in streamed text: {}",
+            live3.text
+        );
+        gate_tx.send(()).unwrap();
+
+        // Wait for turn to finish and fold steps into the saved assistant reply (redacted too).
+        let done = wait_for(&data, "finished reply", |t| !t.running);
+        assert!(done.live.is_none());
+        let reply = done.messages.last().unwrap();
+        assert!(reply.text.contains("**Moved 4 tasks.**"), "{}", reply.text);
+        assert!(
+            reply.text.contains("docs/2026-12-16-design.md"),
+            "{}",
+            reply.text
+        );
+        assert!(
+            !reply.text.contains("TOP_SECRET_TOKEN_777"),
+            "secret leaked in final saved reply: {}",
+            reply.text
+        );
+        assert_eq!(reply.steps.len(), 2);
+        assert_eq!(reply.steps[0].text, "Read your open tasks");
+        assert_eq!(reply.steps[1].text, "Moved 4 tasks to Monday");
         task.join().unwrap();
     }
 }
