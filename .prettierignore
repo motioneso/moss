@@ -141,3 +141,5 @@ modules/finance/moss.module.json
 
 # Moss chat like Claude Code mockups (JS-681): generated self-contained pages, frozen for review.
 docs/superpowers/specs/mockups/moss-chat-like-claude-code/
+# Rust Settings and confirmations mockups (JS-686): generated self-contained pages, frozen for review.
+docs/superpowers/specs/mockups/rust-settings/
