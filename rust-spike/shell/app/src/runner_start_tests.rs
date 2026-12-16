@@ -5,7 +5,10 @@ use moss_shell_contract::ShellData;
 struct FailedSave;
 impl ChatStore for FailedSave {
     fn view(&self) -> Result<View, String> {
-        Ok(View { messages: vec![] })
+        Ok(View {
+            messages: vec![],
+            last_assistant_turn_id: None,
+        })
     }
     fn current(&self) -> Result<uuid::Uuid, String> {
         Ok(uuid::Uuid::nil())

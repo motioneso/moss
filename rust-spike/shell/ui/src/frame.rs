@@ -24,7 +24,13 @@ pub fn Icon(
     svg: &'static str,
     #[prop(into)] name: String,
     #[prop(default = 24)] size: u32,
+    #[prop(optional, into)] class: String,
 ) -> impl IntoView {
+    let classes = if class.is_empty() {
+        format!("lucide lucide-{name}")
+    } else {
+        format!("lucide lucide-{name} {class}")
+    };
     view! {
         <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -36,7 +42,7 @@ pub fn Icon(
             stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
-            class=format!("lucide lucide-{name}")
+            class=classes
             aria-hidden="true"
             inner_html=svg
         ></svg>
