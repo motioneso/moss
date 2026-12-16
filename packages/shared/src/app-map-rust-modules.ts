@@ -314,7 +314,7 @@ export const RUST_MODULE_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "On for you",
     description:
-      "The installed row changes only the signed-in account’s own saved module choice. Failed saves leave the previous value with an error.",
+      "The installed row changes only the signed-in account’s own saved module choice. Each change shows Saving, then what changed under the row, settling into Saved with the time until the next change. A refused save puts the switch back and says why, with Retry; a lost connection says Couldn't confirm with Check again. A result that arrives after you leave the page shows as a short notice.",
     path: "/settings/modules",
     scope: "user"
   },
@@ -323,7 +323,7 @@ export const RUST_MODULE_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Server controls",
     description:
-      "Administrators separately change On for everyone. The module-management header cog opens Automatic updates and Quiet time. The detail page offers Pin or Unpin. These controls change configuration only.",
+      "Administrators separately change On for everyone. The module-management header cog opens Automatic updates and Quiet time. The detail page offers Pin or Unpin. On for everyone, Pin and the module-management switches each confirm their result next to the control the same way as On for you, and a failed module-management save re-reads the saved choices so the switches show the truth. These controls change configuration only.",
     path: "/settings/modules",
     scope: "admin"
   },

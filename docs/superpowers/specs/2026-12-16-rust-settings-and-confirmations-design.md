@@ -248,7 +248,36 @@ classes.
 | Desktop app      | Start at login, Update automatically, Notifications   | Switch flips, no message                                                                                               |
 | Standalone pages | All                                                   | Open outside the app frame, so the rail and back path are gone                                                         |
 
-Not audited: the pages behind each module cog. Slice 1 runs the same check on them.
+Slice 1 fixes every row above except the backup folder move (slice 2), Updates actions (slice 7)
+and moving the standalone pages into the frame (slice 3).
+
+### 3.4.1 Module cog audit (slice 1)
+
+Slice 1 read the code behind every module cog. Each module's own screen still needs fixing; the
+shared CSS from 3.3 is already loaded in module frames, so each fix is that module's own change.
+
+| Module      | Silent today                                                | Already confirms                              |
+| ----------- | ----------------------------------------------------------- | --------------------------------------------- |
+| Backtrack   | Pause recording switch                                      | Delete ranges say how many were deleted       |
+| Briefings   | Briefing on or off and its time; source switches            | Failures                                      |
+| Calendar    | None                                                        | "Settings saved."                             |
+| Commitments | No cog page                                                 |                                               |
+| Connections | Email and Calendar switches for each account                | Connect Google                                |
+| Email       | Save                                                        | Failures                                      |
+| Finance     | None                                                        | Undo marks the row "Undone"                   |
+| Goals       | No cog page                                                 |                                               |
+| Meals       | Units; pantry mode                                          | Failures                                      |
+| Meetings    | Recording, language and summary choices                     | Vocabulary saved or cleared                   |
+| Memory      | Add, correct, replace, mark stale, forget                   | Failures                                      |
+| Memory (AI) | Save and turn off the embedding model                       | Failures                                      |
+| News        | Remove an added source; add or remove an excluded publisher | Source and topic choices say "Saved"          |
+| Notes       | None                                                        | Folder linked or unlinked; sync requested     |
+| People      | None                                                        | Folder saved; name saved; suggestions updated |
+| Scratchpad  | None                                                        | "Saved"                                       |
+| Sports      | Follow and Unfollow                                         | Failures                                      |
+| Tasks       | None                                                        | Saved line                                    |
+| Weather     | Fahrenheit or Celsius                                       | Location saved                                |
+| Wellness    | Assistant access switch                                     | Failures                                      |
 
 ### 3.5 Backup folder, redesigned
 

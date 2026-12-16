@@ -298,6 +298,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     };
 
     provide_context(Navigate(Callback::new(navigate)));
+    moss_module_ui::ActionStore::provide();
 
     let chat_button = NodeRef::<html::Button>::new();
 
@@ -679,6 +680,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     />
                 </div>
             </div>
+            <moss_module_ui::Toasts />
         </div>
     }
 }

@@ -4,7 +4,10 @@ use crate::{
     module_catalog,
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, EmptyState, IconButton};
+use moss_module_ui::{
+    ActionState, ActionStore, Badge, BadgeTone, Button, ButtonVariant, EmptyState, IconButton,
+    StoredActionStatus,
+};
 use moss_shell_contract::catalog_view::ModuleView;
 
 #[component]
@@ -12,8 +15,14 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
     let navigate = expect_context::<Navigate>().0;
     let preview = RwSignal::new(0usize);
     let preview_error = RwSignal::new(false);
-    let pending = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
+    let store = expect_context::<ActionStore>();
+    let pin_key = StoredValue::new(format!("module:{}:{}:pin", module.source, module.id));
+    let pending = Signal::derive(move || {
+        matches!(
+            store.state(&pin_key.get_value()).get(),
+            ActionState::Working(_)
+        )
+    });
     let m = StoredValue::new(module.clone());
     let name = module.name.clone();
     let pin_label = if module.pinned {
@@ -24,28 +33,39 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
             module.installed_version.clone().unwrap_or_default()
         )
     };
-    let pin = move |_| {
-        if pending.get_untracked() {
+    let pin = move |_: ()| {
+        let key = pin_key.get_value();
+        if store.is_busy(&key) {
             return;
         }
-        pending.set(true);
-        error.set(None);
+        let module = m.get_value();
+        store.working(
+            &key,
+            if module.pinned {
+                "Unpinning"
+            } else {
+                "Pinning"
+            },
+        );
         spawn_local(async move {
-            let module = m.get_value();
             let version = if module.pinned {
                 None
             } else {
-                module.installed_version
+                module.installed_version.clone()
             };
-            let result = module_catalog::post::<serde_json::Value>(
+            let result = module_catalog::send::<serde_json::Value>(
                 &format!("/api/modules/{}/pin", module.id),
                 serde_json::json!({"source":module.source,"version":version}),
             )
             .await;
-            pending.set(false);
-            match result {
-                Ok(_) => reload.run(()),
-                Err(message) => error.set(Some(message)),
+            let ok = result.is_ok();
+            let done = match &version {
+                Some(v) => format!("Pinned to {v}"),
+                None => "Unpinned. Updates as usual".to_owned(),
+            };
+            store.finish(&key, result.map(|_| done), "Saved", true, &module.name);
+            if ok {
+                reload.run(());
             }
         });
     };
@@ -75,10 +95,15 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                 {(can_manage && is_installed && !local).then(||view! {
                     {module.update_available.then(||view!{<a class="jds-btn jds-btn--primary" href=format!("{}&screen=update",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Review update"</a>})}
                     <a class="jds-btn jds-btn--secondary" href=format!("{}&screen=remove",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Remove"</a>
-                    <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(pin)>{pin_label}</Button>
+                    <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| pin(()))>{pin_label}</Button>
                 })}
             </div>
-            {move || error.get().map(|message|view!{<p role="alert">{message}</p>})}
+            <StoredActionStatus key=pin_key.get_value()
+                on_retry=Callback::new(move |_| pin(()))
+                on_check=Callback::new(move |_| {
+                    store.set(&pin_key.get_value(), ActionState::Idle);
+                    reload.run(());
+                })/>
         </div>
         {if module.screenshots.is_empty() { view!{<EmptyState title="No screenshots provided."/>}.into_any() } else {
             view! {

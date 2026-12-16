@@ -556,6 +556,10 @@ fn asset(web: &std::path::Path, request: Request<Vec<u8>>) -> Response<Cow<'stat
         "/restore.js" => Some(("text/javascript", include_bytes!("../assets/restore.js"))),
         "/import.js" => Some(("text/javascript", include_bytes!("../assets/import.js"))),
         "/app.js" => Some(("text/javascript", include_bytes!("../assets/app.js"))),
+        "/status.js" => Some((
+            "text/javascript",
+            include_bytes!("../../../network/assets/status.js"),
+        )),
         "/connect.js" => Some(("text/javascript", include_bytes!("../assets/connect.js"))),
         "/connect.css" => Some(("text/css", include_bytes!("../assets/connect.css"))),
         _ => None,
@@ -1056,13 +1060,23 @@ impl App {
                 if result.is_err() {
                     self.preferences.auto_update = old;
                 }
-                self.show_desktop(result.err());
+                let text = if self.preferences.auto_update {
+                    "Updates install automatically"
+                } else {
+                    "Automatic updates off"
+                };
+                self.desktop_result("auto-update", text, result.err(), message.clone());
             }
             "quit" => self.quit = true,
             "login" => {
                 let enabled = message["enabled"].as_bool().unwrap_or(false);
                 let result = desktop::set_login(&self.store, &self.install, enabled);
-                self.show_desktop(result.err());
+                let text = if enabled {
+                    "Moss starts at login"
+                } else {
+                    "Moss won't start at login"
+                };
+                self.desktop_result("integration", text, result.err(), message.clone());
             }
             "notifications" => {
                 let old = self.preferences.notifications;
@@ -1072,7 +1086,12 @@ impl App {
                 if result.is_err() {
                     self.preferences.notifications = old;
                 }
-                self.show_desktop(result.err());
+                let text = if self.preferences.notifications {
+                    "Desktop notifications on"
+                } else {
+                    "Desktop notifications off"
+                };
+                self.desktop_result("integration", text, result.err(), message.clone());
             }
             "test-notification" => {
                 let error = if self.preferences.notifications {
@@ -1080,7 +1099,12 @@ impl App {
                 } else {
                     None
                 };
-                self.show_desktop(error);
+                self.desktop_result(
+                    "integration",
+                    "Test notification sent",
+                    error,
+                    message.clone(),
+                );
             }
             "another" => self.show(json!({
                 "screen":"add", "first": self.servers.last.is_none(), "address": text("address"),
@@ -1320,13 +1344,32 @@ impl App {
         });
     }
 
+    /// Redraws Desktop settings with the outcome of one change, shown under its control.
+    /// A failure carries the original message so Retry can send it again.
+    fn desktop_result(&mut self, control: &str, done: &str, error: Option<String>, retry: Value) {
+        let result = match error {
+            None => json!({"control":control, "ok":true, "text":done}),
+            Some(error) => json!({"control":control, "ok":false, "text":error,
+                "code":"app_desktop_integration_failed", "retry":retry}),
+        };
+        self.show_desktop_with(Some(result));
+    }
+
     fn show_desktop(&mut self, error: Option<String>) {
+        let result = error.map(|error| {
+            json!({"control":"integration", "ok":false, "text":error,
+                "code":"app_desktop_integration_failed"})
+        });
+        self.show_desktop_with(result);
+    }
+
+    fn show_desktop_with(&mut self, result: Option<Value>) {
         self.current = None;
         let version = self.updater().map(|u| u.version_row());
         self.show(json!({"screen":"desktop", "tray":self.tray.is_some(),
             "version":version, "autoUpdate":self.preferences.auto_update,
             "supported":cfg!(any(target_os = "linux", target_os = "macos", windows)), "login":desktop::starts_at_login(&self.store),
-            "notifications":self.preferences.notifications, "code":if error.is_some() { "app_desktop_integration_failed" } else { "" }, "error":error}));
+            "notifications":self.preferences.notifications, "result":result}));
     }
 
     fn confirm_stop(&mut self, id: String) {

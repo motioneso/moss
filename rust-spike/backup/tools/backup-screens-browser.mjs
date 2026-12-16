@@ -124,7 +124,7 @@ try {
   }
   await page.getByText("No backups yet", { exact: true }).waitFor();
   await page.locator("#schedule").selectOption("off");
-  await page.locator("#back-up:not([disabled])").waitFor();
+  await page.locator("#schedule:not([disabled])").waitFor();
   await shotAll("empty");
   checkpoint = "member sign-in";
   // Installed signup closes after owner setup and has no user-approval route. The generated
@@ -457,7 +457,7 @@ try {
   );
   assert.ok(current.backups.length === 2, "folder change retains archive list");
   await page.locator("#schedule").selectOption("23");
-  await page.locator("#back-up:not([disabled])").waitFor();
+  await page.locator("#schedule:not([disabled])").waitFor();
   assert.ok((await listing()).settings.hour === 23, "daily schedule persists");
   await shotAll("settings");
   checkpoint = "unreachable folder";
