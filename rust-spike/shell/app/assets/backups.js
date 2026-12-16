@@ -8,6 +8,20 @@ let settings = null;
 let selected = null;
 let busy = false;
 let polling = false;
+const { MossStatus } = window;
+const scheduleLine = MossStatus.line(byId("schedule-status"));
+const folderLine = MossStatus.line(byId("folder-status"));
+const backupLine = MossStatus.line(byId("backup-status"));
+// The last failure for each backup row; rows are rebuilt on every paint.
+const rowFailures = new Map();
+// Errors where trying the same thing again could help.
+const retryable = (code) =>
+  !code ||
+  code === "app_backup_unavailable" ||
+  code === "app_backup_failed" ||
+  code === "app_backup_busy";
+const scheduleText = (hour) =>
+  hour === null ? "Daily backups off" : `Backups run daily at ${String(hour).padStart(2, "0")}:00`;
 const date = (seconds) => new Date(seconds * 1000).toLocaleString();
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -26,12 +40,14 @@ function setBusy(value) {
   for (const button of document.querySelectorAll("main button, main select"))
     button.disabled = value;
 }
-async function call(path, method = "GET", body) {
+// A change with a time limit that passes with no answer reads as "Couldn't confirm".
+async function call(path, method = "GET", body, timeout) {
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
     headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: timeout && window.AbortSignal?.timeout ? window.AbortSignal.timeout(timeout) : undefined
   });
   if (response.status === 401) {
     location.assign("/sign-in");
@@ -115,9 +131,16 @@ function paint(result) {
     actions.append(
       button(backup.pinned ? "Unpin" : "Pin", () => act(backup.pinned ? "unpin" : "pin", backup.id))
     );
+    const rowStatus = el("p");
+    rowStatus.setAttribute("aria-live", "polite");
+    const rowLine = MossStatus.line(rowStatus);
+    const failure = rowFailures.get(backup.id);
+    if (failure) rowLine.failed(failure.text, failure.retry, failure.code);
     if (backup.verifyFailed)
       actions.append(
-        button("Show details", () => say("This backup is damaged.", "app_backup_verify_failed"))
+        button("Show details", () =>
+          rowLine.failed("This backup is damaged.", undefined, "app_backup_verify_failed")
+        )
       );
     if (!backup.verified) actions.append(button("Verify", () => act("verify", backup.id)));
     if (!backup.verifyFailed)
@@ -135,7 +158,7 @@ function paint(result) {
           "secondary"
         )
       );
-    row.append(info, actions);
+    row.append(info, actions, rowStatus);
     list.append(row);
   }
   if (!result.backups.length) {
@@ -174,22 +197,66 @@ async function load() {
     say(error.message, error.code || "app_backup_unavailable");
   }
 }
-async function act(action, id) {
-  if (busy) return;
-  setBusy(true);
-  say(action === "backup" ? "Backing up…" : "Reading backups…");
+async function reread() {
   try {
-    paint(await call("/api/backups", "POST", { action, id }));
-  } catch (error) {
-    try {
-      paint(await call("/api/backups"));
-    } catch {
-      setBusy(false);
-    }
-    say(error.message, error.code || "app_backup_unavailable");
+    paint(await call("/api/backups"));
+  } catch {
+    setBusy(false);
   }
 }
-byId("back-up").addEventListener("click", () => act("backup"));
+async function backUp() {
+  if (busy) return;
+  const node = byId("back-up");
+  node.disabled = true;
+  say("");
+  backupLine.working("Backing up");
+  try {
+    paint(await call("/api/backups", "POST", { action: "backup" }));
+    backupLine.done("Backup finished", "Backed up");
+  } catch (error) {
+    if (MossStatus.unconfirmed(error)) {
+      backupLine.unknown(checkBackups);
+      node.disabled = busy;
+      return;
+    }
+    await reread();
+    backupLine.failed(error.message, retryable(error.code) ? backUp : undefined, error.code);
+  }
+  node.disabled = busy;
+}
+async function checkBackups() {
+  backupLine.working("Checking");
+  try {
+    paint(await call("/api/backups"));
+    backupLine.clear();
+  } catch (error) {
+    backupLine.unknown(checkBackups);
+  }
+}
+async function act(action, id) {
+  if (busy) return;
+  if (action === "dismiss-restore") setBusy(true);
+  say(action === "dismiss-restore" ? "Reading backups…" : "");
+  try {
+    const result = await call("/api/backups", "POST", { action, id });
+    rowFailures.delete(id);
+    paint(result);
+  } catch (error) {
+    const unconfirmed = MossStatus.unconfirmed(error);
+    if (id) {
+      rowFailures.set(id, {
+        text: unconfirmed ? "Couldn't confirm. Reload to check." : error.message,
+        retry: retryable(error.code) && !unconfirmed ? () => act(action, id) : undefined,
+        code: error.code
+      });
+      await reread();
+    } else {
+      await reread();
+      say(error.message, error.code || "app_backup_unavailable");
+    }
+  }
+}
+byId("back-up").addEventListener("click", backUp);
 byId("retry-button").addEventListener("click", () => act("dismiss-restore"));
 byId("done")
   .querySelector("a")
@@ -227,6 +294,7 @@ byId("change-folder").addEventListener("click", () => folderDialog.showModal());
 byId("folder-cancel").addEventListener("click", () => folderDialog.close());
 async function save(folder) {
   setBusy(true);
+  folderLine.working("Moving backups");
   try {
     paint(
       await call("/api/backups/settings", "PUT", {
@@ -234,15 +302,51 @@ async function save(folder) {
         hour: byId("schedule").value === "off" ? null : Number(byId("schedule").value)
       })
     );
+    folderLine.done("Folder changed");
   } catch (error) {
-    setBusy(false);
-    say(error.message, error.code || "app_backup_unavailable");
+    await reread();
+    if (MossStatus.unconfirmed(error)) folderLine.unknown(reread);
+    else folderLine.failed(error.message, undefined, error.code || "app_backup_unavailable");
   }
 }
+async function saveSchedule() {
+  const select = byId("schedule");
+  const value = select.value;
+  const hour = value === "off" ? null : Number(value);
+  select.disabled = true;
+  scheduleLine.working("Saving");
+  const retry = () => {
+    select.value = value;
+    saveSchedule();
+  };
+  try {
+    paint(await call("/api/backups/settings", "PUT", { hour }, 15000));
+    scheduleLine.done(scheduleText(hour));
+  } catch (error) {
+    if (MossStatus.unconfirmed(error)) scheduleLine.unknown(checkSchedule(hour));
+    else {
+      // The menu goes back to the schedule the server holds.
+      await reread();
+      scheduleLine.failed(error.message, retryable(error.code) ? retry : undefined, error.code);
+    }
+  }
+  select.disabled = busy;
+}
+const checkSchedule = (hour) => async () => {
+  scheduleLine.working("Checking");
+  try {
+    paint(await call("/api/backups"));
+    if (settings.hour === hour) scheduleLine.done(scheduleText(hour));
+    else scheduleLine.failed("The schedule did not change.", saveSchedule);
+  } catch (error) {
+    if (MossStatus.unconfirmed(error)) scheduleLine.unknown(checkSchedule(hour));
+    else scheduleLine.failed(error.message, checkSchedule(hour), error.code);
+  }
+};
 byId("folder-form").addEventListener("submit", (event) => {
   event.preventDefault();
   folderDialog.close();
   save(byId("folder-input").value);
 });
-byId("schedule").addEventListener("change", () => save());
+byId("schedule").addEventListener("change", saveSchedule);
 load();

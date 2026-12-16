@@ -75,7 +75,12 @@ function line(id: string) {
   return {
     state: node.dataset.state,
     role: node.getAttribute("role"),
-    text: node.textContent?.replace(/\s+/g, " ").trim(),
+    // Parts of the line sit apart by layout gap, not by text.
+    text: [...node.childNodes]
+      .map((part) => part.textContent)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim(),
     action: node.querySelector("button")
   };
 }

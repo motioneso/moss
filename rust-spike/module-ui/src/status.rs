@@ -24,10 +24,20 @@ pub enum ActionState {
     Idle,
     Working(String),
     /// Just finished. Settles after a few seconds.
-    Done { text: String, settled: String, time: String },
+    Done {
+        text: String,
+        settled: String,
+        time: String,
+    },
     /// The quiet stamp that stays until the next change: "Saved 11:02".
-    Settled { text: String, time: String },
-    Failed { text: String, retry: bool },
+    Settled {
+        text: String,
+        time: String,
+    },
+    Failed {
+        text: String,
+        retry: bool,
+    },
     /// The request timed out or the connection dropped.
     Unknown,
 }
@@ -51,7 +61,7 @@ pub struct ToastItem {
 
 fn svg(path: &'static str) -> impl IntoView {
     view! {<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" inner_html=path></svg>}
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" inner_html=path></svg>}
 }
 
 /// The result line under the control a person used.
@@ -63,7 +73,7 @@ pub fn ActionStatus(
 ) -> impl IntoView {
     let link = |label: &'static str, callback: Callback<()>| {
         view! {<button type="button" class="jds-btn jds-btn--link jds-btn--sm"
-            on:click=move |_| callback.run(())>{label}</button>}
+        on:click=move |_| callback.run(())>{label}</button>}
     };
     move || {
         let (kind, icon, text, time, action) = match state.get() {
@@ -208,7 +218,10 @@ impl ActionStore {
 
     pub fn is_busy(&self, key: &str) -> bool {
         self.lines.with_untracked(|map| {
-            matches!(map.get(key).map(|e| &e.state), Some(ActionState::Working(_)))
+            matches!(
+                map.get(key).map(|e| &e.state),
+                Some(ActionState::Working(_))
+            )
         })
     }
 
@@ -227,7 +240,9 @@ impl ActionStore {
         retry: bool,
         place: &str,
     ) {
-        let away = self.mounted.with_untracked(|m| m.get(key).copied().unwrap_or(0) == 0);
+        let away = self
+            .mounted
+            .with_untracked(|m| m.get(key).copied().unwrap_or(0) == 0);
         let (state, toast) = match outcome {
             Ok(text) => (
                 ActionState::Done {
@@ -238,7 +253,10 @@ impl ActionStore {
                 (false, text),
             ),
             Err(ActionFailure::Refused(text)) => (
-                ActionState::Failed { text: text.clone(), retry },
+                ActionState::Failed {
+                    text: text.clone(),
+                    retry,
+                },
                 (true, text),
             ),
             Err(ActionFailure::Unconfirmed) => {
@@ -283,7 +301,12 @@ impl ActionStore {
     pub fn toast(&self, failed: bool, title: &str, message: String) -> u64 {
         let id = self.bump();
         self.toasts.update(|list| {
-            list.push(ToastItem { id, failed, title: title.to_owned(), message });
+            list.push(ToastItem {
+                id,
+                failed,
+                title: title.to_owned(),
+                message,
+            });
         });
         #[cfg(target_arch = "wasm32")]
         if !failed {
@@ -305,7 +328,8 @@ impl ActionStore {
     }
 
     fn mount(&self, key: &str) {
-        self.mounted.update_untracked(|m| *m.entry(key.to_owned()).or_default() += 1);
+        self.mounted
+            .update_untracked(|m| *m.entry(key.to_owned()).or_default() += 1);
     }
 
     fn unmount(&self, key: &str) {

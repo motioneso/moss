@@ -15,7 +15,12 @@
     unknown:
       '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
   };
-  const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  // "11:02" in local time, matching the Leptos status line.
+  const clock = (at) => {
+    const when = new Date(at);
+    const two = (n) => String(n).padStart(2, "0");
+    return `${two(when.getHours())}:${two(when.getMinutes())}`;
+  };
 
   function icon(kind) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

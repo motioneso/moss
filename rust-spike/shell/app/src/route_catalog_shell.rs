@@ -644,6 +644,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/setup", InternalTransport),
         blocked("GET", "/sharing.css", InternalTransport),
         blocked("GET", "/access.js", InternalTransport),
+        blocked("GET", "/status.js", InternalTransport),
         blocked("GET", "/moss-start.js", InternalTransport),
         read(
             "GET",

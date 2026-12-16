@@ -30,7 +30,10 @@ fn every_state_renders_the_shared_status_line() {
         assert!(html.contains("Calendar on for everyone"));
         assert!(!html.contains("Retry"));
 
-        let html = render(ActionState::Settled { text: "Saved".into(), time: "11:02".into() });
+        let html = render(ActionState::Settled {
+            text: "Saved".into(),
+            time: "11:02".into(),
+        });
         assert!(html.contains("jds-action-status--settled"));
         assert!(html.contains("jds-action-status__time"));
         assert!(html.contains("11:02"));
@@ -44,7 +47,10 @@ fn every_state_renders_the_shared_status_line() {
         assert!(html.contains("The server is restarting."));
         assert!(html.contains(">Retry<"));
 
-        let html = render(ActionState::Failed { text: "Not allowed".into(), retry: false });
+        let html = render(ActionState::Failed {
+            text: "Not allowed".into(),
+            retry: false,
+        });
         assert!(!html.contains(">Retry<"));
 
         let html = render(ActionState::Unknown);
@@ -89,10 +95,22 @@ fn store_outcomes_show_at_the_control_while_it_is_on_screen() {
         store.working(key, "Saving");
         assert!(store.is_busy(key));
 
-        store.finish(key, Ok("Calendar on for everyone".into()), "Saved", true, "Calendar");
+        store.finish(
+            key,
+            Ok("Calendar on for everyone".into()),
+            "Saved",
+            true,
+            "Calendar",
+        );
         assert!(!store.is_busy(key));
-        assert!(matches!(store.state(key).get_untracked(), ActionState::Done { .. }));
-        assert!(store.toasts().get_untracked().is_empty(), "no toast while the line is shown");
+        assert!(matches!(
+            store.state(key).get_untracked(),
+            ActionState::Done { .. }
+        ));
+        assert!(
+            store.toasts().get_untracked().is_empty(),
+            "no toast while the line is shown"
+        );
 
         store.finish(
             key,
@@ -103,10 +121,19 @@ fn store_outcomes_show_at_the_control_while_it_is_on_screen() {
         );
         assert_eq!(
             store.state(key).get_untracked(),
-            ActionState::Failed { text: "The server is restarting.".into(), retry: true }
+            ActionState::Failed {
+                text: "The server is restarting.".into(),
+                retry: true
+            }
         );
 
-        store.finish(key, Err(ActionFailure::Unconfirmed), "Saved", true, "Calendar");
+        store.finish(
+            key,
+            Err(ActionFailure::Unconfirmed),
+            "Saved",
+            true,
+            "Calendar",
+        );
         assert_eq!(store.state(key).get_untracked(), ActionState::Unknown);
         assert!(store.toasts().get_untracked().is_empty());
     });
@@ -126,13 +153,19 @@ fn done_settles_into_a_stamp_unless_a_newer_change_replaced_it() {
         store.settle("policy", first);
         assert_eq!(
             store.state("policy").get_untracked(),
-            ActionState::Settled { text: "Saved".into(), time: "11:02".into() }
+            ActionState::Settled {
+                text: "Saved".into(),
+                time: "11:02".into()
+            }
         );
 
         let stale = store.set("policy", done("11:03"));
         store.working("policy", "Saving");
         store.settle("policy", stale);
-        assert_eq!(store.state("policy").get_untracked(), ActionState::Working("Saving".into()));
+        assert_eq!(
+            store.state("policy").get_untracked(),
+            ActionState::Working("Saving".into())
+        );
     });
 }
 
@@ -141,7 +174,13 @@ fn a_result_for_a_place_no_longer_on_screen_arrives_as_a_toast() {
     let owner = Owner::new();
     owner.with(|| {
         let store = ActionStore::provide();
-        store.finish("module:news:pin", Ok("Pinned to 1.4.0".into()), "Saved", true, "News");
+        store.finish(
+            "module:news:pin",
+            Ok("Pinned to 1.4.0".into()),
+            "Saved",
+            true,
+            "News",
+        );
         store.finish(
             "module:sports:pin",
             Err(ActionFailure::Refused("Pin refused".into())),
@@ -151,8 +190,14 @@ fn a_result_for_a_place_no_longer_on_screen_arrives_as_a_toast() {
         );
         let toasts = store.toasts().get_untracked();
         assert_eq!(toasts.len(), 2);
-        assert_eq!((toasts[0].failed, toasts[0].title.as_str()), (false, "News"));
-        assert_eq!((toasts[1].failed, toasts[1].title.as_str()), (true, "Sports"));
+        assert_eq!(
+            (toasts[0].failed, toasts[0].title.as_str()),
+            (false, "News")
+        );
+        assert_eq!(
+            (toasts[1].failed, toasts[1].title.as_str()),
+            (true, "Sports")
+        );
 
         let html = view! {<Toasts/>}.to_html();
         assert!(html.contains("jds-toasts"));
