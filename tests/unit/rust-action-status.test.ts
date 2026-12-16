@@ -391,6 +391,29 @@ describe("backups page checks a new folder, then shows the move", () => {
     expect(document.querySelector('#folder-status[data-state="done"]')).toBeNull();
   });
 
+  it("says it cannot confirm a move the server no longer knows about", async () => {
+    let move: unknown = null;
+    open("backups", {
+      "GET /api/backups": () => ({ body: listing(move) }),
+      "POST /api/backups/folder/check": () => ({
+        body: { destination: "/new/Moss backups", count: 2, bytes: 10, free: 1e9, fresh: false }
+      }),
+      "POST /api/backups/folder": () => {
+        move = { state: "moving", done: 0, total: 2, requested: "/new" };
+        return { status: 202, body: { count: 2, bytes: 10, fresh: false } };
+      }
+    });
+    await settle();
+    await choose("/new");
+    await confirm();
+    move = null;
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(document.getElementById("folder-move")?.hidden).toBe(true);
+    expect(line("folder-status").state).toBe("unknown");
+    expect((document.getElementById("change-folder") as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("does not report an earlier move's outcome as this one's", async () => {
     const stale = {
       state: "done",

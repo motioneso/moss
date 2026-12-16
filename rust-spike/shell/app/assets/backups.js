@@ -395,6 +395,12 @@ function showMove(move) {
     followMove(1000);
     return;
   }
+  // The server forgets a move when it restarts, so the outcome is unknown.
+  if (watching && !move) {
+    watching = false;
+    folderLine.unknown(checkMove);
+    return;
+  }
   // An outcome left from an earlier move is not this move's result.
   if (!watching || !move || move.requested !== moveFolder) return;
   watching = false;
