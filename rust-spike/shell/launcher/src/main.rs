@@ -11,9 +11,8 @@ fn run() -> Result<(), String> {
         return Err(refusal);
     }
     let mut args = std::env::args_os().skip(1);
-    let action = args
-        .next()
-        .ok_or("Choose a Moss program or service action")?;
+    // Finder, a shortcut or a double-click passes no action: open the app.
+    let action = args.next().unwrap_or_else(|| "moss-app".into());
     let exe_folder = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
