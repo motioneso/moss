@@ -963,4 +963,3 @@ pub static ENTRIES: [Entry; 64] = [
         news_feed_publisher: None,
     },
 ];
-

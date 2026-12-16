@@ -1,7 +1,7 @@
 # Notes controls
 
-Notes has no standalone page or navigation entry. The package screen belongs at
-Settings → Connections. Rust renders it using the published Leptos kit; `app.mjs`
+Notes has no standalone navigation entry. Its folder controls open from
+Modules → Notes → Notes settings. Rust renders them using the published Leptos kit; `app.mjs`
 handles interaction through the shared document-bound bridge. The package builder
 includes the generated HTML, layout CSS, script and guest bridge.
 
