@@ -16,7 +16,11 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(120_000);
   await mkdir(config.proof, { recursive: true });
-  const shot = (name) => page.screenshot({ path: path.join(config.proof, `${name}.png`) });
+  const shot = (name) =>
+    page.screenshot({
+      path: path.join(config.proof, `${name}.png`),
+      mask: [page.getByRole("textbox", { name: "Export key words" })]
+    });
   const trace = async () => readFile(config.trace, "utf8").catch(() => "");
   const listing = async () =>
     (await readdir(path.join(config.data, "servers")).catch(() => [])).sort();

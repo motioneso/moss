@@ -95,6 +95,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                 </section>
             }.into_any()
         }}
+        {(can_manage && is_installed).then(|| view!{<crate::module_keys::ModuleKeys module=m.get_value().id/>})}
         <section class="jds-brief"><h2>"What it can touch"</h2>
             {if module.permissions.is_empty() {view!{<p>"No extra permissions."</p>}.into_any()} else {view!{<ul>{module.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}
         </section>

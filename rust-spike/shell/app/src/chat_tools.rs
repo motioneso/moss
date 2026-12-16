@@ -24,6 +24,15 @@ pub trait ChatTools: Send + Sync {
     ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
         Err(preparation_error("Approval details are unavailable"))
     }
+    fn card_with_taint(
+        &self,
+        module: &str,
+        tool: &str,
+        arguments: &serde_json::Value,
+        _tainted: bool,
+    ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
+        self.card(module, tool, arguments)
+    }
     fn run_approved(
         &self,
         _: &str,
@@ -40,10 +49,39 @@ pub type Source = Arc<dyn ChatTools>;
 struct InstalledTools {
     modules: crate::modules::Slot,
     access: AccessContext,
+    database: safety_core::db::Database,
+    runtime: tokio::runtime::Handle,
+    attachments: Option<moss_chat_attachments::Reader>,
+    app_actions: Option<crate::app_actions::AppActionCaller>,
 }
 
-pub fn source(modules: crate::modules::Slot, access: AccessContext) -> Source {
-    Arc::new(InstalledTools { modules, access })
+/// Call from inside the server's runtime.
+#[allow(dead_code)]
+pub fn source(
+    modules: crate::modules::Slot,
+    access: AccessContext,
+    database: safety_core::db::Database,
+    attachments: Option<Arc<moss_chat_attachments::Store>>,
+) -> Source {
+    source_with_app_actions(modules, access, database, attachments, None)
+}
+
+pub fn source_with_app_actions(
+    modules: crate::modules::Slot,
+    access: AccessContext,
+    database: safety_core::db::Database,
+    attachments: Option<Arc<moss_chat_attachments::Store>>,
+    app_actions: Option<crate::app_actions::AppActionCaller>,
+) -> Source {
+    let attachments = attachments.map(|store| moss_chat_attachments::source(store, access.clone()));
+    Arc::new(InstalledTools {
+        modules,
+        access,
+        database,
+        attachments,
+        app_actions,
+        runtime: tokio::runtime::Handle::current(),
+    })
 }
 impl ChatTools for InstalledTools {
     fn list(&self) -> Result<Vec<ToolDef>, String> {
@@ -53,7 +91,16 @@ impl ChatTools for InstalledTools {
             return serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string());
         }
-        let mut tools = vec![moss_agents::builtins::current_time()];
+        let mut tools = vec![
+            moss_agents::builtins::current_time(),
+            crate::chat_mute::def(),
+        ];
+        if self.attachments.is_some() {
+            tools.push(moss_chat_attachments::tool());
+        }
+        if self.app_actions.is_some() {
+            tools.extend(crate::app_actions::tool_defs());
+        }
         let application = self
             .modules
             .lock()
@@ -66,6 +113,16 @@ impl ChatTools for InstalledTools {
                 .chat_tools(&self.access)
                 .map_err(|_| "Cannot list chat tools")?
             {
+                // The app's own tool owns this name. A module tool with the same wire name would
+                // make the turn's tool list invalid, so it is left out.
+                if def.wire_name == crate::chat_mute::WIRE_NAME
+                    || def.wire_name == moss_chat_attachments::WIRE_NAME
+                    || def.wire_name == crate::app_actions::FIND_ACTION_WIRE
+                    || def.wire_name == crate::app_actions::READ_SOURCE_WIRE
+                    || def.wire_name == crate::app_actions::CALL_ACTION_WIRE
+                {
+                    continue;
+                }
                 let risk = match def.risk.as_str() {
                     "read" => Risk::Read,
                     "write" => Risk::Write,
@@ -101,6 +158,45 @@ impl ChatTools for InstalledTools {
         tool: &str,
         arguments: &serde_json::Value,
     ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
+        self.card_with_taint(module, tool, arguments, false)
+    }
+    fn card_with_taint(
+        &self,
+        module: &str,
+        tool: &str,
+        arguments: &serde_json::Value,
+        tainted: bool,
+    ) -> Result<moss_module_host::chat_tools::ApprovalCardRecord, PreparationError> {
+        if module == crate::app_actions::APP_MODULE_ID
+            && tool.replace('.', "_") == crate::app_actions::CALL_ACTION_WIRE
+        {
+            let caller = self
+                .app_actions
+                .as_ref()
+                .ok_or_else(|| preparation_error("App actions are unavailable"))?;
+            let parsed =
+                crate::app_actions::parse_call_input(arguments).map_err(|v| PreparationError {
+                    code: v["error"].as_str().unwrap_or("invalid_input").into(),
+                    message: v["message"]
+                        .as_str()
+                        .unwrap_or("Invalid app action request.")
+                        .into(),
+                })?;
+            let work = crate::app_actions::preflight_call(caller, &self.access, &parsed, true);
+            let entry = self.block_on(work).map_err(|v| PreparationError {
+                code: v["error"]
+                    .as_str()
+                    .unwrap_or("approval_preparation_failed")
+                    .into(),
+                message: v["message"]
+                    .as_str()
+                    .unwrap_or("This action cannot run from chat.")
+                    .into(),
+            })?;
+            return Ok(crate::app_actions::build_approval_card(
+                &entry, &parsed, tainted,
+            ));
+        }
         let app = self
             .modules
             .lock()
@@ -132,6 +228,11 @@ impl ChatTools for InstalledTools {
         arguments: serde_json::Value,
         version: Option<&str>,
     ) -> Result<String, String> {
+        if module == crate::app_actions::APP_MODULE_ID
+            && tool.replace('.', "_") == crate::app_actions::CALL_ACTION_WIRE
+        {
+            return self.run_app_call_action(&arguments);
+        }
         let app = self
             .modules
             .lock()
@@ -150,6 +251,47 @@ impl ChatTools for InstalledTools {
         tool: &str,
         arguments: serde_json::Value,
     ) -> Result<String, String> {
+        if module == crate::chat_mute::HOST
+            && tool.replace('.', "_") == moss_chat_attachments::WIRE_NAME
+        {
+            return self
+                .attachments
+                .as_ref()
+                .ok_or("Attachments are unavailable")?
+                .run(&arguments);
+        }
+        if module == crate::chat_mute::HOST && tool.replace('.', "_") == crate::chat_mute::WIRE_NAME
+        {
+            return self.block_on(crate::chat_mute::run(
+                &self.database,
+                &self.access,
+                &arguments,
+            ));
+        }
+        if module == crate::app_actions::APP_MODULE_ID {
+            let wire = tool.replace('.', "_");
+            if wire == crate::app_actions::FIND_ACTION_WIRE {
+                let caller = self
+                    .app_actions
+                    .as_ref()
+                    .ok_or("App actions are unavailable")?;
+                return Ok(self.block_on(crate::app_actions::execute_find_action(
+                    caller,
+                    &self.access,
+                    &arguments,
+                )));
+            }
+            if wire == crate::app_actions::READ_SOURCE_WIRE {
+                let caller = self
+                    .app_actions
+                    .as_ref()
+                    .ok_or("App actions are unavailable")?;
+                return Ok(crate::app_actions::execute_read_source(caller, &arguments));
+            }
+            if wire == crate::app_actions::CALL_ACTION_WIRE {
+                return self.run_app_call_action(&arguments);
+            }
+        }
         let application = self
             .modules
             .lock()
@@ -163,5 +305,34 @@ impl ChatTools for InstalledTools {
             .run_chat_tool(&self.access, module, tool, arguments)
             .map(|value| value.to_string())
             .map_err(|_| "The module tool could not run".into())
+    }
+}
+
+impl InstalledTools {
+    fn block_on<F: std::future::Future>(&self, work: F) -> F::Output {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(|| self.runtime.block_on(work))
+        } else {
+            self.runtime.block_on(work)
+        }
+    }
+
+    fn run_app_call_action(&self, arguments: &serde_json::Value) -> Result<String, String> {
+        let caller = self
+            .app_actions
+            .as_ref()
+            .ok_or("App actions are unavailable")?;
+        let outcome = self.block_on(crate::app_actions::execute_call_action(
+            caller,
+            &self.access,
+            uuid::Uuid::nil(),
+            "chat",
+            arguments,
+            true,
+        ));
+        match outcome {
+            Ok(done) => Ok(crate::app_actions::cap_serialized_result(done.cleaned_json)),
+            Err(refusal) => Ok(crate::app_actions::cap_serialized_result(refusal)),
+        }
     }
 }

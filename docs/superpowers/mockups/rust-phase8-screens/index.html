@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Moss · Phase 8 screens · Agreed draft</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../../../../apps/web/src/styles/tokens.css" />
+    <link rel="stylesheet" href="../../../../packages/ui/src/styles.css" />
+    <link rel="stylesheet" href="../../../../apps/web/src/styles/components-forms.css" />
+    <link rel="stylesheet" href="../../../../apps/web/src/styles/kit-today.css" />
+    <link rel="stylesheet" href="../../../../apps/web/src/styles/kit-today-hero.css" />
+    <link rel="stylesheet" href="../../../../apps/web/src/styles/kit-today-timeline.css" />
+    <link rel="stylesheet" href="mockups.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="cog" viewBox="0 0 24 24">
+        <path
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"
+        />
+      </symbol>
+    </svg>
+    <div class="review-bar">
+      <strong>Phase 8 · Agreed draft</strong
+      ><label
+        >Appearance
+        <select id="appearance" class="jds-select">
+          <option value="light">Forest · Light</option>
+          <option value="dark">Forest · Dark</option>
+          <option value="sage">Sage · Light</option>
+        </select></label
+      >
+    </div>
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="brand">Moss<span class="jds-eyebrow">Phase 8</span></div>
+        <nav class="screen-index" aria-label="Screen drafts">
+          <a href="#p1">P1 · Chat setup</a><a href="#p1-signin">P1 · Sign-in</a
+          ><a href="#p1-chat">P1 · First chat</a><a href="#p2">P2 · Today</a
+          ><a href="#p2-fresh">P2 · Fresh Today</a><a href="#p3">P3 · Check-ins</a
+          ><a href="#p3-calendar">P3 · Follow-through</a><a href="#p4">P4 · Digest</a
+          ><a href="#p4-mail">P4 · Digest email</a>
+        </nav>
+      </aside>
+      <main>
+        <header class="page-head">
+          <div class="jds-eyebrow">Chat, Today, check-ins and digest</div>
+          <h1>Phase 8 screens</h1>
+        </header>
+
+        <!-- P1 First-run chat setup -->
+
+        <article id="p1" class="screen" aria-labelledby="title-1">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P1 · First run, then Settings / AI</div>
+              <h2 id="title-1">Chat setup</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="app-frame">
+            <div class="app-head">
+              <h3>Connect your AI</h3>
+              <span class="meta">Step 2 of 3</span>
+            </div>
+            <div class="app-body split">
+              <div>
+                <div class="group">
+                  <div class="section-label">Sign in with a subscription</div>
+                  <div class="entry">
+                    <div class="entry-lead">
+                      <span class="source-mark" aria-hidden="true">C</span>
+                      <div class="entry-name">
+                        <strong>Claude</strong><span class="meta">Signed in</span>
+                      </div>
+                    </div>
+                    <span class="jds-badge jds-badge--forest">Connected</span>
+                  </div>
+                  <div class="entry">
+                    <div class="entry-lead">
+                      <span class="source-mark" aria-hidden="true">X</span>
+                      <div class="entry-name">
+                        <strong>Codex</strong><span class="meta">Installed</span>
+                      </div>
+                    </div>
+                    <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p1-signin">Sign in</a>
+                  </div>
+                  <div class="entry">
+                    <div class="entry-lead">
+                      <span class="source-mark" aria-hidden="true">G</span>
+                      <div class="entry-name">
+                        <strong>Gemini</strong><span class="meta">Not installed</span>
+                      </div>
+                    </div>
+                    <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p1">Install</a>
+                  </div>
+                  <div class="entry">
+                    <div class="entry-lead">
+                      <span class="source-mark" aria-hidden="true">O</span>
+                      <div class="entry-name">
+                        <strong>OpenCode</strong><span class="meta">Installing…</span>
+                      </div>
+                    </div>
+                    <span class="jds-badge jds-badge--neutral">Installing</span>
+                  </div>
+                </div>
+                <details class="group variants">
+                  <summary>Use an API key</summary>
+                  <div class="entry">
+                    <div class="entry-name"><strong>Compatible endpoint</strong></div>
+                    <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p1-key">Add</a>
+                  </div>
+                  <div class="entry">
+                    <div class="entry-name"><strong>Local model</strong></div>
+                    <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p1-key">Add</a>
+                  </div>
+                  <div id="p1-key" class="stack">
+                    <label class="field"
+                      >Name <input class="jds-input" value="My endpoint" aria-label="Name"
+                    /></label>
+                    <label class="field"
+                      >Address
+                      <input
+                        class="jds-input"
+                        placeholder="https://your-endpoint.example.com"
+                        aria-label="Address"
+                    /></label>
+                    <label class="field"
+                      >API key
+                      <input
+                        class="jds-input"
+                        type="password"
+                        placeholder="Your API key"
+                        aria-label="API key"
+                    /></label>
+                    <div class="actions">
+                      <a class="jds-btn jds-btn--primary" href="#p1-key">Add and check</a>
+                    </div>
+                  </div>
+                </details>
+              </div>
+              <div>
+                <div class="group">
+                  <div class="section-label">Chat model</div>
+                  <label class="field"
+                    >Model
+                    <span class="jds-selectwrap"
+                      ><select class="jds-select" aria-label="Chat model">
+                        <option>Claude · lite-1</option>
+                        <option>Claude · pro-1</option></select
+                      ><span class="jds-selectwrap__chev" aria-hidden="true"
+                        ><svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        >
+                          <path d="m6 9 6 6 6-6" /></svg></span></span
+                  ></label>
+                  <div class="actions">
+                    <a class="jds-btn jds-btn--quiet jds-btn--sm" href="#p1">Refresh models</a>
+                  </div>
+                </div>
+                <div class="group">
+                  <div class="section-label">Check chat</div>
+                  <div class="check-row">
+                    <a class="jds-btn jds-btn--secondary" href="#p1-chat">Send a test message</a>
+                    <span class="ok" role="status">Chat works · 2.4 s</span>
+                  </div>
+                </div>
+                <div class="group actions">
+                  <a class="jds-btn jds-btn--primary" href="#p1-chat">Continue</a
+                  ><a class="jds-btn jds-btn--quiet" href="#p1-chat">Skip for now</a>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="review-note">
+            Agent rows and model names come from the server's agent list and the agent's own model
+            list. None are fixed in the screen. Settings / AI shows the same rows and model choice
+            without the step count, Continue and Skip.
+          </p>
+          <details class="variants">
+            <summary>States</summary>
+            <div class="state-grid">
+              <div>
+                <h3>Empty: no agents found</h3>
+                <div class="jds-empty" role="status">
+                  <div class="jds-empty__title">No AI agents on this server yet</div>
+                  <div class="jds-empty__actions">
+                    <a class="jds-btn jds-btn--primary" href="#p1-key">Use an API key</a>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <h3>Loading</h3>
+                <p role="status">Looking for AI agents…</p>
+              </div>
+              <div>
+                <h3>Error</h3>
+                <p role="alert" class="failure">Install failed. Try again.</p>
+                <p role="alert" class="failure">The test message got no reply.</p>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--primary" href="#p1">Try again</a
+                  ><a class="jds-btn jds-btn--quiet" href="#p1">Show details</a>
+                </div>
+              </div>
+              <div>
+                <h3>Chat not available here</h3>
+                <div class="jds-empty" role="status">
+                  <div class="jds-empty__title">Chat isn't available on Windows yet</div>
+                </div>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <article id="p1-signin" class="screen" aria-labelledby="title-1b">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P1 · Dialog over Chat setup</div>
+              <h2 id="title-1b">Agent sign-in</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="dialog-row">
+            <div class="jds-dialog" role="dialog" aria-labelledby="dlg-1">
+              <div class="jds-dialog__head">
+                <h3 id="dlg-1" class="jds-dialog__title">Sign in to Codex</h3>
+              </div>
+              <div class="jds-dialog__body stack">
+                <ol class="progress">
+                  <li class="done">Open the sign-in page</li>
+                  <li aria-current="step">Approve access, then paste the code</li>
+                  <li>Done</li>
+                </ol>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--secondary" href="#p1-signin">Open sign-in page</a>
+                </div>
+                <label class="field"
+                  >Sign-in code
+                  <input
+                    class="jds-input"
+                    placeholder="Paste the code here"
+                    aria-label="Sign-in code"
+                /></label>
+              </div>
+              <div class="jds-dialog__foot">
+                <a class="jds-btn jds-btn--quiet" href="#p1">Cancel</a
+                ><a class="jds-btn jds-btn--primary" href="#p1">Finish sign-in</a>
+              </div>
+            </div>
+            <div class="jds-dialog" role="dialog" aria-labelledby="dlg-2">
+              <div class="jds-dialog__head">
+                <h3 id="dlg-2" class="jds-dialog__title">Sign in to Codex</h3>
+              </div>
+              <div class="jds-dialog__body">
+                <p class="ok" role="status">Connected. Chat is ready.</p>
+              </div>
+              <div class="jds-dialog__foot">
+                <a class="jds-btn jds-btn--primary" href="#p1">Done</a>
+              </div>
+            </div>
+          </div>
+          <details class="variants">
+            <summary>States</summary>
+            <div class="state-grid">
+              <div>
+                <h3>Loading</h3>
+                <p role="status">Starting sign-in…</p>
+                <p role="status">Completing sign-in…</p>
+              </div>
+              <div>
+                <h3>Error</h3>
+                <p role="alert" class="failure">Sign-in timed out. Try again.</p>
+                <p role="alert" class="failure">That code didn't work.</p>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--primary" href="#p1-signin">Try again</a>
+                </div>
+              </div>
+              <div>
+                <h3>No sign-in page</h3>
+                <p role="alert" class="failure">This agent can't sign in from Moss.</p>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <article id="p1-chat" class="screen" aria-labelledby="title-1c">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P1 · Chat drawer</div>
+              <h2 id="title-1c">First chat</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="choices">
+            <div class="drawer">
+              <div class="drawer__head">
+                <strong>Moss</strong
+                ><button class="jds-iconbtn jds-iconbtn--sm" type="button" aria-label="Close chat">
+                  ×
+                </button>
+              </div>
+              <div class="drawer__body">
+                <div class="jds-empty" role="status">
+                  <div class="jds-empty__title">Connect an AI to start chatting</div>
+                  <div class="jds-empty__actions">
+                    <a class="jds-btn jds-btn--primary" href="#p1">Connect</a>
+                  </div>
+                </div>
+              </div>
+              <div class="drawer__composer">
+                <input
+                  class="jds-input"
+                  type="text"
+                  aria-label="Message Moss"
+                  placeholder="Message Moss"
+                  disabled
+                />
+                <button class="jds-btn jds-btn--primary" type="button" disabled>Send</button>
+              </div>
+            </div>
+            <div class="drawer">
+              <div class="drawer__head">
+                <span><strong>Moss</strong> <span class="meta">Claude · lite-1</span></span
+                ><button class="jds-iconbtn jds-iconbtn--sm" type="button" aria-label="Close chat">
+                  ×
+                </button>
+              </div>
+              <div class="drawer__body stack">
+                <p><strong>You</strong><br />Add a task to call the plumber tomorrow.</p>
+                <p>
+                  <strong>Moss</strong><br />Added "Call the plumber" for tomorrow.
+                  <button class="jds-btn jds-btn--link" type="button">Open task</button>
+                </p>
+              </div>
+              <div class="drawer__composer">
+                <input
+                  class="jds-input"
+                  type="text"
+                  aria-label="Message Moss"
+                  placeholder="Message Moss"
+                />
+                <button class="jds-btn jds-btn--primary" type="button">Send</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- P2 Today -->
+
+        <article id="p2" class="screen today-mock" aria-labelledby="title-2">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P2 · Today, with data</div>
+              <h2 id="title-2">Today</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="app-frame">
+            <div class="app-body--flush">
+              <section class="today-hero" data-mode="day">
+                <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">
+                  Good morning, Sam / Morning briefing
+                </p>
+                <h1 class="today-hero__title">
+                  <span>TWO</span> <span class="today-hero__accent">NEED YOU</span>
+                </h1>
+                <div class="today-hero__summary" id="assessment">
+                  <span
+                    >You have <b>2 priorities</b> to move today, 3 events on the calendar, and 1
+                    thing has slipped: we can reset without rushing.</span
+                  >
+                </div>
+                <hr class="today-hero__hairline" />
+                <div class="today-hero__weather">12° · Light rain · High 15° Low 8°</div>
+                <div class="today-hero__prepared">
+                  <div class="today-hero__links">
+                    <button type="button" class="jds-btn jds-btn--link">Read your briefing</button>
+                  </div>
+                  <span class="today-hero__prepared-time">Prepared 6:58 AM</span>
+                </div>
+              </section>
+              <nav class="cmd-sections today-hero__sections" aria-label="Sections">
+                <span class="today-hero__sections-label">In this briefing</span>
+                <a href="#p2">Your day &amp; preparation</a><a href="#p2">Quick actions</a>
+              </nav>
+              <div class="cmd-wrap">
+                <div class="cmd-grid" data-mode="day">
+                  <section class="cmd-dock" aria-label="Quick actions">
+                    <div class="well">
+                      <div class="well__head">
+                        <span
+                          class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--accent well__eyebrow"
+                          >Quick actions</span
+                        >
+                        <span class="well__title">Wellness</span>
+                      </div>
+                      <div class="well__row">
+                        <div class="well__rowtext">
+                          <div class="well__label">
+                            Medications <span class="well__count">1 of 2 logged</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          class="jds-iconbtn jds-iconbtn--sm"
+                          aria-label="Log medication"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <div class="well__row">
+                        <div class="well__rowtext">
+                          <div class="well__label">Mood check-in</div>
+                        </div>
+                        <button type="button" class="jds-btn jds-btn--primary jds-btn--sm">
+                          Check in
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                  <div class="cmd-main">
+                    <div class="kept">
+                      <div class="jds-section-head">
+                        <span class="jds-section-head__number">01</span>
+                        <h2 class="jds-section-head__title">Your day, laid out</h2>
+                      </div>
+                      <div class="kept-lines"><span></span><span></span><span></span></div>
+                    </div>
+                    <div class="kept">
+                      <div class="jds-section-head">
+                        <span class="jds-section-head__number">02</span>
+                        <h2 class="jds-section-head__title">Commitments</h2>
+                      </div>
+                      <div class="kept-lines"><span></span><span></span><span></span></div>
+                    </div>
+                    <div class="kept">
+                      <div class="jds-section-head">
+                        <span class="jds-section-head__number">03</span>
+                        <h2 class="jds-section-head__title">Briefings</h2>
+                      </div>
+                      <div class="kept-lines"><span></span><span></span></div>
+                    </div>
+                    <div class="kept">
+                      <div class="jds-section-head">
+                        <span class="jds-section-head__number">04</span>
+                        <h2 class="jds-section-head__title">Goals</h2>
+                      </div>
+                      <div class="kept-lines"><span></span><span></span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="review-note">
+            Grey bars mark the calendar, commitments, briefings and goals sections. They stay as
+            they are.
+          </p>
+          <details class="variants">
+            <summary>States</summary>
+            <div class="state-grid">
+              <div>
+                <h3>Loading</h3>
+                <div class="kept-lines" role="status" aria-label="Loading Today">
+                  <span></span><span></span>
+                </div>
+              </div>
+              <div>
+                <h3>Error</h3>
+                <p role="alert" class="failure">Today couldn't load.</p>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--primary" href="#p2">Retry</a>
+                </div>
+              </div>
+              <div>
+                <h3>Briefing not ready</h3>
+                <p role="status">Not ready yet. Your morning briefing runs at 7:00 AM.</p>
+                <p role="status">Not ready yet. Your morning briefing is switched off.</p>
+                <p role="status">Not ready yet. Today's briefing failed to run.</p>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <article id="p2-fresh" class="screen today-mock" aria-labelledby="title-2b">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P2 · Today, fresh account</div>
+              <h2 id="title-2b">Fresh Today</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="app-frame">
+            <div class="app-body--flush">
+              <section class="today-hero" data-mode="day">
+                <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">
+                  Good morning, Sam
+                </p>
+                <h1 class="today-hero__title">
+                  <span>ALL CLEAR</span> <span class="today-hero__accent">TODAY</span>
+                </h1>
+                <div class="today-hero__summary">
+                  <span>Nothing pressing right now.</span>
+                </div>
+                <hr class="today-hero__hairline" />
+                <div class="today-hero__weather">12° · Light rain · High 15° Low 8°</div>
+                <div class="today-hero__prepared">
+                  <span class="today-hero__not-ready" role="status"
+                    >Not ready yet. Your morning briefing runs at 7:00 AM.</span
+                  >
+                </div>
+              </section>
+              <div class="cmd-wrap">
+                <div class="cmd-grid cmd-grid--solo" data-mode="day">
+                  <div class="cmd-main">
+                    <section class="today-quiet-line" id="start-here" aria-label="Your day so far">
+                      <p class="cmd-empty today-quiet-line__text" role="status">
+                        Nothing else yet today: no briefing, nothing pressing, and no evening
+                        review.
+                      </p>
+                    </section>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <details class="variants">
+            <summary>Evening</summary>
+            <div class="app-frame">
+              <div class="app-body--flush">
+                <section class="today-hero" data-mode="evening">
+                  <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">
+                    Good evening, Sam / Evening wind-down
+                  </p>
+                  <h1 class="today-hero__title">
+                    <span>THREE</span> <span class="today-hero__accent">THINGS DONE</span>
+                  </h1>
+                  <div class="today-hero__summary">
+                    <span>3 done today, 1 left open, and 2 events tomorrow.</span>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <!-- P3 Proactive settings -->
+
+        <article id="p3" class="screen" aria-labelledby="title-3">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P3 · Briefings, header cog</div>
+              <h2 id="title-3">Check-ins</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="app-frame">
+            <div class="app-head">
+              <h3>Briefings</h3>
+              <a
+                class="jds-iconbtn jds-iconbtn--active cog"
+                href="#p3"
+                aria-label="Briefings settings"
+                ><svg aria-hidden="true"><use href="#cog" /></svg
+              ></a>
+            </div>
+            <div class="app-body settings-cols">
+              <div>
+                <div class="group">
+                  <div class="section-label">
+                    Moss check-ins <span class="jds-badge jds-badge--forest">On</span>
+                  </div>
+                  <div class="entry">
+                    <strong>Check in automatically</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Check in automatically" checked /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Frequency</strong>
+                    <div class="jds-segmented" role="group" aria-label="Frequency">
+                      <button type="button" class="jds-segmented__opt" aria-pressed="false">
+                        Every 30 minutes</button
+                      ><button type="button" class="jds-segmented__opt" aria-pressed="true">
+                        Every hour
+                      </button>
+                    </div>
+                  </div>
+                  <div class="entry">
+                    <strong>Time zone</strong><span class="meta">Europe/London</span>
+                  </div>
+                </div>
+                <div class="group">
+                  <div class="section-label">Check-in sources</div>
+                  <div class="entry">
+                    <strong>Calendar</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Calendar" checked /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Tasks</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Tasks" checked /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Memory</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Memory" /><span class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="actions">
+                    <a class="jds-btn jds-btn--primary" href="#p3">Save</a
+                    ><a class="jds-btn jds-btn--quiet" href="#p3">Discard changes</a>
+                  </div>
+                </div>
+                <div class="group">
+                  <div class="section-label">Check-in status</div>
+                  <div class="entry">
+                    <strong>Last check</strong><span class="meta">Today, 9:00 AM</span>
+                  </div>
+                  <div class="entry">
+                    <div class="entry-name">
+                      <strong>Muted topics</strong><span class="meta">Dentist reminders</span>
+                    </div>
+                    <a class="jds-btn jds-btn--quiet jds-btn--sm" href="#p3">Unmute</a>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div class="group">
+                  <div class="section-label">Alert cards</div>
+                  <div class="entry">
+                    <strong>Automatic email alerts</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Automatic email alerts" checked /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Tasks</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Task alerts" checked /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Calendar</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Calendar alerts" checked /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Notes</strong>
+                    <label class="jds-switch"
+                      ><input type="checkbox" aria-label="Notes alerts" /><span
+                        class="jds-switch__track"
+                        ><span class="jds-switch__thumb"></span></span
+                    ></label>
+                  </div>
+                  <div class="entry">
+                    <strong>Cards a day</strong>
+                    <span class="jds-selectwrap"
+                      ><select class="jds-select" aria-label="Cards a day">
+                        <option>4</option>
+                        <option selected>8</option>
+                        <option>12</option>
+                        <option>20</option></select
+                      ><span class="jds-selectwrap__chev" aria-hidden="true"
+                        ><svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        >
+                          <path d="m6 9 6 6 6-6" /></svg></span
+                    ></span>
+                  </div>
+                  <div class="entry">
+                    <div class="entry-name">
+                      <strong>Quiet hours</strong><span class="meta">10:00 PM to 7:00 AM</span>
+                    </div>
+                    <a class="jds-btn jds-btn--quiet jds-btn--sm" href="#p3">Change</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <details class="variants">
+            <summary>States</summary>
+            <div class="state-grid">
+              <div>
+                <h3>On hold</h3>
+                <div class="entry">
+                  <strong>Moss check-ins</strong
+                  ><span class="jds-badge jds-badge--amber">On hold</span>
+                </div>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p1">Connect your AI</a>
+                </div>
+              </div>
+              <div>
+                <h3>Loading</h3>
+                <p role="status">Loading check-in settings…</p>
+              </div>
+              <div>
+                <h3>Error</h3>
+                <p role="alert" class="failure">
+                  Alert settings changed while saving. Reload and try again.
+                </p>
+                <div class="actions">
+                  <button class="jds-btn jds-btn--primary jds-btn--sm" type="button">Reload</button>
+                </div>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <article id="p3-calendar" class="screen" aria-labelledby="title-3b">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P3 · Calendar, header cog</div>
+              <h2 id="title-3b">Follow-through</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="app-frame">
+            <div class="app-head">
+              <h3>Calendar</h3>
+              <a
+                class="jds-iconbtn jds-iconbtn--active cog"
+                href="#p3-calendar"
+                aria-label="Calendar settings"
+                ><svg aria-hidden="true"><use href="#cog" /></svg
+              ></a>
+            </div>
+            <div class="app-body settings-cols">
+              <div class="group">
+                <div class="section-label">Follow-through</div>
+                <div class="entry">
+                  <strong>Prep tasks</strong>
+                  <span class="jds-selectwrap"
+                    ><select class="jds-select" aria-label="Prep tasks">
+                      <option>Off</option>
+                      <option selected>Suggest</option>
+                      <option>Auto</option></select
+                    ><span class="jds-selectwrap__chev" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="m6 9 6 6 6-6" /></svg></span
+                  ></span>
+                </div>
+                <div class="entry">
+                  <strong>Time blocks</strong>
+                  <span class="jds-selectwrap"
+                    ><select class="jds-select" aria-label="Time blocks">
+                      <option>Off</option>
+                      <option>Suggest</option>
+                      <option selected>Auto</option></select
+                    ><span class="jds-selectwrap__chev" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="m6 9 6 6 6-6" /></svg></span
+                  ></span>
+                </div>
+              </div>
+              <div class="group">
+                <div class="section-label">Briefing signal</div>
+                <div class="entry">
+                  <strong>Include calendar in briefings</strong>
+                  <label class="jds-switch"
+                    ><input
+                      type="checkbox"
+                      aria-label="Include calendar in briefings"
+                      checked /><span class="jds-switch__track"
+                      ><span class="jds-switch__thumb"></span></span
+                  ></label>
+                </div>
+                <div class="entry">
+                  <strong>Look ahead two days</strong>
+                  <label class="jds-switch"
+                    ><input type="checkbox" aria-label="Look ahead two days" /><span
+                      class="jds-switch__track"
+                      ><span class="jds-switch__thumb"></span></span
+                  ></label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <details class="variants">
+            <summary>States</summary>
+            <div class="state-grid">
+              <div>
+                <h3>Loading</h3>
+                <p role="status">Loading calendar settings…</p>
+              </div>
+              <div>
+                <h3>Error</h3>
+                <p role="alert" class="failure">Couldn't save. Try again.</p>
+              </div>
+              <div>
+                <h3>Not connected</h3>
+                <p role="status">Connect a calendar to use follow-through.</p>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p3-calendar"
+                    >Open connections</a
+                  >
+                </div>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <!-- P4 Daily digest -->
+
+        <article id="p4" class="screen" aria-labelledby="title-4">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P4 · Settings / Notifications</div>
+              <h2 id="title-4">Email digest</h2>
+            </div>
+            <span class="where">Desktop and phone</span>
+          </header>
+          <div class="app-frame">
+            <div class="app-head"><h3>Notifications</h3></div>
+            <div class="app-body settings-cols">
+              <div class="group">
+                <div class="section-label">Email digest</div>
+                <div class="entry">
+                  <strong>Send a digest</strong>
+                  <label class="jds-switch"
+                    ><input type="checkbox" aria-label="Email digest" checked /><span
+                      class="jds-switch__track"
+                      ><span class="jds-switch__thumb"></span></span
+                  ></label>
+                </div>
+                <div class="entry">
+                  <strong>How often</strong>
+                  <div class="jds-segmented" role="group" aria-label="Digest cadence">
+                    <button type="button" class="jds-segmented__opt" aria-pressed="true">
+                      Daily</button
+                    ><button type="button" class="jds-segmented__opt" aria-pressed="false">
+                      Weekly
+                    </button>
+                  </div>
+                </div>
+                <div class="entry">
+                  <strong>Send time</strong>
+                  <input
+                    class="jds-input"
+                    type="time"
+                    value="07:00"
+                    aria-label="Digest send time"
+                  />
+                </div>
+                <div class="entry">
+                  <strong>Send day</strong>
+                  <span class="jds-selectwrap"
+                    ><select class="jds-select" aria-label="Digest send day" disabled>
+                      <option>Monday</option></select
+                    ><span class="jds-selectwrap__chev" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="m6 9 6 6 6-6" /></svg></span
+                  ></span>
+                </div>
+              </div>
+              <div class="group">
+                <div class="section-label">Delivery</div>
+                <div class="entry">
+                  <strong>Sends from</strong><span class="meta">sam@example.com</span>
+                </div>
+                <div class="entry">
+                  <strong>Last digest</strong><span class="meta">Today, 7:00 AM · 6 items</span>
+                </div>
+                <div class="entry">
+                  <strong>In-app</strong><span class="jds-badge jds-badge--forest">Enabled</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="review-note">Send day is active only when How often is Weekly.</p>
+          <details class="variants">
+            <summary>States</summary>
+            <div class="state-grid">
+              <div>
+                <h3>Can't send yet</h3>
+                <p role="status">Connect an email account first.</p>
+                <div class="actions">
+                  <a class="jds-btn jds-btn--secondary jds-btn--sm" href="#p4">Open connections</a>
+                </div>
+                <p role="status">Enable at least one notification module first.</p>
+              </div>
+              <div>
+                <h3>Loading</h3>
+                <p role="status">Loading notification settings…</p>
+              </div>
+              <div>
+                <h3>Error</h3>
+                <p role="alert" class="failure">Couldn't save the digest. Try again.</p>
+                <p role="alert" class="failure">
+                  Last digest didn't send. No email account could send it.
+                </p>
+              </div>
+            </div>
+          </details>
+        </article>
+
+        <article id="p4-mail" class="screen" aria-labelledby="title-4b">
+          <header class="screen-head">
+            <div>
+              <div class="jds-eyebrow">P4 · In the person's mail app</div>
+              <h2 id="title-4b">Digest email</h2>
+            </div>
+            <span class="where">Any mail app</span>
+          </header>
+          <div class="window mail">
+            <div class="window__bar"><span>Inbox</span><span>7:00 AM</span></div>
+            <div class="window__body">
+              <dl class="facts">
+                <dt>From</dt>
+                <dd>sam@example.com</dd>
+                <dt>To</dt>
+                <dd>sam@example.com</dd>
+                <dt>Subject</dt>
+                <dd><strong>Moss notification digest</strong></dd>
+              </dl>
+              <pre class="mail__body">
+Moss notification digest
+
+- Call the plumber is due today
+  Due 5:00 PM
+- Team sync moved to 2:30 PM
+  Calendar change from Alex Rivera
+- Your morning briefing is ready
+- Rent payment cleared
+  £950.00 from Current account
+
+Manage digest settings: https://your-moss.example/settings?section=notifications</pre>
+            </div>
+          </div>
+          <p class="review-note">
+            Plain text, as the old app sent it. One line per unread notification since the last
+            digest, its body indented under it. Nothing new means no email.
+          </p>
+        </article>
+      </main>
+    </div>
+    <script>
+      document.querySelector("#appearance").addEventListener("change", (event) => {
+        document.documentElement.dataset.colorMode =
+          event.target.value === "dark" ? "dark" : "light";
+        document.documentElement.dataset.theme = event.target.value === "sage" ? "sage" : "";
+      });
+    </script>
+  </body>
+</html>
