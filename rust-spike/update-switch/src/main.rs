@@ -181,6 +181,8 @@ fn start_consumers(programs: &Path, instance: &Path, journal_path: &Path) -> Res
 fn launch_consumers(programs: &Path, instance: &Path) -> Result<()> {
     journal::remove(&instance.join(portability::update_fence::FILE))?;
     journal::remove(&instance.join(moss_launcher::service::STOPPED))?;
+    // Best effort: lets older installs drop the retired start limit without a hand edit.
+    let _ = moss_launcher::service::refresh_registration(programs, instance);
     let mut command =
         Command::new(programs.join(format!("moss-launcher{}", std::env::consts::EXE_SUFFIX)));
     command

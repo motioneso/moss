@@ -90,6 +90,12 @@ fn domain() -> Result<String, String> {
         String::from_utf8_lossy(&output.stdout).trim()
     ))
 }
+#[cfg(target_os = "linux")]
+fn unit_text(launcher: &Path, folder: &Path) -> String {
+    // 5 starts per 10 minutes: restarts and updates always fit, a crash loop (RestartSec=5)
+    // trips the limit within 30 seconds and stays stopped until the window clears.
+    format!("[Unit]\nDescription=Moss server\nStartLimitIntervalSec=10min\nStartLimitBurst=5\n[Service]\nType=simple\nExecStart={} service-run {}\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=200\n[Install]\nWantedBy=default.target\n", unit_arg(launcher), unit_arg(folder))
+}
 fn register(install: &Path, folder: &Path) -> Result<(), String> {
     let path = registration(folder)?;
     std::fs::create_dir_all(path.parent().ok_or(REMEDY)?).map_err(|_| REMEDY)?;
@@ -97,7 +103,7 @@ fn register(install: &Path, folder: &Path) -> Result<(), String> {
         .canonicalize()
         .map_err(|_| REMEDY)?;
     #[cfg(target_os = "linux")]
-    let contents = format!("[Unit]\nDescription=Moss server\nStartLimitIntervalSec=infinity\nStartLimitBurst=3\n[Service]\nType=simple\nExecStart={} service-run {}\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=200\n[Install]\nWantedBy=default.target\n", unit_arg(&launcher), unit_arg(folder));
+    let contents = unit_text(&launcher, folder);
     #[cfg(target_os = "macos")]
     let contents = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>{}</string><key>ProgramArguments</key><array><string>{}</string><string>service-run</string><string>{}</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ProcessType</key><string>Background</string><key>ExitTimeOut</key><integer>200</integer></dict></plist>", name(folder), xml(&launcher.to_string_lossy()), xml(&folder.to_string_lossy()));
     #[cfg(windows)]
@@ -187,6 +193,30 @@ fn windows_arg(path: &Path) -> String {
     // the closing quote, as required by the Windows process argv convention.
     let trailing = text.len() - text.trim_end_matches('\\').len();
     format!("\"{}{}\"", text, "\\".repeat(trailing))
+}
+
+/// Rewrites an already registered Linux unit with the current definition and reloads systemd.
+/// It never enables or starts anything. Updates call it so older installs lose retired limits.
+pub fn refresh_registration(install: &Path, folder: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let folder = canonical(folder)?;
+        if state(&folder)? == State::Unregistered {
+            return Ok(());
+        }
+        let path = registration(&folder)?;
+        let launcher = crate::launcher(install).canonicalize().map_err(|_| REMEDY)?;
+        private_write(&path, unit_text(&launcher, &folder).as_bytes())?;
+        checked(quiet_command("systemctl").args(["--user", "daemon-reload"]))?;
+        // A unit that already hit the old limit stays latched until reset.
+        let _ = reset_failure(&folder);
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (install, folder);
+        Ok(())
+    }
 }
 
 pub fn start(install: &Path, folder: &Path) -> Result<(), String> {
