@@ -208,8 +208,8 @@ impl Book {
         let mut refused = Vec::new();
         let mut dropped = Vec::new();
         self.records.retain(|r| {
-            if r.actor == actor
-                && r.turn.as_str() == turn
+            if r.turn.as_str() == turn
+                && r.actor == actor
                 && matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
             {
                 if r.state == ApprovalState::Pending {

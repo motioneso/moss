@@ -1151,6 +1151,18 @@ mod socket {
                 answers.insert(ans["id"].as_u64().unwrap(), ans["allow"].as_bool().unwrap());
             }
             let mut call_seq = 0u64;
+            // Unticked item c-2 and an unlisted item c-999 must be refused even while 108
+            // approved records for the same tool are live in the book.
+            for forged in ["c-2", "c-999"] {
+                call_seq += 1;
+                runner.send(json!({
+                    "event": "tool_call",
+                    "call_id": format!("{turn_id}:{call_seq}"),
+                    "name": "commitments_reject",
+                    "arguments": {"candidateId": forged}
+                }));
+                assert_eq!(runner.next().unwrap()["ok"], false);
+            }
             for n in 1..=110u64 {
                 if answers[&n] {
                     call_seq += 1;
@@ -1162,17 +1174,6 @@ mod socket {
                     }));
                     assert_eq!(runner.next().unwrap()["ok"], true);
                 }
-            }
-            // Unticked item c-2 and an unlisted item c-999 must both be refused even if forged.
-            for forged in ["c-2", "c-999"] {
-                call_seq += 1;
-                runner.send(json!({
-                    "event": "tool_call",
-                    "call_id": format!("{turn_id}:{call_seq}"),
-                    "name": "commitments_reject",
-                    "arguments": {"candidateId": forged}
-                }));
-                assert_eq!(runner.next().unwrap()["ok"], false);
             }
             runner.send(json!({"event": "done", "text": "Cleared 108 commitments."}));
         });

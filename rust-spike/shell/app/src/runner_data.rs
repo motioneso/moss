@@ -329,11 +329,11 @@ impl Inner {
             open.cancelled.store(true, Ordering::SeqCst);
             let writer = open.writer.clone();
             let shutdown = open.shutdown.clone();
-            let refused = st.book.cancel_turn(actor, &turn_id);
-            Some((turn_id, writer, shutdown, refused))
+            let pending_ids = st.book.cancel_turn(actor, &turn_id);
+            Some((turn_id, writer, shutdown, pending_ids))
         };
-        if let Some((turn_id, writer, shutdown, refused)) = target_turn {
-            for id in refused {
+        if let Some((turn_id, writer, shutdown, pending_ids)) = target_turn {
+            for id in pending_ids {
                 let _ = send_line(&writer, &json!({"op":"answer","id":id,"allow":false}));
             }
             if let Some(shutdown) = shutdown {
