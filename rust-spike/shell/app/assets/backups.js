@@ -8,6 +8,7 @@ let settings = null;
 let selected = null;
 let busy = false;
 let polling = false;
+let scheduleSaving = false;
 const { MossStatus } = window;
 const scheduleLine = MossStatus.line(byId("schedule-status"));
 const folderLine = MossStatus.line(byId("folder-status"));
@@ -104,11 +105,20 @@ function operation(value) {
     }, 1500);
   }
 }
+function showSchedule() {
+  byId("schedule").value = settings.hour === null ? "off" : String(settings.hour);
+}
+// A schedule reply never unlocks an action that is still running.
+function paintSchedule(result) {
+  if (!busy) return paint(result);
+  settings = result.settings;
+  showSchedule();
+}
 function paint(result) {
   say("");
   settings = result.settings;
   byId("folder").textContent = settings.folder;
-  byId("schedule").value = settings.hour === null ? "off" : String(settings.hour);
+  if (!scheduleSaving) showSchedule();
   const list = byId("backups");
   list.replaceChildren();
   for (const backup of result.backups) {
@@ -173,6 +183,7 @@ function paint(result) {
     list.append(empty);
   }
   setBusy(false);
+  byId("schedule").disabled = scheduleSaving;
   operation(result.operation);
   if (!busy && settings.problem && byId("backup-status").dataset.code !== settings.problem) {
     const message =
@@ -319,9 +330,11 @@ async function save(folder) {
   }
 }
 async function saveSchedule() {
+  if (scheduleSaving) return;
   const select = byId("schedule");
   const value = select.value;
   const hour = value === "off" ? null : Number(value);
+  scheduleSaving = true;
   select.disabled = true;
   scheduleLine.working("Saving");
   const retry = () => {
@@ -330,14 +343,19 @@ async function saveSchedule() {
   };
   try {
     const result = await call("/api/backups/settings", "PUT", { hour }, 15000);
-    if (busy) settings = result.settings;
-    else paint(result);
+    scheduleSaving = false;
+    paintSchedule(result);
     scheduleLine.done(scheduleText(hour));
   } catch (error) {
+    scheduleSaving = false;
     if (MossStatus.unconfirmed(error)) scheduleLine.unknown(checkSchedule(hour));
     else {
       // The menu goes back to the schedule the server holds.
-      await reread();
+      try {
+        paintSchedule(await call("/api/backups"));
+      } catch {
+        showSchedule();
+      }
       scheduleLine.failed(error.message, retryable(error.code) ? retry : undefined, error.code);
     }
   }
@@ -356,7 +374,7 @@ async function checkFolder() {
 const checkSchedule = (hour) => async () => {
   scheduleLine.working("Checking");
   try {
-    paint(await call("/api/backups"));
+    paintSchedule(await call("/api/backups"));
     if (settings.hour === hour) scheduleLine.done(scheduleText(hour));
     else scheduleLine.failed("The schedule did not change.", saveSchedule);
   } catch (error) {

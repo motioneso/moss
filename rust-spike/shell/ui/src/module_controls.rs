@@ -5,10 +5,20 @@ use moss_module_ui::{
     ActionFailure, ActionState, ActionStore, Badge, Button, ButtonVariant, StoredActionStatus,
     Switch,
 };
-
-/// Policy switches share one saved object, so only one may save at a time.
-const POLICY_KEYS: [&str; 2] = ["automatic", "quietTime"];
 use moss_shell_contract::catalog_view::{ModuleControl, ModuleView};
+
+/// Policy switches share one saved object, so only one may save at a time, and none while
+/// an earlier save is unconfirmed.
+const POLICY_KEYS: [&str; 2] = ["automatic", "quietTime"];
+
+fn policy_locked(store: ActionStore) -> bool {
+    POLICY_KEYS.iter().any(|k| {
+        matches!(
+            store.state(&format!("modules:policy:{k}")).get(),
+            ActionState::Working(_) | ActionState::Unknown
+        )
+    })
+}
 
 /// Flips one module switch and records the outcome on `key`. The switch shows the change at
 /// once and goes back to `previous` if the server refuses it.
@@ -163,10 +173,7 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
         let Some(mut next) = policy.get_untracked() else {
             return;
         };
-        if POLICY_KEYS
-            .iter()
-            .any(|k| store.is_busy(&format!("modules:policy:{k}")))
-        {
+        if untrack(|| policy_locked(store)) {
             return;
         }
         next[key] = value.into();
@@ -187,14 +194,7 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
             store.finish(&line, outcome, "Saved", true, "Module management");
         });
     };
-    let busy = Signal::derive(move || {
-        POLICY_KEYS.iter().any(|k| {
-            matches!(
-                store.state(&format!("modules:policy:{k}")).get(),
-                ActionState::Working(_)
-            )
-        })
-    });
+    let busy = Signal::derive(move || policy_locked(store));
     let loaded = Memo::new(move |_| policy.with(Option::is_some));
     let checked = move |key: &'static str| {
         Signal::derive(move || policy.get().is_some_and(|p| p[key] == true))

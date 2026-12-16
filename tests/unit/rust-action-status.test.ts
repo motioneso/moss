@@ -18,7 +18,7 @@ const pages = {
 };
 
 type Reply = { status?: number; body?: unknown } | Error;
-type Route = (body: unknown) => Reply;
+type Route = (body: unknown) => Reply | Promise<Reply>;
 
 const network = {
   sharing: false,
@@ -52,7 +52,7 @@ function open(page: keyof typeof pages, routes: Record<string, Route>) {
       calls.push({ key, body });
       const route = routes[key];
       if (!route) throw new Error(`unexpected ${key}`);
-      const reply = route(body);
+      const reply = await route(body);
       if (reply instanceof Error) throw reply;
       const status = reply.status ?? 200;
       return { ok: status < 400, status, json: async () => reply.body ?? {} };
@@ -266,5 +266,28 @@ describe("backups page confirms the schedule at the schedule row", () => {
     });
     expect(document.querySelectorAll('[data-code="app_keystore_locked"]')).toHaveLength(1);
     expect((document.getElementById("back-up") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("keeps a running backup locked when a schedule change is refused", async () => {
+    let finish: (value: Reply) => void = () => {};
+    open("backups", {
+      "GET /api/backups": () => ({ body: backups(3) }),
+      "POST /api/backups": () => new Promise((resolve) => (finish = resolve)),
+      "PUT /api/backups/settings": () => ({
+        status: 409,
+        body: { message: "A restore is running.", code: "app_backup_busy" }
+      })
+    });
+    await settle();
+    const backUp = document.getElementById("back-up") as HTMLButtonElement;
+    pick("23");
+    backUp.click();
+    await settle();
+    expect(line("schedule-status")).toMatchObject({ state: "failed" });
+    expect(backUp.disabled).toBe(true);
+    finish({ body: backups(3) });
+    await settle();
+    expect(line("backup-status")).toMatchObject({ state: "done" });
+    expect(backUp.disabled).toBe(false);
   });
 });
