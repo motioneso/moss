@@ -43,7 +43,11 @@ fn a_second_person_never_sees_the_first_persons_text() {
                     let empty = to_feed_items("<rss><channel></channel></rss>", &[]);
                     let junk = parse_public_feed_items("<html>not a feed</html>");
                     let b_items = to_feed_items(&b, &[]);
-                    let reddit = parse_reddit_feed("<html>blocked</html>", "nfl", &RedditReaderOptions::default());
+                    let reddit = parse_reddit_feed(
+                        "<html>blocked</html>",
+                        "nfl",
+                        &RedditReaderOptions::default(),
+                    );
                     let dump = format!("{empty:?}{junk:?}{b_items:?}{reddit:?}");
                     if dump.contains(PERSON_A_MARKER) {
                         leaked.push(dump);
@@ -55,7 +59,11 @@ fn a_second_person_never_sees_the_first_persons_text() {
         .collect();
     for h in handles {
         let leaked = h.join().expect("thread");
-        assert!(leaked.is_empty(), "person A text reached person B: {:?}", leaked.first());
+        assert!(
+            leaked.is_empty(),
+            "person A text reached person B: {:?}",
+            leaked.first()
+        );
     }
     assert_eq!(to_feed_items(&person_b_feed(), &[]), b_alone);
 }
@@ -76,14 +84,40 @@ fn rust_sources() -> Vec<(String, String)> {
 #[test]
 fn the_source_has_no_way_to_log_store_or_send_text() {
     let forbidden = [
-        "println!", "eprintln!", "print!(", "eprint!(", "dbg!(", "std::fs", "std::net", "std::process",
-        "std::env", "std::io::stdout", "std::io::stderr", "tracing::", "log::", "TcpStream", "File::",
-        "static mut", "thread_local", "OnceLock", "OnceCell", "lazy_static", "Mutex", "RwLock",
-        "unsafe ", "Command::", "panic!(", "unwrap()", "expect(",
+        "println!",
+        "eprintln!",
+        "print!(",
+        "eprint!(",
+        "dbg!(",
+        "std::fs",
+        "std::net",
+        "std::process",
+        "std::env",
+        "std::io::stdout",
+        "std::io::stderr",
+        "tracing::",
+        "log::",
+        "TcpStream",
+        "File::",
+        "static mut",
+        "thread_local",
+        "OnceLock",
+        "OnceCell",
+        "lazy_static",
+        "Mutex",
+        "RwLock",
+        "unsafe ",
+        "Command::",
+        "panic!(",
+        "unwrap()",
+        "expect(",
     ];
     let mut hits = vec![];
     for (name, text) in rust_sources() {
-        assert!(!text.contains("#[cfg(test)]"), "{name}: tests belong in tests/, not src/");
+        assert!(
+            !text.contains("#[cfg(test)]"),
+            "{name}: tests belong in tests/, not src/"
+        );
         for (n, line) in text.lines().enumerate() {
             let trimmed = line.trim_start();
             if trimmed.starts_with("//") {
@@ -92,19 +126,32 @@ fn the_source_has_no_way_to_log_store_or_send_text() {
             // Spaces inside a macro call must not hide it.
             let squeezed: String = line.split_whitespace().collect();
             for word in forbidden {
-                if line.contains(word) || squeezed.contains(&word.split_whitespace().collect::<String>()) {
+                if line.contains(word)
+                    || squeezed.contains(&word.split_whitespace().collect::<String>())
+                {
                     hits.push(format!("{name}:{}: {word}", n + 1));
                 }
             }
         }
     }
-    assert!(hits.is_empty(), "forbidden in library code:\n{}", hits.join("\n"));
+    assert!(
+        hits.is_empty(),
+        "forbidden in library code:\n{}",
+        hits.join("\n")
+    );
 }
 
 #[test]
 fn only_the_approved_libraries_are_used() {
-    let manifest = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
-    let section = manifest.split("[dependencies]").nth(1).unwrap().split("\n[").next().unwrap();
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let section = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
     let names: Vec<&str> = section
         .lines()
         .filter_map(|l| l.split('=').next())
@@ -129,5 +176,9 @@ fn a_tag_with_tens_of_thousands_of_attributes_stays_fast() {
     let started = std::time::Instant::now();
     let items = parse_public_feed_items(&xml);
     assert_eq!(items.len(), 1);
-    assert!(started.elapsed().as_secs() < 2, "took {:?}", started.elapsed());
+    assert!(
+        started.elapsed().as_secs() < 2,
+        "took {:?}",
+        started.elapsed()
+    );
 }

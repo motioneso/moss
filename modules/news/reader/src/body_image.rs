@@ -12,8 +12,22 @@ use crate::url::Url;
 pub const BODY_IMAGE_SCAN_CHAR_CAP: usize = 20_000;
 
 const TRACKING_HOST_LABELS: &[&str] = &[
-    "pixel", "pixels", "px", "beacon", "track", "tracker", "tracking", "analytics", "stats",
-    "metrics", "collect", "counter", "imp", "impression", "log", "logs",
+    "pixel",
+    "pixels",
+    "px",
+    "beacon",
+    "track",
+    "tracker",
+    "tracking",
+    "analytics",
+    "stats",
+    "metrics",
+    "collect",
+    "counter",
+    "imp",
+    "impression",
+    "log",
+    "logs",
 ];
 
 fn strip_css_comments(style: &str) -> String {
@@ -34,7 +48,9 @@ fn strip_css_comments(style: &str) -> String {
 
 fn is_hiding_declaration(declaration: &str) -> bool {
     let lower = declaration.to_ascii_lowercase();
-    let Some((property, value)) = lower.split_once(':') else { return false };
+    let Some((property, value)) = lower.split_once(':') else {
+        return false;
+    };
     let property = property.trim_matches(is_js_space);
     let mut value = value.trim_matches(is_js_space);
     if let Some(bang) = value.rfind('!') {
@@ -66,13 +82,18 @@ fn is_zero_or_one(value: &str) -> bool {
 }
 
 fn has_hiding_style(style: &str) -> bool {
-    strip_css_comments(style).split(';').any(is_hiding_declaration)
+    strip_css_comments(style)
+        .split(';')
+        .any(is_hiding_declaration)
 }
 
 /// A declared whole-pixel size, or `None` for anything that is not a plain number.
 fn declared_pixel_size(value: Option<&str>) -> Option<u64> {
     let text = value?.trim_matches(is_js_space).to_ascii_lowercase();
-    let text = text.strip_suffix("px").map(|t| t.trim_end_matches(is_js_space)).unwrap_or(&text);
+    let text = text
+        .strip_suffix("px")
+        .map(|t| t.trim_end_matches(is_js_space))
+        .unwrap_or(&text);
     let (whole, fraction) = match text.split_once('.') {
         Some((w, f)) => (w, Some(f)),
         None => (text, None),
@@ -103,7 +124,9 @@ fn is_invisible_image(element: &scraper::node::Element) -> bool {
 fn is_tracking_word(segment: &str) -> bool {
     let lower = segment.to_ascii_lowercase();
     let stem = match lower.split_once('.') {
-        Some((stem, ext)) if !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()) => stem,
+        Some((stem, ext)) if !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            stem
+        }
         _ => lower.as_str(),
     };
     stem == "pixel" || stem == "impression"
@@ -129,12 +152,18 @@ fn resolve_against_placeholder(src: &str) -> Option<Url> {
 }
 
 fn is_tracking_address(src: &str) -> bool {
-    let Some(url) = resolve_against_placeholder(src) else { return false };
+    let Some(url) = resolve_against_placeholder(src) else {
+        return false;
+    };
     let first_label = url.hostname.split('.').next().unwrap_or("");
     if TRACKING_HOST_LABELS.contains(&first_label.to_ascii_lowercase().as_str()) {
         return true;
     }
-    if url.pathname.split('/').any(|s| !s.is_empty() && is_tracking_word(s)) {
+    if url
+        .pathname
+        .split('/')
+        .any(|s| !s.is_empty() && is_tracking_word(s))
+    {
         return true;
     }
     url.search_param_keys()
@@ -172,7 +201,11 @@ pub fn first_real_img_src(html: &str) -> Option<String> {
 }
 
 /// The first real body picture (story body, then summary), kept only when its host is allowed.
-pub fn feed_body_image_url(content_fallback: &str, summary: &str, image_hosts: &[&str]) -> Option<String> {
+pub fn feed_body_image_url(
+    content_fallback: &str,
+    summary: &str,
+    image_hosts: &[&str],
+) -> Option<String> {
     let found = first_real_img_src(content_fallback).or_else(|| first_real_img_src(summary));
     sanitize_image_url(found.as_deref(), image_hosts)
 }

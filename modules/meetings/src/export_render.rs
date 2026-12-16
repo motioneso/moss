@@ -12,7 +12,8 @@ fn plain(value: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '.' | '!' | '|' | '~' | '-' => {
+            '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '.' | '!'
+            | '|' | '~' | '-' => {
                 out.push('\\');
                 out.push(c);
             }
@@ -28,12 +29,23 @@ fn js_space(c: char) -> bool {
 
 /// A speaker with no name shows its trailing number, for example S2 becomes "Speaker 2".
 fn fallback(id: &str) -> String {
-    let digits: String = id.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
+    let digits: String = id
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     if digits.is_empty() {
         return format!("Speaker ({id})");
     }
     let trimmed = digits.trim_start_matches('0');
-    let number = if trimmed.is_empty() { "0".to_owned() } else { trimmed.to_owned() };
+    let number = if trimmed.is_empty() {
+        "0".to_owned()
+    } else {
+        trimmed.to_owned()
+    };
     if number.len() <= 15 {
         return format!("Speaker {number}");
     }
@@ -68,7 +80,10 @@ fn resolve(text: &str, speakers: &Value) -> String {
             if closed && (1..=100).contains(&utf16_len(&id)) {
                 let guess = speakers
                     .as_array()
-                    .and_then(|list| list.iter().find(|s| s["speakerId"].as_str() == Some(id.as_str())))
+                    .and_then(|list| {
+                        list.iter()
+                            .find(|s| s["speakerId"].as_str() == Some(id.as_str()))
+                    })
                     .and_then(|s| s["name"].as_str())
                     .filter(|name| !name.is_empty());
                 match guess {
@@ -86,12 +101,18 @@ fn resolve(text: &str, speakers: &Value) -> String {
 }
 
 fn number(value: &Value) -> String {
-    value.as_i64().map_or_else(|| value.to_string(), |n| n.to_string())
+    value
+        .as_i64()
+        .map_or_else(|| value.to_string(), |n| n.to_string())
 }
 
 fn citation(evidence: &Value) -> String {
     let meeting = evidence["meetingId"].as_str().unwrap_or_default();
-    let range = format!("{}-{}", number(&evidence["startCharacter"]), number(&evidence["endCharacter"]));
+    let range = format!(
+        "{}-{}",
+        number(&evidence["startCharacter"]),
+        number(&evidence["endCharacter"])
+    );
     if evidence["kind"] == "transcript" {
         format!(
             "transcript:{meeting}/{}@{}:{range}",
@@ -99,7 +120,10 @@ fn citation(evidence: &Value) -> String {
             number(&evidence["segmentRevision"])
         )
     } else {
-        format!("personal-note:{meeting}@{}:{range}", number(&evidence["notesRevision"]))
+        format!(
+            "personal-note:{meeting}@{}:{range}",
+            number(&evidence["notesRevision"])
+        )
     }
 }
 
@@ -114,14 +138,28 @@ pub fn render(artifact: &Value) -> String {
     let said = |value: &Value| plain(&resolve(text(value), speakers));
     let items = |key: &str| content[key].as_array().cloned().unwrap_or_default();
     let claim = |item: &Value| {
-        let evidence: Vec<String> =
-            item["evidence"].as_array().into_iter().flatten().map(citation).collect();
-        format!("- {}\n  Evidence: {}", said(&item["text"]), evidence.join("; ")).trim_end().to_owned()
+        let evidence: Vec<String> = item["evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(citation)
+            .collect();
+        format!(
+            "- {}\n  Evidence: {}",
+            said(&item["text"]),
+            evidence.join("; ")
+        )
+        .trim_end()
+        .to_owned()
     };
     let phrase = |value: &Value| plain(value.as_str().unwrap_or("Unspecified"));
     let mut blocks: Vec<String> = vec![
         format!("# Meeting {}", plain(text(&artifact["meetingId"]))),
-        format!("Artifact: {} version {}", plain(text(&artifact["id"])), number(&artifact["version"])),
+        format!(
+            "Artifact: {} version {}",
+            plain(text(&artifact["id"])),
+            number(&artifact["version"])
+        ),
         format!("Created: {}", plain(text(&artifact["createdAt"]))),
         format!(
             "Origin: {}; template: {}@{}",
@@ -131,20 +169,32 @@ pub fn render(artifact: &Value) -> String {
         ),
         format!(
             "Inputs: transcript revision {}; personal notes revision {}",
-            artifact["inputs"]["transcript"]["transcriptRevision"].as_i64().unwrap_or(0),
+            artifact["inputs"]["transcript"]["transcriptRevision"]
+                .as_i64()
+                .unwrap_or(0),
             number(&artifact["inputs"]["notesRevision"])
         ),
-        "Private independent copy. Source evidence may become unavailable after meeting deletion.".into(),
+        "Private independent copy. Source evidence may become unavailable after meeting deletion."
+            .into(),
         "## Overview".into(),
         said(&content["overview"]),
         "## Decisions".into(),
     ];
     blocks.extend(items("decisions").iter().map(claim));
     blocks.push("## Open questions".into());
-    blocks.extend(items("openQuestions").iter().map(|t| format!("- {}", said(t))));
+    blocks.extend(
+        items("openQuestions")
+            .iter()
+            .map(|t| format!("- {}", said(t))),
+    );
     blocks.push("## Suggested actions (not accepted Tasks)".into());
     blocks.extend(items("actions").iter().map(|a| {
-        format!("{}\n  Owner phrase: {}; date phrase: {}", claim(a), phrase(&a["ownerPhrase"]), phrase(&a["duePhrase"]))
+        format!(
+            "{}\n  Owner phrase: {}; date phrase: {}",
+            claim(a),
+            phrase(&a["ownerPhrase"]),
+            phrase(&a["duePhrase"])
+        )
     }));
     blocks.push("## Warnings".into());
     blocks.extend(items("warnings").iter().map(|t| format!("- {}", said(t))));

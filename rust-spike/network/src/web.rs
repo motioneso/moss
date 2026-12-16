@@ -139,6 +139,8 @@ fn public(path: &str) -> bool {
                 | "/api/auth/sign-in/email"
                 | "/api/auth/sign-up/email"
                 | "/access.js"
+                // A browser fetches its worker script with no way to sign in first.
+                | "/service-worker.js"
                 | "/app.css"
                 | "/boot-theme.js"
                 | "/icon.svg"
@@ -238,7 +240,7 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
         checked.remove("origin");
         checked.remove("sec-fetch-site");
     }
-    if let Err(status) = n.policy.check(&checked, request.method(), peer.ip()) {
+    if let Err(status) = n.policy.check_for(&checked, request.method(), peer.ip(), request.uri().path()) {
         return denied(
             status,
             if status == 421 {
