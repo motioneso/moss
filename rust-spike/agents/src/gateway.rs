@@ -179,40 +179,71 @@ async fn serve_one<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     }
     write.write_all(b"{\"ok\":true}\n").await?;
 
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let mut tasks = tokio::task::JoinSet::new();
+
     loop {
-        let line = tokio::select! {
-            line = lines.next_line() => match line? { Some(line) => line, None => break },
+        tokio::select! {
+            line = lines.next_line() => match line? {
+                Some(line) => {
+                    let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                    let id = request["id"].clone();
+                    match serde_json::from_value::<GatewayOp>(request) {
+                        Ok(GatewayOp::List) => {
+                            let mut reply = json!({"tools": host.tools(account)});
+                            reply["id"] = id;
+                            let mut out = serde_json::to_vec(&reply).expect("json");
+                            out.push(b'\n');
+                            write.write_all(&out).await?;
+                        }
+                        Ok(GatewayOp::Call { name, arguments }) => {
+                            let (host, confirm, facts, account, out_tx) = (
+                                host.clone(),
+                                confirm.clone(),
+                                facts.clone(),
+                                account.to_string(),
+                                out_tx.clone(),
+                            );
+                            tasks.spawn(async move {
+                                let mut reply = call_tool(
+                                    &*host,
+                                    &confirm,
+                                    &facts,
+                                    &account,
+                                    &name,
+                                    arguments,
+                                )
+                                .await;
+                                reply["id"] = id;
+                                let mut out = serde_json::to_vec(&reply).expect("json");
+                                out.push(b'\n');
+                                let _ = out_tx.send(out);
+                            });
+                        }
+                        _ => {
+                            let mut reply = json!({"error": "bad request"});
+                            reply["id"] = id;
+                            let mut out = serde_json::to_vec(&reply).expect("json");
+                            out.push(b'\n');
+                            write.write_all(&out).await?;
+                        }
+                    }
+                }
+                None => break,
+            },
             changed = changes.changed() => {
-                if changed.is_err() { break; }
+                if changed.is_err() {
+                    break;
+                }
                 write.write_all(b"{\"event\":\"list_changed\"}\n").await?;
-                continue;
             }
-        };
-        let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-        let reply = async {
-            match serde_json::from_value::<GatewayOp>(request.clone()) {
-                Ok(GatewayOp::List) => json!({"tools": host.tools(account)}),
-                Ok(GatewayOp::Call { name, arguments }) => {
-                    call_tool(&*host, &confirm, &facts, account, &name, arguments).await
-                }
-                _ => json!({"error": "bad request"}),
+            Some(out) = out_rx.recv() => {
+                write.write_all(&out).await?;
             }
-        };
-        tokio::pin!(reply);
-        let mut reply = loop {
-            tokio::select! {
-                reply = &mut reply => break reply,
-                changed = changes.changed() => {
-                    if changed.is_err() { return Ok(()); }
-                    write.write_all(b"{\"event\":\"list_changed\"}\n").await?;
-                }
-            }
-        };
-        reply["id"] = request["id"].clone();
-        let mut out = serde_json::to_vec(&reply).expect("json");
-        out.push(b'\n');
-        write.write_all(&out).await?;
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+        }
     }
+    tasks.abort_all();
     Ok(())
 }
 
