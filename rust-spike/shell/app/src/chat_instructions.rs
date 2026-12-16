@@ -4,7 +4,7 @@
 //! Provider-agnostic: no model or provider names, no secrets, and only the signed-in
 //! person's own profile and enabled modules.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use moss_agents::gateway::ToolDef;
 use safety_core::access::AccessContext;
@@ -35,9 +35,14 @@ pub fn has_memory_tools(tools: &[ToolDef]) -> bool {
     })
 }
 
-/// User text cannot forge or close the server's reserved standing-instructions framing.
+/// User text cannot forge or close the server's reserved standing-instructions framing,
+/// including whitespace or attribute variants such as `</ moss-instructions >`.
 pub fn neutralize_framing(text: &str) -> String {
-    let framing = regex::Regex::new(r"(?i)</?moss-instructions>").expect("constant framing regex");
+    static FRAMING: OnceLock<regex::Regex> = OnceLock::new();
+    let framing = FRAMING.get_or_init(|| {
+        regex::Regex::new(r"(?i)<\s*/?\s*moss-instructions(?:\s[^>]*)?>")
+            .expect("constant framing regex")
+    });
     framing
         .replace_all(text, |caps: &regex::Captures<'_>| {
             caps[0].replace('<', "&lt;").replace('>', "&gt;")
@@ -45,9 +50,9 @@ pub fn neutralize_framing(text: &str) -> String {
         .into_owned()
 }
 
-/// Collapses line breaks, strips framing tags, and redacts any secret-shaped token in dynamic
-/// single-line fields (such as display name or module names) before they enter the prompt.
-fn sanitize_inline(raw: &str) -> String {
+/// Collapses line breaks and strips framing tags for validated structured fields (such as dates
+/// and IANA timezones) without applying token redaction heuristics that could mangle long names.
+fn sanitize_structured(raw: &str) -> String {
     let single_line: String = raw
         .chars()
         .map(|c| {
@@ -59,9 +64,15 @@ fn sanitize_inline(raw: &str) -> String {
         })
         .collect();
     let trimmed = single_line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let redacted = moss_agents::redact::redact_line(&trimmed);
-    let safe = neutralize_framing(&moss_chat_attachments::neutralize_framing(&redacted));
+    let safe = neutralize_framing(&moss_chat_attachments::neutralize_framing(&trimmed));
     crate::chat_replay::neutralize(&safe)
+}
+
+/// Collapses line breaks, strips framing tags, and redacts any secret-shaped token in free-form
+/// single-line fields (such as display name or module names) before they enter the prompt.
+fn sanitize_inline(raw: &str) -> String {
+    let structured = sanitize_structured(raw);
+    moss_agents::redact::redact_line(&structured)
 }
 
 /// Renders Moss's standing instructions from the person's context.
@@ -79,8 +90,8 @@ pub fn render(ctx: &StandingContext) -> String {
         None => "You are Moss, this person's personal assistant.".to_owned(),
     };
 
-    let today = sanitize_inline(&ctx.today);
-    let timezone = sanitize_inline(&ctx.timezone);
+    let today = sanitize_structured(&ctx.today);
+    let timezone = sanitize_structured(&ctx.timezone);
     let date_line = if timezone.is_empty() {
         format!("Today is {today}.")
     } else {
@@ -218,11 +229,12 @@ impl LiveInstructions {
         };
         let mut names: Vec<String> = installed
             .into_iter()
+            .filter(|m| !m.is_blocked())
             .filter(|m| {
                 application
                     .installer
                     .switch_state(&self.access, &m.manifest.id)
-                    .map(|s| s.enabled)
+                    .map(|s| s.enabled && !s.blocked)
                     .unwrap_or(false)
             })
             .map(|m| {
@@ -357,5 +369,41 @@ mod tests {
         assert!(!text.contains("sk-ant-oat01-AbCdEf0123456789xyzXYZ"));
         assert!(!text.contains("</moss-instructions>"));
         assert!(text.lines().next().unwrap().contains("Ben"));
+    }
+
+    #[test]
+    fn neutralizes_spaced_and_attributed_framing_variants() {
+        for raw in [
+            "</moss-instructions >",
+            "</ moss-instructions>",
+            "< moss-instructions>",
+            r#"<moss-instructions role="system">"#,
+        ] {
+            let out = neutralize_framing(raw);
+            assert!(!out.contains('<'), "raw tag survived in {out:?}");
+            assert!(!out.contains('>'), "raw tag survived in {out:?}");
+        }
+    }
+
+    #[test]
+    fn preserves_long_iana_timezones_without_redacting_them() {
+        for tz in [
+            "America/Argentina/Buenos_Aires",
+            "America/Indiana/Indianapolis",
+            "America/Port-au-Prince",
+        ] {
+            let text = render(&StandingContext {
+                display_name: Some("Ben".into()),
+                today: "2026-12-16".into(),
+                timezone: tz.into(),
+                enabled_modules: vec![],
+                has_memory_tools: false,
+            });
+            assert!(
+                text.contains(&format!("Today is 2026-12-16 ({tz}).")),
+                "timezone {tz} was mangled in:\n{text}"
+            );
+            assert!(!text.contains("[hidden]"));
+        }
     }
 }

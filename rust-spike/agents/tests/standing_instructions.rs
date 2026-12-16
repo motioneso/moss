@@ -253,3 +253,106 @@ async fn codex_session_receives_standing_instructions() {
 async fn opencode_session_receives_standing_instructions() {
     assert_agent_receives_standing_instructions(AgentKind::OpenCode, FAKE_OPENCODE).await;
 }
+
+/// Fake Claude CLI whose first run fails with an error and whose second run succeeds, proving
+/// error recovery restarts the session and still delivers standing instructions.
+const FAKE_CLAUDE_FAIL_ONCE: &str = r#"#!/usr/bin/env python3
+import json, os, sys
+
+marker = os.path.join(os.getcwd(), "failed_once")
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    t = msg.get("type")
+    if t == "control_request":
+        req_id = msg["request_id"]
+        print(json.dumps({
+            "type": "control_response",
+            "response": {"subtype": "success", "request_id": req_id, "response": {}}
+        }), flush=True)
+    elif t == "user":
+        if not os.path.exists(marker):
+            with open(marker, "w") as f:
+                f.write("1")
+            print(json.dumps({
+                "type": "result",
+                "is_error": True,
+                "result": "transient failure",
+            }), flush=True)
+            sys.exit(1)
+        text = msg["message"]["content"][0]["text"]
+        print(json.dumps({
+            "type": "result",
+            "is_error": False,
+            "result": text,
+        }), flush=True)
+"#;
+
+#[tokio::test]
+async fn failed_first_turn_resets_session_and_next_turn_receives_standing_instructions() {
+    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let root = dir.path().join("runner");
+    let home = dir.path().join("signin");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+
+    let program = write_script(&bin, "fake-claude-fail-once", FAKE_CLAUDE_FAIL_ONCE);
+    let runner = Runner::new(
+        RunnerConfig {
+            root,
+            gateway_bin: PathBuf::from("/bin/true"),
+            confine_bin: None,
+        },
+        Arc::new(BuiltinTools),
+        plain_facts(),
+    );
+    let setup = AccountSetup {
+        kind: AgentKind::Claude,
+        program,
+        sign_in_home: home,
+        person_home: true,
+        model: None,
+    };
+    let events: EventSink = Arc::new(|_| {});
+    let ask: AskPerson = Arc::new(|_| Box::pin(async { Ok(moss_agents::driver::Answer::Deny) }));
+    let standing = "You are Moss, Ben's personal assistant.";
+
+    let first = runner
+        .chat_with_bridge(
+            "alice",
+            &setup,
+            "First attempt",
+            &events,
+            ask.clone(),
+            TurnOptions {
+                instructions: Some(standing.into()),
+                ..TurnOptions::default()
+            },
+        )
+        .await;
+    assert!(first.is_err(), "first turn should fail");
+
+    let second = runner
+        .chat_with_bridge(
+            "alice",
+            &setup,
+            "Second attempt",
+            &events,
+            ask,
+            TurnOptions {
+                instructions: Some(standing.into()),
+                ..TurnOptions::default()
+            },
+        )
+        .await
+        .expect("second turn after error recovery should succeed");
+    assert!(second.text.contains("<moss-instructions>"));
+    assert!(second.text.contains(standing));
+    assert!(second.text.contains("Second attempt"));
+
+    runner.stop("alice").await;
+}

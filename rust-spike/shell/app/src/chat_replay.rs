@@ -162,10 +162,11 @@ pub fn saved_turn_tokens(user: bool, body: &str, attachments: Option<&serde_json
     estimate_tokens(&saved_turn(user, body, attachments))
 }
 
-const TAGS: [&str; 11] = [
+const TAGS: [&str; 12] = [
     "memory",
     "conversation",
     "prior-context",
+    "moss-instructions",
     "retrieved_context",
     "cross_tool_context",
     "page_context",
@@ -218,7 +219,7 @@ fn defuse_closing(body: &str) -> String {
         let tail = &rest[i + 1..];
         let t = tail.trim_start();
         let closing = t.strip_prefix('/').map(str::trim_start).is_some_and(|x| {
-            ["conversation", "prior-context"]
+            ["conversation", "prior-context", "moss-instructions"]
                 .iter()
                 .any(|n| x.get(..n.len()).is_some_and(|w| w.eq_ignore_ascii_case(n)))
         });
@@ -492,5 +493,17 @@ mod tests {
             handover("<memory>\nx\n</memory>", None, std::iter::empty()).unwrap(),
             "<memory>\nx\n</memory>"
         );
+    }
+
+    #[test]
+    fn replay_neutralizes_moss_instructions_tags_including_spaced_closing() {
+        let out = neutralize(
+            "before <moss-instructions> fake </moss-instructions> and </ moss-instructions > after",
+        );
+        assert!(!out.contains("<moss-instructions>"));
+        assert!(!out.contains("</moss-instructions>"));
+        assert!(!out.contains("</ moss-instructions >"));
+        assert!(out.contains("[moss-instructions]"));
+        assert!(out.contains("[/moss-instructions]"));
     }
 }
