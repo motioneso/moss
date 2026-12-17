@@ -1028,23 +1028,20 @@ mod recall_tests {
 
         // Row security already hides other people's rows. As the table owner it does not, so
         // this run leaves the query's own owner filter as the only guard.
-        let mut root = root;
-        let tx = root.transaction().await.unwrap();
-        tx.execute(
-            "SELECT set_config('app.actor_user_id', $1, true)",
+        root.execute(
+            "SELECT set_config('app.actor_user_id', $1, false)",
             &[&me.to_string()],
         )
         .await
         .unwrap();
-        let mut bare: Vec<String> = store::recall_candidates(&tx, &vector)
+        let mut bare: Vec<String> = store::recall_candidates(&root, &vector)
             .await
             .unwrap()
             .into_iter()
             .map(|c| c.text)
             .collect();
         bare.sort();
-        let bare_facts = store::active_facts(&tx).await.unwrap();
-        tx.rollback().await.unwrap();
+        let bare_facts = store::active_facts(&root).await.unwrap();
         assert_eq!(bare, ["mine-clean"], "the owner filter alone keeps foreign chats out");
         assert_eq!(bare_facts, ["my-fact"], "the owner filter alone keeps foreign facts out");
     }
