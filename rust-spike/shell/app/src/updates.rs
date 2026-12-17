@@ -115,6 +115,8 @@ async fn check(
         return busy_row(&server, "Moss is already checking or installing an update.").await;
     };
     let checked = tokio::task::spawn_blocking(move || {
+        // The lock lives as long as the work, even if the request is dropped.
+        let _one = _one;
         if install_running(&updates) {
             return Err(row_with_busy(
                 &updates,
@@ -163,21 +165,22 @@ async fn install(
     }
     use std::sync::atomic::Ordering::SeqCst;
     let instance = server.admin.instance.clone();
-    let Ok(one) = server.busy.clone().try_lock_owned() else {
-        if !server.installing.load(SeqCst) {
-            return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
-        }
-        // Another install is starting right now: answer with its state.
+    // The flag is the install gate, so no gap lets a second install look like a check.
+    if server.installing.swap(true, SeqCst) {
         let answer = tokio::task::spawn_blocking(move || {
-            updates(&instance).map(|u| already_running(&u)).unwrap_or(Value::Null)
+            let updates = updates(&instance)?;
+            Some(already_running(&updates).unwrap_or_else(|| synthetic_running(&updates)))
         })
         .await;
         return match answer {
-            Ok(state) if !state.is_null() => (StatusCode::ACCEPTED, Json(state)).into_response(),
+            Ok(Some(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
             _ => say(StatusCode::CONFLICT, "An update is already installing."),
         };
+    }
+    let Ok(one) = server.busy.clone().try_lock_owned() else {
+        server.installing.store(false, SeqCst);
+        return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
     };
-    server.installing.store(true, SeqCst);
     let installing = server.installing.clone();
     let started = tokio::task::spawn_blocking(move || {
         let _one = one;
@@ -221,10 +224,10 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
         return Err("Check for updates first.");
     }
     let Ok(held) = lock(&updates.programs) else {
-        return Ok(already_running(&updates));
+        return already_running(&updates).ok_or("An update is already installing.");
     };
     if install_running(&updates) {
-        return Ok(already_running(&updates));
+        return already_running(&updates).ok_or("An update is already installing.");
     }
     let executable = std::env::current_exe().map_err(|_| "Couldn't start the update.")?;
     // A systemd service kills remaining members of its cgroup when its main process exits.
@@ -270,11 +273,12 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
     #[cfg(windows)]
     let spawned = match spawned {
         Ok(child) => Ok(child),
-        Err(_) => {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
             use std::os::windows::process::CommandExt;
             command.creation_flags(windows_flags(false));
             command.spawn()
         }
+        Err(error) => Err(error),
     };
     let mut child = spawned.map_err(|_| {
         let _ = write_install(
@@ -290,14 +294,19 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
     Ok(public(&state))
 }
 
-/// The answer to an install asked for while one runs: that install's own state.
-fn already_running(updates: &Updates) -> Value {
+/// The answer to an install asked for while one runs: that install's own saved state.
+fn already_running(updates: &Updates) -> Option<Value> {
     let mut state = install_state(updates);
-    if !state.is_object() || state["state"] != "running" {
-        state = json!({"state":"running","from":updates.current(),"startedAt":now(),"finished":0});
-    }
-    state["alreadyRunning"] = json!(true);
-    state
+    (state["state"] == "running").then(|| {
+        state["alreadyRunning"] = json!(true);
+        state
+    })
+}
+
+/// A running state for an install that has claimed the gate but not yet written its record.
+fn synthetic_running(updates: &Updates) -> Value {
+    json!({"state":"running","from":updates.current(),"startedAt":now(),"finished":0,
+           "alreadyRunning":true})
 }
 
 /// The `moss-server update-install <instance>` helper. Runs the updater and records progress
@@ -558,9 +567,12 @@ mod tests {
         let (root, updates) = programs();
         let running = json!({"state":"running","from":"7.1.0","startedAt":now(),"finished":3});
         write_install(&root, &running).unwrap();
-        let answer = already_running(&updates);
+        let answer = already_running(&updates).unwrap();
         assert_eq!((answer["state"].as_str(), answer["finished"].as_u64()), (Some("running"), Some(3)));
         assert_eq!(answer["alreadyRunning"], true);
+        let idle = json!({"state":"failed","from":"7.1.0","code":STOPPED});
+        write_install(&root, &idle).unwrap();
+        assert!(already_running(&updates).is_none(), "no running install, no running answer");
         fs::remove_dir_all(root).unwrap();
     }
 

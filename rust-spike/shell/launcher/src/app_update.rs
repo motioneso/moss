@@ -49,7 +49,10 @@ pub fn message(code: &str) -> &'static str {
             "The Moss updater program is missing or won't start. Reinstall Moss."
         }
         "app_update_timeout" => "The update check took too long. Try again.",
-        "app_update_bad_reply" => "The update server's answer couldn't be read.",
+        "app_update_bad_reply" => "The updater gave an answer Moss couldn't read.",
+        "app_update_check_failed" => {
+            "Moss couldn't get a usable answer from the update server. Try again later."
+        }
         _ => "Could not check for updates.",
     }
 }
@@ -402,6 +405,7 @@ mod tests {
             "app_update_timeout",
             "app_update_bad_reply",
             "app_update_verify_failed",
+            "app_update_check_failed",
         ];
         let mut seen = std::collections::HashSet::new();
         for code in codes {

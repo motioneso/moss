@@ -429,7 +429,7 @@ try {
   check(failedRow.latest === "7.1.0", `the failed check keeps the found release (${failedRow.latest})`);
   const cause = String(failedRow.checkError ?? "");
   check(
-    cause.length > 0 && !/https?:|127\.0\.0\.1|\//.test(cause),
+    /update server/i.test(cause) && !/https?:|127\.0\.0\.1|\//.test(cause),
     `the failed check names a plain cause (${cause})`
   );
   await adminPage.reload();
@@ -478,15 +478,19 @@ try {
 
   // A second Install while one runs is answered, not refused.
   await delay(500);
-  const starts = await Promise.all([
-    admin.post("/api/updates/install", { headers }),
-    admin.post("/api/updates/install", { headers })
-  ]);
-  const bodies = await Promise.all(starts.map((r) => r.json()));
+  const first = await admin.post("/api/updates/install", { headers });
+  const second = await admin.post("/api/updates/install", { headers });
+  const secondBody = await second.json();
+  check(first.status() === 202, `the first install starts (${first.status()})`);
   check(
-    starts.every((r) => r.status() === 202) && bodies.some((b) => b.alreadyRunning === true),
-    `a second install is told it is already running (${starts.map((r) => r.status())})`
+    second.status() === 202 && secondBody.alreadyRunning === true,
+    `a second install is told it is already running (${second.status()})`
   );
+  for (let i = 0; i < 120; i++) {
+    const record = JSON.parse(readFileSync(join(programs, "update-install.json"), "utf8"));
+    if (record.state !== "running") break;
+    await delay(1000);
+  }
 
   // 4. The member: no Updates in the list, and the address leads back to Settings.
   const memberPage = await (
