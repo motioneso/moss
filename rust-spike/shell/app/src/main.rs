@@ -25,6 +25,7 @@ use moss_shell_contract::{
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
+mod activity_settings;
 mod agent_catalog;
 mod agent_signin;
 mod ai_settings;
@@ -675,6 +676,8 @@ fn main() {
             .await.is_err() {
             eprintln!("moss-server: device lookup is unavailable; linking stays disabled until module installation or a successful restart");
         }
+        activity_settings::note_version(&platform.app, args.instance.as_deref(), instance::VERSION)
+            .await;
         // The host opens in the background, last: errors above must not drop its runtimes on
         // this executor, and a module installed later is picked up without a restart.
         let modules: modules::Slot = Arc::new(Mutex::new(None));
@@ -730,6 +733,7 @@ fn main() {
         }));
         let private = private.merge(yolo_routes::routes(platform.app.clone()));
         let private = private.merge(profile_settings::routes(platform.clone()));
+        let private = private.merge(activity_settings::routes(platform.clone()));
         let private = private.merge(assistant_settings::routes(platform.app.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.

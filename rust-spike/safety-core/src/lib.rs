@@ -30,4 +30,5 @@ pub mod payload;
 pub mod queue;
 pub mod redact;
 pub mod secret;
+pub mod server_log;
 pub mod views;

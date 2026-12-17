@@ -6,7 +6,7 @@ export const RUST_SETTINGS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - Settings",
     description:
-      "Settings opens from the Settings link in the navigation or from the account menu. The page lists its panes on the left in groups and shows the chosen pane beside them; on a phone the list is its own screen and a pane opens full width with a back arrow to All settings. You holds Profile, Appearance, Assistant, Alerts and Your data, and a bare /settings opens Profile. Your data is listed while the server runs its background jobs. This server holds AI, Modules (on a server installed with modules), and, for administrators only, Sharing, Backups and Updates. This computer shows only inside the desktop app and holds Desktop and Servers, which open the app's own screens. A member never sees the administrator panes, and their addresses lead a member back to Settings; the server refuses members on every administrator pane and its actions as well. The old addresses still open the same panes, and /settings/export opens Your data. Module settings stay behind each module's own cog. The account menu, in a browser and in the desktop app, lists Notifications, Settings, the same Your data and administrator panes the Settings list shows, Switch server in the desktop app, and Sign out.",
+      "Settings opens from the Settings link in the navigation or from the account menu. The page lists its panes on the left in groups and shows the chosen pane beside them; on a phone the list is its own screen and a pane opens full width with a back arrow to All settings. You holds Profile, Appearance, Assistant, Alerts, Your data, Activity and What's new, and a bare /settings opens Profile. Your data is listed while the server runs its background jobs. This server holds AI, Modules (on a server installed with modules), and, for administrators only, Sharing, Backups, Updates and Server log. This computer shows only inside the desktop app and holds Desktop and Servers, which open the app's own screens. A member never sees the administrator panes, and their addresses lead a member back to Settings; the server refuses members on every administrator pane and its actions as well. The old addresses still open the same panes, and /settings/export opens Your data. Module settings stay behind each module's own cog. The account menu, in a browser and in the desktop app, lists Notifications, Settings, the same Your data and administrator panes the Settings list shows, Switch server in the desktop app, and Sign out.",
     path: "/settings",
     scope: "user"
   },
@@ -45,5 +45,32 @@ export const RUST_SETTINGS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
       "Alerts, in Settings under You, holds In Moss and Email digest. How often Moss speaks up is Quiet, Balanced or Proactive and saves as soon as it changes. Email digest turns a summary email on or off; it cannot be turned on until an email account is connected and a module has alerts on, and the switch says which is missing. When on, How often is Daily or Weekly, Day appears for a weekly digest, and Time and Time zone set when it is sent. Each change shows Saving, then settles into Saved and the time; a refused change goes back with the reason. The list of notifications stays at Notifications. A person can only change their own alert settings, administrators included.",
     path: "/settings/alerts",
     scope: "user"
+  },
+  {
+    id: "rust-activity",
+    runtime: "rust",
+    label: "Rust Moss - Activity",
+    description:
+      "Activity, in Settings under You, lists the person's own recent model calls under Model calls, newest first, up to the last 50. Each line says what the call was (Chat answer, Summary, Module task, Transcription, Indexed for search, Search lookup or Model call) with the time, the model and how long it took, and Failed when it did not finish. All, Chat and Jobs filter the list to everything, chat answers only, or everything except chat. The list shows what happened, never the words of a message or an answer. Everyone sees only their own calls, administrators included; calls the server makes for no one in particular are not listed. With nothing recorded yet the pane says No model calls yet.",
+    path: "/settings/activity",
+    scope: "user"
+  },
+  {
+    id: "rust-whats-new",
+    runtime: "rust",
+    label: "Rust Moss - What's new",
+    description:
+      "What's new, in Settings under You, lists the release notes that ship with the installed server, grouped by date with the newest first. Each note shows its title with Added, Fixed or Changed beneath it. The four most recent dates show at first and Show older reveals the rest. Everyone can open it.",
+    path: "/settings/whatsnew",
+    scope: "user"
+  },
+  {
+    id: "rust-server-log",
+    runtime: "rust",
+    label: "Rust Moss - Server log",
+    description:
+      "Server log, in Settings under This server and for administrators only, lists the last 100 server-wide events under Recent, newest first, each as one sentence with the time. It records sign-ins and new accounts, approving, promoting, demoting, deactivating and reactivating people, password resets, module installs, updates, removals, data deletions and restores, turning access from other devices on or off, changes to the backup time and backup folder, adding an AI provider, changing the default chat model, auto-approve for this server and allowing it for everyone, and the server updating to a new version. Each line names who did it but never carries message text, prompts, file paths, email addresses or other private content. A member never sees the pane and the server refuses them the list.",
+    path: "/settings/log",
+    scope: "admin"
   }
 ];

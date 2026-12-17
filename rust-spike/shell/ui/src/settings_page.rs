@@ -128,6 +128,9 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         Some("appearance") => view! { <crate::you_settings::AppearancePane /> }.into_any(),
         Some("assistant") => view! { <crate::you_assistant::AssistantPane /> }.into_any(),
         Some("alerts") => view! { <crate::you_assistant::AlertsPane /> }.into_any(),
+        Some("activity") => view! { <crate::you_activity::ActivityPane /> }.into_any(),
+        Some("whatsnew") => view! { <crate::you_activity::WhatsNewPane /> }.into_any(),
+        Some("log") => view! { <crate::you_activity::ServerLogPane /> }.into_any(),
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {
             "/settings/modules" => view! { <crate::modules_page::ModulesPage /> }.into_any(),

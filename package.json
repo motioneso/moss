@@ -431,6 +431,7 @@
     "test:rust-activity": "tsx rust-spike/shell/tools/activity-gate.ts",
     "test:rust-profile-settings": "tsx rust-spike/shell/tools/profile-settings-gate.ts",
     "test:rust-assistant-settings": "tsx rust-spike/shell/tools/assistant-settings-gate.ts",
+    "test:rust-activity-settings": "tsx rust-spike/shell/tools/activity-settings-gate.ts",
     "test:rust-recall": "tsx rust-spike/shell/tools/recall-gate.ts",
     "test:rust-recall-live": "bash rust-spike/shell/tools/chat-recall-live.sh",
     "test:rust-chat-bridge": "tsx rust-spike/shell/tools/chat-bridge-gate.ts",

@@ -328,6 +328,7 @@ async fn add(
         for model in models {
             cx.db().execute("INSERT INTO app.ai_configured_models(id,provider_config_id,owner_user_id,provider_model_id,display_name,capabilities,status) VALUES($1,$2,$3,$4,$4,ARRAY['chat'],'disabled')", &[&Uuid::new_v4(),&provider,&access.actor_user_id(),&model]).await?;
         }
+        safety_core::server_log::record(&cx, safety_core::server_log::AI_PROVIDER_ADDED, safety_core::server_log::Target::Setting("ai_provider"), json!({})).await.map_err(|_| anyhow::anyhow!("Server log unavailable"))?;
         cx.commit().await.map_err(|_|anyhow::anyhow!("Database unavailable"))?;
         Ok::<_,anyhow::Error>(())
     }.await;
@@ -403,6 +404,7 @@ pub(crate) async fn choose_default(
         for (key,value) in [("ai.admin_pinned_model_id",json!(choice.model_id)), ("ai.admin_pinned_provider_id",Value::Null)] {
             cx.db().execute("INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,$2,$3) ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json,revision=app.preferences.revision+1,updated_at=now()", &[&access.actor_user_id(),&key,&value]).await?;
         }
+        safety_core::server_log::record(&cx, safety_core::server_log::AI_CHAT_MODEL, safety_core::server_log::Target::Setting("chat_default"), json!({})).await.map_err(|_| anyhow::anyhow!("Server log unavailable"))?;
         cx.commit().await.map_err(|_| anyhow::anyhow!("Database unavailable"))?;
         Ok::<_,anyhow::Error>(())
     }.await;

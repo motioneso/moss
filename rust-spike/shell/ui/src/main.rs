@@ -31,6 +31,7 @@ mod settings_page;
 mod today;
 mod today_data;
 mod weather;
+mod you_activity;
 mod you_assistant;
 mod you_settings;
 
